@@ -1308,7 +1308,7 @@ class EstadoError extends StatelessWidget {
         ? null
         : (cfg == null ? 'Reintentar' : cfg.etiquetaAccion);
     final iconoAccion = switch (etiqueta) {
-      'Verificar' => Icons.fact_check_outlined,
+      'Verificar' => IconosCasa.verificar,
       'Ver cola' => Icons.list_alt_rounded,
       _ => Icons.refresh_rounded,
     };
@@ -1880,8 +1880,8 @@ Future<_EleccionSelector<T>?> _elegirOpcionSelector<T>(
               contentPadding: EdgeInsets.zero,
               leading: Icon(
                 elegida
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_unchecked_rounded,
                 color: elegida
                     ? AppColores.naranja
                     : AppColores.textoSecundario(ctxFila),

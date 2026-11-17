@@ -661,7 +661,7 @@ class _SeccionFotosProgresoNubeState
                   ),
                   TextButton.icon(
                     onPressed: _eliminarSeleccion,
-                    icon: const Icon(Icons.delete_outline,
+                    icon: const Icon(IconosCasa.eliminar,
                         size: 18, color: AppColores.error),
                     label: const Text('Eliminar de la nube',
                         style: TextStyle(color: AppColores.error)),
@@ -795,7 +795,7 @@ class _SeccionFotosProgresoNubeState
           errorBuilder: (_, __, ___) => Container(
             color: Colors.black12,
             child: const Center(
-              child: Icon(Icons.broken_image_outlined),
+              child: Icon(IconosCasa.imagenRota),
             ),
           ),
         ),
@@ -811,7 +811,7 @@ class _SeccionFotosProgresoNubeState
             child: Center(
               child: snap.connectionState == ConnectionState.waiting
                   ? const CircularProgressIndicator(strokeWidth: 2)
-                  : const Icon(Icons.broken_image_outlined),
+                  : const Icon(IconosCasa.imagenRota),
             ),
           );
         }
@@ -827,7 +827,7 @@ class _SeccionFotosProgresoNubeState
             errorBuilder: (_, __, ___) => Container(
               color: Colors.black12,
               child: const Center(
-                child: Icon(Icons.broken_image_outlined),
+                child: Icon(IconosCasa.imagenRota),
               ),
             ),
           ),
@@ -939,7 +939,7 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
                   Text('${_indice + 1} de ${widget.fotos.length}',
                       style: AppTexto.secundario),
                 IconButton(
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(IconosCasa.cerrar),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
@@ -965,7 +965,7 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
                               ? const CircularProgressIndicator(
                                   strokeWidth: 2)
                               : const Icon(
-                                  Icons.broken_image_outlined,
+                                  IconosCasa.imagenRota,
                                   size: 40),
                         ),
                       );
@@ -981,7 +981,7 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
                           .round(),
                       errorBuilder: (_, __, ___) => const Padding(
                         padding: EdgeInsets.all(24),
-                        child: Icon(Icons.broken_image_outlined,
+                        child: Icon(IconosCasa.imagenRota,
                             size: 40),
                       ),
                     );
@@ -996,7 +996,7 @@ class _VisorFotosNubeState extends State<_VisorFotosNube> {
               children: [
                 TextButton.icon(
                   onPressed: _pedirEliminar,
-                  icon: const Icon(Icons.delete_outline,
+                  icon: const Icon(IconosCasa.eliminar,
                       color: AppColores.error),
                   label: const Text('Eliminar de la nube',
                       style: TextStyle(color: AppColores.error)),

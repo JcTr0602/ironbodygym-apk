@@ -1459,7 +1459,7 @@ class _TarjetaSuplemento extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.photo_library_outlined,
+            const Icon(IconosCasa.galeria,
                 size: 11, color: Colors.white),
             const SizedBox(width: 4),
             Text('Foto genérica',

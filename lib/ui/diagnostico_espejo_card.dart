@@ -303,12 +303,12 @@ class _TarjetaDiagnosticoEspejoState
                 if (esDueno)
                   OutlinedButton.icon(
                     onPressed: _exportarBitacora,
-                    icon: const Icon(Icons.description_outlined),
+                    icon: const Icon(IconosCasa.descripcion),
                     label: const Text('Exportar bitácora'),
                   ),
                 OutlinedButton.icon(
                   onPressed: _reportarWhatsApp,
-                  icon: const Icon(Icons.chat_outlined),
+                  icon: const Icon(IconosCasa.chat),
                   label: const Text('Reportar al dueño'),
                 ),
               ],

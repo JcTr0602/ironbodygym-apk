@@ -701,7 +701,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
         context: context,
         builder: (ctx) => DialogoApp(
           titulo: 'El respaldo no incluye las fotos',
-          iconoTitulo: Icons.photo_library_outlined,
+          iconoTitulo: IconosCasa.galeria,
           contenido: Text('En este teléfono quedan sin subir '
               '${partes.join(' y ')}. El respaldo guarda solo la '
               'base de datos: si lo restauras en otro teléfono, '

@@ -773,6 +773,71 @@ class AppMovimiento {
   static const curvaPop = Curves.easeOutBack;
 }
 
+/// Catálogo de iconos de la casa (auditoría de iconos
+/// 1.36): UN icono por concepto, siempre de la familia
+/// Material «rounded» — la dominante de la app (299 de
+/// 317 glifos distintos en el censo de la 1.36). Antes de
+/// escribir un `Icons.*` suelto para uno de estos
+/// conceptos, se pide aquí: las variantes `_outlined`,
+/// `_outline` y sin sufijo del mismo concepto quedan
+/// prohibidas para estos conceptos (la pareja
+/// contorno/relleno solo vive donde distingue ESTADO:
+/// destino inactivo/activo de la barra de pilares y
+/// activo/inactivo de un catálogo). Los conceptos sin
+/// entrada siguen con `Icons.*_rounded` directo.
+abstract final class IconosCasa {
+  static const buscar = Icons.search_rounded;
+  static const cerrar = Icons.close_rounded;
+  static const volver = Icons.arrow_back_rounded;
+  static const ayuda = Icons.help_outline_rounded;
+  static const ajustes = Icons.settings_rounded;
+  static const historial = Icons.history_rounded;
+  static const notificaciones = Icons.notifications_rounded;
+  static const filtros = Icons.filter_list_rounded;
+  static const sincronizar = Icons.sync_rounded;
+  static const syncError = Icons.sync_problem_rounded;
+  static const sinConexion = Icons.cloud_off_rounded;
+  static const refrescar = Icons.refresh_rounded;
+  static const cliente = Icons.person_rounded;
+  static const clientes = Icons.people_rounded;
+  static const agregarCliente = Icons.person_add_rounded;
+  static const pago = Icons.payments_rounded;
+  static const caja = Icons.point_of_sale_rounded;
+  static const cartera = Icons.account_balance_wallet_rounded;
+  static const recibo = Icons.receipt_long_rounded;
+  static const venta = Icons.shopping_bag_rounded;
+  static const suplemento = Icons.medication_rounded;
+  static const inventario = Icons.inventory_2_rounded;
+  static const dosis = Icons.local_drink_rounded;
+  static const agua = Icons.water_drop_rounded;
+  static const congelacion = Icons.ac_unit_rounded;
+  static const vencimiento = Icons.schedule_rounded;
+  static const cumpleanos = Icons.cake_rounded;
+  static const telefono = Icons.phone_rounded;
+  static const chat = Icons.chat_rounded;
+  static const foto = Icons.photo_camera_rounded;
+  static const galeria = Icons.photo_library_rounded;
+  static const imagenRota = Icons.broken_image_rounded;
+  static const eliminar = Icons.delete_outline_rounded;
+  static const editar = Icons.edit_rounded;
+  static const agregar = Icons.add_rounded;
+  static const verificar = Icons.fact_check_rounded;
+  static const descripcion = Icons.description_rounded;
+  static const nota = Icons.sticky_note_2_rounded;
+  static const exito = Icons.check_circle_rounded;
+  static const error = Icons.error_outline_rounded;
+  static const aviso = Icons.warning_amber_rounded;
+  static const info = Icons.info_rounded;
+  static const pendiente = Icons.schedule_rounded;
+  static const calendario = Icons.calendar_month_rounded;
+  static const compartir = Icons.share_rounded;
+  static const descargar = Icons.download_rounded;
+  static const deshacer = Icons.undo_rounded;
+  static const candado = Icons.lock_rounded;
+  static const trofeo = Icons.emoji_events_rounded;
+  static const gimnasio = Icons.fitness_center_rounded;
+}
+
 /// 1.33 (diseño): el estilo de aparición de los menús
 /// desplegables de la casa — fundido de la duración media
 /// con la curva suave de la casa (la ruta además escalona

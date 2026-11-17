@@ -117,7 +117,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(descargas, 1);
-    expect(find.byIcon(Icons.broken_image_outlined),
+    expect(find.byIcon(Icons.broken_image_rounded),
         findsOneWidget);
     // Tocar la celda: como el null no quedó cacheado,
     // se vuelve a descargar y el visor abre.
