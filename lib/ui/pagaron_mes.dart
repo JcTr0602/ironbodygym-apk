@@ -451,6 +451,13 @@ class _ClienteAvatarThumbState extends State<ClienteAvatarThumb> {
         backgroundColor: Colors.transparent,
       );
     }
-    return const Icon(Icons.verified_rounded, color: AppColores.exito);
+    // Auditoría de avatares 1.36: sin foto, el respaldo es
+    // un avatar (círculo con la silueta de persona, en el
+    // tinte de la casa), no una insignia de verificación
+    // suelta que se leía como estado y no como persona.
+    return CircleAvatar(
+      backgroundColor: AppColores.naranja.withValues(alpha: 0.15),
+      child: const Icon(Icons.person_rounded, color: AppColores.naranja),
+    );
   }
 }

@@ -232,7 +232,7 @@ const catalogoFuncionesPanel = <FuncionPanel>[
       id: 'permisos_explicados',
       titulo: 'Permisos explicados',
       sinonimos: ['qué significa cada permiso', 'ayuda de permisos'],
-      icono: Icons.help_rounded),
+      icono: Icons.help_outline_rounded),
   // Tienda.
   FuncionPanel(
       id: 'suplementos',
@@ -581,8 +581,15 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
   Widget _filaCliente(Map<String, dynamic> c) {
     final tel = '${c['telefono'] ?? ''}'.trim();
     return ListTile(
-      leading: AvatarCliente(
-          nombre: '${c['nombre'] ?? ''}', tamano: TamanoAvatar.s),
+      // Auditoría de avatares 1.36: la fila ya trae la fila
+      // entera del espejo (foto_storage/foto_local) y se
+      // quedaba en iniciales; manda la miniatura cuando
+      // existe, como en Buscar.
+      leading: AvatarClienteConFoto(
+          nombre: '${c['nombre'] ?? ''}',
+          fotoStorage: c['foto_storage'] as String?,
+          fotoLocal: c['foto_local'] as String?,
+          tamano: TamanoAvatar.s),
       title: Text('${c['nombre'] ?? 'Sin nombre'}'),
       subtitle: tel.isEmpty ? null : Text(tel),
       trailing: const Icon(Icons.chevron_right_rounded),
