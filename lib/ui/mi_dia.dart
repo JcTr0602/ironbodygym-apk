@@ -71,9 +71,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
   Map<String, Map<String, dynamic>> _porEntrenador = {};
   Map<String, Map<String, double>> _diariosPorTurno = {};
   List<String> _turnosSinReporte = [];
-  // v1.10.0 (Bloque 2, A1): píldora de estado de sync, siempre visible.
-  DateTime? _ultimoPull;
-  int _opsPendientes = 0;
   // v1.3.3: navegación Mes → Día → Turno.
   // _modo: 0 = Hoy (vista actual), 1 = Mes, 2 = Detalle de día.
   int _modo = 0;
@@ -204,16 +201,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     // v1.3.2: pagos diarios por turno y turnos sin reporte.
     final diariosPorTurno = await resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
     final sinReporte = await turnosSinReporte(hoy, soloTelegramId: soloTid);
-    // v1.10.0 (Bloque 2, A1): frescura de sync para la píldora.
-    DateTime? ultimoPull;
-    var opsPendientes = 0;
-    try {
-      final ts = await LocalDb.instance.getMeta('ultimo_pull_ts');
-      ultimoPull = ts == null ? null : DateTime.tryParse(ts);
-    } catch (_) {}
-    try {
-      opsPendientes = await LocalDb.instance.countPendingOps();
-    } catch (_) {}
     if (mounted) {
       setState(() {
         _cobrados = cobrados;
@@ -225,8 +212,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
         _porEntrenador = porEntrenador;
         _diariosPorTurno = diariosPorTurno;
         _turnosSinReporte = sinReporte;
-        _ultimoPull = ultimoPull;
-        _opsPendientes = opsPendientes;
         _cargando = false;
       });
     }
@@ -491,13 +476,11 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                     },
                   ),
                 ),
-                // v1.10.0 (Bloque 2, A1): píldora de estado de sync,
-                // siempre visible. Mismo texto de frescura que Buscar.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                      AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-                  child: _pildoraSync(),
-                ),
+                // 136-157 (reconciliación): fuera la píldora de
+                // sync propia de esta pantalla (v1.10.0) — el
+                // estado de sync se dice UNA sola vez en toda
+                // la app, con el icono de cabecera (regla de
+                // Jc); esta era una segunda voz siempre visible.
                 Expanded(
                   // 136-637: el cambio de vista cruza.
                   child: AnimatedSwitcher(
@@ -515,59 +498,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                 ),
               ],
             ),
-    );
-  }
-
-  /// v1.10.0 (Bloque 2, A1): píldora de estado de sync. Texto de
-  /// frescura igual al de Buscar; si hay ops en cola, se cuentan.
-  Widget _pildoraSync() {
-    final ts = _ultimoPull;
-    String frescura;
-    if (ts == null) {
-      frescura = 'Sin registro de actualización';
-    } else {
-      // Yunque B (YB-CLI-06): el sello viene como instante
-      // UTC (ISO con offset) y ahoraHabana() es hora de pared
-      // en el marco del dispositivo: restarlos crudos corre
-      // la frescura por la diferencia de zonas. Se normaliza
-      // el instante con aHabana, como en hace().
-      final diff = ahoraHabana().difference(ts.isUtc ? aHabana(ts) : ts);
-      if (diff.inMinutes < 1) {
-        frescura = 'Actualizado ahora mismo';
-      } else if (diff.inMinutes < 60) {
-        frescura = 'hace ${diff.inMinutes} min';
-      } else if (diff.inHours < 24) {
-        frescura = 'hace ${diff.inHours} h';
-      } else {
-        frescura = 'hace ${diff.inDays} días';
-      }
-    }
-    final pendientes = _opsPendientes;
-    final texto = ts == null && pendientes == 0
-        ? frescura
-        : pendientes == 0
-            ? 'Sincronizado · $frescura'
-            : ts == null
-                ? '$frescura · $pendientes ops pendientes de subir'
-                : 'Sincronizado $frescura · $pendientes ops pendientes de subir';
-    final color =
-        pendientes == 0 ? AppColores.exito : AppColores.alerta;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppRadio.sm),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.sync_rounded, size: 16, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-              child: Text(texto, style: AppTexto.secundario)),
-        ],
-      ),
     );
   }
 
