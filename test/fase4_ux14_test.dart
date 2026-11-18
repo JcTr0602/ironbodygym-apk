@@ -4,6 +4,9 @@
 /// toques) desde el primer frame; la marca se monta encima
 /// sin bloquear, se queda una pausa breve y se retira sola;
 /// con «reducir movimiento» la salida es instantánea.
+/// 1.36 (campo de Jc, 2026-11-18): la marca es el LOGO del
+/// gym (antes: arte del rayo + texto «IRON BODY»); el ancla
+/// de estos tests pasa del texto a la llave del logo.
 library;
 
 import 'package:flutter/material.dart';
@@ -27,11 +30,12 @@ void main() {
     await tester.pumpWidget(_host());
     await tester.pump();
     expect(find.text('PANTALLA REAL'), findsOneWidget);
-    expect(find.text('IRON BODY'), findsOneWidget);
+    expect(find.byKey(const ValueKey('marcaArranqueLogo')),
+        findsOneWidget);
     // La marca no intercepta: es IgnorePointer.
     expect(
         find.ancestor(
-            of: find.text('IRON BODY'),
+            of: find.byKey(const ValueKey('marcaArranqueLogo')),
             matching: find.byType(IgnorePointer)),
         findsWidgets);
   });
@@ -44,7 +48,8 @@ void main() {
     // Dispara el temporizador y corre el fundido entero.
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('IRON BODY'), findsNothing);
+    expect(find.byKey(const ValueKey('marcaArranqueLogo')),
+        findsNothing);
     expect(find.text('PANTALLA REAL'), findsOneWidget);
   });
 
@@ -52,10 +57,12 @@ void main() {
       'la marca sale de golpe tras la pausa', (tester) async {
     await tester.pumpWidget(_host(sinMovimiento: true));
     await tester.pump();
-    expect(find.text('IRON BODY'), findsOneWidget);
+    expect(find.byKey(const ValueKey('marcaArranqueLogo')),
+        findsOneWidget);
     await tester.pump(duracionMarcaArranque);
     await tester.pump();
     await tester.pump();
-    expect(find.text('IRON BODY'), findsNothing);
+    expect(find.byKey(const ValueKey('marcaArranqueLogo')),
+        findsNothing);
   });
 }

@@ -265,8 +265,11 @@ void main() {
       // base (deriva previa al carril, verificada con
       // git diff: este carril no añadió ningún fontSize
       // literal) y tarjeta_imagen suma 4.
+      // 1.36 (campo de Jc, 2026-11-18): arranque_marca SALE
+      // del mapa — su único literal (el 44 del wordmark en
+      // texto) desaparece: la marca de arranque pasa a ser
+      // el logo del gym, sin texto de wordmark propio.
       expect(conteo, {
-        'lib/ui/arranque_marca.dart': 1,
         'lib/ui/ficha_secciones.dart': 1,
         'lib/ui/home.dart': 1,
         'lib/ui/panel_comunidad.dart': 1,

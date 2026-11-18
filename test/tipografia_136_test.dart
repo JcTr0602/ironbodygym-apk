@@ -79,7 +79,10 @@ void main() {
       // subsistema de salida-imagen (papel fijo delimitado
       // por 136-263), y tamaños derivados de un parámetro.
       const excepciones = {
-        'lib/ui/arranque_marca.dart', // 44: wordmark de arranque (marca)
+        // arranque_marca.dart salió de las excepciones el
+        // 2026-11-18 (campo de Jc): su literal de 44 era el
+        // wordmark en texto; la marca de arranque es ahora
+        // el logo del gym y el archivo cumple sin excepción.
         'lib/ui/ficha_secciones.dart', // 64: glifo/inicial de marca
         'lib/ui/cierre_nomina_imagen.dart', // subsistema imagen
         'lib/ui/tarjeta_imagen.dart', // subsistema imagen

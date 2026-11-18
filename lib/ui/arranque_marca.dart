@@ -1,14 +1,21 @@
 // lib/ui/arranque_marca.dart
-// 1.35 (UX-14): momento de marca al abrir. El rayo y el
-// wordmark sobre grafito se montan SOBRE la carga que la
-// app ya hace al arrancar (la raíz pinta la pantalla real
-// desde el primer frame, debajo): no se añade ni un
-// milisegundo de espera, la capa es IgnorePointer (jamás
-// bloquea un toque) y se retira sola tras una pausa breve
-// y un fundido corto. Con «reducir movimiento» (sistema o
-// preferencia de la app, que ya viaja en MediaQuery) el
-// fundido es instantáneo. Solo vive en el arranque en
-// frío: la raíz lo monta una vez por proceso.
+// 1.35 (UX-14): momento de marca al abrir. La marca se
+// monta SOBRE la carga que la app ya hace al arrancar (la
+// raíz pinta la pantalla real desde el primer frame,
+// debajo): no se añade ni un milisegundo de espera, la
+// capa es IgnorePointer (jamás bloquea un toque) y se
+// retira sola tras una pausa breve y un fundido corto.
+// Con «reducir movimiento» (sistema o preferencia de la
+// app, que ya viaja en MediaQuery) el fundido es
+// instantáneo. Solo vive en el arranque en frío: la raíz
+// lo monta una vez por proceso.
+// 1.36 (campo de Jc, 2026-11-18): la composición original
+// era el arte del rayo a pantalla completa, y en la mano
+// se leía como «una imagen de un rayo» suelta. La marca
+// que abre la app pasa a ser el LOGO del gym, centrado
+// sobre grafito con su resplandor — la misma puerta que
+// el login — y la etiqueta «GESTIÓN» al pie. El rayo
+// queda solo como respaldo si el logo faltara.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -86,8 +93,10 @@ class _EnvoltorioArranqueMarcaState
   }
 }
 
-/// La composición de marca: arte del rayo a pantalla
-/// completa con velo grafito y el wordmark al pie.
+/// La composición de marca: el logo del gym centrado
+/// sobre grafito, con su resplandor naranja y la
+/// etiqueta de la app al pie. El logo ya trae el
+/// wordmark («IRON B⚡DY GYM»): no se repite en texto.
 class _MarcaArranque extends StatelessWidget {
   const _MarcaArranque();
 
@@ -95,67 +104,59 @@ class _MarcaArranque extends StatelessWidget {
   Widget build(BuildContext context) {
     return ColoredBox(
       color: AppColores.pizarra,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            'assets/arte_marca_rayo.jpg',
-            fit: BoxFit.cover,
-            // Si el arte fallara, la marca sigue siendo el
-            // wordmark sobre grafito: nunca una caja rota.
-            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  AppColores.pizarra.withValues(alpha: 0.35),
-                  AppColores.pizarra.withValues(alpha: 0.15),
-                  AppColores.pizarra.withValues(alpha: 0.90),
-                ],
-                stops: const [0, 0.45, 1],
+      child: SafeArea(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                key: const ValueKey('marcaArranqueLogo'),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadio.xl),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColores.naranja.withValues(alpha: 0.3),
+                      blurRadius: 24,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadio.xl),
+                  child: Image.asset('assets/logo.jpg',
+                      height: 156,
+                      width: 156,
+                      fit: BoxFit.cover,
+                      // Como en la puerta (H-C1): si el logo
+                      // faltara, un rayo de marca, no una
+                      // caja rota sobre el arranque.
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.bolt_rounded,
+                              size: 72, color: AppColores.naranja)),
+                ),
               ),
-            ),
-          ),
-          SafeArea(
-            child: Align(
-              alignment: const Alignment(0, 0.62),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'IRON BODY',
-                    style: AppTexto.display.copyWith(
-                      color: Colors.white,
-                      fontSize: 44,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.xs),
-                  Container(
-                    width: 56,
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: AppColores.naranja,
-                      borderRadius:
-                          BorderRadius.circular(AppRadio.circular),
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.sm),
-                  Text(
-                    'G Y M',
-                    style: AppTexto.etiqueta.copyWith(
-                      color: Colors.white70,
-                      letterSpacing: 6,
-                    ),
-                  ),
-                ],
+              const SizedBox(height: AppEspacio.lg),
+              Container(
+                width: 56,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: AppColores.naranja,
+                  borderRadius:
+                      BorderRadius.circular(AppRadio.circular),
+                ),
               ),
-            ),
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                'G E S T I Ó N',
+                style: AppTexto.etiqueta.copyWith(
+                  color: AppColores.textoSobreOscuroSuave,
+                  fontWeight: FontWeight.normal,
+                  letterSpacing: 4,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
