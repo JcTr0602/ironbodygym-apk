@@ -1650,7 +1650,7 @@ class TarjetaReserva extends StatelessWidget {
                     const ChipEstado.semantico(
                       texto: 'Error al sincronizar',
                       significado: SignificadoChip.error,
-                      icono: Icons.error_rounded,
+                      icono: Icons.error_outline_rounded,
                     ),
                     Row(
                       children: [

@@ -380,7 +380,7 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
                   Tarjeta(
                     child: Row(
                       children: [
-                        Icon(Icons.info_outline_rounded,
+                        Icon(Icons.info_rounded,
                             color: AppColores.textoSecundario(context)),
                         const SizedBox(width: AppEspacio.sm),
                         const Expanded(
