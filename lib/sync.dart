@@ -10425,6 +10425,14 @@ class SyncEngine {
         AppLog.aviso('fotos', 'put_rechazado',
             d: 'path=$path intento=$intento status=${r.statusCode} '
                 'body=${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+      } on SessionExpired {
+        // 136-07 (reconciliación): como _tusCrear y _tusOffset
+        // (Auditoría Definitiva B-3), la sesión vencida NO se
+        // traga como un false más: se relanza para que el
+        // llamador la trate como lo que es y no reintente la
+        // subida simple ni el fallback PUT con la misma
+        // sesión muerta.
+        rethrow;
       } catch (e) {
         // v1.2.9+46: loguear la excepción real.
         AppLog.aviso('fotos', 'put_excepcion',

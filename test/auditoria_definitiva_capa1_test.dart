@@ -450,6 +450,16 @@ void main() {
       // reintentable, sin fallback a PUT con la sesión muerta.
       expect(sync, contains("error: 'sesión expirada'"));
     });
+
+    test('_subirFotoSimple también relanza SessionExpired '
+        '(136-07)', () {
+      final k = sync.indexOf('Future<bool> _subirFotoSimple');
+      expect(k, isNonNegative);
+      final simple = sync.substring(k, k + 2400);
+      expect(simple, contains('on SessionExpired'),
+          reason: '_subirFotoSimple volvió a tragar la sesión '
+              'vencida como un false más (136-07)');
+    });
   });
 
   group('A-5 · migración v71 (columna generacion)', () {
