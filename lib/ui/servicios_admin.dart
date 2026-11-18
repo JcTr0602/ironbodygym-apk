@@ -938,14 +938,22 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         // cuántos pomos hay y cuántos andan bajos (≤4, el
         // rojo del semáforo), sin abrir fila por fila.
         if (pomos.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Text(
-              '${pomos.length} pomos · '
-              '${pomos.where((l) => ((l['saldo_local'] as num?)?.toInt() ?? 99) <= 4).length} con pocas dosis',
-              style: AppTexto.secundario,
-            ),
-          ),
+          Builder(builder: (context) {
+            final bajos = pomos
+                .where((l) =>
+                    ((l['saldo_local'] as num?)?.toInt() ?? 99) <= 4)
+                .length;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Text(
+                // UI136-09: el «· N con pocas dosis» en
+                // cero no aparece (regla de Jc).
+                '${pomos.length} pomos'
+                '${bajos > 0 ? ' · $bajos con pocas dosis' : ''}',
+                style: AppTexto.secundario,
+              ),
+            );
+          }),
         if (pomos.isEmpty)
           // 1.36 H-B3 (136-728): el vacío de pomos es el
           // EstadoVacio de la casa, no un Text plano.
@@ -1056,6 +1064,9 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
                   onPressed: () => _reponerPomo(l),
                   child: const Text('Rellenar'),
                 ),
+              // UI136-15: respiro entre las dos acciones
+              // (iban pegadas, sin separación).
+              const SizedBox(width: AppEspacio.sm),
               TextButton(
                 onPressed: () => _salidaPomo(l),
                 child: const Text('Salida'),
@@ -1192,7 +1203,11 @@ class _DialogoRellenarPomoState extends State<_DialogoRellenarPomo> {
     return DialogoApp(
       titulo: 'Rellenar pomo · ${widget.nombreTitular}',
       iconoTitulo: Icons.add_circle_outline_rounded,
-      contenido: Column(
+      // UI136-11: el contenido rueda — en pantallas bajas
+      // o con la escala de letra grande, la Column sin
+      // scroll desbordaba el diálogo.
+      contenido: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1226,7 +1241,8 @@ class _DialogoRellenarPomoState extends State<_DialogoRellenarPomo> {
               if (_error != null) setState(() => _error = null);
             },
           ),
-        ],
+          ],
+        ),
       ),
       acciones: [
         TextButton(

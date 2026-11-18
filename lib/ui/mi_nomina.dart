@@ -34,8 +34,6 @@ import 'diseno.dart';
 import 'historial_ventas.dart' show vendedorVentaSuplementoId;
 import 'primitivas.dart';
 import 'skeleton.dart';
-import 'servicios.dart';
-import 'widgets.dart';
 import '../errores_sync.dart';
 import '../app_log.dart';
 
@@ -205,7 +203,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
       if (mounted && gen == _genCarga) {
-        setState(() => _errorCarga = '$e');
+        setState(() => _errorCarga = mensajeErrorAmable(e));
       }
     } finally {
       if (mounted && _cargando && gen == _genCarga) {
@@ -677,7 +675,8 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       appBar: widget.embebida ? null : appBarIron(context, 'Mi nómina'),
       body: Column(
         children: [
-          const SyncBanner(compact: true),
+          // UI136-02: sin SyncBanner propio — el estado de sync
+          // se dice una sola vez, en el marco (Regla 6).
           Expanded(child: _cuerpo()),
         ],
       ),
@@ -856,15 +855,19 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                         const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
                       children: [
+                        // UI136-16: el neto es LA cifra de
+                        // esta tarjeta — sube a la jerarquía
+                        // de la vista del dueño y de la
+                        // precalculada (título + métrica), no
+                        // una línea más en cuerpo.
                         const Expanded(
                           child: Text('NETO ESTIMADO',
-                              style: AppTexto.cuerpo),
+                              style: AppTexto.titulo),
                         ),
                         MontoAnimado(
                           valor: _neto,
                           formato: (v) => fmtMonto(v),
-                          style: AppTexto.cuerpo.copyWith(
-                              fontWeight: FontWeight.w700,
+                          style: AppTexto.metrica.copyWith(
                               color: colorCifraNomina(_neto)),
                         ),
                       ],
@@ -1218,10 +1221,11 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
           Expanded(child: Text(etiqueta, style: AppTexto.cuerpo)),
           Text(
             valor,
-            style: AppTexto.cuerpo.copyWith(
+            // UI136-06: importes con cifras tabulares (tnum).
+            style: AppTexto.conTabulares(AppTexto.cuerpo.copyWith(
                 fontWeight:
                     negrita ? FontWeight.w700 : FontWeight.w400,
-                color: color),
+                color: color)),
           ),
         ],
       ),

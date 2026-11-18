@@ -19,7 +19,6 @@ import 'app_bar.dart';
 import 'arqueo.dart';
 import 'componentes.dart';
 import 'diseno.dart';
-import 'widgets.dart';
 
 class LiquidacionesHistorialScreen extends StatefulWidget {
   const LiquidacionesHistorialScreen({super.key});
@@ -185,7 +184,9 @@ class _LiquidacionesHistorialScreenState
                 ),
                 Text(
                   '${fmtMonto(entregado)} $moneda',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  // UI136-06: cifras tabulares (tnum).
+                  style: AppTexto.conTabulares(
+                      const TextStyle(fontWeight: FontWeight.w700)),
                 ),
                 const SizedBox(width: AppEspacio.sm),
                 // SL-5 G07-8: chip de estado de la casa
@@ -202,8 +203,10 @@ class _LiquidacionesHistorialScreenState
             Text(
               'Esperado: ${fmtMonto(esperado)} $moneda'
               '${arrastre > 0 ? ' · Arrastre: ${fmtMonto(arrastre)} $moneda' : ''}',
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context)),
+              // UI136-06: cifras tabulares (tnum).
+              style: AppTexto.conTabulares(AppTexto.metadato
+                  .copyWith(
+                      color: AppColores.textoSecundario(context))),
             ),
             Text(
               '${fmtFecha('${h['creada_en'] ?? ''}')}'
@@ -232,7 +235,8 @@ class _LiquidacionesHistorialScreenState
       appBar: appBarIron(context, 'Últimas liquidaciones'),
       body: Column(
         children: [
-          const SyncBanner(),
+          // UI136-02: sin SyncBanner propio — el estado de sync
+          // se dice una sola vez, en el marco (Regla 6).
           Padding(
             padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
                 AppEspacio.md, AppEspacio.lg, 0),

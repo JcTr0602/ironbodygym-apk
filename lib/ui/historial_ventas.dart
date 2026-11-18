@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../negocio.dart';
+import '../errores_sync.dart';
 import 'exportar_excel.dart';
 import '../auth.dart';
 import '../localdb.dart';
@@ -23,7 +24,7 @@ import '../cliente_protegido.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
-import 'widgets.dart';
+import 'tarjetas_wa.dart';
 import '../app_log.dart';
 
 /// Totales del historial excluyendo ventas de clientes protegidos
@@ -333,7 +334,7 @@ class _HistorialVentasScreenState
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = '$e');
+      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
     } finally {
       if (mounted && _cargando) {
         setState(() => _cargando = false);
@@ -433,7 +434,9 @@ class _HistorialVentasScreenState
         // lo hace ensureVisible con la medición real del
         // ítem cuando la fila ya existe.
         _scrollCtrl.animateTo(destino > maximo ? maximo : destino,
-            duration: AppMovimiento.larga,
+            // UI136-07: por la guarda de «Reducir movimiento».
+            duration:
+                AppMovimiento.resuelta(context, AppMovimiento.larga),
             curve: AppMovimiento.curva);
         WidgetsBinding.instance.addPostFrameCallback(
             (_) => _irAResaltado(intentos + 1));
@@ -442,8 +445,11 @@ class _HistorialVentasScreenState
     }
     setState(() => _resaltado = id);
     Scrollable.ensureVisible(ctx,
-        // 1.35 (UI-13): duración por el token.
-        duration: AppMovimiento.larga, alignment: 0.5);
+        // 1.35 (UI-13): duración por el token · UI136-07: y
+        // por la guarda de «Reducir movimiento».
+        duration:
+            AppMovimiento.resuelta(context, AppMovimiento.larga),
+        alignment: 0.5);
   }
 
   Future<void> _anular(Map<String, dynamic> v) async {
@@ -488,7 +494,8 @@ class _HistorialVentasScreenState
       ),
       body: Column(
         children: [
-          const SyncBanner(compact: true),
+          // UI136-02: sin SyncBanner propio — el estado de sync
+          // se dice una sola vez, en el marco (Regla 6).
           _filtros(),
           _totales(),
           Expanded(child: _cuerpo()),
@@ -537,7 +544,9 @@ class _HistorialVentasScreenState
   Widget _totalCol(String etiqueta, String valor) {
     return Column(
       children: [
-        Text(valor, style: AppTexto.subtitulo),
+        // UI136-06: cifras tabulares (tnum) en los totales.
+        Text(valor,
+            style: AppTexto.conTabulares(AppTexto.subtitulo)),
         Text(etiqueta, style: AppTexto.secundario),
       ],
     );
@@ -876,8 +885,9 @@ class _HistorialVentasScreenState
             if (!ventaProtegida)
               Text(
                 lineaTotal,
-                style: AppTexto.cuerpo
-                    .copyWith(fontWeight: FontWeight.w600),
+                // UI136-06: cifras tabulares (tnum).
+                style: AppTexto.conTabulares(AppTexto.cuerpo
+                    .copyWith(fontWeight: FontWeight.w600)),
               ),
             if (nota.isNotEmpty && !ventaProtegida)
               Padding(
@@ -965,13 +975,38 @@ class _HistorialVentasScreenState
     // controlador se disponía nada más cerrar el diálogo,
     // con la animación de salida aún reconstruyendo el
     // campo (defecto D-B1-08).
-    await showDialog<void>(
+    // UI136-04: la tarjeta del comprobante con los MISMOS
+    // datos del texto — el reenvío también ofrece la pieza
+    // de marca (motor 136-291…293). Fiado y promo salen de
+    // la fila con la regla de la casa (TJ-14: el fiado
+    // nunca lleva sello PAGADO ni banda de promo).
+    final tarjeta = TarjetaWaComprobante(
+      cliente: '${v['comprador_nombre'] ?? '?'}',
+      titulo: 'Suplemento',
+      producto: '${prod?['nombre'] ?? 'Producto $prodId'}',
+      cantidad: cant,
+      fechaIso: '${v['fecha'] ?? ''}',
+      total: total,
+      moneda: moneda,
+      esFiado: v['es_fiado'] == 1 || v['es_fiado'] == true,
+      conPromo: ventaConPromo(v),
+    );
+    final accion = await showDialog<String>(
       context: context,
       builder: (_) => _DialogoReciboWa(
         texto: texto,
         telefonoInicial: waNum.length == 10 ? waNum.substring(2) : '',
+        tarjeta: tarjeta,
       ),
     );
+    if (accion == 'tarjeta' && mounted) {
+      await mostrarCompartirTarjetaWa(
+        context,
+        tarjeta: tarjeta,
+        texto: texto,
+        nombreArchivo: 'tarjeta_comprobante',
+      );
+    }
   }
 
   /// Detalle expandido de una venta con inscripción: dos bloques,
@@ -1005,7 +1040,9 @@ class _HistorialVentasScreenState
                       style: AppTexto.secundario)),
               Expanded(
                   child: Text(valor,
-                      style: AppTexto.cuerpo)),
+                      // UI136-06: cifras tabulares (tnum).
+                      style: AppTexto.conTabulares(
+                          AppTexto.cuerpo))),
             ],
           ),
         );
@@ -1093,10 +1130,15 @@ class _DialogoReciboWa extends StatefulWidget {
   const _DialogoReciboWa({
     required this.texto,
     required this.telefonoInicial,
+    this.tarjeta,
   });
 
   final String texto;
   final String telefonoInicial;
+
+  /// UI136-04: la tarjeta de marca de esta venta; el diálogo
+  /// la ofrece como «Enviar tarjeta» y devuelve 'tarjeta'.
+  final Widget? tarjeta;
 
   @override
   State<_DialogoReciboWa> createState() => _DialogoReciboWaState();
@@ -1182,6 +1224,14 @@ class _DialogoReciboWaState extends State<_DialogoReciboWa> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cerrar'),
         ),
+        // UI136-04: la pieza de marca, por la hoja de
+        // compartir del sistema (wa.me no adjunta imágenes).
+        if (widget.tarjeta != null)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.image_rounded),
+            label: const Text('Enviar tarjeta'),
+            onPressed: () => Navigator.pop(context, 'tarjeta'),
+          ),
         ElevatedButton.icon(
           icon: const Icon(Icons.send_rounded),
           label: const Text('Enviar por WhatsApp'),

@@ -62,6 +62,12 @@ class _NominaScreenState extends State<NominaScreen> {
   // v1.4.0: sello del pre-cálculo ("Actualizado: ...").
   String _actualizadoEtiqueta = '';
   String _mesEtiqueta = '';
+  // UI136-13: el prefijo YYYY-MM del mes CARGADO en
+  // pantalla. Lo fija _cargarDatos y lo consume la foto de
+  // cierre (antes la foto lo releía del reloj: cruzar la
+  // medianoche del cambio de mes rotulaba los datos del
+  // mes saliente con el nombre del entrante).
+  String _prefCargado = '';
   // v1.3.9: lista de bonos por entrenador [{id, entrenador, monto, nota}]
   List<Map<String, dynamic>> _bonos = [];
   final _tarifaCtrl = TextEditingController();
@@ -132,7 +138,7 @@ class _NominaScreenState extends State<NominaScreen> {
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // (136-802) y se pinta como error con reintento.
       if (mounted && gen == _genCarga) {
-        setState(() => _errorCarga = '$e');
+        setState(() => _errorCarga = mensajeErrorAmable(e));
       }
     } finally {
       if (mounted && gen == _genCarga && _cargando) {
@@ -145,6 +151,7 @@ class _NominaScreenState extends State<NominaScreen> {
     setState(() => _cargando = true);
     final ahora = ahoraHabana();
     final pref = hoyHabanaIso().substring(0, 7); // YYYY-MM
+    _prefCargado = pref;
     _mesEtiqueta = _nombreMes(ahora.month);
     // Misma fuente que "Pagos realizados": clientes únicos con pago
     // este mes. v1.4.0: cálculo compartido en NominaCalc (lo usan
@@ -240,12 +247,18 @@ class _NominaScreenState extends State<NominaScreen> {
   Future<void> _mostrarFotoCierre({String? solo}) async {
     final base = _clientesPagados * _tarifa;
     final porEnt = <String, FilaCierreNomina>{};
-    // Yunque R5-M8-1/M8-6: el mes de la foto es el mes
-    // CARGADO en pantalla (el pref de _cargarDatos), no el
-    // reloj de este instante: cruzar la medianoche del
-    // cambio de mes con la pantalla abierta ya no rotula
-    // los datos del mes viejo con el nombre del nuevo.
-    final prefFoto = hoyHabanaIso().substring(0, 7);
+    // Yunque R5-M8-1/M8-6 + UI136-13: el mes de la foto es
+    // el mes CARGADO en pantalla (_prefCargado, fijado por
+    // _cargarDatos), no el reloj de este instante: cruzar
+    // la medianoche del cambio de mes con la pantalla
+    // abierta ya no rotula los datos del mes viejo con el
+    // nombre del nuevo. (Hasta UI136-13 el código releía
+    // el reloj y este comentario decía lo contrario de lo
+    // que el código hacía; si aún no cargó nada, manda el
+    // reloj.)
+    final prefFoto = _prefCargado.isNotEmpty
+        ? _prefCargado
+        : hoyHabanaIso().substring(0, 7);
     for (final ent in ['duany', 'gabriel']) {
       final persona = _personasAdelantos[ent];
       if (persona == null) continue;
@@ -898,9 +911,7 @@ class _NominaScreenState extends State<NominaScreen> {
         : [claveDestino];
     final destinoLiquidado =
         objetivosDestino.any((c) => _nominaLiquidadaMes[c] == true);
-    return Card(
-      margin: const EdgeInsets.only(bottom: AppEspacio.sm),
-      child: ListTile(
+    return Padding(padding: const EdgeInsets.only(bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
         leading: Icon(
           monto >= 0 ? Icons.add_circle_rounded : Icons.remove_circle_rounded,
           color: colorCifraNomina(monto),
@@ -932,8 +943,7 @@ class _NominaScreenState extends State<NominaScreen> {
               ? null
               : () => _eliminarBono('${b['id']}'),
         ),
-      ),
-    );
+      )));
   }
 
   Future<void> _guardarTarifa() async {
@@ -1195,13 +1205,20 @@ class _NominaScreenState extends State<NominaScreen> {
                               .copyWith(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 8),
-                        Row(
+                        // UI136-08: Wrap en vez de Row — a
+                        // 1,45× etiqueta + campo + botón no
+                        // caben en una línea y la fila
+                        // desbordaba; ahora el campo y el
+                        // botón bajan bajo la etiqueta.
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment:
+                              WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: const Text(
-                                'CUP por cada cliente que pagó:',
-                                style: AppTexto.cuerpo,
-                              ),
+                            const Text(
+                              'CUP por cada cliente que pagó:',
+                              style: AppTexto.cuerpo,
                             ),
                             SizedBox(
                               width: 150,
@@ -1215,7 +1232,6 @@ class _NominaScreenState extends State<NominaScreen> {
                                 controller: _tarifaCtrl,
                               ),
                             ),
-                            const SizedBox(width: 8),
                             BotonPrimario(
                               texto: 'Guardar',
                               cargando: _guardandoTarifa,
@@ -2029,7 +2045,7 @@ class _NominaScreenState extends State<NominaScreen> {
         if (mounted) {
           mostrarSnack(
               context,
-              err is StateError ? err.message : '$err',
+              mensajeErrorAmable(err),
               significado: SignificadoChip.error);
         }
         return;
@@ -2181,8 +2197,8 @@ class _DialogoRegistrarAdelantoState
                   Expanded(
                     child: Text(
                       avisoExceso,
-                      style: AppTexto.metadato
-                          .copyWith(color: AppColores.alerta),
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.alertaTexto(context)),
                     ),
                   ),
                 ],

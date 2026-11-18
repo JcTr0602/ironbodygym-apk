@@ -30,7 +30,6 @@ import 'modal_pin_acceso.dart';
 import 'panel_permisos.dart';
 import 'turnos_hub.dart';
 import 'usuarios.dart';
-import 'widgets.dart';
 import 'componentes.dart';
 
 /// 1.32 (H-RPC-1, Corte A): un resultado de la generación
@@ -118,8 +117,7 @@ class ControlAccesoScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                       AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-                  child: Card(
-                    child: ListTile(
+                  child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
                       leading: Icon(Icons.manage_accounts_rounded,
                           color: AppColores.textoSecundario(context)),
                       title: const Text('Usuarios APK'),
@@ -131,8 +129,7 @@ class ControlAccesoScreen extends StatelessWidget {
                           builder: (_) => const UsuariosScreen(),
                         ),
                       ),
-                    ),
-                  ),
+                    )),
                 ),
                 const Expanded(child: PanelPermisos(embebido: true)),
               ],
@@ -423,7 +420,8 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     }
     return Column(
       children: [
-        const SyncBanner(compact: true),
+        // UI136-02: sin SyncBanner propio — el estado de sync
+        // se dice una sola vez, en el marco (Regla 6).
         Expanded(
           child: _cargando
               ? const EstadoCargando(texto: 'Cargando control de acceso…')
@@ -504,39 +502,11 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               ],
             ),
           ),
-        // v1.4.1 (Pieza 9): estadísticas de adopción y campaña WA.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.bar_chart_rounded, size: 18),
-                  label: const Text('Adopción'),
-                  onPressed: () => Navigator.of(context).push(
-                    RutaIron(
-                      builder: (_) =>
-                          const EstadisticasAdopcionScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.campaign_rounded, size: 18),
-                  label: const Text('Campaña WA'),
-                  onPressed: () => Navigator.of(context).push(
-                    RutaIron(
-                      builder: (_) => const CampanaWaScreen(),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        // v1.4.1 (Pieza 9): estadísticas de adopción y campaña
+        // WA. UI136-03: ya no ocupan una fila fija de botones
+        // sobre la lista — viven en el menú «Más herramientas»
+        // de la fila del buscador (Regla 1: lo ocasional va
+        // plegado; el espacio permanente es de la lista).
         // Tarjetas de conteo filtrables (12-15 + Revocados + Sin acceso)
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -547,29 +517,41 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               _tarjetaFiltro('todos', 'Todos', '${todos.length}',
                   Icons.people_rounded,
                   AppColores.textoSecundario(context)),
-              _tarjetaFiltro('activos', 'Activos', '$activos',
-                  Icons.check_circle_rounded, AppColores.exitoOscuro),
-              _tarjetaFiltro('nunca', 'Nunca han entrado', '$nunca',
-                  Icons.login_rounded,
-                  AppColores.textoSecundario(context)),
-              _tarjetaFiltro('7d', 'Últimos 7 días', '$ult7',
-                  Icons.schedule_rounded, AppColores.infoOscuro),
-              _tarjetaFiltro('bloqueados', 'Bloqueados', '$bloqueados',
-                  Icons.lock_rounded, AppColores.alertaOscuro),
-              _tarjetaFiltro('revocados', 'Revocados', '$revocados',
-                  Icons.block_rounded,
-                  AppColores.textoSecundario(context)),
+              // UI136-09: las tarjetas de conteo en cero no
+              // se construyen (regla de Jc); se quedan si son
+              // la vista activa, para no dejar al usuario en
+              // un filtro sin tarjeta.
+              if (activos > 0 || _vista == 'activos')
+                _tarjetaFiltro('activos', 'Activos', '$activos',
+                    Icons.check_circle_rounded, AppColores.exitoOscuro),
+              if (nunca > 0 || _vista == 'nunca')
+                _tarjetaFiltro('nunca', 'Nunca han entrado', '$nunca',
+                    Icons.login_rounded,
+                    AppColores.textoSecundario(context)),
+              if (ult7 > 0 || _vista == '7d')
+                _tarjetaFiltro('7d', 'Últimos 7 días', '$ult7',
+                    Icons.schedule_rounded, AppColores.infoOscuro),
+              if (bloqueados > 0 || _vista == 'bloqueados')
+                _tarjetaFiltro('bloqueados', 'Bloqueados', '$bloqueados',
+                    Icons.lock_rounded, AppColores.alertaOscuro),
+              if (revocados > 0 || _vista == 'revocados')
+                _tarjetaFiltro('revocados', 'Revocados', '$revocados',
+                    Icons.block_rounded,
+                    AppColores.textoSecundario(context)),
               // 1.25 T88: si la consulta de sin-acceso
               // FALLO, el contador dice «sin consultar» —
               // nunca un 0 falso (la lista ya lo distingue
               // con _sinAccesoFallo; la tarjeta no).
-              _tarjetaFiltro('sinacceso', 'Sin acceso',
-                  _sinAccesoFallo
-                      ? 'sin consultar'
-                      : '${_sinAcceso.length}',
-                  Icons.person_add_rounded,
-                  AppColores.naranjaOscuro,
-                  valorEsTexto: _sinAccesoFallo),
+              if (_sinAccesoFallo ||
+                  _sinAcceso.isNotEmpty ||
+                  _vista == 'sinacceso')
+                _tarjetaFiltro('sinacceso', 'Sin acceso',
+                    _sinAccesoFallo
+                        ? 'sin consultar'
+                        : '${_sinAcceso.length}',
+                    Icons.person_add_rounded,
+                    AppColores.naranjaOscuro,
+                    valorEsTexto: _sinAccesoFallo),
             ],
           ),
         ),
@@ -617,6 +599,51 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                 tooltip: 'Recargar',
                 onPressed: _cargar,
               ),
+              // UI136-03: herramientas ocasionales (adopción
+              // y campaña) tras el menú, no en fila fija.
+              PopupMenuButton<String>(
+                popUpAnimationStyle: estiloAparicionMenu,
+                icon: const Icon(Icons.more_horiz_rounded),
+                tooltip: 'Más herramientas',
+                onSelected: (v) {
+                  if (v == 'adopcion') {
+                    Navigator.of(context).push(
+                      RutaIron(
+                        builder: (_) =>
+                            const EstadisticasAdopcionScreen(),
+                      ),
+                    );
+                  } else if (v == 'campana') {
+                    Navigator.of(context).push(
+                      RutaIron(
+                        builder: (_) => const CampanaWaScreen(),
+                      ),
+                    );
+                  }
+                },
+                itemBuilder: (ctx) => const [
+                  PopupMenuItem(
+                    value: 'adopcion',
+                    child: Row(
+                      children: [
+                        Icon(Icons.bar_chart_rounded, size: 18),
+                        SizedBox(width: 8),
+                        Text('Adopción'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'campana',
+                    child: Row(
+                      children: [
+                        Icon(Icons.campaign_rounded, size: 18),
+                        SizedBox(width: 8),
+                        Text('Campaña WA'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -632,24 +659,20 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
             children: [
               Flexible(child: _botonFiltrosAcceso()),
               const Spacer(),
+              // UI136-03: el contador vive en esta fila —
+              // antes ocupaba una fila propia sobre la lista.
+              Text(
+                _vista == 'sinacceso'
+                    ? '${sinAccesoFiltrados.length} sin acceso'
+                    : '${filtrados.length} accesos',
+                style: AppTexto.secundario,
+              ),
               if (_hayFiltros)
                 TextButton(
                   onPressed: _limpiarFiltros,
                   child: const Text('Limpiar'),
                 ),
             ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              _vista == 'sinacceso'
-                  ? '${sinAccesoFiltrados.length} clientes sin acceso'
-                  : '${filtrados.length} accesos',
-              style: AppTexto.secundario,
-            ),
           ),
         ),
         const SizedBox(height: AppEspacio.sm),
@@ -662,13 +685,12 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.sm),
-            child: Card(
-              color: AppColores.alerta.withValues(alpha: 0.12),
-              // 1.36 H-B3 (136-772): las acciones van DEBAJO
-              // del texto en un Wrap — como trailing de un
-              // ListTile desbordaban a 360 dp con texto
-              // grande.
-              child: Padding(
+            // 1.36 H-B3 (136-772): las acciones van DEBAJO
+            // del texto en un Wrap — como trailing de un
+            // ListTile desbordaban a 360 dp con texto
+            // grande · UI136-14: Tarjeta de la casa.
+            child: Tarjeta(
+                color: AppColores.alerta.withValues(alpha: 0.12),
                 padding: const EdgeInsets.all(AppEspacio.md),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -704,9 +726,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                       ],
                     ),
                   ],
-                ),
-              ),
-            ),
+                ),),
           ),
         if (_vista == 'sinacceso' && selVisibles.isNotEmpty)
           SafeArea(
@@ -760,7 +780,9 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           });
         },
         child: Container(
-          width: 108,
+          // UI136-08: 120 dp (antes 108) para que la etiqueta
+          // a dos líneas y el valor respiren a 1,45×.
+          width: 120,
           padding: const EdgeInsets.all(AppEspacio.md),
           decoration: BoxDecoration(
             color: seleccionada
@@ -779,13 +801,23 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               // (1.36 H-B4 136-883) un valor que no es cifra
               // («sin consultar») va en estilo métrico menor
               // y con tooltip que lo explica.
+              // UI136-08: el valor encoge con FittedBox en
+              // vez de cortarse («sin consultar», cifras
+              // largas) con la escala de letra grande.
               valorEsTexto
                   ? Tooltip(
                       message:
                           'La consulta falló: aún no se sabe cuántos son',
-                      child: Text(valor, style: AppTexto.metadato),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(valor, style: AppTexto.metadato),
+                      ),
                     )
-                  : Text(valor, style: AppTexto.tituloPagina),
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child:
+                          Text(valor, style: AppTexto.tituloPagina),
+                    ),
               Text(etiqueta,
                   style: AppTexto.minuscula,
                   textAlign: TextAlign.center,
@@ -843,8 +875,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     final ultimo = a.ultimoAccesoEn == null
         ? 'Nunca ha entrado'
         : 'Entró ${tiempoRelativo(a.ultimoAccesoEn!.toIso8601String())}';
-    return Card(
-      child: ListTile(
+    return Tarjeta(padding: EdgeInsets.zero, child: ListTile(
         title: Row(
           children: [
             Flexible(
@@ -858,9 +889,23 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
             ],
           ],
         ),
-        subtitle: Text(
-          '${a.telefono} · $ultimo'
-          '${a.pinPendiente ? ' · PIN sin cambiar' : ''}',
+        // UI136-08: el chip de estado vive en el subtítulo;
+        // el trailing queda solo con botones icono y el
+        // nombre gana el ancho (a 1,45× los tres controles
+        // lo estrangulaban).
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${a.telefono} · $ultimo'
+              '${a.pinPendiente ? ' · PIN sin cambiar' : ''}',
+            ),
+            const SizedBox(height: 4),
+            ChipEstado.semantico(
+              texto: chipTexto,
+              significado: chipSignificado,
+            ),
+          ],
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -871,10 +916,6 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                 tooltip: 'Desbloquear',
                 onPressed: () => _desbloqueoRapido(a),
               ),
-            ChipEstado.semantico(
-              texto: chipTexto,
-              significado: chipSignificado,
-            ),
             IconButton(
               icon: const Icon(Icons.more_vert_rounded, size: 20),
               tooltip: 'Opciones rápidas',
@@ -883,8 +924,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           ],
         ),
         onTap: () => _abrirFicha(a),
-      ),
-    );
+      ));
   }
 
   Future<void> _abrirFicha(AccesoCliente a) async {
@@ -1028,8 +1068,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         }
         final c = lista[i - (sellada ? 1 : 0)];
         final sel = _seleccion.contains(c.clienteId);
-        return Card(
-          child: ListTile(
+        return Tarjeta(padding: EdgeInsets.zero, child: ListTile(
             // (1.36 H-B4 136-884) la fila entera selecciona.
             onTap: () {
               setState(() {
@@ -1084,8 +1123,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               child: Text(
                   _generandoAcceso ? 'Generando…' : 'Generar PIN'),
             ),
-          ),
-        );
+          ));
       },
     );
   }
@@ -1263,9 +1301,13 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                 style: AppTexto.secundario,
               ),
               const SizedBox(height: AppEspacio.md),
-              Flexible(
+              // UI136-11: altura acotada y scroll real —
+              // el Flexible+shrinkWrap dentro de la Column
+              // mínima reventaba con muchos resultados o
+              // pantallas bajas.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
                 child: ListView.builder(
-                  shrinkWrap: true,
                   itemCount: resultados.length,
                   itemBuilder: (ctx, i) {
                     final r = resultados[i];

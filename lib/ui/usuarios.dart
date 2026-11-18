@@ -120,7 +120,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     } catch (e) {
       AppLog.error('usuarios', 'lectura_local_fallo', d: '$e');
       // (136-802) la lectura local falló: error con reintento.
-      if (mounted) setState(() => _errorCarga = '$e');
+      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
       _pintar(const [], pullFallo: _pullFallo || pullFallo);
       return;
     }
@@ -273,6 +273,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             label: const Text('Copiar'),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColores.naranja,
+              foregroundColor: AppColores.sobreMarca,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadio.md),
               ),
@@ -804,6 +805,7 @@ class _DialogoNuevaContrasenaState
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColores.naranja,
+              foregroundColor: AppColores.sobreMarca,
               shape: RoundedRectangleBorder(
                 borderRadius:
                     BorderRadius.circular(AppRadio.md),
@@ -889,6 +891,7 @@ class _DialogoCrearUsuarioState extends State<_DialogoCrearUsuario> {
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColores.naranja,
+              foregroundColor: AppColores.sobreMarca,
               shape: RoundedRectangleBorder(
                 borderRadius:
                     BorderRadius.circular(AppRadio.md),

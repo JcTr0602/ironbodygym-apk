@@ -966,12 +966,17 @@ class _ServiciosEstadisticasScreenState
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          SizedBox(
-            width: 92,
+          // UI136-08: proporciones en vez del ancho fijo de
+          // 92 dp — a 1,45× «Miércoles» y el importe se
+          // truncaban; el valor gana una segunda línea.
+          Flexible(
+            flex: 2,
             child: Text(etiqueta,
                 style: AppTexto.cuerpo, overflow: TextOverflow.ellipsis),
           ),
+          const SizedBox(width: AppEspacio.sm),
           Expanded(
+            flex: 3,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppRadio.sm),
               child: LinearProgressIndicator(
@@ -988,7 +993,9 @@ class _ServiciosEstadisticasScreenState
           // ellipsis y cifras tabulares (un monto largo
           // desbordaba la fila).
           Flexible(
+            flex: 3,
             child: Text(valor,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: AppTexto.conTabulares(AppTexto.cuerpo)),
           ),
@@ -1078,6 +1085,11 @@ class _ServiciosEstadisticasScreenState
       ),
     );
   }
+
+  /// UI136-09: ¿el valor viene en cero? (numérico o texto;
+  /// nulo cuenta como cero).
+  bool _esCero(dynamic v) =>
+      v is num ? v == 0 : (num.tryParse('$v') ?? 0) == 0;
 
   Widget _fila(String etiqueta, String valor, {bool negrita = false}) {
     return Padding(
@@ -1178,7 +1190,15 @@ class _ServiciosEstadisticasScreenState
             children: [
               Text(titulo, style: AppTexto.metadato),
               const SizedBox(height: 4),
-              Text(valor, style: AppTexto.titulo),
+              // UI136-06/08: el valor del KPI con cifras
+              // tabulares (tnum) y FittedBox, para que no se
+              // corte con la escala de letra a 1,45×.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(valor,
+                    style: AppTexto.conTabulares(AppTexto.titulo)),
+              ),
               const SizedBox(height: 4),
               if (delta == null)
                 Text(
@@ -1327,10 +1347,16 @@ class _ServiciosEstadisticasScreenState
               _fila('Rendimiento del bote',
                   '${e.value['rendimiento']} dosis'),
               _fila('Dosis servidas', '${e.value['servidas']}'),
-              _fila('Casa', '${e.value['casa']}'),
-              _fila('Mermas', '${e.value['merma']}'),
-              _fila('Cortesías', '${e.value['cortesia']}'),
-              _fila('Consumo del staff', '${e.value['staff']}'),
+              // UI136-09: el detalle en cero no aparece
+              // (regla de Jc).
+              if (!_esCero(e.value['casa']))
+                _fila('Casa', '${e.value['casa']}'),
+              if (!_esCero(e.value['merma']))
+                _fila('Mermas', '${e.value['merma']}'),
+              if (!_esCero(e.value['cortesia']))
+                _fila('Cortesías', '${e.value['cortesia']}'),
+              if (!_esCero(e.value['staff']))
+                _fila('Consumo del staff', '${e.value['staff']}'),
               // v1.13.0 (ajuste 6): punto de equilibrio y margen %
               // con guarda NaN: bote nuevo o solo Casa/mermas →
               // «Pendiente de primeras ventas», nunca división
@@ -1372,6 +1398,14 @@ class _ServiciosEstadisticasScreenState
   Widget _tarjetaInversion() {
     final b = _b;
     String cup(String k) => '${fmtMonto(b[k])} CUP';
+    // UI136-09: fila de detalle que solo aparece con
+    // movimiento (regla de Jc: en cero no aparece). Los
+    // totales de la tarjeta (ingresos, margen, neto) se
+    // quedan siempre: son el resumen, no el ruido.
+    Widget filaSi(String etiqueta, String clave) =>
+        _esCero(b[clave])
+            ? const SizedBox.shrink()
+            : _fila(etiqueta, cup(clave));
     return Tarjeta(
       padding: const EdgeInsets.all(AppEspacio.md),
       child: Column(
@@ -1389,26 +1423,29 @@ class _ServiciosEstadisticasScreenState
                   ? 'Inversión en botes (este mes)'
                   : 'Inversión en botes (acumulada)',
               cup('inversion_botes')),
-          _fila(
+          filaSi(
               _periodo == 'mes'
                   ? 'Inversión en agua (este mes)'
                   : 'Inversión en agua (acumulada)',
-              cup('inversion_agua')),
+              'inversion_agua'),
           const Divider(height: 20),
           _fila('Ingresos por dosis', cup('ing_sin')),
-          _fila('Ingresos dosis con agua', cup('ing_con')),
-          _fila('Ingresos pomos sueltos', cup('ing_agua')),
+          filaSi('Ingresos dosis con agua', 'ing_con'),
+          filaSi('Ingresos pomos sueltos', 'ing_agua'),
           _fila('Ingresos totales', cup('ingresos'), negrita: true),
           const Divider(height: 20),
           _fila('Costo de dosis vendidas', cup('costo_dosis')),
-          _fila('Costo del agua vendida', cup('costo_agua')),
-          _fila('Mermas (a costo)', cup('mermas_costo')),
+          filaSi('Costo del agua vendida', 'costo_agua'),
+          filaSi('Mermas (a costo)', 'mermas_costo'),
           _fila('Margen', cup('margen'), negrita: true),
-          _fila('Comisión a entrenadores', cup('comision')),
+          filaSi('Comisión a entrenadores', 'comision'),
           _fila('Neto del dueño', cup('neto_dueno'), negrita: true),
           const Divider(height: 20),
-          _fila('Casa: ${(b['casa_n'] as int?) ?? 0} consumos (a costo)',
-              cup('casa_costo')),
+          if (!_esCero(b['casa_costo']) ||
+              ((b['casa_n'] as int?) ?? 0) > 0)
+            _fila(
+                'Casa: ${(b['casa_n'] as int?) ?? 0} consumos (a costo)',
+                cup('casa_costo')),
           _fila('Margen medio por dosis', cup('margen_medio')),
           _fila('% de dosis con agua',
               '${((b['pct_con_agua'] as double?) ?? 0).toStringAsFixed(0)} %'),

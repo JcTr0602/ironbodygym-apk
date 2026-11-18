@@ -137,11 +137,6 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   // (antes cada venta releía y ordenaba TODO el espejo sin
   // indicador; la caché se invalida en cada _cargar).
   List<Map<String, dynamic>>? _clientesCache;
-  // 1.28 (M3-B4): ops de Servicios de HOY aún en la cola: el
-  // sello de frescura del cuadre («incluye N por
-  // sincronizar»). Las ventas en cola ya componen la lista
-  // de hoy (M3-C5); el sello cuenta TODAS las ops del día.
-  int _opsColaHoy = 0;
   // 1.29 (Oleada 4, FB-09): estado de MI petición de relleno
   // para el suplemento del pomo seleccionado (espejo u op aún
   // en cola). Con petición viva, la banda de pomo bajo enseña
@@ -325,15 +320,11 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       ..sort((a, b) =>
           ((b['id'] as num?)?.toInt() ?? 0)
               .compareTo((a['id'] as num?)?.toInt() ?? 0));
-    // 1.28 (M3-C5 + B4): la cola de Servicios de hoy compone
+    // 1.28 (M3-C5): la cola de Servicios de hoy compone
     // la pantalla: las VENTAS aún sin espejar entran en la
     // lista con su marca «en cola» (hasta hoy una venta
-    // offline no tenía fila: ni se veía ni se podía revisar),
-    // y el conteo de ops del día alimenta el sello de
-    // frescura del cuadre.
+    // offline no tenía fila: ni se veía ni se podía revisar).
     final opsCola = await opsPendientesServicios();
-    final opsColaHoy =
-        contarOpsServiciosEnCola(opsCola, desde: hoy, hasta: hoy).total;
     final uuidsEspejo = <String>{
       for (final v in ventasHoyEspejo)
         if ('${v['op_uuid'] ?? ''}'.trim().isNotEmpty)
@@ -398,7 +389,6 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       _cuadre = cuadre;
       _cuadreGym = cuadreGym;
       _ventasHoy = ventasHoy;
-      _opsColaHoy = opsColaHoy;
       _reversadas = reversadas;
       _cargando = false;
       _errorCarga = false;
@@ -995,7 +985,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             // AnimatedSwitcher al cambiar (antes saltaba por
             // setState sin transición).
             AnimatedSwitcher(
-              duration: AppMovimiento.corta,
+              // UI136-07: por la guarda de «Reducir movimiento».
+              duration: AppMovimiento.resuelta(
+                  context, AppMovimiento.corta),
               child: Text('$valor',
                   key: ValueKey('$etiqueta-$valor'),
                   style: AppTexto.cuerpo.copyWith(
@@ -1797,7 +1789,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           // AnimatedSwitcher (antes la lista cambiaba al
           // instante, en seco).
           child: AnimatedSwitcher(
-            duration: AppMovimiento.media,
+            // UI136-07: por la guarda de «Reducir movimiento».
+            duration:
+                AppMovimiento.resuelta(context, AppMovimiento.media),
             child: KeyedSubtree(
               key: ValueKey('dia-$_diaVista'),
               child: _diaVista == 0
@@ -2708,44 +2702,40 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   ],
                 ),
               ),
-              Expanded(
-                child: Column(
-                  children: [
-                    Icon(Icons.local_drink_rounded, size: 20, color: AppColores.textoSecundario(context)),
-                    Text('$aguaSuelta',
-                        style: AppTexto.titulo),
-                    Text('Pomos sueltos',
-                        style: AppTexto.metadato),
-                  ],
+              // UI136-09: la columna en cero no aparece
+              // (regla de Jc); «Dosis hoy» es la principal
+              // y se queda siempre.
+              if (aguaSuelta > 0)
+                Expanded(
+                  child: Column(
+                    children: [
+                      Icon(Icons.local_drink_rounded, size: 20, color: AppColores.textoSecundario(context)),
+                      Text('$aguaSuelta',
+                          style: AppTexto.titulo),
+                      Text('Pomos sueltos',
+                          style: AppTexto.metadato),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: Column(
-                  children: [
-                    Icon(Icons.home_rounded, size: 20, color: AppColores.textoSecundario(context)),
-                    Text('$casaN',
-                        style: AppTexto.titulo),
-                    Text('Cuenta Casa',
-                        style: AppTexto.metadato),
-                  ],
+              if (casaN > 0)
+                Expanded(
+                  child: Column(
+                    children: [
+                      Icon(Icons.home_rounded, size: 20, color: AppColores.textoSecundario(context)),
+                      Text('$casaN',
+                          style: AppTexto.titulo),
+                      Text('Cuenta Casa',
+                          style: AppTexto.metadato),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
-          // 1.28 (M3-B4): sello de frescura del cuadre. El
-          // cuadre YA compone espejo + cola (sus cifras
-          // incluyen estas ops); el sello lo dice para que
-          // nadie lo tome por definitivo mientras el teléfono
-          // aún no sube.
-          if (_opsColaHoy > 0) ...[
-            const SizedBox(height: 10),
-            ChipEstado.semantico(
-              texto: 'Incluye $_opsColaHoy '
-                  'operacion${_opsColaHoy == 1 ? '' : 'es'} por sincronizar',
-              significado: SignificadoChip.info,
-              icono: Icons.sync_rounded,
-            ),
-          ],
+          // UI136-02: fuera el sello «incluye N por
+          // sincronizar» del cuadre — el estado de sync se
+          // dice una sola vez, en el marco (Regla 6). Las
+          // cifras del cuadre siguen componiendo espejo +
+          // cola, como siempre.
           // Rediseño 1.18 (Jc 2026-10-29): Estadísticas y
           // Ranking bajan del AppBar a enlaces con texto aquí.
           // Ranking: dueño siempre; entrenador solo con su
@@ -2856,9 +2846,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         insignia = 'Registrada por el dueño a tu nombre';
       }
     }
-    final tarjeta = Card(
-      margin: const EdgeInsets.only(bottom: AppEspacio.sm),
-      child: ListTile(
+    final tarjeta = Padding(padding: const EdgeInsets.only(bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
         onTap: () => _detalleVenta(v),
         leading: Icon(
           esReverso
@@ -2935,8 +2923,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               ),
           ],
         ),
-      ),
-    );
+      )));
     // 1.36 H-B3 (136-724): fuera el Opacity 0.55 global —
     // el estado revertido lo dicen el chip y el tachado del
     // importe, con el contraste del resto intacto.
@@ -3019,13 +3006,12 @@ class _DialogoClienteState extends State<_DialogoCliente> {
     return DialogoApp(
       titulo: 'Cliente del gym',
       iconoTitulo: Icons.person_search_rounded,
-      // 1.36 H-B3 (136-724): el contenido se acolcha con los
-      // viewInsets — con el teclado abierto (autofocus) los
-      // resultados y el Cancelar quedaban tapados.
-      contenido: Padding(
-        padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SizedBox(
+      // 1.36 H-B3 (136-724) ponía aquí un Padding propio
+      // con los viewInsets; UI136-11 lo retira: DialogoApp
+      // es un AlertDialog y la ruta del diálogo YA acolcha
+      // sobre el teclado — la compensación propia la
+      // duplicaba y encogía el área útil.
+      contenido: SizedBox(
         width: double.maxFinite,
         height: 380,
         child: Column(
@@ -3103,7 +3089,6 @@ class _DialogoClienteState extends State<_DialogoCliente> {
             ),
           ],
         ),
-        ),
       ),
       acciones: [
         TextButton(
@@ -3174,7 +3159,10 @@ class _FotoPomoServiciosState extends State<_FotoPomoServicios> {
               if (wasSynchronouslyLoaded) return child;
               return AnimatedOpacity(
                 opacity: frame == null ? 0 : 1,
-                duration: AppMovimiento.corta,
+                // UI136-07: por la guarda de «Reducir
+                // movimiento» (el ctx del frameBuilder).
+                duration:
+                    AppMovimiento.resuelta(ctx, AppMovimiento.corta),
                 child: child,
               );
             },
@@ -3312,7 +3300,11 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
       // diálogo es el nombre único del producto.
       titulo: etiquetaTipoServicio(tipo),
       iconoTitulo: Icons.bolt_rounded,
-      contenido: Column(
+      // UI136-11: el contenido rueda — en pantallas bajas
+      // o con la escala de letra grande, la Column sin
+      // scroll desbordaba el diálogo.
+      contenido: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -3549,7 +3541,8 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               ),
             ],
           ),
-        ],
+          ],
+        ),
       ),
       acciones: [
         TextButton(

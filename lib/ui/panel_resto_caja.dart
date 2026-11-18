@@ -236,7 +236,7 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
       // (136-802) el fallo se pinta, no se traga.
       if (mounted) {
         setState(() {
-          _errorCarga = '$e';
+          _errorCarga = mensajeErrorAmable(e);
           _cargando = false;
         });
       }
@@ -480,7 +480,7 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
       // (136-802) el fallo se pinta, no se traga.
       if (mounted) {
         setState(() {
-          _errorCarga = '$e';
+          _errorCarga = mensajeErrorAmable(e);
           _cargando = false;
         });
       }
@@ -562,7 +562,10 @@ class _AdelantosListaScreenState extends State<AdelantosListaScreen> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                             '${f['entrenador_nombre'] ?? f['entrenador'] ?? '—'} · '
-                            '${((f['monto'] as num?)?.toDouble() ?? 0).toStringAsFixed(0)} CUP',
+                            // UI136-17: el formateador de la
+                            // casa (fmtMonto), como el resto
+                            // del archivo — no el crudo.
+                            '${fmtMonto((f['monto'] as num?)?.toDouble() ?? 0)} CUP',
                             style: AppTexto.cuerpo),
                         subtitle: Text(
                             // SL-5 G07-5: fecha habanera con
@@ -676,7 +679,7 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
       if (mounted && gen == _generacion) {
         // (136-802) el fallo se pinta, no se traga.
         setState(() {
-          _errorCarga = '$e';
+          _errorCarga = mensajeErrorAmable(e);
           _cargando = false;
         });
       }
@@ -826,7 +829,14 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
                   const SizedBox(height: 12),
                   const Text('Desglose por concepto',
                       style: AppTexto.titulo),
-                  for (final c in kConceptosC5)
+                  // UI136-09: los conceptos sin movimiento
+                  // no pintan su tarjeta en cero (regla de
+                  // Jc); «plus» se queda siempre: su tarjeta
+                  // es de estado (consulta al servidor), no
+                  // una fila de importe. Si todo está en
+                  // cero, manda el EstadoVacio de arriba.
+                  for (final c in kConceptosC5.where((c) =>
+                      c == 'plus' || (r.porConcepto[c] ?? 0) != 0))
                     Tarjeta(
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -924,7 +934,7 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorCarga = '$e';
+          _errorCarga = mensajeErrorAmable(e);
           _cargando = false;
         });
       }
