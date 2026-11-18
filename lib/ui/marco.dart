@@ -261,7 +261,7 @@ class CabeceraMarco extends StatelessWidget {
                 ctx, Icons.monitor_heart_rounded, 'Diagnóstico')),
         PopupMenuItem(
             value: 'ayuda',
-            child: _filaMenu(ctx, Icons.help_rounded, 'Ayuda')),
+            child: _filaMenu(ctx, Icons.help_outline_rounded, 'Ayuda')),
         PopupMenuItem(
             value: 'tema',
             child: _filaMenu(

@@ -181,7 +181,11 @@ void main() {
     });
     test('semáforo en el avatar e icono de notas en la fila', () {
       expect(buscar, contains('colorBorde: colorSemaforo'));
-      expect(buscar, contains('Icons.sticky_note_2_outlined'));
+      // Integración 1.36: la expectativa pasa a la variante
+      // canónica del catálogo IconosCasa (la rama de iconos
+      // jubiló el sticky_note_2_outlined en buscar.dart y
+      // dejó esta actualización nombrada en su informe §8).
+      expect(buscar, contains('IconosCasa.nota'));
       expect(buscar, contains('tieneNotas'));
     });
     test('menú rápido, WhatsApp directo y cadena de avisos', () {

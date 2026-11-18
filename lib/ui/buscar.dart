@@ -2593,7 +2593,7 @@ class _FilaClienteState extends State<_FilaCliente> {
                       ),
                       if (tieneNotas) ...[
                         const SizedBox(width: 6),
-                        Icon(Icons.sticky_note_2_outlined,
+                        Icon(IconosCasa.nota,
                             size: 15,
                             color: AppColores.textoSecundario(
                                 context)),

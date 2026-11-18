@@ -233,7 +233,7 @@ const catalogoFuncionesPanel = <FuncionPanel>[
       id: 'permisos_explicados',
       titulo: 'Permisos explicados',
       sinonimos: ['qué significa cada permiso', 'ayuda de permisos'],
-      icono: Icons.help_rounded),
+      icono: Icons.help_outline_rounded),
   // Tienda.
   FuncionPanel(
       id: 'suplementos',
@@ -646,6 +646,11 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
   Widget _filaCliente(Map<String, dynamic> c) {
     // 1.36 H-B2 (136-577): la MISMA fila de cliente que la
     // lupa y Buscar (FilaCliente), no un ListTile propio.
+    // La auditoría de avatares 1.36 pedía aquí la miniatura
+    // con foto (la fila se quedaba en iniciales): FilaCliente
+    // ya pinta la foto cuando existe (AvatarCliente con el
+    // File resuelto) y la inicial solo como respaldo, así
+    // que la forma del principal cumple las dos intenciones.
     return FilaCliente(
       cliente: c,
       desambiguar: !esVistaProtegida(c),

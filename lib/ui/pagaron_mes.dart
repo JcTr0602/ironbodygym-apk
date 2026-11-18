@@ -514,7 +514,11 @@ class _ClienteAvatarThumbState extends State<ClienteAvatarThumb> {
     }
     // UI136-10: sin foto, la inicial del cliente sobre el
     // tinte de éxito (antes un ✓ fijo para todos: el avatar
-    // es la foto y la letra solo es el respaldo).
+    // es la foto y la letra solo es el respaldo). La rama
+    // de iconos proponía aquí la silueta de persona sobre
+    // tinte naranja porque su base no recibía el nombre;
+    // con el nombre disponible manda la inicial (regla de
+    // Jc) y la insignia suelta desaparece en ambas formas.
     final nombre = widget.nombre.trim();
     return CircleAvatar(
       backgroundColor: AppColores.exito.withValues(alpha: 0.15),

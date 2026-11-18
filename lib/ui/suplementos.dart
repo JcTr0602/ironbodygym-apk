@@ -1792,7 +1792,9 @@ class _TarjetaSuplemento extends StatelessWidget {
   /// 1.36 H-B3 (136-769): el par inverso del tema
   /// (inverseSurface/onInverseSurface), pensado para
   /// flotar sobre contenido en ambos temas — fuera el
-  /// black87/white fijos.
+  /// black87/white fijos. El glifo es el canónico de
+  /// galería del catálogo IconosCasa (auditoría de
+  /// iconos 1.36), no el outlined suelto.
   Widget _marcaGenerica() => Builder(builder: (context) {
         final esquema = Theme.of(context).colorScheme;
         return Container(
@@ -1805,7 +1807,7 @@ class _TarjetaSuplemento extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.photo_library_outlined,
+              Icon(IconosCasa.galeria,
                   size: 11, color: esquema.onInverseSurface),
               const SizedBox(width: 4),
               Text('Foto genérica',

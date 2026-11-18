@@ -104,8 +104,12 @@ void main() {
     expect(find.text('Alfa'), findsOneWidget);
     expect(find.text('Gamma'), findsOneWidget);
     // Un solo radio marcado: el de la opción vigente.
-    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
-    expect(find.byIcon(Icons.radio_button_unchecked), findsNWidgets(2));
+    // Integración 1.36: la pareja de radios de componentes
+    // pasó a la familia rounded (rama de iconos); la
+    // expectativa busca la variante canónica, como dejó
+    // nombrado el informe de iconos §8.
+    expect(find.byIcon(Icons.radio_button_checked_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.radio_button_unchecked_rounded), findsNWidgets(2));
     await t.tap(find.byTooltip('Cerrar'));
     await t.pumpAndSettle();
     expect(find.byType(HojaAccion), findsNothing);

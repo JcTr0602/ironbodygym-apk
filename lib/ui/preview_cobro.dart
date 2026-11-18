@@ -71,6 +71,14 @@ class PreviewCobroScreen extends StatefulWidget {
   /// conservan Confirmar/Cancelar de siempre.
   final bool permiteCambiar;
 
+  /// Auditoría de iconos/avatares 1.36: referencias de la
+  /// foto del cliente (espejo `clientes`), si el flujo las
+  /// resolvió. Con alguna presente, la cabecera del ticket
+  /// pinta la miniatura (AvatarClienteConFoto) en vez de
+  /// quedarse siempre en las iniciales.
+  final String? fotoStorage;
+  final String? fotoLocal;
+
   const PreviewCobroScreen({
     super.key,
     required this.nombreCliente,
@@ -86,6 +94,8 @@ class PreviewCobroScreen extends StatefulWidget {
     this.montoValor,
     this.selloTexto,
     this.permiteCambiar = false,
+    this.fotoStorage,
+    this.fotoLocal,
   });
 
   @override
@@ -116,9 +126,17 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
                       // precio que rigió, siempre visible.
                       Row(
                         children: [
-                          AvatarCliente(
-                              nombre: widget.nombreCliente,
-                              tamano: TamanoAvatar.m),
+                          if (widget.fotoStorage != null ||
+                              widget.fotoLocal != null)
+                            AvatarClienteConFoto(
+                                nombre: widget.nombreCliente,
+                                fotoStorage: widget.fotoStorage,
+                                fotoLocal: widget.fotoLocal,
+                                tamano: TamanoAvatar.m)
+                          else
+                            AvatarCliente(
+                                nombre: widget.nombreCliente,
+                                tamano: TamanoAvatar.m),
                           const SizedBox(width: AppEspacio.md),
                           Expanded(
                             child: Text(widget.nombreCliente,
@@ -682,6 +700,25 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
       }
     }
   }
+  // Auditoría de avatares 1.36: la foto del cliente para
+  // la cabecera del ticket, desde la misma foto del espejo
+  // que usa la recotización; si no se puede leer, el
+  // preview cae a las iniciales de siempre.
+  String? fotoStoragePreview;
+  String? fotoLocalPreview;
+  final clienteIdPreview = (payload['cliente_id'] as num?)?.toInt();
+  if (clienteIdPreview != null) {
+    try {
+      final filasPreview = await LocalDb.instance
+          .mirrorPorIds('clientes', [clienteIdPreview]);
+      if (filasPreview.isNotEmpty) {
+        fotoStoragePreview =
+            filasPreview.first['foto_storage'] as String?;
+        fotoLocalPreview = filasPreview.first['foto_local'] as String?;
+      }
+    } catch (_) {}
+    if (!context.mounted) return ResultadoCobro.cancelado;
+  }
   final monto = (payload['monto'] as num?) ?? 0;
   final vencRaw = '${payload['pagado_hasta'] ?? ''}';
   final respuestaPreview =
@@ -689,6 +726,8 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
     RutaIron(
       builder: (_) => PreviewCobroScreen(
         permiteCambiar: permiteCambiar,
+        fotoStorage: fotoStoragePreview,
+        fotoLocal: fotoLocalPreview,
         nombreCliente: nombreCliente,
         montoTexto: '${fmtMonto(monto)} CUP',
         metodoTexto:
