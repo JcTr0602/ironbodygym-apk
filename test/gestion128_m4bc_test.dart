@@ -88,7 +88,21 @@ void main() {
     });
 
     test('la ventana de medición son 60 días de calendario', () {
-      // 60 días exactos: aún no es pendiente.
+      // Reconciliación 1.36: 136-537 (H-C1) fijó la regla de
+      // la propia etiqueta («Sin medición en 60 días»): el
+      // día 60 exacto YA cuenta como sin medición (>=).
+      // 59 días: aún no es pendiente.
+      expect(
+        pendientesDeFicha(
+          tieneFoto: true,
+          telefonoValido: true,
+          tieneAccesoApp: true,
+          ultimaMedicionEn: DateTime(2026, 9, 9),
+          hoy: hoy,
+        ),
+        isEmpty,
+      );
+      // 60 días exactos: pendiente.
       expect(
         pendientesDeFicha(
           tieneFoto: true,
@@ -97,7 +111,7 @@ void main() {
           ultimaMedicionEn: DateTime(2026, 9, 8),
           hoy: hoy,
         ),
-        isEmpty,
+        [PendienteFicha.sinMedicionReciente],
       );
       // 61 días: pendiente.
       expect(

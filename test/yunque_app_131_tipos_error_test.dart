@@ -47,7 +47,12 @@ void main() {
     expect(src, contains('String? _errorCarga'));
     expect(src, contains('EstadoError('));
     expect(src, contains('onReintentar: _cargar'));
-    expect(src, contains("_errorCarga = '\$e'"));
+    // Reconciliación 1.36: UI136-01 migró las 23 asignaciones
+    // de error crudo a mensajeErrorAmable — la expectativa se
+    // re-apunta al comportamiento mandado (ningún error del
+    // sistema a pantalla).
+    expect(src, contains('_errorCarga = mensajeErrorAmable(e)'));
+    expect(src, isNot(contains("_errorCarga = '\$e'")));
   });
 
   test('A-3/B-3b estructural: las mutaciones y cargas de '

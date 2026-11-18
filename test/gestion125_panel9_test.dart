@@ -31,8 +31,15 @@ void main() {
           antesEdicionCliente(anterior, {'telefono': '51234567'}),
           isEmpty);
     });
-    test('null y cadena vacía cuentan como el mismo vacío', () {
-      expect(antesEdicionCliente(anterior, {'notas': ''}), isEmpty);
+    test('null y cadena vacía NO se funden (136-1069 · GF-108)',
+        () {
+      // Reconciliación 1.36: la fila 136-1069 (GF-108) mandó
+      // distinguir «la fila no traía el campo» de «traía null»
+      // y de «traía cadena vacía» (containsKey + valor crudo):
+      // pasar de null a '' SÍ es un cambio y entra en la foto
+      // con su valor anterior (null).
+      expect(antesEdicionCliente(anterior, {'notas': ''}),
+          {'notas': null});
       final antes = antesEdicionCliente(anterior, {'notas': 'lesión'});
       expect(antes, {'notas': null});
     });

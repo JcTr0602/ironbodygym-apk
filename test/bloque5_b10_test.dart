@@ -77,7 +77,18 @@ void main() {
       final ctor = RegExp(
           r'EdgeInsets\.(all|symmetric|only)\(([\s\S]{0,160}?)\)');
       final ofensores = <String>[];
+      // Excepciones NOMBRADAS (reconciliación 1.36): el
+      // subsistema de imagen de lienzo fijo (tarjeta_imagen,
+      // papel delimitado por 136-263; tarjetas_wa,
+      // 136-291…294) compone sobre papel con escala propia —
+      // misma doctrina que sus excepciones en el censo de
+      // tipografía. La UI viva no tiene excepciones.
+      const excepciones = {
+        'lib/ui/tarjeta_imagen.dart',
+        'lib/ui/tarjetas_wa.dart',
+      };
       for (final f in _dartDeLib()) {
+        if (excepciones.contains(f.path)) continue;
         final src = f.readAsStringSync();
         for (final m in ctor.allMatches(src)) {
           final args = m.group(2)!;

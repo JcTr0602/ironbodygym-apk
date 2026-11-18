@@ -195,8 +195,16 @@ void main() {
       const f =
           FotoAtascos(opsError: 3, opsEnviadas: 1, opsPendientes: 2);
       final hs = clasificarHallazgos(f);
-      expect(hs.length, 3);
+      // Reconciliación 1.36: 136-902 (H-C2) añadió el aviso
+      // ÚNICO «Los conteos son de este teléfono» cuando hay
+      // ops de cualquier clase (antes la advertencia salía
+      // repetida en los tres detalles): son 4 hallazgos, los
+      // 4 de clase auto, y el conteo reparable no cambia.
+      expect(hs.length, 4);
       expect(hs.every((h) => h.clase == ClaseHallazgo.auto), isTrue);
+      expect(
+          hs.any((h) => h.titulo == 'Los conteos son de este teléfono'),
+          isTrue);
       expect(f.reparablesAuto, 6);
     });
 

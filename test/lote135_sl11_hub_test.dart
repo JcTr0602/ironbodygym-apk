@@ -162,7 +162,25 @@ void main() {
     // hoy son DOS («Horario y turnos (patrón y calendario)»,
     // que abre el otro hub con su propio Calendario, y el
     // «Calendario de excepciones» directo).
-    expect(find.textContaining('alendario'), findsOneWidget,
+    // Reconciliación 1.36: la unicidad es de PUERTAS, no de
+    // menciones — el párrafo de ayuda del hub (también en
+    // una Tarjeta, pero sin onTap) nombra el calendario en
+    // prosa y los finders anchos lo contaban como segunda
+    // puerta. Se cuentan solo los textos cuya Tarjeta es
+    // tocable.
+    var puertasCalendario = 0;
+    for (final el in find.textContaining('alendario').evaluate()) {
+      Tarjeta? tarjeta;
+      el.visitAncestorElements((a) {
+        if (a.widget is Tarjeta) {
+          tarjeta = a.widget as Tarjeta;
+          return false;
+        }
+        return true;
+      });
+      if (tarjeta?.onTap != null) puertasCalendario++;
+    }
+    expect(puertasCalendario, 1,
         reason: 'G12-4: una sola puerta al calendario');
     expect(find.text('Calendario de excepciones'), findsOneWidget);
     // La precedencia NO se re-explica en este hub: su única

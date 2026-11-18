@@ -11,6 +11,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/permisos_entrenador.dart';
@@ -21,9 +22,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Reconciliación 1.36: mock del canal de app_links con el
+/// patrón de la casa (campo_c1_panel_candado): Supabase Auth
+/// suscribe el stream de deep links y, sin mock, la
+/// MissingPluginException sin capturar tumbaba el test
+/// según dónde cayera la ventana asíncrona.
+void _mockAppLinks() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockStreamHandler(
+          const EventChannel('com.llfbandit.app_links/events'),
+          MockStreamHandler.inline(onListen: (args, events) {}));
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(
+          const MethodChannel('com.llfbandit.app_links/messages'),
+          (call) async => null);
+}
+
 void main() {
   test('YB-SER-01: sin sesión, vender cierra en falso (fail-closed)',
       () async {
+    _mockAppLinks();
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'http://127.0.0.1:9',
@@ -36,6 +54,7 @@ void main() {
   testWidgets(
       'YB-SER-01: sin permiso, la venta rápida no abre el diálogo '
       'de venta y cierra en falso', (tester) async {
+    _mockAppLinks();
     SharedPreferences.setMockInitialValues({});
     BuildContext? ctx;
     await tester.pumpWidget(MaterialApp(

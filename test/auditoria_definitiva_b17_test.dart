@@ -366,6 +366,19 @@ void main() {
     ]);
     await sembrarFoto('op-aplicada-podada',
         creada: ahoraHabana().subtract(const Duration(days: 90)));
+    // Reconciliación 1.36: desde SP-01 (1.35) la foto subida
+    // solo se marca completada cuando la vinculación aterriza
+    // en el espejo local; en producción el cliente 5 llega con
+    // el pull de su propia inscripción aplicada, así que el
+    // escenario lo siembra en el espejo como ocurre en vivo.
+    // Sin él, la foto queda — correctamente — en error
+    // visible tras la ventana de 24 h, con los bytes
+    // conservados en Storage.
+    await (await LocalDb.instance.db).insert('clientes', {
+      'id': 5,
+      'data': jsonEncode({'id': 5, 'nombre': 'Cliente Cinco'}),
+      'sync_seq': 1,
+    });
 
     await FotosColaService.instance.procesarCola();
 

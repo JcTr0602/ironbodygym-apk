@@ -83,7 +83,11 @@ void main() {
     });
     test('136-333 · esqueleto en la primera carga del Mostrador', () {
       expect(home, contains('home-cargando-esqueleto'));
-      expect(home, contains('SkeletonDashboard()'));
+      // Reconciliación 1.36: el cierre de Aplica-136
+      // (0bad4a6) sustituyó el esqueleto por su variante
+      // .seccion() (altura acotada); la expectativa se
+      // re-apunta a la forma mandada.
+      expect(home, contains('SkeletonDashboard.seccion()'));
     });
     test('136-334 · el banner de sync muestra el fallo guardado', () {
       expect(home, contains('_falloSync!'));

@@ -468,14 +468,23 @@ void main() {
         final texto = tester.widget<Text>(find.text('Cuenta a la Casa'));
         final tinta = texto.style?.color;
         expect(tinta, isNotNull);
-        // La tinta ES el rol de la fundación para el tema.
-        final ctx = tester.element(find.text('Cuenta a la Casa'));
-        expect(tinta, AppColores.alertaTexto(ctx));
-        // Y contra su fondo (tinte de la propia tinta sobre la
-        // superficie) el contraste es de texto legible.
+        // Reconciliación 1.36 (136-1084): la cabecera de la
+        // 1.36 (bloque F, 136-191) ya no pone la insignia sobre
+        // la superficie clara de la cabecera vieja — vive sobre
+        // el VELO GRAFITO del pie de la banda, en ambos temas.
+        // Sobre ese fondo oscuro la tinta legible es el ámbar
+        // brillante (alertaTextoClaro, pensado para superficie
+        // clara, se perdería sobre el velo): la tinta ES
+        // AppColores.alerta, como el código documenta en el
+        // sitio.
+        expect(tinta, AppColores.alerta);
+        // Y contra su fondo real (su propio tinte al 0,18 sobre
+        // el velo grafito) el contraste sigue siendo de texto
+        // legible: el defecto de D-15 (ámbar ilegible sobre
+        // claro) no existe en la composición integrada.
         final fondoEfectivo = Color.alphaBlend(
-            tinta!.withValues(alpha: 0.13),
-            AppColores.superficie(ctx));
+            tinta!.withValues(alpha: 0.18),
+            AppColores.grafitoTactico);
         expect(contraste(tinta, fondoEfectivo),
             greaterThanOrEqualTo(4.0));
         // El botón de foto lleva el icono canónico D-07.

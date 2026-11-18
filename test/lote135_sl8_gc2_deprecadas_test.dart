@@ -67,6 +67,11 @@ const kUsosSyncBannerPillListaBlanca = <String>{
   'lib/ui/venta_suplemento.dart',
   'lib/ui/venta_suplemento_inscripcion.dart',
   // test/ — usos vivos en la suite
+  // Reconciliación 1.36: ui136_02 cita el literal en
+  // aserciones de AUSENCIA/presencia (la pantalla ya no monta
+  // SyncBanner por UI136-02): no es un uso vivo, es la prueba
+  // de la retirada.
+  'test/ui136_02_syncbanner_test.dart',
   'test/bloque5_t8_b11_test.dart',
   'test/delta_1242_test.dart',
   'test/gestion128_m1bc_test.dart',

@@ -1190,7 +1190,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
               ? Tooltip(
                   message: 'Cliente',
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(AppRadio.lg),
                     child: Image.file(
                       File(fotoPath!),
                       width: 32,

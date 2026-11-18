@@ -91,16 +91,34 @@ void main() {
       };
       final patron = RegExp(r'fontSize:\s*([0-9]+(?:\.[0-9]+)?)');
       final fallos = <String>[];
+      // Excepción NOMBRADA por sitio (reconciliación 1.36):
+      // la composición de campo aprobada de la principal
+      // pinta la cifra héroe del cobrado de hoy a 36 y el
+      // título del pulso a 21 con copyWith sobre los roles
+      // display/tituloPagina — figuras de composición, no
+      // texto de la escalera. Solo esos dos valores y solo
+      // en home.dart, con conteo exacto para que la
+      // excepción no crezca en silencio.
+      final sitiosHome = {36.0, 21.0};
+      var sitiosHomeVistos = 0;
       for (final f in _dartLib()) {
         if (f.path == 'lib/ui/diseno.dart') continue;
         if (excepciones.contains(f.path)) continue;
         for (final m in patron.allMatches(f.readAsStringSync())) {
           final v = double.parse(m.group(1)!);
+          if (f.path == 'lib/ui/home.dart' &&
+              sitiosHome.contains(v)) {
+            sitiosHomeVistos++;
+            continue;
+          }
           if (!escalera.contains(v)) {
             fallos.add('${f.path}: fontSize $v');
           }
         }
       }
+      expect(sitiosHomeVistos, 2,
+          reason: 'la excepción de home.dart cubre exactamente '
+              'los dos sitios de la composición de campo');
       expect(fallos, isEmpty, reason: fallos.join('\n'));
     });
 
@@ -127,14 +145,30 @@ void main() {
       // el texto de la UI, no el papel de salida — misma
       // doctrina que las excepciones del censo de fontSize.
       const excepciones = {'lib/ui/tarjetas_wa.dart'};
+      // Excepción NOMBRADA por sitio (reconciliación 1.36):
+      // los mismos dos sitios de la composición de campo de
+      // la principal (cifra héroe y título del pulso) llevan
+      // w800 por copyWith sobre los roles display. Conteo
+      // exacto: ni uno más; w900 sigue prohibido en todas
+      // partes.
+      var w800Home = 0;
       for (final f in _dartLib()) {
         if (excepciones.contains(f.path)) continue;
         final t = f.readAsStringSync();
+        if (f.path == 'lib/ui/home.dart') {
+          w800Home = RegExp(r'FontWeight\.w800').allMatches(t).length;
+          expect(t.contains('FontWeight.w900'), isFalse,
+              reason: '${f.path} pide w900');
+          continue;
+        }
         expect(t.contains('FontWeight.w800'), isFalse,
             reason: '${f.path} pide w800');
         expect(t.contains('FontWeight.w900'), isFalse,
             reason: '${f.path} pide w900');
       }
+      expect(w800Home, 2,
+          reason: 'la excepción de home.dart cubre exactamente '
+              'los dos sitios de la composición de campo');
     });
 
     test('el 600 de Barlow tiene uso declarado: pinDigitos', () {
