@@ -279,6 +279,27 @@ bool actividadVisibleParaEntrenador(
   );
 }
 
+/// ARG136-05: ¿el [detalle] crudo de una actividad nombra
+/// a algún cliente protegido? [nombres] viene ya
+/// normalizado (minúsculas, sin espacios extremos) desde
+/// TODO el espejo de clientes — la pauta de
+/// AuditoriaScreen. La comparación es por CONTENCIÓN: el
+/// detalle es texto libre del servidor («<Nombre> — 2000
+/// CUP (mensual, …)») y el nombre viaja dentro, no como
+/// campo. Cubre las entradas SIN cliente_id rescatable,
+/// que el filtro por id de _cargarDatos no alcanza. Un
+/// nombre compartido por un protegido y un no protegido
+/// retira ambas entradas: ante la duda, la privacidad
+/// manda (el mismo criterio de esNombreProtegido).
+bool detalleNombraProtegido(String detalle, Set<String> nombres) {
+  if (detalle.isEmpty || nombres.isEmpty) return false;
+  final d = detalle.toLowerCase();
+  for (final n in nombres) {
+    if (n.isNotEmpty && d.contains(n)) return true;
+  }
+  return false;
+}
+
 /// (1.36 H-B4 136-995) el monto de una actividad: con las
 /// DOS monedas presentes se muestran las dos (antes el USD
 /// tapaba el CUP y el cobro parecía solo en dólares).
@@ -306,6 +327,85 @@ String montoTxtActividad(double cup, double usd) {
     '$flecha $signo${pct.toStringAsFixed(0)}% vs $etiqueta',
     pct >= 0
   );
+}
+
+/// ARG136-07 (extracción): el rango del período anterior
+/// según el filtro de fecha activo, como función pura —
+/// el State le pasa su filtro, su «ahora» Habana y su
+/// rango elegido. Devuelve (ini, fin, etiqueta) o null si
+/// no aplica.
+(DateTime, DateTime, String)? rangoAnteriorActividad(
+    String filtroFecha, DateTime ahora,
+    {DateTime? rangoIni, DateTime? rangoFin}) {
+  final hoyIni = DateTime(ahora.year, ahora.month, ahora.day);
+  switch (filtroFecha) {
+    case 'hoy':
+      // Corte por hora: ayer hasta la misma hora actual.
+      final ayerIni = hoyIni.subtract(const Duration(days: 1));
+      return (ayerIni, ayerIni.add(Duration(
+          hours: ahora.hour,
+          minutes: ahora.minute,
+          seconds: ahora.second)), 'ayer hasta ahora');
+    case 'ayer':
+      final anteayer = hoyIni.subtract(const Duration(days: 2));
+      return (
+        anteayer,
+        anteayer
+            .add(const Duration(hours: 23, minutes: 59, seconds: 59)),
+        'anteayer'
+      );
+    case '7dias':
+      // ARG136-07: la ventana actual son 7 días naturales
+      // INCLUYENDO hoy (hoy−6…hoy, ver _filtrados): la
+      // anterior son los 7 previos exactos (hoy−13…hoy−7).
+      // Antes el filtro conservaba 8 días y el anterior
+      // cubría 7 desalineados: la etiqueta mentía en los
+      // dos lados.
+      final fin = hoyIni.subtract(const Duration(days: 7));
+      final ini = hoyIni.subtract(const Duration(days: 13));
+      return (
+        ini,
+        fin.add(
+            const Duration(hours: 23, minutes: 59, seconds: 59)),
+        '7 días previos'
+      );
+    case 'mes':
+      final iniMes = DateTime(ahora.year, ahora.month - 1, 1);
+      final finMes = DateTime(ahora.year, ahora.month, 1)
+          .subtract(const Duration(seconds: 1));
+      return (iniMes, finMes, 'mes anterior');
+    case 'rango':
+      if (rangoIni == null || rangoFin == null) return null;
+      final dias = rangoFin.difference(rangoIni).inDays + 1;
+      final fin = DateTime(rangoIni.year, rangoIni.month, rangoIni.day)
+          .subtract(const Duration(seconds: 1));
+      final ini = fin.subtract(Duration(days: dias));
+      return (ini, fin, '$dias días previos');
+    default:
+      return null;
+  }
+}
+
+/// ARG136-07 (extracción): ¿el instante [ts] cae dentro
+/// de [ini, fin]? ini/fin son horas de PARED Habana (se
+/// construyen desde ahoraHabana); el instante se convierte
+/// al mismo marco antes de comparar.
+bool tsEnRangoHabana(String ts, DateTime ini, DateTime fin) {
+  if (ts.length < 10) return false;
+  DateTime dt;
+  try {
+    dt = DateTime.parse(ts);
+  } catch (_) {
+    return false;
+  }
+  // ARG136-07: el instante se juzga en pared Habana
+  // (aHabana), no en crudo contra campos de pared
+  // interpretados en la zona del dispositivo — con el
+  // dispositivo fuera de La Habana, un ts UTC de
+  // madrugada caía en el rango equivocado.
+  final h = aHabana(dt);
+  if (h.isBefore(ini) || h.isAfter(fin)) return false;
+  return true;
 }
 
 /// v1.3.7 (Fase 2, B2): ¿el monto total en CUP pasa el filtro?
@@ -708,6 +808,29 @@ class _ActividadScreenState extends State<ActividadScreen> {
         final id = _clienteIdDe(a);
         return id != null && _protegidosIds.contains(id);
       });
+      // ARG136-05: el filtro por id no alcanza a las
+      // entradas SIN cliente_id rescatable (ni patrón
+      // «cliente NNN» en el detalle): su detalle nombra
+      // al protegido y la tarjeta enseñaba el nombre y el
+      // monto. Se retiran también por NOMBRE protegido,
+      // con el conjunto armado de TODO el espejo (no solo
+      // de los clientes del feed), como AuditoriaScreen.
+      try {
+        final nombresProtegidos = <String>{
+          for (final c in await LocalDb.instance.allMirror('clientes'))
+            if (esVistaProtegida(c, esDueno: esDueno))
+              '${c['nombre'] ?? ''}'.trim().toLowerCase(),
+        }..remove('');
+        if (nombresProtegidos.isNotEmpty) {
+          lista.removeWhere((a) => detalleNombraProtegido(
+              '${a['detalle'] ?? ''}', nombresProtegidos));
+        }
+      } catch (_) {
+        // Sin espejo legible no hay nombres que proteger
+        // que el filtro por id no cubra ya: se sigue con
+        // la lista filtrada por id (fail-closed en lo que
+        // sí se conoce).
+      }
     }
     // v1.2.1: resolver nombres y fotos de clientes para cada item.
     _nombres.clear();
@@ -995,7 +1118,11 @@ class _ActividadScreenState extends State<ActividadScreen> {
             if (dia != ayerStr) return false;
             break;
           case '7dias':
-            final limite = sumarDiasIso(hoyStr, -7);
+            // ARG136-07: «7 días» son 7 días naturales
+            // incluyendo hoy (hoy−6…hoy); con −7 la
+            // ventana conservaba 8 y no casaba con el
+            // rango anterior de la comparativa.
+            final limite = sumarDiasIso(hoyStr, -6);
             if (dia.compareTo(limite) < 0) return false;
             break;
           case 'mes':
@@ -1174,7 +1301,9 @@ class _ActividadScreenState extends State<ActividadScreen> {
   /// el USD no se convierte (solo suma el CUP).
   double _montoCupTotal(Map<String, dynamic> a) {
     final m = _montosDe(a);
-    return m.$1 + (_tasaUsd > 0 ? m.$2 * _tasaUsd : 0);
+    // ARG136-06: la tasa centinela 1.0 no convierte (es
+    // «tasa no indicada», no una tasa real).
+    return m.$1 + (_tasaUsd > 1.0 ? m.$2 * _tasaUsd : 0);
   }
 
   /// v1.3.7 (Fase 2, B2): ¿el item pasa el filtro por monto?
@@ -1980,7 +2109,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
           await _persistirGuardados();
         },
         alGuardarActuales: _guardarFiltroActual,
-        tasaDisponible: _tasaUsd > 0,
+        tasaDisponible: _tasaUsd > 1.0,
       ),
     );
     if (r == null || !mounted) return;
@@ -2460,14 +2589,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
     var total = 0.0;
     for (final a in items) {
       final ts = '${a['ts'] ?? ''}';
-      if (ts.length < 10) continue;
-      DateTime? dt;
-      try {
-        dt = DateTime.parse(ts);
-      } catch (_) {
-        continue;
-      }
-      if (dt.isBefore(ini) || dt.isAfter(fin)) continue;
+      if (!tsEnRangoHabana(ts, ini, fin)) continue;
       double cup = 0, usd = 0;
       if (a['_en_cola'] == true) {
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
@@ -2480,60 +2602,18 @@ class _ActividadScreenState extends State<ActividadScreen> {
         cup = m.$1;
         usd = m.$2;
       }
-      total += cup + (_tasaUsd > 0 ? usd * _tasaUsd : 0);
+      total += cup + (_tasaUsd > 1.0 ? usd * _tasaUsd : 0);
     }
     return total;
   }
 
   /// v1.3.7 (Fase 2, D2): rango del período anterior según el filtro
   /// de fecha activo. Devuelve (ini, fin, etiqueta) o null si no aplica.
-  (DateTime, DateTime, String)? _rangoAnterior() {
-    final ahora = ahoraHabana();
-    final hoyIni =
-        DateTime(ahora.year, ahora.month, ahora.day);
-    switch (_filtroFecha) {
-      case 'hoy':
-        // Corte por hora: ayer hasta la misma hora actual.
-        final ayerIni = hoyIni.subtract(const Duration(days: 1));
-        return (ayerIni, ayerIni.add(Duration(
-            hours: ahora.hour,
-            minutes: ahora.minute,
-            seconds: ahora.second)), 'ayer hasta ahora');
-      case 'ayer':
-        final anteayer = hoyIni.subtract(const Duration(days: 2));
-        return (
-          anteayer,
-          anteayer.add(const Duration(
-              hours: 23, minutes: 59, seconds: 59)),
-          'anteayer'
-        );
-      case '7dias':
-        final fin = hoyIni.subtract(const Duration(days: 8));
-        final ini = hoyIni.subtract(const Duration(days: 14));
-        return (
-          ini,
-          fin.add(const Duration(
-              hours: 23, minutes: 59, seconds: 59)),
-          '7 días previos'
-        );
-      case 'mes':
-        final iniMes = DateTime(ahora.year, ahora.month - 1, 1);
-        final finMes = DateTime(ahora.year, ahora.month, 1)
-            .subtract(const Duration(seconds: 1));
-        return (iniMes, finMes, 'mes anterior');
-      case 'rango':
-        if (_rangoIni == null || _rangoFin == null) return null;
-        final dias =
-            _rangoFin!.difference(_rangoIni!).inDays + 1;
-        final fin = DateTime(
-                _rangoIni!.year, _rangoIni!.month, _rangoIni!.day)
-            .subtract(const Duration(seconds: 1));
-        final ini = fin.subtract(Duration(days: dias));
-        return (ini, fin, '$dias días previos');
-      default:
-        return null;
-    }
-  }
+  /// ARG136-07: la lógica vive en la función pura
+  /// [rangoAnteriorActividad]; esto solo le pasa el estado.
+  (DateTime, DateTime, String)? _rangoAnterior() =>
+      rangoAnteriorActividad(_filtroFecha, ahoraHabana(),
+          rangoIni: _rangoIni, rangoFin: _rangoFin);
 
   /// v1.3.5 (Fase 1, D1): calcula (n_acciones, mapa categoría→CUP, usd)
   /// sobre los items filtrados. O(N) en memoria, cero costo de BD.
@@ -2585,7 +2665,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
     // Total actual en CUP (convierte el USD con la tasa del día).
     final kpi = _kpi(filtrados);
     final actualCup = totalCup +
-        (_tasaUsd > 0 ? kpi.$3 * _tasaUsd : 0);
+        (_tasaUsd > 1.0 ? kpi.$3 * _tasaUsd : 0);
     final previo = _totalEnRango(_items, ant.$1, ant.$2);
     // (1.36 H-B4 136-997) el previo se calcula sobre TODOS
     // los ítems del rango anterior, sin los filtros no
@@ -2997,8 +3077,13 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
           Future<void> elegirRangoSheet() async {
             final ini = await showDatePicker(
               context: context,
-              // initialDate es solo UI y se deja como está (P2#11).
-              initialDate: rIni ?? DateTime.now(),
+              // ARG136-13 (revierte P2#11): initialDate también
+              // va en hora Habana — con el huso del
+              // dispositivo adelantado respecto a La Habana
+              // cerca de medianoche, la hora del dispositivo
+              // caía tras lastDate (AssertionError; en
+              // release, selector degradado).
+              initialDate: rIni ?? ahoraHabana(),
               firstDate: DateTime(2020),
               // P2#11 (Argón): el tope del rango es hoy en Habana.
               lastDate: ahoraHabana(),
@@ -3007,8 +3092,8 @@ class _HojaFiltrosActividadState extends State<_HojaFiltrosActividad> {
             if (ini == null || !context.mounted) return;
             final fin = await showDatePicker(
               context: context,
-              // initialDate es solo UI y se deja como está (P2#11).
-              initialDate: rFin ?? DateTime.now(),
+              // ARG136-13: como el inicial, en hora Habana.
+              initialDate: rFin ?? ahoraHabana(),
               firstDate: ini,
               lastDate: ahoraHabana(),
               helpText: 'Fecha final',

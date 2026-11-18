@@ -1088,8 +1088,11 @@ String textoTotalVenta(double total, String moneda, double? tasa) {
     return '${total.toStringAsFixed(2)} USD'
         '${mostrarCup && cup != null ? ' (≈ ${cup.toStringAsFixed(0)} CUP)' : ''}';
   }
+  // ARG136-06: la rama CUP exige lo mismo que la USD —
+  // tasa > 1.0. Con la tasa centinela 1.0 («no indicada»)
+  // enseñaba una equivalencia falsa «≈ 2000.00 USD».
   return '${total.toStringAsFixed(0)} $moneda'
-      '${hayTasa && moneda == 'CUP' ? ' (≈ ${(total / tasa).toStringAsFixed(2)} USD)' : ''}';
+      '${hayTasa && tasa > 1.0 && moneda == 'CUP' ? ' (≈ ${(total / tasa).toStringAsFixed(2)} USD)' : ''}';
 }
 
 /// Precio oficial (USD) expresado en la moneda de la venta.
@@ -1480,6 +1483,12 @@ bool _esPagoCasa(Map<String, dynamic> p, Set<int> casas) {
   }
   return false;
 }
+
+/// Fachada pública de [_esPagoCasa] para los lectores de
+/// dinero de otros módulos (ARG136-02: el reporte C5 de
+/// bloque2_resto la necesita sin duplicar la regla).
+bool esPagoCasa(Map<String, dynamic> p, Set<int> casas) =>
+    _esPagoCasa(p, casas);
 
 /// 1.23 (auditoría extra #6): ¿este pago del espejo está anulado
 /// a efectos de dinero? Dos fuentes, cualquiera basta:
@@ -5151,9 +5160,13 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
   // con columnas NULL.
   // 1.23 (auditoría extra #6): lo anulado no es cobrado del día.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // ARG136-03 (a): la Casa tampoco es cobrado del turno
+  // (cobradoHoyPorMetodo ya la excluía; este bucle no).
+  final casas = await LocalDb.instance.idsCuentasCasa();
   for (final p in await LocalDb.instance.pagosPorDiaYEntrenador(hoy, telegramId)) {
     notaUuid(p);
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casas)) continue;
     cobrado += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
@@ -5196,7 +5209,30 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
   // fecha raíz, se usa la fecha de creación de la op.
   var noCalculadasTurno = 0;
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
-    if (op['telegram_id'] != telegramId) continue;
+    // ARG136-03 (b): en las ops venta_servicio el
+    // beneficiario es el responsable del efectivo del
+    // payload (si viene), no el autor — el mismo desvío
+    // 1.15 V6 de pendienteEntrega: una venta del dueño «a
+    // nombre de» un entrenador suma al turno de ESE
+    // entrenador. Demás tipos: filtro por autor, como
+    // siempre.
+    if ('${op['tipo']}' == 'venta_servicio') {
+      Map<String, dynamic>? pay;
+      try {
+        pay = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+      } catch (_) {
+        pay = null;
+      }
+      final benef = (pay == null
+              ? null
+              : LocalDb.normalizarTelegramId(
+                  pay['responsable_efectivo_id'])) ??
+          LocalDb.normalizarTelegramId(op['telegram_id']);
+      if (benef != telegramId) continue;
+    } else if (op['telegram_id'] != telegramId) {
+      continue;
+    }
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
     try {
       final payload =
