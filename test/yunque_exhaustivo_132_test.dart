@@ -181,6 +181,18 @@ void main() {
     await LocalDb.instance.db;
   });
 
+  // ACTUALIZADO (Campo 1.35, 2026-11-17): la celda «Al día»
+  // del Pulso que este test nació vigilando se jubiló en la
+  // PROPIA 1.35 (M-2 retiró la fila «Vencidos / Al día» del
+  // Mostrador; la consulta res[22] se trae sin guardar su
+  // valor) — el test quedó caducado y ya fallaba sobre el
+  // árbol entregado (contraste de base en la carpeta de la
+  // pieza). Integración 1.36: la adjudicación de Jc sobre
+  // Y-1 fue RE-APUNTAR, no jubilar (bloque J-3 del cierre
+  // de Aplica-136): el test vigente es el re-apuntado al
+  // chip «Al día» del Directorio que sigue; la vigilancia
+  // de que ninguna celda «al día» resucite en el Mostrador
+  // la cubre el test de la matriz de compuertas.
   testWidgets(
       'Y-1 (re-apuntado 1.36 J-3): el chip «Al día» del '
       'Directorio cuenta el conjunto de su filtro (dias>7 + '
