@@ -287,7 +287,12 @@ void _testsPastillaVencimientos() {
   test('fuente: el segmento de Vencimientos reserva el '
       'sitio de la pastilla en pilar_clientes.dart', () {
     final f = File('lib/ui/pilar_clientes.dart').readAsStringSync();
-    final i = f.indexOf('label: Badge(');
+    // Integración 1.36: la fila 136-237 envolvió la pastilla
+    // en un Tooltip que declara su fórmula — el Badge ya no
+    // es el `label:` directo del segmento sino su hijo; la
+    // reserva de la pastilla se verifica igual, aguas abajo
+    // del Tooltip.
+    final i = f.indexOf('child: Badge(');
     expect(i, greaterThanOrEqualTo(0));
     final seg = f.substring(i, i + 900);
     expect(seg.contains('EdgeInsets.only('), isTrue);

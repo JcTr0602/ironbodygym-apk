@@ -6764,7 +6764,15 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
       nombresPorTid[tid] ??
       (('${fila['registrado_por_nombre'] ?? ''}'.isNotEmpty)
           ? '${fila['registrado_por_nombre']}'
-          : 'Entrenador $tid');
+          // Integración 1.36: la cadena canónica de
+          // nombreEntrenadorDeFila (entrenador_identidad)
+          // respalda con registrado_por antes de caer al
+          // genérico — H-C3 lo saltaba y el resumen decía
+          // «Entrenador <tid>» donde el detalle decía el
+          // nombre (contrato de campo 1.35).
+          : (('${fila['registrado_por'] ?? ''}'.isNotEmpty)
+              ? '${fila['registrado_por']}'
+              : 'Entrenador $tid'));
 
   // (M2-BC B3) fecha (día de calendario) del ítem pendiente
   // más viejo por entrenador: la alerta de pendiente
