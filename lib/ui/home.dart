@@ -1718,11 +1718,21 @@ class _HomeScreenState extends State<HomeScreen>
               // pantalla (composición aprobada por Jc);
               // fuera de la tarjeta del dinero, donde
               // antes se repetía al pie.
-              Padding(
-                padding: const EdgeInsets.only(left: AppEspacio.sm),
-                child: Text(_textoActCorto(),
-                    key: const ValueKey('home-act'),
-                    style: AppTexto.metadato),
+              // Reconciliación 1.36 (marco 200 %): la frescura
+              // también cede espacio — a escala extrema de
+              // letra, ella y el botón solos desbordaban la
+              // fila por 32 px; con Flexible + elipsis la fila
+              // aguanta sin cambiar la composición aprobada a
+              // escala normal.
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: AppEspacio.sm),
+                  child: Text(_textoActCorto(),
+                      key: const ValueKey('home-act'),
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTexto.metadato),
+                ),
               ),
               IconButton(
                 key: const ValueKey('mostrador-personalizar'),
