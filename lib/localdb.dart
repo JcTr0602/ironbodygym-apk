@@ -472,8 +472,10 @@ class LocalDb {
   /// completas con jsonDecode de todas las filas (y hasta
   /// cuatro si había reconstrucción) en cada arranque de
   /// proceso:
-  /// - [ids]: clientes cuya data decodifica (cualquier
-  ///   JSON) — exactamente los que el índice debe contener.
+  /// - [ids]: clientes cuya data decodifica COMO MAPA —
+  ///   exactamente los que el índice debe contener (136-13:
+  ///   una fila JSON-válido-no-mapa no puede indexarse y no
+  ///   cuenta como esperada).
   /// - [firmas]: firma de contenido esperada por id
   ///   (`nombre_norm` + separador + `telefonos`), solo para
   ///   las filas cuya data decodifica como Map.
@@ -495,9 +497,17 @@ class LocalDb {
     for (final r in rows) {
       try {
         final crudo = jsonDecode(r['data'] as String);
+        // 136-13 (reconciliación): si el JSON decodifica pero
+        // NO es un mapa, la fila no puede entrar en el índice
+        // (la reconstrucción repuebla desde [datos]) y tampoco
+        // debe contar en [ids]: antes contaba, la sonda pedía
+        // un esperado inalcanzable y declaraba el índice
+        // enfermo en cada arranque, descartando la
+        // reconstrucción una y otra vez.
+        if (crudo is! Map<String, dynamic>) continue;
         final id = r['id'] as int;
         ids.add(id);
-        final data = crudo as Map<String, dynamic>;
+        final data = crudo;
         datos[id] = data;
         firmas[id] =
             '${_normTexto('${data['nombre'] ?? ''}')}\u0001${_telefonosNorm(data)}';
@@ -541,6 +551,10 @@ class LocalDb {
       final firmas = barrido.firmas;
       final filasFts = await db.rawQuery(
           'SELECT id, nombre_norm, telefonos FROM clientes_fts');
+      // 136-14 (reconciliación): la comparación por conjunto
+      // de arriba no ve un DUPLICADO exacto (mismo id y misma
+      // firma dos veces): el conteo crudo de filas sí.
+      if (filasFts.length != esperados.length) return false;
       for (final r in filasFts) {
         final id = r['id'] as int;
         if (firmas[id] != '${r['nombre_norm']}\u0001${r['telefonos']}') {
