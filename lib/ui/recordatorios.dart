@@ -736,7 +736,7 @@ class _DialogoCrearRecordatorioState
                 controller: _tituloCtrl,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
-                    labelText: 'Título (p. ej. «Vence esta semana»')),
+                    labelText: 'Título (p. ej. «Vence esta semana»)')),
             const SizedBox(height: 8),
             SelectorIron<String>(
               valor: _tipo,

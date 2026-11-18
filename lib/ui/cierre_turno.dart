@@ -104,7 +104,8 @@ Future<bool> cerrarTurnoConDialogo(BuildContext context) async {
   final ok = await confirmarDeslizando(
     context,
     titulo: 'Cerrar turno',
-    mensaje: 'Cobrado del día: ${prep['pagosCount']} pago(s). '
+    mensaje: 'Cobrado del día: '
+        '${(prep['pagosCount'] as num?)?.toInt() == 1 ? '1 pago' : '${prep['pagosCount']} pagos'}. '
         'Pendientes sin sincronizar: ${prep['pendientesCount']} '
         '(${fmtMonto((prep['pendientesCup'] as num).toDouble())} CUP'
         '${(prep['pendientesUsd'] as num) > 0 ? ' + ${fmtMonto((prep['pendientesUsd'] as num).toDouble())} USD' : ''})'

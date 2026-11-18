@@ -90,6 +90,16 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
   String? _errorCarga;
   String _mes = '';
   String _calculadoEn = '';
+
+  /// 136-38 (reconciliación): la marca «calculado:» pintaba el
+  /// ISO crudo en pantalla; se pinta fecha y hora legibles.
+  String _calculadoEnLegible() {
+    final c = parseFecha(_calculadoEn);
+    if (c == null) return _calculadoEn;
+    final hh = c.hour.toString().padLeft(2, '0');
+    final mm = c.minute.toString().padLeft(2, '0');
+    return '${fmtFecha(_calculadoEn)} $hh:$mm';
+  }
   List<Map<String, dynamic>> _porEntrenador = [];
   // P2#10: base GLOBAL (no por quién cobró): la misma para cada
   // entrenador, igual que en la pantalla de Nómina.
@@ -224,6 +234,8 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
         setState(() {
           _mes = mes;
           _calculadoEn = isoHabana(ahoraHabana());
+          // _calculadoEn guarda el ISO (dato); la pantalla lo
+          // pinta con _calculadoEnLegible (136-38).
           _porEntrenador = filas;
           _pagaronGlobal = pagaron;
           _tarifa = tarifa;
@@ -293,7 +305,7 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
                   style: AppTexto.secundario,
                 ),
                 const SizedBox(height: 8),
-                Text('Mes: $_mes · calculado: $_calculadoEn',
+                Text('Mes: $_mes · calculado: ${_calculadoEnLegible()}',
                     style: AppTexto.secundario),
                 const SizedBox(height: 12),
                 Tarjeta(
@@ -790,7 +802,9 @@ class _IngresosPeriodoScreenState extends State<IngresosPeriodoScreen> {
                     _aplicarPreset();
                   },
                 ),
-                Text('Del $_desde al $_hasta (hora Habana)',
+                Text(
+                    'Del ${fmtFecha(_desde)} al ${fmtFecha(_hasta)} '
+                    '(hora Habana)',
                     style: AppTexto.secundario),
                 const SizedBox(height: 12),
                 if (r == null)

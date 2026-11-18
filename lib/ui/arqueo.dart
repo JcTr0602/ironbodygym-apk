@@ -1485,7 +1485,10 @@ class _DialogoConfirmarLiquidacionState
                       : AppColores.exito),
             ),
             const SizedBox(height: 8),
-            Text('${widget.totalIds} operación(es) incluida(s).',
+            Text(
+                widget.totalIds == 1
+                    ? '1 operación incluida.'
+                    : '${widget.totalIds} operaciones incluidas.',
                 style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context))),
             // T5 (1.20): abrir el expediente AQUÍ, en la
             // misma op, solo si la diferencia no es el

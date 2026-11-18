@@ -407,7 +407,10 @@ class _CuentasPorCobrarScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${_fiados.length} fiado(s) pendiente(s)',
+                  Text(
+                      _fiados.length == 1
+                          ? '1 fiado pendiente'
+                          : '${_fiados.length} fiados pendientes',
                       style: AppTexto.subtitulo),
                   Text(
                       'Total por cobrar: ${_textoTotal()}',

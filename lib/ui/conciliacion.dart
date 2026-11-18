@@ -624,7 +624,7 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                 const SizedBox(height: AppEspacio.sm),
                 Row(
                   children: [
-                    const Text('Estado _actual: ',
+                    const Text('Estado actual: ',
                         style: AppTexto.secundario),
                     ChipEstado.semantico(
                       texto: etiquetaConciliacion(_actual),
