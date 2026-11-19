@@ -1270,7 +1270,7 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen> {
                                                   return;
                                                 }
                                                 mostrarSnack(context,
-                                                    '$e',
+                                                    mensajeErrorAmable(e),
                                                     significado:
                                                         SignificadoChip
                                                             .error);

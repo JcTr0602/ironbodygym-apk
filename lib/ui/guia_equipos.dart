@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import '../app_log.dart';
 import '../auth.dart';
+import '../errores_sync.dart';
 import '../guia_validacion.dart';
 import '../localdb.dart';
 import 'app_bar.dart';
@@ -64,7 +65,9 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
       });
     } catch (e) {
       AppLog.error('guia_equipos', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _falloCarga = '$e');
+      if (mounted) {
+        setState(() => _falloCarga = mensajeErrorAmable(e));
+      }
     } finally {
       if (mounted) setState(() => _cargando = false);
     }

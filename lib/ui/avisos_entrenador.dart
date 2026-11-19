@@ -413,7 +413,7 @@ class _DialogoEditarAvisoState extends State<_DialogoEditarAviso> {
                     },
                     child: Text(_desde == null
                         ? 'Desde (opcional)'
-                        : 'Desde $_desde'),
+                        : 'Desde ${fmtFecha(_desde)}'),
                   ),
                 ),
                 const SizedBox(width: AppEspacio.sm),
@@ -433,7 +433,7 @@ class _DialogoEditarAvisoState extends State<_DialogoEditarAviso> {
                     },
                     child: Text(_hasta == null
                         ? 'Hasta (opcional)'
-                        : 'Hasta $_hasta'),
+                        : 'Hasta ${fmtFecha(_hasta)}'),
                   ),
                 ),
               ],

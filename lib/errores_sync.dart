@@ -534,10 +534,16 @@ String resumenErrorDiagnostico(String crudo) {
       // sobre el texto en MINÚSCULAS — antes era sensible a
       // mayúsculas y variantes como «http 409: duplicate key…»
       // o «clientexception:…» pasaban por «motivo de negocio».
+      // Yunque 1.36 (C6-04): el filtro reutiliza el
+      // detector del propio archivo (pareceTextoTecnicoCrudo)
+      // más los dos marcadores históricos que aquel no trae
+      // ('http' sin '://' y 'timeout' a pelo). Con la lista
+      // vieja de 4, un «Bad state:…», un «Null check…» o un
+      // «OS Error… errno» pasaban a la cola visible como si
+      // fueran el motivo de negocio.
       final errMin = err.toLowerCase();
-      final pareceTecnico = errMin.contains('exception') ||
+      final pareceTecnico = pareceTextoTecnicoCrudo(err) ||
           errMin.contains('http') ||
-          errMin.contains('socket') ||
           errMin.contains('timeout');
       if (primeraLinea.isNotEmpty &&
           !pareceTecnico &&

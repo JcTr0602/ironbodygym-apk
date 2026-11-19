@@ -1710,7 +1710,8 @@ class _VerificacionEspejoScreenState
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _resultado = 'No se pudo verificar: $e');
+        setState(() => _resultado =
+            'No se pudo verificar: ${mensajeErrorAmable(e)}');
       }
     } finally {
       if (mounted) setState(() => _verificando = false);

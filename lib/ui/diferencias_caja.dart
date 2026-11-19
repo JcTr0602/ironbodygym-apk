@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../diferencias_caja.dart';
+import '../errores_sync.dart';
 import '../negocio.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -209,8 +210,7 @@ class _DialogoResolverDiferenciaState
                         if (mounted) {
                           setState(() {
                             _resolviendo = false;
-                            _errorResolver = '$e'
-                                .replaceFirst('Bad state: ', '');
+                            _errorResolver = mensajeErrorAmable(e);
                           });
                         }
                       }

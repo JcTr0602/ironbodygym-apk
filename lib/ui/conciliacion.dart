@@ -299,7 +299,7 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
       AppLog.error('conciliacion', 'carga_fallo', d: '$e');
       if (mounted) {
         setState(() {
-          _falloCarga = '$e';
+          _falloCarga = mensajeErrorAmable(e);
           _cargando = false;
         });
       }

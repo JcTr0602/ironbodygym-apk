@@ -93,9 +93,11 @@ class _NominaPrecalculadaScreenState extends State<NominaPrecalculadaScreen> {
 
   /// 136-38 (reconciliación): la marca «calculado:» pintaba el
   /// ISO crudo en pantalla; se pinta fecha y hora legibles.
+  /// Yunque 1.36 (C6-06): si la marca no se reconoce, tampoco
+  /// vuelve el ISO: se pinta una marca neutra.
   String _calculadoEnLegible() {
     final c = parseFecha(_calculadoEn);
-    if (c == null) return _calculadoEn;
+    if (c == null) return '—';
     final hh = c.hour.toString().padLeft(2, '0');
     final mm = c.minute.toString().padLeft(2, '0');
     return '${fmtFecha(_calculadoEn)} $hh:$mm';

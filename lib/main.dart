@@ -14,6 +14,7 @@ import 'auth.dart';
 import 'aviso_pendientes.dart';
 import 'config.dart';
 import 'copia_automatica.dart';
+import 'errores_sync.dart';
 import 'fotos_cola.dart';
 import 'invitados.dart';
 import 'localdb.dart';
@@ -280,7 +281,10 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('[arranque] Supabase.initialize falló: $e');
     runApp(PantallaErrorArranque(
-      detalle: '$e',
+      // Yunque 1.36 (C6-01): el detalle visible sale de la
+      // cura de la casa; la excepción cruda queda solo en
+      // el debugPrint de arriba, nunca en pantalla.
+      detalle: mensajeErrorAmable(e),
       alReintentar: () async {
         await Supabase.initialize(
           url: AppConfig.supabaseUrl,
@@ -324,7 +328,7 @@ class _PantallaErrorArranqueState extends State<PantallaErrorArranque> {
       if (!mounted) return;
       setState(() {
         _reintentando = false;
-        _detalle = '$e';
+        _detalle = mensajeErrorAmable(e);
       });
     }
   }

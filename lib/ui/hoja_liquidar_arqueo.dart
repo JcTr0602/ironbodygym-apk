@@ -404,7 +404,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         mostrarSnack(context,
             '$e'.contains('en cola de sincronización')
                 ? '$e'.replaceFirst('Exception: ', '')
-                : 'No se pudo liquidar: $e',
+                : 'No se pudo liquidar: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
     } finally {

@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import '../auditoria_persona.dart';
 import '../app_log.dart';
 import '../auth.dart';
+import '../errores_sync.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtFecha, fmtMonto;
 import '../tiempo.dart';
@@ -363,7 +364,7 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       AppLog.error('auditoria_persona', 'carga_fallo', d: '$e');
       if (mounted) {
         setState(() {
-          _falloCarga = '$e';
+          _falloCarga = mensajeErrorAmable(e);
           _cargando = false;
         });
       }

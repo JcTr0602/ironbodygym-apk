@@ -50,6 +50,23 @@ void main() {
           reason: 'siguen crudos: ${ofensores.join(', ')}');
     });
 
+    test('ningún campo de estado de lib/ui/ guarda el \$e crudo '
+        '(familia ampliada en el Yunque 1.36, C6-02: _falloCarga, '
+        '_errorResolver y cualquier otro nombre de campo)', () {
+      final patron = RegExp(r"_\w+ = '\$e'");
+      final ui = Directory('lib/ui');
+      final ofensores = <String>[];
+      for (final f in ui.listSync(recursive: true).whereType<File>()) {
+        if (!f.path.endsWith('.dart')) continue;
+        if (patron.hasMatch(f.readAsStringSync())) {
+          ofensores.add(f.path);
+        }
+      }
+      expect(ofensores, isEmpty,
+          reason: 'campos con el error crudo: '
+              '${ofensores.join(', ')}');
+    });
+
     test('los 18 archivos del censo curan con mensajeErrorAmable', () {
       for (final a in _archivosErrorCarga) {
         final s = _src(a);

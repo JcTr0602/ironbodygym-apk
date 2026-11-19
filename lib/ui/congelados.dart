@@ -287,7 +287,9 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     } catch (e) {
       AppLog.error('congelados', 'descongelar_fallo', d: '$e');
       if (mounted) {
-        mostrarSnack(context, 'No se pudo descongelar a $nombre: $e',
+        mostrarSnack(context,
+            'No se pudo descongelar a $nombre: '
+            '${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
       return;
