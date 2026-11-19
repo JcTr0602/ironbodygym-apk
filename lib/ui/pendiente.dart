@@ -81,6 +81,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // patrón de Admin: la serialización de datos no
   // deduplica dos registros tecleados a mano).
   bool _recogidaEnCurso = false;
+  // 1.37 (H4-B1): historial de recogidas por entrenador
+  // (clave: trainerTelegramId en texto) para la sección
+  // «Recogidas» de su tarjeta, y su candado anti-doble.
+  Map<String, List<Map<String, dynamic>>> _entregasPorTid = {};
+  bool _anulacionEnCurso = false;
   bool _cargando = true;
   bool _confirmando = false;
   // 1.36 H-B2 (136-679): el fallo de carga se declara (sin
@@ -218,6 +223,17 @@ class _PendienteScreenState extends State<PendienteScreen> {
           dias: const [],
         ));
       }
+      // 1.37 (H4-B1): historial de recogidas por
+      // entrenador para la sección «Recogidas» de su
+      // tarjeta (con su anulación). Solo quien tiene
+      // recogidas entra en el mapa.
+      final entregasPorTid = <String, List<Map<String, dynamic>>>{};
+      for (final e in lista) {
+        final t = int.tryParse(e.trainerTelegramId);
+        if (t == null) continue;
+        final h = await historialEntregasC1(t);
+        if (h.isNotEmpty) entregasPorTid[e.trainerTelegramId] = h;
+      }
       double brutoCup = 0;
       for (final e in lista) {
         brutoCup += e.totalPorMoneda('CUP');
@@ -232,6 +248,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _entrenadores = lista;
           _arrastresCup = arrastres;
           _excesosCup = excesos;
+          _entregasPorTid = entregasPorTid;
           _soloExceso = soloExceso;
           _totalUsd = usd;
           _totalAutoritativoCup = autCup;
@@ -1153,6 +1170,24 @@ class _PendienteScreenState extends State<PendienteScreen> {
     }
   }
 
+  /// 1.37 (H4-B1): anular una recogida de ESTE entrenador
+  /// desde su tarjeta. La fila local deja de descontar en
+  /// el acto y la op viaja; si el servidor la rechaza por
+  /// ya consumida en un cierre, la fila se restaura desde
+  /// el espejo y la cola enseña el motivo.
+  Future<void> _anularRecogidaDe(EntrenadorPendiente ent,
+      Map<String, dynamic> entrega) async {
+    if (!_esDueno || _anulacionEnCurso) return;
+    _anulacionEnCurso = true;
+    try {
+      final ok = await mostrarAnularRecogida(context,
+          entrega: entrega, nombre: ent.nombre);
+      if (ok && mounted) await _cargar();
+    } finally {
+      _anulacionEnCurso = false;
+    }
+  }
+
   /// 1.37 (H4): registrar una recogida eligiendo entrenador
   /// del roster COMPLETO — también quien aún no subió
   /// ningún pago (el caso central del diseño de Jc: recoge
@@ -1274,6 +1309,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
         // acción de registrar recogida desde la tarjeta.
         excesoCup:
             _excesosCup[_entrenadores[i].trainerTelegramId] ?? 0,
+        // 1.37 (H4-B1): sus recogidas y la anulación.
+        entregas:
+            _entregasPorTid[_entrenadores[i].trainerTelegramId] ??
+                const [],
+        onAnularRecogida: (entrega) =>
+            _anularRecogidaDe(_entrenadores[i], entrega),
         onRegistrarRecogida: () =>
             _registrarRecogidaDe(_entrenadores[i]),
         onCobrarParcial: () =>
@@ -1437,6 +1478,14 @@ class _EntrenadorCard extends StatelessWidget {
   final double excesoCup;
   final VoidCallback onRegistrarRecogida;
 
+  /// 1.37 (H4-B1): las recogidas del libro de este
+  /// entrenador (historial fusionado) y la acción de
+  /// anular una. Lista vacía = la sección «Recogidas» no
+  /// se pinta (las filas en cero no aparecen).
+  final List<Map<String, dynamic>> entregas;
+  final void Function(Map<String, dynamic> entrega)?
+      onAnularRecogida;
+
   /// 1.25 T70: liquidar en el arqueo de ESTE entrenador
   /// sin salir a buscar la pantalla (el paso final del
   /// flujo único «Efectivo por entregar»).
@@ -1467,6 +1516,8 @@ class _EntrenadorCard extends StatelessWidget {
     this.arrastreCup = 0,
     this.excesoCup = 0,
     this.detalleVentas = const {},
+    this.entregas = const [],
+    this.onAnularRecogida,
   });
 
   @override
@@ -1646,6 +1697,44 @@ class _EntrenadorCard extends StatelessWidget {
                     monto: '${fmtMonto(excesoCup)} CUP',
                     colorMonto: AppColores.textoNaranja(context),
                   ),
+                ],
+                // 1.37 (H4-B1): las recogidas de este
+                // entrenador, cada una con su anulación
+                // (o su marca de ya anulada). Solo la
+                // pasa la vista del dueño.
+                if (onAnularRecogida != null &&
+                    entregas.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Recogidas',
+                        style: AppTexto.metadato
+                            .copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  for (final e in entregas)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${e['fecha_habana'] ?? ''} · '
+                            '${fmtMonto((e['monto_entregado'] as num?)?.toDouble() ?? 0)} CUP',
+                            style: AppTexto.cuerpo,
+                          ),
+                        ),
+                        if (entregaC1Anulada(e))
+                          Text('Anulada',
+                              style: AppTexto.metadato.copyWith(
+                                  color: AppColores.textoSecundario(
+                                      context)))
+                        else
+                          TextButton(
+                            onPressed: confirmando
+                                ? null
+                                : () => onAnularRecogida!(e),
+                            child: const Text('Anular recogida'),
+                          ),
+                      ],
+                    ),
                 ],
                 // La acción principal («Cobrar todo»)
                 // queda visible; las ocasionales van
