@@ -1418,7 +1418,10 @@ String descripcionOp(String tipo) {
       case 'auditoria':
         return 'Nota de auditoría';
       default:
-        return tipo.replaceAll('_', ' ');
+        // Yunque 1.36 exhaustivo (EE-8): un tipo sin caso no
+        // se pinta como código «desguionado» — la etiqueta
+        // genérica del catálogo central (tipos_operacion).
+        return 'Operación sin etiquetar';
     }
 }
 

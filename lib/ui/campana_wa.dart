@@ -53,16 +53,22 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   // (y los del 41 en adelante nunca avanzaban).
   static const _claveEnviadosPrefijo = 'campana_wa_enviados_';
 
+  // Yunque 1.36 exhaustivo (ED-03): los textos POR DEFECTO son
+  // texto compuesto por la app y cierran con la línea
+  // automática oficial, como todo mensaje del sistema. Los
+  // textos que redacta el dueño en sus plantillas no se tocan.
   static const _textoActivacion =
       'Hola {nombre} 👋 Soy de Iron Body Gym. Tu acceso a la app de '
       'clientes ya está creado: entra con tu número de teléfono y la '
       'clave que te entregamos en recepción. Si aún no la tienes, '
-      'pásate por recepción y te la damos al momento. ¡Te esperamos! 💪';
+      'pásate por recepción y te la damos al momento. ¡Te esperamos! 💪'
+      '\n\n$lineaMensajeAutomatico';
   static const _textoInvitacion =
       'Hola {nombre} 👋 Soy de Iron Body Gym. Ya puedes usar nuestra '
       'app de clientes para ver tu plan, tus pagos y tu progreso. '
       'Pásate por recepción y te creamos tu acceso al momento. '
-      '¡Te esperamos! 💪';
+      '¡Te esperamos! 💪'
+      '\n\n$lineaMensajeAutomatico';
 
   String _fase = 'setup'; // setup | run | fin
   String _audiencia = 'sin_activar';
@@ -356,6 +362,11 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   }
 
   Future<void> _iniciarTanda() async {
+    // Yunque 1.36 exhaustivo (ED-02): la guarda de dueño viaja
+    // con la pantalla (defensa en profundidad): hoy solo se
+    // llega tras puertas de dueño, pero el envío no dependía
+    // de ello.
+    if (!AuthService().isOwner) return;
     // No pisar una tanda sin terminar sin confirmarlo (panel T5):
     // se perdería su avance y un destinatario "abierto" podría
     // recibir el mensaje dos veces.
@@ -443,6 +454,7 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       .replaceAll('{nombre}', '${item['nombre'] ?? ''}');
 
   Future<void> _abrirWhatsApp(Map<String, dynamic> item) async {
+    if (!AuthService().isOwner) return; // ED-02: guarda en el método
     if (_abriendoWa) return; // doble toque (panel T5)
     _abriendoWa = true;
     try {

@@ -873,9 +873,16 @@ Future<void> compartirSuplemento(BuildContext context,
   // (criterio de Jc 2026-10-17: el cliente no necesita verlo).
   // Este compartir incluía «Disponibles: N» — dos criterios
   // opuestos para el mismo gesto.
+  // Yunque 1.36 exhaustivo (EC-03 + ED-04): la descripción
+  // viaja como en el catálogo compartido, y el texto cierra
+  // con la línea automática oficial, como todo mensaje que
+  // la app compone.
+  final desc = '${s['descripcion'] ?? ''}'.trim();
   final texto = 'Iron Body Gym — Suplementos\n\n'
       '$nombre\n'
-      'Precio: ${precio.toStringAsFixed(2)} $moneda$cup';
+      '${desc.isNotEmpty ? '$desc\n' : ''}'
+      'Precio: ${precio.toStringAsFixed(2)} $moneda$cup\n\n'
+      '$lineaMensajeAutomatico';
   try {
     // v1.3.3: preferir la foto local recién tomada (offline) si existe.
     File? archivo;

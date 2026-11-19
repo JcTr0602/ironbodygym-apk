@@ -481,6 +481,9 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               '${cup != null ? ' (≈ ${cup.toStringAsFixed(0)} CUP)' : ''}'
           : '💰 Consultar precio');
     }
+    // Yunque 1.36 exhaustivo (ED-04): el catálogo compartido
+    // cierra con la línea automática oficial.
+    buf.write('\n\n$lineaMensajeAutomatico');
     await Share.share(buf.toString().trimRight());
   }
   /// v1.2.1: ficha del producto al tocar la tarjeta.
