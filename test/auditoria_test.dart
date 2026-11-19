@@ -12,8 +12,12 @@ void main() {
       expect(descripcionOp('liquidar_caja'), 'Caja liquidada (arqueo)');
     });
 
-    test('fallback: guiones bajos se vuelven espacios', () {
-      expect(descripcionOp('tipo_desconocido_xyz'), 'tipo desconocido xyz');
+    test('fallback: la etiqueta genérica del catálogo central', () {
+      // Yunque 1.36 exhaustivo (EE-8): antes el fallback
+      // «desguionaba» el código crudo del tipo; la etiqueta
+      // es la de tipos_operacion, «Operación sin etiquetar».
+      expect(descripcionOp('tipo_desconocido_xyz'),
+          'Operación sin etiquetar');
     });
   });
 
