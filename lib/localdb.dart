@@ -5623,6 +5623,18 @@ class LocalDb {
   /// v1.2.5+28: sin FTS5 en el teléfono, fallback a LIKE sobre el espejo.
   /// 1.32 (H-CAMPO-2): la vía de teléfono corta en
   /// [limiteBusquedaTelefono], no en el 50 de la vía de nombre.
+  /// 1.36 (136-16, decisión de Jc 2026-11-18): el teléfono casa
+  /// por CUALQUIER TRAMO del número (coincidencia intermedia)
+  /// en las DOS vías — antes la FTS exigía prefijo y el
+  /// fallback aceptaba el tramo, y el mismo número encontraba
+  /// o no según el teléfono tuviera FTS5. MATCH no sabe de
+  /// tramos interiores sin un tokenizador trigrama (migración
+  /// de índice que no procede para esto): la vía FTS lo
+  /// resuelve con LIKE sobre la propia columna del índice
+  /// (una fila por cliente; el patrón es solo dígitos y los
+  /// teléfonos van separados por espacio, así que un tramo
+  /// jamás casa a caballo entre dos números — la misma
+  /// garantía que el fallback da teléfono a teléfono).
   Future<List<int>> buscarClientesFtsIds(String nq,
       {bool porTelefono = false}) async {
     final d = await db;
@@ -5634,9 +5646,9 @@ class LocalDb {
         final dig = nq.replaceAll(RegExp(r'[^0-9]'), '');
         if (dig.length < 3) return [];
         final rows = await d.rawQuery(
-            'SELECT id FROM clientes_fts WHERE clientes_fts MATCH ? '
-            'ORDER BY rank LIMIT $limiteBusquedaTelefono',
-            ['telefonos:"$dig"*']);
+            'SELECT id FROM clientes_fts WHERE telefonos LIKE ? '
+            'LIMIT $limiteBusquedaTelefono',
+            ['%$dig%']);
         return rows.map((r) => r['id'] as int).toList();
       }
       final tokens = nq
@@ -5660,6 +5672,9 @@ class LocalDb {
   /// palabra exacta o prefijo de alguna palabra del nombre. NO se aceptan
   /// subcadenas interiores (FTS tampoco las acepta). Se ordena por
   /// relevancia (exactas primero) antes de aplicar el límite de 50.
+  /// En modo porTelefono la semántica es OTRA, y compartida con la
+  /// vía FTS desde 136-16 (decisión de Jc 2026-11-18): cualquier
+  /// tramo del número casa (contains por teléfono suelto).
   Future<List<int>> _buscarClientesLikeIds(String nq,
       {bool porTelefono = false}) async {
     final d = await db;

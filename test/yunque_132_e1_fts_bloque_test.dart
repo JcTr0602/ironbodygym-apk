@@ -63,6 +63,21 @@ void main() {
         await LocalDb.instance
             .buscarClientesFtsIds('5819', porTelefono: true),
         [1]);
+    // 1.36 (136-16, decisión de Jc 2026-11-18): la vía FTS
+    // de teléfono casa por CUALQUIER TRAMO del número,
+    // como ya hacía el fallback sin FTS5 — «1911» es el
+    // interior de 58191111 y «2922» un tramo de 58292222;
+    // con la semántica vieja (prefijo) ambos daban vacío
+    // y el mismo número encontraba o no según el teléfono
+    // tuviera FTS5.
+    expect(
+        await LocalDb.instance
+            .buscarClientesFtsIds('1911', porTelefono: true),
+        [1]);
+    expect(
+        await LocalDb.instance
+            .buscarClientesFtsIds('2922', porTelefono: true),
+        [2]);
     expect(
         await LocalDb.instance.buscarClientesFtsIds('maria'), [2]);
     // Del duplicado queda la ÚLTIMA versión: nombre y teléfono.

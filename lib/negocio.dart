@@ -203,8 +203,9 @@ bool accesoEfectivoVigente(Map<String, dynamic> c, String hoyIso) {
 /// v1.2.5 (A24): búsqueda tolerante.
 /// - Insensible a tildes/mayúsculas (vía _norm).
 /// - Multi-token: todos los tokens deben aparecer (en cualquier orden).
-/// - Teléfonos: solo dígitos, match por prefijo vía FTS (ej. "5819"
-///   encuentra "58191577").
+/// - Teléfonos: solo dígitos, coincidencia por cualquier tramo
+///   del número en ambas vías (136-16, decisión de Jc
+///   2026-11-18; ej. "1577" encuentra "58191577").
 /// v1.2.5-rev6 (Gemini #5): ya no carga todo el padrón ni corre Levenshtein
 /// sobre él en el hilo UI. La vía rápida FTS trae solo las filas pedidas
 /// por id; la tolerancia a typos corre en un isolate sobre candidatos
@@ -223,9 +224,10 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
 
   // Si la query es numérica, buscar por teléfono primero (vía FTS).
   // v1.3 (auditoría Gemini): criterio refinado —
-  // - Cadena estrictamente numérica de 4+ dígitos (permite prefijos como "5819")
+  // - Cadena estrictamente numérica de 4+ dígitos (permite tramos como "5819")
   // - O contiene un segmento que empieza con 5 o 6 de 4+ dígitos (móviles Cuba)
-  // Evita falsos positivos con "calle 42" pero preserva búsqueda por prefijo.
+  // Evita falsos positivos con "calle 42" pero preserva la búsqueda
+  // por teléfono (por cualquier tramo desde 136-16).
   final digitos = q.replaceAll(RegExp(r'[^0-9]'), '');
   final esSoloDigitos = RegExp(r'^\d{4,}$').hasMatch(q.trim());
   final tienePrefijoMovil =
