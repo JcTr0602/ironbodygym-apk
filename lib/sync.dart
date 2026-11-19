@@ -1560,6 +1560,16 @@ class SyncEngine {
   /// _conLock al arrancar cada ciclo.
   bool _lockPerdido = false;
 
+  /// 1.37 (137-20, G08-08): generación del latido. Cada
+  /// ciclo de [_conLock] la incrementa al arrancar y al
+  /// cerrar; un tick en vuelo captura la suya y, tras cada
+  /// await, solo escribe `_lockPerdido` si su generación
+  /// sigue siendo la del ciclo vivo — `latido.cancel()` no
+  /// detiene un tick ya en curso, y sin esta guarda el tick
+  /// rezagado de un ciclo cerrado podía marcar perdido el
+  /// lock del ciclo SIGUIENTE (que ya lo había limpiado).
+  int _genLatido = 0;
+
   /// Punto de control del ciclo zombi: si el latido detectó
   /// la pérdida del lock, aborta el ciclo en curso lanzando
   /// [_CicloSinLock] (los puntos de entrada la capturan y
@@ -3944,6 +3954,10 @@ class SyncEngine {
     if (owner == null) return SyncMotivoNoCorrio.enCurso;
     _running = true;
     _lockPerdido = false;
+    // 1.37 (137-20): este ciclo es la generación viva del
+    // latido; al cerrar (finally) la generación avanza y
+    // cualquier tick en vuelo queda invalidado.
+    final genLatido = ++_genLatido;
     // 1.28 (M1-A1/R2M1-F1): el latido RESPETA el bool de la
     // renovación. Antes el Future<bool> se descartaba: si el
     // lock expiraba a mitad de un ciclo largo (red lenta) y
@@ -3954,12 +3968,16 @@ class SyncEngine {
     final latido = Timer.periodic(const Duration(seconds: 60),
         (_) async {
       if (_lockPerdido) return;
+      // 1.37 (137-20): tick de un ciclo ya cerrado (o de
+      // uno anterior): no escribe nada.
+      if (genLatido != _genLatido) return;
       // 1.32 (F-24): si una purga de datos sensibles
       // arrancó con este ciclo en vuelo, el ciclo se
       // detiene en su próximo punto de control
       // (_exigirLockVivo) en vez de seguir escribiendo
       // sobre lo que la purga está borrando.
       if (await _db.purgaEnCursoActiva()) {
+        if (genLatido != _genLatido) return;
         _lockPerdido = true;
         AppLog.error('sync', 'sync_ciclo_abortado_purga',
             d: 'purga de datos sensibles en curso: '
@@ -3967,6 +3985,7 @@ class SyncEngine {
         return;
       }
       if (!await _db.renovarSyncLock(owner)) {
+        if (genLatido != _genLatido) return;
         _lockPerdido = true;
         AppLog.error('sync', 'sync_lock_perdido',
             d: 'el ciclo se detiene: otro proceso tomó el relevo');
@@ -3991,6 +4010,9 @@ class SyncEngine {
       rethrow;
     } finally {
       await _diarioCerrarEnLock(errorFn: errorFn);
+      // 1.37 (137-20): invalidar el tick en vuelo antes de
+      // cancelar — cancel() no detiene el que ya corre.
+      _genLatido++;
       latido.cancel();
       _running = false;
       await _db.liberarSyncLock(owner);
@@ -10277,15 +10299,20 @@ class SyncEngine {
       // transaccional (un cobro), pausar: el offset ya quedó
       // guardado tras el chunk anterior y las claves TUS se
       // conservan, así que el próximo ciclo reanuda sin
-      // re-subir nada. Un fallo del propio chequeo NO pausa
-      // (seguir subiendo es más seguro que abortar por un
-      // error de lectura).
+      // re-subir nada.
+      // 1.37 (137-18, 07-8): un fallo del propio chequeo
+      // PAUSA esta foto (fail-closed acotado a una foto):
+      // antes el catch dejaba `pausar = false` y el chunk
+      // subía con la sonda rota, sin rastro. Pausar no
+      // pierde nada — el offset y las claves se conservan
+      // y el próximo ciclo reanuda.
       if (debePausarPorCobro != null) {
         bool pausar = false;
         try {
           pausar = await debePausarPorCobro();
-        } catch (_) {
-          pausar = false;
+        } catch (e) {
+          AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
+          pausar = true;
         }
         if (pausar) throw _PausaQos();
       }
@@ -11644,7 +11671,13 @@ class SyncEngine {
     // OTRO isolate jamás se pisa.
     try {
       await _db.rescatarFotosIncidenciasAtascadas();
-    } catch (_) {}
+    } catch (e) {
+      // 1.37 (137-21, 08-2): el fallo del rescate se
+      // registra — tragárselo sin AppLog dejaba las
+      // huérfanas sin rescatar y sin rastro.
+      AppLog.error('sync', 'rescate_huerfanas_incidencias_fallo',
+          d: '$e');
+    }
     // YS-2: anotación de las ops exentas de la puerta, una
     // vez por corrida de este worker (helper compartido:
     // también lo invocan comprobantes y la cola de fotos).
