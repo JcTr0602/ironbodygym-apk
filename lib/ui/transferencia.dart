@@ -2,7 +2,18 @@
 /// (v1.1.1): formato de fecha, agrupado del número de tarjeta
 /// y agrupación del historial por mes. La pantalla que las
 /// enseñaba se retiró en la 1.32 (ver la nota al final).
+/// 1.37 (137-15, CAMPO-G1): la tarjeta de solo lectura
+/// «Datos para transferir» vive aquí y se pinta dentro del
+/// cobro por transferencia (dialogo_pago.dart).
 library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../localdb.dart';
+import 'componentes.dart';
+import 'diseno.dart';
 
 /// Fecha de un envío para la lista (PURO): '2026-10-30T21:14:00' →
 /// '30/10 21:14'. Si el formato no es ISO, se devuelve tal cual.
@@ -86,3 +97,241 @@ List<({String titulo, List<Map<String, dynamic>> envios})>
 /// funciones puras de arriba (textoFechaEnvio,
 /// numeroTarjetaAgrupado, gruposEnviosPorMes), con sus
 /// tests vivos (envios_transferencia, gestion125_t70_79).
+
+/// 1.37 (137-15, CAMPO-G1): ¿hay datos para transferir
+/// que enseñar? Hace falta al menos una tarjeta: el
+/// móvil de confirmación solo no es un dato de pago, y
+/// sin tarjetas la tarjeta no se pinta (nada de cajas
+/// vacías en el cobro).
+bool hayDatosTransferencia(String bandec, String bpa) =>
+    bandec.trim().isNotEmpty || bpa.trim().isNotEmpty;
+
+/// 1.37 (137-15, CAMPO-G1): el mensaje con los datos
+/// para transferir que el staff le envía al cliente que
+/// va a pagar (PURO). Las tarjetas viajan agrupadas de
+/// 4 en 4, como se dictan; la que no esté configurada
+/// no se menciona, y el titular y el móvil de
+/// confirmación solo viajan si existen.
+String mensajeDatosTransferencia({
+  required String bandec,
+  required String bpa,
+  required String movil,
+  required String titular,
+  required String montoTxt,
+}) {
+  final tarjetas = <String>[
+    if (bandec.trim().isNotEmpty)
+      'BANDEC ${numeroTarjetaAgrupado(bandec)}',
+    if (bpa.trim().isNotEmpty) 'BPA ${numeroTarjetaAgrupado(bpa)}',
+  ];
+  final destino = tarjetas.length == 1
+      ? 'a la tarjeta ${tarjetas.single}'
+      : 'a una de estas tarjetas: ${tarjetas.join(' · ')}';
+  final titularTxt =
+      titular.trim().isNotEmpty ? ' (titular: ${titular.trim()})' : '';
+  final movilTxt = movil.trim().isNotEmpty
+      ? 'Confirma tu pago al móvil ${movil.trim()}. '
+      : '';
+  return 'Iron Body Gym: paga tu mensualidad ($montoTxt CUP) por '
+      'Transfermóvil/Enzona $destino$titularTxt. '
+      '${movilTxt}IMPORTANTE: activa la opción para que se vea '
+      'tu número y así verificamos el pago.';
+}
+
+/// 1.37 (137-15, CAMPO-G1): la tarjeta de SOLO LECTURA
+/// «Datos para transferir». Vive DENTRO del cobro por
+/// transferencia (la pinta el diálogo de pago cuando el
+/// método es transferencia): es donde el entrenador la
+/// necesita para darle los datos al cliente que va a
+/// pagar — desde la 1.32 ninguna pantalla de su flujo
+/// los enseñaba, aunque los datos sí llegaban a su
+/// teléfono. Editar los datos sigue siendo del dueño,
+/// en Administración → Datos bancarios. Sin tarjetas
+/// configuradas no se pinta nada.
+class TarjetaDatosTransferir extends StatelessWidget {
+  final String bandec;
+  final String bpa;
+  final String movil;
+  final String titular;
+
+  /// Teléfono del cliente en forma wa.me ('53' + 8
+  /// dígitos, la regla única de telefonoEfectivoWa);
+  /// '' si la ficha no tiene un móvil válido: los
+  /// botones avisan en vez de abrir un enlace roto.
+  final String telefonoClienteWa;
+
+  /// Monto del cobro en curso, ya formateado ('2 500').
+  final String montoTxt;
+
+  const TarjetaDatosTransferir({
+    super.key,
+    required this.bandec,
+    required this.bpa,
+    required this.movil,
+    required this.titular,
+    required this.telefonoClienteWa,
+    required this.montoTxt,
+  });
+
+  Future<void> _copiar(
+      BuildContext context, String digitos, String etiqueta) async {
+    await Clipboard.setData(ClipboardData(text: digitos));
+    if (context.mounted) {
+      mostrarSnack(context, '$etiqueta copiado',
+          significado: SignificadoChip.exito);
+    }
+  }
+
+  Future<void> _enviar(BuildContext context,
+      {required bool porWhatsapp}) async {
+    final wa = telefonoClienteWa.trim();
+    if (wa.length != 10) {
+      mostrarSnack(
+          context, 'El cliente no tiene un móvil válido en su ficha',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    final mensaje = mensajeDatosTransferencia(
+      bandec: bandec,
+      bpa: bpa,
+      movil: movil,
+      titular: titular,
+      montoTxt: montoTxt,
+    );
+    final uri = porWhatsapp
+        ? Uri.parse(
+            'https://wa.me/$wa?text=${Uri.encodeComponent(mensaje)}')
+        : Uri.parse(
+            'sms:${wa.substring(2)}?body=${Uri.encodeComponent(mensaje)}');
+    var ok = false;
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) {
+      if (context.mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo abrir ${porWhatsapp ? 'WhatsApp' : 'SMS'}',
+            significado: SignificadoChip.error);
+      }
+      return;
+    }
+    // Constancia del envío, como la llevaba la pantalla
+    // retirada en la 1.32: una fila por tarjeta enviada,
+    // solo cuando la app externa abrió de verdad.
+    final movilLocal = wa.substring(2);
+    final canal = porWhatsapp ? 'WhatsApp' : 'SMS';
+    if (bandec.trim().isNotEmpty) {
+      await LocalDb.instance.registrarEnvioTransferencia(
+          tarjeta: 'Bandec', movil: movilLocal, canal: canal);
+    }
+    if (bpa.trim().isNotEmpty) {
+      await LocalDb.instance.registrarEnvioTransferencia(
+          tarjeta: 'BPA', movil: movilLocal, canal: canal);
+    }
+  }
+
+  Widget _filaTarjeta(BuildContext context, String etiqueta,
+      String valor) {
+    final digitos = valor.replaceAll(RegExp(r'[^0-9]'), '');
+    return Padding(
+      padding: const EdgeInsets.only(top: AppEspacio.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(etiqueta,
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.textoSobreOscuroSuave)),
+                Text(numeroTarjetaAgrupado(valor),
+                    style: AppTexto.subtitulo.copyWith(
+                        color: AppColores.textoSobreOscuro,
+                        letterSpacing: 1.0)),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            color: AppColores.textoSobreOscuroSuave,
+            tooltip: 'Copiar número',
+            onPressed: () => _copiar(context, digitos, 'Número'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!hayDatosTransferencia(bandec, bpa)) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColores.grafitoTactico,
+            borderRadius: BorderRadius.circular(AppRadio.lg),
+          ),
+          padding: const EdgeInsets.all(AppEspacio.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.credit_card_rounded,
+                      size: 18, color: AppColores.textoSobreOscuro),
+                  const SizedBox(width: AppEspacio.sm),
+                  Text('Datos para transferir',
+                      style: AppTexto.subtitulo.copyWith(
+                          color: AppColores.textoSobreOscuro)),
+                ],
+              ),
+              if (bandec.trim().isNotEmpty)
+                _filaTarjeta(context, 'BANDEC', bandec),
+              if (bpa.trim().isNotEmpty)
+                _filaTarjeta(context, 'BPA', bpa),
+              if (titular.trim().isNotEmpty) ...[
+                const SizedBox(height: AppEspacio.sm),
+                Text('Titular: ${titular.trim()}',
+                    style: AppTexto.cuerpo.copyWith(
+                        color: AppColores.textoSobreOscuroSuave)),
+              ],
+              if (movil.trim().isNotEmpty) ...[
+                const SizedBox(height: AppEspacio.xs),
+                Text('Móvil para confirmar: ${movil.trim()}',
+                    style: AppTexto.cuerpo.copyWith(
+                        color: AppColores.textoSobreOscuroSuave)),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppEspacio.sm),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.chat_rounded, size: 18),
+                label: const Text('WhatsApp'),
+                onPressed: () => _enviar(context, porWhatsapp: true),
+              ),
+            ),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.sms_rounded, size: 18),
+                label: const Text('SMS'),
+                onPressed: () => _enviar(context, porWhatsapp: false),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

@@ -24,6 +24,7 @@ import 'componentes.dart';
 import 'foto_elegir.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
+import 'transferencia.dart';
 
 /// Selección de período hecha en el diálogo.
 class PeriodoSel {
@@ -277,6 +278,17 @@ Future<Map<String, dynamic>?> pagoDialogo(
   final metodos = metodosAceptadosEfectivos(aj['metodos_aceptados']);
   final aceptaEfectivo = metodos.efectivo;
   final aceptaTransfer = metodos.transferencia;
+  // 1.37 (137-15, CAMPO-G1): los datos para transferir que
+  // el Paso 1 enseña dentro del cobro por transferencia
+  // (tarjeta de solo lectura para staff y dueño; editar
+  // sigue en Administración). Salen de los mismos ajustes
+  // ya cargados aquí.
+  final datosTransferencia = <String, String>{
+    'bandec': '${aj['tarjeta_bandec'] ?? ''}'.trim(),
+    'bpa': '${aj['tarjeta_bpa'] ?? ''}'.trim(),
+    'movil': '${aj['movil_confirmacion'] ?? ''}'.trim(),
+    'titular': '${aj['titular'] ?? ''}'.trim(),
+  };
   if (!context.mounted) return null;
 
   // v1.0.16: tipos dinámicos; menores ven precio reducido automáticamente
@@ -511,6 +523,7 @@ Future<Map<String, dynamic>?> pagoDialogo(
         preciosMapa: preciosMapa,
         aceptaEfectivo: aceptaEfectivo,
         aceptaTransfer: aceptaTransfer,
+        datosTransferencia: datosTransferencia,
         tipoSelInicial: tipoSel,
         metodoInicialSel: metodo,
         fechaPagoInicial: fechaPago,
@@ -722,6 +735,10 @@ class _DialogoPaso1Pago extends StatefulWidget {
   final Map<String, double> preciosMapa;
   final bool aceptaEfectivo;
   final bool aceptaTransfer;
+  // 1.37 (137-15, CAMPO-G1): datos para transferir (claves
+  // bandec/bpa/movil/titular) para la tarjeta de solo
+  // lectura del cobro por transferencia.
+  final Map<String, String> datosTransferencia;
   final TipoPago tipoSelInicial;
   final String metodoInicialSel;
   final DateTime fechaPagoInicial;
@@ -736,6 +753,7 @@ class _DialogoPaso1Pago extends StatefulWidget {
     required this.preciosMapa,
     required this.aceptaEfectivo,
     required this.aceptaTransfer,
+    required this.datosTransferencia,
     required this.tipoSelInicial,
     required this.metodoInicialSel,
     required this.fechaPagoInicial,
@@ -756,6 +774,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
   late Map<String, double> preciosMapa;
   late bool aceptaEfectivo;
   late bool aceptaTransfer;
+  late Map<String, String> datosTransferencia;
   late TipoPago tipoSel;
   int meses = 1;
   late String metodo;
@@ -782,6 +801,7 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
     preciosMapa = widget.preciosMapa;
     aceptaEfectivo = widget.aceptaEfectivo;
     aceptaTransfer = widget.aceptaTransfer;
+    datosTransferencia = widget.datosTransferencia;
     tipoSel = widget.tipoSelInicial;
     metodo = widget.metodoInicialSel;
     fechaPago = widget.fechaPagoInicial;
@@ -1181,6 +1201,20 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
             // F1 (1.20): comprobante opcional de la
             // transferencia (foto de la captura del banco).
             if (metodo == 'transferencia') ...[
+              const SizedBox(height: 8),
+              // 1.37 (137-15, CAMPO-G1): los datos para
+              // transferir a la vista del staff dentro del
+              // propio cobro, con el envío al cliente por
+              // WhatsApp/SMS (solo lectura; sin tarjetas
+              // configuradas la tarjeta no se pinta).
+              TarjetaDatosTransferir(
+                bandec: datosTransferencia['bandec'] ?? '',
+                bpa: datosTransferencia['bpa'] ?? '',
+                movil: datosTransferencia['movil'] ?? '',
+                titular: datosTransferencia['titular'] ?? '',
+                telefonoClienteWa: telefonoEfectivoWa(cliente),
+                montoTxt: fmtMonto(s.monto),
+              ),
               const SizedBox(height: 8),
               if (comprobanteRuta == null)
                 OutlinedButton.icon(
