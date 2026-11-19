@@ -35,6 +35,7 @@ import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../app_log.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtMonto;
 import 'componentes.dart';
@@ -157,6 +158,10 @@ class _ConfirmacionOperacionScreenState
   int _segundos = _ventanaSegundos;
   bool _puedeDeshacer = false;
   bool _yaSubio = false;
+  // 1.37 (137-13, ADJ-09 K1-D1): la comprobación del estado
+  // de la op FALLÓ — no se afirma subida ni se ofrece
+  // deshacer: la pantalla lo dice tal cual.
+  bool _sinComprobar = false;
 
   /// 1.31 (Yunque A, Pieza 3): la foto del ticket del recibo.
   final GlobalKey _ticketKey = GlobalKey();
@@ -199,6 +204,11 @@ class _ConfirmacionOperacionScreenState
   Future<void> _verificarDeshacer() async {
     final estado = await _estadoOp();
     if (!mounted) return;
+    if (estado == 'desconocido') {
+      // La lectura falló: ni «ya subió» ni deshacer.
+      setState(() => _sinComprobar = true);
+      return;
+    }
     if (estado == 'pendiente' || estado == 'error') {
       setState(() => _puedeDeshacer = true);
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -230,8 +240,14 @@ class _ConfirmacionOperacionScreenState
           limit: 1);
       if (rows.isEmpty) return null;
       return '${rows.first['estado']}';
-    } catch (_) {
-      return null;
+    } catch (e) {
+      // 1.37 (137-13): «sin fila» (la op ya salió de la cola:
+      // subió) NO es lo mismo que «no se pudo leer». El
+      // fallo devuelve el centinela 'desconocido' y queda en
+      // bitácora; antes ambos eran null y el llamador
+      // anunciaba «ya subió» sobre una lectura rota.
+      AppLog.error('ui', 'confirmacion_estado_op_fallo', d: '$e');
+      return 'desconocido';
     }
   }
 
@@ -240,6 +256,15 @@ class _ConfirmacionOperacionScreenState
     if (uuid == null) return;
     final estado = await _estadoOp();
     if (!mounted) return;
+    if (estado == 'desconocido') {
+      // 1.37 (137-13): sin comprobación no se afirma nada:
+      // ni se borra ni se anuncia subida.
+      mostrarSnack(context,
+          'No se pudo comprobar si el cobro ya subió: '
+          'inténtalo de nuevo en un momento.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     if (estado != 'pendiente' && estado != 'error') {
       // Ya subió (o se forzó la sincronización): no se puede borrar
       // del teléfono porque el servidor ya la tiene.
@@ -539,7 +564,11 @@ class _ConfirmacionOperacionScreenState
                     child: KeyedSubtree(
                       key: ValueKey(_puedeDeshacer
                           ? 'deshacer'
-                          : (_yaSubio ? 'subio' : 'nada')),
+                          : (_yaSubio
+                              ? 'subio'
+                              : (_sinComprobar
+                                  ? 'sincomprobar'
+                                  : 'nada'))),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -590,6 +619,18 @@ class _ConfirmacionOperacionScreenState
                     child: Text(
                       'Si deshaces, el cobro se borra del teléfono '
                       'porque aún no subió.',
+                      textAlign: TextAlign.center,
+                      style: AppTexto.metadato,
+                    ),
+                  ),
+                  const SizedBox(height: AppEspacio.lg),
+                ] else if (_sinComprobar) ...[
+                  // 1.37 (137-13): la tercera rama honesta —
+                  // ni deshacer ni «ya subió»: no se sabe.
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    child: Text(
+                      'No se pudo comprobar si el cobro ya subió.',
                       textAlign: TextAlign.center,
                       style: AppTexto.metadato,
                     ),
