@@ -49,7 +49,7 @@ void main() {
     test('sin conexión manda sobre novedades (precedencia del banner)',
         () {
       final e = estadoSyncCabecera(
-          SyncStatus(
+          const SyncStatus(
             phase: SyncPhase.idle,
             pending: 0,
             hayNovedades: true,
