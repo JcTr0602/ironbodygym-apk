@@ -180,7 +180,12 @@ void main() {
       // navegación entre áreas es hoy la BarraPilares del
       // marco (NavigationBar, destinos ≥48 por construcción)
       // y su costura la fijan los tests del marco. Quedan 4.
-      expect('1.23 B11'.allMatches(home).length, 4);
+      // 1.37 (HOME-D1): el marcador de las filas de
+      // «Atención hoy» sale con su anatomía vieja — la
+      // fila única _filaZona hereda la garantía B11 por
+      // construcción (badge de 38 + relleno vertical
+      // sm×2 = 54 ≥ 48). Quedan 3.
+      expect('1.23 B11'.allMatches(home).length, 3);
       // 1.30 (D2, UI130-05): la cabecera se rehízo en dos
       // niveles y el comentario «borde hairline naranja» del
       // logo D-21 salió con ella; el rastro anclado pasa a
