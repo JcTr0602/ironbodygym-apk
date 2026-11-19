@@ -663,7 +663,8 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
       child: Text(
         p == null
             ? 'Total: —'
-            : 'Total: ${(p * _cantidad).toStringAsFixed(2)} $_monedaSup',
+            // 1.37 (137-23, ADJ-09): fmtMonto, no el `.00` crudo.
+            : 'Total: ${fmtMonto(p * _cantidad)} $_monedaSup',
         style: AppTexto.subtitulo
             .copyWith(color: AppColores.naranja),
       ),

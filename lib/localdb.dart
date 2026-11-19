@@ -5231,7 +5231,14 @@ class LocalDb {
         // la re-bajada las fusiona con la guarda F-18.)
         try {
           await setWatermarkTablaEn(txn, t, 0);
-        } catch (_) {}
+        } catch (e) {
+          // 1.37 (137-22, ADJ-13): el reseteo también reporta
+          // su fallo, como el DELETE de arriba — antes el
+          // catch mudo podía dejar el espejo borrado con el
+          // cursor alto y la función devolvía «sin fallos»:
+          // la re-bajada no traía nada y nadie se enteraba.
+          if (!'$e'.contains('no such table')) fallos.add(t);
+        }
       }
     });
     return (borradas: borradas, fallos: fallos);

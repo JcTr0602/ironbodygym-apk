@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
 import '../cliente_protegido.dart';
+import '../errores_sync.dart' show mensajeErrorAmable;
 import '../localdb.dart';
 import '../negocio.dart'
     show
@@ -105,8 +106,16 @@ class CuentasPorCobrarScreen extends StatefulWidget {
   final bool incrustada;
   final ValueChanged<({double cup, double usd})>? onTotales;
 
+  /// 1.37 (137-10, ADJ-09 F1R-cuentas-D1/D2): la carga
+  /// falló — el héroe combinado se entera y deja de enseñar
+  /// la cifra anterior (o el «…» eterno) como si fuera buena.
+  final VoidCallback? onFalloCarga;
+
   const CuentasPorCobrarScreen(
-      {super.key, this.incrustada = false, this.onTotales});
+      {super.key,
+      this.incrustada = false,
+      this.onTotales,
+      this.onFalloCarga});
 
   @override
   State<CuentasPorCobrarScreen> createState() =>
@@ -187,6 +196,10 @@ class _CuentasPorCobrarScreenState
   Map<int, Map<String, dynamic>> _productos = {};
   Map<int, String> _clientes = {};
   bool _cargando = true;
+  // 1.37 (137-10): la carga falló — se pinta error visible
+  // con reintento, nunca el vacío sano «Sin fiados
+  // pendientes» sobre una lectura rota.
+  String? _errorCarga;
 
   @override
   void initState() {
@@ -207,6 +220,12 @@ class _CuentasPorCobrarScreenState
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.37 (137-10): y se VE — estado de error con
+      // reintento; el héroe combinado también se entera.
+      if (mounted) {
+        setState(() => _errorCarga = mensajeErrorAmable(e));
+      }
+      widget.onFalloCarga?.call();
     } finally {
       if (mounted && _cargando) {
         setState(() => _cargando = false);
@@ -281,6 +300,7 @@ class _CuentasPorCobrarScreenState
       _fiados = fiados;
       _productos = mapaProd;
       _clientes = mapaCli;
+      _errorCarga = null;
       _cargando = false;
     });
     widget.onTotales?.call(totalesFiados(fiados));
@@ -343,7 +363,8 @@ class _CuentasPorCobrarScreenState
             children: [
               Text('$nombreProd × $cant\n'
                   'Cliente: $nombreCli\n'
-                  'Total a cobrar: ${total.toStringAsFixed(2)} $moneda\n\n'
+                  // 1.37 (137-23, ADJ-09): fmtMonto, no el `.00` crudo.
+                  'Total a cobrar: ${fmtMonto(total)} $moneda\n\n'
                   'Se registrará como cobro normal y se saldará la deuda.'),
               const SizedBox(height: 12),
               SegmentedButton<String>(
@@ -507,6 +528,16 @@ class _CuentasPorCobrarScreenState
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: AppEspacio.md),
         child: SkeletonLista(items: 3),
+      );
+    }
+    if (_errorCarga != null) {
+      // 1.37 (137-10): un fallo de lectura NO es «sin
+      // fiados»: error visible con reintento (la rama de la
+      // casa), antes de cualquier vacío.
+      return EstadoError(
+        titulo: 'No se pudieron cargar los fiados',
+        detalle: _errorCarga,
+        onReintentar: _cargar,
       );
     }
     if (_fiados.isEmpty) {

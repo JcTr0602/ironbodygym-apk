@@ -32,6 +32,9 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
   double? _totalVencidos;
   double? _fiadosCup;
   double? _fiadosUsd;
+  // 1.37 (137-10): la pestaña de fiados no pudo cargar —
+  // el héroe lo dice en vez de dejar la cifra anterior.
+  bool _fiadosFallo = false;
 
   @override
   void initState() {
@@ -115,11 +118,11 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                   ),
                   Text(
                     'Vencidos ${_totalVencidos == null ? '…' : '${fmtMonto(_totalVencidos!)} CUP'}'
-                    ' · Fiados ${_fiadosCup == null ? '…' : '${fmtMonto(_fiadosCup!)} CUP'}',
+                    ' · Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : '${fmtMonto(_fiadosCup!)} CUP'}',
                     style: AppTexto.minuscula.copyWith(
                         color: AppColores.textoSobreOscuroSuave),
                   ),
-                  if ((_fiadosUsd ?? 0) > 0)
+                  if (!_fiadosFallo && (_fiadosUsd ?? 0) > 0)
                     Text(
                       'Fiados en USD: ${fmtMonto(_fiadosUsd!)} USD',
                       style: AppTexto.minuscula.copyWith(
@@ -148,7 +151,13 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                       setState(() {
                         _fiadosCup = t.cup;
                         _fiadosUsd = t.usd;
+                        _fiadosFallo = false;
                       });
+                    }
+                  },
+                  onFalloCarga: () {
+                    if (mounted) {
+                      setState(() => _fiadosFallo = true);
                     }
                   },
                 ),

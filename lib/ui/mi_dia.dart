@@ -148,7 +148,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
         if ((c['id'] as num?) != null) (c['id'] as num).toInt(): c,
     };
     final cobrados = <Map<String, dynamic>>[];
-    double total = 0;
     // 1.23 (auditoría extra #6): lo anulado no es cobrado del día.
     final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
@@ -162,7 +161,6 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       final cli = clientePorId[(p['cliente_id'] as num?)?.toInt()];
       if (cli != null && esVistaProtegida(cli)) continue;
       final monto = (p['monto'] as num?)?.toDouble() ?? 0;
-      total += monto;
       cobrados.add({
         'nombre': nombres[p['cliente_id'] as int?] ?? '—',
         'monto': monto,
@@ -205,7 +203,13 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       setState(() {
         _cobrados = cobrados;
         _porCobrar = porCobrar;
-        _totalHoy = total;
+        // 1.37 (137-08, ADJ-22 F16): el titular «Cobrado hoy»
+        // es la suma de su propio desglose (espejo + cola, vía
+        // cobradoHoyPorMetodo). Antes salía solo del bucle
+        // espejo de pagosDelDia y con un cobro en cola quedaba
+        // por debajo del desglose hasta que sincronizaba.
+        _totalHoy = (porMetodo['efectivo'] ?? 0) +
+            (porMetodo['transferencia'] ?? 0);
         _efectivo = porMetodo['efectivo'] ?? 0;
         _transferencia = porMetodo['transferencia'] ?? 0;
         _sumaIncompleta = noCalculadasCaja;
