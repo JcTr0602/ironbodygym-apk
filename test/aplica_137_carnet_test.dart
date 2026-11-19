@@ -4,9 +4,12 @@
 /// - 137-24: búsqueda de Listas tolerante (tildes y tokens).
 /// - 137-27: la figura se llama «congelación» en todo texto
 ///   visible (antes convivía con «pausa»).
+/// - 137-31: explicacionOp explica el rechazo por diseño
+///   (CAMPO-15) como tal.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/errores_sync.dart';
 import 'package:ironbody_gym/negocio.dart';
 import 'package:ironbody_gym/ui/buscar.dart';
 import 'package:ironbody_gym/ui/ficha_congelacion.dart';
@@ -104,6 +107,27 @@ void main() {
       final chip = chipEstadoFila(
           dias: -5, pagadoHasta: '2026-11-14', enPausa: true);
       expect(chip.texto, 'EN CONGELACIÓN · no vence mientras dura');
+    });
+  });
+
+  group('137-31 · explicacionOp y el rechazo por diseño', () {
+    test('CAMPO-15 se explica como diseño, no como fallo', () {
+      final e = explicacionOp(
+        estado: 'rechazada',
+        error: 'el liquidado es el propio dueño: su efectivo '
+            'no entra al pendiente a entregar y no se liquida',
+      );
+      expect(e.motivo, contains('No es un fallo'));
+      expect(e.motivo, contains('propio dueño'));
+      expect(e.accion, contains('reconócela'));
+    });
+
+    test('otro rechazo de negocio conserva su motivo', () {
+      final e = explicacionOp(
+        estado: 'rechazada',
+        error: 'el cliente tiene una deuda previa sin saldar',
+      );
+      expect(e.motivo, 'el cliente tiene una deuda previa sin saldar');
     });
   });
 }

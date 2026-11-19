@@ -780,6 +780,11 @@ class _ColaScreenState extends State<ColaScreen> {
   List<Map<String, dynamic>> _ops = [];
   // v1.2.5 (D15): ops bloqueadas que necesitan revisión manual.
   List<Map<String, dynamic>> _bloqueadas = [];
+  // 1.37 (137-31, CAMPO-G3): las ops fallidas SIN ventana
+  // (LocalDb.opsFallidas) para la sección «Qué falló»: el
+  // mismo conjunto que el héroe cuenta, nombrado fila a
+  // fila.
+  List<Map<String, dynamic>> _fallidas = [];
   SyncDetalle _det = const SyncDetalle();
   // v1.12.0 (E1/E2): resumen en sencillo + retenidas en ventana
   // de edición (retenerHasta → proximo_reintento futuro).
@@ -1041,6 +1046,14 @@ class _ColaScreenState extends State<ColaScreen> {
     }
     final ops = await LocalDb.instance.recentOps();
     final bloqueadas = await LocalDb.instance.opsNecesitanRevision();
+    // 1.37 (137-31): las fallidas sin ventana, para «Qué
+    // falló»; lectura tolerante como las demás de la
+    // pantalla (si falla, la sección no sale y el héroe
+    // sigue contando desde su propia lectura).
+    var fallidas = <Map<String, dynamic>>[];
+    try {
+      fallidas = await LocalDb.instance.opsFallidas();
+    } catch (_) {}
     final det = await SyncEngine.instance.detalle();
     // Yunque B (YB-SYNC-01/02): el estado de la BAJADA de
     // este teléfono (tabla atascada sin verificar y tabla
@@ -1191,6 +1204,12 @@ class _ColaScreenState extends State<ColaScreen> {
             .where((o) => esOpMia(o,
                 miActor: _miActor, miTelegramId: _miTelegramId))
             .toList();
+    final fallidasVisibles = _esDueno
+        ? fallidas
+        : fallidas
+            .where((o) => esOpMia(o,
+                miActor: _miActor, miTelegramId: _miTelegramId))
+            .toList();
     // Ronda 17 M6-H1 (extensión) + 1.29 (Oleada 6, D-A3):
     // a un no-dueño, la lista Y los contadores de fotos
     // pasan por DOS filtros que se componen: (1) el de
@@ -1307,6 +1326,7 @@ class _ColaScreenState extends State<ColaScreen> {
       setState(() {
         _ops = opsVisibles;
         _bloqueadas = bloqueadasVisibles;
+        _fallidas = fallidasVisibles;
         _det = det;
         _fotosPendientes = fPend;
         _fotosSubiendo = fSub;
@@ -1317,7 +1337,11 @@ class _ColaScreenState extends State<ColaScreen> {
         _compError = compError;
         _compPendientes = compPendientes;
         _titulosOp = {
-          for (final op in [...opsVisibles, ...bloqueadasVisibles])
+          for (final op in [
+            ...opsVisibles,
+            ...bloqueadasVisibles,
+            ...fallidasVisibles,
+          ])
             '${op['op_uuid']}': tituloDeOp(op),
         };
         _retenidas = retenidas;
@@ -2975,6 +2999,181 @@ class _ColaScreenState extends State<ColaScreen> {
   Future<List<String>> _detallesOp(Map<String, dynamic> op) =>
       detallesDeOp(op);
 
+  /// 1.37 (137-31, CAMPO-G3): el total que la sección «Qué
+  /// falló» nombra fila a fila — por construcción, el mismo
+  /// que el héroe suma arriba: ops fallidas (sin ventana,
+  /// con el filtro de autor) + fotos en error (por foto) +
+  /// comprobantes en error + fotos de incidencias en error.
+  int get _totalFallidos =>
+      _fallidas.length +
+      _fotosGrupos.where((g) => g.estadoConjunto == 'error').length +
+      _compError.length +
+      _fotosIncError.length;
+
+  /// 1.37 (137-31): fila de UNA op fallida en «Qué falló»:
+  /// su título, su motivo y su acción en lenguaje llano
+  /// (explicacionOp: la misma voz de la fila reciente, de
+  /// las bloqueadas y del detalle) y la acción que le toca
+  /// según su estado — reintentar/cancelar en error,
+  /// reintentar en revisión, reconocer en rechazada. El
+  /// toque abre el detalle de siempre.
+  Widget _filaFallidaOp(BuildContext context, Map<String, dynamic> op) {
+    final estado = '${op['estado']}';
+    final expl = explicacionOp(
+        estado: estado,
+        error: '${op['error'] ?? ''}',
+        codigoError: '${op['codigo_error'] ?? ''}',
+        hayInternet: _hayInternet);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColores.superficie(context),
+          borderRadius: BorderRadius.circular(AppRadio.lg),
+          border: Border.all(
+              color: AppColores.error.withValues(alpha: 0.5)),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            leading: Icon(_iconoEstado(estado),
+                size: 26, color: _colorEstado(estado)),
+            title: Text(
+                _titulosOp['${op['op_uuid']}'] ?? tituloDeOp(op)),
+            subtitle: Text(
+              expl.accion.isEmpty
+                  ? expl.motivo
+                  : '${expl.motivo} ${expl.accion}',
+              style: AppTexto.secundario,
+            ),
+            trailing: switch (estado) {
+              'error' => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Reintentar',
+                      icon: const Icon(Icons.refresh_rounded,
+                          color: AppColores.info),
+                      onPressed: () => _reenviar(op),
+                    ),
+                    IconButton(
+                      tooltip: 'Cancelar',
+                      icon: const Icon(Icons.cancel_rounded,
+                          color: AppColores.error),
+                      onPressed: () => _cancelar(
+                          '${op['op_uuid']}', '${op['tipo']}'),
+                    ),
+                  ],
+                ),
+              'necesita_revision' => TextButton(
+                  onPressed: () =>
+                      _reintentarBloqueada('${op['op_uuid']}'),
+                  child: const Text('Reintentar'),
+                ),
+              'rechazada' => TextButton(
+                  onPressed: () => _reconocerRechazada(op),
+                  child: const Text('Reconocer'),
+                ),
+              _ => _estadoChip(estado),
+            },
+            onTap: () => _verDetalle(op),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 1.37 (137-31): fila de UN comprobante en error en
+  /// «Qué falló». La fila de comprobantes_pago no guarda
+  /// cliente ni monto (eso vive en la op del pago): se
+  /// nombra por lo que es y cuándo se pidió, con su
+  /// reintento (el de la tarjeta de comprobantes: solo
+  /// reactiva los que aún tienen el archivo).
+  Widget _filaComprobanteFallido(
+      BuildContext context, Map<String, dynamic> c) {
+    final intentos = (c['intentos'] as num?)?.toInt() ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColores.superficie(context),
+          borderRadius: BorderRadius.circular(AppRadio.lg),
+          border: Border.all(
+              color: AppColores.error.withValues(alpha: 0.5)),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            leading: const Icon(Icons.receipt_long_rounded,
+                size: 26, color: AppColores.error),
+            title: const Text('Comprobante de transferencia'),
+            subtitle: Text(
+              'Se pidió ${tiempoRelativo('${c['creado_en'] ?? ''}')} '
+              'y no se pudo subir.'
+              '${intentos > 0 ? ' Lleva $intentos ${intentos == 1 ? 'intento' : 'intentos'}.' : ''}',
+              style: AppTexto.secundario,
+            ),
+            trailing: IconButton(
+              tooltip: 'Reintentar',
+              icon: const Icon(Icons.refresh_rounded,
+                  color: AppColores.info),
+              onPressed:
+                  _reintentandoComp ? null : _reintentarComprobantes,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 1.37 (137-31): fila de UNA foto de incidencia en
+  /// error en «Qué falló»: cuándo se pidió, si su archivo
+  /// sigue en el teléfono (eso decide si tiene acción) y
+  /// su reintento cuando lo tiene.
+  Widget _filaFotoIncidenciaFallida(
+      BuildContext context, Map<String, dynamic> f) {
+    final recuperable = f['recuperable'] == true;
+    final cuando = tiempoRelativo('${f['creado_en'] ?? ''}');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColores.superficie(context),
+          borderRadius: BorderRadius.circular(AppRadio.lg),
+          border: Border.all(
+              color: AppColores.error.withValues(alpha: 0.5)),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            leading: const Icon(Icons.report_problem_rounded,
+                size: 26, color: AppColores.error),
+            title: const Text('Foto de incidencia'),
+            subtitle: Text(
+              recuperable
+                  ? 'Se pidió $cuando y no se pudo subir. '
+                      'El archivo sigue en este teléfono.'
+                  : 'Se pidió $cuando y no se pudo subir. '
+                      'El archivo ya no está en este teléfono: '
+                      'no se puede reintentar desde aquí.',
+              style: AppTexto.secundario,
+            ),
+            trailing: recuperable
+                ? IconButton(
+                    tooltip: 'Reintentar',
+                    icon: const Icon(Icons.refresh_rounded,
+                        color: AppColores.info),
+                    onPressed: _reintentandoFotosInc
+                        ? null
+                        : _reintentarFotosIncidencias,
+                  )
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Ronda 17 M6-H3 + Yunque 3 (K7-1): el encabezado usa los
@@ -3293,6 +3492,41 @@ class _ColaScreenState extends State<ColaScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+            // 1.37 (137-31, CAMPO-G3): los fallidos PRIMERO
+            // y nombrados. El héroe suma CUATRO cubetas y
+            // hasta hoy solo las ops tenían filas — y solo
+            // dentro de la ventana de 30 de recientes —: el
+            // número no se podía reconciliar a simple vista
+            // y un fallo fuera de la ventana no se veía en
+            // ningún sitio. Esta sección nombra cada
+            // elemento con su motivo y su acción; su total
+            // es el mismo del aviso de arriba.
+            if (_totalFallidos > 0) ...[
+              const Text(
+                'Qué falló',
+                style: AppTexto.titulo,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _totalFallidos == 1
+                    ? 'Es el elemento del aviso de arriba: '
+                        'aquí está su motivo y su acción.'
+                    : 'Son los $_totalFallidos elementos del '
+                        'aviso de arriba: cada uno con su '
+                        'motivo y su acción.',
+                style: AppTexto.secundario,
+              ),
+              const SizedBox(height: 8),
+              for (final op in _fallidas) _filaFallidaOp(context, op),
+              for (final g in _fotosGrupos)
+                if (g.estadoConjunto == 'error')
+                  _filaFotoGrupo(context, g),
+              for (final c in _compError)
+                _filaComprobanteFallido(context, c),
+              for (final f in _fotosIncError)
+                _filaFotoIncidenciaFallida(context, f),
+              const SizedBox(height: 16),
+            ],
             const Text(
               'Operaciones recientes',
               style: AppTexto.titulo,
