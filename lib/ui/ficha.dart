@@ -1981,7 +1981,7 @@ class _FichaScreenState extends State<FichaScreen> {
       return;
     }
     if (car.isNotEmpty && !validarCarnet(car)) {
-      mostrarSnack(context, 'Carnet inválido: 6 a 11 dígitos', significado: SignificadoChip.alerta);
+      mostrarSnack(context, 'Carnet inválido: 6 u 11 dígitos', significado: SignificadoChip.alerta);
       return;
     }
     if (datos.nombre.trim().isEmpty) {
@@ -5408,7 +5408,7 @@ class _DialogoEditarClienteState extends State<_DialogoEditarCliente> {
             const SizedBox(height: AppEspacio.md),
             CampoTexto(
               controller: _carnetCtrl,
-              etiqueta: 'Carnet (6–11 dígitos)',
+              etiqueta: 'Carnet (6 u 11 dígitos)',
               icono: Icons.badge_rounded,
               teclado: TextInputType.number,
               formateadores: [FilteringTextInputFormatter.digitsOnly],

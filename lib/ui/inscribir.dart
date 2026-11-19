@@ -582,7 +582,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // es lo que esas funciones ya hacían por dentro.
     final carnet = _carnet.text.replaceAll(RegExp(r'[^0-9]'), '');
     if (carnet.isNotEmpty && !validarCarnet(carnet)) {
-      _fijarError('carnet', 'Carnet inválido: 6 a 11 dígitos');
+      _fijarError('carnet', 'Carnet inválido: 6 u 11 dígitos');
       return;
     }
     // Argón lote 4 MEDIO: la fecha inválida solo avisaba en la UI y
@@ -1348,10 +1348,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
                             setState(() => _errCarnet =
                                 (t.isEmpty || validarCarnet(t))
                                     ? null
-                                    : 'Carnet inválido: 6 a 11 dígitos');
+                                    : 'Carnet inválido: 6 u 11 dígitos');
                           },
                           etiqueta:
-                              'Carnet (6–11 dígitos)',
+                              'Carnet (6 u 11 dígitos)',
                           icono: Icons.badge_rounded,
                           teclado:
                               TextInputType.number),
