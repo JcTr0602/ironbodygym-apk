@@ -1139,6 +1139,36 @@ bool enviadaDebeResetear(String? enviadaTs, int corteEpochMs) {
   return inst.millisecondsSinceEpoch < corteEpochMs;
 }
 
+/// 1.37 (ASYNC-01, SYNC-02 adjudicado): qué candidatas
+/// atascadas en 'enviada' pueden degradarse a 'pendiente'
+/// tras consultar al servidor. PURA y probada.
+/// - Si la verificación contra el servidor NO se pudo
+///   hacer ([verificada] false: la red falló), NO se
+///   degrada ninguna: degradar a ciegas reabría la puerta
+///   de cancelar una op que el servidor ya aplicó.
+/// - La que el servidor ya resolvió (está en
+///   [resueltasPorServidor]: aplicadas + terminales que el
+///   barrido acaba de aplicar localmente) jamás se degrada:
+///   ya no sigue en 'enviada'.
+/// - La que el servidor conoce EN VUELO ([enVuelo]: su
+///   estado allí es 'pendiente') tampoco: sigue 'enviada'
+///   hasta que el servidor la resuelva.
+/// - Solo se degrada la que el servidor NO conoce (ausente
+///   de ambas listas): su POST nunca llegó y el reenvío
+///   idempotente por op_uuid es seguro.
+List<String> uuidsADegradarTrasVerificacion({
+  required List<String> candidatas,
+  required bool verificada,
+  required Set<String> resueltasPorServidor,
+  required Set<String> enVuelo,
+}) {
+  if (!verificada) return const [];
+  return [
+    for (final u in candidatas)
+      if (!resueltasPorServidor.contains(u) && !enVuelo.contains(u)) u,
+  ];
+}
+
 /// Yunque de Sincronización (YS-4, pura y probada): ¿la
 /// retención de una fila de incidencias ya caducó? Una fila
 /// retenida (su padre no está en local, o la fila local sigue
@@ -3014,7 +3044,10 @@ class SyncEngine {
   /// reintento idempotente. Devuelve cuántas se reactivaron.
   /// Solo se llama al forzar (botón manual) y bajo el lock de [run],
   /// para no competir con un push en curso.
-  Future<int> _forzarAtascadas() async {
+  Future<int> _forzarAtascadas({
+    Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
+        verificar,
+  }) async {
     try {
       final db = await _db.db;
       // 1.28 (M1-A8/R1M1-H3): el corte va por INSTANTE (epoch
@@ -3032,31 +3065,68 @@ class SyncEngine {
       // Argón P1#3: no reactivar ops de otro usuario en este teléfono
       // (el conteo anunciado debe coincidir con lo que esta corrida
       // realmente puede enviar, que ya filtra por usuario).
-      final uidF = _auth.userId;
+      // Lectura tolerante (patrón de countPendingOpsNoFoto):
+      // sin sesión legible no hay filtro de autor que aplicar.
+      String? uidF;
+      try {
+        uidF = _auth.userId;
+      } catch (_) {}
       final filtroF =
           uidF == null ? '' : ' AND (user_id = ? OR user_id IS NULL)';
       final argsF = <Object?>[corteEpoch, if (uidF != null) uidF];
       const filtroTiempo =
           "estado = 'enviada' AND (enviada_ts IS NULL OR "
           "CAST(strftime('%s', enviada_ts) AS INTEGER) < ?)";
-      return await db.transaction((txn) async {
-        final filas = await txn.query('ops_queue',
-            columns: ['op_uuid'],
-            where: '$filtroTiempo$filtroF',
-            whereArgs: argsF);
-        if (filas.isEmpty) return 0;
-        await txn.update(
-          'ops_queue',
-          {'estado': 'pendiente', 'error': null},
+      final filasPrevias = await db.query('ops_queue',
+          columns: ['op_uuid'],
           where: '$filtroTiempo$filtroF',
-          whereArgs: argsF,
-        );
-        return filas.length;
-      });
+          whereArgs: argsF);
+      if (filasPrevias.isEmpty) return 0;
+      final candidatas = [
+        for (final f in filasPrevias) '${f['op_uuid']}',
+      ];
+      // 1.37 (ASYNC-01, SYNC-02 adjudicado): ANTES de degradar
+      // se verifica contra el servidor con el barrido de
+      // confirmación de siempre. La degradación a ciegas
+      // devolvía a 'pendiente' — y por tanto a CANCELABLE —
+      // ops que el servidor ya había aplicado: cancelarlas
+      // deshacía el efecto local y el servidor conservaba el
+      // cobro (divergencia de dinero creada por la app). El
+      // barrido aplica localmente lo que el servidor ya
+      // decidió; solo se degrada la que el servidor no conoce
+      // (ver uuidsADegradarTrasVerificacion). Si la
+      // verificación no se pudo hacer, no se degrada ninguna.
+      final barrido = await barridoConfirmacion(verificar: verificar);
+      final aDegradar = uuidsADegradarTrasVerificacion(
+        candidatas: candidatas,
+        verificada: barrido.verificada,
+        resueltasPorServidor: barrido.uuids.toSet(),
+        enVuelo: barrido.enVuelo.toSet(),
+      );
+      if (aDegradar.isEmpty) return 0;
+      final marcas = List.filled(aDegradar.length, '?').join(',');
+      // La degradación exige que la op SIGA en 'enviada' con
+      // el corte vencido: entre la lectura y aquí el barrido
+      // pudo resolverla (queda fuera por su nuevo estado).
+      return await db.update(
+        'ops_queue',
+        {'estado': 'pendiente', 'error': null},
+        where: '$filtroTiempo AND op_uuid IN ($marcas)',
+        whereArgs: [corteEpoch, ...aDegradar],
+      );
     } catch (_) {
       return 0;
     }
   }
+
+  /// 1.37 (ASYNC-01): costura pública de [_forzarAtascadas]
+  /// para tests (mismo patrón que [barridoConfirmacion]):
+  /// [verificar] sustituye la lectura en lote del servidor.
+  Future<int> reactivarAtascadasVerificadas({
+    Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
+        verificar,
+  }) =>
+      _forzarAtascadas(verificar: verificar);
 
   /// Ciclo completo: push + pull (botón "Sincronizar ahora", al entrar).
   /// Repite el pull hasta que el watermark alcance al server_seq
@@ -5266,13 +5336,24 @@ class SyncEngine {
   /// con enviada_ts (opsEnviadasOSospechosas): son las que el
   /// reset de atascadas devolvió a 'pendiente' y cuyo POST pudo
   /// haber sido aceptado antes de morir el ciclo.
-  Future<({int confirmadas, List<String> uuids})> barridoSiHayEnviadas({
+  Future<
+      ({
+        int confirmadas,
+        List<String> uuids,
+        bool verificada,
+        List<String> enVuelo
+      })> barridoSiHayEnviadas({
     Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
         verificar,
   }) async {
     final enviadas = await _db.opsEnviadasOSospechosas();
     if (enviadas.isEmpty) {
-      return (confirmadas: 0, uuids: <String>[]);
+      return (
+        confirmadas: 0,
+        uuids: <String>[],
+        verificada: true,
+        enVuelo: <String>[]
+      );
     }
     return barridoConfirmacion(verificar: verificar);
   }
@@ -5296,21 +5377,42 @@ class SyncEngine {
   /// Devuelve cuántas ops quedaron confirmadas como aplicadas y
   /// los UUIDs procesados en la pasada (aplicadas + terminales,
   /// para el detalle del lote, como el paso 3 original).
-  Future<({int confirmadas, List<String> uuids})> barridoConfirmacion({
+  ///
+  /// 1.37 (ASYNC-01): el resultado declara además si la
+  /// verificación contra el servidor SÍ se pudo hacer
+  /// ([verificada]: false si la lectura en lote lanzó) y qué
+  /// ops el servidor conoce aún EN VUELO ([enVuelo]: su
+  /// estado allí es 'pendiente' sin pausa). Es lo que
+  /// [_forzarAtascadas] necesita para no degradar a ciegas.
+  Future<
+      ({
+        int confirmadas,
+        List<String> uuids,
+        bool verificada,
+        List<String> enVuelo
+      })> barridoConfirmacion({
     Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
         verificar,
   }) async {
     var confirmadas = 0;
     final uuids = <String>[];
+    final enVuelo = <String>[];
+    var verificada = true;
     final sinConfirmar = await _db.unappliedOps();
     if (sinConfirmar.isEmpty) {
-      return (confirmadas: confirmadas, uuids: uuids);
+      return (
+        confirmadas: confirmadas,
+        uuids: uuids,
+        verificada: verificada,
+        enVuelo: enVuelo
+      );
     }
     Map<String, ResultadoOpServidor> confirmados = {};
     try {
       confirmados = await (verificar ?? _resultadosOpsBatch)(
           [for (final o in sinConfirmar) o['op_uuid'] as String]);
     } catch (e) {
+      verificada = false;
       debugPrint('WARN confirmación batch falló, se reintenta luego: $e');
       // 1.32 (O2F2S, adjudicación F-14, de R1#6D): el fallo
       // de verificación del barrido deja RASTRO VISIBLE
@@ -5332,9 +5434,15 @@ class SyncEngine {
       // para retenerse +6 h; si se salta como 'pendiente' a
       // secas, se re-POSTea en cada ciclo y el despertar por
       // desbloqueo no la encuentra.
-      if (rec == null ||
-          (rec.estado == 'pendiente' &&
-              !esAccesoPausado(rec.resultado))) {
+      if (rec == null) {
+        continue;
+      }
+      if (rec.estado == 'pendiente' &&
+          !esAccesoPausado(rec.resultado)) {
+        // 1.37 (ASYNC-01): el servidor la conoce EN VUELO —
+        // se anota para que nadie la degrade a 'pendiente'
+        // (volvería a ser cancelable sin haberse resuelto).
+        enVuelo.add(uuid);
         continue;
       }
       if (await _aplicarEstadoServidor(op, rec)) {
@@ -5350,7 +5458,12 @@ class SyncEngine {
         uuids.add(uuid);
       }
     }
-    return (confirmadas: confirmadas, uuids: uuids);
+    return (
+      confirmadas: confirmadas,
+      uuids: uuids,
+      verificada: verificada,
+      enVuelo: enVuelo
+    );
   }
 
   // -- subida ----------------------------------------------------------
