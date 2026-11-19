@@ -491,21 +491,31 @@ List<Map<String, dynamic>> buscarClientesPanel(
     // para el dueño devuelve false y ve todo).
     if (esVistaProtegida(c)) continue;
     final texto = normalizarTextoPanel(
-        '${c['nombre'] ?? ''} ${c['telefono'] ?? ''}');
+        '${c['nombre'] ?? ''} ${c['telefono'] ?? ''} ${c['movil'] ?? ''}');
     // 1.36 H-C1 (136-582): como la búsqueda principal —
     // si la consulta ENTERA son dígitos (con espacios o
     // guiones tecleados), se compara unida contra los
     // DÍGITOS del teléfono, con el prefijo 53 resuelto
     // por sufijo en ambos sentidos.
-    final telDigitos =
-        '${c['telefono'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
+    // Yunque 1.36 exhaustivo (EB-01): el panel solo miraba
+    // `telefono` y un cliente migrado no se encontraba por
+    // su `movil`. Los dígitos se comparan POR CAMPO (nunca
+    // unidos: un match a caballo entre los dos números
+    // sería un falso positivo, lección de 136-16).
+    final telsDigitos = <String>[
+      '${c['telefono'] ?? ''}'.replaceAll(RegExp(r'\D'), ''),
+      '${c['movil'] ?? ''}'.replaceAll(RegExp(r'\D'), ''),
+    ];
     final qDigitos = q.replaceAll(RegExp(r'\D'), '');
     final esConsultaTelefono = qDigitos.length >= 4 &&
         q.replaceAll(RegExp(r'[\d\s-]'), '').isEmpty;
     if (esConsultaTelefono) {
-      if (telDigitos.endsWith(qDigitos) ||
-          qDigitos.endsWith(telDigitos) ||
-          telDigitos.contains(qDigitos)) {
+      final casa = telsDigitos.any((td) =>
+          td.isNotEmpty &&
+          (td.endsWith(qDigitos) ||
+              qDigitos.endsWith(td) ||
+              td.contains(qDigitos)));
+      if (casa) {
         out.add(c);
         if (out.length >= limite) break;
       }

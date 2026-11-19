@@ -6211,7 +6211,15 @@ class LocalDb {
     // avisado era de OTRO vencimiento.
     final marcas = await metasValoresConPrefijo('avisado_');
     if (marcas.isNotEmpty) {
-      final clientes = await allMirror('clientes');
+      // Yunque 1.36 exhaustivo (EB-03): solo hacen falta los
+      // clientes de las marcas, no el padrón entero.
+      final idsMarcas = <int>{
+        for (final k in marcas.keys)
+          if (int.tryParse(k.substring('avisado_'.length)) != null)
+            int.parse(k.substring('avisado_'.length)),
+      };
+      final clientes =
+          await mirrorPorIds('clientes', idsMarcas.toList());
       final hastaPorId = <int, String?>{
         for (final c in clientes)
           if (c['id'] != null)
