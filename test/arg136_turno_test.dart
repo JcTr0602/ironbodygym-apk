@@ -4,8 +4,10 @@
 ///
 /// (a) el bucle espejo de pagos solo descartaba los
 ///     anulados: un pago de una Cuenta a la Casa sumaba al
-///     «Cobrado hoy» del entrenador (cobradoHoyPorMetodo,
-///     en la misma zona, sí lo excluye);
+///     «Cobrado hoy» del entrenador (esta corrección creyó
+///     que cobradoHoyPorMetodo ya lo excluía y no era
+///     cierto: se alineó en el Yunque de cambios 1.36,
+///     C1-02, con su test en yunque136_c1_test.dart);
 /// (b) el bucle de ops pendientes filtraba por AUTOR antes
 ///     de mirar el payload: una venta de servicio del dueño
 ///     «a nombre de» un entrenador (responsable del

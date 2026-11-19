@@ -5162,8 +5162,10 @@ Future<(double, double)> miTurnoHoy(int? telegramId, {String? fecha}) async {
   // con columnas NULL.
   // 1.23 (auditoría extra #6): lo anulado no es cobrado del día.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-  // ARG136-03 (a): la Casa tampoco es cobrado del turno
-  // (cobradoHoyPorMetodo ya la excluía; este bucle no).
+  // ARG136-03 (a): la Casa tampoco es cobrado del turno.
+  // (La nota original afirmaba que cobradoHoyPorMetodo ya
+  // la excluía y no era cierto: se alineó en el Yunque de
+  // cambios 1.36, C1-02.)
   final casas = await LocalDb.instance.idsCuentasCasa();
   for (final p in await LocalDb.instance.pagosPorDiaYEntrenador(hoy, telegramId)) {
     notaUuid(p);
@@ -5297,9 +5299,14 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
   // 1.23 (auditoría extra #6): un pago anulado tampoco cuenta
   // como operación del día (misma regla que miTurnoHoy).
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // Yunque 1.36 (C1-01): la Casa tampoco es operación del
+  // cierre (miTurnoHoy la excluye del cobrado desde
+  // ARG136-03; su nota dejó esta alineación pendiente).
+  final casasConteo = await LocalDb.instance.idsCuentasCasa();
   for (final p in await LocalDb.instance.pagosPorDiaYEntrenador(hoy, telegramId)) {
     notaUuid(p);
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasConteo)) continue;
     // v1.3.3 (Argón spec 1): los regalos de cumpleaños (metodo
     // 'cortesia', monto 0) no cuentan como cobro: no inflan el
     // pagos_count del cierre ni generan comisión.
@@ -5350,7 +5357,27 @@ Future<int> conteoPagosDia(int? telegramId, {String? fecha}) async {
   // trae fecha (mismo criterio que miTurnoHoy).
     var noCalculadasConteo = 0;
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
-    if (op['telegram_id'] != telegramId) continue;
+    // Yunque 1.36 (C1-01): en las ops venta_servicio el
+    // beneficiario es el responsable del efectivo del
+    // payload (si viene), no el autor — el mismo desvío
+    // ARG136-03 (b) de miTurnoHoy. Demás tipos: por autor.
+    if ('${op['tipo']}' == 'venta_servicio') {
+      Map<String, dynamic>? pay;
+      try {
+        pay = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+      } catch (_) {
+        pay = null;
+      }
+      final benef = (pay == null
+              ? null
+              : LocalDb.normalizarTelegramId(
+                  pay['responsable_efectivo_id'])) ??
+          LocalDb.normalizarTelegramId(op['telegram_id']);
+      if (benef != telegramId) continue;
+    } else if (op['telegram_id'] != telegramId) {
+      continue;
+    }
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
     try {
       final payload =
@@ -8761,11 +8788,17 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
 
   // 1.23 (auditoría extra #6): lo anulado no es cobrado de hoy.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // Yunque 1.36 (C1-02): la Casa tampoco es cobrado de hoy
+  // (miTurnoHoy la excluye desde ARG136-03; este bucle no lo
+  // hacía y el desglose por método se inflaba frente al
+  // «Cobrado hoy» de la misma pantalla).
+  final casasMetodo = await LocalDb.instance.idsCuentasCasa();
   // v1.3.6: propagar el filtro por entrenador (usa columna indexada).
   for (final p
       in await LocalDb.instance.pagosDelDia(hoy, soloTelegramId: soloTelegramId)) {
     notaUuid(p);
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasMetodo)) continue;
     final m = (p['monto'] as num?)?.toDouble() ?? 0;
     if ('${p['metodo']}' == 'transferencia') {
       tr += m;
