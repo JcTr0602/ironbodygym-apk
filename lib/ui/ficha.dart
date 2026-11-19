@@ -1371,17 +1371,17 @@ class _FichaScreenState extends State<FichaScreen> {
   /// que el toque entró).
   bool _fotoDialogoEnCurso = false;
 
-  Future<void> _pagar({bool repetir = false}) async {
+  Future<void> _pagar() async {
     if (_cobroDialogoEnCurso) return;
     _cobroDialogoEnCurso = true;
     try {
-      await _pagarFlujo(repetir: repetir);
+      await _pagarFlujo();
     } finally {
       _cobroDialogoEnCurso = false;
     }
   }
 
-  Future<void> _pagarFlujo({bool repetir = false}) async {
+  Future<void> _pagarFlujo() async {
     final c = _c;
     if (c == null) return;
     // 1.24 Bloque 3: permiso operativo al tocar.
@@ -1397,47 +1397,29 @@ class _FichaScreenState extends State<FichaScreen> {
     // del dueño.
     if (await mostrarBloqueoCasa(context, c)) return;
     if (!mounted) return;
-    // 1.25 Panel 18: repetir = el diálogo abre con el tipo
-    // y el método del último cobro (el monto lo recalcula
-    // el motor de hoy; el Preview sigue siendo obligatorio).
-    // 1.30 (Oleada 10, FICHA-03): repetir va DIRECTO a la
-    // vista previa — pagoDialogo salta su Paso 1 y el
-    // Preview es la única confirmación. Si en el Preview
-    // se toca «Cambiar», el bucle reabre el diálogo por
-    // su Paso 1 con la misma preselección (ya sin atajo).
-    final selRepetir =
-        repetir ? seleccionRepetirCobro(_ultimoPagoReal) : null;
-    var directo = repetir;
-    while (true) {
-      final payload = await pagoDialogo(context, c,
-          tipoIdInicial: selRepetir?.tipoId,
-          metodoInicial: selRepetir?.metodo,
-          repetirDirecto: directo);
-      if (payload == null || !mounted) return;
-      // 1.23 (Delta Argón 5ª#1): la marca 'entregado': 1 del dueño
-      // ya nace dentro de pagoDialogo; no se repite aquí.
-      // Bloque 1: Preview obligatorio + Recibo con Deshacer 15 s.
-      // Ningún cobro se guarda sin pasar por el preview.
-      final resultadoCobro = await cobrarConPreviewYRecibo(
-        context: context,
-        nombreCliente: '${c['nombre'] ?? ''}',
-        payload: payload,
-        permiteCambiar: directo,
-      );
-      if (!mounted) return;
-      if (resultadoCobro == ResultadoCobro.cambiar) {
-        // «Cambiar» en el Preview: nada se guardó; se
-        // reabre el diálogo completo.
-        directo = false;
-        continue;
-      }
-      if (resultadoCobro == ResultadoCobro.deshecho) {
-        mostrarSnack(context, 'Cobro deshecho', significado: SignificadoChip.exito);
-      }
-      _cargar();
-      SyncEngine.instance.push();
-      return;
+    // 1.37 (137-25): la rama «repetir» se retira — ningún
+    // llamador la alcanzaba desde que «Repetir último
+    // cobro» salió de la ficha (1.34); el bucle de
+    // reapertura solo servía a su «Cambiar», inalcanzable
+    // con permiteCambiar en falso. El flujo vivo queda en
+    // una pasada, idéntico en comportamiento.
+    final payload = await pagoDialogo(context, c);
+    if (payload == null || !mounted) return;
+    // 1.23 (Delta Argón 5ª#1): la marca 'entregado': 1 del dueño
+    // ya nace dentro de pagoDialogo; no se repite aquí.
+    // Bloque 1: Preview obligatorio + Recibo con Deshacer 15 s.
+    // Ningún cobro se guarda sin pasar por el preview.
+    final resultadoCobro = await cobrarConPreviewYRecibo(
+      context: context,
+      nombreCliente: '${c['nombre'] ?? ''}',
+      payload: payload,
+    );
+    if (!mounted) return;
+    if (resultadoCobro == ResultadoCobro.deshecho) {
+      mostrarSnack(context, 'Cobro deshecho', significado: SignificadoChip.exito);
     }
+    _cargar();
+    SyncEngine.instance.push();
   }
 
   /// 1.30 (Oleada 10, FICHA-01): vender sin salir de la
@@ -3217,6 +3199,8 @@ class _FichaScreenState extends State<FichaScreen> {
                           // siempre; la selección de repetición
                           // (seleccionRepetirCobro) queda en
                           // dialogo_pago.dart sin llamador.
+                          // 1.37 (137-25): la rama entera se
+                          // retira por fin de ambos archivos.
                         ],
                       ),
               ),
