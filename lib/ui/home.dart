@@ -2473,10 +2473,14 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// Campo 1.35 (2026-11-17): etiqueta de zona de la
   /// composición aprobada por Jc — rótulo breve en
-  /// mayúsculas sobre cada tarjeta («1 · EL DINERO DE
-  /// HOY» / «2 · REQUIERE TU ACCIÓN» / «3 · TU SEMANA
+  /// mayúsculas sobre cada tarjeta («EL DINERO DE
+  /// HOY» / «REQUIERE TU ACCIÓN» / «TU SEMANA
   /// Y TU MES»): el orden de la pantalla dicho en voz
   /// baja, sin tarjeta propia.
+  /// 1.37 (HOME-D3 · E3): fuera la numeración literal
+  /// («1 ·/2 ·/3 ·») — la ocultación de zonas en cero
+  /// la volvía mentira en cuanto faltaba una zona (la
+  /// primera etiqueta visible pasaba a ser «2 ·»).
   Widget _etiquetaZona(String texto, {Key? key}) {
     return Padding(
       key: key,
@@ -2532,7 +2536,7 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _etiquetaZona('1 · El dinero de hoy',
+        _etiquetaZona('El dinero de hoy',
             key: const ValueKey('hoy-zona-dinero')),
         Tarjeta(
           key: const ValueKey('hoy-dinero'),
@@ -2548,11 +2552,11 @@ class _HomeScreenState extends State<HomeScreen>
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
+                      // 1.37 (HOME-D5 · E5): la cifra va
+                      // al rol display de la escala (32),
+                      // fuera el 36/w800 fuera de escala.
                       Text(fmtMonto(_cobradoHoy),
                           style: AppTexto.display.copyWith(
-                              fontSize: 36,
-                              height: 1.0,
-                              fontWeight: FontWeight.w800,
                               color: AppColores.naranja)),
                       const SizedBox(width: AppEspacio.sm),
                       const Text('cobrados',
@@ -2670,7 +2674,7 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _etiquetaZona('3 · Tu semana y tu mes',
+        _etiquetaZona('Tu semana y tu mes',
             key: const ValueKey('hoy-zona-pulso')),
         Tarjeta(
           key: const ValueKey('hoy-pulso'),
@@ -2738,10 +2742,10 @@ class _HomeScreenState extends State<HomeScreen>
           // jubilado por la composición aprobada: su
           // contenido vive en la Zona 1 (_zonaDinero) con
           // sus propios destinos (Dashboard / Pendiente).
+          // 1.37 (HOME-D5 · E5): la cifra va al rol
+          // metrica de la escala (22), fuera el 21/w800.
           Text(cifra,
-              style: AppTexto.tituloPagina.copyWith(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
+              style: AppTexto.metrica.copyWith(
                   color: AppColores.naranja)),
           const SizedBox(height: AppEspacio.xs),
           Text(titulo,
@@ -3568,7 +3572,7 @@ class _HomeScreenState extends State<HomeScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (hayTarjeta) ...[
-          _etiquetaZona('2 · Requiere tu acción',
+          _etiquetaZona('Requiere tu acción',
               key: const ValueKey('hoy-zona-accion')),
           Tarjeta(
             child: Column(
