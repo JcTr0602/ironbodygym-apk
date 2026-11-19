@@ -17,12 +17,27 @@ import 'auth.dart';
 
 /// ¿El cliente está marcado como protegido? Tolerante con el tipo
 /// que traiga el espejo (int de SQLite, String del JSON, bool).
+///
+/// Yunque 1.36 exhaustivo (ED-05): un valor PRESENTE no reconocido
+/// falla CERRADO (se trata como protegido): la marca restringe, y
+/// ante la duda no se enseña. Solo la ausencia (`null`) o las
+/// formas conocidas de «no» (0, '0', 'false', false) son visibles.
 bool clienteEstaProtegido(Map<String, dynamic> c) {
   final v = c['protegido'];
-  if (v is int) return v == 1;
-  if (v is String) return v == '1' || v.toLowerCase() == 'true';
+  if (v == null) return false;
   if (v is bool) return v;
-  return false;
+  if (v is num) {
+    if (v == 1) return true;
+    if (v == 0) return false;
+    return true;
+  }
+  if (v is String) {
+    final s = v.toLowerCase();
+    if (s == '1' || s == 'true') return true;
+    if (s == '0' || s == 'false' || s.isEmpty) return false;
+    return true;
+  }
+  return true;
 }
 
 /// ¿La vista debe mostrarse bloqueada? Protegido Y quien mira NO es

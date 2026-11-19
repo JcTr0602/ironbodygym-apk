@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart'
     show
@@ -64,6 +65,36 @@ import '../app_log.dart';
     }
   }
   return (cup: cup, usd: usd);
+}
+
+/// Yunque 1.36 exhaustivo (ED-01, ALTA): qué fiados puede VER
+/// quien mira, filtrado en la SELECCIÓN del dato (no en el
+/// widget). El dueño lo ve todo. Un no-dueño solo ve los fiados
+/// que él registró y NUNCA los de un cliente protegido (la
+/// regla del registro: del protegido, solo foto y nombre — ni
+/// su deuda, ni su importe, ni el botón de cobrarla). Sin
+/// telegramId no se puede atribuir la venta: fail-closed,
+/// ninguno (antes esa rama enseñaba TODOS los fiados). Un
+/// cliente ausente del espejo tampoco se enseña a un no-dueño
+/// (mismo fail-closed que la bandeja de WhatsApp). PURO.
+List<Map<String, dynamic>> fiadosVisiblesPara(
+  List<Map<String, dynamic>> fiados,
+  Map<int, Map<String, dynamic>> clientesPorId, {
+  required bool esDueno,
+  required int? telegramId,
+}) {
+  if (esDueno) return fiados;
+  if (telegramId == null) return const [];
+  return fiados.where((v) {
+    if ((v['registrado_por'] as num?)?.toInt() != telegramId) {
+      return false;
+    }
+    final cliId = (v['fiado_cliente_id'] as num?)?.toInt() ??
+        (v['cliente_id'] as num?)?.toInt();
+    final cli = cliId == null ? null : clientesPorId[cliId];
+    if (cli == null) return false;
+    return !clienteEstaProtegido(cli);
+  }).toList();
 }
 
 class CuentasPorCobrarScreen extends StatefulWidget {
@@ -189,12 +220,21 @@ class _CuentasPorCobrarScreenState
         await LocalDb.instance.allMirror('ventas_suplementos');
     final tid = AuthService().telegramId;
     final esDueno = AuthService().isOwner;
-    var fiados = todas.where(_esFiadoPendiente).toList();
-    if (!esDueno && tid != null) {
-      fiados = fiados
-          .where((v) => (v['registrado_por'] as num?)?.toInt() == tid)
-          .toList();
+    // Yunque 1.36 exhaustivo (ED-01): los clientes se leen
+    // ANTES de filtrar — la visibilidad del fiado depende de
+    // la marca `protegido` de su cliente (fiadosVisiblesPara).
+    final clientes = await LocalDb.instance.allMirror('clientes');
+    final clientesPorId = <int, Map<String, dynamic>>{};
+    for (final c in clientes) {
+      final id = (c['id'] as num?)?.toInt();
+      if (id != null) clientesPorId[id] = c;
     }
+    var fiados = fiadosVisiblesPara(
+      todas.where(_esFiadoPendiente).toList(),
+      clientesPorId,
+      esDueno: esDueno,
+      telegramId: tid,
+    );
     fiados.sort((a, b) =>
         '${a['fecha'] ?? ''}'.compareTo('${b['fecha'] ?? ''}'));
 
@@ -231,7 +271,6 @@ class _CuentasPorCobrarScreenState
       final id = (p['id'] as num?)?.toInt();
       if (id != null) mapaProd[id] = p;
     }
-    final clientes = await LocalDb.instance.allMirror('clientes');
     final mapaCli = <int, String>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
