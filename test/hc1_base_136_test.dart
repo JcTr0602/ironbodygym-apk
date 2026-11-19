@@ -75,7 +75,13 @@ void main() {
     await t.tap(find.text('Reintentar'));
     await t.pumpAndSettle();
     // El primer reintento falla y el detalle se actualiza.
-    expect(find.text('boom de nuevo'), findsOneWidget);
+    // Re-apunte Yunque 1.36 (C6-01): el detalle del reintento
+    // ya no pinta la excepción cruda — sale curado por
+    // mensajeErrorAmable (la excepción lanzada es un String
+    // sin forma de negocio: cae al genérico amable).
+    expect(find.text('boom de nuevo'), findsNothing);
+    expect(find.text('Algo salió mal. Inténtalo de nuevo.'),
+        findsOneWidget);
     await t.tap(find.text('Reintentar'));
     await t.pumpAndSettle();
     expect(intentos, 2);

@@ -125,9 +125,12 @@ void main() {
 
       await jornadaMontarHome(tester);
       // La app lo OFRECE resolver: tarjeta de pendientes visible.
+      // Re-apunte Yunque 1.36 (C6-05): el texto de la tarjeta
+      // pasó del plural perezoso «turno(s)» al plural real
+      // («1 turno sin cerrar»); la señal es la misma.
       await jornadaEsperar(
-          tester, find.textContaining('turno(s) sin cerrar'));
-      expect(find.textContaining('turno(s) sin cerrar'), findsOneWidget);
+          tester, find.textContaining('1 turno sin cerrar'));
+      expect(find.textContaining('1 turno sin cerrar'), findsOneWidget);
 
       await jornadaEsperar(tester, find.text('Abrir turno'));
       await toques.tap(tester, find.text('Abrir turno'));
