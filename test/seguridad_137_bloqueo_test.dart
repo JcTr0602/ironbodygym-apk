@@ -37,6 +37,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/perfil.dart';
 import 'package:ironbody_gym/ui/home.dart';
 import 'package:ironbody_gym/ui/pin_lock.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'jornada_ayudas.dart';
 
@@ -96,6 +97,26 @@ void main() {
         () => PerfilService.instance.getUltimaActividad());
     expect(sello, haceUnaHora,
         reason: 'el `inactive` no debe renovar el sello');
+    await jornadaCerrarCascara(tester);
+  });
+
+  testWidgets(
+      '137-02 · si la revisión de arranque lanza, el '
+      'respaldo fail-closed empuja el bloqueo', (tester) async {
+    await jornadaPreparar(tester);
+    await tester.runAsync(() async {
+      await _sembrarPinYBloqueo();
+      // Lectura dañada: los minutos guardados como texto
+      // hacen lanzar a getInt dentro de _revisarBloqueo.
+      final p = await SharedPreferences.getInstance();
+      await p.setString('bloqueo_minutos', 'basura');
+    });
+    await jornadaMontarHome(tester);
+    // La revisión de arranque (alAbrir) cae en el catch;
+    // el respaldo lee solo el hash y, habiendo PIN,
+    // empuja la pantalla de bloqueo en vez de dejar la
+    // sesión abierta en silencio.
+    await jornadaEsperar(tester, find.byType(PinLockScreen));
     await jornadaCerrarCascara(tester);
   });
 }
