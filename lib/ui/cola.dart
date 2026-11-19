@@ -4028,9 +4028,21 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
       res = null;
     }
     final motivo = motivoRechazo(res, op['error'] as String?);
-    if (motivo != null && motivo.isNotEmpty) return motivo;
+    // Yunque 1.36 exhaustivo (EA-3): el motivo pasa por el
+    // mismo filtro que las demás superficies de esta pantalla
+    // (explicacionOp): un texto técnico crudo jamás se pinta
+    // verbatim; el motivo de negocio en español sí pasa.
+    if (motivo != null && motivo.isNotEmpty) {
+      return pareceTextoTecnicoCrudo(motivo)
+          ? explicacionOp(estado: 'rechazada', error: motivo).motivo
+          : motivo;
+    }
     final err = op['error'] as String?;
-    if (err != null && err.isNotEmpty) return err;
+    if (err != null && err.isNotEmpty) {
+      return pareceTextoTecnicoCrudo(err)
+          ? explicacionOp(estado: 'rechazada', error: err).motivo
+          : err;
+    }
     return 'Rechazada por el servidor';
   }
 

@@ -1914,6 +1914,13 @@ class SyncEngine {
     _current = SyncStatus(
         phase: phase,
         pending: _current.pending,
+        // Yunque 1.36 exhaustivo (EA-2): la emisión ligera
+        // también hereda el trabajo fuera de cola (136-142);
+        // sin esto, cada emisión de progreso dejaba la foto
+        // en memoria con fueraCola en 0 hasta la siguiente
+        // emisión completa.
+        fueraCola: _current.fueraCola,
+        fueraColaSinLeer: _current.fueraColaSinLeer,
         lastOk: _current.lastOk,
         lastError: error,
         progreso: progreso,

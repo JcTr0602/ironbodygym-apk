@@ -866,8 +866,15 @@ class _DetalleCorridaSyncScreenState
                   ..._ops.map((op) => Padding(padding: const EdgeInsets.only(
                             bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
                           title: Text(op.resumen ?? op.tipo),
+                          // Yunque 1.36 exhaustivo (EA-3b): el
+                          // motivo de la op pasa por el mismo
+                          // filtro que el errorDetalle de al
+                          // lado: lo técnico crudo se traduce,
+                          // el motivo de negocio pasa tal cual.
                           subtitle: op.motivo != null
-                              ? Text(op.motivo!)
+                              ? Text(pareceTextoTecnicoCrudo(op.motivo!)
+                                  ? describirErrorCorrida(op.motivo!)
+                                  : op.motivo!)
                               : null,
                           trailing: Text(
                             op.resultado,

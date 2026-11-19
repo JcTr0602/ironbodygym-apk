@@ -752,6 +752,30 @@ Future<void> copiar(BuildContext context, String texto) async {
       pendientes: 0,
     );
   }
+  // Yunque 1.36 exhaustivo (EA-1): la cabecera es desde
+  // 136-157 LA superficie del estado de sync y le faltaban
+  // dos ramas que el banner y el Centro sí tienen sobre la
+  // misma foto (varianteBannerDe / resumenMostradorSync):
+  // sin conexión y novedades por bajar. Sin ellas caía al
+  // verde «Al día» con datos por bajar o sin red. La
+  // precedencia sigue la del banner: sin conexión manda
+  // sobre novedades, y novedades sobre el aviso persistido.
+  if (s.enLinea == false) {
+    return (
+      icono: Icons.cloud_off_rounded,
+      color: AppColores.alertaOscuro,
+      texto: 'Sin conexión',
+      pendientes: 0,
+    );
+  }
+  if (s.hayNovedades == true) {
+    return (
+      icono: Icons.cloud_download_rounded,
+      color: AppColores.alerta,
+      texto: 'Hay novedades por bajar',
+      pendientes: 0,
+    );
+  }
   if (s.avisoSyncCorto != null) {
     final h = haceTxt(s.avisoSyncTs);
     return (
