@@ -469,6 +469,30 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       );
     }
 
+    // 1.37 (HOME-C2): indicador de verificación remota,
+    // compartido por la cabecera (uso suelto) y las filas
+    // (modo embebida).
+    final indicadorVerificando = Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.xs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: AppColores.textoSecundario(context),
+            ),
+          ),
+          const SizedBox(width: AppEspacio.xs),
+          Text('Verificando bandejas…',
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context))),
+        ],
+      ),
+    );
+
     // Campo 1.35 (2026-11-17): cabecera y filas se
     // arman como dos listas y las comparten la tarjeta
     // propia (uso suelto y tests) y el modo embebida
@@ -504,27 +528,11 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       // línea sutil, la foto local sigue pintada. Vive en
       // la cabecera: la comparten el uso suelto y el modo
       // embebida de la Zona 2.
-      if (_verificandoRemotas)
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppEspacio.xs),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColores.textoSecundario(context),
-                ),
-              ),
-              const SizedBox(width: AppEspacio.xs),
-              Text('Verificando bandejas…',
-                  style: AppTexto.metadato.copyWith(
-                      color: AppColores.textoSecundario(context))),
-            ],
-          ),
-        ),
+      // 1.37 (HOME-C2): el indicador sale de la lista de la
+      // cabecera a una variable compartida — en modo
+      // embebida la cabecera no se pinta y el indicador se
+      // perdía; ahora las filas embebidas lo llevan delante.
+      if (_verificandoRemotas) indicadorVerificando,
     ];
     final filasBandeja = <Widget>[
           // --- Prioridad del dueño (1.32, Fase 3 —
@@ -722,8 +730,15 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     // bandeja desaparece, y la tarjeta de la Zona 2
     // con ella si tampoco hay atención (regla de Jc:
     // lo que está en cero no aparece).
+    // 1.37 (HOME-C1): el fallo de lectura de ARQUEOS también
+    // es contenido — sin él, si era el único problema, la
+    // bandeja embebida desaparecía entera y su fila de error
+    // (que sí está en filasBandeja) no se pintaba nunca en
+    // el Mostrador: el error se disfrazaba de vacío, igual
+    // que ya se evitaba con congelaciones y catálogo.
     final hayContenido = totalPd > 0 ||
         _arqueos.isNotEmpty ||
+        !_arqueosOk ||
         !_congelacionesOk ||
         !_catalogoOk ||
         algunaSinVerificar;
@@ -738,7 +753,12 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       return hayContenido
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: filasBandeja)
+              children: [
+                  // 1.37 (HOME-C2): la embebida también
+                  // dice que está verificando.
+                  if (_verificandoRemotas) indicadorVerificando,
+                  ...filasBandeja,
+                ])
           : const SizedBox.shrink();
     }
     return Tarjeta(

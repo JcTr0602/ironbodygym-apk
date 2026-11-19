@@ -1946,17 +1946,17 @@ class _HomeScreenState extends State<HomeScreen>
           AppLog.error('home', 'foto_recuperada_encolar_fallo',
               d: '$e');
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text(
-                  'No se pudo recuperar la foto elegida. Se volverá a ofrecer al abrir la app; también puedes elegirla de nuevo desde la ficha.')));
+          // 1.37 (HOME-C3): aviso por el helper de la casa,
+          // no SnackBar crudo.
+          mostrarSnack(context,
+              'No se pudo recuperar la foto elegida. Se volverá a ofrecer al abrir la app; también puedes elegirla de nuevo desde la ficha.');
           return;
         }
         await limpiarContextoFoto();
         LocalDb.limpiarFotoEliminadaSesion(id);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content:
-                Text('Foto recuperada aplicada (se sincronizará).')));
+        mostrarSnack(
+            context, 'Foto recuperada aplicada (se sincronizará).');
         unawaited(SyncEngine.instance.push());
       } else if (ctxFoto?.flujo == 'inscribir') {
         await limpiarContextoFoto();
