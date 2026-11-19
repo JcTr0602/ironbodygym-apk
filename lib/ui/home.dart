@@ -2687,8 +2687,13 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               _semanaDueno(),
               const SizedBox(height: AppEspacio.md),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // 1.37 (HOME-D6 · E6): las dos mini-celdas
+              // comparten alto (IntrinsicHeight + stretch):
+              // fuera los fondos desparejos que cerraban
+              // donde acababa el texto de cada una.
+              IntrinsicHeight(
+                child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
                     child: _miniPulso(
@@ -2713,6 +2718,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ],
+                ),
               ),
             ],
           ),
@@ -3269,78 +3275,56 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// 1.35 (M-1/M-8): las barras de los últimos 7 días —
-  /// viven en el informe plegado «Tu semana y tu mes».
+  /// 1.35 (M-1/M-8): las barras de los últimos 7 días.
+  /// 1.37 (HOME-D7): sobre GraficoBarrasDiarias.
   Widget _semanaDueno() {
-    final difTxt = textoDiferenciaHoyAyer(_serie7);
-    final maxSerie = _serie7.fold<double>(
-        0, (m, d) => ((d['monto'] as num?)?.toDouble() ?? 0) > m
-            ? (d['monto'] as num).toDouble()
-            : m);
+    // 1.37 (HOME-D7 · E7): la semana va sobre la pieza
+    // de la casa GraficoBarrasDiarias — grafito
+    // tranquilo + hoy encendido en naranja (lenguaje
+    // UX-08) — con el adaptador {dia, monto, fecha} →
+    // {fecha, total}. Fuera el verde artesanal: el
+    // verde es de estado, no de un dato neutro. La
+    // diferencia hoy/ayer se conserva (inventario de
+    // paridad §3) salvo su forma alarmista: con hoy
+    // aún en cero no se anuncia «hoy −100 % vs ayer»
+    // a primera hora; se dice «hoy aún sin cobros».
+    if (_serie7.isEmpty) return const SizedBox.shrink();
+    final hoyMonto =
+        (_serie7.last['monto'] as num?)?.toDouble() ?? 0;
+    final ayerMonto = _serie7.length >= 2
+        ? (_serie7[_serie7.length - 2]['monto'] as num?)
+                ?.toDouble() ??
+            0
+        : 0.0;
+    final difTxt = (hoyMonto <= 0 && ayerMonto > 0)
+        ? 'hoy aún sin cobros'
+        : textoDiferenciaHoyAyer(_serie7);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_serie7.isNotEmpty) ...[
-          const SizedBox(height: AppEspacio.md),
-          Row(
-            children: [
-              const Text('Últimos 7 días', style: AppTexto.secundario),
-              const Spacer(),
-              if (difTxt.isNotEmpty)
-                Text(difTxt,
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSecundario(context))),
-            ],
-          ),
-          const SizedBox(height: AppEspacio.xs),
-          SizedBox(
-            height: 44,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var i = 0; i < _serie7.length; i++)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppEspacio.xs),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Container(
-                            height: maxSerie > 0
-                                ? 4 +
-                                    22 *
-                                        (((_serie7[i]['monto'] as num?)
-                                                    ?.toDouble() ??
-                                                0) /
-                                            maxSerie)
-                                : 4,
-                            decoration: BoxDecoration(
-                              color: i == _serie7.length - 1
-                                  ? AppColores.naranja
-                                  : AppColores.exito
-                                      .withValues(alpha: 0.45),
-                              borderRadius: BorderRadius.circular(
-                                  AppRadio.sm),
-                            ),
-                          ),
-                          const SizedBox(height: AppEspacio.xs),
-                          Text('${_serie7[i]['dia'] ?? ''}',
-                              style: AppTexto.metadato.copyWith(
-                                  color: AppColores.textoSecundario(
-                                      context),
-                                  fontWeight:
-                                      i == _serie7.length - 1
-                                          ? FontWeight.w700
-                                          : FontWeight.w400)),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
+        const SizedBox(height: AppEspacio.md),
+        Row(
+          children: [
+            const Text('Últimos 7 días', style: AppTexto.secundario),
+            const Spacer(),
+            if (difTxt.isNotEmpty)
+              Text(difTxt,
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.textoSecundario(context))),
+          ],
+        ),
+        const SizedBox(height: AppEspacio.xs),
+        GraficoBarrasDiarias(
+          datos: [
+            for (final d in _serie7)
+              <String, dynamic>{
+                'fecha': '${d['fecha'] ?? ''}',
+                'total':
+                    ((d['monto'] as num?)?.toDouble() ?? 0).round(),
+              },
+          ],
+          altura: 56,
+        ),
       ],
     );
   }
