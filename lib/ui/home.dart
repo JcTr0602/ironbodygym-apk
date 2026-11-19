@@ -2058,9 +2058,12 @@ class _HomeScreenState extends State<HomeScreen>
       bloquesHoy: _bloquesHoy,
       // 1.36 (136-1082): en cero y sin nada que atender,
       // la tarjeta del entrenador no se construye.
+      // 1.37 (HOME-D12): en su lugar la vista pinta el
+      // estado cero honesto con «Turnos de hoy».
       finanzas: _miTurnoEnCero ? null : _tarjetaFinanciera(),
       alertas: _tiraAlertas(),
       onPersonalizar: _personalizarEstacion,
+      onTurnosHoy: () => _ir(const HubTurnosScreen()),
     ).secciones();
   }
 
@@ -2334,10 +2337,13 @@ class _HomeScreenState extends State<HomeScreen>
                 // sitio que la cabecera de la tarjeta (que
                 // conserva su chevron).
                 Expanded(
-                    child: _datoFinanciero(
+                    child: _celdaFinanciera(_datoFinanciero(
                         'Cobrado hoy',
                         fmtMonto(_cobradoHoy),
-                        AppColores.exito)),
+                        // 1.37 (HOME-D10 · E10b): el valor
+                        // como TEXTO va con el token de
+                        // texto según brillo, no el crudo.
+                        AppColores.exitoTexto(context)))),
                 // 1.27 (pedido de Jc, campo Duany 2026-11-06):
                 // «A entregar» SÍ es tocable y NO va a Mi Turno:
                 // abre el detalle completo de SU pendiente
@@ -2348,19 +2354,23 @@ class _HomeScreenState extends State<HomeScreen>
                 // tocables de abajo («Pagaron el mes»/«Mi
                 // base»). Sin telegram_id en la sesión no hay
                 // detalle que abrir: queda la celda simple.
+                // 1.37 (HOME-D11): junta horizontal real
+                // entre las dos celdas de la fila.
+                const SizedBox(width: AppEspacio.sm),
                 Expanded(
                     child: _auth.telegramId == null
-                        ? _datoFinanciero(
+                        ? _celdaFinanciera(_datoFinanciero(
                             'A entregar',
                             fmtMonto(_pendiente),
-                            AppColores.alerta,
+                            // 1.37 (HOME-D10): texto por brillo.
+                            AppColores.alertaTexto(context),
                             detalle: _pendienteUsd > 0
                                 ? '+ ${fmtMonto(_pendienteUsd)} USD'
-                                : null)
+                                : null))
                         : _datoFinancieroTappable(
                             'A entregar',
                             fmtMonto(_pendiente),
-                            AppColores.alerta,
+                            AppColores.alertaTexto(context),
                             () => _ir(DetallePendienteScreen(
                                 trainerId: _auth.telegramId!,
                                 nombre: _auth.displayName)),
@@ -2380,11 +2390,14 @@ class _HomeScreenState extends State<HomeScreen>
                         '$_pagaronMes',
                         AppColores.naranja,
                         () => _ir(const PagaronMesScreen()))),
+                // 1.37 (HOME-D11): junta horizontal real.
+                const SizedBox(width: AppEspacio.sm),
                 Expanded(
                     child: _datoFinancieroTappable(
                         'Mi base del mes (×$_tarifaMes)',
                         fmtMonto(_pagaronMes * _tarifaMes),
-                        AppColores.exito,
+                        // 1.37 (HOME-D10): texto por brillo.
+                        AppColores.exitoTexto(context),
                         () => _ir(const NominaScreen()))),
               ],
             ),
@@ -2878,58 +2891,66 @@ class _HomeScreenState extends State<HomeScreen>
   /// Argón en chip compacto (cabecera) + botón de acción (fila
   /// inferior). Misma lógica que el viejo _botonesTurno:
   /// - Sin turno hoy → acción "Abrir turno" (verde), sin chip.
-  /// - Abierto → chip "Abierto ✓ HH:mm" + acción "Cerrar turno".
-  /// - cerrado_sincronizado → chip "Cerrado ✓" (+ aviso si incidencias).
-  /// - cerrado_local → chip "Cerrado ⏳" (+ aviso si incidencias).
+  /// - Abierto → chip "Abierto HH:mm" + acción "Cerrar turno".
+  /// - cerrado_sincronizado → chip "Cerrado" (+ aviso si incidencias).
+  /// - cerrado_local → chip "Cerrado" (+ aviso si incidencias).
   /// - no_cerrado → chip "Sin cerrar" (ver Turnos pendientes).
   /// - Estado desconocido → chip explícito, nunca botón de cierre.
   /// (v25) tiene_incidencias es columna aparte: el aviso se combina
   /// con el chip de estado, no es un estado propio.
-  /// (texto, color) del estado REAL del turno de hoy según
+  /// (texto, significado, icono) del estado REAL del turno de hoy según
   /// el registro (no el reloj), o null si hoy no hay turno
   /// registrado. Única fuente de los dos chips de turno
   /// (1.25 T08): antes la cabecera decía la franja del reloj
   /// («Turno mañana») y la tarjeta el estado real («Cerrado»)
   /// y podían contradecirse en la misma pantalla.
-  (String, Color)? _estadoTurnoReal() {
+  /// 1.37 (HOME-D10 · E10c): el estado del turno se
+  /// dice con (texto, significado, icono) — fuera los
+  /// glifos ✓/⏳/⚠️ dentro del texto y fuera el chip
+  /// artesanal de radio 20: la pieza es ChipEstado,
+  /// por significado y con AppRadio.chip.
+  (String, SignificadoChip, IconData)? _estadoTurnoReal() {
     final t = _turnoActual;
     if (t == null) return null;
     final estado = '${t['estado'] ?? ''}';
     final tieneIncidencias = (t['tiene_incidencias'] as int?) == 1;
-    final sufijoInc = tieneIncidencias ? ' ⚠️' : '';
     final horaAp = horaCorta('${t['hora_apertura'] ?? ''}');
     switch (estado) {
       case 'abierto_local':
       case 'abierto_sincronizado':
-        return ('Abierto ✓ $horaAp', AppColores.exito);
+        return ('Abierto $horaAp', SignificadoChip.exito,
+            Icons.check_circle_rounded);
       case 'cerrado_sincronizado':
-        return ('Cerrado ✓$sufijoInc', AppColores.exito);
+        return tieneIncidencias
+            ? ('Cerrado · con incidencias', SignificadoChip.alerta,
+                Icons.warning_amber_rounded)
+            : ('Cerrado', SignificadoChip.exito,
+                Icons.check_circle_rounded);
       case 'cerrado_local':
-        return ('Cerrado ⏳$sufijoInc', AppColores.alerta);
+        return tieneIncidencias
+            ? ('Cerrado · con incidencias', SignificadoChip.alerta,
+                Icons.warning_amber_rounded)
+            : ('Cerrado', SignificadoChip.alerta,
+                Icons.schedule_rounded);
       case 'no_cerrado':
-        return ('Sin cerrar', AppColores.alerta);
+        return ('Sin cerrar', SignificadoChip.alerta,
+            Icons.warning_amber_rounded);
       default:
         AppLog.error('home', 'turno_estado_desconocido', d: estado);
-        return ('Desconocido', AppColores.alerta);
+        return ('Desconocido', SignificadoChip.alerta,
+            Icons.warning_amber_rounded);
     }
   }
 
   Widget? _chipTurnoCompacto() {
     final real = _estadoTurnoReal();
     if (real == null) return null;
-    return _chipTurnoTexto(real.$1, real.$2);
-  }
-
-  Widget _chipTurnoTexto(String texto, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Text(texto,
-          style: AppTexto.etiqueta.copyWith(color: color)),
+    // 1.37 (HOME-D10): ChipEstado de la casa, por
+    // significado, con icono en vez de glifos.
+    return ChipEstado(
+      texto: real.$1,
+      significado: real.$2,
+      icono: real.$3,
     );
   }
 
@@ -2946,7 +2967,11 @@ class _HomeScreenState extends State<HomeScreen>
         icon: const Icon(Icons.play_arrow_rounded, size: 18),
         label: Text(procesando ? 'Abriendo…' : 'Abrir turno'),
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColores.exito,
+          // 1.37 (HOME-D10 · E10a): fondo exitoOscuro —
+          // blanco sobre exito brillante daba 2,27:1;
+          // sobre el oscuro pasa AA. Nunca blanco sobre
+          // el verde brillante.
+          backgroundColor: AppColores.exitoOscuro,
           foregroundColor: Colors.white,
         ),
         onPressed: procesando ? null : _abrirTurno,
@@ -3219,6 +3244,23 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  /// 1.37 (HOME-D11 · E11): la superficie común de las
+  /// celdas NO tocables de la rejilla 2×2 — la misma
+  /// superficie elevada y el mismo radio/relleno que
+  /// llevan las tocables (_datoFinancieroTappable):
+  /// las cuatro celdas se leen como una rejilla, no
+  /// como dos textos desnudos junto a dos botones.
+  Widget _celdaFinanciera(Widget hijo) {
+    return Container(
+      padding: const EdgeInsets.all(AppEspacio.sm),
+      decoration: BoxDecoration(
+        color: AppColores.superficieElevada(context),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+      ),
+      child: hijo,
+    );
+  }
+
   /// Dato financiero simple (no tocable).
   Widget _datoFinanciero(String titulo, String valor, Color color,
       {String? detalle}) {
@@ -3251,10 +3293,11 @@ class _HomeScreenState extends State<HomeScreen>
       child: Container(
         padding: const EdgeInsets.all(AppEspacio.sm),
         decoration: BoxDecoration(
-          color: Theme.of(context)
-              .scaffoldBackgroundColor
-              .withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(AppRadio.sm),
+          // 1.37 (HOME-D11): la superficie elevada de la
+          // casa, la misma de _celdaFinanciera (antes un
+          // fondo de scaffold translúcido propio).
+          color: AppColores.superficieElevada(context),
+          borderRadius: BorderRadius.circular(AppRadio.md),
         ),
         child: Stack(
           children: [
@@ -3790,12 +3833,15 @@ class _VistaHoyEntrenador extends StatelessWidget {
   final Widget? finanzas;
   final Widget alertas;
   final VoidCallback onPersonalizar;
+  // 1.37 (HOME-D12): la puerta a Turnos del estado cero.
+  final VoidCallback onTurnosHoy;
 
   const _VistaHoyEntrenador({
     required this.bloquesHoy,
     required this.finanzas,
     required this.alertas,
     required this.onPersonalizar,
+    required this.onTurnosHoy,
   });
 
   List<Widget> secciones() {
@@ -3826,6 +3872,45 @@ class _VistaHoyEntrenador extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
               child: finanzas!,
+            ),
+          ),
+        ),
+      // 1.37 (HOME-D12 · E12): estado cero HONESTO del
+      // entrenador — con bloques visibles pero todo en
+      // cero, Hoy ya no abre en un lienzo vacío: un
+      // mensaje mínimo que dice el cero y el acceso
+      // «Turnos de hoy» SIEMPRE presente (esa puerta
+      // vivía dentro de la tarjeta ausente y moría con
+      // ella; es la ganancia del punto 3.5 de la
+      // adjudicación, no una pérdida).
+      if (finanzas == null && bloquesHoy.contains('finanzas'))
+        KeyedSubtree(
+          key: const ValueKey('hoy-entrenador-cero'),
+          child: ItemCascada(
+            indice: 2,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Día en cero por ahora: sin cobros ni '
+                      'nada por entregar hoy.',
+                      textAlign: TextAlign.center,
+                      style: AppTexto.secundario,
+                    ),
+                    const SizedBox(height: AppEspacio.md),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.schedule_rounded,
+                          size: 18),
+                      label: const Text('Turnos de hoy'),
+                      onPressed: onTurnosHoy,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
