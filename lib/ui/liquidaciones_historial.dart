@@ -15,6 +15,7 @@ import '../auth.dart';
 import '../errores_sync.dart';
 import '../negocio.dart';
 import '../nomina_calc.dart';
+import '../tiempo.dart' show mesNegocioHabana;
 import 'app_bar.dart';
 import 'arqueo.dart';
 import 'componentes.dart';
@@ -76,11 +77,15 @@ class _LiquidacionesHistorialScreenState
   }
 
   /// Meses presentes en el historial (yyyy-MM, descendente).
+  /// 1.37 (137-07, ADJ-22 F24): el mes sale de la fecha de
+  /// negocio (La Habana), no del prefijo crudo de `creada_en`
+  /// (UTC): una liquidación del 31 por la noche pertenece al
+  /// mes habanero del 31, como la fecha que se pinta.
   List<String> get _meses {
     final s = <String>{
       for (final h in _todas)
-        if ('${h['creada_en'] ?? ''}'.length >= 7)
-          '${h['creada_en']}'.substring(0, 7),
+        if (mesNegocioHabana(h['creada_en']).isNotEmpty)
+          mesNegocioHabana(h['creada_en']),
     }.toList()
       ..sort((a, b) => b.compareTo(a));
     return s;
@@ -91,7 +96,7 @@ class _LiquidacionesHistorialScreenState
     return [
       for (final h in _todas)
         if ((_mes.isEmpty ||
-                '${h['creada_en'] ?? ''}'.startsWith(_mes)) &&
+                mesNegocioHabana(h['creada_en']) == _mes) &&
             (q.isEmpty ||
                 '${h['entrenador_nombre'] ?? ''}'
                     .toLowerCase()

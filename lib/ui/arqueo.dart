@@ -18,7 +18,7 @@ import '../localdb.dart';
 import '../models/pendiente.dart';
 import '../negocio.dart';
 import '../sync.dart';
-import '../tiempo.dart' show ahoraHabana, hoyHabanaIso;
+import '../tiempo.dart' show ahoraHabana, hoyHabanaIso, mesNegocioHabana;
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diferencias_caja.dart';
@@ -1046,10 +1046,14 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen> {
                       if (_historial.isNotEmpty)
                         Builder(builder: (ctx) {
                           final prefMes = hoyHabanaIso().substring(0, 7);
+                          // 1.37 (137-07, ADJ-22 F24): el mes
+                          // de cada liquidación es su mes
+                          // habanero, no el prefijo UTC crudo
+                          // de `creada_en`.
                           final delMes = _historial
                               .where((h) =>
-                                  '${h['creada_en'] ?? ''}'
-                                      .startsWith(prefMes))
+                                  mesNegocioHabana(h['creada_en']) ==
+                                  prefMes)
                               .toList();
                           if (delMes.isEmpty) {
                             return const SizedBox.shrink();

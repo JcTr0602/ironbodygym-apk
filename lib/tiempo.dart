@@ -353,6 +353,17 @@ String fechaNegocioHabana(dynamic cruda) {
   return '${h.year}-$mm-$dd';
 }
 
+/// Mes de negocio (yyyy-MM) de una marca temporal cruda: el
+/// de [fechaNegocioHabana]. '' si no hay fecha válida.
+/// 1.37 (137-07, ADJ-22 F24): agrupar por mes con el prefijo
+/// crudo de un timestamp UTC archiva la noche del 31 en el
+/// mes siguiente; el mes que manda es el habanero, como en
+/// la fecha visible.
+String mesNegocioHabana(dynamic cruda) {
+  final f = fechaNegocioHabana(cruda);
+  return f.length >= 7 ? f.substring(0, 7) : '';
+}
+
 /// Mes siguiente a [mes] ('YYYY-MM'). ÚNICA definición (antes
 /// vivía en adelantos.dart y se duplicaba inline en
 /// comisionesPorMesDesdeVentas): solo se usan año y mes, así que
