@@ -1535,11 +1535,14 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cerrar sesión'),
-        content: Text(aviso ??
+      // 1.37 (HOME-D13): sobre DialogoApp, la pieza de
+      // la casa (forma, título en rol y scroll con ancho
+      // máximo), no AlertDialog crudo.
+      builder: (ctx) => DialogoApp(
+        titulo: 'Cerrar sesión',
+        contenido: Text(aviso ??
             'Tus operaciones pendientes se quedan guardadas en el teléfono.'),
-        actions: [
+        acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
@@ -1595,10 +1598,11 @@ class _HomeScreenState extends State<HomeScreen>
       }
       await showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(aviso.titulo),
-          content: Text(aviso.mensaje),
-          actions: [
+        // 1.37 (HOME-D13): sobre DialogoApp.
+        builder: (ctx) => DialogoApp(
+          titulo: aviso.titulo,
+          contenido: Text(aviso.mensaje),
+          acciones: [
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Entendido'),
@@ -1904,13 +1908,14 @@ class _HomeScreenState extends State<HomeScreen>
       final ctxFoto = rec.contexto;
       final acepta = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Foto recuperada'),
-          content: const Text(
+        // 1.37 (HOME-D13): sobre DialogoApp.
+        builder: (ctx) => DialogoApp(
+          titulo: 'Foto recuperada',
+          contenido: const Text(
               'El selector de fotos se cerró sin entregar la '
               'imagen la última vez. ¿Quieres usar la foto que '
               'elegiste?'),
-          actions: [
+          acciones: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: const Text('Descartar')),
@@ -3119,8 +3124,10 @@ class _HomeScreenState extends State<HomeScreen>
           showDialog(
             context: context,
             barrierDismissible: false,
-            builder: (ctx) => AlertDialog(
-              content: Row(
+            // 1.37 (HOME-D13): sobre DialogoApp.
+            builder: (ctx) => DialogoApp(
+              titulo: 'Cerrar turno',
+              contenido: Row(
                 children: [
                   const CircularProgressIndicator(),
                   const SizedBox(width: 16),
@@ -3173,9 +3180,10 @@ class _HomeScreenState extends State<HomeScreen>
               partes.isEmpty ? 'monto por calcular' : partes.join(' + ');
           final decision = await showDialog<int>(
             context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('Cerrar turno'),
-              content: Column(
+            // 1.37 (HOME-D13): sobre DialogoApp.
+            builder: (ctx) => DialogoApp(
+              titulo: 'Cerrar turno',
+              contenido: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3194,7 +3202,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ],
               ),
-              actions: [
+              acciones: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, 0),
                     child: const Text('Reintentar')),
@@ -4022,29 +4030,30 @@ class _DialogoEstacionDiariaState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Personalizar mi día'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final b in bloquesEstacionDiaria)
-              SwitchListTile(
-                title: Text(b.titulo),
-                subtitle: Text(b.ayuda),
-                value: _sel.contains(b.id),
-                onChanged: (v) => setState(() {
-                  if (v) {
-                    _sel.add(b.id);
-                  } else {
-                    _sel.remove(b.id);
-                  }
-                }),
-              ),
-          ],
-        ),
+    // 1.37 (HOME-D13): sobre DialogoApp (que ya trae su
+    // propio scroll y ancho máximo: fuera el
+    // SingleChildScrollView duplicado).
+    return DialogoApp(
+      titulo: 'Personalizar mi día',
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final b in bloquesEstacionDiaria)
+            SwitchListTile(
+              title: Text(b.titulo),
+              subtitle: Text(b.ayuda),
+              value: _sel.contains(b.id),
+              onChanged: (v) => setState(() {
+                if (v) {
+                  _sel.add(b.id);
+                } else {
+                  _sel.remove(b.id);
+                }
+              }),
+            ),
+        ],
       ),
-      actions: [
+      acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
