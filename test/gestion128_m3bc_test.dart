@@ -917,7 +917,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('IRON BODY GYM'), findsOneWidget);
+      // 1.37 CAMPO-G7 (re-fijado): la marca va dentro del
+      // logo completo de la cabecera, no como texto.
+      expect(find.byType(Image), findsOneWidget);
       expect(find.text('Duany'), findsOneWidget);
       expect(find.text('Gabriel'), findsOneWidget);
       expect(find.text('TOTAL A PAGAR'), findsOneWidget);

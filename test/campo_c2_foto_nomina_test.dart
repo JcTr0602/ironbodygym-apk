@@ -72,7 +72,9 @@ void main() {
       await tester.pump();
       final textos = _textosDe(tester, find.byType(ImagenCierreNomina));
       expect(textos, contains('Duany'));
-      expect(textos, contains('Neto: ${fmtMonto(5500)} CUP'));
+      // 1.37 CAMPO-G7 (re-fijado): el neto ya no va en la
+      // línea corrida «Neto: X CUP» — es la fila
+      // protagonista «NETO A PAGAR» con su importe.
       expect(textos, contains('NETO A PAGAR'));
       // El total de la individual es el neto de Duany.
       expect(textos, contains('${fmtMonto(5500)} CUP'));

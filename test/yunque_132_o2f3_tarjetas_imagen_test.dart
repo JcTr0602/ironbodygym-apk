@@ -75,9 +75,12 @@ void main() {
     await tester.pump();
     expect(find.textContaining('58191577'), findsOneWidget);
     expect(find.text(lineaOficialTarjetaImagen), findsOneWidget);
-    // La cabecera ya lleva el wordmark: el pie no lo
-    // duplica (una sola firma de marca por tarjeta).
-    expect(find.text('IRON BODY GYM'), findsOneWidget);
+    // La cabecera lleva la marca DENTRO del logo
+    // completo: el pie no la duplica (una sola firma de
+    // marca por tarjeta). 1.37 CAMPO-G7 (re-fijado): el
+    // wordmark ya no es un texto suelto junto al logo.
+    expect(find.text('IRON BODY GYM'), findsNothing);
+    expect(find.byType(Image), findsOneWidget);
   });
 
   testWidgets(
