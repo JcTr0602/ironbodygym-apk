@@ -57,6 +57,7 @@ import 'actividad.dart';
 import 'buscar.dart';
 import 'lupa_universal.dart';
 import 'marco.dart';
+import 'recogida.dart';
 import 'admin_secciones.dart';
 import 'salud_sync_screen.dart';
 import 'cola.dart';
@@ -1876,9 +1877,10 @@ class _AdminScreenState extends State<AdminScreen> {
   // el pendiente visible: en ese caso se guarda como anticipada (el
   // entrenador aún no sincronizó esos pagos) y el pendiente queda en
   // negativo hasta que suba sus pagos; al llegar, se descuenta solo
-  // y queda el resto. Si el entrenador no aparece en la lista (nada
-  // sincronizado aún), basta un sync desde su teléfono para que
-  // aparezca.
+  // y queda el resto. 1.37: la misma puerta vive también en
+  // «Pendiente a recoger» (con selector de roster completo), así
+  // que el entrenador sin nada sincronizado ya no depende de que
+  // aparezca primero en esta lista.
   Future<void> _registrarRecogida(
       {int? trainerId,
       required String nombre,
@@ -1907,40 +1909,18 @@ class _AdminScreenState extends State<AdminScreen> {
       {required int trainerId,
       required String nombre,
       required double pendiente}) async {
-    final montoTexto = await showDialog<String>(
-      context: context,
-      builder: (ctx) => _DialogoRegistrarRecogida(
-        nombre: nombre,
-        pendiente: pendiente,
-      ),
+    // 1.37 (H4): el flujo (diálogo + validación + op C1 con
+    // marca anticipada + mensajes) vive en ui/recogida.dart,
+    // compartido con «Pendiente a recoger»: una sola
+    // implementación para las dos puertas. Las guardas de
+    // dueño y anti-doble-toque siguen en _registrarRecogida.
+    final ok = await mostrarRegistrarRecogida(
+      context,
+      trainerId: trainerId,
+      nombre: nombre,
+      pendiente: pendiente,
     );
-    if (montoTexto == null || !mounted) return;
-    final monto =
-        double.tryParse(montoTexto.trim().replaceAll(',', '.'));
-    if (monto == null || !monto.isFinite || monto <= 0) {
-      mostrarSnack(context, 'Monto inválido', significado: SignificadoChip.alerta);
-      return;
-    }
-    try {
-      await registrarEntregaEfectivo(
-        entrenadorTelegramId: trainerId,
-        montoEntregado: monto,
-        autorDuenoId: AuthService().telegramId ?? 0,
-        permitirAnticipada: true,
-      );
-    } catch (e) {
-      // SL-9 (G09-4): la excepción va a la bitácora; a la
-      // pantalla solo llega el mensaje amable de la casa —
-      // nunca «No se pudo registrar: Exception: …» en un flujo
-      // de efectivo.
-      AppLog.error('admin', 'recogida_fallo', d: '$e');
-      if (!mounted) return;
-      mostrarSnack(context, 'No se pudo registrar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
-      return;
-    }
-    if (!mounted) return;
-    mostrarSnack(context, 'Recogida registrada (se sincronizará)', significado: SignificadoChip.exito);
-    await _cargar();
+    if (ok && mounted) await _cargar();
   }
 
   // -- gastos ------------------------------------------------------------
@@ -3951,87 +3931,7 @@ class _DialogoConfirmarEntregaState
   }
 }
 
-/// 1.30 (Oleada 7, clase B): diálogo «Registrar recogida»
-/// como StatefulWidget propio: posee y dispone su
-/// controlador (antes se creaba en el método y nunca se
-/// liberaba). Devuelve el monto escrito o null si se
-/// cancela.
-class _DialogoRegistrarRecogida extends StatefulWidget {
-  final String nombre;
-  final double pendiente;
-  const _DialogoRegistrarRecogida(
-      {required this.nombre, required this.pendiente});
-
-  @override
-  State<_DialogoRegistrarRecogida> createState() =>
-      _DialogoRegistrarRecogidaState();
-}
-
-class _DialogoRegistrarRecogidaState
-    extends State<_DialogoRegistrarRecogida> {
-  late final TextEditingController _montoCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _montoCtrl = TextEditingController(
-        text: widget.pendiente > 0
-            ? widget.pendiente.toStringAsFixed(0)
-            : '');
-  }
-
-  @override
-  void dispose() {
-    _montoCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DialogoApp(
-      titulo: 'Registrar recogida',
-      iconoTitulo: Icons.handshake_rounded,
-      contenido: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Entrenador: ${widget.nombre}',
-              style: AppTexto.cuerpo),
-          Text(
-              'Pendiente visible: ${fmtMonto(widget.pendiente)} CUP',
-              style: AppTexto.cuerpo),
-          const SizedBox(height: 12),
-          CampoTexto(
-            controller: _montoCtrl,
-            etiqueta: 'Monto recogido (CUP)',
-            teclado:
-                const TextInputType.numberWithOptions(decimal: true),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Si el monto supera el pendiente visible, se guarda '
-            'como recogida anticipada: el pendiente quedará en '
-            'negativo hasta que el entrenador sincronice sus pagos.',
-            style: AppTexto.metadato,
-          ),
-        ],
-      ),
-      acciones: [
-        TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar')),
-        ElevatedButton(
-            onPressed: () => Navigator.pop(context, _montoCtrl.text),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Registrar')),
-      ],
-    );
-  }
-}
+/// 1.37 (H4): el diálogo «Registrar recogida» vive ahora en
+/// ui/recogida.dart como DialogoRegistrarRecogida (público y
+/// compartido con «Pendiente a recoger»); aquí se retiró la
+/// copia privada sin cambiar su texto ni su comportamiento.
