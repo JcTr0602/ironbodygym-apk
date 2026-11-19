@@ -196,6 +196,7 @@ const tiposOpSensibles = <String>{
   'liquidar_caja',
   // Vencimientos / estado de la membresía
   'cambiar_estado',
+  'regalar_mes',
   'regalar_mes_cumpleanos',
   // Eliminaciones
   'eliminar_cliente',
@@ -613,6 +614,10 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
           return 'Cliente protegido';
         }
         return 'Se inscribió a $n';
+      case 'regalar_mes':
+        return nombre != null
+            ? 'Se le regaló el mes a $nombre (cortesía)'
+            : 'Mes de cortesía regalado';
       case 'regalar_mes_cumpleanos':
         return nombre != null
             ? 'Se le regaló el mes a $nombre (cumpleaños)'
@@ -1357,6 +1362,8 @@ String descripcionOp(String tipo) {
         return 'Gestión de usuario';
       case 'confirmar_entrega':
         return 'Entrega de efectivo confirmada';
+      case 'regalar_mes':
+        return 'Mes de cortesía regalado';
       case 'regalar_mes_cumpleanos':
         return 'Mes de cumpleaños regalado';
       case 'apertura_turno':

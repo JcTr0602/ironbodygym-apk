@@ -1686,6 +1686,13 @@ class _FichaScreenState extends State<FichaScreen> {
   Future<void> _regalarMesCortesiaFlujo() async {
     final c = _c;
     if (c == null || !mounted || !AuthService().isOwner) return;
+    // Yunque 1.36 (C3-02): la fila se oculta para la Casa y
+    // los eliminados; el flujo repite la guarda en profundidad
+    // por si una superficie vieja lo invocara (el servidor
+    // también los rechaza).
+    if (LocalDb.cuentaCasaDe(c) || LocalDb.esEliminadoDe(c)) {
+      return;
+    }
     final nombre = '${c['nombre'] ?? ''}';
     final pagadoHastaActual = c['pagado_hasta'] as String?;
     // La confirmación enseña la fecha RESULTANTE antes de

@@ -1551,6 +1551,7 @@ class SyncEngine {
     'cambiar_estado',
     'editar_cliente',
     'update_cliente_sensible',
+    'regalar_mes',
     'regalar_mes_cumpleanos',
   };
 

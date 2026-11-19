@@ -12923,6 +12923,7 @@ class LocalDb {
       'editar_cliente',
       'cambiar_estado',
       'update_cliente_sensible',
+      'regalar_mes',
       'regalar_mes_cumpleanos',
     }.contains(tipo)) {
       try {

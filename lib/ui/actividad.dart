@@ -1259,6 +1259,8 @@ class _ActividadScreenState extends State<ActividadScreen> {
         return '$nombre x$cant${montoTxt.isNotEmpty ? ' — $montoTxt' : ''}';
       case 'confirmar_entrega':
         return 'Confirmar entrega de cobros';
+      case 'regalar_mes':
+        return 'Mes gratis (cortesía)';
       case 'regalar_mes_cumpleanos':
       case 'regalo_cumpleanos':
         return 'Mes gratis (cumpleaños)';
