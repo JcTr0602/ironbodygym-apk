@@ -56,6 +56,36 @@ Future<void> _sembrarPausaEnCurso() async {
   }, 1);
 }
 
+/// 1.37 (137-26): el mismo cliente en pausa pero AL DÍA
+/// (pagado 20 días por delante): la barra de la ficha
+/// ofrece «Cobrar» y el cobro cae en _pagarFlujo, donde el
+/// aviso previo vive.
+Future<void> _sembrarPausaEnCursoAlDia() async {
+  final hoy = ahoraHabana();
+  await LocalDb.instance.upsertMirror('clientes', 20, {
+    'id': 20,
+    'nombre': 'Pausa Jornada',
+    'estado': 'activo',
+    'pagado_hasta': _iso(hoy.add(const Duration(days: 20))),
+    'telefono': '58112233',
+    'carnet': '900115',
+    'sexo': 'M',
+  }, 1);
+  await LocalDb.instance.upsertMirror('cliente_congelaciones', 1, {
+    'id': 'cg-jornada-1',
+    'cliente_id': 20,
+    'cliente_nombre': 'Pausa Jornada',
+    'motivo_categoria': 'viaje',
+    'motivo': 'Viaje de trabajo',
+    'estado': 'aprobada',
+    'desde': _iso(hoy.subtract(const Duration(days: 2))),
+    'hasta': _iso(hoy.add(const Duration(days: 8))),
+    'inicio_efectivo': _iso(hoy.subtract(const Duration(days: 2))),
+    'hasta_efectivo': _iso(hoy.add(const Duration(days: 8))),
+    'dias_a_extender': 10,
+  }, 1);
+}
+
 void main() {
   setUpAll(() async {
     await jornadaSetUpAll();
@@ -105,6 +135,57 @@ void main() {
           reason: 'reactivar/cerrar es tan directo como '
               'congelar: un botón en la propia ficha, sin '
               'esperar a que expire sola');
+      await jornadaCerrarCascara(tester);
+    });
+
+    testWidgets(
+        '137-26: cobrar a mitad de congelación avisa antes '
+        'y cancelar no cobra nada', (tester) async {
+      await jornadaPreparar(tester);
+      await jornadaSesionDueno(tester);
+      await _sembrarPausaEnCursoAlDia();
+      jornadaViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(fontFamily: 'Roboto'),
+        home: const FichaScreen(clienteId: 20),
+      ));
+      // La ficha en este estado no se asienta nunca (hay
+      // animación viva): se espera por presencia, no por
+      // pumpAndSettle (pauta jornadaEsperar).
+      await jornadaEsperar(tester, find.text('Cobrar'));
+
+      await tester.tap(find.text('Cobrar'));
+      await jornadaEsperar(
+          tester, find.text('Cliente en congelación'));
+      // El aviso va ANTES del diálogo de pago, con la
+      // consecuencia en sencillo y las dos salidas.
+      expect(find.text('Cliente en congelación'), findsOneWidget);
+      expect(find.textContaining('ya no se le devolverán'),
+          findsOneWidget);
+      expect(find.text('Cobrar de todos modos'), findsOneWidget);
+      expect(find.text('Pago — Pausa Jornada'), findsNothing,
+          reason: 'el diálogo de pago aún no abrió: el aviso '
+              'es previo');
+
+      // Cancelar: no se cobra nada y no se abre el pago.
+      await tester.tap(find.text('Cancelar'));
+      for (var i = 0;
+          i < 40 &&
+              find.text('Cliente en congelación').evaluate().isNotEmpty;
+          i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      expect(find.text('Cliente en congelación'), findsNothing);
+      expect(find.text('Pago — Pausa Jornada'), findsNothing);
+
+      // Aceptar el aviso: ahora sí abre el diálogo de pago.
+      await tester.tap(find.text('Cobrar'));
+      await jornadaEsperar(
+          tester, find.text('Cliente en congelación'));
+      await tester.tap(find.text('Cobrar de todos modos'));
+      await jornadaEsperar(
+          tester, find.text('Pago — Pausa Jornada'));
+      expect(find.text('Pago — Pausa Jornada'), findsOneWidget);
       await jornadaCerrarCascara(tester);
     });
 

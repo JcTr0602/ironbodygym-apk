@@ -1397,6 +1397,24 @@ class _FichaScreenState extends State<FichaScreen> {
     // del dueño.
     if (await mostrarBloqueoCasa(context, c)) return;
     if (!mounted) return;
+    // 1.37 (137-26): cobro a mitad de congelación — el
+    // pago relanza la vigencia desde su fecha y los días
+    // de congelación desde ese pago ya no se devuelven:
+    // la extensión que la pantalla de la congelación
+    // promete entera se recorta. Nadie avisaba ANTES de
+    // cobrar (ADJ-15); aquí se avisa y se puede cancelar
+    // sin cobrar nada.
+    if (_enPausaCongelacion) {
+      final sigue = await DialogoApp.confirmar(context,
+          titulo: 'Cliente en congelación',
+          mensaje: 'Este cliente está en congelación. Si le '
+              'cobras ahora, su vigencia se relanza desde '
+              'este pago y los días de congelación que queden '
+              'desde hoy ya no se le devolverán.',
+          aceptar: 'Cobrar de todos modos',
+          cancelar: 'Cancelar');
+      if (!sigue || !mounted) return;
+    }
     // 1.37 (137-25): la rama «repetir» se retira — ningún
     // llamador la alcanzaba desde que «Repetir último
     // cobro» salió de la ficha (1.34); el bucle de
