@@ -276,7 +276,11 @@ void main() {
           ),
         ),
       ));
-      final ctx = tester.element(find.text('IRON BODY GYM'));
+      // 1.37 CAMPO-G7 (re-fijado): el ancla ya no es el
+      // wordmark en texto (va dentro del logo completo)
+      // sino el título del cierre, dentro del mismo
+      // lienzo aislado.
+      final ctx = tester.element(find.text('CIERRE DE NÓMINA'));
       expect(MediaQuery.textScalerOf(ctx), TextScaler.noScaling,
           reason: 'la imagen de WhatsApp se compone igual en '
               'cualquier teléfono');

@@ -12,6 +12,15 @@
 /// son el papel de la imagen y viven SOLO dentro de la
 /// zona de pintado del lienzo. Ningún widget de pantalla
 /// puede nacer aquí ni consumir estos valores fuera.
+/// 1.37 (CAMPO-G7): la tarjeta se reordena como PÓSTER —
+/// el logo COMPLETO en su pastilla (antes una caja de
+/// 46×46 con cover lo enseñaba recortado: «ON BODY G…»),
+/// el desglose en FILAS alineadas concepto/importe (antes
+/// una línea corrida con «·»), las filas en cero fuera,
+/// el estado como sello junto al nombre y el neto UNA
+/// sola vez como cifra protagonista (antes salía en el
+/// bloque y repetido en el pie). Solo composición: los
+/// datos y los cálculos no cambian.
 library;
 
 import 'package:flutter/material.dart';
@@ -79,6 +88,7 @@ class ImagenCierreNomina extends StatelessWidget {
   // (antes #FF6B00, un naranja viejo).
   static const _naranja = AppColores.naranja;
   static const _textoSuave = Color(0xFFB9B9BE);
+  static const _linea = Color(0xFF333338);
 
   @override
   Widget build(BuildContext context) {
@@ -98,6 +108,10 @@ class ImagenCierreNomina extends StatelessWidget {
     // criterio que netoTotalDueno de la foto de nómina.
     // 1.36 CAMPO C-2: en la individual el total es el neto
     // del entrenador de la foto, esté liquidado o no.
+    // 1.37 CAMPO-G7: en la individual ese total YA es el
+    // neto del bloque (la fila protagonista): el pie no lo
+    // repite. La conjunta sí cierra con su TOTAL A PAGAR
+    // (una cifra distinta de cada neto individual).
     final total = individual
         ? filas.fold<double>(0, (s, f) => s + f.neto)
         : totalAPagarCierre(filas);
@@ -117,14 +131,16 @@ class ImagenCierreNomina extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Cabecera con la marca: logo + wordmark + mes.
+          // Cabecera con la marca: el logo COMPLETO en su
+          // pastilla clara (el asset es cuadrado e incluye
+          // el wordmark: con contain no se recorta nada),
+          // y debajo el título del cierre con su mes.
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
             decoration: const BoxDecoration(
               // 1.35 (UX-07): la cabecera de la plantilla
-              // — grafito con el wordmark y la línea de
-              // luz naranja al pie (antes un degradado
-              // naranja propio de esta imagen).
+              // — grafito con la línea de luz naranja al
+              // pie.
               color: AppColores.pizarra,
               border: Border(
                 bottom:
@@ -133,39 +149,40 @@ class ImagenCierreNomina extends StatelessWidget {
               borderRadius:
                   BorderRadius.vertical(top: Radius.circular(16)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                Container(
+                  height: 92,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 6),
                   child: Image.asset(
                     'assets/logo.jpg',
-                    width: 46,
-                    height: 46,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'IRON BODY GYM',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                      Text(
-                        'Cierre de nómina · $mesEtiqueta',
-                        style: const TextStyle(
-                          color: Color(0xFFFFE3CC),
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: 12),
+                const Text(
+                  'CIERRE DE NÓMINA',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  mesEtiqueta,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFFFFE3CC),
+                    fontSize: 12.5,
                   ),
                 ),
               ],
@@ -178,35 +195,35 @@ class ImagenCierreNomina extends StatelessWidget {
               children: [
                 for (var i = 0; i < filas.length; i++) ...[
                   if (i > 0)
-                    const Divider(color: Color(0xFF333338), height: 22),
+                    const Divider(color: _linea, height: 26),
                   _bloque(filas[i]),
                 ],
-                const Divider(color: Color(0xFF333338), height: 26),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        // 1.36 CAMPO C-2: en la individual
-                        // la fila del total es su neto.
-                        individual ? 'NETO A PAGAR' : 'TOTAL A PAGAR',
-                        style: const TextStyle(
-                          color: _textoSuave,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
+                if (!individual) ...[
+                  const Divider(color: _linea, height: 26),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'TOTAL A PAGAR',
+                          style: TextStyle(
+                            color: _textoSuave,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
                         ),
                       ),
-                    ),
-                    Text(
-                      '${fmtMonto(total)} CUP',
-                      style: const TextStyle(
-                        color: _naranja,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
+                      Text(
+                        '${fmtMonto(total)} CUP',
+                        style: const TextStyle(
+                          color: _naranja,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Text(
                   generadoEtiqueta,
@@ -218,7 +235,7 @@ class ImagenCierreNomina extends StatelessWidget {
                 // línea oficial y el 58191577 visibles
                 // en la propia foto. Sin wordmark: la
                 // cabecera ya lo lleva.
-                const Divider(color: Color(0xFF333338), height: 26),
+                const Divider(color: _linea, height: 26),
                 const PieTarjetaImagen(
                   colorPrincipal: Colors.white,
                   colorSuave: _textoSuave,
@@ -231,20 +248,54 @@ class ImagenCierreNomina extends StatelessWidget {
     );
   }
 
+  /// Una fila del desglose: concepto a la izquierda,
+  /// importe alineado a la derecha. Las filas en cero
+  /// NO nacen (regla de Jc): el bloque solo enseña los
+  /// conceptos que mueven el neto de este entrenador.
+  Widget _filaConcepto(String concepto, String importe) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              concepto,
+              style: const TextStyle(
+                  color: _textoSuave, fontSize: 13),
+            ),
+          ),
+          Text(
+            importe,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _bloque(FilaCierreNomina f) {
-    final detalle = <String>[
-      'Base ${fmtMonto(f.base)}',
-      // 1.36 H-B3 (136-805): el bono negativo es un
-      // DESCUENTO y se rotula como tal — «Bono -500» se
-      // leía ambiguo junto a los adelantos con su signo.
-      if (f.bono > 0) 'Bono ${fmtMonto(f.bono)}',
-      if (f.bono < 0) 'Descuento ${fmtMonto(-f.bono)}',
-      if (f.comision != 0) 'Comisión ${fmtMonto(f.comision)}',
-      if (f.adelantos != 0) 'Adelantos −${fmtMonto(f.adelantos)}',
-      if (f.deuda != 0) 'Deuda −${fmtMonto(f.deuda)}',
-    ].join(' · ');
+    // 1.36 H-B3 (136-805): el bono negativo es un
+    // DESCUENTO y se rotula como tal — «Bono -500» se
+    // leía ambiguo junto a los adelantos con su signo.
+    final conceptos = <(String, String)>[
+      if (f.base != 0) ('Base', '${fmtMonto(f.base)} CUP'),
+      if (f.bono > 0) ('Bono', '+${fmtMonto(f.bono)} CUP'),
+      if (f.bono < 0) ('Descuento', '−${fmtMonto(-f.bono)} CUP'),
+      if (f.comision != 0)
+        ('Comisión', '+${fmtMonto(f.comision)} CUP'),
+      if (f.adelantos != 0)
+        ('Adelantos', '−${fmtMonto(f.adelantos)} CUP'),
+      if (f.deuda != 0) ('Deuda', '−${fmtMonto(f.deuda)} CUP'),
+    ];
+    final colorEstado = f.liquidada
+        ? const Color(0xFF4ADE80)
+        : const Color(0xFFFBBF24);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
@@ -258,32 +309,82 @@ class ImagenCierreNomina extends StatelessWidget {
                 ),
               ),
             ),
-            Text(
-              f.liquidada ? '✓ Liquidada' : 'Sin liquidar',
-              style: TextStyle(
-                color: f.liquidada
-                    ? const Color(0xFF4ADE80)
-                    : const Color(0xFFFBBF24),
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+            // El estado como SELLO junto al nombre (antes
+            // texto suelto flotando a la derecha).
+            Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: colorEstado.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                f.liquidada ? '✓ Liquidada' : 'Sin liquidar',
+                style: TextStyle(
+                  color: colorEstado,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 3),
-        Text(
-          detalle,
-          style: const TextStyle(color: _textoSuave, fontSize: 12.5),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          'Neto: ${fmtMonto(f.neto)} CUP',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
+        const SizedBox(height: 6),
+        for (final (concepto, importe) in conceptos)
+          _filaConcepto(concepto, importe),
+        const Divider(color: _linea, height: 18),
+        // El neto cierra el bloque, UNA sola vez. En la
+        // individual ES la cifra protagonista de la foto
+        // («NETO A PAGAR», naranja grande); en la conjunta
+        // es la fila de cierre de cada entrenador y el
+        // protagonista del conjunto es el TOTAL del pie.
+        if (individual)
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'NETO A PAGAR',
+                  style: TextStyle(
+                    color: _textoSuave,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              Text(
+                '${fmtMonto(f.neto)} CUP',
+                style: const TextStyle(
+                  color: _naranja,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          )
+        else
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Neto',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Text(
+                '${fmtMonto(f.neto)} CUP',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
-        ),
       ],
     );
   }

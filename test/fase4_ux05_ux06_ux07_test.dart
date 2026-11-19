@@ -115,7 +115,10 @@ void main() {
         ),
       ));
       await tester.pump();
-      expect(find.text('IRON BODY GYM'), findsOneWidget);
+      // 1.37 CAMPO-G7 (re-fijado): la marca ya no es un
+      // texto — va DENTRO del logo completo de la
+      // cabecera (una sola firma, sin duplicar).
+      expect(find.byType(Image), findsOneWidget);
       expect(find.text('TOTAL A PAGAR'), findsOneWidget);
       // El pie firmado, intacto: la línea oficial y el
       // número de respuestas del gym.

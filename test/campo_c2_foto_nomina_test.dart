@@ -72,7 +72,9 @@ void main() {
       await tester.pump();
       final textos = _textosDe(tester, find.byType(ImagenCierreNomina));
       expect(textos, contains('Duany'));
-      expect(textos, contains('Neto: ${fmtMonto(5500)} CUP'));
+      // 1.37 CAMPO-G7 (re-fijado): el neto ya no va en la
+      // línea corrida «Neto: X CUP» — es la fila
+      // protagonista «NETO A PAGAR» con su importe.
       expect(textos, contains('NETO A PAGAR'));
       // El total de la individual es el neto de Duany.
       expect(textos, contains('${fmtMonto(5500)} CUP'));
@@ -83,7 +85,11 @@ void main() {
       expect(textos, isNot(contains(fmtMonto(8500))));
       expect(textos, isNot(contains(fmtMonto(250))));
       // La marca y el pie de la casa se conservan.
-      expect(textos, contains('IRON BODY GYM'));
+      // 1.37 CAMPO-G7 (re-fijado): la marca va dentro del
+      // logo completo (imagen, no texto); el título del
+      // cierre es el texto de cabecera que la acompaña.
+      expect(textos, contains('CIERRE DE NÓMINA'));
+      expect(find.byType(Image), findsOneWidget);
       expect(textos, contains('58191577'));
       expect(tester.takeException(), isNull);
     });
