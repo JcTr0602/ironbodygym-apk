@@ -8207,6 +8207,22 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
     return t;
   }
 
+  // Yunque 1.36 exhaustivo (EE-7): el «hoy» de esta foto se
+  // sustituye por el total de la vía canónica
+  // (cobradoHoyPorMetodo: las mismas cuatro familias de
+  // espejo MÁS el cruce con la cola offline). Antes el
+  // Dashboard sumaba solo espejos y un cobro sin conexión
+  // enseñaba aquí menos que en la principal hasta
+  // sincronizar: dos cifras del mismo concepto en la misma
+  // sesión. Si la vía canónica falla, la foto conserva su
+  // cifra de espejo (degradación, no caída del panel).
+  try {
+    final canonico = await cobradoHoyPorMetodo();
+    porDia[hoyIso] =
+        canonico.values.fold<double>(0, (a, b) => a + b);
+  } catch (_) {
+    // La cifra de espejo ya está en porDia.
+  }
   final mes = sumaPref(pref);
   final diaDelMes = n.day;
   final diasMes = DateTime.utc(n.year, n.month + 1, 0).day;
