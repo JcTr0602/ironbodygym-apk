@@ -11088,6 +11088,54 @@ class LocalDb {
         where: 'op_uuid=?', whereArgs: [opUuid]);
   }
 
+  /// 1.37 (H4-B1): restaura la fila local de una recogida
+  /// cuya ANULACIÓN fue rechazada (o quedó en revisión):
+  /// la verdad es el espejo — el servidor mantiene la
+  /// recogida viva — y sus campos pisan la escritura
+  /// optimista local de la anulación. Si el espejo no la
+  /// tiene (aún no bajó), la fila local se borra: el mismo
+  /// trato que la entrega rechazada, y la fusión (el
+  /// espejo gana por op_uuid) autocorrige en el siguiente
+  /// pull. [txn]: ejecutor inyectable (PF-6) para el
+  /// embudo de descarte resolverEfectosOpMuerta.
+  Future<void> restaurarEntregaEfectivoDesdeEspejo(
+      String entregaOpUuid,
+      {DatabaseExecutor? txn}) async {
+    final d = txn ?? await db;
+    Map<String, dynamic>? espejo;
+    try {
+      for (final e in await allMirror('espejo_entregas_efectivo',
+          txn: txn)) {
+        if ('${e['op_uuid'] ?? e['id'] ?? ''}' == entregaOpUuid) {
+          espejo = e;
+          break;
+        }
+      }
+    } catch (_) {}
+    if (espejo == null) {
+      await d.delete('entregas_efectivo',
+          where: 'op_uuid=?', whereArgs: [entregaOpUuid]);
+      return;
+    }
+    await d.insert(
+      'entregas_efectivo',
+      {
+        'op_uuid': entregaOpUuid,
+        'entrenador_telegram_id':
+            normalizarTelegramId(espejo['entrenador_telegram_id']),
+        'monto_entregado':
+            (espejo['monto_entregado'] as num?)?.toDouble() ?? 0,
+        'fecha_habana': '${espejo['fecha_habana'] ?? ''}',
+        'autor_dueno_id': espejo['autor_dueno_id'],
+        'creada_ts': '${espejo['creada_ts'] ?? ''}',
+        'op_ids_json': espejo['op_ids_json'],
+        'resto_sin_ids':
+            (espejo['resto_sin_ids'] as num?)?.toDouble(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
   // -- cola de operaciones ---------------------------------------------
   // Estados: 'pendiente' (por subir), 'error' (fallo transitorio, se
   // reintenta), 'enviada' (en el servidor, falta confirmar aplicada),
@@ -12920,6 +12968,11 @@ class LocalDb {
   ///   se excluye del conteo: el embudo corre antes del DELETE).
   /// - `liquidar_entrega_efectivo`: borra la fila local de la
   ///   entrega por su op_uuid (deja de descontar el pendiente).
+  /// - `anular_entrega_efectivo` (1.37 H4-B1): restaura la
+  ///   fila local de la recogida desde el espejo (la
+  ///   anulación descartada no deja su forma anulada pegada:
+  ///   la recogida vuelve a descontar, como manda el
+  ///   servidor que nunca la anuló).
   /// - `inscripcion_venta_suplemento` / `crear_categoria`: borra
   ///   la fila optimista (id < 0) de su espejo.
   /// - `reponer_lote`: reversión idempotente de las dosis
@@ -12972,6 +13025,15 @@ class LocalDb {
       try {
         await ex.delete('entregas_efectivo',
             where: 'op_uuid=?', whereArgs: [uuid]);
+      } catch (_) {}
+    }
+    if (tipo == 'anular_entrega_efectivo' && payload != null) {
+      try {
+        final entregaUuid = '${payload['entrega_op_uuid'] ?? ''}';
+        if (entregaUuid.isNotEmpty) {
+          await restaurarEntregaEfectivoDesdeEspejo(entregaUuid,
+              txn: ex);
+        }
       } catch (_) {}
     }
     if (tipo == 'inscripcion_venta_suplemento') {

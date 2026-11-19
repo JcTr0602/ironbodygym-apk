@@ -63,8 +63,9 @@ enum ModoHojaArqueo { cierre, entregaC1 }
 /// Lo que la hoja devuelve al cerrarse con éxito. En modo
 /// cierre trae la liquidación (con su liqId para el
 /// Deshacer); en modo C1 trae el op_uuid de la entrega
-/// registrada, que NO tiene deshacer (igual que la pantalla
-/// C1 original).
+/// registrada, que no tiene deshacer EN ESTA HOJA: su
+/// anulación vive en «Pendiente a recoger» (1.37 H4-B1,
+/// op anular_entrega_efectivo).
 typedef ResultadoHojaArqueo = ({
   ModoHojaArqueo modo,
   ResultadoLiquidacion? liquidacion,

@@ -313,3 +313,103 @@ Future<({int telegramId, String nombre, double pendiente})?>
     builder: (ctx) => DialogoSelectorRecogida(opciones: opciones),
   );
 }
+
+/// Diálogo «Anular recogida» (1.37 H4-B1): confirma con
+/// el monto y el entrenador, y avisa de antemano de qué
+/// pasa si la recogida ya entró en un cierre (el servidor
+/// la rechaza con ese motivo, sin error crudo).
+class DialogoAnularRecogida extends StatelessWidget {
+  final String nombre;
+  final double monto;
+  final String fecha;
+  const DialogoAnularRecogida({
+    super.key,
+    required this.nombre,
+    required this.monto,
+    required this.fecha,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: 'Anular recogida',
+      iconoTitulo: Icons.undo_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Entrenador: $nombre', style: AppTexto.cuerpo),
+          Text(
+            'Recogida: ${fmtMonto(monto)} CUP'
+            '${fecha.isNotEmpty ? ' · $fecha' : ''}',
+            style: AppTexto.cuerpo,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Si la anulas, ese monto vuelve al pendiente '
+            'del entrenador, como si la recogida no se '
+            'hubiera hecho. Si la recogida ya entró en un '
+            'cierre de caja, el servidor no la anula y te '
+            'lo avisa.',
+            style: AppTexto.metadato,
+          ),
+        ],
+      ),
+      acciones: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(context, true),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColores.naranja,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Anular recogida'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Flujo completo «Anular recogida» (1.37 H4-B1):
+/// confirmación → op en cola (la fila local deja de
+/// descontar en el acto) → aviso en lenguaje sencillo.
+/// Devuelve true si la anulación quedó registrada.
+Future<bool> mostrarAnularRecogida(
+  BuildContext context, {
+  required Map<String, dynamic> entrega,
+  required String nombre,
+}) async {
+  final monto = (entrega['monto_entregado'] as num?)?.toDouble() ?? 0;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => DialogoAnularRecogida(
+      nombre: nombre,
+      monto: monto,
+      fecha: '${entrega['fecha_habana'] ?? ''}',
+    ),
+  );
+  if (ok != true || !context.mounted) return false;
+  try {
+    await anularEntregaEfectivo(
+      entregaOpUuid: '${entrega['op_uuid']}',
+      entrenadorTelegramId: LocalDb.normalizarTelegramId(
+              entrega['entrenador_telegram_id']) ??
+          0,
+      montoEntregado: monto,
+      autorDuenoId: AuthService().telegramId ?? 0,
+    );
+  } catch (e) {
+    AppLog.error('ui', 'anulacion_recogida_fallo', d: '$e');
+    if (!context.mounted) return false;
+    mostrarSnack(context, 'No se pudo anular: ${mensajeErrorAmable(e)}',
+        significado: SignificadoChip.error);
+    return false;
+  }
+  if (!context.mounted) return false;
+  mostrarSnack(context, 'Recogida anulada (se sincronizará)',
+      significado: SignificadoChip.exito);
+  return true;
+}

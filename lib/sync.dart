@@ -6040,6 +6040,7 @@ class SyncEngine {
         if ('${op['tipo']}' == 'liquidar_entrega_efectivo') {
           await _db.eliminarEntregaEfectivoPorOp(uuid);
         }
+        await _restaurarEntregaSiAnulacion(op);
         if (op['tipo'] == 'reponer_lote') {
           try {
             final p = jsonDecode(op['payload'] as String)
@@ -6187,6 +6188,7 @@ class SyncEngine {
             if ('${op['tipo']}' == 'liquidar_entrega_efectivo') {
               await _db.eliminarEntregaEfectivoPorOp(uuid);
             }
+            await _restaurarEntregaSiAnulacion(op);
             if (op['tipo'] == 'reponer_lote') {
               // Revierte el optimismo local de la reposición.
               try {
@@ -6474,6 +6476,7 @@ class SyncEngine {
         // la fila aplicada se conserva (es el libro local).
         await _db.eliminarEntregaEfectivoPorOp(uuid);
       }
+      await _restaurarEntregaSiAnulacion(op);
       // Cliente protegido (2026-10-26, A4): el pull de fin de
       // ciclo pisa el estado optimista local (p. ej. un pago que
       // la pantalla ya dio por aplicado).
@@ -6564,6 +6567,7 @@ class SyncEngine {
       if ('${op['tipo']}' == 'liquidar_entrega_efectivo') {
         await _db.eliminarEntregaEfectivoPorOp(uuid);
       }
+      await _restaurarEntregaSiAnulacion(op);
       if (op['tipo'] == 'reponer_lote') {
         try {
           final p =
@@ -6676,6 +6680,27 @@ class SyncEngine {
     } catch (_) {
       return (ok: false, valor: null);
     }
+  }
+
+  /// 1.37 (H4-B1): si la op muerta (rechazo, revisión o 4xx)
+  /// es una ANULACIÓN de recogida, la fila local del libro
+  /// se restaura desde el espejo: la anulación escribió su
+  /// forma anulada en local al encolarse, pero el servidor
+  /// la mantiene viva — el espejo es la verdad. Es el
+  /// movimiento simétrico de eliminarEntregaEfectivoPorOp
+  /// para la entrega rechazada, y se llama en los mismos
+  /// sitios de limpieza.
+  Future<void> _restaurarEntregaSiAnulacion(
+      Map<String, dynamic> op) async {
+    if ('${op['tipo']}' != 'anular_entrega_efectivo') return;
+    try {
+      final p = jsonDecode(op['payload'] as String)
+          as Map<String, dynamic>;
+      final entregaUuid = '${p['entrega_op_uuid'] ?? ''}';
+      if (entregaUuid.isNotEmpty) {
+        await _db.restaurarEntregaEfectivoDesdeEspejo(entregaUuid);
+      }
+    } catch (_) {}
   }
 
   /// Limpia la entrada optimista temporal de una op aplicada (el
