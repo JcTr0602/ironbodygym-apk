@@ -315,6 +315,37 @@ bool rechazadaSinMotivo(Map<String, dynamic> op) =>
     '${op['estado']}' == 'rechazada' &&
     LocalDb.motivoServidorDeOp(op) == null;
 
+/// 1.37 (ASYNC-06, SYNC-05d adjudicado): ¿esta foto de
+/// incidencia en error es visible para el actor? Su sello
+/// de autor es el `creada_por` de la incidencia padre (lo
+/// trae LocalDb.fotosIncidenciasEnError): el dueño ve
+/// todas; el no-dueño solo las de incidencias creadas por
+/// él (nombre de sesión exacto). Sin sello o sin nombre de
+/// sesión no se acredita ninguna (fail-closed, como
+/// fotoVisibleParaActor con las fotos sin sello). PURO.
+bool fotoIncidenciaVisibleParaActor(Map<String, dynamic> fila,
+    {required bool esDueno, required String? miActor}) {
+  if (esDueno) return true;
+  final sello = '${fila['creada_por'] ?? ''}'.trim();
+  final yo = (miActor ?? '').trim();
+  if (sello.isEmpty || yo.isEmpty) return false;
+  return sello == yo;
+}
+
+/// 1.37 (ASYNC-06): ¿este comprobante en error es visible
+/// para el actor? La fila de comprobantes_pago NO guarda
+/// sello de autor alguno (ni telegram_id ni nombre): no
+/// hay predicado de autor expresable sobre ella. La regla
+/// honesta es la de las fotos sin sello de
+/// fotoVisibleParaActor: lo no acreditable es del dueño —
+/// el no-dueño no lo ve ni lo cuenta (antes veía en su
+/// héroe y en su sección los comprobantes fallidos de
+/// OTROS, que no puede resolver). PURO.
+bool comprobanteVisibleParaActor(Map<String, dynamic> fila,
+    {required bool esDueno}) {
+  return esDueno;
+}
+
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
 /// variante — el estado que cuenta es el conjunto del
 /// grupo (una foto con la original en error y las demás
@@ -1151,6 +1182,25 @@ class _ColaScreenState extends State<ColaScreen> {
       compError =
           await ComprobantesService.instance.comprobantesEnError();
     } catch (_) {}
+    // 1.37 (ASYNC-06, SYNC-05d): filtro de autor para el
+    // no-dueño sobre comprobantes y fotos de incidencias,
+    // con el mismo criterio que las ops (esOpMia) y las
+    // fotos de la cola (fotoVisibleParaActor): su héroe y
+    // su sección solo nombran lo suyo. Las listas filtradas
+    // son las que alimentan héroe, sección y tarjetas.
+    if (!_esDueno) {
+      compError = compError
+          .where((c) => comprobanteVisibleParaActor(c, esDueno: false))
+          .toList();
+      fotosIncError = fotosIncError
+          .where((f) => fotoIncidenciaVisibleParaActor(f,
+              esDueno: false, miActor: _miActor))
+          .toList();
+      incLocalesError = incLocalesError
+          .where((inc) => fotoIncidenciaVisibleParaActor(inc,
+              esDueno: false, miActor: _miActor))
+          .toList();
+    }
     // 1.36 (136-142): comprobantes aún pendientes de subir —
     // entran en el total del héroe para que no diga «Todo
     // al día» con un comprobante vivo fuera de ops_queue.

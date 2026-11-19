@@ -8170,8 +8170,18 @@ class LocalDb {
   Future<List<Map<String, dynamic>>> fotosIncidenciasEnError()
       async {
     final d = await db;
-    final filas = await d.query('incidencias_fotos',
-        where: "sync_estado = 'error'", orderBy: 'id ASC');
+    // 1.37 (ASYNC-06): la fila trae además `creada_por` de
+    // su incidencia padre (incidencias_local): es el sello
+    // de autor que la pantalla usa para filtrar por actor
+    // al no-dueño, como hace con las ops y las fotos de la
+    // cola. Sin padre local (foto de un espejo), creada_por
+    // llega null y el filtro de la pantalla la trata como
+    // no acreditada (fail-closed).
+    final filas = await d.rawQuery(
+        'SELECT f.*, i.creada_por AS creada_por '
+        'FROM incidencias_fotos f '
+        'LEFT JOIN incidencias_local i ON i.id = f.incidencia_id '
+        "WHERE f.sync_estado = 'error' ORDER BY f.id ASC");
     return [
       for (final f in filas)
         {
