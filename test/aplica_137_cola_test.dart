@@ -216,7 +216,18 @@ void main() {
 
     // El héroe, antes de rodar (el ListView retira lo que
     // sale de pantalla): dice 1, como la sección de abajo.
-    expect(find.text('Atención requerida'), findsOneWidget);
+    // Re-fijado en la reconciliación 1.37 citando CAMPO-G4:
+    // el subtítulo del pliegue «Resumen y detalle» resume su
+    // contenido con el NOMBRE del estado del héroe (diseño
+    // G08-4) — antes llevaba además los conteos con flechas
+    // («Atención requerida · ↓ 0 · ↑ 3») y no casaba exacto;
+    // CAMPO-G4 quitó los conteos y el nombre quedó solo, así
+    // que el texto aparece dos veces: héroe y resumen del
+    // pliegue. Lo que CAMPO-G4 prohíbe es el conteo
+    // contradictorio, y eso es lo que se guarda aquí.
+    expect(find.text('Atención requerida'), findsNWidgets(2));
+    expect(find.textContaining('↓'), findsNothing);
+    expect(find.textContaining('↑'), findsNothing);
     expect(find.text('1 elemento falló y necesita tu revisión'),
         findsOneWidget);
 
