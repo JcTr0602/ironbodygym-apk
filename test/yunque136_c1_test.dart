@@ -68,7 +68,7 @@ void main() {
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
-        url: 'http://127.0.0.1:9', anonKey: 'dummy');
+        url: 'http://127.0.0.1:9', publishableKey: 'dummy');
   });
 
   setUp(() async {
