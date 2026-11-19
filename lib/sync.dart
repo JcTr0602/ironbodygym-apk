@@ -351,6 +351,38 @@ class SyncStatus {
   }
 }
 
+/// 1.37 (ASYNC-02, SYNC-01 adjudicado): ¿dos fotos del motor
+/// dicen lo MISMO en lo sustantivo? Es la guarda que rompe
+/// el lazo Home↔motor: Home refresca tras cada emisión
+/// `idle` y su carga termina llamando a `reemitirEstado()`;
+/// si la foto re-emitida es idéntica a la vigente, publicarla
+/// volvía a disparar la carga de Home y el ciclo se
+/// auto-sostenía (foto completa + sonda DNS por vuelta).
+/// Se comparan fase, conteos, línea, novedades, resumen,
+/// aviso persistido, watermarks y el error (por código y
+/// mensaje). NO se comparan `calculadoEn` ni las marcas de
+/// guardado/sincronizado: son sellos de frescura, no el
+/// contenido que las pantallas reaccionan. PURA y probada.
+bool fotoSyncSustantivamenteIgual(SyncStatus a, SyncStatus b) {
+  return a.phase == b.phase &&
+      a.pending == b.pending &&
+      a.fueraCola == b.fueraCola &&
+      a.fueraColaSinLeer == b.fueraColaSinLeer &&
+      a.hayNovedades == b.hayNovedades &&
+      a.enLinea == b.enLinea &&
+      a.ultimoResumen == b.ultimoResumen &&
+      a.avisoSyncCorto == b.avisoSyncCorto &&
+      a.watermarkMinimo == b.watermarkMinimo &&
+      a.serverSeq == b.serverSeq &&
+      a.tablaAtrasada == b.tablaAtrasada &&
+      a.tablaSinVerificar == b.tablaSinVerificar &&
+      a.progreso == b.progreso &&
+      a.detalle == b.detalle &&
+      a.lastOk == b.lastOk &&
+      a.lastError?.codigo == b.lastError?.codigo &&
+      a.lastError?.mensaje == b.lastError?.mensaje;
+}
+
 /// v1.2.8 (Paso 1): scopes de sincronización contextual con DAG real.
 /// Corrección Gemini: separa el grafo de dependencias entre tablas
 /// (integridad referencial) del catálogo de scopes (agrupación de negocio).
@@ -1576,7 +1608,13 @@ class SyncEngine {
   /// el badge nunca discrepen tras un refresco. Se lanza sin
   /// await (unawaited), como el resto de emisiones del motor.
   Future<void> reemitirEstado() async {
-    _emit(_current.phase, error: _current.lastError);
+    // 1.37 (ASYNC-02): la re-emisión pasa por la vía con
+    // frescura de [fotoEstado] (foto de <3 s se reutiliza sin
+    // tocar la BD ni la red) y, si la foto nueva es
+    // sustantivamente idéntica a la vigente, NO se publica
+    // (ver _calcularFotoAhora): Home ya no recarga en bucle
+    // por re-emisiones idénticas tras cada ciclo.
+    await fotoEstado();
   }
   bool _running = false;
 
@@ -2078,8 +2116,13 @@ class SyncEngine {
         resumen: resumen,
         seqEmision: seqEmision);
     if (foto == null) return;
+    // 1.37 (ASYNC-02): guarda de emisión — una foto completa
+    // sustantivamente idéntica a la vigente actualiza el
+    // sello local pero NO se publica en el stream: publicar
+    // era lo que mantenía vivo el lazo Home↔motor.
+    final identica = fotoSyncSustantivamenteIgual(_current, foto);
     _current = foto;
-    _status.add(_current);
+    if (!identica) _status.add(_current);
   }
 
   /// Yunque B (YB-SYNC-02): el atasco «sin verificar»
@@ -2300,8 +2343,11 @@ class SyncEngine {
           detalle: _current.detalle,
           seqEmision: seqEmision);
       if (foto != null) {
+        // 1.37 (ASYNC-02): misma guarda que en _emit — la
+        // vía de fotoEstado tampoco publica fotos idénticas.
+        final identica = fotoSyncSustantivamenteIgual(_current, foto);
         _current = foto;
-        _status.add(_current);
+        if (!identica) _status.add(_current);
       }
     } catch (_) {}
     return _current;
