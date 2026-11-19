@@ -824,32 +824,14 @@ class AppPesos {
   static const bold = FontWeight.w700;
 }
 
-/// 1.36 (136-277): tabla ÚNICA concepto → glifo y regla
-/// de familia. Regla redondeado/contorno (el patrón real
-/// de la app, ahora escrito): INACTIVO = contorno
-/// (`*_outline_rounded` / `*_outlined`), ACTIVO o
-/// protagonista = redondeado pleno (`*_rounded`). Un
-/// concepto = un glifo en toda la app: «Tienda»,
-/// «Suplementos» y «Servicio» ya no comparten
-/// `Icons.science_rounded`.
-class AppIconos {
-  AppIconos._();
-  static const exito = Icons.check_circle_rounded;
-  static const aviso = Icons.warning_amber_rounded;
-  static const error = Icons.error_outline_rounded;
-  static const info = Icons.info_rounded;
-  static const fecha = Icons.calendar_month_rounded;
-  static const persona = Icons.person_rounded;
-  static const personaInactiva = Icons.person_outline_rounded;
-  static const tienda = Icons.storefront_rounded;
-  static const suplementos = Icons.science_rounded;
-  static const servicio = Icons.fitness_center_rounded;
-  static const dinero = Icons.payments_rounded;
-  static const sincronizar = Icons.sync_rounded;
-  static const buscar = Icons.search_rounded;
-  static const casa = Icons.home_rounded;
-  static const casaInactiva = Icons.home_outlined;
-}
+/// 1.36 (136-277) declaró aquí una primera tabla
+/// concepto → glifo (`AppIconos`). El Yunque de cambios
+/// de la 1.36 (C8-01) la jubila: convivía con
+/// [IconosCasa] — el catálogo que la app sí consume —
+/// proclamándose ambos «únicos» y divergiendo en
+/// suplementos. Su único llamador vivo pasó a
+/// `IconosCasa.error` (mismo glifo). El catálogo de la
+/// casa es [IconosCasa], más abajo.
 
 /// Espaciado consistente (V2 1.20, retícula 4/8 pt).
 ///
@@ -1048,6 +1030,12 @@ class AppElevacion {
 /// entre las dos apps manda la alineación del concepto,
 /// no la familia rounded de esta casa. No «corregir» a
 /// filter_list_rounded en una pasada futura.
+/// RESTO NOMBRADO de 136-277 (Yunque 1.36, C8-02): la
+/// separación de `Icons.science_rounded` NO está
+/// cerrada — Tienda (pilar y dock), Servicios, Botes y
+/// Pomos lo siguen compartiendo como literal en sus
+/// superficies. Es deuda nombrada de la fila, no un
+/// cierre: no darla por hecha en comentarios.
 abstract final class IconosCasa {
   static const buscar = Icons.search_rounded;
   static const cerrar = Icons.close_rounded;

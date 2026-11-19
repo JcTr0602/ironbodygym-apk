@@ -790,7 +790,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       (
         tipo: 'vencido',
         titulo: 'Vencidos',
-        icono: AppIconos.error, // 1.36 (136-277): glifo canónico de error
+        icono: IconosCasa.error, // 1.36 (136-277): glifo canónico de error
       ),
       (
         tipo: 'vence_hoy',
