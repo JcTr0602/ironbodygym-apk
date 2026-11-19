@@ -26,7 +26,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../negocio.dart' show fmtMonto;
-import 'diseno.dart' show AppColores, AppRadio;
+import 'diseno.dart' show AppColores, AppEspacio, AppRadio;
 import 'tarjeta_imagen.dart';
 
 /// Una fila de la foto: el desglose de un entrenador.
@@ -159,7 +159,7 @@ class ImagenCierreNomina extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 6),
+                      horizontal: AppEspacio.md, vertical: 6),
                   child: Image.asset(
                     'assets/logo.jpg',
                     fit: BoxFit.contain,
@@ -313,10 +313,10 @@ class ImagenCierreNomina extends StatelessWidget {
             // texto suelto flotando a la derecha).
             Container(
               padding: const EdgeInsets.symmetric(
-                  horizontal: 8, vertical: 3),
+                  horizontal: AppEspacio.sm, vertical: 3),
               decoration: BoxDecoration(
                 color: colorEstado.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(AppRadio.circular),
               ),
               child: Text(
                 f.liquidada ? '✓ Liquidada' : 'Sin liquidar',
