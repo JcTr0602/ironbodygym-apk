@@ -2022,6 +2022,60 @@ Future<Set<String>> idsLiquidados(int telegramId) async {
   return cubiertos;
 }
 
+/// PURO (1.37 H4-B1): los ids que cubre una fila del libro
+/// C1, por tabla; null si la fila es LEGADO (sin op_ids: el
+/// servidor la trata restando su monto entero) o si el
+/// json no se puede leer.
+Map<String, List<int>>? idsDeFilaEntregaC1(
+    Map<String, dynamic> fila) {
+  final raw = fila['op_ids_json'];
+  if (raw == null) return null;
+  try {
+    final doc = raw is String ? jsonDecode(raw) : raw;
+    if (doc is! Map || doc.isEmpty) return null;
+    final out = <String, List<int>>{};
+    for (final t in const [
+      'pagos',
+      'pagos_diarios',
+      'ventas_suplementos',
+      'servicio_ventas',
+    ]) {
+      final l = doc[t];
+      out[t] = [
+        if (l is List)
+          for (final x in l)
+            if (x is num) x.toInt(),
+      ];
+    }
+    return out;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// PURO (1.37 H4-B1): ¿la fila del libro es una recogida ya
+/// ANULADA? La forma es exacta: monto vivo, resto 0 y las
+/// 4 listas vacías. Una fila VIVA nunca la tiene (monto =
+/// marcado + resto > 0 obliga a alguna lista no vacía o a
+/// resto ≠ 0), y el legado tampoco (su op_ids ausente lo
+/// distingue: ver idsDeFilaEntregaC1).
+bool entregaC1Anulada(Map<String, dynamic> fila) {
+  final monto = (fila['monto_entregado'] as num?)?.toDouble() ?? 0;
+  if (monto <= 0) return false;
+  final resto = (fila['resto_sin_ids'] as num?)?.toDouble() ?? 0;
+  if (resto.abs() > 0.01) return false;
+  final ids = idsDeFilaEntregaC1(fila);
+  if (ids == null) return false;
+  return ids.values.every((l) => l.isEmpty);
+}
+
+/// PURO (1.37 H4-B1): ¿la fila es una recogida viva que se
+/// puede anular?
+bool entregaC1Anulable(Map<String, dynamic> fila) {
+  final monto = (fila['monto_entregado'] as num?)?.toDouble() ?? 0;
+  return monto > 0 && !entregaC1Anulada(fila);
+}
+
 /// IDs cubiertos por el libro C1 de un entrenador, como
 /// 'tabla:id'. Fusiona el libro local con el espejo (un teléfono
 /// que no registró la entrega la ve por el espejo). Las filas sin
@@ -2045,11 +2099,22 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId) async {
     } catch (_) {}
   }
 
+  // 1.37 (H4-B1): uuids con anulación local viva. La
+  // anulación escribe su forma en la fila LOCAL al
+  // encolarse; el espejo aún trae la recogida viva hasta
+  // que el servidor la aplique y baje. Sin esta guarda, la
+  // unión local+espejo seguiría contando los ids de una
+  // recogida ya anulada en este teléfono.
+  final anuladasLocales = <String>{};
   try {
     final d = await LocalDb.instance.db;
     final locales = await d.query('entregas_efectivo',
         where: 'entrenador_telegram_id = ?', whereArgs: [telegramId]);
     for (final f in locales) {
+      if (entregaC1Anulada(f)) {
+        final uuid = '${f['op_uuid'] ?? ''}';
+        if (uuid.isNotEmpty) anuladasLocales.add(uuid);
+      }
       agregar(f['op_ids_json']);
     }
   } catch (_) {}
@@ -2058,6 +2123,8 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId) async {
         in await LocalDb.instance.allMirror('espejo_entregas_efectivo')) {
       if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) ==
           telegramId) {
+        final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
+        if (anuladasLocales.contains(uuid)) continue;
         agregar(e['op_ids_json']);
       }
     }
@@ -2098,6 +2165,20 @@ Future<double> contribucionLibroC1(int? telegramId,
       }
       final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
       if (uuid.isEmpty) continue;
+      // 1.37 (H4-B1): excepción a «el espejo gana» — si la
+      // fila LOCAL está en forma ANULADA y la del espejo
+      // aún no, gana la local (la anulación deja de restar
+      // en el acto, como el registro es local primero). El
+      // veredicto del servidor lo resuelve: si aplica, el
+      // espejo baja anulado; si rechaza o la op se
+      // descarta, la fila local se restaura desde el
+      // espejo y la sombra termina.
+      final localPrevia = porUuid[uuid];
+      if (localPrevia != null &&
+          entregaC1Anulada(localPrevia) &&
+          !entregaC1Anulada(e)) {
+        continue;
+      }
       porUuid[uuid] = {
         'op_uuid': uuid,
         'monto_entregado':

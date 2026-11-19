@@ -51,6 +51,9 @@ import 'negocio.dart'
         pendienteEntrega,
         contribucionLibroC1,
         idsCubiertosLibroC1,
+        idsDeFilaEntregaC1,
+        entregaC1Anulada,
+        entregaC1Anulable,
         idsLiquidados,
         esPendiente,
         esPagoAnulado,
@@ -72,6 +75,10 @@ import 'tiempo.dart';
 
 /// Tipo de op nuevo de C1 (CHECK de sync_ops en la 1.11.0).
 const String kTipoOpLiquidarEntrega = 'liquidar_entrega_efectivo';
+
+/// Tipo de op de la anulación de una recogida C1 (1.37
+/// H4-B1: CHECK de sync_ops pasa a 104; SOLO dueño).
+const String kTipoOpAnularEntrega = 'anular_entrega_efectivo';
 
 /// Tipo de op nuevo de C6/H1 (CHECK de sync_ops en la 1.11.0).
 const String kTipoOpActualizarConfigGym = 'actualizar_config_gym';
@@ -122,12 +129,43 @@ Map<String, dynamic> payloadLiquidarEntrega({
       if (anticipada == true) 'anticipada': true,
     };
 
+/// Payload de la op de anulación de una recogida C1
+/// (1.37 H4-B1). El servidor contrasta entrenador y monto
+/// contra su libro y revierte SOLO si la recogida no fue
+/// consumida por un cierre posterior; si lo fue, rechaza
+/// con el motivo y la app restaura la fila local desde el
+/// espejo (ver SyncEngine).
+Map<String, dynamic> payloadAnularEntrega({
+  required String entregaOpUuid,
+  required int entrenadorTelegramId,
+  required double montoEntregado,
+  required String fechaHoraHabana,
+  required int autorDuenoId,
+}) =>
+    {
+      'entrega_op_uuid': entregaOpUuid,
+      'entrenador_id': entrenadorTelegramId,
+      'monto_entregado': montoEntregado,
+      'fecha_hora_havana': fechaHoraHabana,
+      'autor_dueno_id': autorDuenoId,
+    };
+
 /// PURO (testeable sin BD): fusiona el libro local de entregas C1
 /// con el espejo bajado (sync_entregas_efectivo, Fase A 2026-10-25).
 /// La llave es op_uuid en ambos lados (la fila optimista local y
 /// la del servidor llevan el mismo op_uuid, así que no se duplica);
 /// el espejo gana por op_uuid. Así una entrega registrada en otro
 /// teléfono descuenta también aquí.
+///
+/// Excepción (1.37 H4-B1): si la fila LOCAL está en forma
+/// ANULADA y la del espejo aún no, gana la local — la
+/// anulación es una op del dueño cuyo efecto local es
+/// inmediato (como el registro es local primero). El
+/// veredicto del servidor lo resuelve: si aplica, el
+/// espejo baja anulado; si rechaza o la op se descarta,
+/// la fila local se restaura desde el espejo y la sombra
+/// termina (ver LocalDb.restaurarEntregaEfectivoDesdeEspejo
+/// y el embudo resolverEfectosOpMuerta).
 List<Map<String, dynamic>> fusionarEntregasEfectivo(
     List<Map<String, dynamic>> locales,
     List<Map<String, dynamic>> espejo) {
@@ -138,6 +176,12 @@ List<Map<String, dynamic>> fusionarEntregasEfectivo(
   for (final e in espejo) {
     final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
     if (uuid.isEmpty) continue;
+    final localPrevia = porUuid[uuid];
+    if (localPrevia != null &&
+        entregaC1Anulada(localPrevia) &&
+        !entregaC1Anulada(e)) {
+      continue;
+    }
     porUuid[uuid] = {
       'op_uuid': uuid,
       'entrenador_telegram_id':
@@ -481,6 +525,153 @@ Future<String> _registrarEntregaEfectivoImpl({
     );
   });
   // Push en segundo plano (patrón de crearLiquidacion).
+  // ignore: discarded_futures
+  SyncEngine.instance.push().then((_) {}, onError: (_) {});
+  return opUuid;
+}
+
+/// Anula una recogida C1 ya registrada (solo dueño, 1.37
+/// H4-B1): escribe la fila local del libro en su forma
+/// anulada (ids vacíos + resto 0: deja de descontar en el
+/// acto, por los lectores de siempre) y encola la op
+/// `anular_entrega_efectivo`, en UNA transacción y
+/// serializado con las demás liquidaciones. El servidor
+/// revierte lo mismo en su libro y desmarca los ids; si
+/// la recogida ya entró en un cierre de caja, la rechaza
+/// con el motivo y la fila local se restaura desde el
+/// espejo al procesar el rechazo (ver SyncEngine).
+/// Devuelve el op_uuid de la anulación.
+Future<String> anularEntregaEfectivo({
+  required String entregaOpUuid,
+  required int entrenadorTelegramId,
+  required double montoEntregado,
+  required int autorDuenoId,
+}) =>
+    _enSerieLiquidacion(() => _anularEntregaEfectivoImpl(
+          entregaOpUuid: entregaOpUuid,
+          entrenadorTelegramId: entrenadorTelegramId,
+          montoEntregado: montoEntregado,
+          autorDuenoId: autorDuenoId,
+        ));
+
+Future<String> _anularEntregaEfectivoImpl({
+  required String entregaOpUuid,
+  required int entrenadorTelegramId,
+  required double montoEntregado,
+  required int autorDuenoId,
+}) async {
+  if (!AuthService().isOwner) {
+    throw Exception('Solo el dueño puede anular recogidas');
+  }
+  // CAMPO-15 (defensa): el dueño nunca es sujeto de una
+  // entrega; ninguna fila suya existe que anular.
+  if (AuthService.esDelDueno(entrenadorTelegramId)) {
+    throw Exception('El dueño no entra al pendiente a '
+        'entregar: su efectivo no se anula por esta vía.');
+  }
+  // H8 (espejo del registro): sin el Telegram ID real del
+  // dueño, el servidor rechazaría la op; se corta en local
+  // con el motivo claro.
+  if (autorDuenoId <= 0) {
+    throw Exception('No se identificó al dueño en esta sesión '
+        '(falta su Telegram ID). Cierra sesión y vuelve a '
+        'entrar antes de anular.');
+  }
+  if (!montoEntregado.isFinite || montoEntregado <= 0) {
+    throw Exception('El monto de la recogida debe ser positivo');
+  }
+  // La fila vigente del libro fusionado: debe existir, no
+  // estar ya anulada y cuadrar en monto con lo que la
+  // pantalla muestra (el servidor contrasta lo mismo).
+  Map<String, dynamic>? fila;
+  for (final e in await _entregasFusionadas(entrenadorTelegramId)) {
+    if ('${e['op_uuid']}' == entregaOpUuid) {
+      fila = e;
+      break;
+    }
+  }
+  if (fila == null) {
+    throw Exception('Esa recogida ya no está en el libro de '
+        'este teléfono: recarga la lista.');
+  }
+  if (entregaC1Anulada(fila)) {
+    throw Exception('Esa recogida ya está anulada');
+  }
+  final montoFila =
+      (fila['monto_entregado'] as num?)?.toDouble() ?? 0;
+  if ((montoFila - montoEntregado).abs() > 0.01) {
+    throw Exception(
+        'El monto no coincide con la recogida registrada');
+  }
+  // Una sola anulación por recogida en la cola: dos ops
+  // vivas para la misma fila sobran (la segunda la
+  // respondería el servidor como ya_anulada, pero la
+  // pantalla no debe encolar ruido).
+  var yaEnCola = false;
+  for (final op in [
+    ...await LocalDb.instance.pendingOps(),
+    ...await LocalDb.instance.opsByEstado('enviada'),
+  ]) {
+    if ('${op['tipo']}' != kTipoOpAnularEntrega) continue;
+    try {
+      final p = jsonDecode(op['payload'] as String);
+      if (p is Map && '${p['entrega_op_uuid']}' == entregaOpUuid) {
+        yaEnCola = true;
+      }
+    } catch (_) {}
+  }
+  if (yaEnCola) {
+    throw Exception('La anulación de esa recogida ya está '
+        'en cola de sincronización');
+  }
+  final opUuid = const Uuid().v4();
+  final ahora = isoHabana(ahoraHabana());
+  final idsVacios = jsonEncode(const {
+    'pagos': <int>[],
+    'pagos_diarios': <int>[],
+    'ventas_suplementos': <int>[],
+    'servicio_ventas': <int>[],
+  });
+  final d = await LocalDb.instance.db;
+  await d.transaction((txn) async {
+    // La fila puede vivir solo en el espejo (registrada
+    // desde otro teléfono): se materializa local con sus
+    // valores vigentes antes de escribirla.
+    final local = await txn.query('entregas_efectivo',
+        where: 'op_uuid = ?', whereArgs: [entregaOpUuid]);
+    if (local.isEmpty) {
+      await txn.insert('entregas_efectivo', {
+        'op_uuid': entregaOpUuid,
+        'entrenador_telegram_id': entrenadorTelegramId,
+        'monto_entregado': montoFila,
+        'fecha_habana': '${fila!['fecha_habana'] ?? ''}',
+        'autor_dueno_id': fila['autor_dueno_id'],
+        'creada_ts': '${fila['creada_ts'] ?? ''}',
+        'op_ids_json': fila['op_ids_json'],
+        'resto_sin_ids':
+            (fila['resto_sin_ids'] as num?)?.toDouble() ?? 0,
+      });
+    }
+    await txn.update(
+      'entregas_efectivo',
+      {'op_ids_json': idsVacios, 'resto_sin_ids': 0},
+      where: 'op_uuid = ?',
+      whereArgs: [entregaOpUuid],
+    );
+    await LocalDb.instance.queueOp(
+      opUuid: opUuid,
+      tipo: kTipoOpAnularEntrega,
+      payload: payloadAnularEntrega(
+        entregaOpUuid: entregaOpUuid,
+        entrenadorTelegramId: entrenadorTelegramId,
+        montoEntregado: montoFila,
+        fechaHoraHabana: ahora,
+        autorDuenoId: autorDuenoId,
+      ),
+      txn: txn,
+    );
+  });
+  // Push en segundo plano (patrón del registro).
   // ignore: discarded_futures
   SyncEngine.instance.push().then((_) {}, onError: (_) {});
   return opUuid;
