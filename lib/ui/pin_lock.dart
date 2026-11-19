@@ -77,6 +77,10 @@ class _PinLockScreenState extends State<PinLockScreen>
   @override
   void initState() {
     super.initState();
+    // 1.37 (137-04 · G06-31): mientras esta pantalla vive,
+    // la ventana es segura (FLAG_SECURE): el PIN no sale
+    // en capturas ni en la vista de recientes.
+    unawaited(PerfilService.ventanaSegura(true));
     // 1.28 (M5-A7/R1M5-4): si el PIN ya está en tiempo de
     // espera al abrir la pantalla, se dice desde el
     // principio (antes había que fallar una vez para
@@ -88,6 +92,10 @@ class _PinLockScreenState extends State<PinLockScreen>
 
   @override
   void dispose() {
+    // 1.37 (137-04): al salir del bloqueo, la ventana
+    // vuelve a ser normal (el resto de la app sí puede
+    // necesitar capturas, p. ej. las tarjetas).
+    unawaited(PerfilService.ventanaSegura(false));
     _temporizador?.cancel();
     _sacudida.dispose();
     super.dispose();
@@ -254,7 +262,19 @@ class _PinLockScreenState extends State<PinLockScreen>
           SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppEspacio.xxl),
-          child: Column(
+          // 1.37 (137-05 · G06-32): la columna mide ~654 dp
+          // a escala 1,0; en un teléfono corto o con el
+          // texto grande del sistema desbordaba y el
+          // «Olvidé mi PIN» quedaba fuera de pantalla. La
+          // columna vive ahora en un scroll con altura
+          // mínima = la disponible: en pantallas altas se
+          // ve igual que siempre (centrada) y en las
+          // cortas se desplaza en vez de romperse.
+          child: LayoutBuilder(
+            builder: (context, caja) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: caja.maxHeight),
+                child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // 1.28 (M5-C6): el candado con la identidad
@@ -388,6 +408,9 @@ class _PinLockScreenState extends State<PinLockScreen>
                 child: const Text('Olvidé mi PIN'),
               ),
             ],
+                ),
+              ),
+            ),
           ),
         ),
           ),

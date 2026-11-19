@@ -403,13 +403,28 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
           child: Stack(
             children: [
               Center(
-                child: Text(
-                  _confirmado ? widget.textoConfirmando : widget.texto,
-                  style: AppTexto.etiqueta.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: widget.habilitado
-                        ? null
-                        : AppColores.textoSecundario(context),
+                // 1.37 (137-06 · G-13): el rótulo va acotado —
+                // una línea, encogido si no cabe. Sin acotar,
+                // un texto largo o la escala grande del
+                // sistema desbordaba el carril de 56 dp.
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.md),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _confirmado
+                          ? widget.textoConfirmando
+                          : widget.texto,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: AppTexto.etiqueta.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: widget.habilitado
+                            ? null
+                            : AppColores.textoSecundario(context),
+                      ),
+                    ),
                   ),
                 ),
               ),

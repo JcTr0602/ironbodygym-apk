@@ -80,9 +80,18 @@ class _ModalPinState extends State<_ModalPin> {
               style: AppTexto.cuerpo),
           const SizedBox(height: AppEspacio.sm),
           Center(
-            child: Text(pin,
-                style: AppTexto.display.copyWith(
-                    letterSpacing: 8, color: AppColores.naranja)),
+            // 1.37 (137-06 · G-13): el PIN va acotado — con
+            // letterSpacing 8 y la escala grande del sistema
+            // desbordaba el diálogo. Encoge si no cabe; el
+            // PIN se lee siempre completo.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(pin,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: AppTexto.display.copyWith(
+                      letterSpacing: 8, color: AppColores.naranja)),
+            ),
           ),
           const SizedBox(height: AppEspacio.sm),
           const Text(

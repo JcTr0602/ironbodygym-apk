@@ -208,6 +208,20 @@ const bloquesEstacionDiaria =
   ),
 ];
 
+/// 1.37 (137-01 · G06-28): ¿este cambio de ciclo de vida
+/// SELLA la actividad del usuario? Solo `paused` — la
+/// salida real a segundo plano. `inactive` NO: en Android
+/// el retorno pasa por `inactive` ANTES de `resumed`, y
+/// sellar ahí dejaba el transcurrido en ~0 al revisar, así
+/// que el bloqueo por inactividad se anulaba a sí mismo
+/// en el retorno con el proceso vivo (en frío sí
+/// funcionaba: sin proceso no hay `inactive` de retorno).
+/// Un `inactive` sin `paused` es transitorio (diálogos
+/// del sistema, cortina de notificaciones): no es ni
+/// salida ni vuelta. PURO, testeable.
+bool selloActividadEn(AppLifecycleState estado) =>
+    estado == AppLifecycleState.paused;
+
 const kEstacionDiariaKey = 'home_estacion_bloques_v1';
 
 /// PURO (Panel 19): los bloques visibles desde lo
@@ -749,8 +763,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (state == AppLifecycleState.resumed) {
       _verificarPermisos();
     }
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+    // 1.37 (137-01 · G06-28): el sello se pone SOLO al
+    // salir — ver selloActividadEn (el `inactive` de
+    // retorno anulaba el bloqueo a sí mismo).
+    if (selloActividadEn(state)) {
       PerfilService.instance.setUltimaActividad(
           DateTime.now().millisecondsSinceEpoch);
     } else if (state == AppLifecycleState.resumed) {
@@ -944,7 +960,43 @@ class _HomeScreenState extends State<HomeScreen>
       // Al abrir, sellar actividad después de revisar (el PIN ya sella
       // al validarse; esto cubre el caso donde no hizo falta bloquear).
       if (alAbrir) await _sellarActividad();
-    } catch (_) {}
+    } catch (e) {
+      // 1.37 (137-02 · G06-29): FAIL-CLOSED con rastro.
+      // Antes el catch era vacío: si la revisión lanzaba
+      // (p. ej. una lectura de preferencias dañada), no
+      // bloqueaba NI dejaba registro — la sesión quedaba
+      // abierta en silencio. Ahora el fallo se anota en
+      // la bitácora y se intenta el bloqueo por la vía
+      // mínima, sin fiarse de las lecturas que fallaron.
+      AppLog.error('home', 'revisar_bloqueo_fallo', d: '$e');
+      await _bloquearTrasFalloRevision();
+    }
+  }
+
+  /// 1.37 (137-02): bloqueo de respaldo cuando la revisión
+  /// normal de [_revisarBloqueo] lanzó. Solo lee el hash
+  /// del PIN (la lectura más simple): sin PIN no hay nada
+  /// que bloquear; con PIN, la pantalla de bloqueo manda.
+  /// Si también esta vía falla, se anota y se traga: ya no
+  /// queda más camino, pero el rastro queda dos veces.
+  Future<void> _bloquearTrasFalloRevision() async {
+    try {
+      final pin = await PerfilService.instance.getPinHash();
+      if (pin == null || !mounted || _pinEnPantalla) return;
+      _pinEnPantalla = true;
+      try {
+        await Navigator.of(context).push(
+          RutaIron(
+            builder: (_) => const PinLockScreen(),
+            fullscreenDialog: true,
+          ),
+        );
+      } finally {
+        _pinEnPantalla = false;
+      }
+    } catch (e) {
+      AppLog.error('home', 'bloqueo_tras_fallo_fallo', d: '$e');
+    }
   }
 
   Future<void> _sellarActividad() =>

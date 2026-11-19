@@ -276,6 +276,19 @@ class PerfilService {
     return _monoFallback.elapsedMilliseconds;
   }
 
+  /// 1.37 (137-04 · G06-31): ventana segura (FLAG_SECURE en
+  /// Android) mientras la pantalla de bloqueo está visible:
+  /// el PIN no aparece en capturas de pantalla ni en la
+  /// vista de apps recientes. Sin esto, el teclado del PIN
+  /// quedaba fotografiable como cualquier pantalla. En
+  /// plataformas sin el canal nativo se ignora en silencio.
+  static Future<void> ventanaSegura(bool activa) async {
+    try {
+      await _canalSeg.invokeMethod<void>(
+          activa ? 'activarSeguro' : 'desactivarSeguro');
+    } catch (_) {}
+  }
+
   /// Limpia todo el estado de bloqueo (expiró o se reinició).
   Future<void> _limpiarBloqueoPin(SharedPreferences p) async {
     // v1.3.2 (Argón #19): claves por usuario.
@@ -341,6 +354,16 @@ class PerfilService {
     if (guardado == null || guardado.isEmpty) return false;
     final ok = _pinCoincide(pin, guardado, await getPinSalt());
     if (ok) {
+      // 1.37 (137-03 · G06-30): quien aún guarda el hash
+      // viejo (v1: SHA-256 con la sal por defecto, sin sal
+      // propia) se migra al acertar — único momento en que
+      // el PIN en claro está a mano — al formato v2 con
+      // sal aleatoria y 10 000 vueltas. Sin esto, los PIN
+      // creados antes de la v2 quedaban con el hash débil
+      // para siempre.
+      if (!guardado.startsWith('v2\$')) {
+        await setPinHash(await hashPinNuevo(pin));
+      }
       // Argón Acceso #6: acertar demuestra propiedad; la marca
       // de última vez se re-basa al ahora real para que un
       // adelanto de reloj pasado no contamine chequeos futuros.
@@ -470,7 +493,7 @@ class PerfilService {
   /// (siempre esquema v2).
   Future<String> hashPinNuevo(String pin) async {
     final salt = await getPinSalt();
-    return 'v2\$$salt\${_hashPinV2(pin, salt)}';
+    return 'v2\$$salt\$${_hashPinV2(pin, salt)}';
   }
 
   /// Última versión de la app de la que ya se mostró "Lo Nuevo".
