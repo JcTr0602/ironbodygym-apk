@@ -2012,6 +2012,8 @@ class _ListasScreenState extends State<ListasScreen>
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton.tonalIcon(
+                        // 1.37 (HOME-D2): tonal de verdad.
+                        style: AppTema.estiloBotonTonal(context),
                         icon: const Icon(
                             Icons.notifications_rounded,
                             size: 18),

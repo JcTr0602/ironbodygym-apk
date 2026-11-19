@@ -562,6 +562,8 @@ class _TarjetaCongelacion extends StatelessWidget {
                     ),
                   if (onCerrar != null)
                     FilledButton.tonal(
+                      // 1.37 (HOME-D2): tonal de verdad.
+                      style: AppTema.estiloBotonTonal(context),
                       onPressed: actuando ? null : onCerrar,
                       child: const Text('Cerrar ahora'),
                     ),

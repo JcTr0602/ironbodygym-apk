@@ -744,6 +744,8 @@ class _ServiciosEstadisticasScreenState
                         // fechas» resaltado (tonal) — es la
                         // salida del atajo de 30 días.
                         FilledButton.tonalIcon(
+                          // 1.37 (HOME-D2): tonal de verdad.
+                          style: AppTema.estiloBotonTonal(context),
                           icon: const Icon(
                               Icons.date_range_rounded, size: 18),
                           label: const Text('Elegir fechas'),

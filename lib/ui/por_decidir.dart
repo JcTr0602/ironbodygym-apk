@@ -643,7 +643,12 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                 iconoClaro: AppColores.ambarTierra,
               ),
               title: Text(
-                  'Efectivo de ${e['nombre'] ?? ''} por recoger',
+                  // 1.37 (HOME-D4 · E4): una sola voz para
+                  // el total «por recoger» — la de la Zona 1
+                  // con cifra primero; esta fila conserva su
+                  // importe POR ENTRENADOR (su razón de ser)
+                  // sin repetir la redacción del total.
+                  'Efectivo de ${e['nombre'] ?? ''}',
                   // 1.32 (integración, RD-7): con nombres
                   // largos a 360 dp el título sin tope
                   // comprimía el botón «Liquidar Arqueo» o
@@ -674,10 +679,17 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                 // compacta y declarado el mínimo de la
                 // casa; el relleno horizontal que protege
                 // el título no se toca.
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppEspacio.sm),
-                  minimumSize: const Size(64, 48),
+                // 1.37 (HOME-D2): tonal de verdad — el
+                // estilo de la casa (secondaryContainer)
+                // fundido con el relleno local que protege
+                // el título; «Liquidar Arqueo» deja de
+                // competir con «Cobrar».
+                style: AppTema.estiloBotonTonal(context).merge(
+                  FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.sm),
+                    minimumSize: const Size(64, 48),
+                  ),
                 ),
                 onPressed: () => _liquidarRapido(e),
                 child: const Text('Liquidar Arqueo'),

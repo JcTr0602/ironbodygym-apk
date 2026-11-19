@@ -536,7 +536,14 @@ class BarraPilares extends StatelessWidget {
                         etiqueta: destinos[i].etiqueta,
                         activo: activo == i,
                         reducido: reducido,
-                        insignia: destinos[i].conInsignia
+                        // 1.37 (HOME-D9 · E9): la insignia
+                        // de urgencias se suprime en el pilar
+                        // ACTIVO — estando en Mostrador las
+                        // urgencias ya están a la vista en la
+                        // pantalla; el conteo reaparece
+                        // intacto desde cualquier otro pilar.
+                        insignia: destinos[i].conInsignia &&
+                                activo != i
                             ? urgencias
                             : 0,
                         // 1.35 (UI-02): cambiar de pilar se
@@ -683,8 +690,10 @@ class DockMostrador extends StatelessWidget {
       String texto,
       VoidCallback? onTap, {
       bool esCobrar = false,
+      int flex = 1,
     }) {
       return Expanded(
+        flex: flex,
         child: Material(
           key: ValueKey(clave),
           color: esCobrar
@@ -723,6 +732,15 @@ class DockMostrador extends StatelessWidget {
                   // texto vigente) hace que el encogido no
                   // arrastre el alto de la pastilla y la fila
                   // quede uniforme.
+                  // 1.37 (HOME-D8 · E8 · decisión A de Jc):
+                  // el equilibrio pasa a ser de LAYOUT — cada
+                  // acción recibe flex según el largo de su
+                  // etiqueta COMPLETA (nada de «Suplem.») y
+                  // los huecos entre pastillas bajan a xs:
+                  // a 360 dp «Suplemento» cabe entera a
+                  // escala 1 sin que el FittedBox la encoja;
+                  // el FittedBox queda solo como red para
+                  // escalas de texto extremas.
                   SizedBox(
                     height: MediaQuery.textScalerOf(context).scale(
                         AppTexto.etiqueta.fontSize! *
@@ -753,29 +771,37 @@ class DockMostrador extends StatelessWidget {
       color: Theme.of(context).colorScheme.surface,
       elevation: 2,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(AppEspacio.md, AppEspacio.sm,
-            AppEspacio.md, AppEspacio.sm),
+        padding: const EdgeInsets.fromLTRB(AppEspacio.sm, AppEspacio.sm,
+            AppEspacio.sm, AppEspacio.sm),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 1.37 (HOME-D8): flex por largo de etiqueta
+            // cuando van las 6 del dueño; con las 4 del
+            // entrenador el reparto sigue siendo parejo.
             accion('dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
-                esCobrar: true),
-            const SizedBox(width: AppEspacio.sm),
+                esCobrar: true, flex: esDueno ? 5 : 1),
+            const SizedBox(width: AppEspacio.xs),
             accion('dock-servicio', Icons.science_rounded, 'Servicio',
-                onServicio),
-            const SizedBox(width: AppEspacio.sm),
-            accion('dock-pase', Icons.today_rounded, 'Pase', onPase),
-            const SizedBox(width: AppEspacio.sm),
+                onServicio,
+                flex: esDueno ? 6 : 1),
+            const SizedBox(width: AppEspacio.xs),
+            accion('dock-pase', Icons.today_rounded, 'Pase', onPase,
+                flex: esDueno ? 4 : 1),
+            const SizedBox(width: AppEspacio.xs),
             accion('dock-inscribir', Icons.person_add_rounded, 'Inscribir',
-                onInscribir),
+                onInscribir,
+                flex: esDueno ? 6 : 1),
             if (esDueno && onSuplemento != null) ...[
-              const SizedBox(width: AppEspacio.sm),
+              const SizedBox(width: AppEspacio.xs),
               accion('dock-suplemento', Icons.medication_rounded,
-                  'Suplemento', onSuplemento),
+                  'Suplemento', onSuplemento,
+                  flex: 8),
             ],
             if (esDueno && onGasto != null) ...[
-              const SizedBox(width: AppEspacio.sm),
-              accion('dock-gasto', Icons.money_off_rounded, 'Gasto', onGasto),
+              const SizedBox(width: AppEspacio.xs),
+              accion('dock-gasto', Icons.money_off_rounded, 'Gasto', onGasto,
+                  flex: 4),
             ],
           ],
         ),

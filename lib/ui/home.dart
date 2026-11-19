@@ -1468,11 +1468,15 @@ class _HomeScreenState extends State<HomeScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 1.37 (HOME-D1 · Buzón B de Jc): la tarjeta
+          // del Buzón se queda PROPIA y su cabecera adopta
+          // la anatomía única de la pantalla (badge de la
+          // familia, no el icono suelto de 20).
           Row(
             children: [
-              const Icon(Icons.markunread_mailbox_rounded,
-                  color: AppColores.naranja, size: 20),
-              const SizedBox(width: 8),
+              IconoModuloBadge.naranja(
+                  Icons.markunread_mailbox_rounded),
+              const SizedBox(width: AppEspacio.sm),
               Text('Buzón · por responder',
                   style: AppTexto.subtitulo),
             ],
@@ -1531,11 +1535,14 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cerrar sesión'),
-        content: Text(aviso ??
+      // 1.37 (HOME-D13): sobre DialogoApp, la pieza de
+      // la casa (forma, título en rol y scroll con ancho
+      // máximo), no AlertDialog crudo.
+      builder: (ctx) => DialogoApp(
+        titulo: 'Cerrar sesión',
+        contenido: Text(aviso ??
             'Tus operaciones pendientes se quedan guardadas en el teléfono.'),
-        actions: [
+        acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
@@ -1591,10 +1598,11 @@ class _HomeScreenState extends State<HomeScreen>
       }
       await showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(aviso.titulo),
-          content: Text(aviso.mensaje),
-          actions: [
+        // 1.37 (HOME-D13): sobre DialogoApp.
+        builder: (ctx) => DialogoApp(
+          titulo: aviso.titulo,
+          contenido: Text(aviso.mensaje),
+          acciones: [
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Entendido'),
@@ -1900,13 +1908,14 @@ class _HomeScreenState extends State<HomeScreen>
       final ctxFoto = rec.contexto;
       final acepta = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Foto recuperada'),
-          content: const Text(
+        // 1.37 (HOME-D13): sobre DialogoApp.
+        builder: (ctx) => DialogoApp(
+          titulo: 'Foto recuperada',
+          contenido: const Text(
               'El selector de fotos se cerró sin entregar la '
               'imagen la última vez. ¿Quieres usar la foto que '
               'elegiste?'),
-          actions: [
+          acciones: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: const Text('Descartar')),
@@ -2054,9 +2063,12 @@ class _HomeScreenState extends State<HomeScreen>
       bloquesHoy: _bloquesHoy,
       // 1.36 (136-1082): en cero y sin nada que atender,
       // la tarjeta del entrenador no se construye.
+      // 1.37 (HOME-D12): en su lugar la vista pinta el
+      // estado cero honesto con «Turnos de hoy».
       finanzas: _miTurnoEnCero ? null : _tarjetaFinanciera(),
       alertas: _tiraAlertas(),
       onPersonalizar: _personalizarEstacion,
+      onTurnosHoy: () => _ir(const HubTurnosScreen()),
     ).secciones();
   }
 
@@ -2330,10 +2342,13 @@ class _HomeScreenState extends State<HomeScreen>
                 // sitio que la cabecera de la tarjeta (que
                 // conserva su chevron).
                 Expanded(
-                    child: _datoFinanciero(
+                    child: _celdaFinanciera(_datoFinanciero(
                         'Cobrado hoy',
                         fmtMonto(_cobradoHoy),
-                        AppColores.exito)),
+                        // 1.37 (HOME-D10 · E10b): el valor
+                        // como TEXTO va con el token de
+                        // texto según brillo, no el crudo.
+                        AppColores.exitoTexto(context)))),
                 // 1.27 (pedido de Jc, campo Duany 2026-11-06):
                 // «A entregar» SÍ es tocable y NO va a Mi Turno:
                 // abre el detalle completo de SU pendiente
@@ -2344,19 +2359,23 @@ class _HomeScreenState extends State<HomeScreen>
                 // tocables de abajo («Pagaron el mes»/«Mi
                 // base»). Sin telegram_id en la sesión no hay
                 // detalle que abrir: queda la celda simple.
+                // 1.37 (HOME-D11): junta horizontal real
+                // entre las dos celdas de la fila.
+                const SizedBox(width: AppEspacio.sm),
                 Expanded(
                     child: _auth.telegramId == null
-                        ? _datoFinanciero(
+                        ? _celdaFinanciera(_datoFinanciero(
                             'A entregar',
                             fmtMonto(_pendiente),
-                            AppColores.alerta,
+                            // 1.37 (HOME-D10): texto por brillo.
+                            AppColores.alertaTexto(context),
                             detalle: _pendienteUsd > 0
                                 ? '+ ${fmtMonto(_pendienteUsd)} USD'
-                                : null)
+                                : null))
                         : _datoFinancieroTappable(
                             'A entregar',
                             fmtMonto(_pendiente),
-                            AppColores.alerta,
+                            AppColores.alertaTexto(context),
                             () => _ir(DetallePendienteScreen(
                                 trainerId: _auth.telegramId!,
                                 nombre: _auth.displayName)),
@@ -2376,11 +2395,14 @@ class _HomeScreenState extends State<HomeScreen>
                         '$_pagaronMes',
                         AppColores.naranja,
                         () => _ir(const PagaronMesScreen()))),
+                // 1.37 (HOME-D11): junta horizontal real.
+                const SizedBox(width: AppEspacio.sm),
                 Expanded(
                     child: _datoFinancieroTappable(
                         'Mi base del mes (×$_tarifaMes)',
                         fmtMonto(_pagaronMes * _tarifaMes),
-                        AppColores.exito,
+                        // 1.37 (HOME-D10): texto por brillo.
+                        AppColores.exitoTexto(context),
                         () => _ir(const NominaScreen()))),
               ],
             ),
@@ -2473,10 +2495,14 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// Campo 1.35 (2026-11-17): etiqueta de zona de la
   /// composición aprobada por Jc — rótulo breve en
-  /// mayúsculas sobre cada tarjeta («1 · EL DINERO DE
-  /// HOY» / «2 · REQUIERE TU ACCIÓN» / «3 · TU SEMANA
+  /// mayúsculas sobre cada tarjeta («EL DINERO DE
+  /// HOY» / «REQUIERE TU ACCIÓN» / «TU SEMANA
   /// Y TU MES»): el orden de la pantalla dicho en voz
   /// baja, sin tarjeta propia.
+  /// 1.37 (HOME-D3 · E3): fuera la numeración literal
+  /// («1 ·/2 ·/3 ·») — la ocultación de zonas en cero
+  /// la volvía mentira en cuanto faltaba una zona (la
+  /// primera etiqueta visible pasaba a ser «2 ·»).
   Widget _etiquetaZona(String texto, {Key? key}) {
     return Padding(
       key: key,
@@ -2532,7 +2558,7 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _etiquetaZona('1 · El dinero de hoy',
+        _etiquetaZona('El dinero de hoy',
             key: const ValueKey('hoy-zona-dinero')),
         Tarjeta(
           key: const ValueKey('hoy-dinero'),
@@ -2548,11 +2574,11 @@ class _HomeScreenState extends State<HomeScreen>
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
+                      // 1.37 (HOME-D5 · E5): la cifra va
+                      // al rol display de la escala (32),
+                      // fuera el 36/w800 fuera de escala.
                       Text(fmtMonto(_cobradoHoy),
                           style: AppTexto.display.copyWith(
-                              fontSize: 36,
-                              height: 1.0,
-                              fontWeight: FontWeight.w800,
                               color: AppColores.naranja)),
                       const SizedBox(width: AppEspacio.sm),
                       const Text('cobrados',
@@ -2670,7 +2696,7 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _etiquetaZona('3 · Tu semana y tu mes',
+        _etiquetaZona('Tu semana y tu mes',
             key: const ValueKey('hoy-zona-pulso')),
         Tarjeta(
           key: const ValueKey('hoy-pulso'),
@@ -2679,8 +2705,13 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               _semanaDueno(),
               const SizedBox(height: AppEspacio.md),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // 1.37 (HOME-D6 · E6): las dos mini-celdas
+              // comparten alto (IntrinsicHeight + stretch):
+              // fuera los fondos desparejos que cerraban
+              // donde acababa el texto de cada una.
+              IntrinsicHeight(
+                child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
                     child: _miniPulso(
@@ -2705,6 +2736,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ],
+                ),
               ),
             ],
           ),
@@ -2738,10 +2770,10 @@ class _HomeScreenState extends State<HomeScreen>
           // jubilado por la composición aprobada: su
           // contenido vive en la Zona 1 (_zonaDinero) con
           // sus propios destinos (Dashboard / Pendiente).
+          // 1.37 (HOME-D5 · E5): la cifra va al rol
+          // metrica de la escala (22), fuera el 21/w800.
           Text(cifra,
-              style: AppTexto.tituloPagina.copyWith(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
+              style: AppTexto.metrica.copyWith(
                   color: AppColores.naranja)),
           const SizedBox(height: AppEspacio.xs),
           Text(titulo,
@@ -2864,58 +2896,66 @@ class _HomeScreenState extends State<HomeScreen>
   /// Argón en chip compacto (cabecera) + botón de acción (fila
   /// inferior). Misma lógica que el viejo _botonesTurno:
   /// - Sin turno hoy → acción "Abrir turno" (verde), sin chip.
-  /// - Abierto → chip "Abierto ✓ HH:mm" + acción "Cerrar turno".
-  /// - cerrado_sincronizado → chip "Cerrado ✓" (+ aviso si incidencias).
-  /// - cerrado_local → chip "Cerrado ⏳" (+ aviso si incidencias).
+  /// - Abierto → chip "Abierto HH:mm" + acción "Cerrar turno".
+  /// - cerrado_sincronizado → chip "Cerrado" (+ aviso si incidencias).
+  /// - cerrado_local → chip "Cerrado" (+ aviso si incidencias).
   /// - no_cerrado → chip "Sin cerrar" (ver Turnos pendientes).
   /// - Estado desconocido → chip explícito, nunca botón de cierre.
   /// (v25) tiene_incidencias es columna aparte: el aviso se combina
   /// con el chip de estado, no es un estado propio.
-  /// (texto, color) del estado REAL del turno de hoy según
+  /// (texto, significado, icono) del estado REAL del turno de hoy según
   /// el registro (no el reloj), o null si hoy no hay turno
   /// registrado. Única fuente de los dos chips de turno
   /// (1.25 T08): antes la cabecera decía la franja del reloj
   /// («Turno mañana») y la tarjeta el estado real («Cerrado»)
   /// y podían contradecirse en la misma pantalla.
-  (String, Color)? _estadoTurnoReal() {
+  /// 1.37 (HOME-D10 · E10c): el estado del turno se
+  /// dice con (texto, significado, icono) — fuera los
+  /// glifos ✓/⏳/⚠️ dentro del texto y fuera el chip
+  /// artesanal de radio 20: la pieza es ChipEstado,
+  /// por significado y con AppRadio.chip.
+  (String, SignificadoChip, IconData)? _estadoTurnoReal() {
     final t = _turnoActual;
     if (t == null) return null;
     final estado = '${t['estado'] ?? ''}';
     final tieneIncidencias = (t['tiene_incidencias'] as int?) == 1;
-    final sufijoInc = tieneIncidencias ? ' ⚠️' : '';
     final horaAp = horaCorta('${t['hora_apertura'] ?? ''}');
     switch (estado) {
       case 'abierto_local':
       case 'abierto_sincronizado':
-        return ('Abierto ✓ $horaAp', AppColores.exito);
+        return ('Abierto $horaAp', SignificadoChip.exito,
+            Icons.check_circle_rounded);
       case 'cerrado_sincronizado':
-        return ('Cerrado ✓$sufijoInc', AppColores.exito);
+        return tieneIncidencias
+            ? ('Cerrado · con incidencias', SignificadoChip.alerta,
+                Icons.warning_amber_rounded)
+            : ('Cerrado', SignificadoChip.exito,
+                Icons.check_circle_rounded);
       case 'cerrado_local':
-        return ('Cerrado ⏳$sufijoInc', AppColores.alerta);
+        return tieneIncidencias
+            ? ('Cerrado · con incidencias', SignificadoChip.alerta,
+                Icons.warning_amber_rounded)
+            : ('Cerrado', SignificadoChip.alerta,
+                Icons.schedule_rounded);
       case 'no_cerrado':
-        return ('Sin cerrar', AppColores.alerta);
+        return ('Sin cerrar', SignificadoChip.alerta,
+            Icons.warning_amber_rounded);
       default:
         AppLog.error('home', 'turno_estado_desconocido', d: estado);
-        return ('Desconocido', AppColores.alerta);
+        return ('Desconocido', SignificadoChip.alerta,
+            Icons.warning_amber_rounded);
     }
   }
 
   Widget? _chipTurnoCompacto() {
     final real = _estadoTurnoReal();
     if (real == null) return null;
-    return _chipTurnoTexto(real.$1, real.$2);
-  }
-
-  Widget _chipTurnoTexto(String texto, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Text(texto,
-          style: AppTexto.etiqueta.copyWith(color: color)),
+    // 1.37 (HOME-D10): ChipEstado de la casa, por
+    // significado, con icono en vez de glifos.
+    return ChipEstado(
+      texto: real.$1,
+      significado: real.$2,
+      icono: real.$3,
     );
   }
 
@@ -2932,7 +2972,11 @@ class _HomeScreenState extends State<HomeScreen>
         icon: const Icon(Icons.play_arrow_rounded, size: 18),
         label: Text(procesando ? 'Abriendo…' : 'Abrir turno'),
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColores.exito,
+          // 1.37 (HOME-D10 · E10a): fondo exitoOscuro —
+          // blanco sobre exito brillante daba 2,27:1;
+          // sobre el oscuro pasa AA. Nunca blanco sobre
+          // el verde brillante.
+          backgroundColor: AppColores.exitoOscuro,
           foregroundColor: Colors.white,
         ),
         onPressed: procesando ? null : _abrirTurno,
@@ -3080,8 +3124,10 @@ class _HomeScreenState extends State<HomeScreen>
           showDialog(
             context: context,
             barrierDismissible: false,
-            builder: (ctx) => AlertDialog(
-              content: Row(
+            // 1.37 (HOME-D13): sobre DialogoApp.
+            builder: (ctx) => DialogoApp(
+              titulo: 'Cerrar turno',
+              contenido: Row(
                 children: [
                   const CircularProgressIndicator(),
                   const SizedBox(width: 16),
@@ -3134,9 +3180,10 @@ class _HomeScreenState extends State<HomeScreen>
               partes.isEmpty ? 'monto por calcular' : partes.join(' + ');
           final decision = await showDialog<int>(
             context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('Cerrar turno'),
-              content: Column(
+            // 1.37 (HOME-D13): sobre DialogoApp.
+            builder: (ctx) => DialogoApp(
+              titulo: 'Cerrar turno',
+              contenido: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3155,7 +3202,7 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ],
               ),
-              actions: [
+              acciones: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, 0),
                     child: const Text('Reintentar')),
@@ -3205,6 +3252,23 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  /// 1.37 (HOME-D11 · E11): la superficie común de las
+  /// celdas NO tocables de la rejilla 2×2 — la misma
+  /// superficie elevada y el mismo radio/relleno que
+  /// llevan las tocables (_datoFinancieroTappable):
+  /// las cuatro celdas se leen como una rejilla, no
+  /// como dos textos desnudos junto a dos botones.
+  Widget _celdaFinanciera(Widget hijo) {
+    return Container(
+      padding: const EdgeInsets.all(AppEspacio.sm),
+      decoration: BoxDecoration(
+        color: AppColores.superficieElevada(context),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+      ),
+      child: hijo,
+    );
+  }
+
   /// Dato financiero simple (no tocable).
   Widget _datoFinanciero(String titulo, String valor, Color color,
       {String? detalle}) {
@@ -3237,10 +3301,11 @@ class _HomeScreenState extends State<HomeScreen>
       child: Container(
         padding: const EdgeInsets.all(AppEspacio.sm),
         decoration: BoxDecoration(
-          color: Theme.of(context)
-              .scaffoldBackgroundColor
-              .withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(AppRadio.sm),
+          // 1.37 (HOME-D11): la superficie elevada de la
+          // casa, la misma de _celdaFinanciera (antes un
+          // fondo de scaffold translúcido propio).
+          color: AppColores.superficieElevada(context),
+          borderRadius: BorderRadius.circular(AppRadio.md),
         ),
         child: Stack(
           children: [
@@ -3261,78 +3326,56 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// 1.35 (M-1/M-8): las barras de los últimos 7 días —
-  /// viven en el informe plegado «Tu semana y tu mes».
+  /// 1.35 (M-1/M-8): las barras de los últimos 7 días.
+  /// 1.37 (HOME-D7): sobre GraficoBarrasDiarias.
   Widget _semanaDueno() {
-    final difTxt = textoDiferenciaHoyAyer(_serie7);
-    final maxSerie = _serie7.fold<double>(
-        0, (m, d) => ((d['monto'] as num?)?.toDouble() ?? 0) > m
-            ? (d['monto'] as num).toDouble()
-            : m);
+    // 1.37 (HOME-D7 · E7): la semana va sobre la pieza
+    // de la casa GraficoBarrasDiarias — grafito
+    // tranquilo + hoy encendido en naranja (lenguaje
+    // UX-08) — con el adaptador {dia, monto, fecha} →
+    // {fecha, total}. Fuera el verde artesanal: el
+    // verde es de estado, no de un dato neutro. La
+    // diferencia hoy/ayer se conserva (inventario de
+    // paridad §3) salvo su forma alarmista: con hoy
+    // aún en cero no se anuncia «hoy −100 % vs ayer»
+    // a primera hora; se dice «hoy aún sin cobros».
+    if (_serie7.isEmpty) return const SizedBox.shrink();
+    final hoyMonto =
+        (_serie7.last['monto'] as num?)?.toDouble() ?? 0;
+    final ayerMonto = _serie7.length >= 2
+        ? (_serie7[_serie7.length - 2]['monto'] as num?)
+                ?.toDouble() ??
+            0
+        : 0.0;
+    final difTxt = (hoyMonto <= 0 && ayerMonto > 0)
+        ? 'hoy aún sin cobros'
+        : textoDiferenciaHoyAyer(_serie7);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_serie7.isNotEmpty) ...[
-          const SizedBox(height: AppEspacio.md),
-          Row(
-            children: [
-              const Text('Últimos 7 días', style: AppTexto.secundario),
-              const Spacer(),
-              if (difTxt.isNotEmpty)
-                Text(difTxt,
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSecundario(context))),
-            ],
-          ),
-          const SizedBox(height: AppEspacio.xs),
-          SizedBox(
-            height: 44,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var i = 0; i < _serie7.length; i++)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppEspacio.xs),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Container(
-                            height: maxSerie > 0
-                                ? 4 +
-                                    22 *
-                                        (((_serie7[i]['monto'] as num?)
-                                                    ?.toDouble() ??
-                                                0) /
-                                            maxSerie)
-                                : 4,
-                            decoration: BoxDecoration(
-                              color: i == _serie7.length - 1
-                                  ? AppColores.naranja
-                                  : AppColores.exito
-                                      .withValues(alpha: 0.45),
-                              borderRadius: BorderRadius.circular(
-                                  AppRadio.sm),
-                            ),
-                          ),
-                          const SizedBox(height: AppEspacio.xs),
-                          Text('${_serie7[i]['dia'] ?? ''}',
-                              style: AppTexto.metadato.copyWith(
-                                  color: AppColores.textoSecundario(
-                                      context),
-                                  fontWeight:
-                                      i == _serie7.length - 1
-                                          ? FontWeight.w700
-                                          : FontWeight.w400)),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
+        const SizedBox(height: AppEspacio.md),
+        Row(
+          children: [
+            const Text('Últimos 7 días', style: AppTexto.secundario),
+            const Spacer(),
+            if (difTxt.isNotEmpty)
+              Text(difTxt,
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.textoSecundario(context))),
+          ],
+        ),
+        const SizedBox(height: AppEspacio.xs),
+        GraficoBarrasDiarias(
+          datos: [
+            for (final d in _serie7)
+              <String, dynamic>{
+                'fecha': '${d['fecha'] ?? ''}',
+                'total':
+                    ((d['monto'] as num?)?.toDouble() ?? 0).round(),
+              },
+          ],
+          altura: 56,
+        ),
       ],
     );
   }
@@ -3385,31 +3428,70 @@ class _HomeScreenState extends State<HomeScreen>
     return filas;
   }
 
-  /// Una fila de atención: icono con su color (el resto
-  /// del texto neutro), texto y número grande a la
-  /// derecha.
+  /// 1.37 (HOME-D1 · E1 de ARGON-137-HOME): LA fila de
+  /// la Zona 2 y del Buzón — un solo sistema de
+  /// icono-contenedor (IconoModuloBadge, 38×38) y un
+  /// solo rol de contador (subtitulo w700 tabular, vía
+  /// MontoAnimado, el de las filas de «Por Decidir»)
+  /// para bandeja, atención y WhatsApp. Antes la misma
+  /// tarjeta mezclaba el badge de 38 con contador a 15
+  /// (bandeja) y el icono suelto de 20 con contador a
+  /// 20 (atención/WhatsApp): dos productos en una
+  /// tarjeta. Sin conteo, la fila cierra con chevron
+  /// (es un acceso, no un contador).
+  Widget _filaZona({
+    Key? key,
+    required IconoModuloBadge icono,
+    required String texto,
+    int? conteo,
+    VoidCallback? ir,
+  }) {
+    final fila = Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
+      child: Row(
+        children: [
+          icono,
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(child: Text(texto, style: AppTexto.cuerpo)),
+          if (conteo != null)
+            MontoAnimado(
+              valor: conteo.toDouble(),
+              formato: (v) => '${v.toInt()}',
+              style: AppTexto.conTabulares(AppTexto.subtitulo
+                  .copyWith(fontWeight: FontWeight.w700)),
+            )
+          else
+            Icon(Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColores.textoSecundario(context)),
+        ],
+      ),
+    );
+    if (ir == null) return fila;
+    return InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      onTap: ir,
+      child: fila,
+    );
+  }
+
+  /// Una fila de atención sobre la anatomía única de
+  /// la Zona 2 (HOME-D1): badge con el color de la
+  /// fila, texto y contador en el rol único.
   Widget _filaAtencion(
       ({IconData icono, String texto, int conteo, Color color, VoidCallback ir})
           f) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      onTap: f.ir,
-      child: Padding(
-        // 1.23 B11: la fila medía ~42 de alto
-        // (contenido ~26 + padding sm×2); con md×2
-        // queda en ~50.
-        padding: const EdgeInsets.symmetric(vertical: AppEspacio.md),
-        child: Row(
-          children: [
-            Icon(f.icono, size: 20, color: f.color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(f.texto, style: AppTexto.cuerpo),
-            ),
-            Text('${f.conteo}', style: AppTexto.tituloPagina),
-          ],
-        ),
+    return _filaZona(
+      icono: IconoModuloBadge(
+        icono: f.icono,
+        tinte: f.color,
+        iconoOscuro: f.color,
+        iconoClaro: f.color,
       ),
+      texto: f.texto,
+      conteo: f.conteo,
+      ir: f.ir,
     );
   }
 
@@ -3419,25 +3501,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// no aparece: regla de Jc). Quien la usa decide la
   /// doble condición; aquí solo se pinta la fila.
   Widget _filaBandejaWhatsapp() {
-    return InkWell(
+    // 1.37 (HOME-D1): sobre la anatomía única de la
+    // Zona 2 (badge verde de la familia + contador en
+    // el rol único); la clave hoy-bandeja se conserva.
+    return _filaZona(
       key: const ValueKey('hoy-bandeja'),
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      onTap: () => _ir(const BandejaWhatsappScreen()),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppEspacio.md),
-        child: Row(
-          children: [
-            const Icon(Icons.mark_chat_unread_rounded,
-                size: 20, color: AppColores.exito),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text('Bandeja WhatsApp · Avisos de hoy',
-                  style: AppTexto.cuerpo),
-            ),
-            Text('$_avisosPendientes', style: AppTexto.tituloPagina),
-          ],
-        ),
-      ),
+      icono: IconoModuloBadge.verde(Icons.mark_chat_unread_rounded),
+      texto: 'Bandeja WhatsApp · Avisos de hoy',
+      conteo: _avisosPendientes,
+      ir: () => _ir(const BandejaWhatsappScreen()),
     );
   }
 
@@ -3568,7 +3640,7 @@ class _HomeScreenState extends State<HomeScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (hayTarjeta) ...[
-          _etiquetaZona('2 · Requiere tu acción',
+          _etiquetaZona('Requiere tu acción',
               key: const ValueKey('hoy-zona-accion')),
           Tarjeta(
             child: Column(
@@ -3769,12 +3841,15 @@ class _VistaHoyEntrenador extends StatelessWidget {
   final Widget? finanzas;
   final Widget alertas;
   final VoidCallback onPersonalizar;
+  // 1.37 (HOME-D12): la puerta a Turnos del estado cero.
+  final VoidCallback onTurnosHoy;
 
   const _VistaHoyEntrenador({
     required this.bloquesHoy,
     required this.finanzas,
     required this.alertas,
     required this.onPersonalizar,
+    required this.onTurnosHoy,
   });
 
   List<Widget> secciones() {
@@ -3805,6 +3880,45 @@ class _VistaHoyEntrenador extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
               child: finanzas!,
+            ),
+          ),
+        ),
+      // 1.37 (HOME-D12 · E12): estado cero HONESTO del
+      // entrenador — con bloques visibles pero todo en
+      // cero, Hoy ya no abre en un lienzo vacío: un
+      // mensaje mínimo que dice el cero y el acceso
+      // «Turnos de hoy» SIEMPRE presente (esa puerta
+      // vivía dentro de la tarjeta ausente y moría con
+      // ella; es la ganancia del punto 3.5 de la
+      // adjudicación, no una pérdida).
+      if (finanzas == null && bloquesHoy.contains('finanzas'))
+        KeyedSubtree(
+          key: const ValueKey('hoy-entrenador-cero'),
+          child: ItemCascada(
+            indice: 2,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Día en cero por ahora: sin cobros ni '
+                      'nada por entregar hoy.',
+                      textAlign: TextAlign.center,
+                      style: AppTexto.secundario,
+                    ),
+                    const SizedBox(height: AppEspacio.md),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.schedule_rounded,
+                          size: 18),
+                      label: const Text('Turnos de hoy'),
+                      onPressed: onTurnosHoy,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -3916,29 +4030,30 @@ class _DialogoEstacionDiariaState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Personalizar mi día'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final b in bloquesEstacionDiaria)
-              SwitchListTile(
-                title: Text(b.titulo),
-                subtitle: Text(b.ayuda),
-                value: _sel.contains(b.id),
-                onChanged: (v) => setState(() {
-                  if (v) {
-                    _sel.add(b.id);
-                  } else {
-                    _sel.remove(b.id);
-                  }
-                }),
-              ),
-          ],
-        ),
+    // 1.37 (HOME-D13): sobre DialogoApp (que ya trae su
+    // propio scroll y ancho máximo: fuera el
+    // SingleChildScrollView duplicado).
+    return DialogoApp(
+      titulo: 'Personalizar mi día',
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final b in bloquesEstacionDiaria)
+            SwitchListTile(
+              title: Text(b.titulo),
+              subtitle: Text(b.ayuda),
+              value: _sel.contains(b.id),
+              onChanged: (v) => setState(() {
+                if (v) {
+                  _sel.add(b.id);
+                } else {
+                  _sel.remove(b.id);
+                }
+              }),
+            ),
+        ],
       ),
-      actions: [
+      acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),

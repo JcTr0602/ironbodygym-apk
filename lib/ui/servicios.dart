@@ -2190,6 +2190,8 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   : Align(
                       alignment: Alignment.centerLeft,
                       child: FilledButton.tonal(
+                        // 1.37 (HOME-D2): tonal de verdad.
+                        style: AppTema.estiloBotonTonal(context),
                         onPressed: _pidiendoRelleno
                             ? null
                             : () => _pedirRelleno(pomo),
