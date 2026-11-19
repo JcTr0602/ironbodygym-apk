@@ -262,7 +262,19 @@ class _PinLockScreenState extends State<PinLockScreen>
           SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppEspacio.xxl),
-          child: Column(
+          // 1.37 (137-05 · G06-32): la columna mide ~654 dp
+          // a escala 1,0; en un teléfono corto o con el
+          // texto grande del sistema desbordaba y el
+          // «Olvidé mi PIN» quedaba fuera de pantalla. La
+          // columna vive ahora en un scroll con altura
+          // mínima = la disponible: en pantallas altas se
+          // ve igual que siempre (centrada) y en las
+          // cortas se desplaza en vez de romperse.
+          child: LayoutBuilder(
+            builder: (context, caja) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: caja.maxHeight),
+                child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // 1.28 (M5-C6): el candado con la identidad
@@ -396,6 +408,9 @@ class _PinLockScreenState extends State<PinLockScreen>
                 child: const Text('Olvidé mi PIN'),
               ),
             ],
+                ),
+              ),
+            ),
           ),
         ),
           ),

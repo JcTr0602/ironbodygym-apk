@@ -7,6 +7,13 @@
 /// pide «activarSeguro» y al desmontarla «desactivar
 /// Seguro» (el resto de la app vuelve a ser capturable,
 /// p. ej. para compartir tarjetas).
+///
+/// 137-05 (G06-32, ADJ-18): la columna de la pantalla era
+/// fija (~654 dp a escala 1,0): en un teléfono corto o
+/// con el texto grande del sistema desbordaba. Fijado
+/// aquí en viewport de teléfono real y escala 1,45: sin
+/// excepción de desbordamiento y el «Olvidé mi PIN»
+/// alcanzable por desplazamiento.
 library;
 
 import 'package:flutter/material.dart';
@@ -64,5 +71,38 @@ void main() {
     expect(llamadas.indexOf('activarSeguro'),
         lessThan(llamadas.indexOf('desactivarSeguro')),
         reason: 'primero se activa y luego se desactiva');
+  });
+
+  testWidgets(
+      '137-05 · en pantalla corta y texto grande no '
+      'desborda y el «Olvidé mi PIN» se alcanza', (t) async {
+    t.view.physicalSize = const Size(360, 520);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    await t.runAsync(() async {
+      try {
+        await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'x');
+      } catch (_) {}
+    });
+    await t.pumpWidget(MaterialApp(
+      theme: AppTema.sol(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(1.45)),
+        child: child!,
+      ),
+      home: const PinLockScreen(),
+    ));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull,
+        reason: 'sin desbordamiento de la columna fija');
+    expect(find.byType(SingleChildScrollView), findsOneWidget,
+        reason: 'la columna vive en un scroll');
+    await t.scrollUntilVisible(find.text('Olvidé mi PIN'), 120);
+    expect(find.text('Olvidé mi PIN'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 2));
   });
 }
