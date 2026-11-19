@@ -67,6 +67,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   // bonos en su resumen (antes el recibo decía "Sin bonos").
   double _bonosMes = 0;
   MesLibroAdelantos? _libro;
+  // 1.37 (137-11): el bloque del libro falló en esta carga —
+  // adelantos/deuda se enseñan como no leídos y el neto como
+  // parcial, no como cifra buena.
+  bool _libroFallo = false;
   List<Map<String, dynamic>> _eventos = [];
   List<SolicitudAdelanto> _solicitudes = [];
   List<Map<String, dynamic>> _ventas = [];
@@ -269,6 +273,9 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         : await AdelantosService.instance
             .eventosDe(miId, telegramId: tid);
     MesLibroAdelantos? libro;
+    // 1.37 (137-11, ADJ-09 M1-D1): si este bloque falla, el
+    // neto NO se pinta como bueno: queda marcado parcial.
+    var libroFallo = false;
     try {
       // Argón lote 4 BLOQUEANTE (cadena histórica rota): pasar solo
       // el mes actual convertía todos los adelantos viejos en deuda
@@ -332,7 +339,13 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       for (final m in libros) {
         if (m.mes == pref) libro = m;
       }
-    } catch (_) {}
+    } catch (e) {
+      // Antes: catch mudo — libro quedaba null, los getters
+      // devolvían 0 y el neto se pintaba SIN descontar
+      // adelantos ni deuda, sin ningún aviso.
+      libroFallo = true;
+      AppLog.error('ui', 'mi_nomina_libro_fallo', d: '$e');
+    }
     List<SolicitudAdelanto> solicitudes = [];
     try {
       solicitudes = await SolicitudesAdelantoService.instance.mias();
@@ -432,6 +445,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       _comision = comision;
       _bonosMes = libro?.bonos ?? 0;
       _libro = libro;
+      _libroFallo = libroFallo;
       _eventos = eventos;
       _solicitudes = solicitudes;
       _ventas = ventas;
@@ -838,12 +852,18 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                           : null),
                   _linea(
                       'Adelantos del mes',
-                      '-${fmtMonto(_adelantosMes)} CUP',
+                      // 1.37 (137-11): sin lectura del libro
+                      // no hay cero que enseñar: «—».
+                      _libroFallo
+                          ? '—'
+                          : '-${fmtMonto(_adelantosMes)} CUP',
                       color:
                           _adelantosMes > 0 ? AppColores.error : null),
                   _linea(
                       'Deuda arrastrada',
-                      '-${fmtMonto(_deudaEntrante)} CUP',
+                      _libroFallo
+                          ? '—'
+                          : '-${fmtMonto(_deudaEntrante)} CUP',
                       color:
                           _deudaEntrante > 0 ? AppColores.error : null),
                   const Divider(),
@@ -874,6 +894,17 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                     ),
                   ),
                   const SizedBox(height: AppEspacio.sm),
+                  // 1.37 (137-11): el neto parcial se dice
+                  // en la misma tarjeta que lo presenta.
+                  if (_libroFallo) ...[
+                    Text(
+                      '⚠ No se pudieron leer tus adelantos ni '
+                      'tu deuda: este neto NO los descuenta.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaOscuro),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   // N2 (estéticas 1.19): el neto como barra
                   // de composición. 1.25 T25: la pieza es
                   // compartida con la Nómina del dueño
