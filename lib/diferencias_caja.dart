@@ -51,13 +51,19 @@ String etiquetaResolucionDiferencia(String? resolucion) {
   }
 }
 
-/// Diferencia de una liquidación (esperado − entregado);
-/// <= 0.01 se considera que cuadra (misma tolerancia que
-/// el servidor).
+/// Diferencia de una liquidación (esperado − entregado −
+/// arrastre); <= 0.01 se considera que cuadra (misma tolerancia
+/// que el servidor).
+/// 1.37 (137-09, ADJ-22 F32-2): el `saldo_arrastre` NO es
+/// diferencia — es el resto normal de una liquidación parcial
+/// que sigue pendiente y se recoge en la siguiente; contarlo
+/// como diferencia pintaba como pérdida lo que solo era
+/// arrastre.
 double diferenciaDeLiquidacion(Map<String, dynamic> liq) {
   final esp = (liq['monto_esperado'] as num?)?.toDouble() ?? 0;
   final ent = (liq['monto_entregado'] as num?)?.toDouble() ?? 0;
-  final d = esp - ent;
+  final arr = (liq['saldo_arrastre'] as num?)?.toDouble() ?? 0;
+  final d = esp - ent - arr;
   // Auditoría 1.21 B-06: la tolerancia vive DENTRO de la función
   // (antes el doc la prometía y cada llamador debía acordarse):
   // un residuo binario de restar montos «iguales» no es diferencia.
