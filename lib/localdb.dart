@@ -8182,6 +8182,35 @@ class LocalDb {
     ];
   }
 
+  /// 1.37 (ASYNC-04, SYNC-05b adjudicado): incidencias
+  /// LOCALES cuya subida quedó en 'error' (sync_estado).
+  /// [conteoTrabajoFueraCola] ya las contaba dentro de
+  /// `incidenciasEnError`, pero ninguna superficie las
+  /// NOMBRABA: la foto del motor decía que había trabajo
+  /// fallido y la pantalla de Sincronización no enseñaba
+  /// esta cubeta en ningún sitio. Esta es su lectura para
+  /// la sección «Qué falló», del más antiguo al más nuevo.
+  Future<List<Map<String, dynamic>>> incidenciasLocalesEnError() async {
+    final d = await db;
+    return d.query('incidencias_local',
+        where: "sync_estado = 'error'", orderBy: 'creada_en ASC');
+  }
+
+  /// 1.37 (ASYNC-05): descarta una foto de incidencia en
+  /// 'error' cuyo archivo ya no está en el teléfono (no
+  /// recuperable): borra SOLO su fila local. La foto nunca
+  /// llegó al servidor (su subida agotó los intentos), así
+  /// que no hay nada remoto que deshacer; sin esta salida
+  /// la fila contaba para siempre en «Qué falló». Devuelve
+  /// true si se borró (la guarda de estado protege de
+  /// borrar una foto que entre tanto volvió a 'retry').
+  Future<bool> descartarFotoIncidenciaError(String id) async {
+    final d = await db;
+    final n = await d.delete('incidencias_fotos',
+        where: "id = ? AND sync_estado = 'error'", whereArgs: [id]);
+    return n > 0;
+  }
+
   /// H-12 (1.20): reactiva fotos de incidencias en 'error'
   /// devolviéndolas a 'retry' con los intentos a cero, SOLO las
   /// de la lista (la UI pasa las recuperables). Devuelve cuántas

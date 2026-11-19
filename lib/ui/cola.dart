@@ -26,6 +26,7 @@ import 'app_bar.dart';
 import 'auditoria.dart';
 import 'centro_sync.dart';
 import 'componentes.dart';
+import 'incidencias/detalle_incidencia.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
 
@@ -280,6 +281,28 @@ List<Map<String, dynamic>> filtrarFotosProtegidos(
     return n == null || !protegidos.contains(n);
   }).toList();
 }
+
+/// 1.37 (ASYNC-04, SYNC-05a/b adjudicado): el total ÚNICO
+/// de «Qué falló» — la suma de las filas que la sección
+/// nombra, ni una más ni una menos: ops fallidas, fotos de
+/// la cola en error (por foto), comprobantes en error,
+/// fotos de incidencias en error e incidencias LOCALES en
+/// error (la cubeta que conteoTrabajoFueraCola contaba y
+/// ninguna superficie nombraba). El héroe y la sección
+/// salen de ESTA suma sobre las MISMAS listas cargadas:
+/// una sola fuente, no pueden divergir. PURO y probado.
+int totalFallidosUnificado({
+  required int opsFallidas,
+  required int fotosError,
+  required int comprobantesError,
+  required int fotosIncidenciasError,
+  required int incidenciasLocalesError,
+}) =>
+    opsFallidas +
+    fotosError +
+    comprobantesError +
+    fotosIncidenciasError +
+    incidenciasLocalesError;
 
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
 /// variante — el estado que cuenta es el conjunto del
@@ -902,6 +925,11 @@ class _ColaScreenState extends State<ColaScreen> {
   // H-12 (1.20): fotos de incidencias en 'error' (tabla propia),
   // con su marca de recuperable calculada por LocalDb.
   List<Map<String, dynamic>> _fotosIncError = [];
+  // 1.37 (ASYNC-04): incidencias LOCALES en 'error' de subida
+  // (LocalDb.incidenciasLocalesEnError): la quinta cubeta de
+  // «Qué falló», contada por conteoTrabajoFueraCola y hasta
+  // hoy no nombrada en ninguna superficie.
+  List<Map<String, dynamic>> _incLocalesError = [];
   bool _reintentandoFotosInc = false;
   StreamSubscription<SyncStatus>? _syncSub;
   // Yunque B (YB-SYNC-01/02): la BAJADA también se atasca, y
@@ -1071,7 +1099,10 @@ class _ColaScreenState extends State<ColaScreen> {
     // falló»; lectura tolerante como las demás de la
     // pantalla (si falla, la sección no sale y el héroe
     // sigue contando desde su propia lectura).
-    var fallidas = <Map<String, dynamic>>[];
+    // 1.37 (ASYNC-04): si la lectura falla se conserva la
+    // lista anterior — héroe y sección salen de estas
+    // listas y un cero inventado los descuadraría a ambos.
+    var fallidas = _fallidas;
     try {
       fallidas = await LocalDb.instance.opsFallidas();
     } catch (_) {}
@@ -1093,6 +1124,15 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       fotosIncError =
           await LocalDb.instance.fotosIncidenciasEnError();
+    } catch (_) {}
+    // 1.37 (ASYNC-04): incidencias locales en error de
+    // subida. Tolerante como las demás: si la lectura falla
+    // se conserva la lista de la carga anterior (nunca un
+    // cero inventado que descuadre héroe y sección).
+    var incLocalesError = _incLocalesError;
+    try {
+      incLocalesError =
+          await LocalDb.instance.incidenciasLocalesEnError();
     } catch (_) {}
     // A-03 (1.21): comprobantes de pago en error.
     var compError = <Map<String, dynamic>>[];
@@ -1361,6 +1401,7 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosGrupos = fotosGrupos;
         _nombresFotos = nombresFotos;
         _fotosIncError = fotosIncError;
+        _incLocalesError = incLocalesError;
         _compError = compError;
         _compPendientes = compPendientes;
         _titulosOp = {
@@ -3026,16 +3067,21 @@ class _ColaScreenState extends State<ColaScreen> {
   Future<List<String>> _detallesOp(Map<String, dynamic> op) =>
       detallesDeOp(op);
 
-  /// 1.37 (137-31, CAMPO-G3): el total que la sección «Qué
-  /// falló» nombra fila a fila — por construcción, el mismo
-  /// que el héroe suma arriba: ops fallidas (sin ventana,
-  /// con el filtro de autor) + fotos en error (por foto) +
-  /// comprobantes en error + fotos de incidencias en error.
-  int get _totalFallidos =>
-      _fallidas.length +
-      _fotosGrupos.where((g) => g.estadoConjunto == 'error').length +
-      _compError.length +
-      _fotosIncError.length;
+  /// 1.37 (137-31, CAMPO-G3 + ASYNC-04): el total que la
+  /// sección «Qué falló» nombra fila a fila Y el que el
+  /// héroe anuncia: UNA sola fuente (totalFallidosUnificado
+  /// sobre las listas cargadas, con el filtro de autor ya
+  /// aplicado): ops fallidas (sin ventana) + fotos en error
+  /// (por foto) + comprobantes en error + fotos de
+  /// incidencias en error + incidencias locales en error.
+  int get _totalFallidos => totalFallidosUnificado(
+        opsFallidas: _fallidas.length,
+        fotosError:
+            _fotosGrupos.where((g) => g.estadoConjunto == 'error').length,
+        comprobantesError: _compError.length,
+        fotosIncidenciasError: _fotosIncError.length,
+        incidenciasLocalesError: _incLocalesError.length,
+      );
 
   /// 1.37 (137-31): fila de UNA op fallida en «Qué falló»:
   /// su título, su motivo y su acción en lenguaje llano
@@ -3201,6 +3247,56 @@ class _ColaScreenState extends State<ColaScreen> {
     );
   }
 
+  /// 1.37 (ASYNC-04): fila de UNA incidencia LOCAL en error
+  /// de subida en «Qué falló»: qué incidencia es, el motivo
+  /// que la subida dejó guardado (sync_error) y su acción —
+  /// abrir su detalle, donde se puede editar y volver a
+  /// intentar. Es la cubeta que conteoTrabajoFueraCola
+  /// contaba en `incidenciasEnError` sin nombrarla.
+  Widget _filaIncidenciaLocalFallida(
+      BuildContext context, Map<String, dynamic> inc) {
+    final descripcion = '${inc['descripcion'] ?? ''}'.trim();
+    final motivo = '${inc['sync_error'] ?? ''}'.trim();
+    final cuando = tiempoRelativo('${inc['creada_en'] ?? ''}');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColores.superficie(context),
+          borderRadius: BorderRadius.circular(AppRadio.lg),
+          border: Border.all(
+              color: AppColores.error.withValues(alpha: 0.5)),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            leading: const Icon(Icons.report_rounded,
+                size: 26, color: AppColores.error),
+            title: Text(descripcion.isEmpty
+                ? 'Incidencia sin subir'
+                : descripcion),
+            subtitle: Text(
+              motivo.isEmpty
+                  ? 'Se creó $cuando y su subida quedó en error.'
+                  : 'Se creó $cuando y su subida quedó en error: '
+                      '$motivo',
+              style: AppTexto.secundario,
+            ),
+            trailing: TextButton(
+              onPressed: () => Navigator.of(context).push(RutaIron(
+                  builder: (_) => DetalleIncidenciaScreen(
+                      incidenciaId: '${inc['id']}'))),
+              child: const Text('Abrir'),
+            ),
+            onTap: () => Navigator.of(context).push(RutaIron(
+                builder: (_) => DetalleIncidenciaScreen(
+                    incidenciaId: '${inc['id']}'))),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Ronda 17 M6-H3 + Yunque 3 (K7-1): el encabezado usa los
@@ -3217,8 +3313,14 @@ class _ColaScreenState extends State<ColaScreen> {
     // (al error) y comprobantes pendientes (al pendiente).
     // Las rechazadas reconocidas ya salieron de
     // _heroErrorOps en LocalDb.conteosHeroeCola.
-    final totalError =
-        _heroErrorOps + _fotosError + _compError.length + _fotosIncError.length;
+    // 1.37 (ASYNC-04): el héroe anuncia EXACTAMENTE el total
+    // de la sección «Qué falló» (_totalFallidos, una sola
+    // fuente sobre las listas cargadas): antes sumaba los
+    // conteos de BD por su cuenta (_heroErrorOps + fotos +
+    // comprobantes + fotos de incidencias) y la cubeta de
+    // incidencias locales ni siquiera entraba — el número y
+    // las filas podían divergir y una cubeta quedaba muda.
+    final totalError = _totalFallidos;
     // v1.2.9+46 (Gemini): 'enviada' = confirmación pendiente (ámbar).
     final enLimbo = _heroEnLimbo;
     final totalPendiente = _totalPendientes +
@@ -3552,6 +3654,8 @@ class _ColaScreenState extends State<ColaScreen> {
                 _filaComprobanteFallido(context, c),
               for (final f in _fotosIncError)
                 _filaFotoIncidenciaFallida(context, f),
+              for (final inc in _incLocalesError)
+                _filaIncidenciaLocalFallida(context, inc),
               const SizedBox(height: 16),
             ],
             const Text(
