@@ -224,15 +224,20 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
 
   // Si la query es numérica, buscar por teléfono primero (vía FTS).
   // v1.3 (auditoría Gemini): criterio refinado —
-  // - Cadena estrictamente numérica de 4+ dígitos (permite tramos como "5819")
-  // - O contiene un segmento que empieza con 5 o 6 de 4+ dígitos (móviles Cuba)
+  // - Cadena estrictamente numérica de 3+ dígitos (permite tramos como "581")
+  // - O contiene un segmento que empieza con 5 o 6 de 3+ dígitos (móviles Cuba)
   // Evita falsos positivos con "calle 42" pero preserva la búsqueda
   // por teléfono (por cualquier tramo desde 136-16).
+  // Yunque 1.36 (C9-01): la puerta baja de 4 a 3 para
+  // casar con la vía de localdb (que acepta ≥3 en FTS y
+  // en el respaldo LIKE): con la puerta en 4, un tramo
+  // de 3 dígitos nunca llegaba a la vía de teléfono y la
+  // decisión 136-16 quedaba cortada a mitad de camino.
   final digitos = q.replaceAll(RegExp(r'[^0-9]'), '');
-  final esSoloDigitos = RegExp(r'^\d{4,}$').hasMatch(q.trim());
+  final esSoloDigitos = RegExp(r'^\d{3,}$').hasMatch(q.trim());
   final tienePrefijoMovil =
       (digitos.startsWith('5') || digitos.startsWith('6')) &&
-          digitos.length >= 4;
+          digitos.length >= 3;
   final esNumerica = esSoloDigitos || tienePrefijoMovil;
   if (esNumerica) {
     final ids = await db.buscarClientesFtsIds(digitos, porTelefono: true);

@@ -438,13 +438,17 @@ class TarjetaWaRecibo extends StatelessWidget {
     return _LienzoTarjetaWa(
       tipo: 'Recibo de pago',
       hijos: [
-        const _TituloConSelloWa(
-          titulo: 'Mensualidad',
-          sello: _SelloPagadoWa(),
+        // Yunque 1.36 (C7-01): el título ES el concepto
+        // del cobro — antes titulaba siempre «Mensualidad»
+        // y un cobro semanal se contradecía dentro de la
+        // misma tarjeta («Concepto: Semanal» debajo). La
+        // fila de concepto sale: el título ya lo dice.
+        _TituloConSelloWa(
+          titulo: concepto.isNotEmpty ? concepto : 'Mensualidad',
+          sello: const _SelloPagadoWa(),
         ),
         const SizedBox(height: 10),
         _FilaTarjetaWa('Cliente', cliente),
-        _FilaTarjetaWa('Concepto', concepto),
         _FilaTarjetaWa('Método', metodo),
         _FilaTarjetaWa('Fecha', fechaTarjetaWa(fechaIso)),
         _CajaImporteWa(

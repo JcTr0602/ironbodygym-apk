@@ -2734,11 +2734,6 @@ class _FichaScreenState extends State<FichaScreen> {
     SyncEngine.instance.push();
   }
 
-  /// Elimina definitivamente sin pasar por papelera (solo dueño).
-  /// v1.8.0: primero se elige el MODO (todo | conservando
-  /// estadísticas, diseño de Argón) y después la confirmación
-  /// fuerte de siempre: escribir "ELIMINAR".
-  /// Revisado por Gemini 2026-10-13. Backend lo maneja directo.
   /// Congelar/descongelar membresía (v1.0.9).
   /// El cliente congelado no aparece en vencidos.
   /// Yunque 1.34 (C5-4): vía LEGADA — solo dueño (la tarjeta

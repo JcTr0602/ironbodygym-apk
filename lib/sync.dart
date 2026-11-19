@@ -10115,6 +10115,11 @@ class SyncEngine {
       );
     } on SessionExpired {
       // 401: refresh sesión, reintentable (no fallback a PUT).
+      // Yunque 1.36 (C2-02): además se dispara el cierre
+      // de sesión — sin esto, la foto quemaba intento tras
+      // intento como un fallo de red ordinario con la
+      // sesión ya muerta y la UI nunca recibía el aviso.
+      _sesionVencida();
       return const ResultadoSubidaFoto(
         estado: EstadoSubida.reintentable,
         error: 'sesión expirada',
@@ -11534,6 +11539,17 @@ class SyncEngine {
     _fotosIncidenciasEnCurso = true;
     try {
       await subirFotosIncidencias();
+    } on SessionExpired {
+      // Yunque 1.36 (C2-02): la SessionExpired que
+      // _subirFotoSimple relanza (136-07) ya no se traga
+      // el catch genérico: se dispara el cierre de sesión.
+      // El lote se aborta a mitad a propósito: con la
+      // sesión muerta, las fotos restantes fallarían
+      // igual; quedan en su cola para la próxima corrida
+      // con sesión viva.
+      _sesionVencida();
+      AppLog.error('sync', 'fotos_incidencias_sesion_expirada',
+          d: 'lote abortado por sesión expirada');
     } catch (e) {
       debugPrint('WARN subirFotosIncidencias falló: $e');
       AppLog.error('sync', 'fotos_incidencias_fallo', d: '$e');
