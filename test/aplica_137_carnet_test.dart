@@ -2,10 +2,14 @@
 /// y CAMPO-G3. Cada grupo llega con su fila:
 /// - Contrato único de carnet (parte Gestión de SRV-02).
 /// - 137-24: búsqueda de Listas tolerante (tildes y tokens).
+/// - 137-27: la figura se llama «congelación» en todo texto
+///   visible (antes convivía con «pausa»).
 library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/negocio.dart';
+import 'package:ironbody_gym/ui/buscar.dart';
+import 'package:ironbody_gym/ui/ficha_congelacion.dart';
 import 'package:ironbody_gym/ui/listas.dart';
 
 void main() {
@@ -83,6 +87,23 @@ void main() {
           coincideBusquedaListas(
               {'nombre': 'Ana', 'telefono': '58191577'}, '9999'),
           isFalse);
+    });
+  });
+
+  group('137-27 · la figura se llama «congelación»', () {
+    test('el cierre de la ficha ya no dice «pausa»', () {
+      final t = textoCierreCongelacion(
+          hoy: DateTime(2026, 11, 19),
+          inicio: DateTime(2026, 11, 14));
+      expect(t, contains('La congelación terminó ayer'));
+      expect(t, contains('los 5 días'));
+      expect(t, isNot(contains('pausa')));
+    });
+
+    test('el chip de la fila dice EN CONGELACIÓN', () {
+      final chip = chipEstadoFila(
+          dias: -5, pagadoHasta: '2026-11-14', enPausa: true);
+      expect(chip.texto, 'EN CONGELACIÓN · no vence mientras dura');
     });
   });
 }

@@ -2643,7 +2643,7 @@ class _FichaScreenState extends State<FichaScreen> {
     if ((c['estado'] as String?) == 'congelado' ||
         _enPausaCongelacion) {
       mostrarSnack(context,
-          'Está en pausa: el vencimiento no corre. '
+          'Está en congelación: el vencimiento no corre. '
           'Reanuda la membresía antes de renovar.',
           significado: SignificadoChip.alerta);
       return;
@@ -2744,7 +2744,7 @@ class _FichaScreenState extends State<FichaScreen> {
       if (!mounted) return;
       mostrarSnack(context,
           'Solo el dueño congela directamente desde la ficha; '
-          'las pausas del entrenador van por solicitud.',
+          'las congelaciones del entrenador van por solicitud.',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -3169,7 +3169,7 @@ class _FichaScreenState extends State<FichaScreen> {
                               padding: EdgeInsets.only(
                                   bottom: AppEspacio.xs),
                               child: Text(
-                                'Membresía en pausa · el vencimiento no corre',
+                                'Membresía en congelación · el vencimiento no corre',
                                 style: AppTexto.secundario,
                               ),
                             ),
@@ -3535,7 +3535,7 @@ class _FichaScreenState extends State<FichaScreen> {
     final textoEstadoBarra = esCasa
         ? 'Cuenta a la Casa'
         : congelado
-            ? 'En pausa ❄ · el vencimiento no corre'
+            ? 'En congelación ❄ · el vencimiento no corre'
             : dias == null
                 ? 'Sin pagos'
                 : dias < 0

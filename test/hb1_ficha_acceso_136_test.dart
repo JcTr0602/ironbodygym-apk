@@ -24,7 +24,7 @@ void main() {
       final t = textoCierreCongelacion(
           hoy: hoy, inicio: DateTime(2026, 11, 13));
       expect(t, contains('los 5 días'));
-      expect(t, contains('termina ayer'));
+      expect(t, contains('terminó ayer'));
     });
     test('en curso con materializados → los dice', () {
       final t = textoCierreCongelacion(
@@ -35,7 +35,7 @@ void main() {
     });
     test('sin inicio → texto genérico en curso', () {
       final t = textoCierreCongelacion(hoy: hoy);
-      expect(t, contains('termina ayer'));
+      expect(t, contains('terminó ayer'));
     });
   });
 

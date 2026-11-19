@@ -1694,7 +1694,7 @@ class _BuscarScreenState extends State<BuscarScreen>
           (c['estado'] as String?) == 'congelado') {
         mostrarSnack(
             context,
-            'Este cliente está en pausa (congelación aprobada): '
+            'Este cliente está en congelación aprobada: '
             'no le corresponde aviso de vencimiento.',
             significado: SignificadoChip.alerta);
         return;
@@ -1921,7 +1921,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final p = <String>[
         if (nSinTel > 0) '$nSinTel sin teléfono',
         if (nCasa > 0) '$nCasa Cuenta a la Casa',
-        if (nPausa > 0) '$nPausa en pausa (congelación)',
+        if (nPausa > 0) '$nPausa en congelación',
         if (nProtegidos > 0)
           '$nProtegidos ${nProtegidos == 1 ? 'protegido' : 'protegidos'}',
         if (nYaHoy > 0)
@@ -2919,7 +2919,7 @@ double fraccionBarraAtraso(int dias) =>
   if (enPausa) {
     return (
       estado: EstadoMembresia.congelado,
-      texto: 'EN PAUSA · no vence mientras dura'
+      texto: 'EN CONGELACIÓN · no vence mientras dura'
     );
   }
   if (dias == null) {

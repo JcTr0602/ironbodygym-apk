@@ -278,7 +278,7 @@ class CabeceraFicha extends StatelessWidget {
 
   String get _diasTexto {
     if (esCasa) return 'Sin vencimiento';
-    if (congelado) return 'En pausa';
+    if (congelado) return 'En congelación';
     final d = dias;
     if (d == null) return 'Sin pagos';
     if (d == 0) return 'Vence hoy';
@@ -613,7 +613,7 @@ class BarraMesFicha extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             pausada
-                ? 'Período en pausa: membresía congelada '
+                ? 'Período de congelación: membresía congelada '
                     '(el vencimiento no corre)'
                 : diasRest < 0
                     ? 'Vencido hace ${-diasRest} día${-diasRest == 1 ? '' : 's'}'
@@ -1554,7 +1554,7 @@ class LineaPeriodoFicha extends StatelessWidget {
       padding: const EdgeInsets.only(top: AppEspacio.xs),
       child: Text(
         pausada
-            ? 'Período en pausa: membresía congelada '
+            ? 'Período de congelación: membresía congelada '
                 '(el vencimiento no corre)'
             : diasRest < 0
                 ? 'Vencido hace ${-diasRest} día${-diasRest == 1 ? '' : 's'}'

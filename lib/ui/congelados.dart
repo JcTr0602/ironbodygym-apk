@@ -143,7 +143,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
                               'No hay clientes congelados',
                           subtitulo:
                               'Desde la ficha de un cliente puedes '
-                              'congelar su membresía para pausar el '
+                              'congelar su membresía para detener el '
                               'vencimiento.',
                         )
                       : RefrescoIron(
@@ -243,7 +243,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     if (p != null && p.enCursoEn(ahoraHabana())) {
       final fin = p.finEfectivo;
       if (fin != null) {
-        return 'Pausa hasta ${_fmtFecha(fin.toIso8601String())}';
+        return 'Congelación hasta ${_fmtFecha(fin.toIso8601String())}';
       }
     }
     return 'Vence: ${_fmtFecha(c['pagado_hasta'] as String?)}';

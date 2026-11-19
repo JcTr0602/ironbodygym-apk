@@ -310,10 +310,10 @@ void main() {
 
     test(
         'Yunque de cambios 1.31 (M1): chipEstadoFila en pausa '
-        'dice EN PAUSA y no vencido', () {
+        'dice EN CONGELACIÓN y no vencido', () {
       final chip = chipEstadoFila(
           dias: -5, pagadoHasta: isoEn(-5), enPausa: true);
-      expect(chip.texto, contains('EN PAUSA'));
+      expect(chip.texto, contains('EN CONGELACIÓN'));
       expect(chip.estado, EstadoMembresia.congelado);
       final sin = chipEstadoFila(dias: -5, pagadoHasta: isoEn(-5));
       // 1.36 (136-233): el chip compone dato-primero

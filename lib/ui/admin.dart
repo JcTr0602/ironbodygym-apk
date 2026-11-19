@@ -3016,7 +3016,7 @@ class _AdminScreenState extends State<AdminScreen> {
         _tarjetaFlujo(
           Icons.ac_unit_rounded,
           'Congelaciones',
-          'Pausas de mensualidad pedidas desde la app de Clientes',
+          'Congelaciones de mensualidad pedidas desde la app de Clientes',
           () => _ir(const CongelacionesScreen()),
         ),
     ];
@@ -3070,7 +3070,7 @@ class _AdminScreenState extends State<AdminScreen> {
       _tarjetaFlujo(
         Icons.ac_unit_rounded,
         'Membresías congeladas',
-        'Membresías pausadas',
+        'Membresías en congelación',
         () => _ir(const CongeladosScreen()),
       ),
       _tarjetaFlujo(
