@@ -26,6 +26,7 @@ import 'app_bar.dart';
 import 'auditoria.dart';
 import 'centro_sync.dart';
 import 'componentes.dart';
+import 'incidencias/detalle_incidencia.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
 
@@ -279,6 +280,100 @@ List<Map<String, dynamic>> filtrarFotosProtegidos(
     final n = int.tryParse('$cid');
     return n == null || !protegidos.contains(n);
   }).toList();
+}
+
+/// 1.37 (ASYNC-04, SYNC-05a/b adjudicado): el total ÚNICO
+/// de «Qué falló» — la suma de las filas que la sección
+/// nombra, ni una más ni una menos: ops fallidas, fotos de
+/// la cola en error (por foto), comprobantes en error,
+/// fotos de incidencias en error e incidencias LOCALES en
+/// error (la cubeta que conteoTrabajoFueraCola contaba y
+/// ninguna superficie nombraba). El héroe y la sección
+/// salen de ESTA suma sobre las MISMAS listas cargadas:
+/// una sola fuente, no pueden divergir. PURO y probado.
+int totalFallidosUnificado({
+  required int opsFallidas,
+  required int fotosError,
+  required int comprobantesError,
+  required int fotosIncidenciasError,
+  required int incidenciasLocalesError,
+}) =>
+    opsFallidas +
+    fotosError +
+    comprobantesError +
+    fotosIncidenciasError +
+    incidenciasLocalesError;
+
+/// 1.37 (ASYNC-05, SYNC-05c adjudicado): ¿esta op está
+/// 'rechazada' SIN motivo del servidor? Sin motivo,
+/// `marcarOpRechazadaReconocida` devuelve false siempre
+/// (no es un «rechazo explicado»): ofrecer solo
+/// «Reconocer» era un botón roto. Estas filas ofrecen
+/// «Cancelar» — cancelOp sí acepta el estado 'rechazada'
+/// y deshace sus efectos locales. PURO y probado.
+bool rechazadaSinMotivo(Map<String, dynamic> op) =>
+    '${op['estado']}' == 'rechazada' &&
+    LocalDb.motivoServidorDeOp(op) == null;
+
+/// 1.37 (ASYNC-06, SYNC-05d adjudicado): ¿esta foto de
+/// incidencia en error es visible para el actor? Su sello
+/// de autor es el `creada_por` de la incidencia padre (lo
+/// trae LocalDb.fotosIncidenciasEnError): el dueño ve
+/// todas; el no-dueño solo las de incidencias creadas por
+/// él (nombre de sesión exacto). Sin sello o sin nombre de
+/// sesión no se acredita ninguna (fail-closed, como
+/// fotoVisibleParaActor con las fotos sin sello). PURO.
+bool fotoIncidenciaVisibleParaActor(Map<String, dynamic> fila,
+    {required bool esDueno, required String? miActor}) {
+  if (esDueno) return true;
+  final sello = '${fila['creada_por'] ?? ''}'.trim();
+  final yo = (miActor ?? '').trim();
+  if (sello.isEmpty || yo.isEmpty) return false;
+  return sello == yo;
+}
+
+/// 1.37 (ASYNC-06): ¿este comprobante en error es visible
+/// para el actor? La fila de comprobantes_pago NO guarda
+/// sello de autor alguno (ni telegram_id ni nombre): no
+/// hay predicado de autor expresable sobre ella. La regla
+/// honesta es la de las fotos sin sello de
+/// fotoVisibleParaActor: lo no acreditable es del dueño —
+/// el no-dueño no lo ve ni lo cuenta (antes veía en su
+/// héroe y en su sección los comprobantes fallidos de
+/// OTROS, que no puede resolver). PURO.
+bool comprobanteVisibleParaActor(Map<String, dynamic> fila,
+    {required bool esDueno}) {
+  return esDueno;
+}
+
+/// 1.37 (CAMPO-G4): la ÚNICA línea de estado que queda al
+/// pie de la cabecera de Sincronización, en lenguaje
+/// comprensible: cuándo fue la última sincronización buena
+/// y si queda algo por subir o por revisar. Sustituye al
+/// bloque «Resumen y detalle» con sus tarjetas de conteos
+/// («Bajados/Subidos · Total: …») y su subtítulo con flechas
+/// («Atención requerida · ↓ 0 · ↑ 3»), que se contradecía
+/// en la misma pantalla («↑ 3» contra «No tienes
+/// operaciones por subir»: los 3 ya habían subido). Los
+/// conteos crudos de diagnóstico no se reponen en ninguna
+/// zona nueva. [horaCorta] es la hora ya formateada por la
+/// pantalla (horaCortaHabana). PURO y probado.
+String textoLineaUltimaSync({
+  required String? horaCorta,
+  required int pendientes,
+  required int fallidos,
+}) {
+  if (horaCorta == null) {
+    return 'Aún no se ha sincronizado en este teléfono';
+  }
+  final base = 'Última sincronización: $horaCorta';
+  if (fallidos > 0) {
+    return '$base · $fallidos por revisar';
+  }
+  if (pendientes > 0) {
+    return '$base · $pendientes por subir';
+  }
+  return '$base · todo subido';
 }
 
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
@@ -858,9 +953,13 @@ class _ColaScreenState extends State<ColaScreen> {
     // (contrato SP-06): el error de ops lo vocean sus
     // filas y el de fotos, su pastilla. Aquí quedan el
     // estado del héroe, el flujo y lo por subir.
+    // 1.37 (CAMPO-G4): fuera también las flechas con
+    // conteos de este subtítulo («Atención requerida ·
+    // ↓ 0 · ↑ 3» se leía como trabajo por subir cuando los
+    // 3 ya habían subido): quedan el estado del héroe y lo
+    // por subir, sin cifras de corrida.
     return [
       tituloHeroe,
-      '↓ ${_det.bajados} · ↑ ${_det.subidos}',
       if (totalPendiente > 0) '$totalPendiente por subir',
     ].join(' · ');
   }
@@ -902,6 +1001,11 @@ class _ColaScreenState extends State<ColaScreen> {
   // H-12 (1.20): fotos de incidencias en 'error' (tabla propia),
   // con su marca de recuperable calculada por LocalDb.
   List<Map<String, dynamic>> _fotosIncError = [];
+  // 1.37 (ASYNC-04): incidencias LOCALES en 'error' de subida
+  // (LocalDb.incidenciasLocalesEnError): la quinta cubeta de
+  // «Qué falló», contada por conteoTrabajoFueraCola y hasta
+  // hoy no nombrada en ninguna superficie.
+  List<Map<String, dynamic>> _incLocalesError = [];
   bool _reintentandoFotosInc = false;
   StreamSubscription<SyncStatus>? _syncSub;
   // Yunque B (YB-SYNC-01/02): la BAJADA también se atasca, y
@@ -1071,7 +1175,10 @@ class _ColaScreenState extends State<ColaScreen> {
     // falló»; lectura tolerante como las demás de la
     // pantalla (si falla, la sección no sale y el héroe
     // sigue contando desde su propia lectura).
-    var fallidas = <Map<String, dynamic>>[];
+    // 1.37 (ASYNC-04): si la lectura falla se conserva la
+    // lista anterior — héroe y sección salen de estas
+    // listas y un cero inventado los descuadraría a ambos.
+    var fallidas = _fallidas;
     try {
       fallidas = await LocalDb.instance.opsFallidas();
     } catch (_) {}
@@ -1094,12 +1201,40 @@ class _ColaScreenState extends State<ColaScreen> {
       fotosIncError =
           await LocalDb.instance.fotosIncidenciasEnError();
     } catch (_) {}
+    // 1.37 (ASYNC-04): incidencias locales en error de
+    // subida. Tolerante como las demás: si la lectura falla
+    // se conserva la lista de la carga anterior (nunca un
+    // cero inventado que descuadre héroe y sección).
+    var incLocalesError = _incLocalesError;
+    try {
+      incLocalesError =
+          await LocalDb.instance.incidenciasLocalesEnError();
+    } catch (_) {}
     // A-03 (1.21): comprobantes de pago en error.
     var compError = <Map<String, dynamic>>[];
     try {
       compError =
           await ComprobantesService.instance.comprobantesEnError();
     } catch (_) {}
+    // 1.37 (ASYNC-06, SYNC-05d): filtro de autor para el
+    // no-dueño sobre comprobantes y fotos de incidencias,
+    // con el mismo criterio que las ops (esOpMia) y las
+    // fotos de la cola (fotoVisibleParaActor): su héroe y
+    // su sección solo nombran lo suyo. Las listas filtradas
+    // son las que alimentan héroe, sección y tarjetas.
+    if (!_esDueno) {
+      compError = compError
+          .where((c) => comprobanteVisibleParaActor(c, esDueno: false))
+          .toList();
+      fotosIncError = fotosIncError
+          .where((f) => fotoIncidenciaVisibleParaActor(f,
+              esDueno: false, miActor: _miActor))
+          .toList();
+      incLocalesError = incLocalesError
+          .where((inc) => fotoIncidenciaVisibleParaActor(inc,
+              esDueno: false, miActor: _miActor))
+          .toList();
+    }
     // 1.36 (136-142): comprobantes aún pendientes de subir —
     // entran en el total del héroe para que no diga «Todo
     // al día» con un comprobante vivo fuera de ops_queue.
@@ -1361,6 +1496,7 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosGrupos = fotosGrupos;
         _nombresFotos = nombresFotos;
         _fotosIncError = fotosIncError;
+        _incLocalesError = incLocalesError;
         _compError = compError;
         _compPendientes = compPendientes;
         _titulosOp = {
@@ -3026,16 +3162,21 @@ class _ColaScreenState extends State<ColaScreen> {
   Future<List<String>> _detallesOp(Map<String, dynamic> op) =>
       detallesDeOp(op);
 
-  /// 1.37 (137-31, CAMPO-G3): el total que la sección «Qué
-  /// falló» nombra fila a fila — por construcción, el mismo
-  /// que el héroe suma arriba: ops fallidas (sin ventana,
-  /// con el filtro de autor) + fotos en error (por foto) +
-  /// comprobantes en error + fotos de incidencias en error.
-  int get _totalFallidos =>
-      _fallidas.length +
-      _fotosGrupos.where((g) => g.estadoConjunto == 'error').length +
-      _compError.length +
-      _fotosIncError.length;
+  /// 1.37 (137-31, CAMPO-G3 + ASYNC-04): el total que la
+  /// sección «Qué falló» nombra fila a fila Y el que el
+  /// héroe anuncia: UNA sola fuente (totalFallidosUnificado
+  /// sobre las listas cargadas, con el filtro de autor ya
+  /// aplicado): ops fallidas (sin ventana) + fotos en error
+  /// (por foto) + comprobantes en error + fotos de
+  /// incidencias en error + incidencias locales en error.
+  int get _totalFallidos => totalFallidosUnificado(
+        opsFallidas: _fallidas.length,
+        fotosError:
+            _fotosGrupos.where((g) => g.estadoConjunto == 'error').length,
+        comprobantesError: _compError.length,
+        fotosIncidenciasError: _fotosIncError.length,
+        incidenciasLocalesError: _incLocalesError.length,
+      );
 
   /// 1.37 (137-31): fila de UNA op fallida en «Qué falló»:
   /// su título, su motivo y su acción en lenguaje llano
@@ -3097,10 +3238,20 @@ class _ColaScreenState extends State<ColaScreen> {
                       _reintentarBloqueada('${op['op_uuid']}'),
                   child: const Text('Reintentar'),
                 ),
-              'rechazada' => TextButton(
-                  onPressed: () => _reconocerRechazada(op),
-                  child: const Text('Reconocer'),
-                ),
+              // 1.37 (ASYNC-05): rechazada CON motivo →
+              // «Reconocer» (archiva el rechazo explicado);
+              // SIN motivo → «Reconocer» no aplica (siempre
+              // false) y la salida que funciona es «Cancelar».
+              'rechazada' => rechazadaSinMotivo(op)
+                  ? TextButton(
+                      onPressed: () => _cancelar(
+                          '${op['op_uuid']}', '${op['tipo']}'),
+                      child: const Text('Cancelar'),
+                    )
+                  : TextButton(
+                      onPressed: () => _reconocerRechazada(op),
+                      child: const Text('Reconocer'),
+                    ),
               _ => _estadoChip(estado),
             },
             onTap: () => _verDetalle(op),
@@ -3194,7 +3345,97 @@ class _ColaScreenState extends State<ColaScreen> {
                         ? null
                         : _reintentarFotosIncidencias,
                   )
-                : null,
+                // 1.37 (ASYNC-05): la no recuperable ya no es
+                // un callejón sin salida que cuenta para
+                // siempre: ofrece descarte con confirmación.
+                : IconButton(
+                    tooltip: 'Descartar',
+                    icon: const Icon(Icons.delete_outline_rounded,
+                        color: AppColores.error),
+                    onPressed: () => _descartarFotoIncidencia(f),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 1.37 (ASYNC-05): descarte de una foto de incidencia en
+  /// error NO recuperable (su archivo ya no está en el
+  /// teléfono): confirmación explícita y borrado solo de la
+  /// fila local (la foto nunca llegó al servidor). Sin esta
+  /// salida la fila contaba en «Qué falló» para siempre.
+  Future<void> _descartarFotoIncidencia(
+      Map<String, dynamic> f) async {
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Descartar foto de incidencia',
+      mensaje: 'El archivo de esta foto ya no está en este '
+          'teléfono y no se puede subir. ¿Descartarla? '
+          'Dejará de contar como fallo.',
+      aceptar: 'Sí, descartar',
+      peligro: true,
+      icono: Icons.delete_outline_rounded,
+    );
+    if (ok != true) return;
+    final borrada = await LocalDb.instance
+        .descartarFotoIncidenciaError('${f['id']}');
+    if (!mounted) return;
+    mostrarSnack(
+      context,
+      borrada
+          ? 'Foto de incidencia descartada'
+          : 'Ya no se pudo descartar (su estado cambió)',
+      significado:
+          borrada ? SignificadoChip.exito : SignificadoChip.alerta,
+    );
+    if (borrada) _cargar();
+  }
+
+  /// 1.37 (ASYNC-04): fila de UNA incidencia LOCAL en error
+  /// de subida en «Qué falló»: qué incidencia es, el motivo
+  /// que la subida dejó guardado (sync_error) y su acción —
+  /// abrir su detalle, donde se puede editar y volver a
+  /// intentar. Es la cubeta que conteoTrabajoFueraCola
+  /// contaba en `incidenciasEnError` sin nombrarla.
+  Widget _filaIncidenciaLocalFallida(
+      BuildContext context, Map<String, dynamic> inc) {
+    final descripcion = '${inc['descripcion'] ?? ''}'.trim();
+    final motivo = '${inc['sync_error'] ?? ''}'.trim();
+    final cuando = tiempoRelativo('${inc['creada_en'] ?? ''}');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColores.superficie(context),
+          borderRadius: BorderRadius.circular(AppRadio.lg),
+          border: Border.all(
+              color: AppColores.error.withValues(alpha: 0.5)),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            leading: const Icon(Icons.report_rounded,
+                size: 26, color: AppColores.error),
+            title: Text(descripcion.isEmpty
+                ? 'Incidencia sin subir'
+                : descripcion),
+            subtitle: Text(
+              motivo.isEmpty
+                  ? 'Se creó $cuando y su subida quedó en error.'
+                  : 'Se creó $cuando y su subida quedó en error: '
+                      '$motivo',
+              style: AppTexto.secundario,
+            ),
+            trailing: TextButton(
+              onPressed: () => Navigator.of(context).push(RutaIron(
+                  builder: (_) => DetalleIncidenciaScreen(
+                      incidenciaId: '${inc['id']}'))),
+              child: const Text('Abrir'),
+            ),
+            onTap: () => Navigator.of(context).push(RutaIron(
+                builder: (_) => DetalleIncidenciaScreen(
+                    incidenciaId: '${inc['id']}'))),
           ),
         ),
       ),
@@ -3217,8 +3458,14 @@ class _ColaScreenState extends State<ColaScreen> {
     // (al error) y comprobantes pendientes (al pendiente).
     // Las rechazadas reconocidas ya salieron de
     // _heroErrorOps en LocalDb.conteosHeroeCola.
-    final totalError =
-        _heroErrorOps + _fotosError + _compError.length + _fotosIncError.length;
+    // 1.37 (ASYNC-04): el héroe anuncia EXACTAMENTE el total
+    // de la sección «Qué falló» (_totalFallidos, una sola
+    // fuente sobre las listas cargadas): antes sumaba los
+    // conteos de BD por su cuenta (_heroErrorOps + fotos +
+    // comprobantes + fotos de incidencias) y la cubeta de
+    // incidencias locales ni siquiera entraba — el número y
+    // las filas podían divergir y una cubeta quedaba muda.
+    final totalError = _totalFallidos;
     // v1.2.9+46 (Gemini): 'enviada' = confirmación pendiente (ámbar).
     final enLimbo = _heroEnLimbo;
     final totalPendiente = _totalPendientes +
@@ -3472,6 +3719,27 @@ class _ColaScreenState extends State<ColaScreen> {
                 ),
               ],
             ],
+            // 1.37 (CAMPO-G4): la única línea de estado al
+            // pie de la cabecera, en comprensible — cuándo
+            // fue la última sincronización buena y si queda
+            // algo por subir o por revisar. Sustituye al
+            // bloque de conteos retirado del pliegue.
+            // Sin sello de sync buena la línea no sale: el
+            // héroe ya dice «Aún no se ha sincronizado…» y el
+            // estado se dice una sola vez.
+            if (!_sincronizando && _det.ultimaSyncOk != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                textoLineaUltimaSync(
+                  horaCorta: _hora(_det.ultimaSyncOk),
+                  pendientes: totalPendiente,
+                  fallidos: totalError,
+                ),
+                textAlign: TextAlign.center,
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
             const SizedBox(height: 16),
             // 1.32 (O2F2S, Pieza 2): puerta al Centro de
             // Sincronización (historial de corridas, cobertura
@@ -3552,6 +3820,8 @@ class _ColaScreenState extends State<ColaScreen> {
                 _filaComprobanteFallido(context, c),
               for (final f in _fotosIncError)
                 _filaFotoIncidenciaFallida(context, f),
+              for (final inc in _incLocalesError)
+                _filaIncidenciaLocalFallida(context, inc),
               const SizedBox(height: 16),
             ],
             const Text(
@@ -3817,35 +4087,15 @@ class _ColaScreenState extends State<ColaScreen> {
                           crossAxisAlignment:
                               CrossAxisAlignment.stretch,
                           children: [
-            // Tarjetas de estadísticas
-            Row(
-              children: [
-                Expanded(
-                  child: _tarjetaStat(
-                    Icons.download_rounded,
-                    'Bajados',
-                    '${_det.bajados}',
-                    // v1.3.1 (E5): acumulado histórico + última sync.
-                    'Total: ${_det.totalBajados} · ${_hora(_det.ultimaPull)}',
-                    AppColores.info,
-                    onTap: _abrirDetalleBajados,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _tarjetaStat(
-                    Icons.upload_rounded,
-                    'Subidos',
-                    '${_det.subidos}',
-                    // v1.3.1 (E5): acumulado histórico + última sync.
-                    'Total: ${_det.totalSubidos} · ${_hora(_det.ultimaPush)}',
-                    AppColores.naranja,
-                    onTap: _abrirDetalleSubidos,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
+            // 1.37 (CAMPO-G4): fuera las tarjetas de
+            // estadísticas «Bajados/Subidos · Total: …» —
+            // conteos de diagnóstico en jerga («Total:
+            // 1286» no dice 1286 qué) que además se
+            // contradecían con el resto de la pantalla.
+            // No se reponen en ninguna zona nueva; el
+            // estado se dice una sola vez y en comprensible
+            // (la línea «Última sincronización: …» bajo el
+            // botón de sincronizar, textoLineaUltimaSync).
             // v1.12.0 (E1): la cola en sencillo — cuántas, de qué
             // y desde cuándo (totales reales, no solo la lista
             // visible que tiene límite). Sin operaciones, lo dice.
@@ -3987,96 +4237,11 @@ class _ColaScreenState extends State<ColaScreen> {
   /// 1.32 (O2F2S, M1): la puerta es el DIARIO (la última
   /// corrida con ops); la meta jubilada queda como respaldo
   /// para instalaciones que aún no han corrido con el diario.
-  Future<void> _abrirDetalleSubidos() async {
-    var hay = false;
-    try {
-      hay =
-          await DiarioSync.instance.ultimaCorridaConOps() != null;
-    } catch (_) {}
-    if (!hay) {
-      final uuids = parsearUuidsPush(
-          await LocalDb.instance.getMeta('ultimo_push_op_uuids'));
-      hay = uuids.isNotEmpty;
-    }
-    if (!hay) {
-      if (!mounted) return;
-      mostrarSnack(context, 'No hay registros en este ciclo', significado: SignificadoChip.alerta);
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(RutaIron(
-      builder: (_) =>
-          const DetalleSyncScreen(tipo: TipoDetalleSync.subidos)));
-  }
-
-  /// v1.3.4: abre el detalle ampliable del último pull.
-  /// 1.32 (O2F2S, M1): ídem Subidos — diario primero.
-  Future<void> _abrirDetalleBajados() async {
-    var hay = false;
-    try {
-      hay = await DiarioSync.instance.ultimaCorridaConTablas() !=
-          null;
-    } catch (_) {}
-    if (!hay) {
-      final detalle = parsearDetallePull(
-          await LocalDb.instance.getMeta('ultimo_pull_detalle'));
-      hay = detalle.isNotEmpty;
-    }
-    if (!hay) {
-      if (!mounted) return;
-      mostrarSnack(context, 'No hay registros en este ciclo', significado: SignificadoChip.alerta);
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(RutaIron(
-      builder: (_) =>
-          const DetalleSyncScreen(tipo: TipoDetalleSync.bajados)));
-  }
-
-  /// Tarjeta de estadística (v1.0.9.1).
-  /// v1.3.4: `onTap` opcional abre el detalle ampliable (Bajados/Subidos);
-  /// cuando está presente se muestra un chevron como affordance.
-  Widget _tarjetaStat(IconData icono, String titulo, String valor,
-      String subtitulo, Color color,
-      {VoidCallback? onTap}) {
-    return Tarjeta(
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icono, size: 24, color: color),
-              if (onTap != null) ...[
-                const Spacer(),
-                Icon(Icons.chevron_right_rounded,
-                    size: 16,
-                    color: AppColores.textoSecundario(context)),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            valor,
-            style: AppTexto.displayPequeno.copyWith(
-              color: color,
-            ),
-          ),
-          Text(
-            titulo,
-            style: AppTexto.subtitulo,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitulo,
-            style: AppTexto.minuscula.copyWith(
-                color:
-                    AppColores.textoSecundario(context)),
-          ),
-        ],
-      ),
-    );
-  }
+  // 1.37 (CAMPO-G4): _tarjetaStat y los abridores del
+  // detalle de Bajados/Subidos salen con sus tarjetas: eran
+  // las únicas puertas a esos conteos de diagnóstico. La
+  // clase DetalleSyncScreen queda en el archivo (la usan
+  // sus tests directos) pero ya no cuelga de esta pantalla.
 
   /// Chip de estado para operaciones (v1.0.9.1).
   /// v1.3.4: delega en la funcion top-level [chipEstadoOp].

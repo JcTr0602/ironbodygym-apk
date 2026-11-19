@@ -8170,8 +8170,18 @@ class LocalDb {
   Future<List<Map<String, dynamic>>> fotosIncidenciasEnError()
       async {
     final d = await db;
-    final filas = await d.query('incidencias_fotos',
-        where: "sync_estado = 'error'", orderBy: 'id ASC');
+    // 1.37 (ASYNC-06): la fila trae además `creada_por` de
+    // su incidencia padre (incidencias_local): es el sello
+    // de autor que la pantalla usa para filtrar por actor
+    // al no-dueño, como hace con las ops y las fotos de la
+    // cola. Sin padre local (foto de un espejo), creada_por
+    // llega null y el filtro de la pantalla la trata como
+    // no acreditada (fail-closed).
+    final filas = await d.rawQuery(
+        'SELECT f.*, i.creada_por AS creada_por '
+        'FROM incidencias_fotos f '
+        'LEFT JOIN incidencias_local i ON i.id = f.incidencia_id '
+        "WHERE f.sync_estado = 'error' ORDER BY f.id ASC");
     return [
       for (final f in filas)
         {
@@ -8180,6 +8190,35 @@ class LocalDb {
               File('${f['local_path'] ?? ''}').existsSync(),
         },
     ];
+  }
+
+  /// 1.37 (ASYNC-04, SYNC-05b adjudicado): incidencias
+  /// LOCALES cuya subida quedó en 'error' (sync_estado).
+  /// [conteoTrabajoFueraCola] ya las contaba dentro de
+  /// `incidenciasEnError`, pero ninguna superficie las
+  /// NOMBRABA: la foto del motor decía que había trabajo
+  /// fallido y la pantalla de Sincronización no enseñaba
+  /// esta cubeta en ningún sitio. Esta es su lectura para
+  /// la sección «Qué falló», del más antiguo al más nuevo.
+  Future<List<Map<String, dynamic>>> incidenciasLocalesEnError() async {
+    final d = await db;
+    return d.query('incidencias_local',
+        where: "sync_estado = 'error'", orderBy: 'creada_en ASC');
+  }
+
+  /// 1.37 (ASYNC-05): descarta una foto de incidencia en
+  /// 'error' cuyo archivo ya no está en el teléfono (no
+  /// recuperable): borra SOLO su fila local. La foto nunca
+  /// llegó al servidor (su subida agotó los intentos), así
+  /// que no hay nada remoto que deshacer; sin esta salida
+  /// la fila contaba para siempre en «Qué falló». Devuelve
+  /// true si se borró (la guarda de estado protege de
+  /// borrar una foto que entre tanto volvió a 'retry').
+  Future<bool> descartarFotoIncidenciaError(String id) async {
+    final d = await db;
+    final n = await d.delete('incidencias_fotos',
+        where: "id = ? AND sync_estado = 'error'", whereArgs: [id]);
+    return n > 0;
   }
 
   /// H-12 (1.20): reactiva fotos de incidencias en 'error'

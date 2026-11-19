@@ -351,6 +351,49 @@ class SyncStatus {
   }
 }
 
+/// 1.37 (ASYNC-02, SYNC-01 adjudicado): ¿dos fotos del motor
+/// dicen lo MISMO en lo sustantivo? Es la guarda que rompe
+/// el lazo Home↔motor: Home refresca tras cada emisión
+/// `idle` y su carga termina llamando a `reemitirEstado()`;
+/// si la foto re-emitida es idéntica a la vigente, publicarla
+/// volvía a disparar la carga de Home y el ciclo se
+/// auto-sostenía (foto completa + sonda DNS por vuelta).
+/// Se comparan fase, conteos, línea, novedades, resumen,
+/// aviso persistido, watermarks y el error (por código y
+/// mensaje). NO se comparan `calculadoEn` ni las marcas de
+/// guardado/sincronizado: son sellos de frescura, no el
+/// contenido que las pantallas reaccionan. PURA y probada.
+bool fotoSyncSustantivamenteIgual(SyncStatus a, SyncStatus b) {
+  return a.phase == b.phase &&
+      a.pending == b.pending &&
+      a.fueraCola == b.fueraCola &&
+      a.fueraColaSinLeer == b.fueraColaSinLeer &&
+      a.hayNovedades == b.hayNovedades &&
+      a.enLinea == b.enLinea &&
+      a.ultimoResumen == b.ultimoResumen &&
+      a.avisoSyncCorto == b.avisoSyncCorto &&
+      a.watermarkMinimo == b.watermarkMinimo &&
+      a.serverSeq == b.serverSeq &&
+      a.tablaAtrasada == b.tablaAtrasada &&
+      a.tablaSinVerificar == b.tablaSinVerificar &&
+      a.progreso == b.progreso &&
+      a.detalle == b.detalle &&
+      a.lastOk == b.lastOk &&
+      a.lastError?.codigo == b.lastError?.codigo &&
+      a.lastError?.mensaje == b.lastError?.mensaje;
+}
+
+/// 1.37 (ASYNC-03, SYNC-03 adjudicado): ¿el alcance puede
+/// sellarse como éxito completo? Exige la bajada del alcance
+/// limpia Y el veredicto limpio del push global que el
+/// alcance corre primero — la misma regla que run() y push()
+/// ya aplicaban con `_ultimoPushLimpio`. PURA y probada.
+bool alcanceSellableComoExito({
+  required int fallidasScope,
+  required bool pushLimpio,
+}) =>
+    fallidasScope == 0 && pushLimpio;
+
 /// v1.2.8 (Paso 1): scopes de sincronización contextual con DAG real.
 /// Corrección Gemini: separa el grafo de dependencias entre tablas
 /// (integridad referencial) del catálogo de scopes (agrupación de negocio).
@@ -1139,6 +1182,36 @@ bool enviadaDebeResetear(String? enviadaTs, int corteEpochMs) {
   return inst.millisecondsSinceEpoch < corteEpochMs;
 }
 
+/// 1.37 (ASYNC-01, SYNC-02 adjudicado): qué candidatas
+/// atascadas en 'enviada' pueden degradarse a 'pendiente'
+/// tras consultar al servidor. PURA y probada.
+/// - Si la verificación contra el servidor NO se pudo
+///   hacer ([verificada] false: la red falló), NO se
+///   degrada ninguna: degradar a ciegas reabría la puerta
+///   de cancelar una op que el servidor ya aplicó.
+/// - La que el servidor ya resolvió (está en
+///   [resueltasPorServidor]: aplicadas + terminales que el
+///   barrido acaba de aplicar localmente) jamás se degrada:
+///   ya no sigue en 'enviada'.
+/// - La que el servidor conoce EN VUELO ([enVuelo]: su
+///   estado allí es 'pendiente') tampoco: sigue 'enviada'
+///   hasta que el servidor la resuelva.
+/// - Solo se degrada la que el servidor NO conoce (ausente
+///   de ambas listas): su POST nunca llegó y el reenvío
+///   idempotente por op_uuid es seguro.
+List<String> uuidsADegradarTrasVerificacion({
+  required List<String> candidatas,
+  required bool verificada,
+  required Set<String> resueltasPorServidor,
+  required Set<String> enVuelo,
+}) {
+  if (!verificada) return const [];
+  return [
+    for (final u in candidatas)
+      if (!resueltasPorServidor.contains(u) && !enVuelo.contains(u)) u,
+  ];
+}
+
 /// Yunque de Sincronización (YS-4, pura y probada): ¿la
 /// retención de una fila de incidencias ya caducó? Una fila
 /// retenida (su padre no está en local, o la fila local sigue
@@ -1546,7 +1619,13 @@ class SyncEngine {
   /// el badge nunca discrepen tras un refresco. Se lanza sin
   /// await (unawaited), como el resto de emisiones del motor.
   Future<void> reemitirEstado() async {
-    _emit(_current.phase, error: _current.lastError);
+    // 1.37 (ASYNC-02): la re-emisión pasa por la vía con
+    // frescura de [fotoEstado] (foto de <3 s se reutiliza sin
+    // tocar la BD ni la red) y, si la foto nueva es
+    // sustantivamente idéntica a la vigente, NO se publica
+    // (ver _calcularFotoAhora): Home ya no recarga en bucle
+    // por re-emisiones idénticas tras cada ciclo.
+    await fotoEstado();
   }
   bool _running = false;
 
@@ -2048,8 +2127,13 @@ class SyncEngine {
         resumen: resumen,
         seqEmision: seqEmision);
     if (foto == null) return;
+    // 1.37 (ASYNC-02): guarda de emisión — una foto completa
+    // sustantivamente idéntica a la vigente actualiza el
+    // sello local pero NO se publica en el stream: publicar
+    // era lo que mantenía vivo el lazo Home↔motor.
+    final identica = fotoSyncSustantivamenteIgual(_current, foto);
     _current = foto;
-    _status.add(_current);
+    if (!identica) _status.add(_current);
   }
 
   /// Yunque B (YB-SYNC-02): el atasco «sin verificar»
@@ -2270,8 +2354,11 @@ class SyncEngine {
           detalle: _current.detalle,
           seqEmision: seqEmision);
       if (foto != null) {
+        // 1.37 (ASYNC-02): misma guarda que en _emit — la
+        // vía de fotoEstado tampoco publica fotos idénticas.
+        final identica = fotoSyncSustantivamenteIgual(_current, foto);
         _current = foto;
-        _status.add(_current);
+        if (!identica) _status.add(_current);
       }
     } catch (_) {}
     return _current;
@@ -3014,7 +3101,10 @@ class SyncEngine {
   /// reintento idempotente. Devuelve cuántas se reactivaron.
   /// Solo se llama al forzar (botón manual) y bajo el lock de [run],
   /// para no competir con un push en curso.
-  Future<int> _forzarAtascadas() async {
+  Future<int> _forzarAtascadas({
+    Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
+        verificar,
+  }) async {
     try {
       final db = await _db.db;
       // 1.28 (M1-A8/R1M1-H3): el corte va por INSTANTE (epoch
@@ -3032,31 +3122,68 @@ class SyncEngine {
       // Argón P1#3: no reactivar ops de otro usuario en este teléfono
       // (el conteo anunciado debe coincidir con lo que esta corrida
       // realmente puede enviar, que ya filtra por usuario).
-      final uidF = _auth.userId;
+      // Lectura tolerante (patrón de countPendingOpsNoFoto):
+      // sin sesión legible no hay filtro de autor que aplicar.
+      String? uidF;
+      try {
+        uidF = _auth.userId;
+      } catch (_) {}
       final filtroF =
           uidF == null ? '' : ' AND (user_id = ? OR user_id IS NULL)';
       final argsF = <Object?>[corteEpoch, if (uidF != null) uidF];
       const filtroTiempo =
           "estado = 'enviada' AND (enviada_ts IS NULL OR "
           "CAST(strftime('%s', enviada_ts) AS INTEGER) < ?)";
-      return await db.transaction((txn) async {
-        final filas = await txn.query('ops_queue',
-            columns: ['op_uuid'],
-            where: '$filtroTiempo$filtroF',
-            whereArgs: argsF);
-        if (filas.isEmpty) return 0;
-        await txn.update(
-          'ops_queue',
-          {'estado': 'pendiente', 'error': null},
+      final filasPrevias = await db.query('ops_queue',
+          columns: ['op_uuid'],
           where: '$filtroTiempo$filtroF',
-          whereArgs: argsF,
-        );
-        return filas.length;
-      });
+          whereArgs: argsF);
+      if (filasPrevias.isEmpty) return 0;
+      final candidatas = [
+        for (final f in filasPrevias) '${f['op_uuid']}',
+      ];
+      // 1.37 (ASYNC-01, SYNC-02 adjudicado): ANTES de degradar
+      // se verifica contra el servidor con el barrido de
+      // confirmación de siempre. La degradación a ciegas
+      // devolvía a 'pendiente' — y por tanto a CANCELABLE —
+      // ops que el servidor ya había aplicado: cancelarlas
+      // deshacía el efecto local y el servidor conservaba el
+      // cobro (divergencia de dinero creada por la app). El
+      // barrido aplica localmente lo que el servidor ya
+      // decidió; solo se degrada la que el servidor no conoce
+      // (ver uuidsADegradarTrasVerificacion). Si la
+      // verificación no se pudo hacer, no se degrada ninguna.
+      final barrido = await barridoConfirmacion(verificar: verificar);
+      final aDegradar = uuidsADegradarTrasVerificacion(
+        candidatas: candidatas,
+        verificada: barrido.verificada,
+        resueltasPorServidor: barrido.uuids.toSet(),
+        enVuelo: barrido.enVuelo.toSet(),
+      );
+      if (aDegradar.isEmpty) return 0;
+      final marcas = List.filled(aDegradar.length, '?').join(',');
+      // La degradación exige que la op SIGA en 'enviada' con
+      // el corte vencido: entre la lectura y aquí el barrido
+      // pudo resolverla (queda fuera por su nuevo estado).
+      return await db.update(
+        'ops_queue',
+        {'estado': 'pendiente', 'error': null},
+        where: '$filtroTiempo AND op_uuid IN ($marcas)',
+        whereArgs: [corteEpoch, ...aDegradar],
+      );
     } catch (_) {
       return 0;
     }
   }
+
+  /// 1.37 (ASYNC-01): costura pública de [_forzarAtascadas]
+  /// para tests (mismo patrón que [barridoConfirmacion]):
+  /// [verificar] sustituye la lectura en lote del servidor.
+  Future<int> reactivarAtascadasVerificadas({
+    Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
+        verificar,
+  }) =>
+      _forzarAtascadas(verificar: verificar);
 
   /// Ciclo completo: push + pull (botón "Sincronizar ahora", al entrar).
   /// Repite el pull hasta que el watermark alcance al server_seq
@@ -3733,10 +3860,17 @@ class SyncEngine {
     // RESULTADO las declare (antes el alcance parcial se
     // anunciaba «Sincronizado» y devolvía error=false).
     var fallidasScope = 0;
+    // 1.37 (ASYNC-03, SYNC-03 adjudicado): el veredicto del
+    // push global del alcance, leído tras _doPush como ya
+    // hacen run() y push(). Sin él, una subida golpeada con
+    // la bajada limpia sellaba «Sincronizado» y disparaba el
+    // gancho de éxito sobre una premisa falsa.
+    var pushLimpioScope = true;
     final noCorrioScope = await _conLock(() async {
       try {
         // Push global primero (nunca filtrado por scope).
         await _doPush();
+        pushLimpioScope = _ultimoPushLimpio;
         // Pull solo de las tablas del scope.
         _emit(SyncPhase.downloading);
         // v1.3.1 (B5): las incidencias usan métodos dedicados, no _download.
@@ -3808,13 +3942,19 @@ class SyncEngine {
           'arqueo': 'arqueo de caja', // v1.3.6
           'incidencias_sync': 'incidencias de sync', // v1.3.6
         }[scope] ?? scope;
+        // 1.37 (ASYNC-03): el resumen «Sincronizado» exige
+        // TAMBIÉN el push limpio; con la subida golpeada el
+        // resumen lo dice, aunque la bajada viniera limpia.
         _emit(SyncPhase.idle,
             resumen: fallidasScope > 0
                 ? 'Bajada parcial de $nombreScope: '
                     '$fallidasScope filas no bajaron'
-                : n == 0
-                    ? 'Sin cambios en $nombreScope'
-                    : 'Sincronizado: $nombreScope ($n)');
+                : !pushLimpioScope
+                    ? 'La subida dejó operaciones sin subir '
+                        'en $nombreScope'
+                    : n == 0
+                        ? 'Sin cambios en $nombreScope'
+                        : 'Sincronizado: $nombreScope ($n)');
         // Cliente protegido (2026-10-26, A4): el alcance no trae
         // todas las tablas; el pull extra garantiza que el espejo
         // del cliente quede pisado aunque el alcance no lo cubra.
@@ -3833,6 +3973,14 @@ class SyncEngine {
               codigo: 'bajada_incompleta',
               pierna: 'bajada',
               tablasClaves: tablasNormales);
+        } else if (!pushLimpioScope) {
+          // 1.37 (ASYNC-03): la bajada vino limpia pero la
+          // SUBIDA dejó ops golpeadas: el error se persiste
+          // desde esta vía (antes no se persistía), el
+          // registro previo no se limpia y el gancho de
+          // éxito NO suena.
+          await _persistirErrorCorrida(
+              codigo: 'subida_incompleta', pierna: 'subida');
         } else {
           await _limpiarErrorCorridaSiTablasDentroDe(tablas);
           // v1.5.0 (Bloque G): el push del alcance es global → el
@@ -3840,14 +3988,20 @@ class SyncEngine {
           _avisarSyncExitoso();
         }
         // 1.32 (O2F2S, M1): veredicto del alcance en el diario.
+        // 1.37 (ASYNC-03): «completa» exige también el push
+        // limpio, como en run() y push().
+        final alcanceCompleto = alcanceSellableComoExito(
+            fallidasScope: fallidasScope, pushLimpio: pushLimpioScope);
         _diarioVeredicto(
-            fallidasScope == 0
+            alcanceCompleto
                 ? EstadoCorrida.completa
                 : EstadoCorrida.parcial,
             bajados: bajadosScope,
-            motivo: fallidasScope == 0
+            motivo: alcanceCompleto
                 ? null
-                : 'Alcance con $fallidasScope filas fallidas');
+                : fallidasScope > 0
+                    ? 'Alcance con $fallidasScope filas fallidas'
+                    : 'Alcance con la subida incompleta');
       } on _CicloSinLock {
         // 1.28 (M1-A1): mismo cierre silencioso que push/pull.
         // Perder el candado a mitad del alcance NO es un error
@@ -3887,7 +4041,10 @@ class SyncEngine {
       bajados: bajadosScope,
       motivo: noCorrioScope,
       cortado: cortadoScope,
-      parcial: fallidasScope > 0,
+      // 1.37 (ASYNC-03): parcial también si el push del
+      // alcance dejó ops golpeadas (sincronizarScope, el
+      // llamador booleano, ya no anuncia éxito en ese caso).
+      parcial: fallidasScope > 0 || !pushLimpioScope,
       fallidas: fallidasScope,
     );
   }
@@ -5266,13 +5423,24 @@ class SyncEngine {
   /// con enviada_ts (opsEnviadasOSospechosas): son las que el
   /// reset de atascadas devolvió a 'pendiente' y cuyo POST pudo
   /// haber sido aceptado antes de morir el ciclo.
-  Future<({int confirmadas, List<String> uuids})> barridoSiHayEnviadas({
+  Future<
+      ({
+        int confirmadas,
+        List<String> uuids,
+        bool verificada,
+        List<String> enVuelo
+      })> barridoSiHayEnviadas({
     Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
         verificar,
   }) async {
     final enviadas = await _db.opsEnviadasOSospechosas();
     if (enviadas.isEmpty) {
-      return (confirmadas: 0, uuids: <String>[]);
+      return (
+        confirmadas: 0,
+        uuids: <String>[],
+        verificada: true,
+        enVuelo: <String>[]
+      );
     }
     return barridoConfirmacion(verificar: verificar);
   }
@@ -5296,21 +5464,42 @@ class SyncEngine {
   /// Devuelve cuántas ops quedaron confirmadas como aplicadas y
   /// los UUIDs procesados en la pasada (aplicadas + terminales,
   /// para el detalle del lote, como el paso 3 original).
-  Future<({int confirmadas, List<String> uuids})> barridoConfirmacion({
+  ///
+  /// 1.37 (ASYNC-01): el resultado declara además si la
+  /// verificación contra el servidor SÍ se pudo hacer
+  /// ([verificada]: false si la lectura en lote lanzó) y qué
+  /// ops el servidor conoce aún EN VUELO ([enVuelo]: su
+  /// estado allí es 'pendiente' sin pausa). Es lo que
+  /// [_forzarAtascadas] necesita para no degradar a ciegas.
+  Future<
+      ({
+        int confirmadas,
+        List<String> uuids,
+        bool verificada,
+        List<String> enVuelo
+      })> barridoConfirmacion({
     Future<Map<String, ResultadoOpServidor>> Function(List<String> uuids)?
         verificar,
   }) async {
     var confirmadas = 0;
     final uuids = <String>[];
+    final enVuelo = <String>[];
+    var verificada = true;
     final sinConfirmar = await _db.unappliedOps();
     if (sinConfirmar.isEmpty) {
-      return (confirmadas: confirmadas, uuids: uuids);
+      return (
+        confirmadas: confirmadas,
+        uuids: uuids,
+        verificada: verificada,
+        enVuelo: enVuelo
+      );
     }
     Map<String, ResultadoOpServidor> confirmados = {};
     try {
       confirmados = await (verificar ?? _resultadosOpsBatch)(
           [for (final o in sinConfirmar) o['op_uuid'] as String]);
     } catch (e) {
+      verificada = false;
       debugPrint('WARN confirmación batch falló, se reintenta luego: $e');
       // 1.32 (O2F2S, adjudicación F-14, de R1#6D): el fallo
       // de verificación del barrido deja RASTRO VISIBLE
@@ -5332,9 +5521,15 @@ class SyncEngine {
       // para retenerse +6 h; si se salta como 'pendiente' a
       // secas, se re-POSTea en cada ciclo y el despertar por
       // desbloqueo no la encuentra.
-      if (rec == null ||
-          (rec.estado == 'pendiente' &&
-              !esAccesoPausado(rec.resultado))) {
+      if (rec == null) {
+        continue;
+      }
+      if (rec.estado == 'pendiente' &&
+          !esAccesoPausado(rec.resultado)) {
+        // 1.37 (ASYNC-01): el servidor la conoce EN VUELO —
+        // se anota para que nadie la degrade a 'pendiente'
+        // (volvería a ser cancelable sin haberse resuelto).
+        enVuelo.add(uuid);
         continue;
       }
       if (await _aplicarEstadoServidor(op, rec)) {
@@ -5350,7 +5545,12 @@ class SyncEngine {
         uuids.add(uuid);
       }
     }
-    return (confirmadas: confirmadas, uuids: uuids);
+    return (
+      confirmadas: confirmadas,
+      uuids: uuids,
+      verificada: verificada,
+      enVuelo: enVuelo
+    );
   }
 
   // -- subida ----------------------------------------------------------
