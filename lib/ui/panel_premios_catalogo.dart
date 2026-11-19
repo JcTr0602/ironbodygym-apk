@@ -252,8 +252,10 @@ class _DialogoEditarPremioState extends State<_DialogoEditarPremio> {
     String? error;
     if (meta == null || meta < 1 || meta > 3650) {
       error = 'La meta debe estar entre 1 y 3650 días.';
-    } else if (premio == null || premio < 0 || premio > 365) {
-      error = 'El premio debe estar entre 0 y 365 días.';
+    } else if (premio == null || premio < 0 || premio > 90) {
+      // Yunque 1.36 exhaustivo (EC-01): techo 90, el del
+      // servidor al canjear/anular el vale (sync.py).
+      error = 'El premio debe estar entre 0 y 90 días.';
     } else if (_activo && premio == 0) {
       error = 'Un premio activo con 0 días no regala nada: '
           'apágalo en vez de ponerlo en 0.';

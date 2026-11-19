@@ -978,8 +978,11 @@ class _DialogoConcederValeState extends State<_DialogoConcederVale> {
     final dias = int.tryParse(_diasCtrl.text.trim());
     final nota = _notaCtrl.text.trim();
     String? error;
-    if (dias == null || dias < 1 || dias > 365) {
-      error = 'El premio debe estar entre 1 y 365 días.';
+    // Yunque 1.36 exhaustivo (EC-01): el servidor valida
+    // 1..90 al canjear y al anular el vale (sync.py); un
+    // vale concedido por encima nacería incanjeable.
+    if (dias == null || dias < 1 || dias > 90) {
+      error = 'El premio debe estar entre 1 y 90 días.';
     } else if (nota.isEmpty) {
       error = 'La nota es obligatoria: explica el motivo del vale.';
     }

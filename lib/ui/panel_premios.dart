@@ -407,6 +407,18 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
         await _cargar();
         return;
       }
+      // Yunque 1.36 exhaustivo (EC-01): el rango del vale se
+      // valida ANTES de encolar y de mover el espejo optimista:
+      // el servidor solo canjea/anula vales de 1..90 días
+      // (sync.py); aprobar uno fuera de rango dejaba la foto
+      // local adelantada para una op condenada a rebotar.
+      if (v.premioDias < 1 || v.premioDias > 90) {
+        if (!mounted) return;
+        mostrarSnack(context,
+            'Ese vale trae ${v.premioDias} días: fuera del rango válido (1 a 90). No se aplicó.',
+            significado: SignificadoChip.error);
+        return;
+      }
       await (widget.aprobarVale ?? _aprobarReal)(v);
       if (!mounted) return;
       // 1.28 (M5-A4/C-R2M5-H3): resolver invalida la
