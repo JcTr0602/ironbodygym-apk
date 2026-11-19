@@ -383,6 +383,17 @@ bool fotoSyncSustantivamenteIgual(SyncStatus a, SyncStatus b) {
       a.lastError?.mensaje == b.lastError?.mensaje;
 }
 
+/// 1.37 (ASYNC-03, SYNC-03 adjudicado): ¿el alcance puede
+/// sellarse como éxito completo? Exige la bajada del alcance
+/// limpia Y el veredicto limpio del push global que el
+/// alcance corre primero — la misma regla que run() y push()
+/// ya aplicaban con `_ultimoPushLimpio`. PURA y probada.
+bool alcanceSellableComoExito({
+  required int fallidasScope,
+  required bool pushLimpio,
+}) =>
+    fallidasScope == 0 && pushLimpio;
+
 /// v1.2.8 (Paso 1): scopes de sincronización contextual con DAG real.
 /// Corrección Gemini: separa el grafo de dependencias entre tablas
 /// (integridad referencial) del catálogo de scopes (agrupación de negocio).
@@ -3849,10 +3860,17 @@ class SyncEngine {
     // RESULTADO las declare (antes el alcance parcial se
     // anunciaba «Sincronizado» y devolvía error=false).
     var fallidasScope = 0;
+    // 1.37 (ASYNC-03, SYNC-03 adjudicado): el veredicto del
+    // push global del alcance, leído tras _doPush como ya
+    // hacen run() y push(). Sin él, una subida golpeada con
+    // la bajada limpia sellaba «Sincronizado» y disparaba el
+    // gancho de éxito sobre una premisa falsa.
+    var pushLimpioScope = true;
     final noCorrioScope = await _conLock(() async {
       try {
         // Push global primero (nunca filtrado por scope).
         await _doPush();
+        pushLimpioScope = _ultimoPushLimpio;
         // Pull solo de las tablas del scope.
         _emit(SyncPhase.downloading);
         // v1.3.1 (B5): las incidencias usan métodos dedicados, no _download.
@@ -3924,13 +3942,19 @@ class SyncEngine {
           'arqueo': 'arqueo de caja', // v1.3.6
           'incidencias_sync': 'incidencias de sync', // v1.3.6
         }[scope] ?? scope;
+        // 1.37 (ASYNC-03): el resumen «Sincronizado» exige
+        // TAMBIÉN el push limpio; con la subida golpeada el
+        // resumen lo dice, aunque la bajada viniera limpia.
         _emit(SyncPhase.idle,
             resumen: fallidasScope > 0
                 ? 'Bajada parcial de $nombreScope: '
                     '$fallidasScope filas no bajaron'
-                : n == 0
-                    ? 'Sin cambios en $nombreScope'
-                    : 'Sincronizado: $nombreScope ($n)');
+                : !pushLimpioScope
+                    ? 'La subida dejó operaciones sin subir '
+                        'en $nombreScope'
+                    : n == 0
+                        ? 'Sin cambios en $nombreScope'
+                        : 'Sincronizado: $nombreScope ($n)');
         // Cliente protegido (2026-10-26, A4): el alcance no trae
         // todas las tablas; el pull extra garantiza que el espejo
         // del cliente quede pisado aunque el alcance no lo cubra.
@@ -3949,6 +3973,14 @@ class SyncEngine {
               codigo: 'bajada_incompleta',
               pierna: 'bajada',
               tablasClaves: tablasNormales);
+        } else if (!pushLimpioScope) {
+          // 1.37 (ASYNC-03): la bajada vino limpia pero la
+          // SUBIDA dejó ops golpeadas: el error se persiste
+          // desde esta vía (antes no se persistía), el
+          // registro previo no se limpia y el gancho de
+          // éxito NO suena.
+          await _persistirErrorCorrida(
+              codigo: 'subida_incompleta', pierna: 'subida');
         } else {
           await _limpiarErrorCorridaSiTablasDentroDe(tablas);
           // v1.5.0 (Bloque G): el push del alcance es global → el
@@ -3956,14 +3988,20 @@ class SyncEngine {
           _avisarSyncExitoso();
         }
         // 1.32 (O2F2S, M1): veredicto del alcance en el diario.
+        // 1.37 (ASYNC-03): «completa» exige también el push
+        // limpio, como en run() y push().
+        final alcanceCompleto = alcanceSellableComoExito(
+            fallidasScope: fallidasScope, pushLimpio: pushLimpioScope);
         _diarioVeredicto(
-            fallidasScope == 0
+            alcanceCompleto
                 ? EstadoCorrida.completa
                 : EstadoCorrida.parcial,
             bajados: bajadosScope,
-            motivo: fallidasScope == 0
+            motivo: alcanceCompleto
                 ? null
-                : 'Alcance con $fallidasScope filas fallidas');
+                : fallidasScope > 0
+                    ? 'Alcance con $fallidasScope filas fallidas'
+                    : 'Alcance con la subida incompleta');
       } on _CicloSinLock {
         // 1.28 (M1-A1): mismo cierre silencioso que push/pull.
         // Perder el candado a mitad del alcance NO es un error
@@ -4003,7 +4041,10 @@ class SyncEngine {
       bajados: bajadosScope,
       motivo: noCorrioScope,
       cortado: cortadoScope,
-      parcial: fallidasScope > 0,
+      // 1.37 (ASYNC-03): parcial también si el push del
+      // alcance dejó ops golpeadas (sincronizarScope, el
+      // llamador booleano, ya no anuncia éxito en ese caso).
+      parcial: fallidasScope > 0 || !pushLimpioScope,
       fallidas: fallidasScope,
     );
   }
