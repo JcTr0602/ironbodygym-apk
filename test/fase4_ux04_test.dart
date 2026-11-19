@@ -3,8 +3,9 @@
 /// La cabecera desplegada se recompone SIN perder una
 /// sola función ni un solo texto de la cabecera vieja
 /// (nota vinculante de Jc en la selección):
-/// - foto a todo ancho en la banda (o el arte del rayo
-///   con las iniciales cuando no hay foto);
+/// - foto a todo ancho en la banda (o el logo del gym
+///   cuando no hay foto — hasta la 1.36 era el arte del
+///   rayo con las iniciales; 1.37, 137-16/CAMPO-G2);
 /// - nombre e insignia de estado (textos exactos de
 ///   siempre) sobre el velo grafito del pie de la banda;
 /// - el botón de foto como pastilla («Añadir foto» /
@@ -141,11 +142,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sin foto: arte del rayo e iniciales '
-      'grandes; el botón dice «Añadir foto»', (tester) async {
+  testWidgets('sin foto: el logo del gym preside la '
+      'banda (1.37, 137-16); el botón dice «Añadir foto»',
+      (tester) async {
     await tester.pumpWidget(_envolver(_cabecera()));
     await tester.pump();
-    expect(find.text('LG'), findsOneWidget);
+    // 1.37 (137-16, CAMPO-G2): fuera el arte del rayo y
+    // las iniciales grandes — la banda sin foto es el
+    // logo del gym sobre grafito.
+    final imagenes = tester.widgetList<Image>(find.byType(Image));
+    expect(
+        imagenes.any((w) =>
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName == 'assets/logo.jpg'),
+        isTrue);
+    expect(
+        imagenes.any((w) =>
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName ==
+                'assets/arte_marca_rayo.jpg'),
+        isFalse);
+    expect(find.text('LG'), findsNothing);
     expect(find.text('Añadir foto'), findsOneWidget);
     expect(find.text('Cambiar foto'), findsNothing);
     expect(tester.takeException(), isNull);

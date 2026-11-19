@@ -50,6 +50,37 @@ Widget placeholderHeroCredencial(
         BuildContext ctx, Size heroSize, Widget child) =>
     child;
 
+/// 1.37 (137-16, CAMPO-G2): el arte de la banda de la
+/// ficha SIN foto: el LOGO del gym centrado sobre
+/// grafito — la misma puerta que el login y la marca de
+/// arranque. Hasta la 1.36 la banda enseñaba el arte del
+/// rayo con las iniciales grandes encima; Jc en campo:
+/// «esa imagen del rayo no tiene sentido, debería salir
+/// el logo del gym». Las iniciales salen con el rayo: el
+/// nombre del cliente ya preside el pie de la banda.
+Widget arteBandaSinFoto() => Stack(
+      fit: StackFit.expand,
+      children: [
+        Container(color: AppColores.grafitoTactico),
+        Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadio.xl),
+            child: Image.asset('assets/logo.jpg',
+                height: 104,
+                width: 104,
+                fit: BoxFit.cover,
+                // Como en el login (1.36 H-C1): si el
+                // logo faltara, un rayo de marca, no un
+                // error crudo sobre la credencial.
+                errorBuilder: (_, __, ___) => const Icon(
+                    Icons.bolt_rounded,
+                    size: 56,
+                    color: AppColores.naranja)),
+          ),
+        ),
+      ],
+    );
+
 /// Diseño Bloque 2 Paso 2 (B1): la cabecera de la ficha.
 /// 1.35 (UX-04): la cabecera se recompone como
 /// CREDENCIAL del gym — la foto manda en una banda
@@ -57,7 +88,7 @@ Widget placeholderHeroCredencial(
 /// insignia de estado sobre el velo grafito del pie, y
 /// una tira de datos clave (pagado hasta · días que
 /// quedan) cerrando la credencial. Sin foto, la banda es
-/// el arte del rayo con las iniciales grandes. Se
+/// el logo del gym sobre grafito (1.37, 137-16). Se
 /// conserva TODO lo que la cabecera hacía: el Hero de la
 /// foto, el toque para verla en grande, la insignia con
 /// sus textos exactos, el botón de foto con sus tres
@@ -143,15 +174,6 @@ class CabeceraFicha extends StatelessWidget {
       this.periodoPausado = false,
       this.pagadoHastaTexto,
       this.telefonoTexto});
-
-  String get _iniciales {
-    final partes =
-        nombre.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
-    if (partes.isEmpty) return '?';
-    var ini = partes.first[0].toUpperCase();
-    if (partes.length > 1) ini += partes.last[0].toUpperCase();
-    return ini;
-  }
 
   /// La insignia de estado, con los textos de siempre.
   Widget _insignia(BuildContext context) {
@@ -349,36 +371,13 @@ class CabeceraFicha extends StatelessWidget {
                     tag: heroTag!,
                     flightShuttleBuilder: shuttleHeroCredencial,
                     placeholderBuilder: placeholderHeroCredencial,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.asset('assets/arte_marca_rayo.jpg',
-                            fit: BoxFit.cover),
-                        Container(
-                            color: AppColores.grafitoTactico
-                                .withValues(alpha: 0.45)),
-                        Center(
-                          child: Text(_iniciales,
-                              style: AppTexto.display.copyWith(
-                                  fontSize: 44,
-                                  color:
-                                      AppColores.textoSobreOscuro)),
-                        ),
-                      ],
-                    ),
+                    // 1.37 (137-16, CAMPO-G2): sin foto, el
+                    // arte de la banda es el logo del gym.
+                    child: arteBandaSinFoto(),
                   )
                 else ...[
-                  Image.asset('assets/arte_marca_rayo.jpg',
-                      fit: BoxFit.cover),
-                  Container(
-                      color: AppColores.grafitoTactico
-                          .withValues(alpha: 0.45)),
-                  Center(
-                    child: Text(_iniciales,
-                        style: AppTexto.display.copyWith(
-                            fontSize: 44,
-                            color: AppColores.textoSobreOscuro)),
-                  ),
+                  // 1.37 (137-16, CAMPO-G2): idem, sin Hero.
+                  arteBandaSinFoto(),
                 ],
                 // El velo grafito del pie: nombre e insignia
                 // se leen sobre él, no sobre la foto cruda.

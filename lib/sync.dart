@@ -1466,6 +1466,46 @@ typedef ResultadoScopeDetallado = ({
   int fallidas
 });
 
+/// 1.37 (137-14, CAMPO-G1): claves de ajustes que un pull
+/// NUNCA borra por vacío — los datos para transferir del
+/// negocio (las dos tarjetas, el móvil de confirmación y
+/// el titular). El servidor las incluye siempre en el
+/// estado, con cadena vacía si su `meta` no tuviera valor
+/// en ese ciclo, y la app guardaba los ajustes por
+/// REEMPLAZO TOTAL: una ventana publicada sin valores
+/// dejaba los campos vacíos en el teléfono hasta el
+/// próximo pull bueno, sin respaldo local (los precios no
+/// lo delatan porque caen a sus defaults; los datos
+/// bancarios no tienen fallback, por seguridad).
+const clavesAjustesIntocablesPorVacio = <String>[
+  'tarjeta_bandec',
+  'tarjeta_bpa',
+  'movil_confirmacion',
+  'titular',
+];
+
+bool _valorAjusteVacio(Object? v) =>
+    v == null || (v is String && v.trim().isEmpty);
+
+/// 1.37 (137-14, CAMPO-G1): fusión defensiva de los
+/// ajustes entrantes con los locales (PURO). Para las
+/// claves de [clavesAjustesIntocablesPorVacio]: si el
+/// valor entrante viene ausente o vacío y el local tiene
+/// valor, se conserva el local — una cadena vacía deja
+/// de ser una orden de borrado. El servidor sigue
+/// mandando cuando trae valor, y TODAS las demás claves
+/// conservan el reemplazo total de siempre.
+Map<String, dynamic> fusionarAjustesIntocables(
+    Map<String, dynamic> entrantes, Map<String, dynamic> locales) {
+  final out = Map<String, dynamic>.from(entrantes);
+  for (final clave in clavesAjustesIntocablesPorVacio) {
+    if (!_valorAjusteVacio(out[clave])) continue;
+    final local = locales[clave];
+    if (!_valorAjusteVacio(local)) out[clave] = local;
+  }
+  return out;
+}
+
 class SyncEngine {
   SyncEngine._();
   static final SyncEngine instance = SyncEngine._();
@@ -4677,7 +4717,13 @@ class SyncEngine {
   /// sesión anterior hubiera dejado, pero NUNCA el directorio.
   Future<void> aplicarEstadoServidor(Map<String, dynamic> fila) async {
     if (fila['ajustes'] is Map) {
-      await _db.setAjustes(Map<String, dynamic>.from(fila['ajustes'] as Map));
+      final entrantes =
+          Map<String, dynamic>.from(fila['ajustes'] as Map);
+      // 1.37 (137-14, CAMPO-G1): fusión defensiva — las
+      // claves bancarias/titular no se borran por un pull
+      // vacío (ver fusionarAjustesIntocables).
+      final locales = await _db.getAjustes();
+      await _db.setAjustes(fusionarAjustesIntocables(entrantes, locales));
     }
     // v1.0.12: lista de usuarios APK (directorio). 1.29: para
     // TODO rol, tal como llega (ver el doc de arriba).
