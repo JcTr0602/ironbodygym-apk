@@ -304,6 +304,17 @@ int totalFallidosUnificado({
     fotosIncidenciasError +
     incidenciasLocalesError;
 
+/// 1.37 (ASYNC-05, SYNC-05c adjudicado): ¿esta op está
+/// 'rechazada' SIN motivo del servidor? Sin motivo,
+/// `marcarOpRechazadaReconocida` devuelve false siempre
+/// (no es un «rechazo explicado»): ofrecer solo
+/// «Reconocer» era un botón roto. Estas filas ofrecen
+/// «Cancelar» — cancelOp sí acepta el estado 'rechazada'
+/// y deshace sus efectos locales. PURO y probado.
+bool rechazadaSinMotivo(Map<String, dynamic> op) =>
+    '${op['estado']}' == 'rechazada' &&
+    LocalDb.motivoServidorDeOp(op) == null;
+
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
 /// variante — el estado que cuenta es el conjunto del
 /// grupo (una foto con la original en error y las demás
@@ -3143,10 +3154,20 @@ class _ColaScreenState extends State<ColaScreen> {
                       _reintentarBloqueada('${op['op_uuid']}'),
                   child: const Text('Reintentar'),
                 ),
-              'rechazada' => TextButton(
-                  onPressed: () => _reconocerRechazada(op),
-                  child: const Text('Reconocer'),
-                ),
+              // 1.37 (ASYNC-05): rechazada CON motivo →
+              // «Reconocer» (archiva el rechazo explicado);
+              // SIN motivo → «Reconocer» no aplica (siempre
+              // false) y la salida que funciona es «Cancelar».
+              'rechazada' => rechazadaSinMotivo(op)
+                  ? TextButton(
+                      onPressed: () => _cancelar(
+                          '${op['op_uuid']}', '${op['tipo']}'),
+                      child: const Text('Cancelar'),
+                    )
+                  : TextButton(
+                      onPressed: () => _reconocerRechazada(op),
+                      child: const Text('Reconocer'),
+                    ),
               _ => _estadoChip(estado),
             },
             onTap: () => _verDetalle(op),
@@ -3240,11 +3261,51 @@ class _ColaScreenState extends State<ColaScreen> {
                         ? null
                         : _reintentarFotosIncidencias,
                   )
-                : null,
+                // 1.37 (ASYNC-05): la no recuperable ya no es
+                // un callejón sin salida que cuenta para
+                // siempre: ofrece descarte con confirmación.
+                : IconButton(
+                    tooltip: 'Descartar',
+                    icon: const Icon(Icons.delete_outline_rounded,
+                        color: AppColores.error),
+                    onPressed: () => _descartarFotoIncidencia(f),
+                  ),
           ),
         ),
       ),
     );
+  }
+
+  /// 1.37 (ASYNC-05): descarte de una foto de incidencia en
+  /// error NO recuperable (su archivo ya no está en el
+  /// teléfono): confirmación explícita y borrado solo de la
+  /// fila local (la foto nunca llegó al servidor). Sin esta
+  /// salida la fila contaba en «Qué falló» para siempre.
+  Future<void> _descartarFotoIncidencia(
+      Map<String, dynamic> f) async {
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Descartar foto de incidencia',
+      mensaje: 'El archivo de esta foto ya no está en este '
+          'teléfono y no se puede subir. ¿Descartarla? '
+          'Dejará de contar como fallo.',
+      aceptar: 'Sí, descartar',
+      peligro: true,
+      icono: Icons.delete_outline_rounded,
+    );
+    if (ok != true) return;
+    final borrada = await LocalDb.instance
+        .descartarFotoIncidenciaError('${f['id']}');
+    if (!mounted) return;
+    mostrarSnack(
+      context,
+      borrada
+          ? 'Foto de incidencia descartada'
+          : 'Ya no se pudo descartar (su estado cambió)',
+      significado:
+          borrada ? SignificadoChip.exito : SignificadoChip.alerta,
+    );
+    if (borrada) _cargar();
   }
 
   /// 1.37 (ASYNC-04): fila de UNA incidencia LOCAL en error
