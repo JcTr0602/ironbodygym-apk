@@ -11559,7 +11559,7 @@ class SyncEngine {
       final exentas = await _db.opsExentasPuerta();
       if (exentas.isNotEmpty) {
         AppLog.info('sync', 'puerta_ops_exenta',
-            d: '${exentas.length} op(s) en error fuera de la '
+            d: '${exentas.length} ops en error fuera de la '
                 'puerta: ${exentas.map((e) => '${e['tipo']} '
                     '(${e['intentos']} intentos)').join(', ')}');
       }

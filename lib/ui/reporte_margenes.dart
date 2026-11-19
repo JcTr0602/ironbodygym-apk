@@ -249,7 +249,9 @@ class _ReporteMargenesScreenState
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Text(
-                      '${_datos.where((r) => r['sin_tasa'] == true).length} producto(s) en CUP sin tasa USD: fuera del total.',
+                      '${_datos.where((r) => r['sin_tasa'] == true).length} '
+                          '${_datos.where((r) => r['sin_tasa'] == true).length == 1 ? 'producto' : 'productos'} '
+                          'en CUP sin tasa USD: fuera del total.',
                       style: AppTexto.metadato.copyWith(
                           color: AppColores.textoSecundario(context)),
                     ),

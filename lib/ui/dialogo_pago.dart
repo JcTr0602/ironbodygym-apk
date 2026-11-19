@@ -918,7 +918,8 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   child: AvisoEstado(
                     tipo: TipoAviso.exito,
                     icono: Icons.check_circle_rounded,
-                    texto: 'Tiene $diasRest día(s) vigentes. '
+                    texto: 'Tiene $diasRest '
+                        '${diasRest == 1 ? 'día vigente' : 'días vigentes'}. '
                         'No se pierden: el nuevo período '
                         'empieza al vencer.',
                   ),

@@ -105,6 +105,34 @@ void main() {
     });
   });
 
+  group('C6-05 · censo de plurales perezosos «(s)»', () {
+    test('ningún texto de lib/ (fuera de comentarios) usa la '
+        'forma «palabra(s)»', () {
+      final patron = RegExp(r'(día|transferencia|pendiente|'
+          r'movimiento|teléfono|tabla|foto|archivo|pomo|bote|'
+          r'reserva|venta|turno|cliente|vale|producto|'
+          r'suplemento|seleccionado|protegido|avisado|medida|'
+          r'elegido|aprobado|registrada)\(s\)|existe\(n\)|'
+          r' op\(s\)');
+      final ofensores = <String>[];
+      for (final f in Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()) {
+        if (!f.path.endsWith('.dart')) continue;
+        final lineas = f.readAsStringSync().split('\n');
+        for (var i = 0; i < lineas.length; i++) {
+          if (lineas[i].trimLeft().startsWith('//')) continue;
+          if (patron.hasMatch(lineas[i])) {
+            ofensores.add('${f.path}:${i + 1}');
+          }
+        }
+      }
+      expect(ofensores, isEmpty,
+          reason: 'plurales perezosos vivos: '
+              '${ofensores.join(', ')}');
+    });
+  });
+
   group('C6-06 · nada de ISO crudo en textos al usuario', () {
     test('avisos_entrenador pinta el rango con fmtFecha', () {
       final s = _src('lib/ui/avisos_entrenador.dart');

@@ -258,7 +258,9 @@ class _VentaSuplementoInscripcionScreenState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Ya existe(n) cliente(s) parecido(s):'),
+              Text(dups.length == 1
+                  ? 'Ya existe un cliente parecido:'
+                  : 'Ya existen clientes parecidos:'),
               const SizedBox(height: 8),
               for (final d in dups)
                 Text('• ${d['nombre']} (${d['_motivo']}'

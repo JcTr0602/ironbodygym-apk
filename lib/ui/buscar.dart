@@ -1194,7 +1194,8 @@ class _BuscarScreenState extends State<BuscarScreen>
                   // quien cede, no el botón de avisar.
                   Flexible(
                     child: Text(
-                        '${_seleccionados.length} seleccionado(s)',
+                        '${_seleccionados.length} '
+                            '${_seleccionados.length == 1 ? 'seleccionado' : 'seleccionados'}',
                         style: AppTexto.etiqueta,
                         overflow: TextOverflow.ellipsis),
                   ),
@@ -1916,8 +1917,10 @@ class _BuscarScreenState extends State<BuscarScreen>
         if (nSinTel > 0) '$nSinTel sin teléfono',
         if (nCasa > 0) '$nCasa Cuenta a la Casa',
         if (nPausa > 0) '$nPausa en pausa (congelación)',
-        if (nProtegidos > 0) '$nProtegidos protegido(s)',
-        if (nYaHoy > 0) '$nYaHoy ya avisado(s) hoy',
+        if (nProtegidos > 0)
+          '$nProtegidos ${nProtegidos == 1 ? 'protegido' : 'protegidos'}',
+        if (nYaHoy > 0)
+          '$nYaHoy ya ${nYaHoy == 1 ? 'avisado' : 'avisados'} hoy',
       ];
       return p.join(' · ');
     }
@@ -1941,10 +1944,11 @@ class _BuscarScreenState extends State<BuscarScreen>
       final detalle = d == null
           ? 'Sin fecha de vencimiento'
           : d < 0
-              ? 'Vencido hace ${d.abs()} día(s)'
+              ? 'Vencido hace ${d.abs()} '
+                  '${d.abs() == 1 ? 'día' : 'días'}'
               : d == 0
                   ? 'Vence hoy'
-                  : 'Vence en $d día(s)';
+                  : 'Vence en $d ${d == 1 ? 'día' : 'días'}';
       // SL-X2 (G02-3, familia UI-12): la presentación es la
       // hoja de la casa (HojaAccion). LÍMITE documentado:
       // showHojaIron no expone isDismissible, y esta pasada

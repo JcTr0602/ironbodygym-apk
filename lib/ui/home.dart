@@ -2936,7 +2936,8 @@ class _HomeScreenState extends State<HomeScreen>
               Icon(Icons.warning_amber_rounded,
                   size: 18, color: AppColores.alerta),
               const SizedBox(width: 8),
-              Text('${pend.length} turno(s) sin cerrar',
+              Text('${pend.length} '
+                  '${pend.length == 1 ? 'turno' : 'turnos'} sin cerrar',
                   style: AppTexto.secundario
                       .copyWith(fontWeight: FontWeight.w700)),
             ],

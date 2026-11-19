@@ -2320,9 +2320,11 @@ class _AdminScreenState extends State<AdminScreen> {
                         _atencionExpandida
                             ? 'Ver menos'
                             : ocultosBloqueantes > 0
-                                ? '+$ocultos pendiente(s) más · '
-                                    '$ocultosBloqueantes de sync'
-                                : '+$ocultos pendiente(s) más',
+                                ? '+$ocultos '
+                                    '${ocultos == 1 ? 'pendiente' : 'pendientes'} '
+                                    'más · $ocultosBloqueantes de sync'
+                                : '+$ocultos '
+                                    '${ocultos == 1 ? 'pendiente' : 'pendientes'} más',
                         style: AppTexto.metadato.copyWith(
                             color: ocultosBloqueantes > 0
                                 ? AppColores.error

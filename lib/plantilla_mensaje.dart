@@ -87,7 +87,9 @@ String? avisoFrescura({
   required DateTime ahora,
 }) {
   if (opsPendientes > 0) {
-    return '⚠️ Tienes $opsPendientes op(s) pendiente(s) de subir. '
+    return '⚠️ Tienes $opsPendientes '
+        '${opsPendientes == 1 ? 'operación pendiente' : 'operaciones pendientes'} '
+        'de subir. '
         'Confirma si el cliente ya pagó en el turno antes de enviar';
   }
   if (ultimoPullIso == null || ultimoPullIso.isEmpty) {

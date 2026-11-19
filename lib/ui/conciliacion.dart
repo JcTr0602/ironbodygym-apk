@@ -213,8 +213,9 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Conciliar en lote'),
         content: Text(
-            '¿Marcar ${filas.length} transferencia(s) como '
-            'comprobadas? Solo entran las que siguen «por '
+            '¿Marcar ${filas.length} '
+            '${filas.length == 1 ? 'transferencia' : 'transferencias'} '
+            'como comprobadas? Solo entran las que siguen «por '
             'comprobar»; las que ya tengan marca en cola se '
             'omiten.'),
         actions: [

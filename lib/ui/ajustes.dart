@@ -1465,7 +1465,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
       final n = await LocalDb.instance.reencolarFotos(tipo: tipo);
       if (!mounted) return;
       _msg(n > 0
-          ? '$n foto(s) en cola. Se suben en la próxima sincronización.'
+          ? '$n ${n == 1 ? 'foto' : 'fotos'} en cola. Se suben en la próxima sincronización.'
           : 'No hay fotos de este tipo guardadas en este teléfono.');
       if (n > 0) SyncEngine.instance.run();
     } catch (e) {
@@ -2259,8 +2259,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     // 136-836: el subtítulo refleja los
                     // archivos pendientes REALES.
                     subtitulo: _archivosSinSubir > 0
-                        ? 'Hay $_archivosSinSubir archivo(s) sin '
-                            'subir que el respaldo no incluye'
+                        ? 'Hay $_archivosSinSubir '
+                            '${_archivosSinSubir == 1 ? 'archivo' : 'archivos'} '
+                            'sin subir que el respaldo no incluye'
                         : 'Guarda la base de datos para compartirla',
                     // 1.36 H-B3 (136-844): progreso y
                     // bloqueo mientras una operación larga

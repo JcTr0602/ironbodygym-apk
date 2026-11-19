@@ -581,8 +581,9 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  '⏳ $enCurso vale(s) aprobado(s) aquí, '
-                  'terminando de sincronizarse.',
+                  '⏳ $enCurso '
+                  '${enCurso == 1 ? 'vale aprobado' : 'vales aprobados'} '
+                  'aquí, terminando de sincronizarse.',
                   style: AppTexto.secundario,
                 ),
               );

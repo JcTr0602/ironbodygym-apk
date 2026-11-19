@@ -51,6 +51,10 @@ void main() {
     expect(src, contains('TipoAviso.exito'));
     expect(src, isNot(contains('withValues(alpha:')));
     expect(src, contains('Menor de 18: precio especial'));
-    expect(src, contains('día(s) vigentes'));
+    // Yunque 1.36 (C6-05): el plural ya es real («día
+    // vigente / días vigentes» según diasRest); la forma
+    // perezosa «día(s)» era el defecto corregido.
+    expect(src, contains('días vigentes'));
+    expect(src, isNot(contains('día(s)')));
   });
 }

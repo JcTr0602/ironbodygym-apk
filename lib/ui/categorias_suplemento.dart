@@ -221,7 +221,9 @@ class _CategoriasSuplementoScreenState
         context,
         titulo: 'Desactivar categoría',
         mensaje: '«${c['nombre'] ?? 'Sin nombre'}» tiene '
-            '${_conteos[id]} suplemento(s). Al desactivarla deja '
+            '${_conteos[id]} '
+            '${_conteos[id] == 1 ? 'suplemento' : 'suplementos'}. '
+            'Al desactivarla deja '
             'de ofrecerse en los selectores; los suplementos no '
             'se borran.',
         aceptar: 'Desactivar',

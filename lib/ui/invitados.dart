@@ -904,7 +904,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    '${_seleccion.length} seleccionado(s)',
+                    '${_seleccion.length} '
+                        '${_seleccion.length == 1 ? 'seleccionado' : 'seleccionados'}',
                     style: AppTexto.secundario
                         .copyWith(fontWeight: FontWeight.w700),
                   ),
@@ -1359,7 +1360,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         _chip('Caducado', AppColores.error)
                       else if (inv.caducaPronto)
                         _chip(
-                            'Caduca en ${inv.diasRestantes} día(s)',
+                            'Caduca en ${inv.diasRestantes} '
+                                '${inv.diasRestantes == 1 ? 'día' : 'días'}',
                             AppColores.alertaOscuro),
                       if (badge != null)
                         _chip(badge, AppColores.infoOscuro),
@@ -1448,7 +1450,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     Text(
                       '⭐ Plus hasta el '
                       '${inv.plusHasta != null ? fmtFecha(inv.plusHasta!.toIso8601String()) : '—'}'
-                      '${inv.plusDiasRestantes != null ? ' · quedan ${inv.plusDiasRestantes} día(s)' : ''}'
+                      '${inv.plusDiasRestantes != null ? ' · quedan ${inv.plusDiasRestantes} ${inv.plusDiasRestantes == 1 ? 'día' : 'días'}' : ''}'
                       '${inv.plusOrigen != null ? ' · ${inv.plusOrigen == 'cortesia' ? 'cortesía' : 'pago'}' : ''}',
                       style: AppTexto.secundario.copyWith(
                         color: inv.plusPorVencer
@@ -1464,7 +1466,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     if (inv.plusPorVencerPronto)
                       Text(
                         '⚠ El Plus vence en '
-                        '${inv.plusDiasRestantes} día(s): avísale '
+                        '${inv.plusDiasRestantes} '
+                            '${inv.plusDiasRestantes == 1 ? 'día' : 'días'}: avísale '
                         'antes de que se le acabe.',
                         style: AppTexto.secundario.copyWith(
                           color: AppColores.alertaOscuro,
@@ -3169,7 +3172,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         case 'activo':
           return '⭐ Activo hasta el '
               '${p.hasta != null ? fmtFecha(p.hasta!.toIso8601String()) : '—'}'
-              '${p.diasRestantes != null ? ' · quedan ${p.diasRestantes} día(s)' : ''}'
+              '${p.diasRestantes != null ? ' · quedan ${p.diasRestantes} ${p.diasRestantes == 1 ? 'día' : 'días'}' : ''}'
               '${p.origen != null ? ' · origen: ${p.origen == 'cortesia' ? 'cortesía' : 'pago'}' : ''}';
         case 'vencido':
           return 'Vencido el '
@@ -3225,7 +3228,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             Padding(
               padding: const EdgeInsets.only(top: AppEspacio.xs),
               child: Text(
-                '⚠ El Plus vence en ${p.diasRestantes} día(s): '
+                '⚠ El Plus vence en ${p.diasRestantes} '
+                    '${p.diasRestantes == 1 ? 'día' : 'días'}: '
                 'avísale antes de que se le acabe.',
                 style: AppTexto.cuerpo.copyWith(
                     color: AppColores.alertaOscuro,
@@ -3749,7 +3753,8 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
         mostrarSnack(context,
             'Se guardó una parte y ${quedan.length} '
             '${quedan.length == 1 ? 'clave quedó' : 'claves quedaron'} '
-            'pendiente(s) de publicar: se reintentan solas con '
+            '${quedan.length == 1 ? 'pendiente' : 'pendientes'} de '
+            'publicar: se reintentan solas con '
             'la próxima sincronización. Nada quedó a medias en '
             'silencio.',
             significado: SignificadoChip.alerta);

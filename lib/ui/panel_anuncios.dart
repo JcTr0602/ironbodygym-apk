@@ -939,7 +939,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               Text(
                 _elegidos.isEmpty
                     ? 'Ningún cliente elegido todavía'
-                    : '${_elegidos.length} cliente(s) elegido(s)',
+                    : '${_elegidos.length} '
+                        '${_elegidos.length == 1 ? 'cliente elegido' : 'clientes elegidos'}',
                 style: AppTexto.secundario,
               ),
               if (_cargandoClientes)

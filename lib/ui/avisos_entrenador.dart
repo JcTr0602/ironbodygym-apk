@@ -19,6 +19,7 @@ import 'skeleton.dart';
 import 'widgets.dart';
 import '../app_log.dart';
 import '../errores_sync.dart';
+import '../negocio.dart' show fmtFecha;
 
 class AvisosEntrenadorScreen extends StatefulWidget {
   const AvisosEntrenadorScreen({super.key});

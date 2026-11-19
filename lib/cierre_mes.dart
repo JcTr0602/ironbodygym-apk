@@ -250,12 +250,14 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
                   'teléfonos del staff. Sincroniza y reintenta: '
                   'el cierre no se firma a ciegas.'
               : atrasados > 0
-                  ? 'Hay $atrasados teléfono(s) en turno atrasados '
-                      'sin sincronizar: su trabajo puede no haber '
-                      'llegado al servidor todavía.'
+                  ? 'Hay $atrasados '
+                      '${atrasados == 1 ? 'teléfono' : 'teléfonos'} en '
+                      'turno atrasados sin sincronizar: su trabajo '
+                      'puede no haber llegado al servidor todavía.'
                   : sinRegistroEnTurno > 0
-                      ? 'Hay $sinRegistroEnTurno teléfono(s) EN '
-                          'TURNO sin ninguna sincronización '
+                      ? 'Hay $sinRegistroEnTurno '
+                          '${sinRegistroEnTurno == 1 ? 'teléfono' : 'teléfonos'} '
+                          'EN TURNO sin ninguna sincronización '
                           'registrada: no se puede cerrar sin '
                           'saber si su trabajo llegó.'
                       : 'Nada pendiente de subir y ningún '
@@ -272,9 +274,13 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
           '$pendientes operaciones sin subir en este teléfono',
         if (!telefonosVerificables)
           'No se pudo comprobar la sincronización de los teléfonos',
-        if (atrasados > 0) '$atrasados teléfono(s) en turno atrasados',
+        if (atrasados > 0)
+          '$atrasados ${atrasados == 1 ? 'teléfono' : 'teléfonos'} '
+              'en turno atrasados',
         if (sinRegistroEnTurno > 0)
-          '$sinRegistroEnTurno teléfono(s) en turno sin registro de sync',
+          '$sinRegistroEnTurno '
+              '${sinRegistroEnTurno == 1 ? 'teléfono' : 'teléfonos'} en '
+              'turno sin registro de sync',
       ],
       noVerificable: !telefonosVerificables,
       destinoId: 'sync',

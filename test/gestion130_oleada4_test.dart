@@ -284,10 +284,13 @@ void main() {
         botesAbiertos: 1,
         reservasVivas: 2,
       );
+      // Yunque 1.36 (C6-05): la expectativa se re-apunta al
+      // plural real; la forma perezosa «pomo(s)/bote(s)/
+      // reserva(s)» era el defecto corregido.
       expect(
           textoCuentasCascada(c),
-          'Se eliminan 2 pomo(s) con 34 dosis en total, 2 bote(s) y '
-          '2 reserva(s) pendiente(s). '
+          'Se eliminan 2 pomos con 34 dosis en total, 2 botes y '
+          '2 reservas pendientes. '
           'El historial de dosis vendidas se conserva.');
       const cero = (
         pomos: 0,
@@ -299,7 +302,7 @@ void main() {
       expect(textoCuentasCascada(cero), '');
       final m = mensajeConfirmacionCascada('Proteína Cascada', c);
       expect(m, contains('¿Eliminar "Proteína Cascada" del catálogo?'));
-      expect(m, contains('Se eliminan 2 pomo(s)'));
+      expect(m, contains('Se eliminan 2 pomos'));
       expect(mensajeConfirmacionCascada('X', cero),
           isNot(contains('Se eliminan')));
     });
@@ -334,7 +337,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
           find.textContaining(
-              'Se eliminan 2 pomo(s) con 34 dosis en total'),
+              'Se eliminan 2 pomos con 34 dosis en total'),
           findsOneWidget);
       expect(
           find.textContaining(

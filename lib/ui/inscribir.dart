@@ -661,8 +661,9 @@ class _InscribirScreenState extends State<InscribirScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                  'Ya existe(n) cliente(s) parecido(s):'),
+              Text(dups.length == 1
+                  ? 'Ya existe un cliente parecido:'
+                  : 'Ya existen clientes parecidos:'),
               const SizedBox(height: 8),
               for (final d in dups)
                 Text('• ${d['nombre']} (${d['_motivo']}'
@@ -1181,7 +1182,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                   .conversion!.medidas.isNotEmpty)
                                 Text(
                                   '• Trae ${widget.conversion!.medidas.length} '
-                                  'medida(s) autodeclaradas: el '
+                                  '${widget.conversion!.medidas.length == 1 ? 'medida autodeclarada' : 'medidas autodeclaradas'}: el '
                                   'servidor verifica cuáles son de '
                                   'este invitado y solo importa las '
                                   'confirmadas.',

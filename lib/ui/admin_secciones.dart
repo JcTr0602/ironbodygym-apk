@@ -227,7 +227,9 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                     dense: true,
                     title: Text('${t['nombre']}'),
                     subtitle: Text(
-                        '${t['n']} movimiento(s) — ${fmtMonto(t['total'])} CUP'),
+                        '${t['n']} '
+                        '${t['n'] == 1 ? 'movimiento' : 'movimientos'} '
+                        '— ${fmtMonto(t['total'])} CUP'),
                     onTap: () => _irYActualizar(DetallePendienteScreen(
                         trainerId: t['id'] as int,
                         nombre: '${t['nombre']}')),
@@ -1235,7 +1237,8 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
                                 Expanded(
                                   child: Text(
                                     '${_enTurnoSinFila.length} '
-                                    'teléfono(s) EN TURNO sin ninguna '
+                                    '${_enTurnoSinFila.length == 1 ? 'teléfono' : 'teléfonos'} '
+                                    'EN TURNO sin ninguna '
                                     'sincronización registrada '
                                     '(${_enTurnoSinFila.join(', ')}): su '
                                     'trabajo no consta en el servidor.',
@@ -1696,14 +1699,16 @@ class _VerificacionEspejoScreenState
             'El ciclo registró un error: ${det.error}. Los conteos '
                 'pueden no reflejar un ciclo completo.',
           if (desconocidas > 0)
-            'Verificación parcial: $desconocidas tabla(s) no se '
-                'pudieron contar y no entran en el resultado.',
+            'Verificación parcial: $desconocidas '
+                '${desconocidas == 1 ? 'tabla no se pudo' : 'tablas no se pudieron'} '
+                'contar y no entran en el resultado.',
           if (cambiadas == 0 && desconocidas == 0)
             'Sin cambios locales de cantidad tras el ciclo. Esto '
                 'no certifica contenido: dos espejos con el mismo '
                 'número de filas pueden diferir dentro.',
           if (cambiadas > 0)
-            'Cambios locales observados en $cambiadas tabla(s) '
+            'Cambios locales observados en $cambiadas '
+                '${cambiadas == 1 ? 'tabla' : 'tablas'} '
                 'tras el ciclo (cada fila muestra su delta). El '
                 'espejo local ya trae lo nuevo.',
         ].join('\n');

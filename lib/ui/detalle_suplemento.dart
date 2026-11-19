@@ -1838,11 +1838,15 @@ Future<CuentasCascada> cuentasCascadaSuplemento(int suplementoId) async {
 String textoCuentasCascada(CuentasCascada c) {
   final partes = <String>[];
   if (c.pomos > 0) {
-    partes.add('${c.pomos} pomo(s) con ${c.dosis} dosis en total');
+    partes.add('${c.pomos} ${c.pomos == 1 ? 'pomo' : 'pomos'} '
+        'con ${c.dosis} dosis en total');
   }
-  if (c.botes > 0) partes.add('${c.botes} bote(s)');
+  if (c.botes > 0) {
+    partes.add('${c.botes} ${c.botes == 1 ? 'bote' : 'botes'}');
+  }
   if (c.reservasVivas > 0) {
-    partes.add('${c.reservasVivas} reserva(s) pendiente(s)');
+    partes.add('${c.reservasVivas} '
+        '${c.reservasVivas == 1 ? 'reserva pendiente' : 'reservas pendientes'}');
   }
   if (partes.isEmpty) return '';
   final lista = partes.length == 1
@@ -1955,7 +1959,8 @@ Future<void> _eliminarSuplemento(
     final nVentas = await ventasEspejoDeSuplemento(id);
     if (nVentas > 0) {
       bloqueo =
-          'No se puede eliminar: tiene $nVentas venta(s) registrada(s).';
+          'No se puede eliminar: tiene $nVentas '
+              '${nVentas == 1 ? 'venta registrada' : 'ventas registradas'}.';
     } else {
       // Argón #9 (ALTO): el espejo solo trae ventas ya sincronizadas.
       // Una venta recién hecha vive en ops_queue (detrás del pull):
