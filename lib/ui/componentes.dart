@@ -447,6 +447,54 @@ class BotonSecundario extends StatelessWidget {
   }
 }
 
+/// 1.37 (CAMPO-G6): el botón circular de cobro rápido de las
+/// filas de clientes — círculo naranja de 48×48 con el icono
+/// de pagos. Nació en Listas (1.25 T116, objetivo de 48 de
+/// 136-243); la 1.37 lo comparte con el Directorio para que
+/// el listado general tenga la MISMA puerta de cobro por
+/// fila, sin una segunda copia del patrón visual. El flujo
+/// lo pone el llamador (permiso, bloqueo de Casa, diálogo
+/// completo y Preview con recibo): este botón solo es la
+/// puerta.
+class BotonCobroRapidoFila extends StatelessWidget {
+  final VoidCallback? onPressed;
+
+  const BotonCobroRapidoFila({super.key, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Cobrar',
+      child: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          gradient: AppColores.gradienteNaranja,
+          shape: BoxShape.circle,
+          // 1.29 D-18: valor exacto de la sombra del botón
+          // primario, escrito en el sitio.
+          boxShadow: [
+            BoxShadow(
+              color: AppColores.naranja.withValues(alpha: 0.35),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: const Icon(Icons.payments_rounded,
+              // Norma 2 (Argón): sobre la marca manda
+              // sobreMarca (6,32:1); el blanco daba 2,75:1.
+              color: AppColores.sobreMarca,
+              size: 22),
+        ),
+      ),
+    );
+  }
+}
+
 /// v1.2.4: acción destructiva (eliminar, anular, borrar). Rojo, para que
 /// nunca se confunda con la acción principal. Pedir confirmación antes.
 class BotonPeligro extends StatelessWidget {
