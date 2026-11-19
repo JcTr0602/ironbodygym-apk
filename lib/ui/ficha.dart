@@ -150,6 +150,11 @@ String etiquetaMetodoPagoFicha(Object? metodo) =>
 /// que toca) > acceso (sin acceso a la app y quien mira
 /// puede darlo) > cobrar (el gesto de siempre). La Cuenta
 /// a la Casa no cobra mensualidad: ninguna. Pura.
+/// 1.37 (CAMPO-G5): la barra fija ya no la usa para elegir
+/// entre renovar y cobrar — el primario es «Cobrar» siempre
+/// y «Renovar» va de secundario —; la función sigue
+/// decidiendo la prioridad de «Conciliar» en la barra y la
+/// acción de cualquier otra superficie que la consulte.
 String accionDelMomentoFicha({
   required bool esCasa,
   required bool vencido,
@@ -3173,41 +3178,66 @@ class _FichaScreenState extends State<FichaScreen> {
                                 style: AppTexto.secundario,
                               ),
                             ),
-                          SizedBox(
-                            width: double.infinity,
-                            // 1.36 FICHA (136-195): la barra
-                            // fija es LA acción principal y
-                            // dice la del momento (la misma
-                            // función pura de la compacta):
-                            // conciliar > renovar > cobrar.
-                            // La barra compacta ya no ofrece
-                            // una segunda primaria que la
-                            // contradiga.
-                            child: switch (accionDelMomentoFicha(
-                              esCasa: esCasa,
-                              vencido: vencido,
-                              hayTransferenciaPorConciliar:
-                                  _ultimaTransferenciaPorConciliar !=
-                                      null,
-                              esDueno: AuthService().isOwner,
-                              sinAcceso: false,
-                            )) {
-                              'conciliar' => BotonPrimario(
+                          // 1.37 (CAMPO-G5): la barra fija
+                          // reparte la acción del momento:
+                          // «Conciliar» sigue mandando SOLA
+                          // cuando toca (dinero cobrado y sin
+                          // verificar — su prioridad no se
+                          // toca); en el resto, el primario es
+                          // «Cobrar» SIEMPRE, también con el
+                          // cliente vencido, y la renovación
+                          // rápida queda como secundaria junto
+                          // a él en ese estado. Hasta la 1.36
+                          // el vencido SOLO tenía «Renovar»
+                          // (atajo de mensual en efectivo) y
+                          // el cobro completo — transferencia,
+                          // semana, quincena, otro monto — no
+                          // tenía botón en su ficha.
+                          // accionDelMomentoFicha se conserva
+                          // intacta y sigue decidiendo la
+                          // prioridad de conciliar.
+                          if (accionDelMomentoFicha(
+                                esCasa: esCasa,
+                                vencido: vencido,
+                                hayTransferenciaPorConciliar:
+                                    _ultimaTransferenciaPorConciliar !=
+                                        null,
+                                esDueno: AuthService().isOwner,
+                                sinAcceso: false,
+                              ) ==
+                              'conciliar')
+                            SizedBox(
+                              width: double.infinity,
+                              child: BotonPrimario(
                                   texto: 'Conciliar',
                                   icono: Icons.fact_check_rounded,
                                   onPressed: () =>
                                       _conciliarDesdeHistorial(
                                           _ultimaTransferenciaPorConciliar!)),
-                              'renovar' => BotonPrimario(
-                                  texto: 'Renovar',
-                                  icono: Icons.refresh_rounded,
-                                  onPressed: _renovar),
-                              _ => BotonPrimario(
-                                  texto: 'Cobrar',
-                                  icono: Icons.payments_rounded,
-                                  onPressed: _pagar),
-                            },
-                          ),
+                            )
+                          else
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: BotonPrimario(
+                                      texto: 'Cobrar',
+                                      icono: Icons.payments_rounded,
+                                      onPressed: _pagar),
+                                ),
+                                if (vencido) ...[
+                                  const SizedBox(
+                                      width: AppEspacio.sm),
+                                  SizedBox(
+                                    width: 136,
+                                    child: BotonSecundario(
+                                        texto: 'Renovar',
+                                        icono:
+                                            Icons.refresh_rounded,
+                                        onPressed: _renovar),
+                                  ),
+                                ],
+                              ],
+                            ),
                           // 1.34 Campo 2 (B-1, orden de Jc
                           // 2026-11-14): «Repetir último
                           // cobro» SALE de la ficha — en el
