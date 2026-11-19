@@ -477,7 +477,9 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
           ? precioOficialEn('CUP', precio, _tasaUsd)
           : null;
       buf.writeln(precio > 0
-          ? '💰 ${precio.toStringAsFixed(2)} $moneda'
+          // 1.37 (137-23, ADJ-09): el catálogo viaja fuera de
+          // la app: fmtMonto, no el `.00` crudo.
+          ? '💰 ${fmtMonto(precio)} $moneda'
               '${cup != null ? ' (≈ ${cup.toStringAsFixed(0)} CUP)' : ''}'
           : '💰 Consultar precio');
     }

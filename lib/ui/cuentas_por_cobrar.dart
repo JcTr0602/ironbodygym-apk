@@ -363,7 +363,8 @@ class _CuentasPorCobrarScreenState
             children: [
               Text('$nombreProd × $cant\n'
                   'Cliente: $nombreCli\n'
-                  'Total a cobrar: ${total.toStringAsFixed(2)} $moneda\n\n'
+                  // 1.37 (137-23, ADJ-09): fmtMonto, no el `.00` crudo.
+                  'Total a cobrar: ${fmtMonto(total)} $moneda\n\n'
                   'Se registrará como cobro normal y se saldará la deuda.'),
               const SizedBox(height: 12),
               SegmentedButton<String>(
