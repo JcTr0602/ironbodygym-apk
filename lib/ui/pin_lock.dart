@@ -77,6 +77,10 @@ class _PinLockScreenState extends State<PinLockScreen>
   @override
   void initState() {
     super.initState();
+    // 1.37 (137-04 · G06-31): mientras esta pantalla vive,
+    // la ventana es segura (FLAG_SECURE): el PIN no sale
+    // en capturas ni en la vista de recientes.
+    unawaited(PerfilService.ventanaSegura(true));
     // 1.28 (M5-A7/R1M5-4): si el PIN ya está en tiempo de
     // espera al abrir la pantalla, se dice desde el
     // principio (antes había que fallar una vez para
@@ -88,6 +92,10 @@ class _PinLockScreenState extends State<PinLockScreen>
 
   @override
   void dispose() {
+    // 1.37 (137-04): al salir del bloqueo, la ventana
+    // vuelve a ser normal (el resto de la app sí puede
+    // necesitar capturas, p. ej. las tarjetas).
+    unawaited(PerfilService.ventanaSegura(false));
     _temporizador?.cancel();
     _sacudida.dispose();
     super.dispose();

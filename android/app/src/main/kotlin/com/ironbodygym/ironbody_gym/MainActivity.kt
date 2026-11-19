@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -26,6 +27,16 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             if (call.method == "elapsedRealtime") {
                 result.success(SystemClock.elapsedRealtime())
+            } else if (call.method == "activarSeguro") {
+                // 1.37 (137-04): FLAG_SECURE mientras la
+                // pantalla de bloqueo del PIN está visible:
+                // ni capturas ni la vista de recientes la
+                // muestran.
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                result.success(null)
+            } else if (call.method == "desactivarSeguro") {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                result.success(null)
             } else {
                 result.notImplemented()
             }

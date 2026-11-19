@@ -276,6 +276,19 @@ class PerfilService {
     return _monoFallback.elapsedMilliseconds;
   }
 
+  /// 1.37 (137-04 · G06-31): ventana segura (FLAG_SECURE en
+  /// Android) mientras la pantalla de bloqueo está visible:
+  /// el PIN no aparece en capturas de pantalla ni en la
+  /// vista de apps recientes. Sin esto, el teclado del PIN
+  /// quedaba fotografiable como cualquier pantalla. En
+  /// plataformas sin el canal nativo se ignora en silencio.
+  static Future<void> ventanaSegura(bool activa) async {
+    try {
+      await _canalSeg.invokeMethod<void>(
+          activa ? 'activarSeguro' : 'desactivarSeguro');
+    } catch (_) {}
+  }
+
   /// Limpia todo el estado de bloqueo (expiró o se reinició).
   Future<void> _limpiarBloqueoPin(SharedPreferences p) async {
     // v1.3.2 (Argón #19): claves por usuario.
