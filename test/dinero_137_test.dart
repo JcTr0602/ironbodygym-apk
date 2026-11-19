@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/tiempo.dart';
+import 'package:ironbody_gym/ui/arqueo.dart';
 import 'package:ironbody_gym/ui/mi_dia.dart';
 
 import 'jornada_ayudas.dart';
@@ -105,6 +106,37 @@ void main() {
       await jornadaEsperar(tester, find.text('4000 CUP'));
       expect(find.text('4000 CUP'), findsOneWidget);
       expect(find.textContaining('Ef. 4000'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('137-12 · sello del arqueo con la liquidación en cola', () {
+    testWidgets('dice «EN COLA», no «LIQUIDADO»', (tester) async {
+      await jornadaPreparar(tester);
+      await jornadaSesionDueno(tester);
+      await tester.runAsync(() async {
+        final d = await LocalDb.instance.db;
+        await d.insert('ops_queue', {
+          'op_uuid': 'test-137-12-liq',
+          'tipo': 'liquidar_caja',
+          'payload': jsonEncode({
+            'entrenador_telegram_id': 969869611,
+            'moneda': 'CUP',
+            'monto': 900,
+          }),
+          'estado': 'pendiente',
+          'creada_ts': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        });
+      });
+      jornadaViewport(tester);
+      await tester.pumpWidget(const MaterialApp(
+          home: DetalleArqueoScreen(
+              telegramId: 969869611, nombre: 'Duany')));
+      await jornadaDrenar(tester, vueltas: 10);
+      await jornadaEsperar(tester, find.text('EN COLA'));
+      expect(find.text('EN COLA'), findsOneWidget);
+      expect(find.text('LIQUIDADO'), findsNothing,
+          reason: 'en cola no es un hecho confirmado');
       expect(tester.takeException(), isNull);
     });
   });

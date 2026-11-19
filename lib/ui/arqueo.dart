@@ -826,11 +826,19 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen> {
                                     style: AppTexto.subtitulo),
                                 const Spacer(),
                                 if (_uuidEnCola != null)
-                                  // (M2-BC C4) sello «LIQUIDADO»
-                                  // con micro-animación (escala +
+                                  // (M2-BC C4) sello con
+                                  // micro-animación (escala +
                                   // fundido en 350 ms) mientras la
                                   // liquidación de esta moneda sigue
                                   // en cola en este teléfono.
+                                  // 1.37 (137-12, ADJ-09 A2R1-D1):
+                                  // el sello decía «LIQUIDADO» en
+                                  // verde — un hecho final — cuando
+                                  // el servidor aún no confirma
+                                  // nada; ahora dice «EN COLA» en
+                                  // ámbar (pendiente, como manda la
+                                  // casa), y «LIQUIDADO» queda
+                                  // para lo confirmado.
                                   TweenAnimationBuilder<double>(
                                     tween:
                                         Tween(begin: 0.0, end: 1.0),
@@ -848,18 +856,18 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen> {
                                                 vertical: 3),
                                             decoration: BoxDecoration(
                                               border: Border.all(
-                                                  color:
-                                                      AppColores.exito,
+                                                  color: AppColores
+                                                      .alertaOscuro,
                                                   width: 1.6),
                                               borderRadius:
                                                   BorderRadius.circular(
                                                       AppRadio.sm),
                                             ),
-                                            child: Text('LIQUIDADO',
+                                            child: Text('EN COLA',
                                                 style: AppTexto.metadato
                                                     .copyWith(
                                                         color: AppColores
-                                                            .exito,
+                                                            .alertaOscuro,
                                                         fontWeight:
                                                             FontWeight
                                                                 .w800,
