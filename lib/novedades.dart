@@ -16,6 +16,18 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.36.0', [
+    '«Mes de cortesía» en la ficha del cliente: regala un mes con un toque, sin registrar un pago a mano —solo lo puede hacer el dueño, y queda asentado como cortesía, sin contar como ingreso ni en la nómina—',
+    'Al abrir la app te recibe el logo del gym: la marca de arranque es ahora el logo de Iron Body, no una imagen suelta',
+    'El Extracto ya no cuenta como ingreso lo que aún no se cobró: las ventas fiadas pendientes dejan de inflar el dinero del día y del mes; solo suma lo cobrado de verdad',
+    '«Fiados por cobrar» protege a los clientes protegidos: un entrenador ya no ve su nombre, su deuda ni el botón de cobro; esa lista solo enseña lo que cada quien puede ver',
+    '«Mi Turno Hoy» desaparece cuando no hay nada que mostrar: lo que está en cero ya no ocupa sitio en la pantalla principal',
+    'Buscar por teléfono funciona con cualquier tramo del número: escribes unos dígitos del medio y el cliente aparece, igual en el buscador y en la búsqueda rápida',
+    'Al eliminar un cliente, su acceso a la app de Clientes se revoca solo en el acto; al pasarlo a inactivo, revocar el acceso sigue siendo una acción aparte, cuando tú lo decidas',
+    'Los vales de premios se conceden entre 1 y 90 días, como acepta el servidor: ya no pueden nacer vales que después no se puedan canjear',
+    'Los errores se leen en lenguaje claro en toda la app: nada de textos técnicos ni códigos en pantalla cuando algo falla; la app dice qué pasó y qué hacer',
+    'El estado de la sincronización se dice una sola vez: salen las bandas repetidas de ocho pantallas, y desde Historial y Actividad ahora puedes enviar la tarjeta del cliente',
+  ]),
   Novedad('1.35.0', [
     'Fotos que nunca se pierden en silencio: ninguna foto sale de la cola sin que el servidor confirme que la recibió; si una subida se corta a mitad, la foto queda pendiente y visible en el Centro de Sincronización hasta que suba de verdad',
     'El estado de la sincronización se dice una sola vez en toda la app: la cabecera del Directorio se pliega y enseña el estado resumido, sin repetir el mismo aviso en cada pantalla',
