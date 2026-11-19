@@ -1,10 +1,12 @@
 /// 1.37 — carril Carnet, micro textos, búsqueda en Listas
 /// y CAMPO-G3. Cada grupo llega con su fila:
 /// - Contrato único de carnet (parte Gestión de SRV-02).
+/// - 137-24: búsqueda de Listas tolerante (tildes y tokens).
 library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/negocio.dart';
+import 'package:ironbody_gym/ui/listas.dart';
 
 void main() {
   group('contrato único de carnet (validarCarnet)', () {
@@ -38,6 +40,49 @@ void main() {
     test('se limpian los no dígitos antes de juzgar', () {
       expect(validarCarnet('950220 12345'), isTrue);
       expect(validarCarnet('95-02-20'), isTrue);
+    });
+  });
+
+  group('137-24 · coincideBusquedaListas tolerante', () {
+    test('sin tildes: «jose» encuentra a «José»', () {
+      expect(
+          coincideBusquedaListas({'nombre': 'José Pérez'}, 'jose'),
+          isTrue);
+      expect(
+          coincideBusquedaListas({'nombre': 'Jose Pérez'}, 'josé'),
+          isTrue);
+    });
+
+    test('por tokens en cualquier orden', () {
+      expect(
+          coincideBusquedaListas(
+              {'nombre': 'Juan Pérez'}, 'perez juan'),
+          isTrue);
+      expect(
+          coincideBusquedaListas(
+              {'nombre': 'Juan Pérez'}, 'PÉREZ   juan'),
+          isTrue);
+    });
+
+    test('un token ausente no coincide', () {
+      expect(
+          coincideBusquedaListas(
+              {'nombre': 'Juan Pérez'}, 'perez luis'),
+          isFalse);
+      expect(
+          coincideBusquedaListas({'nombre': 'José Pérez'}, 'pedro'),
+          isFalse);
+    });
+
+    test('la vía de dígitos del teléfono no cambia', () {
+      expect(
+          coincideBusquedaListas(
+              {'nombre': 'Ana', 'telefono': '58191577'}, '5819'),
+          isTrue);
+      expect(
+          coincideBusquedaListas(
+              {'nombre': 'Ana', 'telefono': '58191577'}, '9999'),
+          isFalse);
     });
   });
 }

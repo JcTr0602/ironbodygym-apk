@@ -22,6 +22,7 @@ import '../sync.dart';
 import '../cliente_protegido.dart';
 import '../errores_sync.dart';
 import 'acciones_acceso.dart';
+import 'actividad.dart';
 import 'app_bar.dart';
 import 'diagnostico_espejo_card.dart';
 import 'componentes.dart';
@@ -459,7 +460,11 @@ class _BuscarScreenState extends State<BuscarScreen>
         todosCache ??= await listaClientes('');
     // v1.0.15: búsqueda avanzada — también en notas.
     if (_enNotas && q.isNotEmpty) {
-      final nq = q.toLowerCase();
+      // 1.37 (137-24): la vía de notas casa como la de
+      // nombres — sin tildes en ambos lados («camion»
+      // encuentra «camión» en la nota). Era el residuo
+      // literal de la misma pieza que Listas.
+      final nq = sinTildes(q).toLowerCase();
       final todosL = await todos();
       if (gen != _gen) return;
       final vistos = <dynamic>{for (final c in r) c['id']};
@@ -468,7 +473,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final extra = todosL.where((c) =>
           !vistos.contains(c['id']) &&
           !esVistaProtegida(c) &&
-          '${c['notas'] ?? ''}'.toLowerCase().contains(nq));
+          sinTildes('${c['notas'] ?? ''}').toLowerCase().contains(nq));
       r = [...r, ...extra];
       r.sort(
           compararPorNombre);
