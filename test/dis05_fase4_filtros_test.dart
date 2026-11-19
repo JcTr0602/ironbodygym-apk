@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/tiempo.dart';
+import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/historial_ventas.dart';
 import 'package:ironbody_gym/ui/hoja_accion.dart';
 import 'package:ironbody_gym/ui/suplementos.dart';
@@ -177,7 +178,10 @@ void main() {
 
     // Abrir la hoja de filtros: el producto nace en «todos»
     // (la pista del campo, como el hint de hoy).
-    await tester.tap(find.byIcon(Icons.filter_list_rounded));
+    // 1.36 (136-119, decisión de Jc 2026-11-18): el glifo
+    // de «Filtros» es IconosCasa.filtros = tune_outlined,
+    // alineado con Clientes (antes filter_list_rounded).
+    await tester.tap(find.byIcon(IconosCasa.filtros));
     await _asentarHasta(tester,
         () => find.text('Producto').evaluate().isNotEmpty);
     expect(find.text('Todos los productos'), findsWidgets);

@@ -354,7 +354,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
 
   Widget _botonFiltrosAcceso() {
     return OutlinedButton.icon(
-      icon: const Icon(Icons.filter_list_rounded, size: 16),
+      icon: const Icon(IconosCasa.filtros, size: 16),
       // Yunque 1.34 (C2-5): resumen a 2 líneas (ver Auditoría).
       label: Text(_resumenFiltrosAcceso(),
           style: AppTexto.metadato,

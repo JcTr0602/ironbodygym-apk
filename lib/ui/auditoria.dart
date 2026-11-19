@@ -696,7 +696,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     return Tooltip(
       message: _resumenFiltrosAuditoria(),
       child: OutlinedButton.icon(
-      icon: const Icon(Icons.filter_list_rounded, size: 16),
+      icon: const Icon(IconosCasa.filtros, size: 16),
       // Yunque 1.34 (C2-5): la etiqueta-resumen admite 2
       // líneas en los seis botones de filtros plegados — a
       // 360 dp con texto 1.3 la cola (rango, actor) se

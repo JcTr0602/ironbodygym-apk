@@ -2079,7 +2079,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
   Widget _botonFiltros() {
     final n = _filtrosSecundariosActivos;
     return OutlinedButton.icon(
-      icon: const Icon(Icons.filter_list_rounded, size: 16),
+      icon: const Icon(IconosCasa.filtros, size: 16),
       label: Text(n > 0 ? 'Filtros · $n' : 'Filtros',
           style: AppTexto.metadato),
       style: OutlinedButton.styleFrom(

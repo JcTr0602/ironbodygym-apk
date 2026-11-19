@@ -1043,6 +1043,11 @@ class AppElevacion {
 /// destino inactivo/activo de la barra de pilares y
 /// activo/inactivo de un catálogo). Los conceptos sin
 /// entrada siguen con `Icons.*_rounded` directo.
+/// EXCEPCIÓN ÚNICA (136-119, decisión de Jc 2026-11-18):
+/// «Filtros» es `tune_outlined`, el glifo de Clientes —
+/// entre las dos apps manda la alineación del concepto,
+/// no la familia rounded de esta casa. No «corregir» a
+/// filter_list_rounded en una pasada futura.
 abstract final class IconosCasa {
   static const buscar = Icons.search_rounded;
   static const cerrar = Icons.close_rounded;
@@ -1051,7 +1056,7 @@ abstract final class IconosCasa {
   static const ajustes = Icons.settings_rounded;
   static const historial = Icons.history_rounded;
   static const notificaciones = Icons.notifications_rounded;
-  static const filtros = Icons.filter_list_rounded;
+  static const filtros = Icons.tune_outlined;
   static const sincronizar = Icons.sync_rounded;
   static const syncError = Icons.sync_problem_rounded;
   static const sinConexion = Icons.cloud_off_rounded;

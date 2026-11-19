@@ -254,7 +254,7 @@ class _ListaIncidenciasScreenState
               },
             ),
           IconButton(
-            icon: const Icon(Icons.filter_list_rounded),
+            icon: const Icon(IconosCasa.filtros),
             tooltip: 'Filtros',
             onPressed: _mostrarFiltros,
           ),
@@ -439,7 +439,7 @@ class _ListaIncidenciasScreenState
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setB) => HojaAccion(
           titulo: 'Filtros',
-          icono: Icons.filter_list_rounded,
+          icono: IconosCasa.filtros,
           cuerpo: Column(
             crossAxisAlignment:
                 CrossAxisAlignment.start,
