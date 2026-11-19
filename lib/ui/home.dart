@@ -1997,7 +1997,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
     return _VistaHoyEntrenador(
       bloquesHoy: _bloquesHoy,
-      finanzas: _tarjetaFinanciera(),
+      // 1.36 (136-1082): en cero y sin nada que atender,
+      // la tarjeta del entrenador no se construye.
+      finanzas: _miTurnoEnCero ? null : _tarjetaFinanciera(),
       alertas: _tiraAlertas(),
       onPersonalizar: _personalizarEstacion,
     ).secciones();
@@ -2175,6 +2177,38 @@ class _HomeScreenState extends State<HomeScreen>
     return textoActCorto(ultimo, ahoraUtcReal());
   }
 
+
+  /// 1.36 (136-1082, decisión de Jc 2026-11-18): la
+  /// tarjeta del entrenador («Mi Turno Hoy») se OCULTA
+  /// cuando no hay nada que atender — la regla de la
+  /// casa «en cero no aparece» (2026-11-14) aplicada a
+  /// esta tarjeta, como ya manda en la Zona 1 del dueño
+  /// (en doble cero no ocupa tarjeta). «Nada que
+  /// atender» es exacto: TODAS las cifras en cero
+  /// (cobrado hoy, a entregar en CUP y en USD, pagaron
+  /// el mes), sin turnos pasados sin resolver y con el
+  /// turno de hoy ya cerrado. Sin turno registrado hoy
+  /// la tarjeta QUEDA: «Abrir turno» es lo que hay que
+  /// atender al empezar el día. Un turno abierto o sin
+  /// cerrar también la conserva (cerrarlo es lo que hay
+  /// que atender). Con la tarjeta oculta, Mi Turno y Mi
+  /// Nómina siguen a un toque en el Pilar Negocio y el
+  /// Hub de Turnos conserva su «Abrir turno».
+  bool get _miTurnoEnCero {
+    if (_cobradoHoy != 0 ||
+        _pendiente != 0 ||
+        _pendienteUsd != 0 ||
+        _pagaronMes != 0) {
+      return false;
+    }
+    if (_turnosPendientes.isNotEmpty) return false;
+    final t = _turnoActual;
+    if (t == null) return false;
+    final estado = '${t['estado'] ?? ''}';
+    return estado != 'abierto_local' &&
+        estado != 'abierto_sincronizado' &&
+        estado != 'no_cerrado';
+  }
 
   /// v1.3.3: tarjeta financiera contextual por rol.
   /// Entrenador: "Mi Turno Hoy" con cobrado hoy + pendiente a
@@ -3687,7 +3721,10 @@ class _VistaHoyDueno extends StatelessWidget {
 /// construye en HomeScreen con lo de siempre.
 class _VistaHoyEntrenador extends StatelessWidget {
   final Set<String> bloquesHoy;
-  final Widget finanzas;
+  // 1.36 (136-1082): null cuando la tarjeta del
+  // entrenador no tiene nada que enseñar (en cero y sin
+  // nada que atender): la sección no existe.
+  final Widget? finanzas;
   final Widget alertas;
   final VoidCallback onPersonalizar;
 
@@ -3714,7 +3751,10 @@ class _VistaHoyEntrenador extends StatelessWidget {
         ),
       // Su tarjeta de turno y dinero (cobrado hoy, su
       // pendiente a entregar, pagaron el mes, su base).
-      if (bloquesHoy.contains('finanzas'))
+      // 1.36 (136-1082): con finanzas en null (tarjeta
+      // en cero, sin nada que atender) la sección no
+      // existe, ni siquiera como hueco.
+      if (finanzas != null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
@@ -3722,7 +3762,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: finanzas,
+              child: finanzas!,
             ),
           ),
         ),
