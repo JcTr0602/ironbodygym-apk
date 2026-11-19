@@ -925,8 +925,15 @@ void main() {
       expect(find.text('TOTAL A PAGAR'), findsOneWidget);
       // Yunque R5-M8-2: el total «A PAGAR» excluye al ya
       // liquidado (Duany, 4250): solo Gabriel (4300).
+      // 1.37 CAMPO-G7 (re-fijado): con las filas alineadas
+      // el neto de Gabriel es un importe exacto más, así
+      // que «4300 CUP» sale DOS veces (su neto y el total)
+      // y el «4250 CUP» de Duany solo UNA (su neto: si el
+      // total lo incluyera, sería 8550 y esto fallaría).
       expect(
-          find.text('${fmtMonto(4300)} CUP'), findsOneWidget);
+          find.text('${fmtMonto(4300)} CUP'), findsNWidgets(2));
+      expect(
+          find.text('${fmtMonto(4250)} CUP'), findsOneWidget);
       expect(find.text('✓ Liquidada'), findsOneWidget);
       expect(find.text('Sin liquidar'), findsOneWidget);
     });

@@ -85,7 +85,11 @@ void main() {
       expect(textos, isNot(contains(fmtMonto(8500))));
       expect(textos, isNot(contains(fmtMonto(250))));
       // La marca y el pie de la casa se conservan.
-      expect(textos, contains('IRON BODY GYM'));
+      // 1.37 CAMPO-G7 (re-fijado): la marca va dentro del
+      // logo completo (imagen, no texto); el título del
+      // cierre es el texto de cabecera que la acompaña.
+      expect(textos, contains('CIERRE DE NÓMINA'));
+      expect(find.byType(Image), findsOneWidget);
       expect(textos, contains('58191577'));
       expect(tester.takeException(), isNull);
     });
