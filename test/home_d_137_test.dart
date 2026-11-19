@@ -1,0 +1,281 @@
+/// 1.37 (HOME-D1…D13) — el rediseño de la pantalla
+/// principal adjudicado en ARGON-137-HOME, probado
+/// contra los fallos E1…E13:
+///
+/// - D2: el estilo tonal de la casa resuelve a
+///   secondaryContainer (nunca el naranja pleno del
+///   tema) y la variante rellena conserva la marca.
+/// - D8: el Dock del dueño a 360 dp enseña las 6
+///   etiquetas COMPLETAS y la celda de «Suplemento»
+///   es más ancha que la de «Pase» (flex por layout).
+/// - D9: la insignia de urgencias NO se pinta en el
+///   pilar activo y SÍ desde otro pilar.
+/// - D3/D5/D6/D10/D12/D13: contratos de fuente (la
+///   casa ya cubre así lo que el arnés no aterriza:
+///   fase4_mostrador, «contrato de fuente»). La Home
+///   ensamblada NO se monta aquí: su arnés (campo135)
+///   ya trae un fallo preexistente adjudicado en la
+///   integración (§3a F1, «Home en el cero») y el
+///   montaje repetido se bloquea en la BD; la geometría
+///   fina la juzga la compuerta visual del coordinador
+///   sobre capturas del banco.
+library;
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/ui/componentes.dart';
+import 'package:ironbody_gym/ui/diseno.dart';
+import 'package:ironbody_gym/ui/marco.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+String _fuente(String ruta) => File(ruta).readAsStringSync();
+
+void _testsD2() {
+  testWidgets('HOME-D2: el tonal de la casa es tonal '
+      'de verdad en los dos temas de producción', (t) async {
+    for (final tema in [AppTema.sol(), AppTema.tacticoOscuro()]) {
+      late BuildContext ctx;
+      await t.pumpWidget(MaterialApp(
+        theme: tema,
+        home: Builder(builder: (c) {
+          ctx = c;
+          return const SizedBox.shrink();
+        }),
+      ));
+      await t.pump(const Duration(milliseconds: 300));
+      final esquema = Theme.of(ctx).colorScheme;
+      final tonal = AppTema.estiloBotonTonal(ctx);
+      expect(tonal.backgroundColor?.resolve(<WidgetState>{}),
+          esquema.secondaryContainer,
+          reason: 'el tonal resuelve al contenedor '
+              'secundario del esquema, por brillo');
+      expect(tonal.backgroundColor?.resolve(<WidgetState>{}),
+          isNot(AppColores.naranja),
+          reason: 'el tonal NO hereda el naranja pleno '
+              'del tema (E2)');
+      expect(tonal.foregroundColor?.resolve(<WidgetState>{}),
+          esquema.onSecondaryContainer);
+      // La variante RELLENA conserva su tema de marca.
+      final relleno = Theme.of(ctx).filledButtonTheme.style;
+      expect(relleno?.backgroundColor?.resolve(<WidgetState>{}),
+          AppColores.naranja);
+      expect(relleno?.foregroundColor?.resolve(<WidgetState>{}),
+          AppColores.sobreMarca);
+    }
+  });
+
+  test('HOME-D2: los 11 usos tonales llevan el estilo '
+      'de la casa (contrato de fuente)', () {
+    const sitios = {
+      'lib/ui/congelaciones.dart': 1,
+      'lib/ui/ficha.dart': 1,
+      'lib/ui/ficha_congelacion.dart': 2,
+      'lib/ui/listas.dart': 1,
+      'lib/ui/por_decidir.dart': 1,
+      'lib/ui/servicios.dart': 1,
+      'lib/ui/servicios_admin.dart': 1,
+      'lib/ui/servicios_estadisticas.dart': 1,
+      'lib/ui/suplementos.dart': 2,
+    };
+    var total = 0;
+    sitios.forEach((ruta, esperado) {
+      final n = 'AppTema.estiloBotonTonal'
+          .allMatches(_fuente(ruta))
+          .length;
+      expect(n, esperado, reason: '$ruta: usos tonales '
+          'con el estilo de la casa');
+      total += n;
+    });
+    expect(total, 11);
+    // Y ningún FilledButton.tonal queda sin estilo en
+    // toda lib/ (cada tonal/tonalIcon va acompañado).
+    // El censo cuenta CONSTRUCTORES (con paréntesis),
+    // no las menciones en comentarios.
+    var tonales = 0;
+    final patron = RegExp(r'FilledButton\.tonal(Icon)?\(');
+    for (final f in Directory('lib/ui')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))) {
+      tonales += patron.allMatches(f.readAsStringSync()).length;
+    }
+    expect(tonales, 11,
+        reason: 'el censo de tonales sigue siendo 11');
+  });
+}
+
+void _testsD8D9() {
+  testWidgets('HOME-D8: Dock del dueño a 360 dp con '
+      'las 6 etiquetas completas y flex por layout',
+      (t) async {
+    t.view.physicalSize = const Size(360, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+      theme: AppTema.tacticoOscuro(),
+      home: Scaffold(
+        body: Column(children: [
+          DockMostrador(
+            esDueno: true,
+            onCobrar: () {},
+            onServicio: () {},
+            onPase: () {},
+            onInscribir: () {},
+            onSuplemento: () {},
+            onGasto: () {},
+          ),
+        ]),
+      ),
+    ));
+    await t.pump();
+    for (final etiqueta in [
+      'Cobrar',
+      'Servicio',
+      'Pase',
+      'Inscribir',
+      'Suplemento',
+      'Gasto',
+    ]) {
+      expect(find.text(etiqueta), findsOneWidget,
+          reason: 'etiqueta completa: $etiqueta');
+    }
+    expect(find.text('Suplem.'), findsNothing);
+    // El reequilibrio es de LAYOUT: la celda de la
+    // etiqueta larga es más ancha que la de la corta.
+    final anchoSuplemento =
+        t.getSize(find.byKey(const ValueKey('dock-suplemento'))).width;
+    final anchoPase =
+        t.getSize(find.byKey(const ValueKey('dock-pase'))).width;
+    expect(anchoSuplemento, greaterThan(anchoPase),
+        reason: 'flex 8 (Suplemento) > flex 4 (Pase)');
+    expect(t.takeException(), isNull,
+        reason: 'el Dock no desborda a 360 dp');
+  });
+
+  testWidgets('HOME-D9: la insignia de urgencias se '
+      'suprime en el pilar activo y vive en los demás',
+      (t) async {
+    Widget barra(int activo) => MaterialApp(
+          theme: AppTema.tacticoOscuro(),
+          home: Scaffold(
+            bottomNavigationBar: BarraPilares(
+              activo: activo,
+              esDueno: true,
+              urgencias: 5,
+              onTap: (_) {},
+            ),
+          ),
+        );
+    await t.pumpWidget(barra(0));
+    await t.pump();
+    expect(find.text('5'), findsNothing,
+        reason: 'en Mostrador (activo) la insignia no '
+            'se anuncia a sí misma (E9)');
+    await t.pumpWidget(barra(1));
+    await t.pump();
+    expect(find.text('5'), findsOneWidget,
+        reason: 'desde Clientes el conteo reaparece '
+            'intacto');
+  });
+}
+
+void _testsContratosFuente() {
+  test('HOME-D3/D5/D13/D10/D12/D1: contratos de fuente '
+      'de home.dart', () {
+    final home = _fuente('lib/ui/home.dart');
+    // D3: ningún rótulo de zona con numeración literal.
+    expect(home.contains("'1 ·"), isFalse);
+    expect(home.contains("'2 ·"), isFalse);
+    expect(home.contains("'3 ·"), isFalse);
+    expect(home.contains('_etiquetaZona(\'El dinero de hoy\''),
+        isTrue);
+    expect(home.contains('_etiquetaZona(\'Requiere tu acción\''),
+        isTrue);
+    expect(home.contains('_etiquetaZona(\'Tu semana y tu mes\''),
+        isTrue);
+    // D5: fuera los dos w800 fuera de escala.
+    expect(home.contains('FontWeight.w800'), isFalse,
+        reason: 'ningún w800 en home.dart (E5)');
+    expect(home.contains('fontSize: 36'), isFalse);
+    expect(home.contains('fontSize: 21'), isFalse);
+    // D13: cero AlertDialog crudos; los diálogos van
+    // sobre DialogoApp.
+    expect('AlertDialog('.allMatches(home).length, 0,
+        reason: 'los 6 diálogos van sobre DialogoApp');
+    expect('DialogoApp('.allMatches(home).length,
+        greaterThanOrEqualTo(6));
+    // D6: mini-celdas con IntrinsicHeight + stretch.
+    expect(home.contains('IntrinsicHeight('), isTrue);
+    expect(home.contains('CrossAxisAlignment.stretch'), isTrue);
+    // D10: «Abrir turno» sobre exitoOscuro y el chip
+    // sobre ChipEstado; fuera el radio 20 artesanal.
+    expect(home.contains('backgroundColor: AppColores.exitoOscuro'),
+        isTrue);
+    expect(home.contains('AppColores.exitoTexto(context)'), isTrue,
+        reason: 'valores con el token de texto por brillo');
+    expect(home.contains('AppColores.alertaTexto(context)'), isTrue);
+    expect(home.contains('ChipEstado('), isTrue);
+    expect(home.contains('BorderRadius.circular(20)'), isFalse);
+    expect(home.contains('Abierto ✓'), isFalse);
+    expect(home.contains('Cerrado ⏳'), isFalse);
+    // D12: el estado cero del entrenador existe con su
+    // clave y su puerta a Turnos.
+    expect(home.contains("ValueKey('hoy-entrenador-cero')"),
+        isTrue);
+    expect(home.contains('Día en cero por ahora'), isTrue);
+    // D1: la anatomía única existe y las filas de
+    // atención y de WhatsApp pasan por ella.
+    expect(home.contains('Widget _filaZona('), isTrue);
+    expect('_filaZona('.allMatches(home).length,
+        greaterThanOrEqualTo(3),
+        reason: 'atención, WhatsApp y la definición');
+    // Buzón B: la clave hoy-buzon sobrevive.
+    expect(home.contains("ValueKey('hoy-buzon')"), isTrue);
+    // D7: la semana va sobre la pieza de la casa y el
+    // verde artesanal salió de home.dart.
+    expect(home.contains('GraficoBarrasDiarias('), isTrue);
+    expect(home.contains('AppColores.exitoTexto'), isTrue,
+        reason: 'sanity: la lectura de fuente funciona');
+  });
+
+  test('HOME-D4: la fila de arqueo ya no repite el '
+      '«por recoger» del total (contrato de fuente)', () {
+    final pd = _fuente('lib/ui/por_decidir.dart');
+    expect(pd.contains("por recoger'"), isFalse,
+        reason: 'ningún título de fila cierra en '
+            '«por recoger»');
+    expect(pd.contains("'Efectivo de \${e['nombre'] ?? ''}'"),
+        isTrue);
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'dummy');
+  });
+
+  setUp(() async {
+    final dir = await getDatabasesPath();
+    final dbPath = p.join(dir, 'ironbody.db');
+    try {
+      await File(dbPath).delete();
+    } catch (_) {}
+    await LocalDb.resetParaTest();
+    await LocalDb.instance.db;
+  });
+
+  _testsD2();
+  _testsD8D9();
+  _testsContratosFuente();
+}
