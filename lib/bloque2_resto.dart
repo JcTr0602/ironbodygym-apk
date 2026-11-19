@@ -214,6 +214,32 @@ Future<List<Map<String, dynamic>>> historialEntregasC1(
   return filas;
 }
 
+/// 1.37 (H4): telegram_ids con ALGUNA fila en el libro C1
+/// (local + espejo fusionados por op_uuid). Sirve para
+/// encontrar al entrenador que SOLO tiene recogida
+/// registrada — sin pagos en la lista de pendientes —:
+/// su exceso «recogido sin aplicar» no puede depender de
+/// que aparezca en la lista por otra vía.
+Future<List<int>> entrenadoresConEntregasC1() async {
+  final d = await LocalDb.instance.db;
+  final locales = await d.query('entregas_efectivo');
+  List<Map<String, dynamic>> espejo = const [];
+  try {
+    espejo =
+        await LocalDb.instance.allMirror('espejo_entregas_efectivo');
+  } catch (_) {}
+  final fusion = fusionarEntregasEfectivo(
+      locales.map((r) => Map<String, dynamic>.from(r)).toList(),
+      espejo);
+  final tids = <int>{};
+  for (final e in fusion) {
+    final t =
+        LocalDb.normalizarTelegramId(e['entrenador_telegram_id']);
+    if (t != null && t > 0) tids.add(t);
+  }
+  return tids.toList();
+}
+
 /// Registra una entrega C1 (solo dueño): libro local + op
 /// `liquidar_entrega_efectivo` en UNA transacción, y push en segundo
 /// plano. Lanza si no es dueño, si el monto no es positivo o si

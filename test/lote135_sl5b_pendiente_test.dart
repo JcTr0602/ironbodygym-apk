@@ -9,7 +9,8 @@
 /// - G04-3: en la tarjeta del entrenador solo la acción
 ///   principal ocupa espacio permanente; las ocasionales
 ///   van plegadas tras un control que las resume, y al
-///   desplegarlo están las cinco acciones.
+///   desplegarlo están las seis acciones (la 1.37 sumó
+///   «Registrar recogida…» al pliegue: «Más acciones (5)»).
 ///
 /// Arnés: el de gestion129_oleada2 (FFI + sesión de
 /// mentira + bombeo real intercalado).
@@ -215,7 +216,7 @@ void main() {
 
   group('G04-3 · acciones ocasionales plegadas', () {
     testWidgets('solo la principal ocupa espacio permanente; '
-        'desplegando el control están las cinco', (tester) async {
+        'desplegando el control están las seis', (tester) async {
       await _abrirPendiente(tester, conPendiente: true);
       // La tarjeta del entrenador arranca plegada: se abre.
       await tester.tap(find.text('Gabriel'));
@@ -228,26 +229,33 @@ void main() {
       // La principal, visible sin desplegar nada más.
       expect(find.textContaining('Cobrar todo'), findsOneWidget);
       // Las ocasionales NO ocupan espacio permanente.
+      // (1.37 H4: «Registrar recogida…» aparece UNA vez —
+      // la puerta de pantalla al pie de la lista, siempre
+      // visible para el dueño; la de la tarjeta sigue
+      // plegada y no cuenta.)
+      expect(find.text('Registrar recogida…'), findsOneWidget);
       expect(find.text('Cobrar parcial'), findsNothing);
       expect(find.text('Liquidar con arrastre…'), findsNothing);
       expect(find.text('Liquidar en arqueo…'), findsNothing);
       expect(find.text('Cuadre a WhatsApp'), findsNothing);
       // El control que las resume, presente.
       // F02-HE (z20_sl5-4): con su texto COMPLETO, incluido
-      // el contador «(4)» que pinta el producto — un
+      // el contador «(5)» que pinta el producto — un
       // textContaining parcial aceptaba cualquier contador
-      // o ninguno.
-      expect(find.text('Más acciones (4)'), findsOneWidget,
-          reason: 'el control resume las CUATRO acciones '
+      // o ninguno. (1.37 H4: la quinta acción plegada es
+      // «Registrar recogida…».)
+      expect(find.text('Más acciones (5)'), findsOneWidget,
+          reason: 'el control resume las CINCO acciones '
               'ocultas y lo dice entero');
-      final control = find.text('Más acciones (4)');
+      final control = find.text('Más acciones (5)');
       await tester.ensureVisible(control);
       await tester.tap(control);
       await _pumpReal(tester, vueltas: 6);
-      // Desplegado: las cinco acciones, ninguna perdida
+      // Desplegado: las seis acciones, ninguna perdida
       // (se desplaza la lista hasta cada una: fuera del
       // viewport la lista perezosa no las construye).
       for (final etiqueta in [
+        'Registrar recogida…',
         'Cobrar parcial',
         'Liquidar con arrastre…',
         'Liquidar en arqueo…',
@@ -260,7 +268,13 @@ void main() {
               find.byType(ListView).first, const Offset(0, -200));
           await _pumpReal(tester, vueltas: 3);
         }
-        expect(find.text(etiqueta), findsOneWidget);
+        // (1.37 H4: la recogida está dos veces a la vista —
+        // la de la tarjeta desplegada y la puerta de
+        // pantalla del pie.)
+        expect(find.text(etiqueta),
+            etiqueta == 'Registrar recogida…'
+                ? findsNWidgets(2)
+                : findsOneWidget);
       }
       expect(find.textContaining('Cobrar todo'), findsWidgets);
     });

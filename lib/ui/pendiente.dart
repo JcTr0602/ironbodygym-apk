@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import '../auth.dart';
 import '../bloque2_resto.dart';
 import '../cobro_parcial.dart';
+import '../entrenador_identidad.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
@@ -24,6 +25,7 @@ import 'app_bar.dart';
 import 'arqueo.dart';
 import 'hoja_cobrar_parcial.dart';
 import 'hoja_liquidar.dart';
+import 'recogida.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'skeleton.dart';
@@ -65,6 +67,20 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // para la línea «Saldo de cobros parciales» de su
   // tarjeta y para enrutar su «Cobrar todo».
   Map<String, double> _arrastresCup = {};
+  // 1.37 (H4): exceso «recogido sin aplicar» por entrenador
+  // (clave: trainerTelegramId en texto): la parte de lo
+  // recogido (libro C1) que aún no tiene pagos que la
+  // cubran. Se muestra con su monto; nunca es un pendiente
+  // negativo silencioso tras el piso 0.
+  Map<String, double> _excesosCup = {};
+  // 1.37 (H4): tarjetas sintéticas de entrenadores que SOLO
+  // tienen recogida registrada (sin pagos ni arrastre en la
+  // lista): su «Cobrar todo» no confirma nada, solo explica.
+  Set<String> _soloExceso = {};
+  // 1.37 (H4): candado anti-doble-toque de la recogida (el
+  // patrón de Admin: la serialización de datos no
+  // deduplica dos registros tecleados a mano).
+  bool _recogidaEnCurso = false;
   bool _cargando = true;
   bool _confirmando = false;
   // 1.36 H-B2 (136-679): el fallo de carga se declara (sin
@@ -160,6 +176,48 @@ class _PendienteScreenState extends State<PendienteScreen> {
           dias: const [],
         ));
       }
+      // 1.37 (H4): exceso «recogido sin aplicar» por
+      // entrenador — lo que el libro C1 descuenta por encima
+      // de su lista visible y de su arrastre. Quien SOLO
+      // tiene recogida (ni pagos ni arrastre: no sale de
+      // pagosPendientesDetalle) recibe tarjeta sintética,
+      // como la de solo-arrastre, para que el exceso nunca
+      // quede invisible tras el piso 0 del pendiente.
+      final excesos = <String, double>{};
+      final soloExceso = <String>{};
+      for (final e in lista) {
+        final t = int.tryParse(e.trainerTelegramId);
+        if (t == null) continue;
+        final ex = excesoRecogidoSinAplicar(
+          contribucionLibro: await contribucionLibroC1(t),
+          listadoCup: e.totalPorMoneda('CUP'),
+          arrastreCup: arrastres[e.trainerTelegramId] ?? 0,
+        );
+        if (ex > 0.01) excesos[e.trainerTelegramId] = ex;
+      }
+      final enLista = {for (final e in lista) e.trainerTelegramId};
+      Map<int, String> canon = const {};
+      for (final t in await entrenadoresConEntregasC1()) {
+        final clave = '$t';
+        if (enLista.contains(clave)) continue;
+        if (t == auth.telegramId) continue;
+        // Sin lista ni arrastre: la contribución entera del
+        // libro es exceso sin aplicar (fórmula con 0 y 0).
+        final contribucion = await contribucionLibroC1(t);
+        if (contribucion <= 0.01) continue;
+        if (canon.isEmpty) {
+          canon = await nombresCanonEntrenadores();
+        }
+        excesos[clave] = contribucion;
+        soloExceso.add(clave);
+        lista.add(EntrenadorPendiente(
+          nombre: (canon[t] ?? '').isNotEmpty
+              ? canon[t]!
+              : 'Entrenador',
+          trainerTelegramId: clave,
+          dias: const [],
+        ));
+      }
       double brutoCup = 0;
       for (final e in lista) {
         brutoCup += e.totalPorMoneda('CUP');
@@ -173,6 +231,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _crudos = crudos;
           _entrenadores = lista;
           _arrastresCup = arrastres;
+          _excesosCup = excesos;
+          _soloExceso = soloExceso;
           _totalUsd = usd;
           _totalAutoritativoCup = autCup;
           _ajusteNetoCup = ajusteCup.abs() > 0.01 ? ajusteCup : 0;
@@ -1071,27 +1131,126 @@ class _PendienteScreenState extends State<PendienteScreen> {
     );
   }
 
+  /// 1.37 (H4): registrar la recogida de ESTE entrenador
+  /// desde su tarjeta. El pendiente que prellena el diálogo
+  /// es el delta C1 vigente (ya descuenta el libro).
+  Future<void> _registrarRecogidaDe(EntrenadorPendiente ent) async {
+    if (!_esDueno || _recogidaEnCurso) return;
+    final tid = int.tryParse(ent.trainerTelegramId);
+    if (tid == null) {
+      mostrarSnack(context, 'No se pudo registrar: falta el entrenador', significado: SignificadoChip.error);
+      return;
+    }
+    _recogidaEnCurso = true;
+    try {
+      final pendiente = await pendienteDeltaC1(tid);
+      if (!mounted) return;
+      final ok = await mostrarRegistrarRecogida(context,
+          trainerId: tid, nombre: ent.nombre, pendiente: pendiente);
+      if (ok && mounted) await _cargar();
+    } finally {
+      _recogidaEnCurso = false;
+    }
+  }
+
+  /// 1.37 (H4): registrar una recogida eligiendo entrenador
+  /// del roster COMPLETO — también quien aún no subió
+  /// ningún pago (el caso central del diseño de Jc: recoge
+  /// el dinero en la tarde y se va; los pagos llegan
+  /// después y el neto descuenta solo).
+  Future<void> _registrarRecogidaGeneral() async {
+    if (!_esDueno || _recogidaEnCurso) return;
+    _recogidaEnCurso = true;
+    try {
+      final opcion = await mostrarSelectorRecogida(context);
+      if (opcion == null || !mounted) return;
+      final ok = await mostrarRegistrarRecogida(context,
+          trainerId: opcion.telegramId,
+          nombre: opcion.nombre,
+          pendiente: opcion.pendiente);
+      if (ok && mounted) await _cargar();
+    } finally {
+      _recogidaEnCurso = false;
+    }
+  }
+
+  /// 1.37 (H4): la puerta de pantalla de la recogida —
+  /// visible SIEMPRE para el dueño en esta vista, también
+  /// con la lista vacía: el entrenador que aún no sube sus
+  /// pagos no tiene tarjeta donde colgar la acción.
+  Widget _entradaRecogida() {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppEspacio.md),
+      child: Tarjeta(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.handshake_rounded,
+                    color: AppColores.naranja, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('¿Te entregaron dinero en mano?',
+                      style: AppTexto.subtitulo),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Registra la recogida aunque el entrenador aún no '
+              'haya subido sus pagos: se descuenta solo cuando '
+              'sincronice.',
+              style: AppTexto.metadato,
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.handshake_rounded, size: 18),
+                label: const Text('Registrar recogida…'),
+                onPressed:
+                    _confirmando ? null : _registrarRecogidaGeneral,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColores.textoNaranja(context),
+                  side: const BorderSide(color: AppColores.naranja),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// v1.3.0 (Pendiente v2): Entrenador > Días.
   Widget _listaDueno() {
     if (_entrenadores.isEmpty) {
       return ListView(
         padding: const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
-        children: const [
-          Padding(
+        children: [
+          const Padding(
             padding: EdgeInsets.only(top: AppEspacio.xxl),
             child: Text(
                 'Nada pendiente de recoger.',
                 textAlign: TextAlign.center,
                 style: AppTexto.secundario),
           ),
+          // 1.37 (H4): la recogida se puede registrar aunque
+          // no haya NADA pendiente (el entrenador aún no
+          // subió sus pagos): la puerta no depende de la
+          // lista.
+          _entradaRecogida(),
         ],
       );
     }
     return ListView.builder(
       padding:
           const EdgeInsets.symmetric(horizontal: AppEspacio.lg, vertical: AppEspacio.xs),
-      itemCount: _entrenadores.length,
+      // 1.37 (H4): +1 = la puerta de recogida al pie.
+      itemCount: _entrenadores.length + 1,
       itemBuilder: (ctx, i) {
+        if (i == _entrenadores.length) return _entradaRecogida();
         // (M2-BC C3) porción del total CUP a recoger (con
         // arrastres) que le corresponde a este entrenador.
         final totalGeneral = _entrenadores.fold<double>(
@@ -1111,6 +1270,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
         // 1.26.1: arrastre vivo y cobro parcial.
         arrastreCup:
             _arrastresCup[_entrenadores[i].trainerTelegramId] ?? 0,
+        // 1.37 (H4): exceso «recogido sin aplicar» y la
+        // acción de registrar recogida desde la tarjeta.
+        excesoCup:
+            _excesosCup[_entrenadores[i].trainerTelegramId] ?? 0,
+        onRegistrarRecogida: () =>
+            _registrarRecogidaDe(_entrenadores[i]),
         onCobrarParcial: () =>
             _abrirCobrarParcial(_entrenadores[i]),
         onConfirmarDia: (dia) => _confirmarPorIds(
@@ -1121,6 +1286,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _entrenadores[i].trainerTelegramId,
         ),
         onConfirmarTodo: () {
+          // 1.37 (H4): tarjeta de SOLO recogida: no hay
+          // pagos que confirmar — lo recogido se aplica
+          // solo cuando el entrenador sincronice. Nada de
+          // empujarla al mensaje de USD ni a una
+          // confirmación vacía.
+          if (_soloExceso
+              .contains(_entrenadores[i].trainerTelegramId)) {
+            mostrarSnack(context, 'Aún no hay pagos de ${_entrenadores[i].nombre} que cubran lo recogido: se descuenta solo cuando sincronice.', significado: SignificadoChip.info);
+            return;
+          }
           // 1.26.1 (Argón, Cobrar Parcial punto 1): con
           // saldo de arrastre vivo, «Cobrar todo» NO va
           // por confirmar_entrega (dejaría el arrastre
@@ -1222,6 +1397,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
       buf.writeln(
           '• Saldo de cobros parciales: ${fmtMonto(arrastre)} CUP');
     }
+    // 1.37 (H4): lo ya recogido y aún sin aplicar se nombra
+    // (NO se suma al total: ya está en mano del dueño, no
+    // es pendiente del entrenador).
+    final exceso = _excesosCup[ent.trainerTelegramId] ?? 0;
+    if (exceso > 0.01) {
+      buf.writeln(
+          '• Recogido sin aplicar: ${fmtMonto(exceso)} CUP');
+    }
     buf.write('Total: ${fmtMonto(totalCup + arrastre)} CUP');
     if (totalUsd > 0) {
       buf.write(' + ${fmtMonto(totalUsd)} USD');
@@ -1246,6 +1429,13 @@ class _EntrenadorCard extends StatelessWidget {
   /// cobrar parcialmente con monto tecleado.
   final double arrastreCup;
   final VoidCallback onCobrarParcial;
+
+  /// 1.37 (H4): exceso «recogido sin aplicar» del libro
+  /// C1 (lo recogido que aún no tiene pagos que lo cubran)
+  /// y la acción de registrar una recogida desde la
+  /// tarjeta.
+  final double excesoCup;
+  final VoidCallback onRegistrarRecogida;
 
   /// 1.25 T70: liquidar en el arqueo de ESTE entrenador
   /// sin salir a buscar la pantalla (el paso final del
@@ -1272,8 +1462,10 @@ class _EntrenadorCard extends StatelessWidget {
     required this.onLiquidar,
     required this.onLiquidarArrastre,
     required this.onCobrarParcial,
+    required this.onRegistrarRecogida,
     this.porcion = 0,
     this.arrastreCup = 0,
+    this.excesoCup = 0,
     this.detalleVentas = const {},
   });
 
@@ -1333,7 +1525,11 @@ class _EntrenadorCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(n == 0
-                ? 'Solo saldo de cobros parciales'
+                ? (excesoCup > 0.01 && arrastreCup > 0.01
+                    ? 'Saldo de cobros parciales y recogida anticipada'
+                    : excesoCup > 0.01
+                        ? 'Recogida anticipada sin pagos que la cubran'
+                        : 'Solo saldo de cobros parciales')
                 : '$n pago${n == 1 ? '' : 's'} sin entregar'),
             // (M2-BC C3) urgencia visible: la antigüedad del
             // día más viejo sin entregar, coloreada por nivel
@@ -1438,6 +1634,19 @@ class _EntrenadorCard extends StatelessWidget {
                     colorMonto: AppColores.textoNaranja(context),
                   ),
                 ],
+                // 1.37 (H4): lo recogido que aún no tiene
+                // pagos que lo cubran se VE con su monto —
+                // nunca un pendiente negativo silencioso
+                // tras el piso 0.
+                if (excesoCup > 0.01) ...[
+                  FilaLibro(
+                    icono: Icons.handshake_rounded,
+                    colorIcono: AppColores.textoNaranja(context),
+                    concepto: 'Recogido sin aplicar',
+                    monto: '${fmtMonto(excesoCup)} CUP',
+                    colorMonto: AppColores.textoNaranja(context),
+                  ),
+                ],
                 // La acción principal («Cobrar todo»)
                 // queda visible; las ocasionales van
                 // PLEGADAS tras un solo control que las
@@ -1460,8 +1669,29 @@ class _EntrenadorCard extends StatelessWidget {
                   ),
                 ),
                 _PliegueAcciones(
-                  titulo: 'Más acciones (4)',
+                  titulo: 'Más acciones (5)',
                   children: [
+                    // 1.37 (H4): registrar lo que el
+                    // entrenador entrega en mano, sin salir
+                    // de su tarjeta (con sobregiro permitido:
+                    // la anticipada es el caso central).
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.handshake_rounded,
+                            size: 18),
+                        label: const Text('Registrar recogida…'),
+                        onPressed:
+                            confirmando ? null : onRegistrarRecogida,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor:
+                              AppColores.textoNaranja(context),
+                          side: const BorderSide(
+                              color: AppColores.naranja),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
                     if (totalCup > 0 || arrastreCup > 0.01) ...[
                       SizedBox(
                         width: double.infinity,
@@ -1541,7 +1771,7 @@ class _EntrenadorCard extends StatelessWidget {
 }
 
 /// (SL-5B G04-3) Pliegue de acciones ocasionales: un
-/// solo control con el resumen («Más acciones (4)») y
+/// solo control con el resumen («Más acciones (5)») y
 /// las acciones solo existen en el árbol al desplegarlo
 /// — nada de opciones sueltas ocupando espacio
 /// permanente (regla de Jc 2026-11-13).
