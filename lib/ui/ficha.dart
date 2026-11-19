@@ -1371,17 +1371,17 @@ class _FichaScreenState extends State<FichaScreen> {
   /// que el toque entró).
   bool _fotoDialogoEnCurso = false;
 
-  Future<void> _pagar({bool repetir = false}) async {
+  Future<void> _pagar() async {
     if (_cobroDialogoEnCurso) return;
     _cobroDialogoEnCurso = true;
     try {
-      await _pagarFlujo(repetir: repetir);
+      await _pagarFlujo();
     } finally {
       _cobroDialogoEnCurso = false;
     }
   }
 
-  Future<void> _pagarFlujo({bool repetir = false}) async {
+  Future<void> _pagarFlujo() async {
     final c = _c;
     if (c == null) return;
     // 1.24 Bloque 3: permiso operativo al tocar.
@@ -1397,47 +1397,47 @@ class _FichaScreenState extends State<FichaScreen> {
     // del dueño.
     if (await mostrarBloqueoCasa(context, c)) return;
     if (!mounted) return;
-    // 1.25 Panel 18: repetir = el diálogo abre con el tipo
-    // y el método del último cobro (el monto lo recalcula
-    // el motor de hoy; el Preview sigue siendo obligatorio).
-    // 1.30 (Oleada 10, FICHA-03): repetir va DIRECTO a la
-    // vista previa — pagoDialogo salta su Paso 1 y el
-    // Preview es la única confirmación. Si en el Preview
-    // se toca «Cambiar», el bucle reabre el diálogo por
-    // su Paso 1 con la misma preselección (ya sin atajo).
-    final selRepetir =
-        repetir ? seleccionRepetirCobro(_ultimoPagoReal) : null;
-    var directo = repetir;
-    while (true) {
-      final payload = await pagoDialogo(context, c,
-          tipoIdInicial: selRepetir?.tipoId,
-          metodoInicial: selRepetir?.metodo,
-          repetirDirecto: directo);
-      if (payload == null || !mounted) return;
-      // 1.23 (Delta Argón 5ª#1): la marca 'entregado': 1 del dueño
-      // ya nace dentro de pagoDialogo; no se repite aquí.
-      // Bloque 1: Preview obligatorio + Recibo con Deshacer 15 s.
-      // Ningún cobro se guarda sin pasar por el preview.
-      final resultadoCobro = await cobrarConPreviewYRecibo(
-        context: context,
-        nombreCliente: '${c['nombre'] ?? ''}',
-        payload: payload,
-        permiteCambiar: directo,
-      );
-      if (!mounted) return;
-      if (resultadoCobro == ResultadoCobro.cambiar) {
-        // «Cambiar» en el Preview: nada se guardó; se
-        // reabre el diálogo completo.
-        directo = false;
-        continue;
-      }
-      if (resultadoCobro == ResultadoCobro.deshecho) {
-        mostrarSnack(context, 'Cobro deshecho', significado: SignificadoChip.exito);
-      }
-      _cargar();
-      SyncEngine.instance.push();
-      return;
+    // 1.37 (137-26): cobro a mitad de congelación — el
+    // pago relanza la vigencia desde su fecha y los días
+    // de congelación desde ese pago ya no se devuelven:
+    // la extensión que la pantalla de la congelación
+    // promete entera se recorta. Nadie avisaba ANTES de
+    // cobrar (ADJ-15); aquí se avisa y se puede cancelar
+    // sin cobrar nada.
+    if (_enPausaCongelacion) {
+      final sigue = await DialogoApp.confirmar(context,
+          titulo: 'Cliente en congelación',
+          mensaje: 'Este cliente está en congelación. Si le '
+              'cobras ahora, su vigencia se relanza desde '
+              'este pago y los días de congelación que queden '
+              'desde hoy ya no se le devolverán.',
+          aceptar: 'Cobrar de todos modos',
+          cancelar: 'Cancelar');
+      if (!sigue || !mounted) return;
     }
+    // 1.37 (137-25): la rama «repetir» se retira — ningún
+    // llamador la alcanzaba desde que «Repetir último
+    // cobro» salió de la ficha (1.34); el bucle de
+    // reapertura solo servía a su «Cambiar», inalcanzable
+    // con permiteCambiar en falso. El flujo vivo queda en
+    // una pasada, idéntico en comportamiento.
+    final payload = await pagoDialogo(context, c);
+    if (payload == null || !mounted) return;
+    // 1.23 (Delta Argón 5ª#1): la marca 'entregado': 1 del dueño
+    // ya nace dentro de pagoDialogo; no se repite aquí.
+    // Bloque 1: Preview obligatorio + Recibo con Deshacer 15 s.
+    // Ningún cobro se guarda sin pasar por el preview.
+    final resultadoCobro = await cobrarConPreviewYRecibo(
+      context: context,
+      nombreCliente: '${c['nombre'] ?? ''}',
+      payload: payload,
+    );
+    if (!mounted) return;
+    if (resultadoCobro == ResultadoCobro.deshecho) {
+      mostrarSnack(context, 'Cobro deshecho', significado: SignificadoChip.exito);
+    }
+    _cargar();
+    SyncEngine.instance.push();
   }
 
   /// 1.30 (Oleada 10, FICHA-01): vender sin salir de la
@@ -1981,7 +1981,7 @@ class _FichaScreenState extends State<FichaScreen> {
       return;
     }
     if (car.isNotEmpty && !validarCarnet(car)) {
-      mostrarSnack(context, 'Carnet inválido: 6 a 11 dígitos', significado: SignificadoChip.alerta);
+      mostrarSnack(context, 'Carnet inválido: 6 u 11 dígitos', significado: SignificadoChip.alerta);
       return;
     }
     if (datos.nombre.trim().isEmpty) {
@@ -2643,7 +2643,7 @@ class _FichaScreenState extends State<FichaScreen> {
     if ((c['estado'] as String?) == 'congelado' ||
         _enPausaCongelacion) {
       mostrarSnack(context,
-          'Está en pausa: el vencimiento no corre. '
+          'Está en congelación: el vencimiento no corre. '
           'Reanuda la membresía antes de renovar.',
           significado: SignificadoChip.alerta);
       return;
@@ -2744,7 +2744,7 @@ class _FichaScreenState extends State<FichaScreen> {
       if (!mounted) return;
       mostrarSnack(context,
           'Solo el dueño congela directamente desde la ficha; '
-          'las pausas del entrenador van por solicitud.',
+          'las congelaciones del entrenador van por solicitud.',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -3169,7 +3169,7 @@ class _FichaScreenState extends State<FichaScreen> {
                               padding: EdgeInsets.only(
                                   bottom: AppEspacio.xs),
                               child: Text(
-                                'Membresía en pausa · el vencimiento no corre',
+                                'Membresía en congelación · el vencimiento no corre',
                                 style: AppTexto.secundario,
                               ),
                             ),
@@ -3217,6 +3217,8 @@ class _FichaScreenState extends State<FichaScreen> {
                           // siempre; la selección de repetición
                           // (seleccionRepetirCobro) queda en
                           // dialogo_pago.dart sin llamador.
+                          // 1.37 (137-25): la rama entera se
+                          // retira por fin de ambos archivos.
                         ],
                       ),
               ),
@@ -3533,7 +3535,7 @@ class _FichaScreenState extends State<FichaScreen> {
     final textoEstadoBarra = esCasa
         ? 'Cuenta a la Casa'
         : congelado
-            ? 'En pausa ❄ · el vencimiento no corre'
+            ? 'En congelación ❄ · el vencimiento no corre'
             : dias == null
                 ? 'Sin pagos'
                 : dias < 0
@@ -5408,7 +5410,7 @@ class _DialogoEditarClienteState extends State<_DialogoEditarCliente> {
             const SizedBox(height: AppEspacio.md),
             CampoTexto(
               controller: _carnetCtrl,
-              etiqueta: 'Carnet (6–11 dígitos)',
+              etiqueta: 'Carnet (6 u 11 dígitos)',
               icono: Icons.badge_rounded,
               teclado: TextInputType.number,
               formateadores: [FilteringTextInputFormatter.digitsOnly],

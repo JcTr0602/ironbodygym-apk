@@ -1933,10 +1933,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   onTap: () => _editarCampo(
                     titulo: 'Carnet de identidad',
                     valorActual: _carnet,
-                    etiqueta: 'Carnet (6–11 dígitos)',
+                    etiqueta: 'Carnet (6 u 11 dígitos)',
                     validar: validarCarnet,
                     errorMsg:
-                        'Carnet inválido: 6 a 11 dígitos',
+                        'Carnet inválido: 6 u 11 dígitos',
                     guardar: _perfil.setCarnet,
                   ),
                 ),

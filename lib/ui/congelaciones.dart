@@ -267,8 +267,9 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
         titulo: 'Cerrar la congelación ahora',
         iconoTitulo: Icons.ac_unit_rounded,
         contenido: Text(
-          'La pausa de ${c.clienteNombre ?? 'el cliente'} termina '
-          'ayer: los días congelados hasta ayer se le devuelven '
+          'La congelación de ${c.clienteNombre ?? 'el cliente'} '
+          'terminó ayer: los días congelados hasta ayer se le '
+          'devuelven '
           'al sincronizar y desde hoy su mensualidad corre '
           'normal. Si aún no había empezado, se cancela con 0 '
           'días. Queda registrado que la cerraste tú.',
@@ -627,7 +628,7 @@ class _DialogoAprobarCongelacionState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Confirma o ajusta las fechas de la pausa de '
+            'Confirma o ajusta las fechas de la congelación de '
             '${widget.congelacion.clienteNombre ?? 'el cliente'}. '
             'Al terminar, su mensualidad se extiende sola por '
             'los días congelados.',
@@ -650,7 +651,7 @@ class _DialogoAprobarCongelacionState
             ),
           ),
           Text(
-            valida ? '$dias días de pausa' : 'Rango inválido',
+            valida ? '$dias días de congelación' : 'Rango inválido',
             style: TextStyle(
               fontWeight: FontWeight.bold,
               color: fuera ? Colors.red : null,

@@ -292,7 +292,7 @@ void main() {
       await abrir(tester, 4);
       expect(find.text('Pausado Vencido'), findsOneWidget,
           reason: 'el pausado no desaparece del padrón');
-      expect(find.textContaining('EN PAUSA'), findsOneWidget,
+      expect(find.textContaining('EN CONGELACIÓN'), findsOneWidget,
           reason: 'la fila pasa enPausa: dice pausa, no vencido');
       expect(tester.takeException(), isNull);
     });

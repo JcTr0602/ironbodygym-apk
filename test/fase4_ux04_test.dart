@@ -204,7 +204,7 @@ void main() {
     await tester.pumpWidget(_envolver(_cabecera(congelado: true)));
     await tester.pump();
     expect(find.text('CONGELADO'), findsOneWidget);
-    expect(find.text('En pausa'), findsOneWidget);
+    expect(find.text('En congelación'), findsOneWidget);
 
     await tester.pumpWidget(_envolver(_cabecera(dias: null)));
     await tester.pump();

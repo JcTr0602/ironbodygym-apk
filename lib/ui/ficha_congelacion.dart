@@ -59,13 +59,13 @@ String textoCierreCongelacion({
         ? ' De ellos, $diasYaAplicados ya están aplicados '
             'a su vigencia.'
         : '';
-    return 'La pausa termina ayer: los $dias días '
+    return 'La congelación terminó ayer: los $dias días '
         'congelados hasta ayer se le devuelven al '
         'sincronizar y desde hoy su mensualidad corre '
         'normal.$aplicados Queda registrado que la '
         'cerraste tú.';
   }
-  return 'La pausa termina ayer: los días congelados '
+  return 'La congelación terminó ayer: los días congelados '
       'hasta ayer se le devuelven al sincronizar y desde '
       'hoy su mensualidad corre normal. Queda registrado '
       'que la cerraste tú.';

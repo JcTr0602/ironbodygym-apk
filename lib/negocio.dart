@@ -4389,10 +4389,22 @@ String? sanitizarTelefono(String crudo) {
   return validarTelefono(d) ? d : null;
 }
 
-/// Carnet: 6 a 11 dígitos (6 = fecha de nacimiento para menores sin carnet).
+/// Carnet — contrato único (1.37; decisión de Jc
+/// 2026-11-19, fila SRV-02 de la lista del servidor, donde
+/// vive la unicidad sobre el valor completo): exactamente
+/// 6 dígitos (la fecha de nacimiento AAMMDD de quien no
+/// tiene carnet propio), u 11 si los 6 primeros forman una
+/// fecha AAMMDD real. Cualquier otra longitud no es un
+/// carnet. La fecha del de 6 se sigue juzgando aparte con
+/// aviso sin bloquear ([carnetFechaInvalida], decisión de
+/// Jc 2026-10-22); en el de 11 la fecha real es parte de
+/// la forma, como ya exigía el CI de invitado
+/// ([validarCarnetInvitado11]).
 bool validarCarnet(String v) {
   final d = v.replaceAll(RegExp(r'[^0-9]'), '');
-  return d.length >= 6 && d.length <= 11;
+  if (d.length == 6) return true;
+  if (d.length == 11) return fechaNacDeCarnet(d) != null;
+  return false;
 }
 
 /// Edad calculada desde el carnet (los 6 primeros dígitos = AAMMDD).

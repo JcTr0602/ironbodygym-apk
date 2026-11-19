@@ -169,7 +169,7 @@ void main() {
       ),
     ));
     await tester.pump();
-    expect(find.textContaining('Período en pausa'), findsOneWidget);
+    expect(find.textContaining('Período de congelación'), findsOneWidget);
   });
 }
 

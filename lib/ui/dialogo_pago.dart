@@ -226,45 +226,15 @@ String _etiquetaPeriodo(PeriodoSel s) {
 
 /// Muestra el diálogo de pago para [cliente].
 /// Devuelve el payload listo para encolar, o null si se canceló.
-/// 1.25 Panel 18: la selección para REPETIR el último
-/// cobro de un cliente — su tipo de pago y su método.
-/// El MONTO no se repite nunca: lo recalcula el motor
-/// con los precios y la tarifa especial de HOY (repetir
-/// el monto viejo cobraría mal si algo cambió). Los
-/// períodos sin tipo repetible (personalizado) dan
-/// tipoId null; los métodos que no son cobro (promo,
-/// cortesía) no se preseleccionan (metodo null).
-({String? tipoId, String? metodo}) seleccionRepetirCobro(
-    Map<String, dynamic>? ultimoPago) {
-  if (ultimoPago == null) return (tipoId: null, metodo: null);
-  final periodo = '${ultimoPago['periodo'] ?? ''}';
-  // El tipo real manda: primero el tipo_id que la fila
-  // traiga; si no, el prefijo 'tipo:<id>' del periodo
-  // (las tarifas personalizadas y las ofertas viajan
-  // así y el switch de abajo las degradaba a mensual
-  // estándar perdiendo la tarifa).
-  final tipoIdFila = '${ultimoPago['tipo_id'] ?? ''}'.trim();
-  final String? tipoId = tipoIdFila.isNotEmpty
-      ? tipoIdFila
-      : periodo.startsWith('tipo:') && periodo.length > 5
-          ? periodo.substring(5)
-          : switch (periodo) {
-              'mensual' || 'semanal' || 'quincenal' => periodo,
-              _ => null,
-            };
-  final metodoPago = '${ultimoPago['metodo'] ?? ''}';
-  final String? metodo = switch (metodoPago) {
-    'efectivo' || 'transferencia' => metodoPago,
-    _ => null,
-  };
-  return (tipoId: tipoId, metodo: metodo);
-}
-
+/// 1.37 (137-25): la rama «repetir el último cobro» (Panel
+/// 18, 1.25) se retira entera — la superficie «Repetir
+/// último cobro» salió de la ficha por orden de Jc
+/// (2026-11-14) y ningún llamador la alcanzaba desde
+/// entonces: quedaban la preselección, el atajo que saltaba
+/// el Paso 1 y el bucle de reapertura de la ficha como
+/// código muerto inalcanzable (ADJ-23, pieza 6).
 Future<Map<String, dynamic>?> pagoDialogo(
-    BuildContext context, Map<String, dynamic> cliente,
-    {String? tipoIdInicial,
-    String? metodoInicial,
-    bool repetirDirecto = false}) async {
+    BuildContext context, Map<String, dynamic> cliente) async {
   final aj = await LocalDb.instance.getAjustes();
   // Yunque B (YB-DIN-02): lector tolerante de la casa — el
   // blob de ajustes también se edita desde el bot/SQL y un
@@ -369,11 +339,9 @@ Future<Map<String, dynamic>?> pagoDialogo(
     return null;
   }
 
-  // 1.25 Panel 18: si el llamador pide repetir el último
-  // cobro, el diálogo abre con ESE tipo (si sigue
-  // disponible); el defecto de siempre si no.
-  TipoPago tipoSel = tipoPorId(tipoIdInicial) ??
-      tipoPorId(menor ? 'menores' : 'mensual') ??
+  // El tipo inicial: la tarifa del cliente (menores →
+  // 'menores'; el resto → 'mensual') o el primero disponible.
+  TipoPago tipoSel = tipoPorId(menor ? 'menores' : 'mensual') ??
       tiposDisp.first;
   // El valor inicial de abajo ya es el definitivo para menores
   // desde la 1.24 (Jc 2026-11-04): tipoInicialPago abre siempre
@@ -381,13 +349,6 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // opción de 30 días más barata por defecto, derogado.)
   // (Los meses del paso viven en _DialogoPaso1Pago desde la 1.30.)
   String metodo = aceptaEfectivo ? 'efectivo' : 'transferencia';
-  // Panel 18: repetir también preselecciona el método del
-  // último cobro, si el gym lo sigue aceptando.
-  if (metodoInicial == 'efectivo' && aceptaEfectivo) {
-    metodo = 'efectivo';
-  } else if (metodoInicial == 'transferencia' && aceptaTransfer) {
-    metodo = 'transferencia';
-  }
   // F1 (1.20): foto del comprobante (solo transferencia). Es una
   // ruta LOCAL: viaja en el resultado con clave '_comprobante_ruta'
   // y la pantalla de confirmación la convierte en
@@ -475,43 +436,9 @@ Future<Map<String, dynamic>?> pagoDialogo(
   // el paso vive en _DialogoPaso1Pago, StatefulWidget
   // dueño de diasCtrl/montoCtrl y del estado del paso;
   // devuelve la selección y las elecciones del paso.
-  // 1.30 (Oleada 10, FICHA-03): REPETIR el último cobro
-  // salta el Paso 1 y va directo a la vista previa — la
-  // única confirmación del flujo desde la 1.15 (M5) —:
-  // la selección se calcula con la MISMA función del paso
-  // (periodoSelDeCobro), con el tipo y el método del
-  // último cobro y los precios de HOY (el monto nunca se
-  // repite del pago viejo). El atajo solo nace si el tipo
-  // repetido sigue disponible y no es el personalizado
-  // manual (ese necesita días y monto tecleados: sin
-  // ellos el Paso 1 sigue siendo el camino). Quien
-  // quiera cambiar algo usa el «Cambiar» de la vista
-  // previa, que reabre este diálogo por su Paso 1.
-  final directo = repetirDirecto &&
-      tipoIdInicial != null &&
-      tipoSel.id == tipoIdInicial &&
-      tipoSel.id != 'personalizado';
-  final _ResultadoPaso1Pago paso1;
-  if (directo) {
-    paso1 = (
-      sel: periodoSelDeCobro(
-        tipoSel: tipoSel,
-        metodo: metodo,
-        meses: 1,
-        diasTexto: '',
-        montoTexto: '',
-        esCasa: esCasa,
-        esMenor: menor,
-        preciosMapa: preciosMapa,
-        filasEspecial: filasEspecial,
-      ),
-      metodo: metodo,
-      comprobanteRuta: null,
-      basePago: basePago,
-      fechaPago: fechaPago,
-    );
-  } else {
-    final r = await showDialog<_ResultadoPaso1Pago>(
+  // (1.37, 137-25: el atajo «directo a la vista previa» de
+  // repetir el cobro se retiró con el resto de la rama.)
+  final paso1 = await showDialog<_ResultadoPaso1Pago>(
       context: context,
       builder: (ctx) => _DialogoPaso1Pago(
         cliente: cliente,
@@ -530,9 +457,7 @@ Future<Map<String, dynamic>?> pagoDialogo(
         basePagoInicial: basePago,
       ),
     );
-    if (r == null || !context.mounted) return null;
-    paso1 = r;
-  }
+  if (paso1 == null || !context.mounted) return null;
 
   // 1.15 (M5): ELIMINADO el diálogo interno «Confirmar pago»:
   // el payload se devuelve al terminar el Paso 1 y la ÚNICA

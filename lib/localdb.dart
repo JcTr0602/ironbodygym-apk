@@ -12649,6 +12649,31 @@ class LocalDb {
     return d.query('ops_queue', orderBy: 'creada_ts DESC', limit: limit);
   }
 
+  /// 1.37 (137-31, CAMPO-G3): TODAS las ops que el héroe de
+  /// la cola cuenta como fallidas, SIN la ventana de 30 de
+  /// [recentOps]: estados 'error' y 'necesita_revision' y
+  /// las 'rechazada' aún sin reconocer (las reconocidas ya
+  /// no cuentan en el héroe desde la 1.36, C-3). La
+  /// pantalla de Sincronización las nombra una a una en su
+  /// sección «Qué falló»; contarlas sin poder verlas en
+  /// ningún sitio era el hueco de CAMPO-G3. El filtro de
+  /// autor para no-dueños lo aplica la pantalla con el
+  /// mismo predicado de la lista visible (esOpMia), igual
+  /// que hace con las bloqueadas.
+  Future<List<Map<String, dynamic>>> opsFallidas() async {
+    final d = await db;
+    final reconocidas = await opsRechazadasReconocidas();
+    final filas = await d.query('ops_queue',
+        where: "estado IN ('error', 'necesita_revision', 'rechazada')",
+        orderBy: 'creada_ts ASC');
+    return [
+      for (final f in filas)
+        if ('${f['estado']}' != 'rechazada' ||
+            !reconocidas.contains('${f['op_uuid']}'))
+          f,
+    ];
+  }
+
   /// 1.29 (Oleada 6, FB-16): un bloque del río de ops para
   /// la Auditoría, con cursor ESTABLE (creada_ts + rowid):
   /// la paginación por OFFSET repetía o saltaba filas

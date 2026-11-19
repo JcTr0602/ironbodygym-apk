@@ -20,6 +20,7 @@ import '../cliente_protegido.dart';
 import '../precio_cobro.dart';
 import '../tarifa_especial.dart';
 import 'acciones_acceso.dart';
+import 'actividad.dart';
 import 'app_bar.dart';
 import 'buscar.dart';
 import 'skeleton.dart';
@@ -37,8 +38,8 @@ import 'widgets.dart';
 /// se construía uno nuevo por cliente en cada búsqueda.
 final _reNoDigitosListas = RegExp(r'[^0-9]');
 
-/// Buscador de Listas (16/25, PURO): coincide por nombre (sin
-/// mayúsculas) o por dígitos del teléfono.
+/// Buscador de Listas (16/25, PURO): coincide por nombre o
+/// por dígitos del teléfono.
 /// 1.29 (Oleada 3, FB-01 · D-B1-02): los dígitos se contrastan
 /// con el teléfono EFECTIVO (movil primero; ver
 /// telefonoEfectivoLocal en negocio.dart): antes solo se miraba
@@ -46,10 +47,21 @@ final _reNoDigitosListas = RegExp(r'[^0-9]');
 /// `movil` y cuyo `telefono` puede traer el carnet — no se
 /// encontraba buscando su número, y buscar los dígitos de su
 /// carnet lo «encontraba» como si fueran su teléfono.
+/// 1.37 (137-24): el nombre casa como el de Buscar — sin
+/// tildes y por tokens en cualquier orden: «jose» encuentra
+/// a «José» y «perez juan» a «Juan Pérez». Antes era una
+/// subcadena literal y ambas búsquedas salían vacías.
 bool coincideBusquedaListas(Map<String, dynamic> c, String texto) {
   final q = texto.trim().toLowerCase();
   if (q.isEmpty) return true;
-  if ('${c['nombre'] ?? ''}'.toLowerCase().contains(q)) return true;
+  final nombreN = sinTildes('${c['nombre'] ?? ''}').toLowerCase();
+  final tokens = sinTildes(q)
+      .split(RegExp(r'\s+'))
+      .where((t) => t.isNotEmpty)
+      .toList();
+  if (tokens.isNotEmpty && tokens.every(nombreN.contains)) {
+    return true;
+  }
   var digQ = q.replaceAll(_reNoDigitosListas, '');
   // Pegado con prefijo país: se contrasta por los 8 dígitos.
   if (digQ.length == 10 && digQ.startsWith('53')) {

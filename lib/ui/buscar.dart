@@ -22,6 +22,7 @@ import '../sync.dart';
 import '../cliente_protegido.dart';
 import '../errores_sync.dart';
 import 'acciones_acceso.dart';
+import 'actividad.dart';
 import 'app_bar.dart';
 import 'diagnostico_espejo_card.dart';
 import 'componentes.dart';
@@ -459,7 +460,11 @@ class _BuscarScreenState extends State<BuscarScreen>
         todosCache ??= await listaClientes('');
     // v1.0.15: búsqueda avanzada — también en notas.
     if (_enNotas && q.isNotEmpty) {
-      final nq = q.toLowerCase();
+      // 1.37 (137-24): la vía de notas casa como la de
+      // nombres — sin tildes en ambos lados («camion»
+      // encuentra «camión» en la nota). Era el residuo
+      // literal de la misma pieza que Listas.
+      final nq = sinTildes(q).toLowerCase();
       final todosL = await todos();
       if (gen != _gen) return;
       final vistos = <dynamic>{for (final c in r) c['id']};
@@ -468,7 +473,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final extra = todosL.where((c) =>
           !vistos.contains(c['id']) &&
           !esVistaProtegida(c) &&
-          '${c['notas'] ?? ''}'.toLowerCase().contains(nq));
+          sinTildes('${c['notas'] ?? ''}').toLowerCase().contains(nq));
       r = [...r, ...extra];
       r.sort(
           compararPorNombre);
@@ -1689,7 +1694,7 @@ class _BuscarScreenState extends State<BuscarScreen>
           (c['estado'] as String?) == 'congelado') {
         mostrarSnack(
             context,
-            'Este cliente está en pausa (congelación aprobada): '
+            'Este cliente está en congelación aprobada: '
             'no le corresponde aviso de vencimiento.',
             significado: SignificadoChip.alerta);
         return;
@@ -1916,7 +1921,7 @@ class _BuscarScreenState extends State<BuscarScreen>
       final p = <String>[
         if (nSinTel > 0) '$nSinTel sin teléfono',
         if (nCasa > 0) '$nCasa Cuenta a la Casa',
-        if (nPausa > 0) '$nPausa en pausa (congelación)',
+        if (nPausa > 0) '$nPausa en congelación',
         if (nProtegidos > 0)
           '$nProtegidos ${nProtegidos == 1 ? 'protegido' : 'protegidos'}',
         if (nYaHoy > 0)
@@ -2914,7 +2919,7 @@ double fraccionBarraAtraso(int dias) =>
   if (enPausa) {
     return (
       estado: EstadoMembresia.congelado,
-      texto: 'EN PAUSA · no vence mientras dura'
+      texto: 'EN CONGELACIÓN · no vence mientras dura'
     );
   }
   if (dias == null) {

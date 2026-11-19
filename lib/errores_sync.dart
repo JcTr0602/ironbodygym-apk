@@ -502,6 +502,25 @@ String resumenErrorDiagnostico(String crudo) {
     case 'rechazada':
     case 'necesita_revision':
       final esRevision = estado == 'necesita_revision';
+      // 1.37 (137-31, CAMPO-G3): el rechazo POR DISEÑO de
+      // CAMPO-15 — el servidor no acepta la liquidación del
+      // propio dueño porque su efectivo nunca entra al
+      // «pendiente a entregar». No es un fallo ni se
+      // corrige reintentando (rebotaría siempre con el
+      // mismo motivo): se explica como lo que es y la
+      // salida es reconocerla. Va antes que el paso del
+      // motivo crudo, que la enseñaba como un rechazo más
+      // con la acción genérica de reintentar.
+      if (err.contains('propio dueño') && err.contains('liquid')) {
+        return (
+          motivo: 'No es un fallo: el servidor no acepta la '
+              'liquidación del propio dueño, porque su '
+              'efectivo no entra al «pendiente a entregar» '
+              'y no se liquida.',
+          accion: 'No hay nada que corregir: reconócela '
+              'para quitarla del aviso.',
+        );
+      }
       final accion = esRevision
           ? 'La decide el dueño: reintentarla o descartarla.'
           : 'Puedes reintentarla o descartarla con los botones '

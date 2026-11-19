@@ -190,12 +190,13 @@ class _VentaSuplementoInscripcionScreenState
     }
     final carnet = _carnet.text.trim();
     // Argón Clientes #1: el carnet sigue la regla ÚNICA de la
-    // app (validarCarnet: 6 a 11 dígitos), no «exactamente 6»
-    // como decía aquí — la ficha y el alta aceptan hasta 11.
+    // app (validarCarnet), no «exactamente 6» como decía
+    // aquí. 1.37 (contrato único, SRV-02): 6 dígitos, u 11
+    // con fecha AAMMDD real en los 6 primeros.
     if (carnet.isNotEmpty && !validarCarnet(carnet)) {
       await DialogoApp.confirmar(context,
           titulo: 'Revisa el carnet',
-          mensaje: 'El carnet debe tener de 6 a 11 dígitos '
+          mensaje: 'El carnet debe tener 6 u 11 dígitos '
               '(o déjalo vacío).',
           aceptar: 'Entendido',
           cancelar: null);
@@ -533,10 +534,11 @@ class _VentaSuplementoInscripcionScreenState
           CampoTexto(
             controller: _carnet,
             // 1.25 T120 (F4-05): la etiqueta prometía «6
-            // dígitos» pero la validación acepta de 6 a 11
-            // (los invitados traen 11): quien inscribía a un
-            // invitado creía que su carnet no servía.
-            etiqueta: 'Carnet (6 a 11 dígitos, opcional)',
+            // dígitos» pero la validación acepta también el
+            // de 11 (los invitados traen 11): quien inscribía
+            // a un invitado creía que su carnet no servía.
+            // 1.37: la etiqueta dice el contrato (6 u 11).
+            etiqueta: 'Carnet (6 u 11 dígitos, opcional)',
             icono: Icons.badge_rounded,
             teclado: TextInputType.number,
             onChanged: (_) => setState(() {}),
