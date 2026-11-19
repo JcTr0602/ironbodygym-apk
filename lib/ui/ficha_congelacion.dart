@@ -308,6 +308,8 @@ class _SeccionCongelacionFichaState
                 Align(
                   alignment: Alignment.centerRight,
                   child: FilledButton.tonal(
+                    // 1.37 (HOME-D2): tonal de verdad.
+                    style: AppTema.estiloBotonTonal(context),
                     onPressed: _actuando
                         ? null
                         : () => _cerrar(_aprobada!.id,
@@ -364,6 +366,8 @@ class _SeccionCongelacionFichaState
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton.tonal(
+                // 1.37 (HOME-D2): tonal de verdad.
+                style: AppTema.estiloBotonTonal(context),
                 onPressed: _actuando
                     ? null
                     : () => _cerrar('${v['id']}',

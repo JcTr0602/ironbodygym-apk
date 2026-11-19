@@ -539,6 +539,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
                 child: FilledButton.tonalIcon(
+                  // 1.37 (HOME-D2): tonal de verdad.
+                  style: AppTema.estiloBotonTonal(context),
                   onPressed: () => _irEditar(null),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Nuevo'),
@@ -731,6 +733,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                 children: [
                   if (_esDueno)
                     FilledButton.tonalIcon(
+                      // 1.37 (HOME-D2): tonal de verdad.
+                      style: AppTema.estiloBotonTonal(context),
                       onPressed: () => _irEditar(null),
                       icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text('Nuevo'),

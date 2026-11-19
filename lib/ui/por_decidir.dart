@@ -674,10 +674,17 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                 // compacta y declarado el mínimo de la
                 // casa; el relleno horizontal que protege
                 // el título no se toca.
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppEspacio.sm),
-                  minimumSize: const Size(64, 48),
+                // 1.37 (HOME-D2): tonal de verdad — el
+                // estilo de la casa (secondaryContainer)
+                // fundido con el relleno local que protege
+                // el título; «Liquidar Arqueo» deja de
+                // competir con «Cobrar».
+                style: AppTema.estiloBotonTonal(context).merge(
+                  FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.sm),
+                    minimumSize: const Size(64, 48),
+                  ),
                 ),
                 onPressed: () => _liquidarRapido(e),
                 child: const Text('Liquidar Arqueo'),

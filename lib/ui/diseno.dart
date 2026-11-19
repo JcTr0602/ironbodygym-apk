@@ -1292,6 +1292,35 @@ class AppTema {
   static ThemeData sol({bool altoContraste = false}) =>
       _tema(Brightness.light, tactico: true, altoContraste: altoContraste);
 
+  /// 1.37 (HOME-D2 · E2 de ARGON-137-HOME): el estilo
+  /// TONAL de la casa para `FilledButton.tonal` /
+  /// `FilledButton.tonalIcon`. En Flutter el
+  /// `filledButtonTheme` es ÚNICO para las dos variantes
+  /// (el `themeStyleOf` de FilledButton no distingue la
+  /// tonal y cualquier color fijado en el tema derrota al
+  /// `secondaryContainer` de la variante): el naranja
+  /// pleno del tema pintaba también el tonal como botón
+  /// primario — «Liquidar Arqueo» competía con «Cobrar» y
+  /// lo mismo en los otros 10 usos tonales de la app. La
+  /// variante RELLENA conserva su tema de marca (abajo);
+  /// el tonal se resuelve contra el esquema explícito
+  /// (secondaryContainer / onSecondaryContainer de
+  /// esquemaIron, por brillo) y se aplica en cada uso.
+  static ButtonStyle estiloBotonTonal(BuildContext context) {
+    final esquema = Theme.of(context).colorScheme;
+    return FilledButton.styleFrom(
+      backgroundColor: esquema.secondaryContainer,
+      foregroundColor: esquema.onSecondaryContainer,
+      disabledBackgroundColor:
+          esquema.onSurface.withValues(alpha: 0.12),
+      disabledForegroundColor:
+          esquema.onSurface.withValues(alpha: 0.38),
+      minimumSize: const Size(64, 48),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadio.md)),
+    );
+  }
+
   static ThemeData _tema(Brightness b, {bool altoContraste = false, bool tactico = false}) {
     final oscuro = b == Brightness.dark;
     final superficie = altoContraste
@@ -1632,6 +1661,11 @@ class AppTema {
               AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold),
         ),
       ),
+      // 1.37 (HOME-D2): este tema manda SOLO sobre la
+      // variante rellena en la práctica de la casa: la
+      // tonal NO debe heredar estos colores — cada uso
+      // tonal lleva AppTema.estiloBotonTonal (ver su
+      // doc: Flutter comparte este tema entre variantes).
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: AppColores.naranja,

@@ -4126,6 +4126,9 @@ class _FichaScreenState extends State<FichaScreen> {
                                 // botón tonal con peso, no
                                 // otro TextButton gemelo.
                                 child: FilledButton.tonalIcon(
+                                  // 1.37 (HOME-D2): tonal de verdad.
+                                  style:
+                                      AppTema.estiloBotonTonal(context),
                                   onPressed: _renovar,
                                   icon: const Icon(
                                       Icons.refresh_rounded,

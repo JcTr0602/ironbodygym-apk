@@ -879,6 +879,8 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
                   subtitle: Text(
                       'Pidió relleno${s.creadoEn != null ? ' · ${fmtFecha(s.creadoEn)}' : ''}'),
                   trailing: FilledButton.tonal(
+                    // 1.37 (HOME-D2): tonal de verdad.
+                    style: AppTema.estiloBotonTonal(context),
                     onPressed: () => _rellenarDesdeSolicitud(s),
                     child: const Text('Rellenar'),
                   ),
