@@ -202,7 +202,7 @@ class _PilarNegocioState extends State<PilarNegocio> {
           ('Comunidad', 'Reportes y actividad de la comunidad',
               Icons.groups_rounded,
               () => _ir(const ComunidadPanelScreen())),
-          ('Congelaciones', 'Solicitudes y pausas aprobadas',
+          ('Congelaciones', 'Solicitudes y congelaciones aprobadas',
               Icons.ac_unit_rounded,
               () => _ir(const CongelacionesScreen())),
           ('Adopción de la app', 'Quién usa la app de Clientes',
