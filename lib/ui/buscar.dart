@@ -1431,21 +1431,38 @@ class _BuscarScreenState extends State<BuscarScreen>
             c,
             dias: diasFila,
             protegido: protegidoFila),
+        // 1.37 (CAMPO-G6): el botón circular de cobro va
+        // SIEMPRE en la fila del Directorio — el cliente al
+        // día también cobra desde su fila, sin entrar a la
+        // ficha ni ir a buscarlo a la pantalla Cobrar. El
+        // destino es el flujo completo de siempre
+        // (_cobrarDesdeBuscar: permiso, bloqueo de Casa,
+        // diálogo y Preview). No se ofrece a la Casa (no
+        // cobra mensualidad, como en todas las vías), ni en
+        // pausa (regla D-4 de esta superficie: sin acción
+        // fantasma), ni en modo selección ni sin id.
+        accionCobro: (_modoSeleccion ||
+                protegidoFila ||
+                cidFila == null ||
+                esCuentaCasa(c) ||
+                _enPausaFila(c))
+            ? null
+            : () => _cobrarDesdeBuscar(c),
         // 1.36 H-B2 (136-605): el menú rápido (antes solo por
         // pulsación larga, invisible) tiene affordance
         // persistente en las filas sin botón de WhatsApp.
-        trailing: (_modoSeleccion ||
+        // 1.37 (CAMPO-G6): pasa como pieza propia de la fila
+        // (accionMenu), con su misma condición — antes era el
+        // trailing entero y tapaba la pastilla de cobro del
+        // vencido sin teléfono.
+        accionMenu: (_modoSeleccion ||
                 protegidoFila ||
                 (telWaFila &&
                     !esCuentaCasa(c) &&
                     !_enPausaFila(c) &&
                     (diasFila == null || diasFila <= 7)))
             ? null
-            : IconButton(
-                icon: const Icon(Icons.more_vert_rounded),
-                tooltip: 'Acciones rápidas',
-                onPressed: () => _menuRapido(c),
-              ),
+            : () => _menuRapido(c),
         accionWhatsapp: (!_modoSeleccion &&
                 !protegidoFila &&
                 !esCuentaCasa(c) &&
@@ -2221,6 +2238,23 @@ class FilaCliente extends StatelessWidget {
   final ({String texto, IconData icono, VoidCallback alTocar})?
       accionPrincipal;
 
+  /// 1.37 (CAMPO-G6): el botón circular de cobro rápido de
+  /// la fila (BotonCobroRapidoFila, el patrón de Listas) como
+  /// pieza propia de la zona de acciones — el Directorio lo
+  /// ofrece SIEMPRE (no solo cuando el estado lo convierte
+  /// en «próxima acción»). Si la [accionPrincipal] es
+  /// «Cobrar», el círculo la sustituye (mismo destino, sin
+  /// duplicar el botón). Un [trailing] explícito sigue
+  /// mandando entero: quien lo pasa (Listas) no ve el
+  /// círculo por esta vía. Null = sin botón.
+  final VoidCallback? accionCobro;
+
+  /// 1.37 (CAMPO-G6): el menú rápido (⋮) como pieza propia
+  /// al final de la zona de acciones, para que conviva con
+  /// el botón de cobro en vez de taparlo como hacía al ir
+  /// de [trailing]. Null = sin menú.
+  final VoidCallback? accionMenu;
+
   /// 1.29 (D-13): el importe de la fila, en cifras TABULARES
   /// alineadas a la derecha (la columna de importes no baila
   /// entre filas). Es el hueco que le faltaba a la fila única
@@ -2265,6 +2299,8 @@ class FilaCliente extends StatelessWidget {
       this.avisoChip,
       this.diasAtraso,
       this.accionPrincipal,
+      this.accionCobro,
+      this.accionMenu,
       this.accionWhatsapp,
       this.importeTexto,
       this.importeEtiqueta,
@@ -2287,6 +2323,8 @@ class FilaCliente extends StatelessWidget {
       avisoChip: avisoChip,
       diasAtraso: diasAtraso,
       accionPrincipal: accionPrincipal,
+      accionCobro: accionCobro,
+      accionMenu: accionMenu,
       accionWhatsapp: accionWhatsapp,
       importeTexto: importeTexto,
       importeEtiqueta: importeEtiqueta,
@@ -2312,6 +2350,8 @@ class _FilaCliente extends StatefulWidget {
   final int? diasAtraso;
   final ({String texto, IconData icono, VoidCallback alTocar})?
       accionPrincipal;
+  final VoidCallback? accionCobro;
+  final VoidCallback? accionMenu;
   final VoidCallback? accionWhatsapp;
   final String? importeTexto;
   final String? importeEtiqueta;
@@ -2332,6 +2372,8 @@ class _FilaCliente extends StatefulWidget {
       this.avisoChip,
       this.diasAtraso,
       this.accionPrincipal,
+      this.accionCobro,
+      this.accionMenu,
       this.accionWhatsapp,
       this.importeTexto,
       this.importeEtiqueta,
@@ -2777,53 +2819,75 @@ class _FilaClienteState extends State<_FilaCliente> {
             // acción («Cobrar»), el chat acompaña a la
             // pastilla. Un trailing explícito del llamador
             // manda como siempre (Listas no cambia).
+            // 1.37 (CAMPO-G6): la zona admite además el
+            // botón circular de cobro (accionCobro) al frente
+            // y el menú rápido (accionMenu) al final, como
+            // piezas propias. Si la acción principal ES
+            // «Cobrar» y el círculo viene, la pastilla no se
+            // pinta: el círculo la sustituye (mismo destino,
+            // sin dos botones de cobro en la misma fila); el
+            // chat acompaña igual que acompañaba a la
+            // pastilla. Sin ninguna pieza, el chevron de
+            // siempre.
             widget.trailing ??
-                (widget.accionPrincipal != null
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TextButton.icon(
-                            icon: Icon(widget.accionPrincipal!.icono,
-                                size: 16),
-                            label: Text(widget.accionPrincipal!.texto),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: AppEspacio.sm),
-                              // 1.35 (UI-24): el objetivo de
-                              // 48 de la casa, declarado —
-                              // crece la caja, no el contenido.
-                              minimumSize: const Size(64, 48),
-                              tapTargetSize:
-                                  MaterialTapTargetSize.padded,
-                              foregroundColor: AppColores.naranja,
-                            ),
-                            onPressed: widget.accionPrincipal!.alTocar,
-                          ),
-                          if (widget.accionWhatsapp != null &&
-                              widget.accionPrincipal!.texto != 'Avisar')
-                            IconButton(
-                              icon: const Icon(Icons.chat_rounded,
-                                  color: AppColores.whatsapp),
-                              tooltip: 'Avisar por WhatsApp',
-                              onPressed: widget.accionWhatsapp,
-                            ),
-                        ],
-                      )
-                    : widget.accionWhatsapp != null
-                        ? IconButton(
-                            icon: const Icon(Icons.chat_rounded,
-                                color: AppColores.whatsapp),
-                            tooltip: 'Avisar por WhatsApp',
-                            // 1.35 (UI-24): sin densidad
-                            // compacta — el botón medía 40 dp
-                            // de alto tocable; a densidad
-                            // estándar toca los 48 de la casa
-                            // sin cambiar el glifo ni la fila.
-                            onPressed: widget.accionWhatsapp,
-                          )
-                        : Icon(Icons.chevron_right_rounded,
-                            color:
-                                AppColores.textoSecundario(context))),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.accionCobro != null)
+                      BotonCobroRapidoFila(
+                          onPressed: widget.accionCobro),
+                    if (widget.accionPrincipal != null &&
+                        !(widget.accionCobro != null &&
+                            widget.accionPrincipal!.texto ==
+                                'Cobrar')) ...[
+                      if (widget.accionCobro != null)
+                        const SizedBox(width: AppEspacio.sm),
+                      TextButton.icon(
+                        icon: Icon(widget.accionPrincipal!.icono,
+                            size: 16),
+                        label: Text(widget.accionPrincipal!.texto),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: AppEspacio.sm),
+                          // 1.35 (UI-24): el objetivo de
+                          // 48 de la casa, declarado —
+                          // crece la caja, no el contenido.
+                          minimumSize: const Size(64, 48),
+                          tapTargetSize:
+                              MaterialTapTargetSize.padded,
+                          foregroundColor: AppColores.naranja,
+                        ),
+                        onPressed: widget.accionPrincipal!.alTocar,
+                      ),
+                    ],
+                    if (widget.accionWhatsapp != null &&
+                        widget.accionPrincipal?.texto != 'Avisar')
+                      IconButton(
+                        icon: const Icon(Icons.chat_rounded,
+                            color: AppColores.whatsapp),
+                        tooltip: 'Avisar por WhatsApp',
+                        // 1.35 (UI-24): sin densidad
+                        // compacta — el botón medía 40 dp
+                        // de alto tocable; a densidad
+                        // estándar toca los 48 de la casa
+                        // sin cambiar el glifo ni la fila.
+                        onPressed: widget.accionWhatsapp,
+                      ),
+                    if (widget.accionMenu != null)
+                      IconButton(
+                        icon: const Icon(Icons.more_vert_rounded),
+                        tooltip: 'Acciones rápidas',
+                        onPressed: widget.accionMenu,
+                      ),
+                    if (widget.accionCobro == null &&
+                        widget.accionPrincipal == null &&
+                        widget.accionWhatsapp == null &&
+                        widget.accionMenu == null)
+                      Icon(Icons.chevron_right_rounded,
+                          color:
+                              AppColores.textoSecundario(context)),
+                  ],
+                ),
           ],
         ),
       ),

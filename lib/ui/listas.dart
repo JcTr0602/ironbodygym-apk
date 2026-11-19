@@ -1897,45 +1897,12 @@ class _ListasScreenState extends State<ListasScreen>
                 // 1.25 T116 (F1-23): con Tooltip — era la
                 // acción principal de la pantalla y la única
                 // sin nombre (el botón de avisar sí lo tenía).
-                Tooltip(
-                  message: 'Cobrar',
-                  // 1.36 (136-243): el botón de cobro, la
-                  // acción principal de la pantalla, toca a
-                  // 48×48 dp — el objetivo de la casa (UI-24);
-                  // medía 44×44.
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      gradient:
-                          AppColores.gradienteNaranja,
-                      shape: BoxShape.circle,
-                      // 1.29 D-18: valor exacto de la sombra del
-                      // botón primario de la clase deprecada,
-                      // escrito en el sitio.
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColores.naranja
-                              .withValues(alpha: 0.35),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: InkWell(
-                      customBorder:
-                          const CircleBorder(),
-                      onTap: () => _pagoRapido(c),
-                      child: const Icon(
-                          Icons.payments_rounded,
-                          // Norma 2 (Argón): sobre la marca
-                          // manda sobreMarca (6,32:1); el
-                          // blanco daba 2,75:1.
-                          color: AppColores.sobreMarca,
-                          size: 22),
-                    ),
-                  ),
-                ),
+                // 1.37 (CAMPO-G6): el patrón visual vive en
+                // BotonCobroRapidoFila (componentes.dart),
+                // compartido con el Directorio — mismo botón,
+                // mismo flujo (_pagoRapido de esta pantalla).
+                BotonCobroRapidoFila(
+                    onPressed: () => _pagoRapido(c)),
               ],
                 ),
               ),
