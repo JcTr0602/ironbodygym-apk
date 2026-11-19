@@ -346,6 +346,36 @@ bool comprobanteVisibleParaActor(Map<String, dynamic> fila,
   return esDueno;
 }
 
+/// 1.37 (CAMPO-G4): la ÚNICA línea de estado que queda al
+/// pie de la cabecera de Sincronización, en lenguaje
+/// comprensible: cuándo fue la última sincronización buena
+/// y si queda algo por subir o por revisar. Sustituye al
+/// bloque «Resumen y detalle» con sus tarjetas de conteos
+/// («Bajados/Subidos · Total: …») y su subtítulo con flechas
+/// («Atención requerida · ↓ 0 · ↑ 3»), que se contradecía
+/// en la misma pantalla («↑ 3» contra «No tienes
+/// operaciones por subir»: los 3 ya habían subido). Los
+/// conteos crudos de diagnóstico no se reponen en ninguna
+/// zona nueva. [horaCorta] es la hora ya formateada por la
+/// pantalla (horaCortaHabana). PURO y probado.
+String textoLineaUltimaSync({
+  required String? horaCorta,
+  required int pendientes,
+  required int fallidos,
+}) {
+  if (horaCorta == null) {
+    return 'Aún no se ha sincronizado en este teléfono';
+  }
+  final base = 'Última sincronización: $horaCorta';
+  if (fallidos > 0) {
+    return '$base · $fallidos por revisar';
+  }
+  if (pendientes > 0) {
+    return '$base · $pendientes por subir';
+  }
+  return '$base · todo subido';
+}
+
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
 /// variante — el estado que cuenta es el conjunto del
 /// grupo (una foto con la original en error y las demás
@@ -923,9 +953,13 @@ class _ColaScreenState extends State<ColaScreen> {
     // (contrato SP-06): el error de ops lo vocean sus
     // filas y el de fotos, su pastilla. Aquí quedan el
     // estado del héroe, el flujo y lo por subir.
+    // 1.37 (CAMPO-G4): fuera también las flechas con
+    // conteos de este subtítulo («Atención requerida ·
+    // ↓ 0 · ↑ 3» se leía como trabajo por subir cuando los
+    // 3 ya habían subido): quedan el estado del héroe y lo
+    // por subir, sin cifras de corrida.
     return [
       tituloHeroe,
-      '↓ ${_det.bajados} · ↑ ${_det.subidos}',
       if (totalPendiente > 0) '$totalPendiente por subir',
     ].join(' · ');
   }
@@ -3685,6 +3719,27 @@ class _ColaScreenState extends State<ColaScreen> {
                 ),
               ],
             ],
+            // 1.37 (CAMPO-G4): la única línea de estado al
+            // pie de la cabecera, en comprensible — cuándo
+            // fue la última sincronización buena y si queda
+            // algo por subir o por revisar. Sustituye al
+            // bloque de conteos retirado del pliegue.
+            // Sin sello de sync buena la línea no sale: el
+            // héroe ya dice «Aún no se ha sincronizado…» y el
+            // estado se dice una sola vez.
+            if (!_sincronizando && _det.ultimaSyncOk != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                textoLineaUltimaSync(
+                  horaCorta: _hora(_det.ultimaSyncOk),
+                  pendientes: totalPendiente,
+                  fallidos: totalError,
+                ),
+                textAlign: TextAlign.center,
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
             const SizedBox(height: 16),
             // 1.32 (O2F2S, Pieza 2): puerta al Centro de
             // Sincronización (historial de corridas, cobertura
@@ -4032,35 +4087,15 @@ class _ColaScreenState extends State<ColaScreen> {
                           crossAxisAlignment:
                               CrossAxisAlignment.stretch,
                           children: [
-            // Tarjetas de estadísticas
-            Row(
-              children: [
-                Expanded(
-                  child: _tarjetaStat(
-                    Icons.download_rounded,
-                    'Bajados',
-                    '${_det.bajados}',
-                    // v1.3.1 (E5): acumulado histórico + última sync.
-                    'Total: ${_det.totalBajados} · ${_hora(_det.ultimaPull)}',
-                    AppColores.info,
-                    onTap: _abrirDetalleBajados,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _tarjetaStat(
-                    Icons.upload_rounded,
-                    'Subidos',
-                    '${_det.subidos}',
-                    // v1.3.1 (E5): acumulado histórico + última sync.
-                    'Total: ${_det.totalSubidos} · ${_hora(_det.ultimaPush)}',
-                    AppColores.naranja,
-                    onTap: _abrirDetalleSubidos,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
+            // 1.37 (CAMPO-G4): fuera las tarjetas de
+            // estadísticas «Bajados/Subidos · Total: …» —
+            // conteos de diagnóstico en jerga («Total:
+            // 1286» no dice 1286 qué) que además se
+            // contradecían con el resto de la pantalla.
+            // No se reponen en ninguna zona nueva; el
+            // estado se dice una sola vez y en comprensible
+            // (la línea «Última sincronización: …» bajo el
+            // botón de sincronizar, textoLineaUltimaSync).
             // v1.12.0 (E1): la cola en sencillo — cuántas, de qué
             // y desde cuándo (totales reales, no solo la lista
             // visible que tiene límite). Sin operaciones, lo dice.
@@ -4202,96 +4237,11 @@ class _ColaScreenState extends State<ColaScreen> {
   /// 1.32 (O2F2S, M1): la puerta es el DIARIO (la última
   /// corrida con ops); la meta jubilada queda como respaldo
   /// para instalaciones que aún no han corrido con el diario.
-  Future<void> _abrirDetalleSubidos() async {
-    var hay = false;
-    try {
-      hay =
-          await DiarioSync.instance.ultimaCorridaConOps() != null;
-    } catch (_) {}
-    if (!hay) {
-      final uuids = parsearUuidsPush(
-          await LocalDb.instance.getMeta('ultimo_push_op_uuids'));
-      hay = uuids.isNotEmpty;
-    }
-    if (!hay) {
-      if (!mounted) return;
-      mostrarSnack(context, 'No hay registros en este ciclo', significado: SignificadoChip.alerta);
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(RutaIron(
-      builder: (_) =>
-          const DetalleSyncScreen(tipo: TipoDetalleSync.subidos)));
-  }
-
-  /// v1.3.4: abre el detalle ampliable del último pull.
-  /// 1.32 (O2F2S, M1): ídem Subidos — diario primero.
-  Future<void> _abrirDetalleBajados() async {
-    var hay = false;
-    try {
-      hay = await DiarioSync.instance.ultimaCorridaConTablas() !=
-          null;
-    } catch (_) {}
-    if (!hay) {
-      final detalle = parsearDetallePull(
-          await LocalDb.instance.getMeta('ultimo_pull_detalle'));
-      hay = detalle.isNotEmpty;
-    }
-    if (!hay) {
-      if (!mounted) return;
-      mostrarSnack(context, 'No hay registros en este ciclo', significado: SignificadoChip.alerta);
-      return;
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push(RutaIron(
-      builder: (_) =>
-          const DetalleSyncScreen(tipo: TipoDetalleSync.bajados)));
-  }
-
-  /// Tarjeta de estadística (v1.0.9.1).
-  /// v1.3.4: `onTap` opcional abre el detalle ampliable (Bajados/Subidos);
-  /// cuando está presente se muestra un chevron como affordance.
-  Widget _tarjetaStat(IconData icono, String titulo, String valor,
-      String subtitulo, Color color,
-      {VoidCallback? onTap}) {
-    return Tarjeta(
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icono, size: 24, color: color),
-              if (onTap != null) ...[
-                const Spacer(),
-                Icon(Icons.chevron_right_rounded,
-                    size: 16,
-                    color: AppColores.textoSecundario(context)),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            valor,
-            style: AppTexto.displayPequeno.copyWith(
-              color: color,
-            ),
-          ),
-          Text(
-            titulo,
-            style: AppTexto.subtitulo,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitulo,
-            style: AppTexto.minuscula.copyWith(
-                color:
-                    AppColores.textoSecundario(context)),
-          ),
-        ],
-      ),
-    );
-  }
+  // 1.37 (CAMPO-G4): _tarjetaStat y los abridores del
+  // detalle de Bajados/Subidos salen con sus tarjetas: eran
+  // las únicas puertas a esos conteos de diagnóstico. La
+  // clase DetalleSyncScreen queda en el archivo (la usan
+  // sus tests directos) pero ya no cuelga de esta pantalla.
 
   /// Chip de estado para operaciones (v1.0.9.1).
   /// v1.3.4: delega en la funcion top-level [chipEstadoOp].

@@ -217,8 +217,11 @@ void main() {
     await tester.tap(control);
     await _pumps(tester, 6);
     expect(tester.getSize(plegados).height, greaterThan(0));
-    expect(find.text('Bajados'), findsOneWidget);
-    expect(find.text('Subidos'), findsOneWidget);
+    // 1.37 (CAMPO-G4): las tarjetas de conteos «Bajados /
+    // Subidos · Total: …» salieron de la pantalla por orden
+    // de campo de Jc — ya no aparecen ni dentro del pliegue.
+    expect(find.text('Bajados'), findsNothing);
+    expect(find.text('Subidos'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
