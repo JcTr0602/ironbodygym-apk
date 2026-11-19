@@ -1977,7 +1977,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (esDueno) {
       return _VistaHoyDueno(
         bloquesHoy: _bloquesHoy,
-        finanzas: _zonaDinero(),
+        // Yunque 1.36 (C4-02): en doble cero la Zona 1
+        // pasa a null, como la del entrenador desde
+        // 136-1082: la sección no existe, sin hueco.
+        finanzas: _zonaDineroVacia ? null : _zonaDinero(),
         buzon: _tarjetaBuzon(),
         // E3 (C6-01): la tarjeta existe en la portada solo
         // si trae algo que Por Decidir no anuncia ya.
@@ -2132,37 +2135,10 @@ class _HomeScreenState extends State<HomeScreen>
 
 
 
-  /// 1.25 T116 (F1-11): metadato discreto de frescura
-  /// según el último sync confirmado que conoce el motor;
-  /// sin sync previo, lo dice tal cual.
-  /// Yunque 3 (K7-6): si el último sync no es de hoy, el
-  /// texto nombra el día (textoFrescuraEspejo): con solo la
-  /// hora, un espejo de hace días se leía como de hoy.
-  /// 1.35 (M-9): palabras del dueño, no del sistema —
-  /// «espejo» era jerga interna: «Datos guardados en este
-  /// teléfono · …». [sobreGrafito] pinta la variante para
-  /// la banda grafito del titular del día.
-  Widget _lineaFrescuraEspejo({bool sobreGrafito = false}) {
-    final s = SyncEngine.instance.currentStatus;
-    final ultimo = s.ultimoSincronizado ?? s.lastOk;
-    final estilo = AppTexto.metadato.copyWith(
-        color: sobreGrafito
-            ? AppColores.textoSobreOscuroMedio
-            : AppColores.textoSecundario(context));
-    if (ultimo == null) {
-      return Text('Datos guardados en este teléfono · falta sincronizar',
-          style: estilo);
-    }
-    return Text(
-        'Datos guardados en este teléfono · '
-        // Campo 1.35 (2026-11-17): la coletilla de la
-        // hora no se parte entre líneas (en campo salía
-        // «a las» / «1:41» al pie de la tarjeta):
-        // espacios duros en el texto de frescura; el
-        // prefijo sí puede fluir.
-        '${textoFrescuraEspejo(ultimo, ahoraUtcReal()).replaceAll(' ', '\u00A0')}',
-        style: estilo);
-  }
+  // Yunque 1.36 (C4-01): la línea larga de frescura del
+  // espejo se jubila entera — su único llamador era la
+  // tarjeta del entrenador y la frescura ya se dice una
+  // sola vez en la línea de contexto.
 
   /// Campo 1.35 (2026-11-17): la frescura de la línea
   /// de contexto en su forma corta («act. 14:43») — la
@@ -2290,10 +2266,11 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
             const SizedBox(height: AppEspacio.sm),
-            // 1.25 T116 (F1-11): también aquí, la frescura
-            // del espejo del que salen las cifras.
-            _lineaFrescuraEspejo(),
-            const SizedBox(height: AppEspacio.sm),
+            // Yunque 1.36 (C4-01): fuera la línea larga de
+            // frescura de esta tarjeta — la frescura de sync
+            // se dice UNA sola vez en la pantalla, en la
+            // línea de contexto (home-act), como ya hacía la
+            // Zona 1 del dueño.
             Row(
               children: [
                 // 1.25 T116 (F1-15): «Cobrado hoy» sigue sin
@@ -2485,6 +2462,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// cobrado hoy por método (denominador = cobrado de
   /// hoy) y ese dato lo dice ahora el desglose en
   /// palabras, sin barra que se lea como progreso.
+  /// Yunque 1.36 (C4-02): la Zona 1 no tiene contenido
+  /// con las tres cifras en cero — el mismo predicado
+  /// con el que [_zonaDinero] devolvía el shrink. Quien
+  /// compone la portada lo consulta para pasar null a la
+  /// vista y que la sección no exista (sin la banda
+  /// vacía de Padding + cascada).
+  bool get _zonaDineroVacia =>
+      _cobradoHoy <= 0 && _porRecoger <= 0 && _pendienteUsd <= 0;
+
   Widget _zonaDinero() {
     final hayCobrado = _cobradoHoy > 0;
     final hayPendiente = _porRecoger > 0 || _pendienteUsd > 0;
@@ -3584,7 +3570,10 @@ class _HomeScreenState extends State<HomeScreen>
 /// (fundación de D1) con sus ValueKey estables.
 class _VistaHoyDueno extends StatelessWidget {
   final Set<String> bloquesHoy;
-  final Widget finanzas;
+  // Yunque 1.36 (C4-02): null cuando la Zona 1 no tiene
+  // contenido (doble cero): la sección no existe, como
+  // la del entrenador desde 136-1082.
+  final Widget? finanzas;
   final Widget buzon;
   final bool hayBuzon;
   final Widget accion;
@@ -3608,7 +3597,7 @@ class _VistaHoyDueno extends StatelessWidget {
       // de la personalización la gobierna (y gobierna
       // también la Zona 3, como gobernaba el titular y
       // el informe que sustituyen).
-      if (bloquesHoy.contains('finanzas'))
+      if (finanzas != null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
@@ -3616,7 +3605,7 @@ class _VistaHoyDueno extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: finanzas,
+              child: finanzas!,
             ),
           ),
         ),

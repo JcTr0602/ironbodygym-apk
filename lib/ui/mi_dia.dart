@@ -787,9 +787,12 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     return ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
-                  // F3-28: sin SyncBanner aquí — la pantalla ya
-                  // lleva su píldora de sync siempre visible;
-                  // dos indicadores a la vez sobraban.
+                  // F3-28: sin SyncBanner aquí — el estado
+                  // de sync se dice una sola vez en la app,
+                  // con el icono de cabecera (136-157 retiró
+                  // también la píldora que esta pantalla
+                  // llevaba); dos indicadores a la vez
+                  // sobraban.
                   Tarjeta(
                     color: AppColores.naranja,
                     padding: const EdgeInsets.all(AppEspacio.lg),

@@ -6760,14 +6760,33 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
             'total_usd': 0.0,
             'n': 0,
           });
+  // Yunque 1.36 (C5-01): la entrada nace con el nombre
+  // de la PRIMERA fila que suma; si ese nombre era un
+  // respaldo débil (el genérico «Entrenador <tid>» o el
+  // tid crudo) y una fila posterior del mismo entrenador
+  // trae el nombre real, la entrada lo adopta: la cadena
+  // de nombrePend es «la mejor disponible», no «la
+  // primera disponible». Un nombre real guardado nunca
+  // se degrada.
+  bool esNombreDebil(String n, int id) =>
+      n.isEmpty || n == 'Entrenador $id' || int.tryParse(n) != null;
+  void mejoraNombre(Map<String, dynamic> e, int id, String nombre) {
+    if (esNombreDebil('${e['nombre']}', id) &&
+        !esNombreDebil(nombre, id)) {
+      e['nombre'] = nombre;
+    }
+  }
+
   void suma(int id, String nombre, double monto) {
     final e = entrada(id, nombre);
+    mejoraNombre(e, id, nombre);
     e['total'] = (e['total'] as double) + monto;
     e['n'] = (e['n'] as int) + 1;
   }
 
   void sumaUsd(int id, String nombre, double monto) {
     final e = entrada(id, nombre);
+    mejoraNombre(e, id, nombre);
     e['total_usd'] = (e['total_usd'] as double) + monto;
     e['n'] = (e['n'] as int) + 1;
   }
