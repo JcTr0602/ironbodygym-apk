@@ -208,6 +208,20 @@ const bloquesEstacionDiaria =
   ),
 ];
 
+/// 1.37 (137-01 · G06-28): ¿este cambio de ciclo de vida
+/// SELLA la actividad del usuario? Solo `paused` — la
+/// salida real a segundo plano. `inactive` NO: en Android
+/// el retorno pasa por `inactive` ANTES de `resumed`, y
+/// sellar ahí dejaba el transcurrido en ~0 al revisar, así
+/// que el bloqueo por inactividad se anulaba a sí mismo
+/// en el retorno con el proceso vivo (en frío sí
+/// funcionaba: sin proceso no hay `inactive` de retorno).
+/// Un `inactive` sin `paused` es transitorio (diálogos
+/// del sistema, cortina de notificaciones): no es ni
+/// salida ni vuelta. PURO, testeable.
+bool selloActividadEn(AppLifecycleState estado) =>
+    estado == AppLifecycleState.paused;
+
 const kEstacionDiariaKey = 'home_estacion_bloques_v1';
 
 /// PURO (Panel 19): los bloques visibles desde lo
@@ -749,8 +763,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (state == AppLifecycleState.resumed) {
       _verificarPermisos();
     }
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+    // 1.37 (137-01 · G06-28): el sello se pone SOLO al
+    // salir — ver selloActividadEn (el `inactive` de
+    // retorno anulaba el bloqueo a sí mismo).
+    if (selloActividadEn(state)) {
       PerfilService.instance.setUltimaActividad(
           DateTime.now().millisecondsSinceEpoch);
     } else if (state == AppLifecycleState.resumed) {
