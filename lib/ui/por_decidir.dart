@@ -643,7 +643,12 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                 iconoClaro: AppColores.ambarTierra,
               ),
               title: Text(
-                  'Efectivo de ${e['nombre'] ?? ''} por recoger',
+                  // 1.37 (HOME-D4 · E4): una sola voz para
+                  // el total «por recoger» — la de la Zona 1
+                  // con cifra primero; esta fila conserva su
+                  // importe POR ENTRENADOR (su razón de ser)
+                  // sin repetir la redacción del total.
+                  'Efectivo de ${e['nombre'] ?? ''}',
                   // 1.32 (integración, RD-7): con nombres
                   // largos a 360 dp el título sin tope
                   // comprimía el botón «Liquidar Arqueo» o

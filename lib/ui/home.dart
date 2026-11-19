@@ -1468,11 +1468,15 @@ class _HomeScreenState extends State<HomeScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 1.37 (HOME-D1 · Buzón B de Jc): la tarjeta
+          // del Buzón se queda PROPIA y su cabecera adopta
+          // la anatomía única de la pantalla (badge de la
+          // familia, no el icono suelto de 20).
           Row(
             children: [
-              const Icon(Icons.markunread_mailbox_rounded,
-                  color: AppColores.naranja, size: 20),
-              const SizedBox(width: 8),
+              IconoModuloBadge.naranja(
+                  Icons.markunread_mailbox_rounded),
+              const SizedBox(width: AppEspacio.sm),
               Text('Buzón · por responder',
                   style: AppTexto.subtitulo),
             ],
@@ -3389,31 +3393,70 @@ class _HomeScreenState extends State<HomeScreen>
     return filas;
   }
 
-  /// Una fila de atención: icono con su color (el resto
-  /// del texto neutro), texto y número grande a la
-  /// derecha.
+  /// 1.37 (HOME-D1 · E1 de ARGON-137-HOME): LA fila de
+  /// la Zona 2 y del Buzón — un solo sistema de
+  /// icono-contenedor (IconoModuloBadge, 38×38) y un
+  /// solo rol de contador (subtitulo w700 tabular, vía
+  /// MontoAnimado, el de las filas de «Por Decidir»)
+  /// para bandeja, atención y WhatsApp. Antes la misma
+  /// tarjeta mezclaba el badge de 38 con contador a 15
+  /// (bandeja) y el icono suelto de 20 con contador a
+  /// 20 (atención/WhatsApp): dos productos en una
+  /// tarjeta. Sin conteo, la fila cierra con chevron
+  /// (es un acceso, no un contador).
+  Widget _filaZona({
+    Key? key,
+    required IconoModuloBadge icono,
+    required String texto,
+    int? conteo,
+    VoidCallback? ir,
+  }) {
+    final fila = Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
+      child: Row(
+        children: [
+          icono,
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(child: Text(texto, style: AppTexto.cuerpo)),
+          if (conteo != null)
+            MontoAnimado(
+              valor: conteo.toDouble(),
+              formato: (v) => '${v.toInt()}',
+              style: AppTexto.conTabulares(AppTexto.subtitulo
+                  .copyWith(fontWeight: FontWeight.w700)),
+            )
+          else
+            Icon(Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColores.textoSecundario(context)),
+        ],
+      ),
+    );
+    if (ir == null) return fila;
+    return InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      onTap: ir,
+      child: fila,
+    );
+  }
+
+  /// Una fila de atención sobre la anatomía única de
+  /// la Zona 2 (HOME-D1): badge con el color de la
+  /// fila, texto y contador en el rol único.
   Widget _filaAtencion(
       ({IconData icono, String texto, int conteo, Color color, VoidCallback ir})
           f) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      onTap: f.ir,
-      child: Padding(
-        // 1.23 B11: la fila medía ~42 de alto
-        // (contenido ~26 + padding sm×2); con md×2
-        // queda en ~50.
-        padding: const EdgeInsets.symmetric(vertical: AppEspacio.md),
-        child: Row(
-          children: [
-            Icon(f.icono, size: 20, color: f.color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(f.texto, style: AppTexto.cuerpo),
-            ),
-            Text('${f.conteo}', style: AppTexto.tituloPagina),
-          ],
-        ),
+    return _filaZona(
+      icono: IconoModuloBadge(
+        icono: f.icono,
+        tinte: f.color,
+        iconoOscuro: f.color,
+        iconoClaro: f.color,
       ),
+      texto: f.texto,
+      conteo: f.conteo,
+      ir: f.ir,
     );
   }
 
@@ -3423,25 +3466,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// no aparece: regla de Jc). Quien la usa decide la
   /// doble condición; aquí solo se pinta la fila.
   Widget _filaBandejaWhatsapp() {
-    return InkWell(
+    // 1.37 (HOME-D1): sobre la anatomía única de la
+    // Zona 2 (badge verde de la familia + contador en
+    // el rol único); la clave hoy-bandeja se conserva.
+    return _filaZona(
       key: const ValueKey('hoy-bandeja'),
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      onTap: () => _ir(const BandejaWhatsappScreen()),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppEspacio.md),
-        child: Row(
-          children: [
-            const Icon(Icons.mark_chat_unread_rounded,
-                size: 20, color: AppColores.exito),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text('Bandeja WhatsApp · Avisos de hoy',
-                  style: AppTexto.cuerpo),
-            ),
-            Text('$_avisosPendientes', style: AppTexto.tituloPagina),
-          ],
-        ),
-      ),
+      icono: IconoModuloBadge.verde(Icons.mark_chat_unread_rounded),
+      texto: 'Bandeja WhatsApp · Avisos de hoy',
+      conteo: _avisosPendientes,
+      ir: () => _ir(const BandejaWhatsappScreen()),
     );
   }
 

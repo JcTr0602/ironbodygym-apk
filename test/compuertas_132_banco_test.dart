@@ -178,9 +178,13 @@ void main() {
         {'nombre': 'Duany', 'cup': 1500.0, 'usd': 0.0},
         {'nombre': 'Gabriel', 'cup': 800.0, 'usd': 0.0},
       ]);
-      expect(find.text('Efectivo de Duany por recoger'),
+      // 1.37 (HOME-D4): la fila de arqueo ya no repite
+      // «por recoger» — el total con esa redacción vive
+      // solo en la Zona 1; aquí queda el importe por
+      // entrenador. (Re-fijado citando la fila.)
+      expect(find.text('Efectivo de Duany'),
           findsOneWidget);
-      expect(find.text('Efectivo de Gabriel por recoger'),
+      expect(find.text('Efectivo de Gabriel'),
           findsOneWidget);
       expect(
           find.widgetWithText(FilledButton, 'Liquidar Arqueo'),
@@ -195,11 +199,11 @@ void main() {
         {'nombre': 'Gabriel', 'cup': 800.0, 'usd': 0.0},
         {'nombre': 'El Chino', 'cup': 200.0, 'usd': 0.0},
       ]);
-      expect(find.text('Efectivo de Duany por recoger'),
+      expect(find.text('Efectivo de Duany'),
           findsOneWidget);
-      expect(find.text('Efectivo de Gabriel por recoger'),
+      expect(find.text('Efectivo de Gabriel'),
           findsOneWidget);
-      expect(find.text('Efectivo de El Chino por recoger'),
+      expect(find.text('Efectivo de El Chino'),
           findsNothing,
           reason: 'la bandeja corta en 2 filas de arqueo '
               '(take(2)): la tercera espera su turno');
