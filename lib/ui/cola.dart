@@ -260,6 +260,27 @@ List<GrupoFotoCola> agruparFotosCola(List<Map<String, dynamic>> filas) {
   return grupos;
 }
 
+/// 1.37 (137-17): filtro de fotos de clientes protegidos
+/// para el rol no-dueño (la fila enseña la miniatura).
+/// `protegidos == null` significa «la consulta de
+/// protegidos FALLÓ»: fail-closed, no se enseña ninguna
+/// foto. Antes el catch del llamador era vacío y la lista
+/// quedaba solo con el filtro de autor — la foto de un
+/// protegido se le enseñaba a su propio autor. Con el
+/// conjunto (aunque vacío), fuera las fotos cuyo
+/// cliente_id esté protegido (id entero o en texto).
+/// PURO, testeable.
+List<Map<String, dynamic>> filtrarFotosProtegidos(
+    List<Map<String, dynamic>> fotos, Set<int>? protegidos) {
+  if (protegidos == null) return <Map<String, dynamic>>[];
+  return fotos.where((f) {
+    final cid = f['cliente_id'];
+    if (cid is int) return !protegidos.contains(cid);
+    final n = int.tryParse('$cid');
+    return n == null || !protegidos.contains(n);
+  }).toList();
+}
+
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
 /// variante — el estado que cuenta es el conjunto del
 /// grupo (una foto con la original en error y las demás
@@ -1205,6 +1226,7 @@ class _ColaScreenState extends State<ColaScreen> {
           .where((f) => fotoVisibleParaActor(f,
               esDueno: false, miTelegramId: _miTelegramId))
           .toList();
+      Set<int>? protegidos;
       try {
         // D-03 (1.21): solo hacen falta los clientes de las
         // fotos en juego, no el espejo entero.
@@ -1216,17 +1238,22 @@ class _ColaScreenState extends State<ColaScreen> {
             ? <Map<String, dynamic>>[]
             : await LocalDb.instance
                 .mirrorPorIds('clientes', idsFotos.toList());
-        final protegidos = <int>{
+        protegidos = <int>{
           for (final c in clientes)
             if (esVistaProtegida(c)) c['id'] as int,
         };
-        porAutor = porAutor.where((f) {
-          final cid = f['cliente_id'];
-          if (cid is int) return !protegidos.contains(cid);
-          final n = int.tryParse('$cid');
-          return n == null || !protegidos.contains(n);
-        }).toList();
-      } catch (_) {}
+      } catch (e) {
+        // 1.37 (137-17): FAIL-CLOSED con rastro. Antes el
+        // catch era vacío y la lista quedaba solo con el
+        // filtro de autor: si la consulta de protegidos
+        // lanzaba, la miniatura de un cliente protegido se
+        // enseñaba igual. Ahora el fallo se anota y
+        // protegidos queda null → el filtro no enseña
+        // ninguna foto hasta que la consulta funcione.
+        AppLog.error('cola', 'filtro_protegidos_fallo', d: '$e');
+        protegidos = null;
+      }
+      porAutor = filtrarFotosProtegidos(porAutor, protegidos);
       fotosVisibles = porAutor;
       // 1.35 (SP-05): también aquí, conteos por foto.
       final conteosF = conteosFotosPorFoto(porAutor);
