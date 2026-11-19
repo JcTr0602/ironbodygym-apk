@@ -959,6 +959,11 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
 
   Future<void> _cargarPrecios() async {
     final aj = await LocalDb.instance.getAjustes();
+    // 1.37 (137-19, G08-05): tras el await, si la pantalla
+    // ya se desmontó no se crean controladores ni nodos de
+    // foco: nacerían huérfanos (su listener de autoguardado
+    // apuntaría a un State muerto) y nadie los liberaría.
+    if (!mounted) return;
     for (final k in kClavesPreciosC6) {
       // Yunque 4 (L2-1, clase K6-3): lector tolerante —
       // con una clave en texto (edición por bot/SQL), el
