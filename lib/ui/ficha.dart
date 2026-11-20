@@ -2004,10 +2004,13 @@ class _FichaScreenState extends State<FichaScreen> {
       return;
     }
     // Argón #7B-3: sin duplicados de carnet ni teléfono de otro
-    // cliente. El carnet solo bloquea con 11 dígitos (con 6, dos
-    // personas nacidas el mismo día comparten AAMMDD); el teléfono
-    // siempre bloquea. posiblesDuplicados mira solo activos, igual
-    // que en inscribir.
+    // cliente. El carnet bloquea con el valor completo de 6
+    // u 11 dígitos idéntico al de otro (Yunque 1.37 E-02; la
+    // regla vieja de solo-11 quedó derogada por el contrato
+    // único: compartir solo la fecha con un valor completo
+    // distinto —6 contra 11— no es duplicado). El teléfono
+    // siempre bloquea. posiblesDuplicados mira solo activos,
+    // igual que en inscribir.
     if (nuevoTel != telEfectivoOrig ||
         nuevoCar != (orig['carnet'] as String?)) {
       final dups = await posiblesDuplicados(
