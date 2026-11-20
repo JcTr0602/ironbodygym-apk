@@ -40,8 +40,8 @@ void main() {
 
   group('Jornada S19 · sync', () {
     testWidgets(
-        'foto única: el Centro pinta «3 por subir» desde la '
-        'misma foto que lee la píldora', (tester) async {
+        'foto única: el Centro pinta «Faltan 3 por subir» '
+        'desde la misma foto que lee la píldora', (tester) async {
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
       await LocalDb.instance.upsertMirror('clientes', 20, {
@@ -73,11 +73,18 @@ void main() {
         theme: ThemeData(fontFamily: 'Roboto'),
         home: const CentroSyncScreen(),
       ));
-      await jornadaEsperar(tester, find.text('3 por subir'),
+      // 1.38 (DES-BU-02): la cifra vive UNA sola vez, en
+      // el veredicto («Faltan 3 por subir»); la línea
+      // suelta «3 por subir» que la repetía bajo el
+      // veredicto salió de la tarjeta en vivo.
+      await jornadaEsperar(tester, find.text('Faltan 3 por subir'),
           intentos: 90);
-      expect(find.text('3 por subir'), findsOneWidget,
+      expect(find.text('Faltan 3 por subir'), findsOneWidget,
           reason: 'el héroe del Centro lee la MISMA foto: '
               'con 3 en cola no hay «al día» que valga');
+      expect(find.text('3 por subir'), findsNothing,
+          reason: 'DES-BU-02: la cifra no se repite bajo '
+              'el veredicto');
       await jornadaCerrarCascara(tester);
     });
 

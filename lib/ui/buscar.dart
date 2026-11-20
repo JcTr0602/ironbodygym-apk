@@ -931,6 +931,15 @@ class _BuscarScreenState extends State<BuscarScreen>
 
   @override
   Widget build(BuildContext context) {
+    // 1.38 (auditoría de diseño, DES-BU-01): con la lista
+    // vieja (≥24 h sin bajada completa) el CARTEL de abajo
+    // ya dice «la última bajada completa fue hace más de
+    // 24 h» y trae el botón Actualizar: la franja de
+    // resumen NO repite el mismo dato («Última bajada
+    // completa: hace 1 d») justo encima — el estado se
+    // dice una sola vez por pantalla (regla 6 de Jc).
+    final listaVieja = _ultimoPull != null &&
+        ahoraHabana().difference(_ultimoPull!).inHours >= 24;
     return Scaffold(
       appBar: widget.embebida
           ? null
@@ -1076,7 +1085,8 @@ class _BuscarScreenState extends State<BuscarScreen>
           // en los chips.
           FranjaResumenLista(
             principal: '${_conteos['todos'] ?? 0} clientes',
-            secundario: _frescura,
+            // DES-BU-01: con lista vieja manda el cartel.
+            secundario: listaVieja ? null : _frescura,
           ),
             ),
             SliverToBoxAdapter(
@@ -1109,8 +1119,10 @@ class _BuscarScreenState extends State<BuscarScreen>
             ),
             // Bloque 1: cartel de lista vieja a las 24 h sin bajar
             // cambios (12 h alertaría cada mañana; 24 h no).
-            if (_ultimoPull != null &&
-                ahoraHabana().difference(_ultimoPull!).inHours >= 24)
+            // DES-BU-01: la condición es [listaVieja], calculada
+            // al inicio del build (la misma que silencia la
+            // frescura de la franja).
+            if (listaVieja)
               SliverToBoxAdapter(
                 child:             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),

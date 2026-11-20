@@ -1038,7 +1038,15 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
                 style: AppTexto.cuerpo.copyWith(
                     color: AppColores.textoSecundario(context))),
           ],
-          if (st.pending > 0) ...[
+          // 1.38 (auditoría de diseño, DES-BU-02): en
+          // reposo el veredicto YA dice la cifra («Faltan
+          // N por subir», resumenMostradorSync): la línea
+          // «N por subir» de debajo la repetía palabra por
+          // palabra en la misma tarjeta. Solo se pinta
+          // corriendo, cuando el veredicto es
+          // «Sincronizando ahora…» y la cifra no va en él
+          // (regla 6 de Jc: el estado se dice una vez).
+          if (st.pending > 0 && corriendo) ...[
             const SizedBox(height: 6),
             Text(
               '${st.pending} por subir',
