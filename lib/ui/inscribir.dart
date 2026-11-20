@@ -615,16 +615,20 @@ class _InscribirScreenState extends State<InscribirScreen> {
       return;
     }
 
-    // Anti-duplicado: el carnet de 11 dígitos no se repite (bloqueo);
-    // sin carnet, aviso por nombre parecido pero se permite.
+    // Anti-duplicado: el carnet no se repite (bloqueo) — Yunque
+    // 1.37 (E-02): sobre el valor COMPLETO, 6 u 11 dígitos,
+    // como manda el contrato aprobado y el servidor en vivo
+    // (antes solo bloqueaba el de 11 y el de 6 rebotaba en
+    // sync). Sin carnet, aviso por nombre parecido pero se
+    // permite.
     final dups = await posiblesDuplicados(
         nombre: nombre,
         carnet: carnet.isEmpty ? null : carnet,
         telefono: tel.isEmpty ? null : tel,
         incluirNoActivos: true);
     final carnetDigitos = carnet.replaceAll(RegExp(r'[^0-9]'), '');
-    final carnetDuplicado = carnetDigitos.length == 11 &&
-        dups.any((d) => d['_motivo'] == 'mismo carnet');
+    final carnetDuplicado =
+        carnetBloqueaInscripcion(carnetDigitos, dups);
     if (carnetDuplicado && mounted) {
       final dueno = dups.firstWhere(
           (d) => d['_motivo'] == 'mismo carnet');
