@@ -199,3 +199,70 @@ Future<void> revertirBDaV24(Database db) async {
   await db.execute('DROP TABLE IF EXISTS acceso_bloqueos');
   await db.execute('PRAGMA user_version = 24');
 }
+
+/// Revierte una BD en v75 (instalación limpia) al esquema v62:
+/// deshace SOLO los deltas de ESQUEMA de la cadena v63–v75 y
+/// fija user_version=62, para que el test de paridad ejercite
+/// esa cadena entera en una sola comparación (X2-01 del Yunque
+/// exhaustivo 1.37: la cadena no se revertía ni se comparaba
+/// en ningún test; cada versión tenía solo su test del delta).
+///
+/// Inventario de la cadena (leído del onUpgrade vivo):
+/// - v63, v67, v74: solo datos (resets de watermarks en meta y
+///   siembra wm_<t>): sin delta de esquema que revertir.
+/// - v64: columna comprobantes_pago.proximo_intento_en.
+/// - v65: columna incidencias_fotos.reclamada_en.
+/// - v66: columna recordatorio_config.pausada_hasta.
+/// - v68: columna fotos_cola.telegram_id.
+/// - v69: tabla avisos_vistos (+ su índice _seq), vía
+///   _crearTablasBloque3.
+/// - v70: tabla cliente_congelaciones (+ su índice _seq).
+/// - v71: columna comprobantes_pago.generacion.
+/// - v72: columna incidencias_local.sync_error + tabla
+///   incidencias_cuarentena.
+/// - v73: tablas sync_corridas / sync_corrida_tablas /
+///   sync_corrida_ops + índice idx_sync_corridas_inicio.
+/// - v75: los cuatro índices del espejo pagos (el paso los
+///   garantiza vía _crearIndicesPagosSiExiste; se sueltan los
+///   cuatro para que la cadena los recree).
+Future<void> revertirBDaV62(Database db) async {
+  // v64 + v71: columnas de comprobantes_pago.
+  await db.execute(
+      'ALTER TABLE comprobantes_pago DROP COLUMN proximo_intento_en');
+  await db.execute(
+      'ALTER TABLE comprobantes_pago DROP COLUMN generacion');
+  // v65.
+  await db.execute(
+      'ALTER TABLE incidencias_fotos DROP COLUMN reclamada_en');
+  // v66.
+  await db.execute(
+      'ALTER TABLE recordatorio_config DROP COLUMN pausada_hasta');
+  // v68.
+  await db.execute('ALTER TABLE fotos_cola DROP COLUMN telegram_id');
+  // v69.
+  await db.execute('DROP INDEX IF EXISTS idx_avisos_vistos_seq');
+  await db.execute('DROP TABLE IF EXISTS avisos_vistos');
+  // v70.
+  await db.execute(
+      'DROP INDEX IF EXISTS idx_cliente_congelaciones_seq');
+  await db.execute('DROP TABLE IF EXISTS cliente_congelaciones');
+  // v72.
+  await db.execute(
+      'ALTER TABLE incidencias_local DROP COLUMN sync_error');
+  await db.execute('DROP TABLE IF EXISTS incidencias_cuarentena');
+  // v73.
+  await db.execute('DROP INDEX IF EXISTS idx_sync_corridas_inicio');
+  await db.execute('DROP TABLE IF EXISTS sync_corrida_ops');
+  await db.execute('DROP TABLE IF EXISTS sync_corrida_tablas');
+  await db.execute('DROP TABLE IF EXISTS sync_corridas');
+  // v75: índices del espejo pagos.
+  for (final ix in [
+    'idx_pagos_fecha',
+    'idx_pagos_cliente',
+    'idx_pagos_telegram',
+    'idx_pagos_metodo',
+  ]) {
+    await db.execute('DROP INDEX IF EXISTS $ix');
+  }
+  await db.execute('PRAGMA user_version = 62');
+}

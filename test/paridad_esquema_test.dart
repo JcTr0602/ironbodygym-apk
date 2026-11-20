@@ -25,6 +25,13 @@
 /// la v62 tiene su propio test de paridad del delta
 /// (migracion_v62_test).
 ///
+/// X2-01 (Yunque exhaustivo 1.37): el segundo test de este
+/// archivo cierra el tramo que faltaba — revierte la limpia a
+/// v62 con [revertirBDaV62] (deltas de esquema v64–v75; v63,
+/// v67 y v74 son solo datos) y compara el esquema ENTERO tras
+/// la cadena 62→75 en una sola pasada, con el mismo mecanismo
+/// de reversión/comparación del test original.
+///
 /// Tolerancia FTS5: `clientes_fts` puede faltar si el módulo no cargó;
 /// ausencia simétrica OK, asimétrica FAIL.
 library;
@@ -93,6 +100,79 @@ void main() {
     final diffs = diffEsquemas(mapaA, mapaB);
     expect(diffs, isEmpty,
         reason: 'paridad de esquema rota:\n${diffs.join('\n')}');
+
+    await dbB.close();
+  });
+
+  test('paridad onCreate(actual) vs onUpgrade(62→actual): '
+      'cadena v63–v75 en una sola comparación (X2-01)', () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    SharedPreferences.setMockInitialValues({});
+
+    final dir = await getDatabasesPath();
+    final dbPath = p.join(dir, 'test_paridad_esquema_test.db');
+    try {
+      await File(dbPath).delete();
+    } catch (_) {}
+    await LocalDb.resetParaTest();
+
+    // BD-A: instalación limpia actual (v75).
+    final dbA = await LocalDb.instance.db;
+    expect(await dbA.getVersion(), LocalDb.versionActual);
+    expect(LocalDb.versionActual, 75);
+    final mapaA = await esquemaComoMapa(dbA);
+    await LocalDb.resetParaTest();
+
+    // BD-B: la misma limpia revertida al esquema v62.
+    final crudo = await databaseFactoryFfi.openDatabase(dbPath);
+    await revertirBDaV62(crudo);
+    expect(await crudo.getVersion(), 62);
+    // La reversión debe ser real (si no eliminó nada, el test
+    // sería vacuo: la cadena no tendría nada que restaurar).
+    final colsComp = await crudo
+        .rawQuery('PRAGMA table_info(comprobantes_pago)');
+    final nombresComp = colsComp.map((c) => '${c['name']}').toSet();
+    expect(
+        nombresComp
+            .intersection({'proximo_intento_en', 'generacion'}),
+        isEmpty,
+        reason: 'la reversión debe eliminar las columnas '
+            'v64/v71 de comprobantes_pago');
+    final tablasRev = await crudo.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table'");
+    final nombresTablasRev =
+        tablasRev.map((r) => '${r['name']}').toSet();
+    expect(
+        nombresTablasRev.intersection({
+          'avisos_vistos',
+          'cliente_congelaciones',
+          'incidencias_cuarentena',
+          'sync_corridas',
+          'sync_corrida_tablas',
+          'sync_corrida_ops',
+        }),
+        isEmpty,
+        reason: 'la reversión debe eliminar las tablas '
+            'v69/v70/v72/v73');
+    final idxPagosRev = await crudo.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='index' "
+        "AND tbl_name='pagos'");
+    expect(idxPagosRev.map((r) => '${r['name']}').toSet(),
+        {'idx_pagos_seq'},
+        reason: 'la reversión debe eliminar los índices que '
+            'el paso v75 garantiza');
+    await crudo.close();
+
+    // Reabrir con LocalDb dispara el onUpgrade 62→75 real.
+    final dbB = await LocalDb.instance.db;
+    expect(await dbB.getVersion(), LocalDb.versionActual);
+    final mapaB = await esquemaComoMapa(dbB);
+
+    final diffs = diffEsquemas(mapaA, mapaB);
+    expect(diffs, isEmpty,
+        reason: 'paridad de esquema rota en la cadena '
+            'v63–v75:\n${diffs.join('\n')}');
 
     await dbB.close();
   });
