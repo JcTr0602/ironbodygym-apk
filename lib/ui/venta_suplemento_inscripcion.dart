@@ -484,10 +484,19 @@ class _VentaSuplementoInscripcionScreenState
       if (mounted) {
         await DialogoApp.confirmar(context,
             titulo: 'Inscripción en cola',
-            mensaje: 'Cliente, mes gratis y venta quedaron encolados. '
-                'El cliente aparecerá en la lista de clientes, en '
-                'Control de Acceso y en la gaveta del turno cuando el '
-                'teléfono sincronice.',
+            // Yunque Exhaustivo 1.37 (X3-04): el cierre se
+            // condiciona a la MISMA señal que el banner
+            // (_promoActiva): sin promo activa no se promete
+            // el mes gratis que el servidor no va a otorgar.
+            mensaje: _promoActiva
+                ? 'Cliente, mes gratis y venta quedaron encolados. '
+                    'El cliente aparecerá en la lista de clientes, en '
+                    'Control de Acceso y en la gaveta del turno cuando el '
+                    'teléfono sincronice.'
+                : 'Cliente y venta quedaron encolados. '
+                    'El cliente aparecerá en la lista de clientes, en '
+                    'Control de Acceso y en la gaveta del turno cuando el '
+                    'teléfono sincronice.',
             aceptar: 'Entendido',
             cancelar: null);
       }
