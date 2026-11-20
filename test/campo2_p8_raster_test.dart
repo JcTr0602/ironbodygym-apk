@@ -47,7 +47,16 @@ void main() {
           listas,
           contains('final filaPintada = RepaintBoundary('));
       // Y la sombra de la casa sigue intacta (no se abarató).
-      expect(listas, contains('blurRadius: 12'));
+      // Re-fijado en la reconciliación 1.37 citando CAMPO-G6:
+      // el botón de cobro salió de listas.dart al componente
+      // compartido BotonCobroRapidoFila (componentes.dart),
+      // que conserva exacta su decoración (48×48, gradiente y
+      // la sombra blur 12 de D-18); la guarda mira donde el
+      // botón vive ahora.
+      final componentes =
+          File('lib/ui/componentes.dart').readAsStringSync();
+      expect(componentes, contains('blurRadius: 12'));
+      expect(listas, contains('BotonCobroRapidoFila('));
     });
 
     test('cada pilar de Home va envuelto en RepaintBoundary', () {
