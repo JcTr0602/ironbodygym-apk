@@ -89,11 +89,19 @@ void main() {
     });
   });
 
-  group('M3-H02: el cartel rojo despliega el detalle', () {
-    test('el banner pinta la acción del error y el reintento', () {
-      expect(widgets, contains('Qué hacer:'));
-      expect(widgets, contains('Reintentar ahora'));
+  group('M3-H02: el error del banner y su detalle', () {
+    test('la tira pinta el reintento y el detalle vive en '
+        'RepararSyncScreen (1.38, G10)', () {
+      // Hasta la 1.37.1 el detalle se desplegaba DENTRO
+      // del cartel («Qué hacer: …», pie del AvisoEstado)
+      // y la acción se llamaba «Reintentar ahora». G10
+      // jubiló el cartel: el banner es una tira con
+      // «Reintentar» y su toque abre RepararSyncScreen,
+      // donde vive el detalle completo del error.
       expect(widgets, contains('final esError'));
+      expect(widgets, contains("'Reintentar'"));
+      expect(widgets, contains('RepararSyncScreen'));
+      expect(widgets, isNot(contains('Qué hacer:')));
     });
   });
 

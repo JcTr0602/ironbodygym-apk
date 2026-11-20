@@ -8,6 +8,14 @@
 /// ahora», «Ver qué quedó», «Ver detalle») sin desplegar
 /// la cabecera.
 ///
+/// 1.38 (G10): la banda real cambió de anatomía — el
+/// error es hoy la TIRA compacta (aviso y hora en una
+/// línea, «Reintentar» y el detalle al tocarla, que abre
+/// RepararSyncScreen). Este test afirma la hoja y la
+/// banda con su anatomía vigente; la intención C5-01 no
+/// cambia: la hoja trae la banda real, no un reintento a
+/// ciegas.
+///
 /// Arnés: el de correccion_campo1_banda_ficha_test (ficha
 /// real a 360×800, cliente sembrado en el espejo), con el
 /// error de corrida PERSISTIDO (metas last_sync_error*,
@@ -174,8 +182,17 @@ void main() {
         VarianteBanner.error,
         reason: 'precondición: el error persistido manda en '
             'la foto del motor');
-    // Desplegada: la banda real está, con su acción.
-    expect(find.text('Ver qué quedó'), findsOneWidget);
+    // Desplegada: la banda real está, con su acción —
+    // 1.38 (G10): la tira dice el aviso en una línea y
+    // ofrece «Reintentar»; «Ver qué quedó» ya no es una
+    // etiqueta (es el toque de la tira).
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is Text &&
+            (w.data?.contains('La bajada falló') ?? false)),
+        findsOneWidget);
+    expect(find.text('Reintentar'), findsOneWidget);
+    expect(find.text('Ver qué quedó'), findsNothing);
 
     // Plegar la cabecera desplazando el Historial.
     await tester.drag(
@@ -199,8 +216,12 @@ void main() {
     expect(find.byType(SyncBanner), findsOneWidget,
         reason: 'la hoja trae la banda real, no un '
             'reintento a ciegas');
-    expect(find.text('Ver qué quedó'), findsOneWidget);
-    expect(find.text('Reintentar ahora'), findsOneWidget);
+    // 1.38 (G10): dentro de la hoja la banda es la tira
+    // compacta, con su «Reintentar»; el detalle («Ver
+    // qué quedó») es el toque de la tira y abre
+    // RepararSyncScreen (lo cubre gestion138_sync_ficha).
+    expect(find.text('Reintentar'), findsOneWidget);
+    expect(find.text('Ver qué quedó'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

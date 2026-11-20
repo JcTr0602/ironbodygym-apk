@@ -104,9 +104,16 @@ void main() {
         (tester) async {
       await tester.runAsync(_sembrarFotoConAviso);
       await _montar(tester, compact: false);
-      expect(find.text('La bajada falló'), findsOneWidget,
-          reason: 'el título del AvisoEstado debe ser el '
-              'aviso persistido (avisoSyncCorto)');
+      // 1.38 (G10): la cáscara de error es la TIRA
+      // compacta — aviso y hora en UN solo Text
+      // («La bajada falló · hace …»), ya no el
+      // AvisoEstado con título y detalle separados.
+      final tira = find.byWidgetPredicate((w) =>
+          w is Text &&
+          (w.data?.contains('La bajada falló') ?? false));
+      expect(tira, findsOneWidget,
+          reason: 'la tira debe decir el aviso persistido '
+              '(avisoSyncCorto)');
       expect(find.text('Todo guardado y sincronizado'),
           findsNothing,
           reason: 'con la regresión K1-1 el título era la '
@@ -118,13 +125,15 @@ void main() {
           findsNothing,
           reason: 'el icono de éxito no puede acompañar a '
               'la cáscara de error');
-      // El subtítulo sale de avisoSyncTs con el mismo
-      // formato `hace(...)` que pinta la píldora.
+      // La hora sale de avisoSyncTs con el mismo
+      // formato `hace(...)` que pinta la píldora, y
+      // viaja en la misma línea de la tira.
       final subtitulo = hace(DateTime.parse(_tsAviso));
       expect(subtitulo, isNot('nunca'));
-      expect(find.text(subtitulo), findsOneWidget,
-          reason: 'el detalle del AvisoEstado debe ser la '
-              'hora del aviso en formato hace(...)');
+      expect(tester.widget<Text>(tira).data,
+          contains(subtitulo),
+          reason: 'la hora del aviso va en la línea de '
+              'la tira, en formato hace(...)');
     });
 
     testWidgets('L4-2 (Yunque 4): sin lastError en memoria '
@@ -134,7 +143,13 @@ void main() {
         (tester) async {
       await tester.runAsync(_sembrarFotoConAviso);
       await _montar(tester, compact: false);
-      expect(find.text('Reintentar ahora'), findsOneWidget);
+      // 1.38 (G10): la acción compacta se llama
+      // «Reintentar» y el «Ver detalle» desapareció del
+      // banner entero — el detalle vive en
+      // RepararSyncScreen, al que lleva el toque de la
+      // tira. La garantía L4-2 queda más fuerte: ya no
+      // hay toque inerte posible en la banda de error.
+      expect(find.text('Reintentar'), findsOneWidget);
       expect(find.text('Ver detalle'), findsNothing,
           reason: 'el pie desplegable ES el lastError; sin '
               'él, el botón no debe existir');
