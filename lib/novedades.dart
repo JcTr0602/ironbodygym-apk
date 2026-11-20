@@ -16,6 +16,18 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.37.0', [
+    'Pantalla principal rehecha sin perder nada: el Buzón queda como tarjeta propia, los seis botones del dueño conservan sus etiquetas completas y «por recoger» enseña primero la cifra —todo sigue a un toque, pero ordenado—',
+    'En la ficha, «Cobrar» es siempre el botón principal, también cuando el cliente está vencido: ya se puede cobrar por transferencia desde la ficha, y «Renovar» queda como opción secundaria con su flujo de siempre',
+    'Al cobrar por transferencia, la tarjeta «Datos para transferir» trae las dos tarjetas y el móvil de confirmación listos para copiar o enviar al cliente por WhatsApp o SMS en el momento',
+    '«Registrar recogida» en «Pendiente a recoger»: apuntas el efectivo que un entrenador te entrega en mano antes de subir sus cobros, y cuando esos cobros llegan el pendiente nace ya descontado; si te equivocas, la recogida se puede anular',
+    'La Sincronización dice qué falló, con nombre y motivo en lenguaje claro: cada elemento fallido va primero, con su explicación y su acción; sale el bloque de conteos que se contradecía en la misma pantalla',
+    'La imagen del cierre de nómina se lee como un póster: el logo completo preside, el desglose va en filas alineadas sin ceros y el neto aparece una sola vez, protagonista',
+    'En el Directorio, cada cliente trae su botón de cobro en la propia fila: cobrar ya no exige entrar primero a la ficha',
+    'Corrección importante: el PIN creado o cambiado desde Ajustes podía guardarse mal y no verificar nunca al bloquearse la app —ya está arreglado; si tu PIN no entra, usa «Olvidé mi PIN» con la contraseña de tu cuenta una sola vez—',
+    'El bloqueo por inactividad ahora sí se activa al volver a la app tras el tiempo elegido: la protección del PIN deja de anularse sola al regresar',
+    'Buscar clientes ya no distingue las tildes —«jose» encuentra a «José»— y el carnet se valida al guardar como fecha de nacimiento de 6 dígitos, para que un carnet mal escrito se corrija en el momento y no en el servidor',
+  ]),
   Novedad('1.36.0', [
     '«Mes de cortesía» en la ficha del cliente: regala un mes con un toque, sin registrar un pago a mano —solo lo puede hacer el dueño, y queda asentado como cortesía, sin contar como ingreso ni en la nómina—',
     'Al abrir la app te recibe el logo del gym: la marca de arranque es ahora el logo de Iron Body, no una imagen suelta',
