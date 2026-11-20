@@ -174,7 +174,15 @@ void main() {
       });
       await montar(tester);
       expect(find.text('Todo al día'), findsNothing);
-      expect(find.text('Sin confirmar'), findsOneWidget);
+      // Re-fijado en la reconciliación 1.37 citando CAMPO-G4:
+      // el subtítulo del pliegue «Resumen y detalle» resume su
+      // contenido con el nombre del estado del héroe (diseño
+      // G08-4); CAMPO-G4 quitó los conteos con flechas que lo
+      // acompañaban y el nombre quedó solo, así que «Sin
+      // confirmar» aparece dos veces (héroe y resumen del
+      // pliegue). El héroe sigue sin pintar verde: eso es lo
+      // que este test guarda.
+      expect(find.text('Sin confirmar'), findsNWidgets(2));
       expect(
           find.text('Aún no se ha sincronizado en este teléfono'),
           findsOneWidget);

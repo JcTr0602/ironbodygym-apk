@@ -102,6 +102,11 @@ void main() {
       // texto de la escalera. Solo esos dos valores y solo
       // en home.dart, con conteo exacto para que la
       // excepción no crezca en silencio.
+      // Re-fijado en la reconciliación 1.37 citando HOME-D5
+      // (137-46): el rediseño de la principal eliminó los dos
+      // sitios (la cifra va con AppTexto.display y el pulso
+      // con su rol); la excepción queda en CERO — cualquier
+      // literal 36/21 nuevo en home.dart rompe el censo.
       final sitiosHome = {36.0, 21.0};
       var sitiosHomeVistos = 0;
       for (final f in _dartLib()) {
@@ -119,9 +124,10 @@ void main() {
           }
         }
       }
-      expect(sitiosHomeVistos, 2,
-          reason: 'la excepción de home.dart cubre exactamente '
-              'los dos sitios de la composición de campo');
+      expect(sitiosHomeVistos, 0,
+          reason: 'la excepción de home.dart quedó en cero '
+              'con HOME-D5 (137-46): ningún sitio de '
+              'composición usa ya los literales 36/21');
       expect(fallos, isEmpty, reason: fallos.join('\n'));
     });
 
@@ -154,6 +160,11 @@ void main() {
       // w800 por copyWith sobre los roles display. Conteo
       // exacto: ni uno más; w900 sigue prohibido en todas
       // partes.
+      // Re-fijado en la reconciliación 1.37 citando HOME-D5
+      // (137-46): el rediseño eliminó ambos sitios (la
+      // tipografía w800 ni siquiera existe en Barlow: era el
+      // error E-tipografía de la adjudicación HOME); la
+      // excepción queda en CERO.
       var w800Home = 0;
       for (final f in _dartLib()) {
         if (excepciones.contains(f.path)) continue;
@@ -169,9 +180,9 @@ void main() {
         expect(t.contains('FontWeight.w900'), isFalse,
             reason: '${f.path} pide w900');
       }
-      expect(w800Home, 2,
-          reason: 'la excepción de home.dart cubre exactamente '
-              'los dos sitios de la composición de campo');
+      expect(w800Home, 0,
+          reason: 'la excepción de home.dart quedó en cero '
+              'con HOME-D5 (137-46): cero w800 en la principal');
     });
 
     test('el 600 de Barlow tiene uso declarado: pinDigitos', () {
