@@ -1,0 +1,243 @@
+/// Diálogo «Crear/Cambiar PIN» de la casa.
+///
+/// Vive fuera de Ajustes desde la 1.38: el mismo diálogo
+/// lo presenta Ajustes (crear, cambiar o reparar) y Home
+/// tras la autocuración del PIN malformado
+/// ([mostrarCrearPinTrasCuracion]).
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../perfil.dart';
+import 'componentes.dart';
+import 'diseno.dart';
+
+/// 1.28 (M5-A10/R1M5-7): diálogo «Crear/Cambiar PIN»
+/// como StatefulWidget con dispose. La verificación
+/// del PIN actual y el borrado del PIN viven en las
+/// devoluciones del llamador (PerfilService); el
+/// diálogo devuelve ('guardar', pin1, pin2) o
+/// ('quitar', '', '') — la validación de los 4 dígitos
+/// y el guardado del hash los hace el llamador, como
+/// antes.
+class DialogoConfigurarPin extends StatefulWidget {
+  final bool tienePin;
+  // Y2 (D-01): el guardado está dañado (v2 malformado):
+  // el PIN actual no se puede verificar, así que el
+  // diálogo ofrece la reparación sin pedirlo.
+  final bool pinDanado;
+  final Future<bool> Function(String pinActual) verificarActual;
+  final Future<void> Function() quitarPinActual;
+
+  const DialogoConfigurarPin({
+    super.key,
+    required this.tienePin,
+    this.pinDanado = false,
+    required this.verificarActual,
+    required this.quitarPinActual,
+  });
+
+  @override
+  State<DialogoConfigurarPin> createState() =>
+      DialogoConfigurarPinState();
+}
+
+class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
+  final _c0 = TextEditingController(); // PIN actual (si existe)
+  final _c1 = TextEditingController();
+  final _c2 = TextEditingController();
+
+  // 1.36 H-B1 (136-321): errores dentro del diálogo.
+  String? _errorPin1;
+  String? _errorPin2;
+
+  @override
+  void dispose() {
+    _c0.dispose();
+    _c1.dispose();
+    _c2.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _verificarActualSiAplica() async {
+    // v1.3.2 (Argón #19): verificar PIN actual antes de
+    // cambiarlo o quitarlo.
+    // Y2 (D-01): con el guardado dañado la verificación es
+    // imposible (ningún PIN coincide con el literal roto):
+    // la reparación — crear uno nuevo o quitarlo — va por
+    // la vía segura existente sin exigirlo. La decisión la
+    // fija PerfilService.verificacionActualExigible sobre
+    // el guardado; aquí llega ya resuelta en [pinDanado].
+    if (!widget.tienePin || widget.pinDanado) return true;
+    final okPin = await widget.verificarActual(_c0.text.trim());
+    if (!okPin) {
+      if (mounted) {
+        mostrarSnack(context, 'PIN actual incorrecto',
+            significado: SignificadoChip.alerta);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: widget.pinDanado
+          ? 'Reparar PIN'
+          : widget.tienePin
+              ? 'Cambiar PIN'
+              : 'Crear PIN rápido',
+      iconoTitulo: Icons.pin_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Y2 (D-01): el daño se explica en lenguaje
+          // sencillo y se ofrece la reparación directa.
+          if (widget.pinDanado) ...[
+            const Text(
+              'El PIN guardado en este teléfono está dañado '
+              'por un error de una versión anterior y no se '
+              'puede comprobar. Crea un PIN nuevo o quítalo: '
+              'no hace falta el PIN actual.',
+              style: AppTexto.secundario,
+            ),
+            const SizedBox(height: 8),
+          ],
+          // 1.36 H-B3 (136-843): los tres campos del PIN
+          // pasan a CampoTexto (con el maxLength nuevo de
+          // la primitiva: el tope de 4 dígitos se conserva).
+          // Y2 (D-01): con el guardado dañado el campo del
+          // PIN actual ni se pinta (no hay nada que teclear
+          // que pueda verificar).
+          if (widget.tienePin && !widget.pinDanado)
+            CampoTexto(
+              controller: _c0,
+              etiqueta: 'PIN actual',
+              teclado: TextInputType.number,
+              maxLength: 4,
+              // Yunque 3 (K7-4): ni pegando entran signos —
+              // el PIN son solo dígitos, como el teclado de
+              // desbloqueo.
+              formateadores: [
+                FilteringTextInputFormatter.digitsOnly
+              ],
+              obscure: true,
+            ),
+          if (widget.tienePin && !widget.pinDanado)
+            const SizedBox(height: 8),
+          CampoTexto(
+            controller: _c1,
+            etiqueta: 'PIN (4 dígitos)',
+            teclado: TextInputType.number,
+            maxLength: 4,
+            // Yunque 3 (K7-4): solo dígitos, como _c0.
+            formateadores: [
+              FilteringTextInputFormatter.digitsOnly
+            ],
+            obscure: true,
+            errorText: _errorPin1,
+          ),
+          const SizedBox(height: 8),
+          CampoTexto(
+            controller: _c2,
+            etiqueta: 'Repite el PIN',
+            teclado: TextInputType.number,
+            maxLength: 4,
+            // Yunque 3 (K7-4): solo dígitos, como _c0.
+            formateadores: [
+              FilteringTextInputFormatter.digitsOnly
+            ],
+            obscure: true,
+            errorText: _errorPin2,
+          ),
+        ],
+      ),
+      acciones: [
+        if (widget.tienePin)
+          TextButton(
+            onPressed: () async {
+              if (!await _verificarActualSiAplica()) return;
+              await widget.quitarPinActual();
+              if (mounted) {
+                Navigator.pop(context,
+                    (accion: 'quitar', pin1: '', pin2: ''));
+              }
+            },
+            child: const Text('Quitar PIN',
+                style: TextStyle(color: AppColores.error)),
+          ),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar')),
+        ElevatedButton(
+            onPressed: () async {
+              // 136-321: formato y coincidencia del PIN
+              // nuevo se validan DENTRO antes de cerrar.
+              setState(() {
+                _errorPin1 =
+                    PerfilService.esPinValido(_c1.text.trim())
+                        ? null
+                        : 'El PIN debe tener 4 dígitos';
+                _errorPin2 = _c1.text.trim() != _c2.text.trim()
+                    ? 'Los PIN no coinciden'
+                    : null;
+              });
+              if (_errorPin1 != null || _errorPin2 != null) return;
+              if (!await _verificarActualSiAplica()) return;
+              if (mounted) {
+                Navigator.pop(context, (
+                  accion: 'guardar',
+                  pin1: _c1.text,
+                  pin2: _c2.text,
+                ));
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColores.naranja,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadio.md),
+              ),
+            ),
+            child: const Text('Guardar')),
+      ],
+    );
+  }
+}
+
+/// 1.38: presenta el diálogo de CREAR PIN (el de primera
+/// vez: título «Crear PIN rápido», sin PIN actual que
+/// verificar) tras la autocuración del guardado malformado
+/// y guarda el PIN elegido, con la misma validación y el
+/// mismo reinicio de la escala de esperas que hace Ajustes
+/// al configurar uno. Sin textos de error ni de daño: para
+/// el entrenador es crear su PIN, como si lo hiciera por
+/// primera vez. Si cancela, no se guarda nada (podrá
+/// crearlo cuando quiera en Ajustes). Devuelve true si se
+/// creó un PIN nuevo.
+Future<bool> mostrarCrearPinTrasCuracion(BuildContext context) async {
+  final perfil = PerfilService.instance;
+  final res = await showDialog<({String accion, String pin1, String pin2})>(
+    context: context,
+    builder: (_) => DialogoConfigurarPin(
+      tienePin: false,
+      // Sin PIN vigente no hay actual que verificar ni
+      // nada que quitar: las devoluciones son neutras.
+      verificarActual: (_) async => true,
+      quitarPinActual: () async {},
+    ),
+  );
+  if (res == null || res.accion != 'guardar') return false;
+  final p1 = res.pin1.trim();
+  // La misma doble comprobación del llamador de Ajustes:
+  // el diálogo ya validó dentro, y aquí se revalida antes
+  // de guardar (4 dígitos exactos y coincidencia).
+  if (!PerfilService.esPinValido(p1) || p1 != res.pin2.trim()) {
+    return false;
+  }
+  await perfil.setPinHash(await perfil.hashPinNuevo(p1));
+  await perfil.reiniciarBloqueoPin();
+  return true;
+}
