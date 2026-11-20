@@ -61,6 +61,11 @@ class _Falsas {
     required int entrenadorTelegramId,
     required double montoEntregado,
     required int autorDuenoId,
+    // Recogida sin pendiente (campo 2026-11-20): la
+    // costura declara la marca anticipada; esta falsa la
+    // acepta y no la usa (su cableado lo fija el test de
+    // la recogida sin pendiente).
+    bool permitirAnticipada = false,
   }) async =>
       'uuid-entrega-falsa';
 }

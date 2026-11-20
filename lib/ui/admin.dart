@@ -1905,6 +1905,24 @@ class _AdminScreenState extends State<AdminScreen> {
     }
   }
 
+  // Recogida sin pendiente (campo 2026-11-20): la puerta
+  // general de «Caja de hoy» cuando no hay tarjetas (la
+  // lista de pendientes está vacía): selector de roster
+  // completo y registro anticipado, el flujo compartido
+  // de recogida.dart. Mismas guardas que la puerta por
+  // tarjeta (solo dueño + anti-doble-toque).
+  Future<void> _registrarRecogidaGeneral() async {
+    if (!AuthService().isOwner) return;
+    if (_recogidaEnCurso) return;
+    _recogidaEnCurso = true;
+    try {
+      final ok = await registrarRecogidaDesdeRoster(context);
+      if (ok && mounted) await _cargar();
+    } finally {
+      _recogidaEnCurso = false;
+    }
+  }
+
   Future<void> _registrarRecogidaImpl(
       {required int trainerId,
       required String nombre,
@@ -2874,6 +2892,7 @@ class _AdminScreenState extends State<AdminScreen> {
       getPend: () => _pend,
       onConfirmarEntrega: _confirmarEntrega,
       onRegistrarRecogida: _registrarRecogida,
+      onRegistrarRecogidaGeneral: _registrarRecogidaGeneral,
       onIr: _irYRecargar,
     );
   }

@@ -102,6 +102,12 @@ typedef RegistrarEntregaFn = Future<String> Function({
   required int entrenadorTelegramId,
   required double montoEntregado,
   required int autorDuenoId,
+  // Recogida sin pendiente (campo 2026-11-20): el modo
+  // C1 de esta hoja registra con la marca anticipada —
+  // el monto puede superar el pendiente del libro o
+  // partir de cero. La falsa de los tests la acepta y la
+  // registra para poder afirmarla.
+  bool permitirAnticipada,
 });
 
 Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
@@ -200,6 +206,14 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       entrenadorTelegramId: widget.telegramId,
       montoEntregado: montoEntregado,
       autorDuenoId: AuthService().telegramId ?? 0,
+      // El modo C1 ES la recogida en mano contra el libro:
+      // su caso central (H4) es el dinero que llega ANTES
+      // de los pagos. Sin la marca, el libro rechazaba
+      // todo monto por encima del pendiente vigente y,
+      // con pendiente cero, esta hoja no podía registrar
+      // nada (campo 2026-11-20). El libro recalcula la
+      // marca contra el pendiente fresco al registrar.
+      permitirAnticipada: true,
     );
   }
   bool _liquidando = false;
@@ -259,10 +273,11 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         _deltaC1 = delta;
         if (_moneda == 'CUP' && _cup <= 0 && _usd > 0) _moneda = 'USD';
         if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
-        if (_cargaInicial &&
-            _cup <= 0 &&
-            _usd <= 0 &&
-            _deltaC1 > 0) {
+        // Sin nada que cerrar (arqueo y libro en cero), el
+        // único modo que puede registrar algo es el C1
+        // (recogida anticipada): la hoja abre en él en vez
+        // de nacer muerta en Cierre (campo 2026-11-20).
+        if (_cargaInicial && _cup <= 0 && _usd <= 0) {
           _modo = ModoHojaArqueo.entregaC1;
         }
         _cargaInicial = false;
@@ -292,10 +307,16 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   /// MODO C1: registrar el efectivo entregado en mano contra
   /// el LIBRO de entregas (registrarEntregaEfectivo). No crea
   /// la liquidación de cierre ni abre expediente: el resto
-  /// simplemente sigue pendiente en el libro. Sin anticipada:
-  /// un monto que supera el pendiente vigente no se acepta
-  /// (la anticipada con sobregiro vive en la recogida del
-  /// Panel, otra puerta con su propio candado).
+  /// simplemente sigue pendiente en el libro. CON anticipada
+  /// (diseño H4 de Jc): el monto puede superar el pendiente
+  /// vigente — o partir de pendiente cero — y el exceso
+  /// queda como «Recogido sin aplicar» hasta que el
+  /// entrenador sincronice sus pagos. Hasta el campo del
+  /// 2026-11-20 esta hoja rechazaba ese exceso («la
+  /// anticipada vive en otra puerta») y con pendiente cero
+  /// el deslizar nacía deshabilitado: en la pestaña Caja
+  /// era la única puerta y la recogida adelantada no se
+  /// podía registrar.
   Future<void> _registrarEntregaC1() async {
     if (_liquidando) return;
     final entregado = _contadoNum;
@@ -306,30 +327,17 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     }
     setState(() => _liquidando = true);
     try {
-      // Re-verificación en fresco (patrón D2-04 de esta hoja):
-      // si el pendiente del libro cambió desde que se abrió,
-      // se avisa y se recarga en vez de registrar contra una
-      // foto vieja.
+      // Re-lectura en fresco del pendiente del libro: el
+      // monto tecleado es el efectivo físico en mano y NO
+      // depende de la foto — el libro recalcula la marca
+      // anticipada contra el pendiente fresco al registrar
+      // y el servidor valida lo mismo. La cifra fresca solo
+      // refresca lo que la hoja enseña detrás; no aborta ni
+      // topa el registro (ese tope era el bloqueo de campo).
       final fresco = await _pendDeltaC1();
       if (!mounted) return;
       if ((fresco - _deltaC1).abs() > 0.01) {
-        setState(() {
-          _deltaC1 = fresco;
-          _contado = fresco > 0 ? _fmt(fresco) : '';
-          _liquidando = false;
-        });
-        mostrarSnack(context,
-            'El pendiente cambió mientras tanto; revisa la cifra nueva.',
-            significado: SignificadoChip.alerta);
-        return;
-      }
-      if (entregado - fresco > 0.01) {
-        setState(() => _liquidando = false);
-        mostrarSnack(context,
-            'Lo entregado supera el pendiente del libro '
-            '(${_fmt(fresco)} CUP).',
-            significado: SignificadoChip.error);
-        return;
+        setState(() => _deltaC1 = fresco);
       }
       final uuid = await _registrarEntrega(entregado);
       if (!mounted) return;
@@ -443,11 +451,18 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         contado == null ? null : _esperado - contado;
     final esC1 = _modo == ModoHojaArqueo.entregaC1;
     final monedaVista = esC1 ? 'CUP' : _moneda;
+    // Cierre: como siempre — nada que liquidar con
+    // esperado 0 y nunca por encima de lo esperado.
+    // C1: basta un monto positivo; el pendiente puede ser
+    // cero o menor que lo entregado (recogida anticipada,
+    // campo 2026-11-20).
     final valido = !_cargando &&
         contado != null &&
-        (esC1 ? contado > 0 : contado >= 0) &&
-        _esperado > 0 &&
-        contado - _esperado <= 0.01;
+        (esC1
+            ? contado > 0
+            : contado >= 0 &&
+                _esperado > 0 &&
+                contado - _esperado <= 0.01);
     return HojaAccion(
       titulo: 'Liquidar Arqueo · ${widget.nombre}',
       icono: Icons.account_balance_wallet_rounded,
@@ -528,11 +543,21 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                         .copyWith(fontWeight: FontWeight.w600),
                   ),
                   Text(
-                    'Es el efectivo que el entrenador ya te '
-                    'entregó en mano según el libro de entregas. '
-                    'Registrarlo NO crea la liquidación de '
-                    'cierre: lo que no entregues sigue pendiente '
-                    'en el libro.',
+                    _esperado > 0
+                        ? 'Registra el efectivo que te entregó '
+                            'en mano contra el libro de entregas. '
+                            'Si supera el pendiente, el exceso '
+                            'queda como recogida anticipada '
+                            '(«Recogido sin aplicar») y se '
+                            'descuenta solo cuando el entrenador '
+                            'sincronice sus pagos. NO crea la '
+                            'liquidación de cierre.'
+                        : 'Este entrenador no debe nada ahora '
+                            'mismo. Igual puedes registrar lo '
+                            'que te entregó en mano: queda como '
+                            'recogida anticipada («Recogido sin '
+                            'aplicar») y se descuenta solo '
+                            'cuando sincronice sus pagos.',
                     style: AppTexto.metadato.copyWith(
                         color: AppColores.textoSecundario(context)),
                   ),
@@ -643,12 +668,17 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                 if (diferencia != null && diferencia < -0.01)
                   Text(
                     esC1
-                        ? 'Lo entregado supera el pendiente del '
-                            'libro: ajusta la cifra.'
+                        ? 'Supera el pendiente en '
+                            '${fmtMonto(-diferencia)} CUP: ese '
+                            'exceso queda como recogido sin '
+                            'aplicar y se descuenta cuando el '
+                            'entrenador sincronice sus pagos.'
                         : 'Lo contado supera lo esperado: ajusta '
                             'la cifra.',
-                    style: AppTexto.metadato
-                        .copyWith(color: AppColores.error),
+                    style: AppTexto.metadato.copyWith(
+                        color: esC1
+                            ? AppColores.alertaTexto(context)
+                            : AppColores.error),
                   ),
                     ],
                   ),

@@ -314,6 +314,31 @@ Future<({int telegramId, String nombre, double pendiente})?>
   );
 }
 
+/// Flujo completo «Registrar recogida» desde el roster:
+/// selector de entrenador (también quien no debe nada)
+/// → diálogo de monto → op C1 con marca anticipada.
+/// Devuelve true si la recogida quedó registrada (la
+/// pantalla que llama recarga su lista). Las guardas de
+/// dueño y el candado anti-doble-toque viven en cada
+/// pantalla, como en el resto de puertas. Lo comparten
+/// «Pendiente a recoger», la pestaña Caja de Mi Caja y
+/// «Caja de hoy»: el caso pendiente = 0 no puede depender
+/// de que una sola pantalla lo ofrezca (campo 2026-11-20:
+/// en Caja y en Caja de hoy el entrenador sin pendiente
+/// no aparecía en ninguna lista y la recogida adelantada
+/// no tenía puerta).
+Future<bool> registrarRecogidaDesdeRoster(
+    BuildContext context) async {
+  final opcion = await mostrarSelectorRecogida(context);
+  if (opcion == null || !context.mounted) return false;
+  return mostrarRegistrarRecogida(
+    context,
+    trainerId: opcion.telegramId,
+    nombre: opcion.nombre,
+    pendiente: opcion.pendiente,
+  );
+}
+
 /// Diálogo «Anular recogida» (1.37 H4-B1): confirma con
 /// el monto y el entrenador, y avisa de antemano de qué
 /// pasa si la recogida ya entró en un cierre (el servidor

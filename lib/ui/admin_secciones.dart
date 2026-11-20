@@ -121,6 +121,13 @@ class SeccionCobrosScreen extends StatefulWidget {
   final Future<void> Function(
       {int? trainerId, required String nombre, required double pendiente})
       onRegistrarRecogida;
+  // Recogida sin pendiente (campo 2026-11-20): la puerta
+  // general (selector de roster completo) para cuando NO
+  // hay tarjetas de pendiente: el botón por tarjeta no
+  // existe sin pendiente y la recogida adelantada quedaba
+  // sin puerta también en «Caja de hoy». Opcional para no
+  // obligar a otros llamadores.
+  final Future<void> Function()? onRegistrarRecogidaGeneral;
   final Future<void> Function(Widget) onIr;
 
   const SeccionCobrosScreen({
@@ -131,6 +138,7 @@ class SeccionCobrosScreen extends StatefulWidget {
     required this.onConfirmarEntrega,
     required this.onRegistrarRecogida,
     required this.onIr,
+    this.onRegistrarRecogidaGeneral,
   });
 
   @override
@@ -221,6 +229,24 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                     onAccion: () =>
                         _irYActualizar(const ArqueoScreen()),
                     sinMarco: true,
+                  ),
+                if (pend.isEmpty &&
+                    widget.onRegistrarRecogidaGeneral != null)
+                  // Recogida sin pendiente (campo 2026-11-20):
+                  // «todo cuadrado» no puede ser un callejón
+                  // sin salida — si un entrenador entregó
+                  // dinero en mano sin deber nada, la
+                  // recogida se registra desde aquí con el
+                  // selector de roster (anticipada).
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(top: AppEspacio.sm),
+                    child: BotonSecundario(
+                      texto: 'Registrar recogida…',
+                      icono: Icons.handshake_rounded,
+                      onPressed: () =>
+                          widget.onRegistrarRecogidaGeneral!(),
+                    ),
                   ),
                 for (final t in pend) ...[
                   ListTile(

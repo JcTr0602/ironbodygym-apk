@@ -1197,12 +1197,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
     if (!_esDueno || _recogidaEnCurso) return;
     _recogidaEnCurso = true;
     try {
-      final opcion = await mostrarSelectorRecogida(context);
-      if (opcion == null || !mounted) return;
-      final ok = await mostrarRegistrarRecogida(context,
-          trainerId: opcion.telegramId,
-          nombre: opcion.nombre,
-          pendiente: opcion.pendiente);
+      // El flujo (selector de roster + diálogo + op) vive
+      // en recogida.dart, compartido con la pestaña Caja
+      // y con «Caja de hoy» (campo 2026-11-20).
+      final ok = await registrarRecogidaDesdeRoster(context);
       if (ok && mounted) await _cargar();
     } finally {
       _recogidaEnCurso = false;
