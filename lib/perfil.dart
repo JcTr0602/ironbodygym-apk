@@ -16,6 +16,7 @@ import 'localdb.dart';
 import 'tiempo.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_log.dart';
 import 'auth.dart';
 
 class PerfilService {
@@ -82,8 +83,17 @@ class PerfilService {
       }, onConflict: 'username');
       await p.setBool(_key('perfil_sucio'), false);
       return true;
-    } catch (_) {
-      // Sin conexión o error: se reintenta en la próxima sincronización
+    } catch (e) {
+      // Sin conexión o error: se reintenta en la próxima sincronización.
+      // Yunque exhaustivo 1.37 (X1-02): el fallo ya NO se traga en
+      // silencio — queda en la bitácora (AppLog) para que Salud lo
+      // vea; con red hostil persistente, el móvil/carnet del staff
+      // podía no llegar nunca al servidor sin rastro en ninguna
+      // superficie. La pierna no entra en el Diario de sync: ese
+      // registro es de corridas del motor (sync_corridas) y esta
+      // subida directa no es una corrida; registrarla ahí sería
+      // cirugía mayor sobre el Diario, fuera del alcance de X1-02.
+      AppLog.error('perfil', 'perfil_sync_fallo', d: '$e');
       return false;
     }
   }

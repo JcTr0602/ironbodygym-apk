@@ -3326,7 +3326,12 @@ class SyncEngine {
               AuthService().isOwner) {
             await PerfilService.instance.sincronizarSiPendiente();
           }
-        } catch (_) {}
+        } catch (e) {
+          // X1-02: ni siquiera el intento de la pierna de perfil
+          // muere en silencio (el fallo de la subida en sí lo
+          // registra PerfilService como perfil_sync_fallo).
+          AppLog.error('perfil', 'perfil_pendiente_fallo', d: '$e');
+        }
         // Pull repetido: si llegan cambios durante la descarga, seguir.
         bool completo = false;
         // 1.32 (O2F2S, F-2 adjudicado): foto del último intento
