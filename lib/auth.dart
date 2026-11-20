@@ -874,6 +874,17 @@ class AuthService {
     } catch (e) {
       AppLog.error('auth', 'purga_cierre_sesion_fallo', d: '$e');
     }
-    await _c.auth.signOut();
+    // Jornada 1.37 S-11: el signOut REMOTO va protegido con
+    // el mismo criterio H-B1 de la purga: si el servidor no
+    // responde (red caída, 400), el cierre LOCAL no puede
+    // quedar a medias — en «Olvidé mi PIN» el hash ya se
+    // borró y la purga ya corrió; sin esto, la excepción
+    // dejaba al usuario atrapado en la pantalla de bloqueo
+    // con un PIN que ya no existe.
+    try {
+      await _c.auth.signOut();
+    } catch (e) {
+      AppLog.error('auth', 'signout_remoto_fallo', d: '$e');
+    }
   }
 }
