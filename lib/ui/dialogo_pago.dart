@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../auth.dart';
 import '../app_log.dart';
+import '../congelaciones_gestion.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../precio_cobro.dart';
@@ -233,8 +234,74 @@ String _etiquetaPeriodo(PeriodoSel s) {
 /// entonces: quedaban la preselección, el atajo que saltaba
 /// el Paso 1 y el bucle de reapertura de la ficha como
 /// código muerto inalcanzable (ADJ-23, pieza 6).
+/// Yunque 1.37 (E-01, ALTA): predicado FUSIONADO de
+/// congelación a efectos del aviso previo al cobro — la pausa
+/// NUEVA aprobada en curso (ids del espejo
+/// `cliente_congelaciones`) O el estado legado 'congelado'
+/// del propio cliente. Puro: la lectura del espejo la hace
+/// [confirmarCobroEnCongelacion] y le pasa el conjunto.
+bool clienteEnCongelacionParaCobro(Map<String, dynamic> cliente,
+    {Set<int> idsPausaNueva = const {}}) {
+  if ((cliente['estado'] as String?) == 'congelado') return true;
+  // El id del espejo puede llegar como texto (misma
+  // normalización que motivoBloqueoEdicion, H-C3).
+  final id = int.tryParse('${cliente['id'] ?? ''}');
+  return id != null && idsPausaNueva.contains(id);
+}
+
+/// Yunque 1.37 (E-01, ALTA): EL aviso «Cliente en congelación»
+/// (137-26), centralizado en el embudo de cobro. TODOS los
+/// cobros de mensualidad pasan por [pagoDialogo] (ficha,
+/// Listas, pantalla Cobrar del Dock, Directorio/Buscar por
+/// botón, menú rápido y swipe, y Papelera), así que el aviso
+/// vive aquí y no pantalla a pantalla: antes solo la ficha lo
+/// enseñaba, y solo para la pausa nueva — Listas, el Dock y
+/// el Directorio cobraban a un cliente con congelación en
+/// curso recortándola en silencio. Devuelve true si se puede
+/// cobrar (sin congelación, o el usuario aceptó cobrar de
+/// todos modos); false si canceló en el aviso (no se cobra
+/// nada). La lectura del espejo es tolerante: si falla, manda
+/// el legado del mapa, como hacía la ficha.
+Future<bool> confirmarCobroEnCongelacion(
+    BuildContext context, Map<String, dynamic> cliente) async {
+  var idsPausaNueva = const <int>{};
+  try {
+    idsPausaNueva = await CongelacionesService.instance
+        .idsCongeladosEnCurso(ahoraHabana());
+  } catch (_) {}
+  if (!clienteEnCongelacionParaCobro(cliente,
+      idsPausaNueva: idsPausaNueva)) {
+    return true;
+  }
+  if (!context.mounted) return false;
+  // 1.37 (137-26): cobro a mitad de congelación — el pago
+  // relanza la vigencia desde su fecha y los días de
+  // congelación desde ese pago ya no se devuelven: la
+  // extensión que la pantalla de la congelación promete
+  // entera se recorta. Se avisa ANTES de cobrar y se puede
+  // cancelar sin cobrar nada. (Texto y semántica intactos:
+  // son los de la ficha, que hasta la E-01 era su único
+  // sitio.)
+  final sigue = await DialogoApp.confirmar(context,
+      titulo: 'Cliente en congelación',
+      mensaje: 'Este cliente está en congelación. Si le '
+          'cobras ahora, su vigencia se relanza desde '
+          'este pago y los días de congelación que queden '
+          'desde hoy ya no se le devolverán.',
+      aceptar: 'Cobrar de todos modos',
+      cancelar: 'Cancelar');
+  return sigue;
+}
+
 Future<Map<String, dynamic>?> pagoDialogo(
     BuildContext context, Map<String, dynamic> cliente) async {
+  // Yunque 1.37 (E-01): aviso de congelación ANTES de abrir
+  // el diálogo de pago, en el único embudo por el que pasan
+  // todos los cobros. Si el usuario cancela, no hay cobro.
+  if (!await confirmarCobroEnCongelacion(context, cliente)) {
+    return null;
+  }
+  if (!context.mounted) return null;
   final aj = await LocalDb.instance.getAjustes();
   // Yunque B (YB-DIN-02): lector tolerante de la casa — el
   // blob de ajustes también se edita desde el bot/SQL y un
