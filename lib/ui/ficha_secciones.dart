@@ -50,63 +50,66 @@ Widget placeholderHeroCredencial(
         BuildContext ctx, Size heroSize, Widget child) =>
     child;
 
-/// 1.37 (137-16, CAMPO-G2): el arte de la banda de la
-/// ficha SIN foto: el LOGO del gym centrado sobre
-/// grafito — la misma puerta que el login y la marca de
-/// arranque. Hasta la 1.36 la banda enseñaba el arte del
-/// rayo con las iniciales grandes encima; Jc en campo:
-/// «esa imagen del rayo no tiene sentido, debería salir
-/// el logo del gym». Las iniciales salen con el rayo: el
-/// nombre del cliente ya preside el pie de la banda.
-Widget arteBandaSinFoto() => Stack(
-      fit: StackFit.expand,
-      children: [
-        Container(color: AppColores.grafitoTactico),
-        Center(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadio.xl),
-            child: Image.asset('assets/logo.jpg',
-                height: 104,
-                width: 104,
-                fit: BoxFit.cover,
-                // Como en el login (1.36 H-C1): si el
-                // logo faltara, un rayo de marca, no un
-                // error crudo sobre la credencial.
-                errorBuilder: (_, __, ___) => const Icon(
-                    Icons.bolt_rounded,
-                    size: 56,
-                    color: AppColores.naranja)),
-          ),
+/// 1.38 (G11): shuttle del Hero del avatar de la
+/// cabecera — el destino ya es un avatar circular, como
+/// el origen de la lista: el vuelo conserva el óvalo en
+/// vez de interpolar círculo → rectángulo (eso era el
+/// shuttle de la banda credencial, shuttleHeroCredencial,
+/// que queda para su otro llamador de la ficha).
+Widget shuttleHeroAvatar(
+    BuildContext ctx,
+    Animation<double> anim,
+    HeroFlightDirection dir,
+    BuildContext fromCtx,
+    BuildContext toCtx) {
+  final destino = (toCtx.widget as Hero).child;
+  return Material(
+    color: Colors.transparent,
+    child: ClipOval(
+      child: SizedBox.expand(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          clipBehavior: Clip.hardEdge,
+          child: destino,
         ),
-      ],
-    );
+      ),
+    ),
+  );
+}
 
 /// Diseño Bloque 2 Paso 2 (B1): la cabecera de la ficha.
-/// 1.35 (UX-04): la cabecera se recompone como
-/// CREDENCIAL del gym — la foto manda en una banda
-/// superior de ancho completo con el nombre y la
-/// insignia de estado sobre el velo grafito del pie, y
-/// una tira de datos clave (pagado hasta · días que
-/// quedan) cerrando la credencial. Sin foto, la banda es
-/// el logo del gym sobre grafito (1.37, 137-16). Se
-/// conserva TODO lo que la cabecera hacía: el Hero de la
-/// foto, el toque para verla en grande, la insignia con
-/// sus textos exactos, el botón de foto con sus tres
-/// estados (sin permiso con candado, en curso con
-/// indicador) y el progreso del período — que deja de
-/// ser el anillo del avatar y pasa a ser la barra del
-/// pie de la banda, con la misma animación y el mismo
-/// color de estado (gris en pausa). La forma plegada al
-/// bajar, las pestañas y el orden de secciones no
-/// cambian (viven en la ficha, no aquí).
+/// 1.35 (UX-04) la compuso como CREDENCIAL: una banda
+/// superior de ancho completo (la foto, o el logo del
+/// gym sin foto desde 1.37/137-16) con el nombre y la
+/// insignia sobre el velo grafito del pie.
+/// 1.38 (G11, campo 2026-11-20): Jc cazó que los datos
+/// del cliente «siguen sin verse bien» sobre esa banda —
+/// el nombre se pintaba SOBRE el logo centrado y la
+/// cabecera se comía ~230 dp del alto útil. La cabecera
+/// pasa a ser una FILA DE IDENTIDAD sobre la superficie
+/// limpia de la tarjeta: avatar circular en miniatura
+/// (la foto; sin foto, el logo del gym como miniatura
+/// discreta, ya no un fondo gigante), nombre e insignia
+/// al lado con el contraste del tema, el botón de foto
+/// junto a la insignia y la tira de datos clave debajo,
+/// legible en reposo. Se conserva TODO lo que la
+/// cabecera hacía: el Hero de la foto, el toque para
+/// verla en grande, la insignia con sus textos exactos,
+/// el botón de foto con sus tres estados (sin permiso
+/// con candado, en curso con indicador) y el progreso
+/// del período como barra al pie de la tarjeta, con la
+/// misma animación y el mismo color de estado (gris en
+/// pausa). La forma plegada al bajar, las pestañas y el
+/// orden de secciones no cambian (viven en la ficha, no
+/// aquí).
 class CabeceraFicha extends StatelessWidget {
   final String nombre;
   final File? foto;
 
   /// Color de estado (verde al día, ámbar por vencer o
   /// Casa, rojo vencido) — lo calcula la ficha. En la
-  /// credencial tiñe la barra del período y la línea de
-  /// estado del pie de la banda.
+  /// cabecera tiñe el anillo del avatar y la barra del
+  /// período al pie de la tarjeta.
   final Color colorMarco;
   final bool esCasa;
 
@@ -136,10 +139,11 @@ class CabeceraFicha extends StatelessWidget {
   final bool fotoOcupada;
 
   /// 1.25 T53: fracción transcurrida del período pagado
-  /// (0–1) para la barra de progreso del pie de la banda,
-  /// que hereda el papel del anillo del avatar (que a su
-  /// vez absorbió la barra del mes). Null = sin período
-  /// (el pie enseña la línea plana del color de estado).
+  /// (0–1) para la barra de progreso del pie de la
+  /// tarjeta, que hereda el papel del anillo del avatar
+  /// (que a su vez absorbió la barra del mes). Null =
+  /// sin período (el pie enseña la línea plana del color
+  /// de estado).
   final double? fraccionPeriodo;
 
   /// 1.25 T53: período en pausa (congelado): la barra se
@@ -191,10 +195,10 @@ class CabeceraFicha extends StatelessWidget {
           estado: EstadoMembresia.sinPagos, texto: 'SIN PAGOS');
     }
     if (!esCasa) return BadgeEstado.desdeDias(dias!);
-    // Casa en dorado SOBRE el velo grafito de la banda:
-    // el ámbar brillante (en la cabecera vieja, sobre
-    // superficie clara, mandaba el par de tinta de D-15;
-    // sobre el velo oscuro el brillante es el que lee).
+    // Casa en dorado: el ámbar brillante sobre su tinte
+    // lee sobre la superficie limpia de la tarjeta en
+    // ambos temas (heredado del velo grafito de la banda
+    // credencial, 1.35–1.37).
     return Container(
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.md, vertical: 5),
@@ -219,9 +223,69 @@ class CabeceraFicha extends StatelessWidget {
     );
   }
 
-  /// El botón de la foto, como pastilla sobre la banda:
-  /// mismo texto («Añadir foto» / «Cambiar foto»), mismo
-  /// candado sin permiso y mismo indicador en curso.
+  /// El avatar de la identidad (1.38, G11): la foto del
+  /// cliente como miniatura circular de 80 dp con el
+  /// anillo del color de estado; sin foto, el logo del
+  /// gym como miniatura sobre grafito — el respaldo
+  /// discreto de la casa (137-16: el logo, no el rayo ni
+  /// las iniciales), ya no un fondo gigante tras el
+  /// texto. Con foto, el toque la ve en grande y el Hero
+  /// vuela desde el avatar de la lista (mismo proveedor
+  /// acotado a 720 que el origen: el vuelo no
+  /// re-decodifica).
+  Widget _avatar() {
+    const double d = 80;
+    final Widget imagen = foto != null
+        ? Image(
+            image: providerFotoAcotada(FileImage(foto!), ancho: 720),
+            width: d,
+            height: d,
+            fit: BoxFit.cover)
+        : Image.asset('assets/logo.jpg',
+            width: d,
+            height: d,
+            fit: BoxFit.cover,
+            // Como en el login (1.36 H-C1): si el logo
+            // faltara, un rayo de marca sobre grafito, no
+            // un error crudo.
+            errorBuilder: (_, __, ___) => Container(
+                width: d,
+                height: d,
+                color: AppColores.grafitoTactico,
+                child: const Icon(Icons.bolt_rounded,
+                    size: 40, color: AppColores.naranja)));
+    final Widget redondo = Container(
+      width: d + 4,
+      height: d + 4,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: colorMarco, width: 2),
+      ),
+      child: ClipOval(child: imagen),
+    );
+    final Widget conHero = heroTag == null
+        ? redondo
+        : Hero(
+            tag: heroTag!,
+            flightShuttleBuilder: shuttleHeroAvatar,
+            placeholderBuilder: placeholderHeroCredencial,
+            child: redondo,
+          );
+    if (foto == null) return conHero;
+    // 1.36 H-C1 (136-505): la foto ampliable se anuncia
+    // como botón «Ver foto».
+    return Semantics(
+      button: true,
+      label: 'Ver foto',
+      child: GestureDetector(onTap: onFotoTap, child: conHero),
+    );
+  }
+
+  /// El botón de la foto, como pastilla junto a la
+  /// insignia: mismo texto («Añadir foto» / «Cambiar
+  /// foto»), mismo candado sin permiso y mismo
+  /// indicador en curso.
   Widget _botonFoto() {
     final boton = Material(
       color: AppColores.grafitoTactico.withValues(alpha: 0.62),
@@ -321,151 +385,54 @@ class CabeceraFicha extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // La banda de la credencial.
-          SizedBox(
-            // 1.36 FICHA (136-192/136-213): sin foto la
-            // banda baja a 152 dp (el arte de marca no
-            // manda sobre los datos) y el alto crece con
-            // la escala de fuente (aire a ×1,45) en vez de
-            // recortar nombre e insignia.
-            height: (foto != null ? 196.0 : 152.0) +
-                ((MediaQuery.textScalerOf(context).scale(14) / 14 - 1)
-                        .clamp(0.0, 0.45)) *
-                    48,
-            child: Stack(
-              fit: StackFit.expand,
+          // La fila de identidad (1.38, G11): avatar en
+          // miniatura a la izquierda; nombre e insignia
+          // sobre la superficie limpia de la tarjeta, con
+          // el contraste del tema; el botón de foto junto
+          // a la insignia. Sin banda ni velo: ningún texto
+          // se pinta sobre imagen ocupada y la fila mide
+          // lo que mide su contenido (con la escala de
+          // fuente crece en vez de recortar).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppEspacio.md,
+                AppEspacio.md, AppEspacio.md, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                if (foto != null)
-                  // 1.36 H-C1 (136-505): la foto ampliable
-                  // se anuncia como botón «Ver foto».
-                  Semantics(
-                    button: true,
-                    label: 'Ver foto',
-                    child: GestureDetector(
-                    onTap: onFotoTap,
-                    child: heroTag == null
-                        ? Image(
-                            image: providerFotoAcotada(
-                                FileImage(foto!), ancho: 720),
-                            fit: BoxFit.cover)
-                        : Hero(
-                            tag: heroTag!,
-                            flightShuttleBuilder:
-                                shuttleHeroCredencial,
-                            placeholderBuilder:
-                                placeholderHeroCredencial,
-                            child: Image(
-                                image: providerFotoAcotada(
-                                    FileImage(foto!), ancho: 720),
-                                fit: BoxFit.cover),
-                          ),
-                    ),
-                  )
-                else if (heroTag != null)
-                  // 1.36 FICHA (136-214): el destino del
-                  // Hero existe desde el primer frame con
-                  // datos, también sin foto (antes la rama
-                  // sin foto no montaba Hero y el vuelo
-                  // nunca ocurría).
-                  Hero(
-                    tag: heroTag!,
-                    flightShuttleBuilder: shuttleHeroCredencial,
-                    placeholderBuilder: placeholderHeroCredencial,
-                    // 1.37 (137-16, CAMPO-G2): sin foto, el
-                    // arte de la banda es el logo del gym.
-                    child: arteBandaSinFoto(),
-                  )
-                else ...[
-                  // 1.37 (137-16, CAMPO-G2): idem, sin Hero.
-                  arteBandaSinFoto(),
-                ],
-                // El velo grafito del pie: nombre e insignia
-                // se leen sobre él, no sobre la foto cruda.
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: 118,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          AppColores.grafitoTactico
-                              .withValues(alpha: 0),
-                          AppColores.grafitoTactico
-                              .withValues(alpha: 0.88),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: AppEspacio.md,
-                  right: AppEspacio.md,
-                  bottom: AppEspacio.md,
+                _avatar(),
+                const SizedBox(width: AppEspacio.md),
+                Expanded(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment:
+                        CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(nombre,
-                          style: AppTexto.displayPequeno.copyWith(
-                              color: AppColores.textoSobreOscuro),
+                          style: AppTexto.displayPequeno,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis),
                       const SizedBox(height: AppEspacio.sm),
-                      _insignia(context),
+                      // Insignia y botón de foto en una
+                      // fila que envuelve: a escala grande
+                      // el botón baja bajo la insignia en
+                      // vez de desbordar la fila.
+                      Wrap(
+                        spacing: AppEspacio.sm,
+                        runSpacing: AppEspacio.xs,
+                        crossAxisAlignment:
+                            WrapCrossAlignment.center,
+                        children: [
+                          _insignia(context),
+                          _botonFoto(),
+                        ],
+                      ),
                     ],
                   ),
-                ),
-                Positioned(
-                  top: AppEspacio.sm,
-                  right: AppEspacio.sm,
-                  child: _botonFoto(),
-                ),
-                // El progreso del período, al pie de la
-                // banda (hereda el anillo): animado hasta
-                // su valor, como el anillo al volver de un
-                // cobro. Sin período, la línea plana del
-                // color de estado (el viejo anillo plano).
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: fraccionPeriodo == null
-                      ? Container(height: 3, color: colorMarco)
-                      : TweenAnimationBuilder<double>(
-                          duration: AppMovimiento.larga,
-                          curve: AppMovimiento.curvaSuave,
-                          tween: Tween<double>(
-                              end: fraccionPeriodo!.clamp(0.0, 1.0)),
-                          builder: (context, valor, _) => SizedBox(
-                            height: 4,
-                            child: LinearProgressIndicator(
-                              // 1.36 H-C1 (136-506): la barra
-                              // comunica su estado al lector
-                              // de pantalla.
-                              semanticsLabel:
-                                  'Progreso del período: $_diasTexto',
-                              semanticsValue:
-                                  '${(valor * 100).round()}%',
-                              value: valor,
-                              backgroundColor: AppColores
-                                  .grafitoTactico
-                                  .withValues(alpha: 0.35),
-                              valueColor: AlwaysStoppedAnimation(
-                                  periodoPausado
-                                      ? AppColores.bannerGrisB
-                                      : colorMarco),
-                            ),
-                          ),
-                        ),
                 ),
               ],
             ),
           ),
-          // La tira de datos clave que cierra la
-          // credencial.
+          // La tira de datos clave bajo la identidad.
           Padding(
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.md, vertical: AppEspacio.sm),
@@ -484,6 +451,41 @@ class CabeceraFicha extends StatelessWidget {
               ],
             ),
           ),
+          // El progreso del período, al pie de la tarjeta
+          // (hereda el anillo): animado hasta su valor,
+          // como el anillo al volver de un cobro. Sin
+          // período, la línea plana del color de estado
+          // (el viejo anillo plano). Hasta la 1.37.1
+          // cerraba la banda de la credencial; con la
+          // fila de identidad (1.38, G11) cierra la
+          // tarjeta, con la misma animación y semántica.
+          fraccionPeriodo == null
+              ? Container(height: 3, color: colorMarco)
+              : TweenAnimationBuilder<double>(
+                  duration: AppMovimiento.larga,
+                  curve: AppMovimiento.curvaSuave,
+                  tween: Tween<double>(
+                      end: fraccionPeriodo!.clamp(0.0, 1.0)),
+                  builder: (context, valor, _) => SizedBox(
+                    height: 4,
+                    child: LinearProgressIndicator(
+                      // 1.36 H-C1 (136-506): la barra
+                      // comunica su estado al lector de
+                      // pantalla.
+                      semanticsLabel:
+                          'Progreso del período: $_diasTexto',
+                      semanticsValue:
+                          '${(valor * 100).round()}%',
+                      value: valor,
+                      backgroundColor: AppColores.grafitoTactico
+                          .withValues(alpha: 0.35),
+                      valueColor: AlwaysStoppedAnimation(
+                          periodoPausado
+                              ? AppColores.bannerGrisB
+                              : colorMarco),
+                    ),
+                  ),
+                ),
         ],
       ),
     );
