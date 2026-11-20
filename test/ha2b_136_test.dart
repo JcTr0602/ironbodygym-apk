@@ -16,7 +16,11 @@ void main() {
     test('fuente', () {
       final s = _src('lib/ui/servicios.dart');
       final i = s.indexOf('Widget _filaVenta(');
-      final t = s.substring(i, i + 1800);
+      // Ventana 1800 → 2600 (Yunque 1.37, Y4): la corrección X4-04
+      // insertó el bloque de enmascarado de protegidos al inicio de
+      // _filaVenta y el literal del pomo quedó a 1916 caracteres;
+      // la guarda y su expresión no cambiaron.
+      final t = s.substring(i, i + 2600);
       expect(t, contains('esCasaTolerante(v['));
       expect(t, contains('pomoVentaId != null'));
     });
