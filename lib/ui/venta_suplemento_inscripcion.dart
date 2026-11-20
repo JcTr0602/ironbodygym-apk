@@ -139,6 +139,15 @@ class _VentaSuplementoInscripcionScreenState
   String _metodo = 'efectivo'; // 'efectivo' | 'transferencia'
   bool _promoActiva = false;
   bool _guardando = false;
+  // Yunque Exhaustivo 1.37 (X3-01): identidad del intento de
+  // guardado, patrón de Inscribir (_opUuidIntento): la op
+  // compuesta se encola con ESTE uuid; si el flujo falla tras
+  // encolar (o el usuario reintenta con el MISMO payload), el
+  // reintento reutiliza el uuid y el servidor deduplica por
+  // op_uuid — ni cliente ni venta se duplican. Con un payload
+  // DISTINTO nace un intento nuevo; al completar, se limpia.
+  String? _opUuidIntento;
+  String? _payloadIntentoJson;
 
   double get _total => widget.precio * widget.cantidad;
 
@@ -163,7 +172,25 @@ class _VentaSuplementoInscripcionScreenState
     super.dispose();
   }
 
+  // X3-01 (ALTA): guarda de reentrada a la ENTRADA del flujo,
+  // como en Inscribir: la bandera se activa ANTES del primer
+  // await (permiso, validaciones y diálogos) y el envoltorio
+  // la limpia en TODAS las salidas. En la base, _guardando se
+  // activaba recién tras el diálogo de confirmación y un
+  // doble toque abría dos flujos completos en paralelo (dos
+  // ops distintas: cliente duplicado, venta duplicada y
+  // stock descontado dos veces).
   Future<void> _confirmar() async {
+    if (_guardando) return;
+    setState(() => _guardando = true);
+    try {
+      await _confirmarAhora();
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _confirmarAhora() async {
     // Pieza añadida de la oleada (hermana de YB-SER-01): la
     // op compuesta inscripcion_venta_suplemento exige en el
     // servidor inscribir Y VENDER; la entrada de Inscribir
@@ -363,9 +390,7 @@ class _VentaSuplementoInscripcionScreenState
     );
     if (!ok) return;
 
-    setState(() => _guardando = true);
-    try {
-      final opUuid = const Uuid().v4();
+    {
       // v1.4.0 (Argón §8): fecha de negocio en hora de La Habana.
       final hoy = hoyHabanaIso();
       // Yunque B (YB-CLI-09/10): lo que se GUARDA va limpio —
@@ -391,6 +416,31 @@ class _VentaSuplementoInscripcionScreenState
       // historial al sincronizar, igual que una venta normal.
       // (limpiarOptimista sigue limpiando filas optimistas viejas.)
       try {
+      final payload = payloadInscripcionVentaSuplemento(
+        nombre: nombre,
+        telefono: telefono,
+        sexo: _sexo,
+        carnet: carnetLimpio,
+        suplementoId: widget.suplemento['id'],
+        cantidad: widget.cantidad,
+        precio: widget.precio,
+        moneda: widget.moneda,
+        precioOficial: widget.precioOficial,
+        notaPrecio: widget.notaPrecio,
+        usdTasa: widget.usdTasa,
+        fecha: hoy,
+        metodoPago: _metodo,
+      );
+      // X3-01: mismo payload = mismo uuid de intento (un
+      // reintento tras un fallo no duplica la op); payload
+      // distinto = intento nuevo, como en Inscribir.
+      final payloadIntentoJson = jsonEncode(payload);
+      if (_opUuidIntento == null ||
+          _payloadIntentoJson != payloadIntentoJson) {
+        _opUuidIntento = const Uuid().v4();
+        _payloadIntentoJson = payloadIntentoJson;
+      }
+      final opUuid = _opUuidIntento!;
         final sid = (widget.suplemento['id'] as num?)?.toInt();
         if (sid == null) throw Exception('Suplemento sin identificador');
         final db = await LocalDb.instance.db;
@@ -411,21 +461,7 @@ class _VentaSuplementoInscripcionScreenState
           await LocalDb.instance.queueOp(
             opUuid: opUuid,
             tipo: 'inscripcion_venta_suplemento',
-            payload: payloadInscripcionVentaSuplemento(
-              nombre: nombre,
-              telefono: telefono,
-              sexo: _sexo,
-              carnet: carnetLimpio,
-              suplementoId: widget.suplemento['id'],
-              cantidad: widget.cantidad,
-              precio: widget.precio,
-              moneda: widget.moneda,
-              precioOficial: widget.precioOficial,
-              notaPrecio: widget.notaPrecio,
-              usdTasa: widget.usdTasa,
-              fecha: hoy,
-              metodoPago: _metodo,
-            ),
+            payload: payload,
             txn: txn,
           );
         });
@@ -455,10 +491,11 @@ class _VentaSuplementoInscripcionScreenState
             aceptar: 'Entendido',
             cancelar: null);
       }
+      // X3-01: guardado completo — el intento se cierra.
+      _opUuidIntento = null;
+      _payloadIntentoJson = null;
       unawaited(SyncEngine.instance.push());
       if (mounted) Navigator.pop(context, true);
-    } finally {
-      if (mounted) setState(() => _guardando = false);
     }
   }
 
