@@ -1723,12 +1723,26 @@ class _ColaScreenState extends State<ColaScreen> {
           .reactivarComprobantesError();
       await _cargar();
       if (mounted) {
-        mostrarSnack(
-            context,
-            n == 1
-                ? 'Comprobante marcado para reintento'
-                : '$n comprobantes marcados para reintento',
-            significado: SignificadoChip.exito);
+        // 1.37 (A-01): con 0 reactivados (todos saltados por
+        // archivo ausente) el aviso NO suena a éxito ni
+        // anuncia «0 comprobantes marcados»: dice que
+        // ninguno se pudo reintentar y por qué — esos
+        // comprobantes tienen su salida en el «Descartar»
+        // de su fila en «Qué falló».
+        if (n == 0) {
+          mostrarSnack(
+              context,
+              'Ningún comprobante se pudo reintentar: su '
+              'archivo ya no está en este teléfono',
+              significado: SignificadoChip.alerta);
+        } else {
+          mostrarSnack(
+              context,
+              n == 1
+                  ? 'Comprobante marcado para reintento'
+                  : '$n comprobantes marcados para reintento',
+              significado: SignificadoChip.exito);
+        }
       }
       unawaited(ComprobantesService.instance.procesar());
     } catch (e) {
@@ -3267,9 +3281,16 @@ class _ColaScreenState extends State<ColaScreen> {
   /// nombra por lo que es y cuándo se pidió, con su
   /// reintento (el de la tarjeta de comprobantes: solo
   /// reactiva los que aún tienen el archivo).
+  /// 1.37 (A-01): la marca `recuperable` de
+  /// comprobantesEnError decide la acción, como en la fila
+  /// de la foto de incidencia (ASYNC-05): con archivo,
+  /// «Reintentar»; sin archivo, «Descartar» con
+  /// confirmación — el reintento de un archivo ausente no
+  /// sube nada y la fila contaba para siempre.
   Widget _filaComprobanteFallido(
       BuildContext context, Map<String, dynamic> c) {
     final intentos = (c['intentos'] as num?)?.toInt() ?? 0;
+    final recuperable = c['recuperable'] == true;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Container(
@@ -3286,22 +3307,72 @@ class _ColaScreenState extends State<ColaScreen> {
                 size: 26, color: AppColores.error),
             title: const Text('Comprobante de transferencia'),
             subtitle: Text(
-              'Se pidió ${tiempoRelativo('${c['creado_en'] ?? ''}')} '
-              'y no se pudo subir.'
-              '${intentos > 0 ? ' Lleva $intentos ${intentos == 1 ? 'intento' : 'intentos'}.' : ''}',
+              recuperable
+                  ? 'Se pidió ${tiempoRelativo('${c['creado_en'] ?? ''}')} '
+                      'y no se pudo subir.'
+                      '${intentos > 0 ? ' Lleva $intentos ${intentos == 1 ? 'intento' : 'intentos'}.' : ''}'
+                  : 'Se pidió ${tiempoRelativo('${c['creado_en'] ?? ''}')} '
+                      'y no se pudo subir. '
+                      'El archivo ya no está en este teléfono: '
+                      'no se puede reintentar desde aquí.',
               style: AppTexto.secundario,
             ),
-            trailing: IconButton(
-              tooltip: 'Reintentar',
-              icon: const Icon(Icons.refresh_rounded,
-                  color: AppColores.info),
-              onPressed:
-                  _reintentandoComp ? null : _reintentarComprobantes,
-            ),
+            trailing: recuperable
+                ? IconButton(
+                    tooltip: 'Reintentar',
+                    icon: const Icon(Icons.refresh_rounded,
+                        color: AppColores.info),
+                    onPressed: _reintentandoComp
+                        ? null
+                        : _reintentarComprobantes,
+                  )
+                // 1.37 (A-01): el no recuperable ya no es un
+                // callejón sin salida que cuenta para
+                // siempre: ofrece descarte con confirmación,
+                // simétrico al de la foto de incidencia.
+                : IconButton(
+                    tooltip: 'Descartar',
+                    icon: const Icon(Icons.delete_outline_rounded,
+                        color: AppColores.error),
+                    onPressed: () => _descartarComprobante(c),
+                  ),
           ),
         ),
       ),
     );
+  }
+
+  /// 1.37 (A-01): descarte de un comprobante en error NO
+  /// recuperable (su archivo ya no está en el teléfono):
+  /// confirmación explícita y borrado solo de la fila
+  /// local (el comprobante nunca llegó al servidor). Sin
+  /// esta salida la fila contaba en «Qué falló» para
+  /// siempre. Simétrico a _descartarFotoIncidencia.
+  Future<void> _descartarComprobante(
+      Map<String, dynamic> c) async {
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Descartar comprobante',
+      mensaje: 'El archivo de este comprobante ya no está '
+          'en este teléfono y no se puede subir. '
+          '¿Descartarlo? Dejará de contar como fallo.',
+      aceptar: 'Sí, descartar',
+      peligro: true,
+      icono: Icons.delete_outline_rounded,
+    );
+    if (ok != true) return;
+    final borrado = await ComprobantesService.instance
+        .descartarComprobanteError('${c['comprobante_uuid']}');
+    if (!mounted) return;
+    mostrarSnack(
+      context,
+      borrado
+          ? 'Comprobante descartado'
+          : 'Ya no se pudo descartar (su estado cambió)',
+      significado:
+          borrado ? SignificadoChip.exito : SignificadoChip.alerta,
+    );
+    if (borrado) _cargar();
   }
 
   /// 1.37 (137-31): fila de UNA foto de incidencia en

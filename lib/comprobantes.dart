@@ -410,13 +410,73 @@ class ComprobantesService {
 
   /// Comprobantes en estado 'error' (auditoría 1.21 A-03, patrón
   /// H-12 de fotos): visibles para que el dueño decida.
+  /// 1.37 (A-01): cada fila lleva `recuperable`: true si el
+  /// archivo local aún existe (un reintento tiene sentido) y
+  /// false si ya no está en este teléfono (irrecuperable
+  /// aquí) — la misma marca que fotosIncidenciasEnError pone
+  /// a las fotos de incidencia, para que la fila de «Qué
+  /// falló» decida su acción (Reintentar o Descartar).
   Future<List<Map<String, dynamic>>> comprobantesEnError() async {
     final db = await LocalDb.instance.db;
-    return db.query(
+    final filas = await db.query(
       'comprobantes_pago',
       where: "estado = 'error'",
       orderBy: 'creado_en ASC',
     );
+    return [
+      for (final f in filas)
+        {
+          ...f,
+          'recuperable': () {
+            final ruta = f['ruta_local'] as String?;
+            return ruta != null && File(ruta).existsSync();
+          }(),
+        },
+    ];
+  }
+
+  /// 1.37 (A-01): descarta un comprobante en 'error' cuyo
+  /// archivo ya no está en el teléfono (no recuperable):
+  /// borra SOLO su fila local y sus claves TUS de
+  /// reanudación. El comprobante nunca llegó al servidor
+  /// (su subida agotó los intentos), así que no hay nada
+  /// remoto que deshacer; sin esta salida la fila contaba
+  /// en el héroe y en «Qué falló» para siempre (el callejón
+  /// que ASYNC-05 cerró para las fotos de incidencia).
+  /// Devuelve true si se borró: la guarda de estado (con
+  /// CAS por generación, como el resto del servicio)
+  /// protege de borrar un comprobante que entre tanto se
+  /// reactivó o se re-encoló.
+  Future<bool> descartarComprobanteError(
+      String comprobanteUuid) async {
+    final db = await LocalDb.instance.db;
+    final filas = await db.query(
+      'comprobantes_pago',
+      columns: ['generacion'],
+      where: "comprobante_uuid = ? AND estado = 'error'",
+      whereArgs: [comprobanteUuid],
+      limit: 1,
+    );
+    if (filas.isEmpty) return false;
+    final generacion = filas.first['generacion'] as int? ?? 0;
+    final borradas = await db.delete(
+      'comprobantes_pago',
+      where: "comprobante_uuid = ? AND estado = 'error' "
+          'AND generacion = ?',
+      whereArgs: [comprobanteUuid, generacion],
+    );
+    if (borradas == 0) return false;
+    // Como en descartar(): las claves TUS de reanudación
+    // también se borran, para no dejar huérfanas en meta.
+    for (final clave in [
+      'tus_loc_${comprobanteUuid}_comp',
+      'tus_offset_${comprobanteUuid}_comp',
+    ]) {
+      await db.delete('meta', where: 'k = ?', whereArgs: [clave]);
+    }
+    AppLog.info('comprobantes', 'error_descartado',
+        d: 'uuid=$comprobanteUuid');
+    return true;
   }
 
   /// Reactiva los comprobantes en 'error' cuyo archivo local
