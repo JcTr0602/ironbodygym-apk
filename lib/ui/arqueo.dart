@@ -419,7 +419,8 @@ class DetalleArqueoScreen extends StatefulWidget {
   State<DetalleArqueoScreen> createState() => _DetalleArqueoScreenState();
 }
 
-class _DetalleArqueoScreenState extends State<DetalleArqueoScreen> {
+class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
+    with WidgetsBindingObserver {
   bool _cargando = true;
   // SL-5 G07-1: patrón error≠vacío (ver ArqueoScreen): si
   // la lectura del detalle falla, no se afirma «Sin
@@ -453,15 +454,45 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen> {
   String? _resumenReciente;
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
+  // Yunque 1.37 (B-02): escucha del motor de sync — la misma
+  // vía que usa la Cola (statusStream, refresco al quedar el
+  // motor en reposo). Sin polling.
+  StreamSubscription<SyncStatus>? _syncSub;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // B-02: el sello «EN COLA» era una foto (solo se
+    // recalculaba en _cargar o al cambiar de moneda): si la
+    // sync confirmaba la liquidación con esta pantalla
+    // abierta, el sello y el panel «Deshacer» quedaban
+    // pintados sobre una liquidación ya confirmada. Al
+    // terminar cada ciclo de sync se re-verifica la cola
+    // ANTES de repintar: _refrescarEnCola relee la cola viva
+    // y, si la op ya se aplicó, el sello y el panel no nacen.
+    _syncSub = SyncEngine.instance.statusStream.listen((s) {
+      if (s.phase == SyncPhase.idle && mounted) {
+        unawaited(_refrescarEnCola());
+      }
+    });
     _cargar();
+  }
+
+  /// B-02: al volver la app a primer plano (el push pudo
+  /// confirmar mientras Jc estaba en otra app), la foto del
+  /// sello se refresca igual que al terminar un ciclo.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_refrescarEnCola());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncSub?.cancel();
     _entregadoCtrl.dispose();
     _notaCtrl.dispose();
     super.dispose();
@@ -523,6 +554,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen> {
 
   /// (M2-BC B2/C4) refresca el estado «liquidación en cola»
   /// de la moneda elegida (sello, resumen y Deshacer).
+  /// Yunque 1.37 (B-02): es la compuerta de pintura del panel
+  /// — el uuid se relee de la cola viva en cada refresco
+  /// (carga, moneda, fin de ciclo de sync y regreso a primer
+  /// plano), así que una liquidación ya confirmada nunca
+  /// llega a pintarse con sello ni con «Deshacer».
   /// 1.36 H-C2 (136-639): la moneda se CAPTURA al llamar y
   /// el resultado solo se aplica si sigue siendo la moneda
   /// vigente: dos refrescos solapados tras un cambio de

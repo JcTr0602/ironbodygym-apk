@@ -39,7 +39,9 @@ void main() {
     expect(r, contains('NETO ESTIMADO: 10000 CUP'));
     // 1.19 (#1 Argón + decisión Jc): el recibo del entrenador ya
     // incluye su línea de bonos (0 aquí) en vez de "Sin bonos".
-    expect(r, contains('Bonos: +0 CUP'));
+    // Yunque 1.37 (B-04): el signo sale de fmtBonoConSigno,
+    // como en la pantalla — sin bono no se inventa un «+».
+    expect(r, contains('Bonos: 0 CUP'));
   });
 
   test('neto nunca negativo', () {

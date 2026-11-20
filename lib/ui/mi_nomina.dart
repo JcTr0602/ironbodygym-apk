@@ -485,6 +485,9 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         mostrarConteo: _puedeVerConteo,
         sello: kSelloVistaPreviaNomina,
         syncTexto: _syncTexto,
+        // Yunque 1.37 (B-01): el recibo hereda la marca de
+        // parcial de la tarjeta — es el texto que se reenvía.
+        libroFallo: _libroFallo,
       );
 
   Future<void> _copiarRecibo() async {
@@ -1351,9 +1354,20 @@ String textoReciboNomina({
   bool mostrarConteo = true,
   required String sello,
   required String syncTexto,
+  // Yunque 1.37 (B-01, fila 137-11): el libro de adelantos
+  // no se pudo leer — adelantos/deuda no existen como dato
+  // (los 0 del llamador son fingidos) y el neto es PARCIAL.
+  bool libroFallo = false,
 }) {
   final base = clientesPagados * tarifa.toDouble();
-  var neto = base + comision + bonos - adelantosMes - deudaEntrante;
+  // Con el libro fallido no se resta lo que no se leyó: el
+  // neto parcial es base + comisión + bonos, como en la
+  // tarjeta (cuyos getters también caen a 0 sin libro).
+  var neto = base +
+      comision +
+      bonos -
+      (libroFallo ? 0 : adelantosMes) -
+      (libroFallo ? 0 : deudaEntrante);
   if (neto < 0) neto = 0;
   final b = StringBuffer();
   b.writeln(sello);
@@ -1368,10 +1382,24 @@ String textoReciboNomina({
     b.writeln('Base: ${fmtMonto(base)} CUP');
   }
   b.writeln('Comisión dosis: $dosis dosis = ${fmtMonto(comision)} CUP');
-  b.writeln('Bonos: +${fmtMonto(bonos)} CUP');
-  b.writeln('Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
-  b.writeln('Deuda arrastrada: -${fmtMonto(deudaEntrante)} CUP');
-  b.writeln('NETO ESTIMADO: ${fmtMonto(neto)} CUP');
+  // Yunque 1.37 (B-04): el signo del bono sale de
+  // fmtBonoConSigno, como en la pantalla — el '+' fijo
+  // imprimía «Bonos: +-500 CUP» con un bono negativo.
+  b.writeln('Bonos: ${fmtBonoConSigno(bonos)} CUP');
+  if (libroFallo) {
+    // B-01: sin lectura del libro no hay cero que enseñar
+    // (la tarjeta pinta «—») y el neto se rotula PARCIAL
+    // con su aviso, no ESTIMADO bueno.
+    b.writeln('Adelantos del mes: —');
+    b.writeln('Deuda arrastrada: —');
+    b.writeln('NETO PARCIAL: ${fmtMonto(neto)} CUP');
+    b.writeln('Este neto NO descuenta adelantos ni deuda: '
+        'no se pudieron leer.');
+  } else {
+    b.writeln('Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
+    b.writeln('Deuda arrastrada: -${fmtMonto(deudaEntrante)} CUP');
+    b.writeln('NETO ESTIMADO: ${fmtMonto(neto)} CUP');
+  }
   b.writeln('El pago se hace el último día del mes.');
   return b.toString();
 }
