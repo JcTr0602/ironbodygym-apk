@@ -776,12 +776,20 @@ void main() {
 
     testWidgets('Tarifas dice «ya no se aplica» de la vencida',
         (tester) async {
+      // X5-04 (Y4): TarifasScreen tiene puerta de rol propia
+      // (solo el dueño): el test pinta la vista del dueño, con
+      // su sesión fijada explícitamente.
+      await _fijarSesion('jc@ironbody.local', 735772141);
       await tester.runAsync(() => sembrarClienteYTarifa(66, '2020-01-01'));
       await tester.pumpWidget(
           const MaterialApp(home: TarifasScreen()));
       await _drenar(tester);
       expect(find.textContaining('ya no se aplica'), findsWidgets);
       expect(find.textContaining('Sigue aplicando'), findsNothing);
+      // Restaurar el ambiente: los grupos siguientes (D-B1-09)
+      // montan SIN sesión de dueño a propósito; la sesión de
+      // este test no debe filtrarse hacia ellos.
+      await _fijarSesion('gabriel@ironbody.local', 111);
     });
   });
 

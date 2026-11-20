@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../app_log.dart';
+import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../premios_panel.dart';
@@ -112,6 +113,13 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
       // eliminados no son personas: fuera del buscador,
       // como en el resto de listas de la casa.
       if (esClienteEliminado(m)) continue;
+      // Yunque exhaustivo 1.37 (X5-03, defensa en profundidad):
+      // el mismo enmascarado del resto de superficies — para un
+      // no-dueño, un cliente protegido no entra en la búsqueda
+      // (su único montaje hoy es solo-dueño, pero la superficie
+      // no depende de esa puerta para no filtrar su teléfono).
+      // Para el dueño esVistaProtegida es false: ve todo igual.
+      if (esVistaProtegida(m)) continue;
       final id = (m['id'] as num?)?.toInt() ??
           int.tryParse('${m['id'] ?? ''}');
       if (id == null) continue;

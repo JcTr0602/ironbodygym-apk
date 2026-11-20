@@ -1013,6 +1013,28 @@ void main() {
   group('D-B3-06 · la copia manual sobrevive', () {
     test('dos exportaciones: dos archivos fechados en '
         'documentos/copias_manuales', () async {
+      // X2-02 (Y4): exportarCopiaFria guarda el rol dentro
+      // (solo el dueño): la exportación de este test es la del
+      // dueño, con su sesión falsa explícita.
+      final sesionDueno = jsonEncode({
+        'access_token': _jwtFalso('jc@ironbody.local', 735772141),
+        'token_type': 'bearer',
+        'expires_in': 3600,
+        'refresh_token': 'refresh-de-mentira',
+        'user': {
+          'id': '00000000-0000-0000-0000-0000000000e6',
+          'aud': 'authenticated',
+          'email': 'jc@ironbody.local',
+          'app_metadata': {
+            'telegram_id': 735772141,
+            'provider': 'email'
+          },
+          'user_metadata': <String, dynamic>{},
+          'created_at': '2024-01-01T00:00:00.000Z',
+        },
+      });
+      await Supabase.instance.client.auth
+          .setInitialSession(sesionDueno);
       await _bdVacia();
       final carpeta =
           Directory(p.join(docsDir.path, 'copias_manuales'));

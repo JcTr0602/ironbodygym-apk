@@ -18,8 +18,25 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'auth.dart';
 import 'localdb.dart';
 import 'tiempo.dart';
+
+/// Aviso de rebote de la exportación (X2-02): el mismo texto que
+/// pinta la puerta guardada de la pantalla «Copia de seguridad»
+/// (`panel_resto_config.dart`: «Exportar la BD es solo el dueño.»).
+const String avisoExportarSoloDueno = 'Exportar la BD es solo el dueño.';
+
+/// ¿Puede quien llama exportar la BD? Regla de Jc: exportar el
+/// respaldo SOLO el dueño. Falla CERRADO: si el rol no se puede
+/// resolver (sin sesión / Auth no disponible) no se exporta.
+bool puedeExportarCopiaFria() {
+  try {
+    return AuthService().isOwner;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Nombre de una copia manual: con la fecha y hora (Habana)
 /// en el propio nombre, para que dos exportaciones no se
@@ -42,6 +59,16 @@ String nombreCopiaManual(DateTime ahora) {
 /// y teléfono, para siempre.
 Future<File> exportarCopiaFria(
     {File? destinoDirecto, void Function()? onEsperandoSync}) async {
+  // Yunque exhaustivo 1.37 (X2-02): guarda de rol DENTRO de la
+  // función — hasta aquí las dos vías manuales se apoyaban solo
+  // en la guarda de `build` de sus pantallas y un llamador nuevo
+  // sin puerta habría exportado la BD entera con cualquier rol.
+  // La vía automática no se rompe: copia_automatica.dart ya
+  // verifica el rol (solo corre en el teléfono del dueño) antes
+  // de llamar, y aquí se re-verifica el mismo hecho.
+  if (!puedeExportarCopiaFria()) {
+    throw StateError(avisoExportarSoloDueno);
+  }
   // 1.24 Bloque 5 (F5): el mismo rigor que el export de Ajustes
   // y que la importación — candado de sync tomado durante el
   // checkpoint y la copia (ningún ciclo hace checkpoint a
