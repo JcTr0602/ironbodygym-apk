@@ -497,7 +497,14 @@ class _HistorialVentasScreenState
           // UI136-02: sin SyncBanner propio — el estado de sync
           // se dice una sola vez, en el marco (Regla 6).
           _filtros(),
-          _totales(),
+          // 1.38 (DES-TI-02): la tarjeta de totales NO se
+          // pinta en cero (regla 4 de la casa): cargando,
+          // sin ventas o con el filtro sin resultados, el
+          // cuerpo ya lo dice con su EstadoVacio — enseñar
+          // «0 CUP · 0 USD · 0 ventas» encima era un
+          // reporte en cero ocupando espacio permanente.
+          if (!_cargando && _ventasFiltradas.isNotEmpty)
+            _totales(),
           Expanded(child: _cuerpo()),
         ],
       ),

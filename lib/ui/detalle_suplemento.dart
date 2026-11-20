@@ -1122,12 +1122,17 @@ class DetalleSuplementoScreen extends StatelessWidget {
           // v1.3.3: foto local recién tomada (offline) tiene prioridad
           // sobre la remota (aún no subida o sin descargar).
           // 1.35 (UX-13): la foto abre como PORTADA a todo
-          // ancho (300 de alto, sin radio): el vuelo del
-          // Hero aterriza en ella y el velo del pie lleva
-          // el nombre y el precio. Sin foto propia, el
-          // marcador genérico recibe el mismo escenario.
-          Stack(
-            children: [
+          // ancho (sin radio): el vuelo del Hero aterriza
+          // en ella. Sin foto propia, el marcador genérico
+          // recibe el mismo escenario.
+          // 1.38 (DES-TI-01): la portada baja de 300 a
+          // 220 dp y PIERDE el velo con nombre y precio
+          // compuestos sobre la foto — la regla 7 de la
+          // casa prohíbe texto sobre imágenes ocupadas y
+          // la regla 1 reserva el protagonismo al resto
+          // de la ficha; nombre y precio viven ahora al
+          // inicio de la columna acolchada, sobre la
+          // superficie limpia.
           if (archivoLocal != null)
             Hero(
               tag: tagHeroSuplemento(suplemento['id']),
@@ -1143,13 +1148,13 @@ class DetalleSuplementoScreen extends StatelessWidget {
                   image: providerFotoAcotada(
                       FileImage(archivoLocal),
                       ancho: 1080),
-                  height: 300,
+                  height: 220,
                   width: double.infinity,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) =>
                       // 1.35 (UI-14): placeholder compartido.
                       const PlaceholderSuplemento(
-                    alto: 300,
+                    alto: 220,
                     radio: 0,
                     tamanoIcono: 72,
                   )),
@@ -1174,7 +1179,7 @@ class DetalleSuplementoScreen extends StatelessWidget {
                   if (f == null) {
                     // 1.35 (UI-14): placeholder compartido.
                     return const PlaceholderSuplemento(
-                      alto: 300,
+                      alto: 220,
                       radio: 0,
                       tamanoIcono: 72,
                     );
@@ -1188,7 +1193,7 @@ class DetalleSuplementoScreen extends StatelessWidget {
                       child: Image(
                           image: providerFotoAcotada(FileImage(f),
                               ancho: 1080),
-                          height: 300,
+                          height: 220,
                           width: double.infinity,
                           fit: BoxFit.cover,
                           // 1.36 H-B3 (136-752): la rama remota
@@ -1197,7 +1202,7 @@ class DetalleSuplementoScreen extends StatelessWidget {
                           // deja la imagen rota en la portada.
                           errorBuilder: (_, __, ___) =>
                               const PlaceholderSuplemento(
-                            alto: 300,
+                            alto: 220,
                             radio: 0,
                             tamanoIcono: 72,
                           )),
@@ -1206,69 +1211,26 @@ class DetalleSuplementoScreen extends StatelessWidget {
                 },
               ),
             ),
-              // El velo de la portada: nombre y precio
-              // compuestos sobre la foto (sin bloquear el
-              // toque de ampliarla).
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          AppColores.grafitoTactico
-                              .withValues(alpha: 0),
-                          AppColores.grafitoTactico
-                              .withValues(alpha: 0.9),
-                        ],
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                          AppEspacio.lg,
-                          AppEspacio.xl,
-                          AppEspacio.lg,
-                          AppEspacio.md),
-                      child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          Text(nombre,
-                              style: AppTexto.titulo.copyWith(
-                                  color: AppColores
-                                      .textoSobreOscuro),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis),
-                          const SizedBox(height: 2),
-                          Text(
-                              '${precio.toStringAsFixed(2)} $monedaSup',
-                              style: AppTexto.displayPequeno
-                                  .copyWith(
-                                      color: AppColores
-                                          .textoSobreOscuro)),
-                          if (cup != null)
-                            Text(cup,
-                                style: AppTexto.cuerpo.copyWith(
-                                    color: AppColores.naranja,
-                                    fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
                 AppEspacio.md, AppEspacio.lg, AppEspacio.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+          // 1.38 (DES-TI-01): nombre y precio abren el
+          // cuerpo (antes iban en el velo sobre la foto).
+          Text(nombre,
+              style: AppTexto.titulo,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text('${precio.toStringAsFixed(2)} $monedaSup',
+              style: AppTexto.displayPequeno),
+          if (cup != null)
+            Text(cup,
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.naranja,
+                    fontWeight: FontWeight.bold)),
           // Rediseño 1.20: foto_local presente = foto nueva
           // aún no confirmada por el servidor (el pull la
           // limpia); se avisa sin bloquear nada.
@@ -1283,9 +1245,8 @@ class DetalleSuplementoScreen extends StatelessWidget {
                 suplementoId: (suplemento['id'] as num).toInt()),
           ],
           const SizedBox(height: AppEspacio.md),
-          // 1.35 (UX-13): el nombre vive en el velo de
-          // la portada; de esta fila solo queda el chip
-          // de inactivo, en su sitio de siempre.
+          // El chip de inactivo, en su sitio de siempre
+          // (el nombre ya abre la columna, DES-TI-01).
           if (inactivo)
             const Align(
               alignment: Alignment.centerLeft,
@@ -1306,10 +1267,9 @@ class DetalleSuplementoScreen extends StatelessWidget {
             Text('Presentación: $presentacion', style: AppTexto.cuerpo),
           ],
           const SizedBox(height: AppEspacio.md),
-          // 1.35 (UX-13): cuánto queda — el precio y su
-          // equivalente CUP viven en el velo de la
-          // portada; esta tarjeta queda para el stock,
-          // que es lo primero del «resto».
+          // Cuánto queda — el precio y su equivalente
+          // CUP abren la columna (DES-TI-01); esta
+          // tarjeta queda para el stock.
           Tarjeta(
             child: Row(
               children: [
