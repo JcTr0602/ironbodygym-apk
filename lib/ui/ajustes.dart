@@ -1947,10 +1947,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   onTap: () => _editarCampo(
                     titulo: 'Carnet de identidad',
                     valorActual: _carnet,
-                    etiqueta: 'Carnet (6 u 11 dígitos)',
+                    etiqueta: 'Carnet',
                     validar: validarCarnet,
                     errorMsg:
-                        'Carnet inválido: 6 u 11 dígitos',
+                        'Carnet inválido: escribe los dígitos del carnet',
                     guardar: _perfil.setCarnet,
                   ),
                 ),

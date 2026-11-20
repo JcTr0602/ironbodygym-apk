@@ -216,19 +216,11 @@ class _VentaSuplementoInscripcionScreenState
       return;
     }
     final carnet = _carnet.text.trim();
-    // Argón Clientes #1: el carnet sigue la regla ÚNICA de la
-    // app (validarCarnet), no «exactamente 6» como decía
-    // aquí. 1.37 (contrato único, SRV-02): 6 dígitos, u 11
-    // con fecha AAMMDD real en los 6 primeros.
-    if (carnet.isNotEmpty && !validarCarnet(carnet)) {
-      await DialogoApp.confirmar(context,
-          titulo: 'Revisa el carnet',
-          mensaje: 'El carnet debe tener 6 u 11 dígitos '
-              '(o déjalo vacío).',
-          aceptar: 'Entendido',
-          cancelar: null);
-      return;
-    }
+    // 1.37.1 (rectificación de Jc 2026-11-20): el formato
+    // del carnet NO se comprueba en esta alta tampoco —
+    // nunca bloquea una inscripción (ver validarCarnet).
+    // El aviso de fecha dudosa y el chequeo de duplicados
+    // siguen su curso más abajo, como en Inscribir.
     // Argón Clientes #1: teléfono con formato válido (el alta
     // normal SÍ lo exige) y chequeo de DUPLICADOS antes de
     // tocar el stock: sin esto, un comprador ya inscrito (o un
@@ -586,8 +578,9 @@ class _VentaSuplementoInscripcionScreenState
             // dígitos» pero la validación acepta también el
             // de 11 (los invitados traen 11): quien inscribía
             // a un invitado creía que su carnet no servía.
-            // 1.37: la etiqueta dice el contrato (6 u 11).
-            etiqueta: 'Carnet (6 u 11 dígitos, opcional)',
+            // 1.37.1: sin longitudes en la etiqueta — el
+            // formato no es una puerta (rectificación de Jc).
+            etiqueta: 'Carnet (opcional)',
             icono: Icons.badge_rounded,
             teclado: TextInputType.number,
             onChanged: (_) => setState(() {}),

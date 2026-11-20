@@ -1,11 +1,12 @@
 // JORNADA 1.37 · BLOQUE C — S-15 y S-20.
 //
-// S-15: editar un cliente con carnet LEGADO de 9 dígitos
-// (E-03). Editar SOLO el teléfono guarda sin bloqueo y el
-// carnet queda intacto en la op y en el espejo; cambiar el
-// carnet a 6 dígitos con fecha real guarda; cambiarlo a 7
-// dígitos rebota con aviso y no nace op nueva (contrato
-// único: 6, u 11 con fecha real).
+// S-15: editar un cliente con carnet LEGADO de 9 dígitos.
+// Editar SOLO el teléfono guarda sin bloqueo y el carnet
+// queda intacto en la op y en el espejo; cambiar el carnet
+// a 6 dígitos con fecha real guarda; y desde la 1.37.1
+// (rectificación de Jc 2026-11-20) cambiarlo a 7 dígitos
+// TAMBIÉN guarda: el formato del carnet ya no es una
+// puerta en ninguna pantalla.
 // S-20: pendiente a entregar y CAMPO-15 en la raíz. El
 // entrenador cobra en efectivo → su pendiente suma SOLO
 // efectivo (la transferencia no); el DUEÑO cobra en
@@ -54,7 +55,7 @@ Future<void> _abrirEdicion(WidgetTester tester, ContadorToques toques) async {
   // (indicador de sync) y el settle nunca llega; manda
   // el drenaje del arnés.
   await jornadaDrenar(tester, vueltas: 6);
-  await jornadaEsperar(tester, find.text('Carnet (6 u 11 dígitos)'));
+  await jornadaEsperar(tester, find.text('Carnet'));
 }
 
 Finder _campoDe(String etiqueta) => find.ancestor(
@@ -123,7 +124,8 @@ void main() {
   group('Jornada 1.37 S-15 · carnet legado de 9 dígitos', () {
     testWidgets(
         'editar solo el teléfono NO bloquea y el carnet '
-        'queda intacto; a 6 válido guarda; a 7 rebota',
+        'queda intacto; a 6 válido guarda; a 7 también '
+        'guarda (1.37.1)',
         (tester) async {
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
@@ -157,10 +159,10 @@ void main() {
       expect((await _espejo20())['carnet'], '900115123');
 
       // 2) Carnet a 6 dígitos con fecha real (950320):
-      // guarda como cualquier carnet del contrato.
+      // guarda como cualquier carnet.
       await _abrirEdicion(tester, toques);
       await toques.campo(
-          tester, _campoDe('Carnet (6 u 11 dígitos)'), '950320');
+          tester, _campoDe('Carnet'), '950320');
       await toques.tap(tester, find.text('Guardar'));
       await jornadaDrenar(tester, vueltas: 8);
       ops = await jornadaOpsTodas('editar_cliente');
@@ -181,22 +183,30 @@ void main() {
           reason: 'el espejo refleja el carnet nuevo al '
               'momento, sin esperar a la sync');
 
-      // 3) Carnet a 7 dígitos: rebota con aviso y NO nace
-      // op nueva ni se toca el espejo.
+      // 3) Carnet a 7 dígitos: desde la 1.37.1 GUARDA
+      // igual (el formato ya no es una puerta): nace la
+      // op con el carnet tal cual y el espejo lo refleja,
+      // sin ningún aviso de «Carnet inválido».
       await _abrirEdicion(tester, toques);
       await toques.campo(
-          tester, _campoDe('Carnet (6 u 11 dígitos)'), '9503201');
+          tester, _campoDe('Carnet'), '9503201');
       await toques.tap(tester, find.text('Guardar'));
-      await jornadaEsperar(
-          tester, find.textContaining('Carnet inválido'));
-      expect(find.textContaining('Carnet inválido'), findsWidgets,
-          reason: 'el aviso nombra la regla: 6 u 11 dígitos');
+      await jornadaDrenar(tester, vueltas: 8);
+      expect(find.textContaining('Carnet inválido'), findsNothing,
+          reason: '1.37.1: el error de formato desapareció');
       ops = await jornadaOpsTodas('editar_cliente');
-      expect(ops, hasLength(2),
-          reason: 'el rebote no encola nada');
-      expect((await _espejo20())['carnet'], '950320',
-          reason: 'ni el espejo se mueve con un carnet '
-              'fuera de contrato');
+      expect(ops, hasLength(3),
+          reason: 'la edición a 7 dígitos encola su op');
+      p = jornadaPayloadDe(ops.firstWhere(
+          (o) => jornadaPayloadDe(o)['carnet'] == '9503201'));
+      expect(p['carnet'], '9503201');
+      for (var i = 0;
+          i < 20 && (await _espejo20())['carnet'] != '9503201';
+          i++) {
+        await jornadaDrenar(tester, vueltas: 2);
+      }
+      expect((await _espejo20())['carnet'], '9503201',
+          reason: 'el espejo refleja el carnet de 7 dígitos');
       expect(toques.n, greaterThan(0));
       await jornadaCerrarCascara(tester);
     });

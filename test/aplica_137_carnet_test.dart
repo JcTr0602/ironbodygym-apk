@@ -1,6 +1,8 @@
 /// 1.37 — carril Carnet, micro textos, búsqueda en Listas
 /// y CAMPO-G3. Cada grupo llega con su fila:
-/// - Contrato único de carnet (parte Gestión de SRV-02).
+/// - Carnet: nació como contrato único (parte Gestión de
+///   SRV-02) y la 1.37.1 lo RECTIFICÓ (Jc 2026-11-20): el
+///   formato ya no es una puerta; ver el grupo de abajo.
 /// - 137-24: búsqueda de Listas tolerante (tildes y tokens).
 /// - 137-27: la figura se llama «congelación» en todo texto
 ///   visible (antes convivía con «pausa»).
@@ -16,7 +18,8 @@ import 'package:ironbody_gym/ui/ficha_congelacion.dart';
 import 'package:ironbody_gym/ui/listas.dart';
 
 void main() {
-  group('contrato único de carnet (validarCarnet)', () {
+  group('carnet sin puerta de formato (validarCarnet, '
+      '1.37.1)', () {
     test('6 dígitos: válido (la fecha se avisa aparte)', () {
       expect(validarCarnet('950220'), isTrue);
       // Fecha imposible en el de 6: la forma vale; el aviso
@@ -31,17 +34,30 @@ void main() {
       expect(validarCarnet('00022912345'), isTrue); // 2000 bisiesto
     });
 
-    test('11 sin fecha real: no es un carnet', () {
-      expect(validarCarnet('95131012345'), isFalse); // mes 13
-      expect(validarCarnet('01022912345'), isFalse); // 2001 no bisiesto
+    test('11 sin fecha real: ya NO bloquea (rectificación)', () {
+      // Con el contrato de la 1.37 estos dos rebotaban; la
+      // rectificación de Jc (2026-11-20) los deja pasar: el
+      // servidor guarda el carnet tal cual y solo avisa.
+      expect(validarCarnet('95131012345'), isTrue); // mes 13
+      expect(validarCarnet('01022912345'), isTrue); // 2001 no bisiesto
     });
 
-    test('otras longitudes: no son un carnet', () {
+    test('cualquier longitud con dígitos vale: el caso real '
+        'fue un carnet de 10', () {
+      // Regresión del caso real 2026-11-20: la inscripción
+      // de Elaine Silva Isnagas (Duany) rebotó en el
+      // servidor y en la app por su carnet de 10 dígitos.
+      expect(validarCarnet('0809062234'), isTrue); // 10, el real
+      expect(validarCarnet('12345'), isTrue); // 5
+      expect(validarCarnet('9502201'), isTrue); // 7
+      expect(validarCarnet('950220123'), isTrue); // 9
+      expect(validarCarnet('950220123456'), isTrue); // 12
+    });
+
+    test('sin dígitos no hay carnet que guardar', () {
       expect(validarCarnet(''), isFalse);
-      expect(validarCarnet('12345'), isFalse);
-      expect(validarCarnet('9502201'), isFalse); // 7
-      expect(validarCarnet('9502201234'), isFalse); // 10
-      expect(validarCarnet('950220123456'), isFalse); // 12
+      expect(validarCarnet('   '), isFalse);
+      expect(validarCarnet('abc'), isFalse);
     });
 
     test('se limpian los no dígitos antes de juzgar', () {

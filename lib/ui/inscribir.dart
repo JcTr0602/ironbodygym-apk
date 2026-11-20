@@ -575,16 +575,13 @@ class _InscribirScreenState extends State<InscribirScreen> {
       return;
     }
     // Yunque B (YB-CLI-10): el carnet se guarda LIMPIO de
-    // no-dígitos (la validación limpia solo para comprobar y
-    // el texto crudo — «950220 12345» — llegaba tal cual al
-    // payload y a clientes.carnet). La comprobación y el
-    // aviso de fecha dudosa trabajan sobre los dígitos, que
-    // es lo que esas funciones ya hacían por dentro.
+    // no-dígitos (el texto crudo — «950220 12345» — llegaba
+    // tal cual al payload y a clientes.carnet). El aviso de
+    // fecha dudosa trabaja sobre los dígitos, que es lo que
+    // esa función ya hacía por dentro. El FORMATO no se
+    // comprueba: nunca bloquea una inscripción (1.37.1,
+    // rectificación de Jc 2026-11-20; ver validarCarnet).
     final carnet = _carnet.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (carnet.isNotEmpty && !validarCarnet(carnet)) {
-      _fijarError('carnet', 'Carnet inválido: 6 u 11 dígitos');
-      return;
-    }
     // Argón lote 4 MEDIO: la fecha inválida solo avisaba en la UI y
     // pasaba en silencio. Decisión de Jc 2026-10-22: NO bloquear
     // (un tecleo invertido no puede impedir inscribir); se pide
@@ -979,7 +976,8 @@ class _InscribirScreenState extends State<InscribirScreen> {
   /// incompleto; tocar un paso salta a su sección.
   /// SL-3 (G02-1): cada paso deriva su estado de las
   /// MISMAS validaciones del guardado — Datos: nombre,
-  /// teléfono vacío o sanitizable, carnet vacío o válido
+  /// teléfono vacío o sanitizable, carnet sin puerta de
+  /// formato (1.37.1: cualquier valor con dígitos vale)
   /// y, con «crear acceso», teléfono válido de 8 dígitos;
   /// Membresía: [_membresiaOkSegunGuardado]. Foto es
   /// OPCIONAL: se marca «opcional», nunca «pendiente», y
@@ -1348,14 +1346,17 @@ class _InscribirScreenState extends State<InscribirScreen> {
                           focusNode: _focoCarnet,
                           errorText: _errCarnet,
                           onChanged: (v) {
-                            final t = v.trim();
-                            setState(() => _errCarnet =
-                                (t.isEmpty || validarCarnet(t))
-                                    ? null
-                                    : 'Carnet inválido: 6 u 11 dígitos');
+                            // 1.37.1: el formato del carnet
+                            // ya no produce error de campo
+                            // (nunca bloquea); el aviso de
+                            // fecha dudosa vive en
+                            // _actualizarEsMenor, sin bloquear.
+                            if (_errCarnet != null) {
+                              setState(() => _errCarnet = null);
+                            }
                           },
                           etiqueta:
-                              'Carnet (6 u 11 dígitos)',
+                              'Carnet',
                           icono: Icons.badge_rounded,
                           teclado:
                               TextInputType.number),

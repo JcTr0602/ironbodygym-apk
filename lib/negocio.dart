@@ -4470,43 +4470,30 @@ String? sanitizarTelefono(String crudo) {
   return validarTelefono(d) ? d : null;
 }
 
-/// Carnet — contrato único (1.37; decisión de Jc
-/// 2026-11-19, fila SRV-02 de la lista del servidor, donde
-/// vive la unicidad sobre el valor completo): exactamente
-/// 6 dígitos (la fecha de nacimiento AAMMDD de quien no
-/// tiene carnet propio), u 11 si los 6 primeros forman una
-/// fecha AAMMDD real. Cualquier otra longitud no es un
-/// carnet. La fecha del de 6 se sigue juzgando aparte con
-/// aviso sin bloquear ([carnetFechaInvalida], decisión de
-/// Jc 2026-10-22); en el de 11 la fecha real es parte de
-/// la forma, como ya exigía el CI de invitado
-/// ([validarCarnetInvitado11]).
+/// Carnet — el formato NUNCA bloquea (1.37.1;
+/// RECTIFICACIÓN de Jc 2026-11-20: «por esa tontería no
+/// pueden fallar las inscripciones»). Sustituye al
+/// contrato único de la 1.37 (decisión de Jc 2026-11-19,
+/// fila SRV-02: solo 6 dígitos, u 11 con fecha AAMMDD
+/// real), que en su primer día rebotó una inscripción
+/// real (Elaine Silva Isnagas, carnet de 10 dígitos). La
+/// regla nueva, la misma en el servidor y en la app: el
+/// carnet se guarda TAL CUAL (limpio de no-dígitos, como
+/// ya hacía el guardado) y si no son 6/11 o la fecha no
+/// existe, queda solo un aviso «conviene revisarlo» en
+/// el resultado de la op — la inscripción no rebota.
+/// Por tanto esto ya no es una puerta de formato:
+/// cualquier valor con dígitos es válido para inscribir
+/// y para editar (la guarda de edición por formato,
+/// E-03 de la 1.37, desaparece con la rectificación).
+/// La unicidad sobre el valor completo la sigue
+/// guardando el servidor. La fecha dudosa de los 6
+/// primeros dígitos se sigue juzgando aparte con aviso
+/// sin bloquear ([carnetFechaInvalida], decisión de Jc
+/// 2026-10-22). El CI del invitado conserva su puerta
+/// propia ([validarCarnetInvitado11]), que no es esta.
 bool validarCarnet(String v) {
-  final d = v.replaceAll(RegExp(r'[^0-9]'), '');
-  if (d.length == 6) return true;
-  if (d.length == 11) return fechaNacDeCarnet(d) != null;
-  return false;
-}
-
-/// Yunque 1.37 (E-03, ALTA): ¿la EDICIÓN de la ficha debe
-/// bloquear por el formato del carnet? Solo si el valor
-/// CAMBIÓ respecto al guardado: hay ~10 clientes legados con
-/// carnet de 7/9/10 dígitos (anteriores al contrato) y
-/// validar el carnet entero al guardar les impedía editar
-/// NADA (la validación corría antes incluso del chequeo de
-/// «sin cambios»). Un carnet legado INTACTO no bloquea y sale
-/// tal cual en el payload; uno cambiado se valida siempre,
-/// como en la inscripción. La comparación es sobre los
-/// dígitos normalizados (el guardado vive limpio). Vaciar el
-/// carnet sigue permitido, como hoy.
-bool carnetEdicionBloqueaPorFormato(
-    String carnetNuevo, String? carnetGuardado) {
-  final nuevo = carnetNuevo.replaceAll(RegExp(r'[^0-9]'), '');
-  final guardado =
-      (carnetGuardado ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-  if (nuevo == guardado) return false;
-  if (nuevo.isEmpty) return false;
-  return !validarCarnet(nuevo);
+  return v.replaceAll(RegExp(r'[^0-9]'), '').isNotEmpty;
 }
 
 /// Edad calculada desde el carnet (los 6 primeros dígitos = AAMMDD).

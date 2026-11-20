@@ -3,6 +3,13 @@
 /// no compila (los ayudantes no existen): ese es su rojo A/B;
 /// el rojo de comportamiento vive en
 /// yunque137_cobro_carnet_test.dart.
+///
+/// 1.37.1 (rectificación de Jc 2026-11-20): el ayudante de
+/// E-03 (carnetEdicionBloqueaPorFormato) DESAPARECE — sin
+/// puerta de formato no hay guarda de edición que probar;
+/// su regresión vive en la ficha (yunque137_cobro_carnet_
+/// test.dart, grupo E-03) y en la inscripción del caso real
+/// (carnet_1371_inscripcion_test.dart).
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -79,60 +86,12 @@ void main() {
           isFalse);
     });
 
-    test('longitudes fuera del contrato no bloquean por esta '
-        'vía (las juzga validarCarnet antes)', () {
+    test('otras longitudes no bloquean por esta vía: la '
+        'unicidad fina la guarda el servidor (1.37.1)', () {
       expect(
           carnetBloqueaInscripcion('95022', [dup('mismo carnet')]),
           isFalse);
       expect(carnetBloqueaInscripcion('', [dup('mismo carnet')]),
-          isFalse);
-    });
-  });
-
-  group('E-03 · carnetEdicionBloqueaPorFormato', () {
-    test('legado intacto (7/9/10) no bloquea', () {
-      expect(carnetEdicionBloqueaPorFormato('9502201', '9502201'),
-          isFalse);
-      expect(
-          carnetEdicionBloqueaPorFormato('950220123', '950220123'),
-          isFalse);
-      expect(
-          carnetEdicionBloqueaPorFormato(
-              '9502201234', '9502201234'),
-          isFalse);
-    });
-
-    test('legado intacto con formato distinto (espacios) '
-        'tampoco: manda el valor normalizado', () {
-      expect(
-          carnetEdicionBloqueaPorFormato('9502201', '950 2201'),
-          isFalse);
-    });
-
-    test('cambiado a inválido bloquea; cambiado a válido no',
-        () {
-      expect(carnetEdicionBloqueaPorFormato('95022012', '9502201'),
-          isTrue);
-      expect(carnetEdicionBloqueaPorFormato('950220', '9502201'),
-          isFalse);
-      expect(
-          carnetEdicionBloqueaPorFormato(
-              '95022012345', '9502201'),
-          isFalse);
-    });
-
-    test('sin carnet guardado, uno nuevo inválido bloquea y '
-        'uno válido no', () {
-      expect(carnetEdicionBloqueaPorFormato('9502201', null),
-          isTrue);
-      expect(carnetEdicionBloqueaPorFormato('950220', null),
-          isFalse);
-      expect(carnetEdicionBloqueaPorFormato('9502201', ''),
-          isTrue);
-    });
-
-    test('vaciar el carnet no bloquea (como hoy)', () {
-      expect(carnetEdicionBloqueaPorFormato('', '9502201'),
           isFalse);
     });
   });

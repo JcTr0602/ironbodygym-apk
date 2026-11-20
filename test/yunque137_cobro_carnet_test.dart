@@ -14,9 +14,11 @@
 /// el propio cliente nunca se bloquea a sí mismo; compartir
 /// solo la fecha (6 contra 11) NO es duplicado exacto.
 ///
-/// E-03 (ALTA): un carnet legado de 7/9/10 dígitos INTACTO no
-/// bloquea la edición de la ficha; cambiado a un valor inválido
-/// sí bloquea; sin cambios se responde «Sin cambios».
+/// E-03 (ALTA en la 1.37; DEROGADO por la 1.37.1,
+/// rectificación de Jc 2026-11-20): la edición ya no juzga
+/// el formato del carnet en ningún caso — ni intacto ni
+/// cambiado: un carnet cambiado a 9 dígitos guarda igual;
+/// sin cambios se responde «Sin cambios».
 library;
 
 import 'dart:convert';
@@ -429,8 +431,8 @@ void main() {
     });
   });
 
-  group('E-03 · ficha: carnet legado intacto no bloquea la '
-      'edición', () {
+  group('E-03 · ficha: el formato del carnet no bloquea la '
+      'edición (1.37.1)', () {
     Future<void> abrirFichaEditar(
         WidgetTester tester, int id) async {
       await tester.pumpWidget(MaterialApp(
@@ -514,14 +516,14 @@ void main() {
       await tester.tap(find.text('Guardar'));
       await jornadaEsperar(tester, find.text('Sin cambios'));
       expect(find.text('Sin cambios'), findsOneWidget,
-          reason: 'E-03: la validación de formato va DESPUÉS '
-              'del chequeo de cambios cuando el carnet no '
-              'cambió (aquí ni siquiera debe juzgarse)');
+          reason: 'sin cambios reales se responde «Sin '
+              'cambios»; el formato ya ni se juzga (1.37.1)');
       expect(find.textContaining('Carnet inválido'), findsNothing);
       await jornadaCerrarCascara(tester);
     });
 
-    testWidgets('carnet CAMBIADO a un valor inválido sí bloquea',
+    testWidgets('carnet CAMBIADO a 9 dígitos TAMPOCO bloquea: '
+        'guarda y sale tal cual (regresión 1.37.1)',
         (tester) async {
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
@@ -545,18 +547,23 @@ void main() {
               of: find.byType(Dialog),
               matching: find.byType(TextField))
           .at(2);
-      await tester.enterText(campoCarnet, '95022012');
+      await tester.enterText(campoCarnet, '950220123');
       await tester.tap(find.text('Guardar'));
-      await jornadaEsperar(
-          tester, find.textContaining('Carnet inválido'));
-      expect(find.textContaining('Carnet inválido'), findsWidgets,
-          reason: 'E-03: si el carnet CAMBIÓ, el formato se '
-              'valida siempre');
+      await jornadaEsperar(tester, find.text('Cambios guardados'));
+      expect(find.text('Cambios guardados'), findsOneWidget,
+          reason: '1.37.1: cambiar el carnet a una longitud '
+              'fuera de 6/11 ya no bloquea la edición — el '
+              'formato nunca es una puerta');
+      expect(find.textContaining('Carnet inválido'), findsNothing);
       await tester.runAsync(() async {
         final d = await LocalDb.instance.db;
         final ops = await d.query('ops_queue',
             where: 'tipo = ?', whereArgs: ['editar_cliente']);
-        expect(ops, isEmpty, reason: 'no se encoló nada');
+        expect(ops, hasLength(1));
+        final payload =
+            jsonDecode(ops.first['payload'] as String) as Map;
+        expect(payload['carnet'], '950220123',
+            reason: 'el carnet de 9 dígitos sale tal cual');
       });
       await jornadaCerrarCascara(tester);
     });

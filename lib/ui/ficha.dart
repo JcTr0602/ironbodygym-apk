@@ -1974,17 +1974,11 @@ class _FichaScreenState extends State<FichaScreen> {
       mostrarSnack(context, 'Teléfono inválido: 8 dígitos empezando con 5 o 6', significado: SignificadoChip.alerta);
       return;
     }
-    // Yunque 1.37 (E-03): el formato del carnet solo bloquea
-    // si el valor CAMBIÓ — un carnet legado de 7/9/10 dígitos
-    // intacto no puede impedir editar el resto de la ficha
-    // (antes esta validación corría sobre el valor entero y
-    // antes del chequeo de «sin cambios»: esos clientes no
-    // se podían editar por ningún motivo).
-    if (carnetEdicionBloqueaPorFormato(
-        car, '${c['carnet'] ?? ''}')) {
-      mostrarSnack(context, 'Carnet inválido: 6 u 11 dígitos', significado: SignificadoChip.alerta);
-      return;
-    }
+    // 1.37.1 (rectificación de Jc 2026-11-20): la edición
+    // NO juzga el formato del carnet — ni intacto ni
+    // cambiado: cualquier longitud guarda igual y la
+    // unicidad la guarda el servidor (la guarda E-03 de
+    // la 1.37 desaparece; ver validarCarnet).
     if (datos.nombre.trim().isEmpty) {
       mostrarSnack(context, 'El nombre no puede estar vacío', significado: SignificadoChip.alerta);
       return;
@@ -5442,7 +5436,7 @@ class _DialogoEditarClienteState extends State<_DialogoEditarCliente> {
             const SizedBox(height: AppEspacio.md),
             CampoTexto(
               controller: _carnetCtrl,
-              etiqueta: 'Carnet (6 u 11 dígitos)',
+              etiqueta: 'Carnet',
               icono: Icons.badge_rounded,
               teclado: TextInputType.number,
               formateadores: [FilteringTextInputFormatter.digitsOnly],
