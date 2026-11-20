@@ -1406,7 +1406,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
                 // clientes al inscribir (solo dueño; el PIN llega por
                 // Telegram a Jc cuando el cliente sincroniza).
                 if (AuthService().isOwner) ...[
-                  SwitchListTile(
+                  // 1.38 (DES-FL-02): la decisión va DELIMITADA
+                  // en su tarjeta, como los bloques vecinos
+                  // (Regla 5) — no suelta entre tarjetas.
+                  Tarjeta(
+                    child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                         'Crear acceso a la app de clientes'),
@@ -1435,6 +1439,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
                         }
                       }
                     },
+                    ),
                   ),
                   const SizedBox(height: AppEspacio.md),
                 ],
@@ -1443,7 +1448,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
                 // que sigue su flujo con pago).
                 if (AuthService().isOwner &&
                     widget.conversion == null) ...[
-                  SwitchListTile(
+                  // 1.38 (DES-FL-02): delimitada en su tarjeta,
+                  // como el bloque de acceso y los vecinos.
+                  Tarjeta(
+                    child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Cuenta a la Casa'),
                     subtitle: const Text(
@@ -1490,6 +1498,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
                         setState(() => _confirmandoCasa = false);
                       }
                     },
+                    ),
                   ),
                   const SizedBox(height: AppEspacio.md),
                 ],
