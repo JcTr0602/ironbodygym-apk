@@ -157,7 +157,9 @@ class _PagoScreenState extends State<PagoScreen> {
     }
   }
 
-  /// Cobros del día: espejo + ops locales pago_mensual aún no aplicadas.
+  /// Cobros del día: espejo + ops locales pago_mensual aún no aplicadas
+  /// + ops de inscripción cobradas hoy (X4-02: inscribir e
+  /// inscripcion_venta_suplemento, valoradas como en Mi Día).
   /// Incluye las pendientes aunque no haya internet (caja offline).
   Future<void> _cargarDatos() async {
     final hoyStr = _hoyStr();
@@ -299,6 +301,69 @@ class _PagoScreenState extends State<PagoScreen> {
             ? null
             : '$anteriorRaw',
         comprobanteUuid: payload['comprobante_uuid'] as String?,
+      ));
+    }
+
+    // 3) X4-02 (Y4): las INSCRIPCIONES cobradas hoy que aún
+    //    viven solo en la cola. Mi Día ya las contaba en su
+    //    titular vía cobradoHoyPorMetodo (montoCobradoCupOp
+    //    valora inscribir e inscripcion_venta_suplemento) y
+    //    Pago no: el día no cuadraba entre pantallas hasta
+    //    que la op sincronizaba y el pago bajaba al espejo.
+    //    Mismo criterio que cobradoHoyPorMetodo: día por la
+    //    fecha del payload con fallback a creada_ts
+    //    (fechaNegocioHabana), método en `metodo_pago`, y
+    //    disciplina espejo+cola B-03: si el op_uuid ya bajó
+    //    en un pago del espejo, la cola NO lo suma otra vez.
+    //    La Casa no suma: montoCobradoCupOp la valora 0.
+    final uuidsEspejo = <String>{
+      for (final p in pagosHoy)
+        if ('${p['op_uuid'] ?? ''}'.trim().isNotEmpty)
+          '${p['op_uuid']}'.trim(),
+    };
+    for (final op in [
+      ...await LocalDb.instance.pendingOps(),
+      ...await LocalDb.instance.opsByEstado('enviada'),
+    ]) {
+      final tipo = '${op['tipo']}';
+      if (tipo != 'inscribir' &&
+          tipo != 'inscripcion_venta_suplemento') {
+        continue;
+      }
+      if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+      Map<String, dynamic> payload;
+      try {
+        payload = jsonDecode(op['payload'] as String);
+      } catch (_) {
+        continue;
+      }
+      var fechaOp = '${payload['fecha'] ?? ''}';
+      if (fechaOp.length < 10) fechaOp = '${op['creada_ts'] ?? ''}';
+      if (fechaOp.length < 10 ||
+          fechaNegocioHabana(fechaOp) != hoyStr) {
+        continue;
+      }
+      final monto = await montoCobradoCupOp(op);
+      if (monto <= 0) continue;
+      final nombreInsc = tipo == 'inscribir'
+          ? '${payload['nombre'] ?? ''}'.trim()
+          : ((payload['cliente'] as Map?)?['nombre'] ?? '')
+              .toString()
+              .trim();
+      DateTime ts;
+      try {
+        final p0 = DateTime.parse('${op['creada_ts']}');
+        ts = p0.isUtc ? aHabana(p0) : p0;
+      } catch (_) {
+        ts = ahoraHabana();
+      }
+      cobros.add(_Cobro(
+        nombre: nombreInsc.isEmpty ? 'Cliente nuevo' : nombreInsc,
+        monto: monto,
+        metodo: '${payload['metodo_pago'] ?? 'efectivo'}',
+        ts: ts,
+        opUuid: '${op['op_uuid']}',
+        estadoOp: '${op['estado']}',
       ));
     }
 

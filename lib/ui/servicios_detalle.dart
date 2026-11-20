@@ -329,6 +329,11 @@ Future<void> mostrarDetalleVentaServicio(
   required List<Map<String, dynamic>> pomos,
   required bool yaReversada,
   required void Function(Map<String, dynamic> venta) onRevertir,
+  // X4-04 (Y4): la venta es de un cliente protegido y quien
+  // mira NO es el dueño: el detalle (la drill-down de
+  // «Ventas de hoy» y del Historial) enmascara nombre e
+  // importe y no ofrece Revertir, igual que sus filas.
+  bool protegida = false,
 }) async {
   final v = venta;
   final esReverso = (v['reverso_de'] as num?) != null;
@@ -369,23 +374,36 @@ Future<void> mostrarDetalleVentaServicio(
           mainAxisSize: MainAxisSize.min,
           children: [
             // G-2: el monto manda — es lo primero que se lee.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text('${fmtMonto(monto)} CUP',
-                    style: AppTexto.metrica.copyWith(
-                        color: esReverso ? AppColores.error : null)),
-                const SizedBox(width: AppEspacio.sm),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                      cant > 1
-                          ? '$cant × ${fmtMonto(precio)} CUP'
-                          : '${fmtMonto(precio)} CUP',
-                      style: AppTexto.secundario),
-                ),
-              ],
-            ),
+            // X4-04: en una venta protegida (no-dueño) el
+            // importe NO se lee: candado en su lugar.
+            if (protegida)
+              const Row(
+                children: [
+                  Icon(Icons.lock_rounded,
+                      size: 18, color: AppColores.naranja),
+                  SizedBox(width: AppEspacio.sm),
+                  Text('Cliente protegido 🔒',
+                      style: AppTexto.subtitulo),
+                ],
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('${fmtMonto(monto)} CUP',
+                      style: AppTexto.metrica.copyWith(
+                          color: esReverso ? AppColores.error : null)),
+                  const SizedBox(width: AppEspacio.sm),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                        cant > 1
+                            ? '$cant × ${fmtMonto(precio)} CUP'
+                            : '${fmtMonto(precio)} CUP',
+                        style: AppTexto.secundario),
+                  ),
+                ],
+              ),
             // SL-X2 (G06-5): el chip de sync del detalle
             // SALE — la sync se dice una sola vez (el icono
             // de cabecera), no por venta. Quedan los
@@ -414,7 +432,10 @@ Future<void> mostrarDetalleVentaServicio(
             // G-2: el comprador es el dato más importante de
             // la venta — nombre grande, no una fila más.
             Text('CLIENTE', style: AppTexto.metadato),
-            Text(nombreClienteVentaServicio(v),
+            Text(
+                protegida
+                    ? 'Cliente protegido 🔒'
+                    : nombreClienteVentaServicio(v),
                 style: AppTexto.titulo),
             const Divider(height: 24),
             fila('Fecha',
@@ -425,15 +446,20 @@ Future<void> mostrarDetalleVentaServicio(
                 v['metodo'] == null ? '—' : etiquetaMetodoServicio('${v['metodo']}')),
             fila('Registrado por',
                 '${v['registrado_por_nombre'] ?? '—'}'),
-            if (com > 0) fila('Comisión', '${fmtMonto(com)} CUP'),
+            if (com > 0 && !protegida)
+              fila('Comisión', '${fmtMonto(com)} CUP'),
             if (motivo.isNotEmpty) fila('Motivo', motivo),
             if (original != null) ...[
               const EncabezadoSeccion(titulo: 'Venta original'),
               fila('Tipo',
                   etiquetaTipoServicio('${original['tipo']}')),
-              fila('Cliente', nombreClienteVentaServicio(original)),
-              fila('Monto',
-                  '${fmtMonto(((original['precio_unitario'] as num?)?.toDouble() ?? 0) * ((original['cantidad'] as num?)?.toDouble() ?? 0))} CUP'),
+              fila('Cliente',
+                  protegida
+                      ? 'Cliente protegido 🔒'
+                      : nombreClienteVentaServicio(original)),
+              if (!protegida)
+                fila('Monto',
+                    '${fmtMonto(((original['precio_unitario'] as num?)?.toDouble() ?? 0) * ((original['cantidad'] as num?)?.toDouble() ?? 0))} CUP'),
               fila('Fecha', (() {
                 final f = '${original['fecha'] ?? ''}';
                 return f.length >= 10 ? fmtFecha(f.substring(0, 10)) : f;
@@ -445,7 +471,10 @@ Future<void> mostrarDetalleVentaServicio(
       acciones: [
         // Una venta aún en cola no se revierte (no tiene id de
         // espejo): se deshace al vender, en sus 15 s.
-        if (!esReverso && !yaReversada && !enCola)
+        // X4-04: una venta protegida tampoco se revierte
+        // desde la vista del no-dueño (su hoja enseña el
+        // importe): revertirla es acción del dueño.
+        if (!esReverso && !yaReversada && !enCola && !protegida)
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);

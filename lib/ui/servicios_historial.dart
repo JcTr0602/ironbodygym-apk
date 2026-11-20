@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtMonto, fechaLargaCorta;
 import '../servicios.dart';
@@ -194,6 +195,21 @@ class _ServiciosHistorialCuerpoState
               .contains((v['pomo_id'] as num?)?.toInt());
     }
 
+    // X4-04 (Y4): blindaje de protegidos — para el no-dueño,
+    // las ventas de un cliente protegido entran enmascaradas
+    // (nombre e importe) vía entradasHistorialServicios. El
+    // dueño no puebla el conjunto: ve todo.
+    var protegidosIds = const <int>{};
+    if (!widget.esDueno) {
+      final clientes =
+          await LocalDb.instance.allMirror('clientes');
+      protegidosIds = <int>{
+        for (final c in clientes)
+          if (clienteEstaProtegido(c) &&
+              (c['id'] as num?)?.toInt() != null)
+            (c['id'] as num).toInt(),
+      };
+    }
     final historial = ventas.where(visibleParaMi).toList();
     final reversadas = <int>{
       for (final v in ventas)
@@ -207,6 +223,7 @@ class _ServiciosHistorialCuerpoState
       ventas: historial,
       salidas: salidas,
       reversadas: reversadas,
+      clientesProtegidosIds: protegidosIds,
     );
     final respaldo = <int, String>{};
     for (final e in entradas) {
@@ -398,6 +415,7 @@ class _ServiciosHistorialCuerpoState
       context,
       venta: cruda,
       pomos: _pomosResueltos,
+      protegida: e['protegida'] == true,
       yaReversada: e['yaReversada'] == true,
       onRevertir: (venta) async {
         final ok = await revertirVentaServicioUI(context, venta,
@@ -560,11 +578,18 @@ class _ServiciosHistorialCuerpoState
                 ),
               ),
               const SizedBox(width: AppEspacio.sm),
-              Text('${fmtMonto((e['monto'] as num).toDouble())} CUP',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: esReverso ? AppColores.error : null)),
+              // X4-04: el importe de una venta protegida no
+              // se pinta (candado en su lugar, patrón de
+              // historial_ventas).
+              if (e['protegida'] == true)
+                const Icon(Icons.lock_rounded,
+                    size: 16, color: AppColores.naranja)
+              else
+                Text('${fmtMonto((e['monto'] as num).toDouble())} CUP',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: esReverso ? AppColores.error : null)),
             ],
           ),
         ),

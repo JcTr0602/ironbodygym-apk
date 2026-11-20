@@ -299,10 +299,19 @@ List<Map<String, dynamic>> entradasHistorialServicios({
   required List<Map<String, dynamic>> ventas,
   required List<Map<String, dynamic>> salidas,
   required Set<int> reversadas,
+  // X4-04 (Y4): clientes protegidos para la vista del
+  // no-dueño (el llamador solo lo puebla cuando quien mira
+  // NO es el dueño). Su entrada nace enmascarada: nombre
+  // «Cliente protegido 🔒» y monto 0 — ni la fila ni los
+  // totales del día del historial enseñan su importe
+  // (mismo blindaje que fiados e historial de suplementos).
+  Set<int> clientesProtegidosIds = const {},
 }) {
   final entradas = <Map<String, dynamic>>[];
   for (final v in ventas) {
     final id = (v['id'] as num?)?.toInt() ?? 0;
+    final protegida = clientesProtegidosIds
+        .contains(parseIdClienteServicio(v['cliente_id']));
     entradas.add({
       'kind': 'venta',
       'id': id,
@@ -310,12 +319,17 @@ List<Map<String, dynamic>> entradasHistorialServicios({
       'hora': '${v['hora'] ?? ''}',
       'tipo': '${v['tipo'] ?? ''}',
       'cantidad': (v['cantidad'] as num?)?.toInt() ?? 1,
-      'cliente': nombreClienteVentaServicio(v),
+      'cliente': protegida
+          ? 'Cliente protegido 🔒'
+          : nombreClienteVentaServicio(v),
+      'protegida': protegida,
       'vendedorId': v['vendedor_id'],
       'registradoPorId': v['registrado_por'],
       'registradoPor': '${v['registrado_por_nombre'] ?? ''}',
-      'monto': ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-          ((v['cantidad'] as num?)?.toDouble() ?? 0),
+      'monto': protegida
+          ? 0.0
+          : ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
+              ((v['cantidad'] as num?)?.toDouble() ?? 0),
       'metodo': '${v['metodo'] ?? ''}',
       'casa': esCasaTolerante(v['casa']),
       'esReverso': (v['reverso_de'] as num?) != null,

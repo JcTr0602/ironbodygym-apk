@@ -125,6 +125,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   var _vistaCuadre = 'mia';
   List<Map<String, dynamic>> _ventasHoy = [];
   Set<int> _reversadas = {};
+  // X4-04 (Y4): ids de clientes protegidos entre las ventas
+  // de hoy, solo para la vista del no-dueño (el dueño ve
+  // todo): sus filas salen enmascaradas en _filaVenta.
+  Set<int> _protegidosVentasIds = {};
   // 10/25: desglose del pomo seleccionado (dueño), traído por pomo
   // en vez del espejo completo.
   List<Map<String, dynamic>> _desgloseVentas = [];
@@ -360,6 +364,29 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     ).where(visibleParaMi).toList();
     // Las de la cola van primero: son las más recientes.
     final ventasHoy = [...enCola, ...deHoy];
+    // X4-04 (Y4): blindaje de protegidos en «Ventas de hoy»
+    // — ids protegidos entre los clientes de las ventas
+    // visibles, solo si quien mira NO es el dueño (p. ej. el
+    // dueño vendió desde el pomo del entrenador a un
+    // protegido: la fila es visible por el pomo, pero su
+    // nombre e importe no).
+    var protegidosVentasIds = const <int>{};
+    if (!auth.isOwner) {
+      final idsClientesVentas = <int>{
+        for (final v in ventasHoy)
+          if (parseIdClienteServicio(v['cliente_id']) != null)
+            parseIdClienteServicio(v['cliente_id'])!,
+      };
+      if (idsClientesVentas.isNotEmpty) {
+        protegidosVentasIds = <int>{
+          for (final c in await LocalDb.instance.mirrorPorIds(
+              'clientes', idsClientesVentas.toList()))
+            if (clienteEstaProtegido(c) &&
+                (c['id'] as num?)?.toInt() != null)
+              (c['id'] as num).toInt(),
+        };
+      }
+    }
     final cuadre = tid == null
         ? const <String, dynamic>{}
         : await cuadreServiciosDia(tid, hoy);
@@ -389,6 +416,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       _cuadre = cuadre;
       _cuadreGym = cuadreGym;
       _ventasHoy = ventasHoy;
+      _protegidosVentasIds = protegidosVentasIds;
       _reversadas = reversadas;
       _cargando = false;
       _errorCarga = false;
@@ -2809,6 +2837,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // teléfono) y los estados con su chip: la lista deja de
     // mezclar en silencio lo firme con lo pendiente.
     final enCola = v['en_cola'] == true;
+    // X4-04 (Y4): venta a cliente protegido vista por un
+    // no-dueño: nombre e importe enmascarados (y sin
+    // insignia, que lleva la comisión, ni botón de revertir:
+    // su hoja enseña el importe).
+    final protegida = !_esDueno &&
+        _protegidosVentasIds
+            .contains(parseIdClienteServicio(v['cliente_id']));
     final atenuada = esReverso || yaReversada;
     final monto = ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
         ((v['cantidad'] as num?)?.toDouble() ?? 0);
@@ -2828,7 +2863,11 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final pomoEsMio = pomoVentaId != null &&
         _misPomos.any((l) => (l['id'] as num?)?.toInt() == pomoVentaId);
     String? insignia;
-    if (!_esDueno && !esReverso && !esCasa && vendTid != null) {
+    if (!_esDueno &&
+        !protegida &&
+        !esReverso &&
+        !esCasa &&
+        vendTid != null) {
       if (pomoEsMio && vendTid != _miTid) {
         final respTid = LocalDb.normalizarTelegramId(
             v['responsable_efectivo_id']);
@@ -2895,7 +2934,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           ],
         ),
         subtitle: Text(
-          '${nombreClienteVentaServicio(v)}'
+          '${protegida ? 'Cliente protegido 🔒' : nombreClienteVentaServicio(v)}'
           '${esCasa ? ' · Casa' : ' · ${etiquetaMetodoServicio('${v['metodo'] ?? ''}')}'}'
           ' · ${v['registrado_por_nombre'] ?? ''}'
           '${insignia != null ? '\n$insignia' : ''}',
@@ -2903,21 +2942,26 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('${fmtMonto(monto)} CUP',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    // 1.36 H-B3 (136-724): lo revertido se
-                    // marca SOLO en el importe (tachado), sin
-                    // bajar la opacidad de toda la fila (el
-                    // texto perdía contraste).
-                    decoration: atenuada
-                        ? TextDecoration.lineThrough
-                        : null,
-                    color: esReverso ? AppColores.error : null)),
+            // X4-04: el importe protegido no se pinta.
+            if (protegida)
+              const Icon(Icons.lock_rounded,
+                  size: 16, color: AppColores.naranja)
+            else
+              Text('${fmtMonto(monto)} CUP',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      // 1.36 H-B3 (136-724): lo revertido se
+                      // marca SOLO en el importe (tachado), sin
+                      // bajar la opacidad de toda la fila (el
+                      // texto perdía contraste).
+                      decoration: atenuada
+                          ? TextDecoration.lineThrough
+                          : null,
+                      color: esReverso ? AppColores.error : null)),
             // Una venta en cola no tiene id de espejo: no se
             // puede revertir hasta que sincronice (su salida
             // es el Deshacer de los 15 s al vender).
-            if (!esReverso && !yaReversada && !enCola)
+            if (!esReverso && !yaReversada && !enCola && !protegida)
               IconButton(
                 tooltip: 'Revertir',
                 icon: const Icon(Icons.undo_rounded, size: 20),
@@ -2941,6 +2985,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       context,
       venta: v,
       pomos: _misPomos,
+      protegida: !_esDueno &&
+          _protegidosVentasIds
+              .contains(parseIdClienteServicio(v['cliente_id'])),
       yaReversada: _reversadas.contains((v['id'] as num?)?.toInt()),
       onRevertir: (venta) => _revertir(venta),
     );

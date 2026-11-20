@@ -54,6 +54,11 @@ class _Falsas {
     required Map<String, List<int>> opIds,
     required String moneda,
     String? nota,
+    // X4-01 (Y4): la costura declara la marca del
+    // expediente; esta falsa la acepta y no la usa (el
+    // cableado de la marca lo fija su test propio).
+    bool abrirExpediente = false,
+    String? explicacionExpediente,
   }) async {
     llamadasCrear++;
     esperadoCrear = montoEsperado;

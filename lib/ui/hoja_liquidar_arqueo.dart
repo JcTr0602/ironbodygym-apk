@@ -95,6 +95,8 @@ typedef CrearLiquidacionFn = Future<String> Function({
   required Map<String, List<int>> opIds,
   required String moneda,
   String? nota,
+  bool abrirExpediente,
+  String? explicacionExpediente,
 });
 typedef RegistrarEntregaFn = Future<String> Function({
   required int entrenadorTelegramId,
@@ -175,6 +177,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     required double montoEntregado,
     required Map<String, List<int>> opIds,
     required String? nota,
+    bool abrirExpediente = false,
+    String? explicacionExpediente,
   }) {
     final fn = widget.crearLiquidacionFn ?? crearLiquidacion;
     return fn(
@@ -185,6 +189,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       opIds: opIds,
       moneda: _moneda,
       nota: nota,
+      abrirExpediente: abrirExpediente,
+      explicacionExpediente: explicacionExpediente,
     );
   }
 
@@ -197,6 +203,12 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     );
   }
   bool _liquidando = false;
+  // X4-01 (Y4): la pregunta del expediente de la puerta
+  // vieja (arqueo.dart) vive también aquí: el parcial es
+  // arrastre normal y el expediente SOLO nace si el dueño
+  // marca la casilla (con su explicación opcional).
+  bool _abrirExp = false;
+  final _expCtrl = TextEditingController();
   double _cup = 0;
   double _usd = 0;
   double _deltaC1 = 0;
@@ -220,6 +232,12 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   void initState() {
     super.initState();
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    _expCtrl.dispose();
+    super.dispose();
   }
 
   String _fmt(double v) =>
@@ -384,6 +402,11 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         montoEntregado: entregado,
         opIds: opIds,
         nota: 'Liquidación de arqueo (Mostrador)',
+        // X4-01: la marca viaja SOLO si el dueño la pidió
+        // en la casilla (el parcial por sí solo es arrastre,
+        // no diferencia: 137-09).
+        abrirExpediente: _abrirExp,
+        explicacionExpediente: _abrirExp ? _expCtrl.text : null,
       );
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
@@ -577,14 +600,46 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                     esC1
                         ? 'Quedan ${fmtMonto(diferencia)} CUP '
                             'pendientes en el libro tras esta entrega.'
-                        : 'Diferencia: ${fmtMonto(diferencia)} '
-                            '$monedaVista — se abre el expediente de '
-                            'diferencia del Arqueo.',
+                        // X4-01 + 137-09: el resto parcial es
+                        // ARRASTRE (sigue pendiente y se recoge
+                        // en la siguiente liquidación), NO una
+                        // diferencia: la hoja ya no promete un
+                        // expediente que no nace solo.
+                        : 'Queda de arrastre: ${fmtMonto(diferencia)} '
+                            '$monedaVista — sigue pendiente y se '
+                            'recoge en la siguiente liquidación.',
                     style: AppTexto.metadato.copyWith(
-                        color: esC1
-                            ? AppColores.textoSecundario(context)
-                            : AppColores.alerta),
+                        color: AppColores.textoSecundario(context)),
                   ),
+                // X4-01: la MISMA pregunta de la puerta vieja
+                // (Detalle de Arqueo): el expediente solo si
+                // el dueño lo marca, porque la diferencia real
+                // no es el arrastre normal.
+                if (!esC1 && diferencia != null && diferencia > 0.01) ...[
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _abrirExp,
+                    onChanged: (v) =>
+                        setState(() => _abrirExp = v ?? false),
+                    title: const Text(
+                        'Abrir expediente por esta diferencia',
+                        style: AppTexto.cuerpo),
+                    subtitle: const Text(
+                        'Solo si NO es el arrastre normal: queda '
+                        'registrada con causa y resolución.',
+                        style: AppTexto.metadato),
+                  ),
+                  if (_abrirExp)
+                    TextField(
+                      controller: _expCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Explicación (opcional)',
+                        border: OutlineInputBorder(),
+                      ),
+                      maxLines: 2,
+                    ),
+                ],
                 if (diferencia != null && diferencia < -0.01)
                   Text(
                     esC1
