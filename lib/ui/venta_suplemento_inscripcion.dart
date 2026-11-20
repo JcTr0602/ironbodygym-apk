@@ -234,8 +234,11 @@ class _VentaSuplementoInscripcionScreenState
         incluirNoActivos: true);
     if (!mounted) return;
     final carnetDigitos = carnet.replaceAll(RegExp(r'[^0-9]'), '');
-    final carnetDuplicado = carnetDigitos.length == 11 &&
-        dups.any((d) => d['_motivo'] == 'mismo carnet');
+    // Yunque 1.37 (E-02): unicidad sobre el valor completo
+    // (6 u 11), la misma que Inscribir — esta alta con venta
+    // usaba la regla vieja de solo-11.
+    final carnetDuplicado =
+        carnetBloqueaInscripcion(carnetDigitos, dups);
     if (carnetDuplicado) {
       final dueno = dups.firstWhere(
           (d) => d['_motivo'] == 'mismo carnet');

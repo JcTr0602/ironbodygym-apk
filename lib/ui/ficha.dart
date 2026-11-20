@@ -1402,24 +1402,13 @@ class _FichaScreenState extends State<FichaScreen> {
     // del dueño.
     if (await mostrarBloqueoCasa(context, c)) return;
     if (!mounted) return;
-    // 1.37 (137-26): cobro a mitad de congelación — el
-    // pago relanza la vigencia desde su fecha y los días
-    // de congelación desde ese pago ya no se devuelven:
-    // la extensión que la pantalla de la congelación
-    // promete entera se recorta. Nadie avisaba ANTES de
-    // cobrar (ADJ-15); aquí se avisa y se puede cancelar
-    // sin cobrar nada.
-    if (_enPausaCongelacion) {
-      final sigue = await DialogoApp.confirmar(context,
-          titulo: 'Cliente en congelación',
-          mensaje: 'Este cliente está en congelación. Si le '
-              'cobras ahora, su vigencia se relanza desde '
-              'este pago y los días de congelación que queden '
-              'desde hoy ya no se le devolverán.',
-          aceptar: 'Cobrar de todos modos',
-          cancelar: 'Cancelar');
-      if (!sigue || !mounted) return;
-    }
+    // 1.37 (137-26) · Yunque 1.37 (E-01): el aviso «Cliente
+    // en congelación» ya NO vive aquí: está centralizado en
+    // pagoDialogo (confirmarCobroEnCongelacion, en
+    // dialogo_pago.dart), el embudo por el que pasa este
+    // cobro y todos los demás (Listas, Dock, Directorio,
+    // Papelera), con el predicado fusionado nuevo+legado.
+    // Dejar el aviso local duplicaría el aviso en esta vía.
     // 1.37 (137-25): la rama «repetir» se retira — ningún
     // llamador la alcanzaba desde que «Repetir último
     // cobro» salió de la ficha (1.34); el bucle de
@@ -1985,7 +1974,14 @@ class _FichaScreenState extends State<FichaScreen> {
       mostrarSnack(context, 'Teléfono inválido: 8 dígitos empezando con 5 o 6', significado: SignificadoChip.alerta);
       return;
     }
-    if (car.isNotEmpty && !validarCarnet(car)) {
+    // Yunque 1.37 (E-03): el formato del carnet solo bloquea
+    // si el valor CAMBIÓ — un carnet legado de 7/9/10 dígitos
+    // intacto no puede impedir editar el resto de la ficha
+    // (antes esta validación corría sobre el valor entero y
+    // antes del chequeo de «sin cambios»: esos clientes no
+    // se podían editar por ningún motivo).
+    if (carnetEdicionBloqueaPorFormato(
+        car, '${c['carnet'] ?? ''}')) {
       mostrarSnack(context, 'Carnet inválido: 6 u 11 dígitos', significado: SignificadoChip.alerta);
       return;
     }
@@ -2015,10 +2011,13 @@ class _FichaScreenState extends State<FichaScreen> {
       return;
     }
     // Argón #7B-3: sin duplicados de carnet ni teléfono de otro
-    // cliente. El carnet solo bloquea con 11 dígitos (con 6, dos
-    // personas nacidas el mismo día comparten AAMMDD); el teléfono
-    // siempre bloquea. posiblesDuplicados mira solo activos, igual
-    // que en inscribir.
+    // cliente. El carnet bloquea con el valor completo de 6
+    // u 11 dígitos idéntico al de otro (Yunque 1.37 E-02; la
+    // regla vieja de solo-11 quedó derogada por el contrato
+    // único: compartir solo la fecha con un valor completo
+    // distinto —6 contra 11— no es duplicado). El teléfono
+    // siempre bloquea. posiblesDuplicados mira solo activos,
+    // igual que en inscribir.
     if (nuevoTel != telEfectivoOrig ||
         nuevoCar != (orig['carnet'] as String?)) {
       final dups = await posiblesDuplicados(

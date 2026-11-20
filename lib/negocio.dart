@@ -4488,6 +4488,27 @@ bool validarCarnet(String v) {
   return false;
 }
 
+/// Yunque 1.37 (E-03, ALTA): ¿la EDICIÓN de la ficha debe
+/// bloquear por el formato del carnet? Solo si el valor
+/// CAMBIÓ respecto al guardado: hay ~10 clientes legados con
+/// carnet de 7/9/10 dígitos (anteriores al contrato) y
+/// validar el carnet entero al guardar les impedía editar
+/// NADA (la validación corría antes incluso del chequeo de
+/// «sin cambios»). Un carnet legado INTACTO no bloquea y sale
+/// tal cual en el payload; uno cambiado se valida siempre,
+/// como en la inscripción. La comparación es sobre los
+/// dígitos normalizados (el guardado vive limpio). Vaciar el
+/// carnet sigue permitido, como hoy.
+bool carnetEdicionBloqueaPorFormato(
+    String carnetNuevo, String? carnetGuardado) {
+  final nuevo = carnetNuevo.replaceAll(RegExp(r'[^0-9]'), '');
+  final guardado =
+      (carnetGuardado ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  if (nuevo == guardado) return false;
+  if (nuevo.isEmpty) return false;
+  return !validarCarnet(nuevo);
+}
+
 /// Edad calculada desde el carnet (los 6 primeros dígitos = AAMMDD).
 /// Argón #7A-4: [fechaNacDeCarnet] es la única fuente de verdad (hace
 /// round-trip con DateTime); el parseo manual aceptaba fechas
@@ -4772,15 +4793,41 @@ String coletillaEstadoDuplicado(Map<String, dynamic> fila) {
   };
 }
 
+/// Yunque 1.37 (E-02, ALTA): ¿el carnet tecleado bloquea la
+/// INSCRIPCIÓN por duplicado exacto? Contrato único de carnet
+/// aprobado por Jc (2026-11-19): la unicidad es sobre el
+/// VALOR COMPLETO — un carnet de 6 dígitos idéntico al de otro
+/// cliente bloquea igual que el de 11 (el servidor en vivo ya
+/// lo rechaza; sin este bloqueo la inscripción pasaba en la
+/// app y rebotaba en sync). [dups] viene de
+/// [posiblesDuplicados], cuyo motivo 'mismo carnet' solo nace
+/// de la igualdad exacta de los dígitos normalizados:
+/// compartir solo la fecha (6 contra un 11 que empieza igual)
+/// produce 'misma fecha de carnet', que es aviso y NO entra
+/// aquí. Lo usan Inscribir y la inscripción con venta de
+/// suplemento, las dos altas de cliente.
+bool carnetBloqueaInscripcion(
+    String carnetDigitos, List<Map<String, dynamic>> dups) {
+  if (carnetDigitos.length != 6 && carnetDigitos.length != 11) {
+    return false;
+  }
+  return dups.any((d) => d['_motivo'] == 'mismo carnet');
+}
+
 /// Decisión de bloqueo al editar (panel Luna sobre #7B-3):
 /// posiblesDuplicados devuelve UN motivo por cliente con prioridad
 /// carnet > teléfono, así que una fila que coincide en carnet de 6
 /// dígitos Y en teléfono llegaba con motivo 'mismo carnet' y el filtro
 /// de _editar no veía el teléfono duplicado. Esta función decide por
 /// los datos crudos, no por el motivo: 'teléfono' si el teléfono
-/// coincide, 'carnet' si el carnet tiene 11 dígitos, null si no
-/// bloquea. El carnet de 6 dígitos solo nunca bloquea (dos personas
-/// nacidas el mismo día comparten AAMMDD).
+/// coincide, 'carnet' si el carnet (de 6 u 11) es idéntico al de
+/// OTRO cliente, null si no bloquea. Yunque 1.37 (E-02): la
+/// regla vieja («el carnet de 6 nunca bloquea») quedó derogada
+/// por el contrato único aprobado por Jc — la unicidad es
+/// sobre el valor completo, como en el servidor; compartir
+/// solo la FECHA (un 6 contra un 11 que empieza igual) sigue
+/// sin bloquear, porque los valores completos difieren. La
+/// exclusión del propio cliente va arriba (misma fila → null).
 String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
     String carnetDigitos, String telDigitos) {
   // 1.36 H-C3 (136-1069, GF-108): comparación de ids
@@ -4797,9 +4844,11 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
   }
   // Panel 1.15 (Terra MEDIO, R1): el bloqueo por carnet NO se fía
   // del motivo precomputado de posiblesDuplicados: compara el
-  // carnet normalizado de la fila contra el introducido, y exige
-  // los 11 dígitos (el carnet de 6 de cliente nunca bloquea).
-  if (carnetDigitos.length == 11 &&
+  // carnet normalizado de la fila contra el introducido.
+  // Yunque 1.37 (E-02): la comparación vale para el valor
+  // completo de 6 u 11 dígitos (antes exigía 11 y el de 6
+  // pasaba, contra el contrato aprobado y el servidor).
+  if ((carnetDigitos.length == 6 || carnetDigitos.length == 11) &&
       (fila['carnet'] as String? ?? '')
               .replaceAll(RegExp(r'[^0-9]'), '') ==
           carnetDigitos) {
