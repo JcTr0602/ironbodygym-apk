@@ -56,14 +56,20 @@ void main() {
     await LocalDb.instance.db; // dispara onCreate
   });
 
-  testWidgets('carga sana sin pendientes: «Nada pendiente.» es verdad',
+  testWidgets(
+      'carga sana sin pendientes: la sección en cero no aparece (DES-TU-05)',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: HubTurnosScreen()));
-    expect(await _esperarTexto(tester, 'Nada pendiente.'), isTrue,
-        reason: 'con la BD vacía y la carga sana, el cero es real');
+    expect(await _esperarTexto(tester, 'Turnos de hoy'), isTrue,
+        reason: 'la pantalla asentó con la carga sana');
+    // DES-TU-05 (1.38, regla 4 de Jc): sin pendiente real, ni
+    // el rótulo ni la tarjeta «Nada pendiente.» ocupan sitio;
+    // el error sigue diciéndose (test siguiente).
+    expect(find.text('Pendiente a entregar'), findsNothing);
+    expect(find.text('Nada pendiente.'), findsNothing);
     expect(find.textContaining('No se pudo cargar'), findsNothing);
   });
 

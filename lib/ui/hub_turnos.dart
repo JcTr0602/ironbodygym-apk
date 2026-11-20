@@ -1221,9 +1221,18 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                const Text('Pendiente a entregar',
-                    style: AppTexto.subtitulo),
-                const SizedBox(height: 8),
+                // DES-TU-05 (1.38, regla 4 de Jc): la sección
+                // «Pendiente a entregar» solo aparece si hay
+                // un pendiente real (> 0) o un error que
+                // contar; las filas en cero y la tarjeta
+                // «Nada pendiente.» no ocupan la pantalla.
+                if (_errorCarga ||
+                    _errorPendientes ||
+                    _pendientes.any((p) => p.cup > 0 || p.usd > 0)) ...[
+                  const Text('Pendiente a entregar',
+                      style: AppTexto.subtitulo),
+                  const SizedBox(height: 8),
+                ],
                 if (_errorCarga)
                   const Tarjeta(
                     child: Text(
@@ -1232,12 +1241,11 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                         style: AppTexto.cuerpo),
                   )
                 else if (_pendientes.isEmpty && !_errorPendientes)
-                  const Tarjeta(
-                    child: Text('Nada pendiente.',
-                        style: AppTexto.cuerpo),
-                  )
+                  // DES-TU-05: sin pendientes, sin tarjeta.
+                  const SizedBox.shrink()
                 else
                   for (final p in _pendientes)
+                    if (p.cup > 0 || p.usd > 0)
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                       child: Tarjeta(

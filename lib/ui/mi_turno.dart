@@ -1484,6 +1484,10 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                     ),
                     const SizedBox(height: 12),
                     // v1.0.16: mis vencimientos (idea 3)
+                    // DES-TU-02 (1.38, regla 4 de Jc): sin
+                    // vencimientos en la ventana, la tarjeta
+                    // en cero NO aparece.
+                    if (_vencimientos.isNotEmpty)
                     Tarjeta(
                       child: Column(
                           crossAxisAlignment:
@@ -1505,11 +1509,6 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                             ),
                             const SizedBox(
                                 height: AppEspacio.sm),
-                            if (_vencimientos.isEmpty)
-                              Text(
-                                  'Nada por vencer en 7 días.',
-                                  style: AppTexto.secundario.copyWith(color: AppColores
-                                          .textoSecundario(context))),
                             for (final v in (_verTodosVencimientos
                                 ? _vencimientos
                                 : _vencimientos.take(10)))

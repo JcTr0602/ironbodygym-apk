@@ -902,10 +902,12 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     final atendido = _tocados.contains(clave);
     final tieneTelefono =
         normalizarTelefonoWaMe('${a['telefono'] ?? ''}').isNotEmpty;
-    // v1.3.8 (1A): los atendidos se atenúan.
-    final contenido = Opacity(
-      opacity: atendido ? 0.55 : 1.0,
-      child: Padding(
+    // DES-TU-04 (1.38): el atendido se dice UNA vez (el
+    // círculo de la izquierda + «Atendido»); fuera la
+    // opacidad 0.55 que dejaba el texto ilegible (mismo
+    // criterio que 136-592 en Cumpleaños) y fuera el
+    // tercer check junto al nombre.
+    final contenido = Padding(
         padding: const EdgeInsets.only(bottom: AppEspacio.sm),
         child: Tarjeta(
           child: Row(
@@ -954,18 +956,13 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w600)),
                             ),
-                            if (atendido) ...[
-                              const SizedBox(width: 8),
-                              const Icon(Icons.check_circle_rounded,
-                                  size: 16, color: AppColores.exito),
-                            ],
                           ],
                         ),
                         const SizedBox(height: 2),
                         Text('${a['detalle']}',
                             style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context))),
                         if (atendido)
-                          Text('✓ Atendido',
+                          Text('Atendido',
                               style: AppTexto.minuscula.copyWith(color: AppColores.exito, fontWeight: FontWeight.w600)),
                         if (!tieneTelefono)
                           InkWell(
@@ -1034,7 +1031,6 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
             ],
           ),
         ),
-      ),
     );
     return contenido;
   }
