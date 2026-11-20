@@ -66,6 +66,21 @@ class _TarifasScreenState extends State<TarifasScreen> {
   }
 
   Future<void> _cargarDatos() async {
+    // Yunque exhaustivo 1.37 (X5-04, defensa en profundidad): la
+    // pantalla tiene puerta de rol PROPIA — un no-dueño ni
+    // siquiera carga nombres/montos pactados en memoria (todas
+    // sus puertas de llegada ya eran solo-dueño, pero la lista
+    // no depende de ellas para no filtrar).
+    if (!AuthService().isOwner) {
+      if (mounted) {
+        setState(() {
+          _especiales = [];
+          _nombres = {};
+          _cargando = false;
+        });
+      }
+      return;
+    }
     final precios = await preciosVigentes();
     final especiales = await tarifasActivas();
     final clientes = await LocalDb.instance.allMirror('clientes');
@@ -86,6 +101,19 @@ class _TarifasScreenState extends State<TarifasScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // X5-04: puerta de rol propia con el estado compartido de
+    // las pantallas hermanas solo-dueño de Administración
+    // (candado + «Solo el dueño», cuerpoSoloDuenoAdmin).
+    if (!AuthService().isOwner) {
+      return Scaffold(
+        appBar: appBarIron(context, 'Tarifas'),
+        body: const EstadoVacio(
+          icono: Icons.lock_rounded,
+          titulo: 'Solo el dueño',
+          subtitulo: 'Las tarifas especiales son solo del dueño.',
+        ),
+      );
+    }
     return Scaffold(
       appBar: appBarIron(context, 'Tarifas'),
       body: _cargando
