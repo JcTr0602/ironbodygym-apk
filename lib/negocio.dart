@@ -4488,6 +4488,27 @@ bool validarCarnet(String v) {
   return false;
 }
 
+/// Yunque 1.37 (E-03, ALTA): ¿la EDICIÓN de la ficha debe
+/// bloquear por el formato del carnet? Solo si el valor
+/// CAMBIÓ respecto al guardado: hay ~10 clientes legados con
+/// carnet de 7/9/10 dígitos (anteriores al contrato) y
+/// validar el carnet entero al guardar les impedía editar
+/// NADA (la validación corría antes incluso del chequeo de
+/// «sin cambios»). Un carnet legado INTACTO no bloquea y sale
+/// tal cual en el payload; uno cambiado se valida siempre,
+/// como en la inscripción. La comparación es sobre los
+/// dígitos normalizados (el guardado vive limpio). Vaciar el
+/// carnet sigue permitido, como hoy.
+bool carnetEdicionBloqueaPorFormato(
+    String carnetNuevo, String? carnetGuardado) {
+  final nuevo = carnetNuevo.replaceAll(RegExp(r'[^0-9]'), '');
+  final guardado =
+      (carnetGuardado ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  if (nuevo == guardado) return false;
+  if (nuevo.isEmpty) return false;
+  return !validarCarnet(nuevo);
+}
+
 /// Edad calculada desde el carnet (los 6 primeros dígitos = AAMMDD).
 /// Argón #7A-4: [fechaNacDeCarnet] es la única fuente de verdad (hace
 /// round-trip con DateTime); el parseo manual aceptaba fechas
