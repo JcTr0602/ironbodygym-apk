@@ -10718,8 +10718,23 @@ class SyncEngine {
     // Fix Gemini: MIME correcto según extensión del path.
     final mime = path.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
     for (var intento = 0; intento < 3; intento++) {
-      if (debePausarPorCobro != null && await debePausarPorCobro()) {
-        throw _PausaQosSimple();
+      // 1.37 (A-02): la misma guarda fail-closed de 137-18
+      // que envuelve la sonda en el bucle TUS. Sin ella, un
+      // fallo de la propia sonda subía por el catch genérico
+      // de subirFotoCola como `reintentable` — quemando
+      // intentos de fotos_cola por un fallo que no es de la
+      // foto — y no dejaba AppLog. Con la guarda: AppLog
+      // `sonda_qos_fallo` y pausa (_PausaQosSimple), la
+      // misma semántica que en la vía principal.
+      if (debePausarPorCobro != null) {
+        bool pausar = false;
+        try {
+          pausar = await debePausarPorCobro();
+        } catch (e) {
+          AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
+          pausar = true;
+        }
+        if (pausar) throw _PausaQosSimple();
       }
       try {
         final r = await _postAuth(
