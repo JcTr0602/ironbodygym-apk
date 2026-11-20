@@ -216,7 +216,7 @@ void main() {
         _Redirigir(server.port, Uri.parse(AppConfig.supabaseUrl).host);
     await Supabase.initialize(
       url: AppConfig.supabaseUrl,
-      anonKey: 'dummy',
+      publishableKey: 'dummy',
     );
   });
 
