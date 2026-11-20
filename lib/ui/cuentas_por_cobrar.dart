@@ -605,6 +605,18 @@ class _CuentasPorCobrarScreenState
                 TextButton(
                   // 136-1035: bloqueado hasta que la op
                   // del cobro queda encolada.
+                  // Jornada 1.37 S-13: botón COMPACTO — el
+                  // TextButton por defecto (48 dp) + el monto
+                  // desbordaban la ranura trailing del
+                  // ListTile (56 dp) por 13 px a 420×800 con
+                  // Roboto real: la columna se pintaba
+                  // recortada en campo.
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(64, 32),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed:
                       _saldando.contains((v['id'] as num?)?.toInt())
                           ? null
