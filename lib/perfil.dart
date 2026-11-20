@@ -352,6 +352,13 @@ class PerfilService {
         _key('seg_pin_ultima_vez'), ahora > ultimaVez ? ahora : ultimaVez);
     final guardado = await getPinHash();
     if (guardado == null || guardado.isEmpty) return false;
+    // Y2 (D-01): el guardado v2 MALFORMADO de la 1.35/1.36
+    // (el literal sin interpolar) no puede verificar NUNCA:
+    // no es un fallo del usuario. Se devuelve false sin
+    // contar el intento ni alimentar la escala de esperas;
+    // la pantalla de bloqueo detecta el daño con
+    // [pinGuardadoDanado] y guía a «Olvidé mi PIN».
+    if (esPinGuardadoV2Malformado(guardado)) return false;
     final ok = _pinCoincide(pin, guardado, await getPinSalt());
     if (ok) {
       // 1.37 (137-03 · G06-30): quien aún guarda el hash
@@ -444,6 +451,52 @@ class PerfilService {
     if (ahora >= hasta) return Duration.zero;
     return Duration(milliseconds: hasta - ahora);
   }
+
+  /// Y2 (D-01): mensaje único del PIN dañado, en lenguaje
+  /// sencillo: nombra el daño y guía a la salida que sí
+  /// funciona («Olvidé mi PIN» → contraseña de la cuenta).
+  /// Lo pintan la pantalla de bloqueo y Ajustes.
+  static const String mensajePinDanado =
+      'El PIN guardado en este teléfono está dañado por un '
+      'error de una versión anterior y ya no se puede '
+      'comprobar. Toca «Olvidé mi PIN» y entra con la '
+      'contraseña de tu cuenta; después podrás crear un '
+      'PIN nuevo en Ajustes.';
+
+  /// Y2 (D-01): ¿el guardado es un v2 MALFORMADO? La
+  /// 1.35/1.36 guardaron el literal `{_hashPinV2(pin, salt)}`
+  /// sin interpolar como tercera parte: ese valor parte en
+  /// 3 pero su resumen no es el hex de 64 de un SHA-256, y
+  /// ningún PIN puede coincidir jamás con él. PURO.
+  ///
+  /// Solo es malformado lo que lleva el prefijo `v2$` y no
+  /// cumple la forma sana (`v2$<sal>$<hex de 64>`): un v1
+  /// sano (hex de 64 sin prefijo) y un v2 sano quedan fuera
+  /// SIEMPRE, y sin PIN (null/vacío) no hay daño.
+  static bool esPinGuardadoV2Malformado(String? guardado) {
+    if (guardado == null || !guardado.startsWith('v2\$')) {
+      return false;
+    }
+    final partes = guardado.split('\$');
+    if (partes.length != 3) return true;
+    return !RegExp(r'^[0-9a-f]{64}$').hasMatch(partes[2]);
+  }
+
+  /// Y2 (D-01): ¿el PIN guardado en este teléfono está
+  /// dañado (v2 malformado)? Lo leen la pantalla de bloqueo
+  /// y Ajustes para ofrecer la salida de reparación.
+  Future<bool> pinGuardadoDanado() async =>
+      esPinGuardadoV2Malformado(await getPinHash());
+
+  /// Y2 (D-01): ¿se puede exigir verificar el PIN actual
+  /// para cambiarlo o quitarlo? Solo si hay un guardado que
+  /// pueda verificar: con el dañado, exigirlo es exigir lo
+  /// imposible y el usuario quedaría sin reparación desde
+  /// Ajustes. PURO.
+  static bool verificacionActualExigible(String? guardado) =>
+      guardado != null &&
+      guardado.isNotEmpty &&
+      !esPinGuardadoV2Malformado(guardado);
 
   /// Compara un PIN en claro contra un hash guardado (v1 o v2).
   bool _pinCoincide(String pin, String guardado, String salt) {

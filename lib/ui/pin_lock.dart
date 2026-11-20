@@ -52,6 +52,13 @@ class _PinLockScreenState extends State<PinLockScreen>
   /// descartaba si había bloqueo).
   bool _comprobandoBloqueo = true;
 
+  /// Y2 (D-01): el guardado del PIN está dañado (v2
+  /// malformado de la 1.35/1.36): ningún PIN puede
+  /// verificar y el mensaje es el del daño, no
+  /// «PIN incorrecto» (y verificarPin no cuenta esos
+  /// intentos como fallos).
+  bool _pinDanado = false;
+
   /// 1.35 (UI-17): la sacudida de los puntos al fallar el
   /// PIN (con Tacto.error y el error anunciado por
   /// semántica). Con «reducir movimiento» no se anima.
@@ -87,6 +94,21 @@ class _PinLockScreenState extends State<PinLockScreen>
     // «descubrirlo», y el aviso mentía: «PIN incorrecto»).
     _avisarSiBloqueado().whenComplete(() {
       if (mounted) setState(() => _comprobandoBloqueo = false);
+    });
+    // Y2 (D-01): el daño del guardado se nombra al abrir,
+    // sin esperar a que el usuario queme un intento.
+    _comprobarPinDanado();
+  }
+
+  /// Y2 (D-01): si el guardado está dañado, el aviso es el
+  /// mensaje del daño (guía a «Olvidé mi PIN»), nunca
+  /// «PIN incorrecto».
+  Future<void> _comprobarPinDanado() async {
+    final danado = await PerfilService.instance.pinGuardadoDanado();
+    if (!mounted || !danado) return;
+    setState(() {
+      _pinDanado = true;
+      _error = PerfilService.mensajePinDanado;
     });
   }
 
@@ -165,12 +187,30 @@ class _PinLockScreenState extends State<PinLockScreen>
           // tiempo restante: si hay espera, ESE es el
           // mensaje (con sus minutos), no «PIN incorrecto».
           if (!await _avisarSiBloqueado() && mounted) {
-            // 1.35 (UI-17): el fallo se siente (Tacto.error),
-            // se ve (sacudida de los puntos) y se anuncia
-            // (el error lleva semántica de región viva).
-            Tacto.error();
-            _sacudir();
-            setState(() => _error = 'PIN incorrecto');
+            // Y2 (D-01): relectura al fallar — si la
+            // comprobación de apertura aún no había
+            // resuelto, el daño manda igualmente aquí.
+            if (!_pinDanado) {
+              _pinDanado =
+                  await PerfilService.instance.pinGuardadoDanado();
+              if (!mounted) return;
+            }
+            if (_pinDanado) {
+              // Y2 (D-01): con el guardado dañado no hay
+              // «PIN incorrecto» que valga: el PIN tecleado
+              // puede ser el correcto y aun así no puede
+              // verificar. El mensaje es el del daño y el
+              // intento no contó como fallo (perfil.dart).
+              setState(
+                  () => _error = PerfilService.mensajePinDanado);
+            } else {
+              // 1.35 (UI-17): el fallo se siente (Tacto.error),
+              // se ve (sacudida de los puntos) y se anuncia
+              // (el error lleva semántica de región viva).
+              Tacto.error();
+              _sacudir();
+              setState(() => _error = 'PIN incorrecto');
+            }
           }
         }
       } catch (_) {

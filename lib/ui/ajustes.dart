@@ -161,6 +161,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
   bool _reducirMovimiento = false; // 1.35 (UI-20)
   bool _vincular = false;
   bool _tienePin = false;
+  // Y2 (D-01): el guardado del PIN está dañado (v2
+  // malformado de la 1.35/1.36): cambiarlo o quitarlo no
+  // puede exigir verificar el actual, que es imposible.
+  bool _pinDanado = false;
   String _tema = 'sistema';
   double _tamanoLetra = 1.0;
   // Yunque 3 (K3-4): la escala del SISTEMA (la de
@@ -336,6 +340,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
         _reducirMovimiento = ThemeController.reducirMovimiento.value;
         _vincular = vinc;
         _tienePin = pin != null;
+        _pinDanado = PerfilService.esPinGuardadoV2Malformado(pin);
         _tema = tema;
         _tamanoLetra = letra;
         _bloqueoMinutos = bloq;
@@ -701,6 +706,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       context: context,
       builder: (_) => _DialogoConfigurarPin(
         tienePin: _tienePin,
+        // Y2 (D-01): con el guardado dañado, el diálogo
+        // ofrece la reparación (crear uno nuevo o quitarlo)
+        // sin exigir el PIN actual inverificable.
+        pinDanado: _pinDanado,
         verificarActual: (pin) => _perfil.verificarPin(pin),
         quitarPinActual: () => _perfil.setPinHash(null),
       ),
@@ -713,6 +722,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
       await _perfil.reiniciarBloqueoPin();
       setState(() {
         _tienePin = false;
+        _pinDanado = false;
         _bloqueoMinutos = 0;
       });
       _msg('PIN eliminado');
@@ -737,7 +747,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // v1.3.1: limpiar ciclos de bloqueo acumulados.
     await _perfil.reiniciarBloqueoPin();
     if (mounted) {
-      setState(() => _tienePin = true);
+      setState(() {
+        _tienePin = true;
+        // Y2 (D-01): el PIN nuevo ya es un v2 sano.
+        _pinDanado = false;
+      });
       _msg('PIN configurado');
     }
   }
@@ -2187,7 +2201,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   icono: Icons.pin_rounded,
                   titulo: 'PIN rápido',
                   subtitulo: _tienePin
-                      ? 'Configurado (4 dígitos)'
+                      ? _pinDanado
+                          // Y2 (D-01): el daño se nombra en
+                          // la propia fila, con su salida.
+                          ? 'Dañado — toca para repararlo'
+                          : 'Configurado (4 dígitos)'
                       : 'Sin configurar',
                   onTap: _configurarPin,
                 ),
@@ -2736,11 +2754,16 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
 /// antes.
 class _DialogoConfigurarPin extends StatefulWidget {
   final bool tienePin;
+  // Y2 (D-01): el guardado está dañado (v2 malformado):
+  // el PIN actual no se puede verificar, así que el
+  // diálogo ofrece la reparación sin pedirlo.
+  final bool pinDanado;
   final Future<bool> Function(String pinActual) verificarActual;
   final Future<void> Function() quitarPinActual;
 
   const _DialogoConfigurarPin({
     required this.tienePin,
+    this.pinDanado = false,
     required this.verificarActual,
     required this.quitarPinActual,
   });
@@ -2770,7 +2793,13 @@ class _DialogoConfigurarPinState extends State<_DialogoConfigurarPin> {
   Future<bool> _verificarActualSiAplica() async {
     // v1.3.2 (Argón #19): verificar PIN actual antes de
     // cambiarlo o quitarlo.
-    if (!widget.tienePin) return true;
+    // Y2 (D-01): con el guardado dañado la verificación es
+    // imposible (ningún PIN coincide con el literal roto):
+    // la reparación — crear uno nuevo o quitarlo — va por
+    // la vía segura existente sin exigirlo. La decisión la
+    // fija PerfilService.verificacionActualExigible sobre
+    // el guardado; aquí llega ya resuelta en [pinDanado].
+    if (!widget.tienePin || widget.pinDanado) return true;
     final okPin = await widget.verificarActual(_c0.text.trim());
     if (!okPin) {
       if (mounted) {
@@ -2785,15 +2814,34 @@ class _DialogoConfigurarPinState extends State<_DialogoConfigurarPin> {
   @override
   Widget build(BuildContext context) {
     return DialogoApp(
-      titulo: widget.tienePin ? 'Cambiar PIN' : 'Crear PIN rápido',
+      titulo: widget.pinDanado
+          ? 'Reparar PIN'
+          : widget.tienePin
+              ? 'Cambiar PIN'
+              : 'Crear PIN rápido',
       iconoTitulo: Icons.pin_rounded,
       contenido: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Y2 (D-01): el daño se explica en lenguaje
+          // sencillo y se ofrece la reparación directa.
+          if (widget.pinDanado) ...[
+            const Text(
+              'El PIN guardado en este teléfono está dañado '
+              'por un error de una versión anterior y no se '
+              'puede comprobar. Crea un PIN nuevo o quítalo: '
+              'no hace falta el PIN actual.',
+              style: AppTexto.secundario,
+            ),
+            const SizedBox(height: 8),
+          ],
           // 1.36 H-B3 (136-843): los tres campos del PIN
           // pasan a CampoTexto (con el maxLength nuevo de
           // la primitiva: el tope de 4 dígitos se conserva).
-          if (widget.tienePin)
+          // Y2 (D-01): con el guardado dañado el campo del
+          // PIN actual ni se pinta (no hay nada que teclear
+          // que pueda verificar).
+          if (widget.tienePin && !widget.pinDanado)
             CampoTexto(
               controller: _c0,
               etiqueta: 'PIN actual',
@@ -2807,7 +2855,8 @@ class _DialogoConfigurarPinState extends State<_DialogoConfigurarPin> {
               ],
               obscure: true,
             ),
-          if (widget.tienePin) const SizedBox(height: 8),
+          if (widget.tienePin && !widget.pinDanado)
+            const SizedBox(height: 8),
           CampoTexto(
             controller: _c1,
             etiqueta: 'PIN (4 dígitos)',
