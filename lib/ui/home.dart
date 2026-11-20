@@ -68,6 +68,7 @@ import 'primitivas.dart';
 import 'por_decidir.dart';
 import 'salud_sync_screen.dart';
 import 'hub_turnos.dart';
+import 'indice_secciones.dart';
 import 'turno_abrir.dart';
 import 'nomina.dart';
 import 'pago.dart';
@@ -1805,6 +1806,29 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ),
       ..._seccionesMostrador(esDueno),
+      // 1.38 (alcance de secciones): la puerta
+      // permanente al índice completo «Todas las
+      // secciones», al final del Mostrador del dueño.
+      // Es la única puerta de CONSULTA de la principal
+      // que no depende de un conteo pendiente: las
+      // zonas de arriba existen solo si hay algo que
+      // atender, y el catálogo consultable vivía tras
+      // el «Panel clásico» o tecleando en la Lupa (Jc
+      // en campo, 2026-11-20: sin forma de consultar
+      // ni los cumpleaños). Solo dueño, como el Panel
+      // del que sale el catálogo; en la primera carga
+      // (esqueleto) no se monta, como el resto de
+      // secciones.
+      if (esDueno && !(_cargando && _lastFetch == null))
+        KeyedSubtree(
+          key: const ValueKey('home-todas-secciones'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+            child: PuertaTodasSecciones(
+                onTap: () => _ir(const IndiceSeccionesScreen())),
+          ),
+        ),
     ];
     return Column(
       children: [
