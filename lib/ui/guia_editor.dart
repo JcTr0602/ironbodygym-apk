@@ -610,7 +610,10 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         Text(
             '${nombreEquipo ?? a['equipoId']} · '
             '${GuiaValidacion.nombreSilueta['${a['siluetaId']}'] ?? a['siluetaId']}',
-            style: const TextStyle(color: Colors.grey)),
+            // 1.38 (DES-PR-02): token de la casa, no
+            // Colors.grey fijo (ilegible en claro).
+            style: TextStyle(
+                color: AppColores.textoSecundario(context))),
         if (a['esencial'] == true)
           const Chip(
               label: Text('Esencial'),
@@ -846,7 +849,9 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
           children: [
             Expanded(child: Text(titulo, style: AppTexto.subtitulo)),
             Text('${items.length}/$maximo',
-                style: const TextStyle(color: Colors.grey)),
+                // 1.38 (DES-PR-02): token de la casa.
+                style: TextStyle(
+                    color: AppColores.textoSecundario(context))),
             IconButton(
               tooltip: 'Añadir',
               onPressed: items.length >= maximo
@@ -1034,7 +1039,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             Text(
               '$_esenciales esenciales publicados '
               '(recomendado 4–7; el aviso no bloquea).',
-              style: AppTexto.metadato.copyWith(color: Colors.grey),
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
             ),
             SwitchListTile(
               title: const Text('Revisado por entrenador'),
@@ -1124,7 +1130,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             Text(
               'La imagen solo se sube al publicar; un borrador '
               'nunca altera la imagen ya publicada.',
-              style: AppTexto.metadato.copyWith(color: Colors.grey),
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
             ),
           ]),
           const SizedBox(height: 16),

@@ -1115,8 +1115,10 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                     style: AppTexto.subtitulo),
                 const SizedBox(height: 8),
                 if (candidatosRel.isEmpty)
-                  const Text('Aún no hay otros artículos publicados.',
-                      style: TextStyle(color: Colors.grey))
+                  Text('Aún no hay otros artículos publicados.',
+                      // 1.38 (DES-PR-02): token de la casa.
+                      style: TextStyle(
+                          color: AppColores.textoSecundario(context)))
                 else
                   Wrap(
                     spacing: 6,
@@ -1203,7 +1205,8 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                 Text(
                   'La imagen se guarda en este teléfono y se sube al '
                   'publicar (ese paso sí necesita conexión).',
-                  style: AppTexto.metadato.copyWith(color: Colors.grey),
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.textoSecundario(context)),
                 ),
                 if (_hayPublicado) ...[
                   const SizedBox(height: 24),

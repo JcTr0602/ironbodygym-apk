@@ -808,10 +808,16 @@ class _GuiaScreenState extends State<GuiaScreen> {
                   runSpacing: 4,
                   children: [
                     for (final g in conteosPortada.keys)
-                      ActionChip(
+                      // 1.38 (DES-PR-03): FilterChip con su
+                      // estado — como ActionChip el chip
+                      // filtraba sin ENSEÑAR qué filtro estaba
+                      // activo (el estado solo se adivinaba
+                      // por el resultado).
+                      FilterChip(
                         label: Text(
                             '${g == 'Otros' ? 'Otros' : _nombreEquipo(g)} · ${conteosPortada[g]!.length}'),
-                        onPressed: () {
+                        selected: _grupoFiltro == g,
+                        onSelected: (_) {
                           // (1.36 H-B4 136-949) filtrar por
                           // el grupo, no teclear su nombre.
                           setState(() => _grupoFiltro =
