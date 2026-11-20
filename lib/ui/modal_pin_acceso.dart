@@ -5,11 +5,14 @@
 /// Enviar por WhatsApp y cierre explícito "Ya lo envié (Cerrar)".
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../negocio.dart' show normalizarTelefonoWaMe, mensajePinAcceso;
+import '../perfil.dart';
 import 'diseno.dart';
 import 'componentes.dart';
 
@@ -59,6 +62,29 @@ class _ModalPin extends StatefulWidget {
 
 class _ModalPinState extends State<_ModalPin> {
   bool _cierrePermitido = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Y2 (D-02): mientras el modal vive, la ventana es
+    // segura (FLAG_SECURE): el PIN de acceso del cliente
+    // se muestra EN CLARO y no debe salir en capturas ni
+    // en la vista de recientes. Mismo patrón de ciclo de
+    // vida que PinLockScreen (137-04). El PIN no se
+    // registra ni sale de esta pantalla por ningún canal:
+    // solo se pide activar/desactivar la ventana.
+    unawaited(PerfilService.ventanaSegura(true));
+  }
+
+  @override
+  void dispose() {
+    // Y2 (D-02): el dispose corre por TODAS las vías de
+    // cierre (botón, repliegue de la pila, desmontaje del
+    // árbol): la ventana vuelve a ser normal y nunca queda
+    // protegida para el resto de la app.
+    unawaited(PerfilService.ventanaSegura(false));
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
