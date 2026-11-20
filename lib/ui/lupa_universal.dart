@@ -108,6 +108,27 @@ List<FuncionPanel> recientesFuncionesLupa(List<String> recientes,
       recientes.where((r) => !r.startsWith('cliente:')).toList());
 }
 
+/// Yunque Exhaustivo 1.37 (X3-03): recientes de CLIENTE que la
+/// lupa puede PINTAR para el rol vigente, con el MISMO criterio
+/// que los resultados de búsqueda (`buscarClientesPanel`
+/// excluye al protegido por completo para un no-dueño): para
+/// el no-dueño, el reciente de un protegido no se ofrece —
+/// la clave `lupa_recientes_v1` es compartida entre sesiones
+/// del mismo teléfono y un reciente del dueño sobrevivía al
+/// cambio de sesión. Es filtro de PINTURA: el reciente NO se
+/// borra del almacenamiento (sigue ahí para el dueño). Para
+/// el dueño, sin cambio. PURO: [esDueno] entra como dato.
+List<String> recientesClientesVisiblesLupa(List<String> recientes,
+    List<Map<String, dynamic>> clientes,
+    {required bool esDueno}) {
+  final porId = {for (final c in clientes) '${c['id']}': c};
+  return recientes.where((r) {
+    if (!r.startsWith('cliente:')) return false;
+    final c = porId[r.substring(8)];
+    return c != null && !esVistaProtegida(c, esDueno: esDueno);
+  }).toList();
+}
+
 const _kRecientesLupa = 'lupa_recientes_v1';
 // 1.35 (UI-06): la fila de recientes enseña hasta 5
 // destinos (antes 3), como el Directorio.
@@ -554,16 +575,23 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
       );
     }
     // C-2: los recientes de funciones pasan por la puerta de
-    // rol (recientesFuncionesLupa); los de cliente se pintan
-    // abajo con la vista protegida del rol vigente, como antes.
+    // rol (recientesFuncionesLupa); los de cliente, por la
+    // suya (recientesClientesVisiblesLupa, X3-03).
     final funciones =
         recientesFuncionesLupa(_recientes, esDueno: _auth.isOwner);
     final porId = {for (final c in _clientes) '${c['id']}': c};
+    // X3-03: los recientes de cliente pasan TAMBIÉN por la
+    // puerta de rol (recientesClientesVisiblesLupa): para el
+    // no-dueño, un protegido no se pinta ni cuenta como
+    // visible, igual que en los resultados de búsqueda.
+    final recientesClientesVisibles = recientesClientesVisiblesLupa(
+            _recientes, _clientes,
+            esDueno: _auth.isOwner)
+        .toSet();
     // 1.36 H-C1 (136-573): la cabecera RECENTES solo se
     // pinta si queda algo VISIBLE tras el filtrado (rol e
     // ids caducos); si todo se filtró, el vacío honesto.
-    final hayClientesVisibles = _recientes.any(
-        (r) => r.startsWith('cliente:') && porId[r.substring(8)] != null);
+    final hayClientesVisibles = recientesClientesVisibles.isNotEmpty;
     if (!hayClientesVisibles && funciones.isEmpty) {
       return const EstadoVacio(
         key: ValueKey('lupa-recientes'),
@@ -584,8 +612,7 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
           onAccion: _borrarRecientes,
         ),
         for (final r in _recientes) ...[
-          if (r.startsWith('cliente:') &&
-              porId[r.substring(8)] != null)
+          if (recientesClientesVisibles.contains(r))
             // 136-581: borrado individual por fila.
             FilaCliente(
               cliente: porId[r.substring(8)]!,

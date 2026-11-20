@@ -8668,8 +8668,14 @@ Future<List<Map<String, dynamic>>> inscripcionesPorEntrenador(
   return lista;
 }
 
-/// Nº de morosos: clientes activos con pagado_hasta anterior a hoy.
+/// Nº de morosos: clientes activos con pagado_hasta anterior a hoy
+/// O que nunca pagaron (pagado_hasta NULL).
 /// v1.7.0: la Cuenta a la Casa no es morosa (no debe nada).
+/// Yunque Exhaustivo 1.37 (X3-02): el nunca-pagado cuenta como
+/// moroso, el MISMO criterio que atrasados(masDe30: false) y el
+/// Directorio ya usaban — en la base morosos() lo excluía y el
+/// Dashboard lo contaba «al día» (alDia = activos − morosos) el
+/// mismo día en que Listas lo enseñaba atrasado.
 Future<int> morosos() async {
   final hoy = _hoyIso();
   final congelados = await _congeladosEnCurso();
@@ -8679,7 +8685,7 @@ Future<int> morosos() async {
     // Yunque B (YB-FLU-01): en pausa no es moroso.
     if (_enPausa(cl, congelados)) continue;
     final ph = cl['pagado_hasta'] as String?;
-    if (ph != null && ph.compareTo(hoy) < 0) c++;
+    if (ph == null || ph.compareTo(hoy) < 0) c++;
   }
   return c;
 }
@@ -8699,7 +8705,9 @@ Future<({int activos, int morosos})> resumenActivosMorosos() async {
     // contando como activo: la pausa no lo da de baja).
     if (_enPausa(cl, congelados)) continue;
     final ph = cl['pagado_hasta'] as String?;
-    if (ph != null && ph.compareTo(hoy) < 0) mor++;
+    // X3-02: el mismo predicado que morosos() — el
+    // nunca-pagado (pagado_hasta NULL) también es moroso.
+    if (ph == null || ph.compareTo(hoy) < 0) mor++;
   }
   return (activos: lista.length, morosos: mor);
 }
