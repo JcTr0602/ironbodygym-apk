@@ -16,6 +16,9 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.37.1', [
+    'Corrección: el carnet ya no bloquea inscripciones — se acepta con cualquier cantidad de dígitos y se guarda tal cual; si un día hay que revisarlo, la app avisa sin impedir inscribir ni editar',
+  ]),
   Novedad('1.37.0', [
     'Pantalla principal rehecha sin perder nada: el Buzón queda como tarjeta propia, los seis botones del dueño conservan sus etiquetas completas y «por recoger» enseña primero la cifra —todo sigue a un toque, pero ordenado—',
     'En la ficha, «Cobrar» es siempre el botón principal, también cuando el cliente está vencido: ya se puede cobrar por transferencia desde la ficha, y «Renovar» queda como opción secundaria con su flujo de siempre',
