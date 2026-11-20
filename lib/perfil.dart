@@ -508,6 +508,63 @@ class PerfilService {
       guardado.isNotEmpty &&
       !esPinGuardadoV2Malformado(guardado);
 
+  /// 1.38: AUTOCURACIÓN del guardado v2 malformado de la
+  /// 1.35/1.36 (el literal `{_hashPinV2(pin, salt)}` sin
+  /// interpolar que dejó `hashPinNuevo` roto hasta la
+  /// 1.37). La 1.37 lo detectaba (Y2 D-01) pero no lo
+  /// curaba: el entrenador quedaba atrapado en la pantalla
+  /// de bloqueo y su única salida era «Olvidé mi PIN»
+  /// (cerrar la sesión, purgar y volver a entrar con la
+  /// contraseña de la cuenta).
+  ///
+  /// Aquí el guardado dañado se descarta como «sin PIN
+  /// válido» ANTES de que la revisión de bloqueo lo lea
+  /// (Home la invoca al abrir y en cada revisión): sin
+  /// hash no hay bloqueo, la sesión de trabajo sigue viva
+  /// y no se pierde ningún dato. Queda una marca local
+  /// discreta ([pinCuracionPendiente]) para que Home le
+  /// presente crear un PIN nuevo en el acto, con el
+  /// diálogo de crear PIN de primera vez.
+  ///
+  /// Un guardado sano (v1 o v2) NO se toca; sin PIN no hay
+  /// nada que curar. Devuelve true solo si curó. Es
+  /// idempotente: tras curar, el guardado ya no existe y
+  /// una segunda pasada no cura ni vuelve a marcar.
+  Future<bool> autocurarPinDanado() async {
+    final guardado = await getPinHash();
+    if (!esPinGuardadoV2Malformado(guardado)) return false;
+    await setPinHash(null);
+    // La escala de esperas que el daño hubiera alimentado
+    // en versiones viejas tampoco es culpa del usuario:
+    // se reinicia como al cambiar el PIN.
+    await reiniciarBloqueoPin();
+    await _setPinCuracionPendiente(true);
+    return true;
+  }
+
+  /// 1.38: ¿quedó una autocuración por presentar? La deja
+  /// [autocurarPinDanado] y la consume Home al mostrar el
+  /// flujo de crear el PIN nuevo: se ofrece una sola vez.
+  Future<bool> pinCuracionPendiente() async =>
+      (await _p).getBool(_key('seg_pin_curacion_pendiente')) ??
+      false;
+
+  Future<void> _setPinCuracionPendiente(bool v) async {
+    final p = await _p;
+    if (v) {
+      await p.setBool(_key('seg_pin_curacion_pendiente'), true);
+    } else {
+      await p.remove(_key('seg_pin_curacion_pendiente'));
+    }
+  }
+
+  /// 1.38: Home consume la marca al presentar el flujo de
+  /// creación tras la autocuración (se ofrezca el PIN
+  /// nuevo una sola vez; crearlo o no es ya su elección, y
+  /// Ajustes lo sigue ofreciendo como siempre).
+  Future<void> consumirPinCuracionPendiente() =>
+      _setPinCuracionPendiente(false);
+
   /// Compara un PIN en claro contra un hash guardado (v1 o v2).
   bool _pinCoincide(String pin, String guardado, String salt) {
     if (guardado.startsWith('v2\$')) {

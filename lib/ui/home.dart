@@ -26,6 +26,7 @@ import '../permisos_entrenador.dart';
 import '../cierre_automatico.dart';
 import '../conciliacion.dart';
 import 'diagnostico_espejo_card.dart';
+import 'dialogo_pin.dart';
 import 'skeleton.dart';
 import 'cierre_sesion.dart';
 import '../sync.dart';
@@ -719,7 +720,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Bloqueo al abrir: revisa la inactividad ANTES de sellar actividad,
     // para que el PIN también aplique en arranque en frío.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _revisarBloqueo(alAbrir: true);
+      if (mounted) _arranqueBloqueoYCuracion();
     });
     // Sincronización silenciosa (v1.0.7): si hay pendientes al abrir la app,
     // intenta subirlos en segundo plano sin molestar al usuario.
@@ -912,8 +913,33 @@ class _HomeScreenState extends State<HomeScreen>
     }).catchError((_) {}));
   }
 
+  /// 1.38: arranque en frío = revisión de bloqueo (que ya
+  /// autocura el PIN malformado antes de leer el hash) y,
+  /// si la autocuración dejó su marca, presentación del
+  /// diálogo de crear el PIN nuevo en el acto. La marca se
+  /// consume al presentar: se ofrece una sola vez. Sin
+  /// marca no hay nada que presentar y el arranque es el
+  /// de siempre.
+  Future<void> _arranqueBloqueoYCuracion() async {
+    await _revisarBloqueo(alAbrir: true);
+    if (!mounted) return;
+    final pendiente =
+        await PerfilService.instance.pinCuracionPendiente();
+    if (!pendiente || !mounted) return;
+    await PerfilService.instance.consumirPinCuracionPendiente();
+    if (!mounted) return;
+    await mostrarCrearPinTrasCuracion(context);
+  }
+
   Future<void> _revisarBloqueo({bool alAbrir = false}) async {
     try {
+      // 1.38: la autocuración del PIN malformado va
+      // PRIMERO, antes de leer el hash: si el guardado es
+      // el literal roto de la 1.35/1.36, se descarta como
+      // «sin PIN» y esta revisión ya no puede empujar la
+      // pantalla de bloqueo sobre él (la trampa de la
+      // 1.37: bloqueo sin salida salvo cerrar la sesión).
+      await PerfilService.instance.autocurarPinDanado();
       final minutos =
           await PerfilService.instance.getBloqueoMinutos();
       if (minutos <= 0) {
@@ -981,6 +1007,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// queda más camino, pero el rastro queda dos veces.
   Future<void> _bloquearTrasFalloRevision() async {
     try {
+      // 1.38: también aquí la autocuración manda antes de
+      // leer el hash: la vía de respaldo no puede empujar
+      // el bloqueo sobre un guardado malformado que la
+      // revisión normal ya habría descartado.
+      await PerfilService.instance.autocurarPinDanado();
       final pin = await PerfilService.instance.getPinHash();
       if (pin == null || !mounted || _pinEnPantalla) return;
       _pinEnPantalla = true;
