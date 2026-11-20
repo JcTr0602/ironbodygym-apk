@@ -972,6 +972,15 @@ class _ColaScreenState extends State<ColaScreen> {
   int _fotosPendientes = 0;
   int _fotosSubiendo = 0;
   int _fotosError = 0;
+  // 1.37 (D-03): la consulta de protegidos del no-dueño
+  // FALLÓ en la última carga (fail-closed de 137-17): las
+  // fotos quedaron ocultas y los contadores a cero, pero
+  // ese cero es NO LEÍDO, no «sin fotos» — la pastilla de
+  // la tarjeta lo dice («Sin verificar») en vez de pintar
+  // un «Al día» falso, y tocar la tarjeta reintenta la
+  // carga. Se repone en cada _cargar: si la consulta
+  // vuelve, la pastilla vuelve a decir la verdad.
+  bool _fotosSinVerificar = false;
   // 1.29 (Oleada 6, FA-06): desglose por autor de las
   // pendientes globales en la vista del DUEÑO (la cifra
   // de cabecera sigue siendo el total global) y el
@@ -1375,6 +1384,10 @@ class _ColaScreenState extends State<ColaScreen> {
     // fila enseña la miniatura: la foto pendiente de un
     // protegido no se muestra ni siendo de su autor).
     var fotosVisibles = fDet;
+    // 1.37 (D-03): si el filtro de protegidos cae en ESTA
+    // carga, la pastilla de fotos debe decirlo (ver
+    // _fotosSinVerificar); nace false en cada carga.
+    var filtroProtegidosFallo = false;
     if (!_esDueno) {
       var porAutor = filasFotos
           .where((f) => fotoVisibleParaActor(f,
@@ -1406,6 +1419,10 @@ class _ColaScreenState extends State<ColaScreen> {
         // ninguna foto hasta que la consulta funcione.
         AppLog.error('cola', 'filtro_protegidos_fallo', d: '$e');
         protegidos = null;
+        // 1.37 (D-03): el cero que deja este fallo no es
+        // «sin fotos»: se marca para que la pastilla pinte
+        // el estado no-leído y ofrezca el reintento.
+        filtroProtegidosFallo = true;
       }
       porAutor = filtrarFotosProtegidos(porAutor, protegidos);
       fotosVisibles = porAutor;
@@ -1493,6 +1510,7 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosPendientes = fPend;
         _fotosSubiendo = fSub;
         _fotosError = fErr;
+        _fotosSinVerificar = filtroProtegidosFallo;
         _fotosGrupos = fotosGrupos;
         _nombresFotos = nombresFotos;
         _fotosIncError = fotosIncError;
@@ -2471,18 +2489,28 @@ class _ColaScreenState extends State<ColaScreen> {
   Widget _tarjetaFotos(BuildContext context) {
     final total = _fotosPendientes + _fotosSubiendo + _fotosError;
     final hayError = _fotosError > 0;
-    final color = hayError
-        ? AppColores.error
-        : (total > 0 ? AppColores.alerta : AppColores.exito);
+    // 1.37 (D-03): el estado sin verificar no es verde ni
+    // ámbar: neutro, como lo pinta salud_sync para lo no
+    // leído.
+    final color = _fotosSinVerificar
+        ? AppColores.textoSecundario(context)
+        : (hayError
+            ? AppColores.error
+            : (total > 0 ? AppColores.alerta : AppColores.exito));
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: total > 0
-                ? () => setState(
-                    () => _fotosExpandido = !_fotosExpandido)
-                : null,
+            // 1.37 (D-03): con el filtro caído, tocar la
+            // tarjeta REINTENTA la carga (la superficie ya
+            // existía; no se inventa UI nueva).
+            onTap: _fotosSinVerificar
+                ? () => _cargar()
+                : (total > 0
+                    ? () => setState(
+                        () => _fotosExpandido = !_fotosExpandido)
+                    : null),
             borderRadius: BorderRadius.circular(AppRadio.sm),
             child: Row(
               children: [
@@ -2505,11 +2533,20 @@ class _ColaScreenState extends State<ColaScreen> {
                     // fallida desaparecía del titular y solo
                     // salía en una línea con la tarjeta
                     // plegada).
-                    total == 0
-                        ? 'Al día'
-                        : '$_fotosPendientes pendientes · '
-                            '$_fotosSubiendo subiendo'
-                            '${hayError ? ' · $_fotosError con error' : ''}',
+                    // 1.37 (D-03): con el filtro de protegidos
+                    // caído, el total 0 es NO LEÍDO, no «sin
+                    // fotos»: la pastilla pinta el neutro
+                    // nombrado «Sin verificar» (el patrón de
+                    // la casa para lo no leído), nunca un
+                    // «Al día» fingido sobre fotos que no se
+                    // pudieron comprobar.
+                    _fotosSinVerificar
+                        ? 'Sin verificar'
+                        : (total == 0
+                            ? 'Al día'
+                            : '$_fotosPendientes pendientes · '
+                                '$_fotosSubiendo subiendo'
+                                '${hayError ? ' · $_fotosError con error' : ''}'),
                     style: AppTexto.metadato.copyWith(color: color, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -2557,6 +2594,17 @@ class _ColaScreenState extends State<ColaScreen> {
             Text(
               '$_fotosError ${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} — toca para ver detalle',
               style: AppTexto.secundario.copyWith(color: AppColores.error),
+            ),
+          ],
+          // 1.37 (D-03): la señal y la salida del estado
+          // no-leído, con la misma anatomía de la línea de
+          // error de arriba.
+          if (_fotosSinVerificar) ...[
+            const SizedBox(height: 8),
+            Text(
+              'No se pudo comprobar el estado de las fotos — '
+              'toca la tarjeta para reintentar',
+              style: AppTexto.secundario,
             ),
           ],
         ],
