@@ -13,6 +13,7 @@
 /// primera lo fija el test de la oleada 6.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -22,6 +23,39 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// X2-02 (Y4): exportarCopiaFria guarda el rol DENTRO (solo el
+/// dueño); este arnés exporta como el dueño, con sesión falsa.
+Future<void> _sesionDueno() async {
+  String b64(Map<String, dynamic> m) =>
+      base64Url.encode(utf8.encode(jsonEncode(m))).replaceAll('=', '');
+  final header = b64({'alg': 'HS256', 'typ': 'JWT'});
+  final payload = b64({
+    'sub': '00000000-0000-0000-0000-0000000000e6',
+    'aud': 'authenticated',
+    'exp': 4102444800,
+    'iat': 1700000000,
+    'email': 'jc@ironbody.local',
+    'role': 'authenticated',
+    'app_metadata': {'provider': 'email'},
+  });
+  final sesion = jsonEncode({
+    'access_token': '$header.$payload.firma-de-mentira',
+    'token_type': 'bearer',
+    'expires_in': 3600,
+    'refresh_token': 'refresh-de-mentira',
+    'user': {
+      'id': '00000000-0000-0000-0000-0000000000e6',
+      'aud': 'authenticated',
+      'email': 'jc@ironbody.local',
+      'app_metadata': {'provider': 'email'},
+      'user_metadata': <String, dynamic>{},
+      'created_at': '2024-01-01T00:00:00.000Z',
+    },
+  });
+  await Supabase.instance.client.auth.setInitialSession(sesion);
+}
 
 Future<void> _abrirDbVacia() async {
   sqfliteFfiInit();
@@ -46,6 +80,11 @@ void main() {
   // <docs>/copias_manuales.
   late Directory docs;
   setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    try {
+      await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'dummy');
+    } catch (_) {}
+    await _sesionDueno();
     docs = await Directory.systemTemp.createTemp('copia_114_docs');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
