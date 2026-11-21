@@ -242,12 +242,17 @@ void main() {
     await db.setMeta('last_sync_error_pierna', 'ciclo');
     await db.setMeta(
         'last_sync_error_ts', '2026-11-20T13:56:00.000');
-    // Dos operaciones por subir en la cola real.
+    // Dos operaciones por subir en la cola real. El tipo
+    // es uno REAL del catálogo (pago_mensual): con un tipo
+    // inventado, describirTipoOp avisa «op_sin_etiquetar»
+    // a la bitácora y su Timer de vaciado (3 s, reloj
+    // falso) quedaba pendiente al cerrar el test — la
+    // siembra fiel usa tipos que la app produce.
     final sq = await db.db;
     for (var i = 1; i <= 2; i++) {
       await sq.insert('ops_queue', {
         'op_uuid': 'op-138sync-$i',
-        'tipo': 'pago',
+        'tipo': 'pago_mensual',
         'payload': '{}',
         'estado': 'pendiente',
         'creada_ts': '2026-11-20T13:50:00.000',
