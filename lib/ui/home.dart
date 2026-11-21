@@ -1161,8 +1161,12 @@ class _HomeScreenState extends State<HomeScreen>
       // Cliente protegido (2026-10-26, Protegido 2 H6): igual que
       // los vencimientos, los cumpleaños de hoy no cuentan
       // protegidos para un no-dueño.
+      // 1.38: tampoco cuentan las cuentas del entorno de
+      // prueba (esClienteDePrueba, decisión de Jc 2026-11-20).
       final cumple = (res[13] as List)
-          .where((c) => !esVistaProtegida(c as Map<String, dynamic>))
+          .where((c) =>
+              !esVistaProtegida(c as Map<String, dynamic>) &&
+              !esClienteDePrueba(c))
           .toList();
       final incidAbiertas = res[14] as int;
       // v1.3.3 (Argón): turnos de hoy sin reporte real (solo dueño).
