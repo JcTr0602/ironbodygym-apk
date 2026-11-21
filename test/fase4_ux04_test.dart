@@ -19,6 +19,16 @@
 ///   hasta» y «Días que quedan» con sus textos por
 ///   estado (Casa / pausa / sin pagos / vence hoy /
 ///   quedan / vencido).
+///
+/// 1.38 (integración): G11 sustituyó la banda con velo
+/// por la fila de identidad compacta (avatar de 80 dp,
+/// nombre e insignia sobre la superficie limpia, tira y
+/// barra al pie de la tarjeta). Los contratos de abajo
+/// se re-apuntaron a esa anatomía conservando cada texto
+/// y cada función; la cirugía cazó además dos desbordes
+/// reales de la fila nueva a 360 dp (el chip de la Casa
+/// y la etiqueta del botón de foto a escala 2×),
+/// corregidos en ficha_secciones.dart.
 library;
 
 import 'dart:convert';
@@ -111,8 +121,8 @@ void main() {
     fotoPrueba = await _fotoDePrueba();
   });
 
-  testWidgets('con foto: banda, nombre e insignia sobre '
-      'el velo, tira de datos y botón con su texto',
+  testWidgets('con foto: avatar, nombre e insignia, '
+      'tira de datos y botón con su texto',
       (tester) async {
     final foto = fotoPrueba;
     var cambio = false;
@@ -136,20 +146,22 @@ void main() {
     expect(find.text('Cambiar foto'), findsOneWidget);
     await tester.tap(find.text('Cambiar foto'));
     expect(cambio, isTrue);
-    // La foto se toca para verla en grande.
-    await tester.tapAt(const Offset(180, 60));
+    // La foto se toca para verla en grande: con G11 la
+    // foto es el avatar circular de la fila de identidad
+    // (antes, la banda a todo ancho).
+    await tester.tap(find.byType(Image).first);
     expect(vioGrande, isTrue);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sin foto: el logo del gym preside la '
-      'banda (1.37, 137-16); el botón dice «Añadir foto»',
+  testWidgets('sin foto: el avatar es el logo del gym '
+      '(1.37, 137-16); el botón dice «Añadir foto»',
       (tester) async {
     await tester.pumpWidget(_envolver(_cabecera()));
     await tester.pump();
     // 1.37 (137-16, CAMPO-G2): fuera el arte del rayo y
-    // las iniciales grandes — la banda sin foto es el
-    // logo del gym sobre grafito.
+    // las iniciales grandes — sin foto, el avatar es el
+    // logo del gym (con G11, como miniatura circular).
     final imagenes = tester.widgetList<Image>(find.byType(Image));
     expect(
         imagenes.any((w) =>

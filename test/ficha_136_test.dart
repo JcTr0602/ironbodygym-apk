@@ -45,8 +45,8 @@ void main() {
     expect(find.byType(Hero), findsOneWidget);
   });
 
-  testWidgets('136-192 · sin foto la banda baja: la credencial '
-      'mide menos que con foto', (t) async {
+  testWidgets('136-192 · con foto o sin ella, la cabecera '
+      'mide lo mismo (1.38, G11)', (t) async {
     await t.pumpWidget(_cabecera());
     final sinFoto = t.getSize(find.byType(CabeceraFicha)).height;
     // PNG válido de 1×1 (un FileImage roto haría fallar el
@@ -61,9 +61,12 @@ void main() {
       ]);
     await t.pumpWidget(_cabecera(foto: f));
     final conFoto = t.getSize(find.byType(CabeceraFicha)).height;
-    // Banda 152 sin foto frente a 196 con foto (la tira es
-    // la misma): la diferencia es la de la banda.
-    expect(conFoto - sinFoto, 44);
+    // Hasta la 1.37.1 la credencial medía 152 sin foto y
+    // 196 con foto (la banda crecía 44 con la foto y se
+    // comía el alto útil: el defecto de campo de G11).
+    // Con la fila de identidad el avatar mide 80+4 tenga
+    // foto o lleve el logo: la cabecera ya no crece.
+    expect(conFoto - sinFoto, 0);
   });
 
   testWidgets('136-228 · el botón de foto mide 48 dp de alto',
@@ -85,16 +88,24 @@ void main() {
     expect(find.text('Teléfono'), findsNothing);
   });
 
-  testWidgets('136-216 · el esqueleto dibuja la banda de la '
-      'credencial (196 dp), no el avatar circular antiguo',
+  testWidgets('136-216 · el esqueleto dibuja la fila de '
+      'identidad de G11 (avatar de 84), no la banda de 196',
       (t) async {
     await t.pumpWidget(const MaterialApp(
       home: Scaffold(body: SkeletonFicha()),
     ));
+    // 1.38 (integración): SkeletonFicha espeja la fila de
+    // identidad — la silueta del avatar es la línea de
+    // 84×84 (el avatar de 80 con su anillo); la banda de
+    // la credencial (196) ya no se dibuja.
+    expect(
+        find.byWidgetPredicate(
+            (w) => w is SkeletonLinea && w.alto == 84),
+        findsOneWidget);
     expect(
         find.byWidgetPredicate(
             (w) => w is SkeletonLinea && w.alto == 196),
-        findsOneWidget);
+        findsNothing);
     expect(
         find.byWidgetPredicate(
             (w) => w is SkeletonLinea && w.alto == 96),
