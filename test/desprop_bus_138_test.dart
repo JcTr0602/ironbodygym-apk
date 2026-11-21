@@ -305,4 +305,55 @@ void main() {
     expect(find.text('Todo quedó en orden.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'ARGON-RESTO-C (C1) · una op en «necesita_revision» '
+      'se puede CANCELAR desde su fila de «Qué falló»',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    await tester.runAsync(() async {
+      await _op(
+        uuid: 'c1-revision',
+        tipo: 'editar_cliente',
+        estado: 'necesita_revision',
+        ts: '2026-11-20T08:00:00.000-04:00',
+        error: 'el servidor pide revisión',
+      );
+    });
+    jornadaViewport(tester);
+    await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+    await jornadaDrenar(tester, vueltas: 12);
+
+    await tester.scrollUntilVisible(find.text('Qué falló'), 120,
+        scrollable: find.byType(Scrollable).first);
+    await jornadaDrenar(tester, vueltas: 4);
+
+    // La fila ofrece las DOS salidas: reintentar y
+    // descartar. Antes de C1 solo existía «Reintentar» y
+    // la op quedaba sin vía de cancelación.
+    expect(find.text('Reintentar'), findsWidgets);
+    final cancelar = find.text('Cancelar');
+    expect(cancelar, findsOneWidget,
+        reason: 'la fila de una en revisión ofrece '
+            'Cancelar además de Reintentar');
+
+    // Y cancelar funciona de verdad: confirmación y la
+    // op sale de la cola.
+    await tester.tap(cancelar);
+    await jornadaDrenar(tester, vueltas: 6);
+    expect(find.text('Sí, cancelar'), findsOneWidget);
+    await tester.tap(find.text('Sí, cancelar'));
+    await jornadaDrenar(tester, vueltas: 8);
+    final db = await LocalDb.instance.db;
+    final filas = await db.query('ops_queue',
+        where: 'op_uuid=?', whereArgs: ['c1-revision']);
+    expect(filas, isEmpty,
+        reason: 'la op cancelada sale de la cola');
+    // Al cancelar, el registro de la app programa su
+    // vaciado a 3 s (AppLog): se consume en tiempo
+    // falso para no cerrar con temporizadores vivos.
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.takeException(), isNull);
+  });
 }
