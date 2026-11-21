@@ -390,8 +390,14 @@ class _ServiciosPreciosScreenState
           Row(
             children: [
               Expanded(child: _estadoGrupo(stem, _grupoSucio(stem))),
+              // DES-TI-07 (aprobada por Jc 2026-11-21): el
+              // «Guardar» de un grupo limpio nace apagado; se
+              // enciende al primer cambio (el estado ya
+              // distinguía «Cambios sin guardar»).
               FilledButton(
-                onPressed: () => _guardarGrupoPrecios(stem),
+                onPressed: _grupoSucio(stem)
+                    ? () => _guardarGrupoPrecios(stem)
+                    : null,
                 child: const Text('Guardar'),
               ),
             ],
@@ -435,8 +441,10 @@ class _ServiciosPreciosScreenState
                 children: [
                   Expanded(
                       child: _estadoGrupo('comision', _comisionSucia)),
+                  // DES-TI-07: como los grupos — apagado en
+                  // limpio, activo al primer cambio.
                   FilledButton(
-                    onPressed: _guardarComision,
+                    onPressed: _comisionSucia ? _guardarComision : null,
                     child: const Text('Guardar'),
                   ),
                 ],
@@ -450,7 +458,10 @@ class _ServiciosPreciosScreenState
           'Comisión en 0 = sin comisión. La comisión se paga con la '
           'nómina del mes. Apagar ambos métodos de un producto lo '
           'deja invendible (la Cuenta a la Casa no se afecta).',
-          style: AppTexto.metadato.copyWith(color: Colors.grey),
+          // DES-TI-07: el pie habla con el color de la casa,
+          // no con un gris crudo.
+          style: AppTexto.metadato
+              .copyWith(color: AppColores.textoSecundario(context)),
         ),
       ],
     );
