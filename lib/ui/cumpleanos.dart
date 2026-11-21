@@ -113,11 +113,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       // Cliente protegido (2026-10-26, Protegido 2 H6): la pantalla
       // de cumpleaños trae regalar, agregar teléfono y WhatsApp;
       // un no-dueño no ve protegidos aquí.
+      // 1.38: tampoco salen las cuentas del entorno de prueba
+      // (esClienteDePrueba, decisión de Jc 2026-11-20): esta
+      // pantalla las listaría como clientas reales.
       final proximos = (await cumpleanosProximos(dias: 7))
-          .where((c) => !esVistaProtegida(c))
+          .where((c) => !esVistaProtegida(c) && !esClienteDePrueba(c))
           .toList();
       final mes = (await cumpleanosDelMes())
-          .where((c) => !esVistaProtegida(c))
+          .where((c) => !esVistaProtegida(c) && !esClienteDePrueba(c))
           .toList();
       final prefs = await SharedPreferences.getInstance();
       final felicitados = <String>{};

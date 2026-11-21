@@ -418,6 +418,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         for (final c in sala[0]) {
           if ((c['_dias_para'] as int?) != 0) continue;
           if (esVistaProtegida(c, esDueno: false)) continue;
+          // 1.38: «Hoy en sala» no nombra cuentas de prueba
+          // como si fueran clientas del día.
+          if (esClienteDePrueba(c)) continue;
           final n = '${c['nombre'] ?? ''}'.trim();
           if (n.isNotEmpty) cump.add(n);
         }
@@ -425,6 +428,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final vencen = <String>[];
         for (final c in sala[1]) {
           if (esVistaProtegida(c, esDueno: false)) continue;
+          if (esClienteDePrueba(c)) continue;
           final n = '${c['nombre'] ?? ''}'.trim();
           if (n.isNotEmpty) vencen.add(n);
         }
