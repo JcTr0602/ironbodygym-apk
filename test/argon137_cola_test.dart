@@ -191,5 +191,11 @@ void main() {
     expect(filaFuera, isTrue,
         reason: 'B2: sin recarga al volver, la fila '
             'obsoleta seguiría pintada');
+    // Cierre limpio como en async04: vaciar el árbol y
+    // bombear para que el temporizador de fondo de la
+    // pantalla (la bajada) se consuma antes de la
+    // verificación de invariantes del arnés.
+    await tester.pumpWidget(const SizedBox());
+    await _pumps(tester, 4);
   });
 }
