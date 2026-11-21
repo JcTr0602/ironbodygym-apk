@@ -1826,8 +1826,12 @@ class _HomeScreenState extends State<HomeScreen>
                 // padded) impone 48 dp de mínimo y anula
                 // las constraints de 36: la fila volvía a
                 // medir 48. Con shrinkWrap manda la
-                // diana declarada.
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                // diana declarada. (En este SDK el ajuste
+                // va por IconButton.styleFrom: el
+                // constructor no trae el parámetro.)
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 padding: const EdgeInsets.all(AppEspacio.sm),
                 constraints: const BoxConstraints(
                     minWidth: 36, minHeight: 36),
