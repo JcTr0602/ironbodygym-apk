@@ -96,9 +96,13 @@ class _ModalPinState extends State<_ModalPin> {
     final ctx = context;
     return PopScope(
       canPop: _cierrePermitido,
-      child: AlertDialog(
-      title: const Text('PIN de acceso'),
-      content: Column(
+      // DES-PR-11 (aprobada por Jc 2026-11-21): el modal
+      // pasa del AlertDialog crudo al DialogoApp de la
+      // casa (forma, título y ancho máximo comunes). El
+      // PopScope y el ciclo de ventana segura no cambian.
+      child: DialogoApp(
+      titulo: 'PIN de acceso',
+      contenido: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -126,7 +130,7 @@ class _ModalPinState extends State<_ModalPin> {
           ),
         ],
       ),
-      actions: [
+      acciones: [
         TextButton.icon(
           icon: const Icon(Icons.copy_rounded, size: 18),
           label: const Text('Copiar PIN'),
