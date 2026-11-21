@@ -451,6 +451,11 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
               : Column(
               children: [
                 // v1.3.3: selector Hoy / Mes.
+                // DES-PR-09 (aprobada por Jc 2026-11-21):
+                // en el detalle de día (modo 2) el selector
+                // se oculta — ahí no cambia nada sin salir
+                // del detalle; en Hoy/Mes se queda.
+                if (_modo != 2)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                       AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
