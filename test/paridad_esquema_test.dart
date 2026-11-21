@@ -27,9 +27,9 @@
 ///
 /// X2-01 (Yunque exhaustivo 1.37): el segundo test de este
 /// archivo cierra el tramo que faltaba — revierte la limpia a
-/// v62 con [revertirBDaV62] (deltas de esquema v64–v75; v63,
+/// v62 con [revertirBDaV62] (deltas de esquema v64–v76; v63,
 /// v67 y v74 son solo datos) y compara el esquema ENTERO tras
-/// la cadena 62→75 en una sola pasada, con el mismo mecanismo
+/// la cadena 62→76 en una sola pasada, con el mismo mecanismo
 /// de reversión/comparación del test original.
 ///
 /// Tolerancia FTS5: `clientes_fts` puede faltar si el módulo no cargó;
@@ -105,7 +105,7 @@ void main() {
   });
 
   test('paridad onCreate(actual) vs onUpgrade(62→actual): '
-      'cadena v63–v75 en una sola comparación (X2-01)', () async {
+      'cadena v63–v76 en una sola comparación (X2-01)', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
@@ -117,10 +117,10 @@ void main() {
     } catch (_) {}
     await LocalDb.resetParaTest();
 
-    // BD-A: instalación limpia actual (v75).
+    // BD-A: instalación limpia actual (v76).
     final dbA = await LocalDb.instance.db;
     expect(await dbA.getVersion(), LocalDb.versionActual);
-    expect(LocalDb.versionActual, 75);
+    expect(LocalDb.versionActual, 76);
     final mapaA = await esquemaComoMapa(dbA);
     await LocalDb.resetParaTest();
 
@@ -164,7 +164,7 @@ void main() {
             'el paso v75 garantiza');
     await crudo.close();
 
-    // Reabrir con LocalDb dispara el onUpgrade 62→75 real.
+    // Reabrir con LocalDb dispara el onUpgrade 62→76 real.
     final dbB = await LocalDb.instance.db;
     expect(await dbB.getVersion(), LocalDb.versionActual);
     final mapaB = await esquemaComoMapa(dbB);
@@ -172,7 +172,7 @@ void main() {
     final diffs = diffEsquemas(mapaA, mapaB);
     expect(diffs, isEmpty,
         reason: 'paridad de esquema rota en la cadena '
-            'v63–v75:\n${diffs.join('\n')}');
+            'v63–v76:\n${diffs.join('\n')}');
 
     await dbB.close();
   });
