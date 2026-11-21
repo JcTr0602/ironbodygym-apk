@@ -29,9 +29,11 @@ import '../models/pendiente.dart' show procesarPendientes;
 import '../negocio.dart'
     show
         arrastreVivoCup,
+        arrastreVivoUsd,
         contribucionLibroC1,
         fmtMonto,
-        pagosPendientesDetalle;
+        pagosPendientesDetalle,
+        pendienteEntregaUsd;
 import 'componentes.dart';
 import 'diseno.dart';
 
@@ -98,21 +100,26 @@ double excesoRecogidoSinAplicar({
 /// piso 0 del pendiente (ARGON-138 P3-A1: con el
 /// entrenador fuera de toda lista, en campo se invitaba
 /// a registrar la misma recogida dos veces).
-Future<Map<int, double>> recogidoSinAplicarPorEntrenador() async {
+/// 1.38 (recogida USD): [moneda] elige la foto de ESA
+/// moneda — contribución del libro, lista visible y
+/// arrastre, todo de la misma moneda; nunca se mezclan.
+Future<Map<int, double>> recogidoSinAplicarPorEntrenador(
+    {String moneda = 'CUP'}) async {
   final conEntregas = await entrenadoresConEntregasC1();
   if (conEntregas.isEmpty) return const {};
   final lista = procesarPendientes(await pagosPendientesDetalle());
   final listadoPorTid = <int, double>{};
   for (final e in lista) {
     final t = int.tryParse(e.trainerTelegramId);
-    if (t != null) listadoPorTid[t] = e.totalPorMoneda('CUP');
+    if (t != null) listadoPorTid[t] = e.totalPorMoneda(moneda);
   }
   final out = <int, double>{};
   for (final t in conEntregas) {
     final ex = excesoRecogidoSinAplicar(
-      contribucionLibro: await contribucionLibroC1(t),
+      contribucionLibro: await contribucionLibroC1(t, moneda: moneda),
       listadoCup: listadoPorTid[t] ?? 0,
-      arrastreCup: await arrastreVivoCup(t),
+      arrastreCup:
+          moneda == 'USD' ? await arrastreVivoUsd(t) : await arrastreVivoCup(t),
     );
     if (ex > 0.01) out[t] = ex;
   }
@@ -154,11 +161,32 @@ class DialogoRegistrarRecogida extends StatefulWidget {
   /// decisión informada, no un duplicado a ciegas
   /// (ARGON-138 P3-A1). 0 = nada recogido sin aplicar.
   final double sinAplicar;
+
+  /// 1.38 (recogida USD): el pendiente USD del entrenador
+  /// y su «recogido sin aplicar» USD — las cifras que el
+  /// diálogo enseña al elegir la moneda USD. La recogida
+  /// anticipada en USD nace de pendiente USD cero, así
+  /// que el selector de moneda se ofrece SIEMPRE, no
+  /// solo cuando ya hay pendiente USD.
+  final double pendienteUsd;
+  final double sinAplicarUsd;
+
+  /// 1.38: aviso de la moneda elegida ('CUP' | 'USD')
+  /// cada vez que el dueño la cambia en el selector. El
+  /// diálogo sigue devolviendo el monto tecleado como
+  /// texto (su contrato de siempre); la moneda viaja por
+  /// este canal para quien registra (mostrarRegistrar
+  /// Recogida). Sin llamador que lo pase, la moneda es
+  /// CUP y nada cambia.
+  final ValueChanged<String>? onMonedaCambia;
   const DialogoRegistrarRecogida(
       {super.key,
       required this.nombre,
       required this.pendiente,
-      this.sinAplicar = 0});
+      this.sinAplicar = 0,
+      this.pendienteUsd = 0,
+      this.sinAplicarUsd = 0,
+      this.onMonedaCambia});
 
   @override
   State<DialogoRegistrarRecogida> createState() =>
@@ -168,6 +196,15 @@ class DialogoRegistrarRecogida extends StatefulWidget {
 class _DialogoRegistrarRecogidaState
     extends State<DialogoRegistrarRecogida> {
   late final TextEditingController _montoCtrl;
+
+  /// 1.38: la moneda de ESTA recogida. Cada moneda enseña
+  /// y prellena SUS cifras; nunca se mezclan.
+  String _moneda = 'CUP';
+
+  double get _pendienteSel =>
+      _moneda == 'USD' ? widget.pendienteUsd : widget.pendiente;
+  double get _sinAplicarSel =>
+      _moneda == 'USD' ? widget.sinAplicarUsd : widget.sinAplicar;
 
   @override
   void initState() {
@@ -184,6 +221,19 @@ class _DialogoRegistrarRecogidaState
     super.dispose();
   }
 
+  void _cambiarMoneda(String moneda) {
+    if (moneda == _moneda) return;
+    setState(() {
+      _moneda = moneda;
+      // El prellenado es de la moneda elegida: el
+      // pendiente de la otra no contamina el campo.
+      _montoCtrl.text = _pendienteSel > 0
+          ? _pendienteSel.toStringAsFixed(0)
+          : '';
+    });
+    widget.onMonedaCambia?.call(moneda);
+  }
+
   @override
   Widget build(BuildContext context) {
     return DialogoApp(
@@ -195,19 +245,33 @@ class _DialogoRegistrarRecogidaState
         children: [
           Text('Entrenador: ${widget.nombre}',
               style: AppTexto.cuerpo),
+          const SizedBox(height: 8),
+          // 1.38: selector de moneda de la casa (el mismo
+          // SegmentedButton de la hoja de arqueo). Siempre
+          // visible: la anticipada USD nace sin pendiente.
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: 'CUP', label: Text('CUP')),
+              ButtonSegment(value: 'USD', label: Text('USD')),
+            ],
+            selected: {_moneda},
+            onSelectionChanged: (s) => _cambiarMoneda(s.first),
+          ),
+          const SizedBox(height: 8),
           Text(
-              'Pendiente visible: ${fmtMonto(widget.pendiente)} CUP',
+              'Pendiente visible: ${fmtMonto(_pendienteSel)} $_moneda',
               style: AppTexto.cuerpo),
-          if (widget.sinAplicar > 0.01)
+          if (_sinAplicarSel > 0.01)
             Text(
                 'Ya recogido sin aplicar: '
-                '${fmtMonto(widget.sinAplicar)} CUP — se '
+                '${fmtMonto(_sinAplicarSel)} $_moneda — se '
                 'descuenta cuando sincronice sus pagos.',
                 style: AppTexto.cuerpo),
           const SizedBox(height: 12),
           CampoTexto(
             controller: _montoCtrl,
-            etiqueta: 'Monto recogido (CUP)',
+            etiqueta: 'Monto recogido ($_moneda)',
             teclado:
                 const TextInputType.numberWithOptions(decimal: true),
           ),
@@ -262,13 +326,23 @@ Future<bool> mostrarRegistrarRecogida(
   required String nombre,
   required double pendiente,
   double sinAplicar = 0,
+  // 1.38 (recogida USD): las cifras USD del entrenador,
+  // para el selector de moneda del diálogo. La moneda
+  // elegida viaja al registro: cada recogida nace en
+  // UNA moneda y valida contra SU pendiente.
+  double pendienteUsd = 0,
+  double sinAplicarUsd = 0,
 }) async {
+  var monedaElegida = 'CUP';
   final montoTexto = await showDialog<String>(
     context: context,
     builder: (ctx) => DialogoRegistrarRecogida(
       nombre: nombre,
       pendiente: pendiente,
       sinAplicar: sinAplicar,
+      pendienteUsd: pendienteUsd,
+      sinAplicarUsd: sinAplicarUsd,
+      onMonedaCambia: (m) => monedaElegida = m,
     ),
   );
   if (montoTexto == null || !context.mounted) return false;
@@ -285,6 +359,7 @@ Future<bool> mostrarRegistrarRecogida(
       montoEntregado: monto,
       autorDuenoId: AuthService().telegramId ?? 0,
       permitirAnticipada: true,
+      moneda: monedaElegida,
     );
   } catch (e) {
     // La excepción va a la bitácora; a la pantalla solo
@@ -320,6 +395,24 @@ String subtituloOpcionRecogida(double pendiente, double sinAplicar) {
   return sin ?? 'Sin pendiente';
 }
 
+/// PURO (1.38): la línea USD del subtítulo de una fila
+/// del selector — el espejo de [subtituloOpcionRecogida]
+/// en USD. Null cuando no hay nada USD que decir (ni
+/// pendiente ni exceso): la fila no gana ruido por una
+/// moneda en la que el entrenador no tiene nada.
+String? lineaUsdOpcionRecogida(
+    double pendienteUsd, double sinAplicarUsd) {
+  final sin = sinAplicarUsd > 0.01
+      ? 'Recogido sin aplicar: ${fmtMonto(sinAplicarUsd)} USD'
+      : null;
+  if (pendienteUsd > 0.01) {
+    return sin == null
+        ? 'Pendiente USD: ${fmtMonto(pendienteUsd)} USD'
+        : 'Pendiente USD: ${fmtMonto(pendienteUsd)} USD · $sin';
+  }
+  return sin;
+}
+
 /// Selector de entrenador para registrar una recogida sin
 /// tarjeta previa: lista el roster COMPLETO (también quien
 /// aún no subió ningún pago, con «Sin pendiente»).
@@ -333,10 +426,29 @@ class DialogoSelectorRecogida extends StatelessWidget {
   /// pendiente» (ARGON-138 P3-A1). Vacío = nadie tiene
   /// exceso (o el llamador no lo cargó).
   final Map<int, double> sinAplicarPorTid;
+
+  /// 1.38 (recogida USD): pendiente USD y «recogido sin
+  /// aplicar» USD por entrenador, para la segunda línea
+  /// del subtítulo. Vacíos = la fila solo dice lo CUP,
+  /// como siempre.
+  final Map<int, double> pendienteUsdPorTid;
+  final Map<int, double> sinAplicarUsdPorTid;
   const DialogoSelectorRecogida(
       {super.key,
       required this.opciones,
-      this.sinAplicarPorTid = const {}});
+      this.sinAplicarPorTid = const {},
+      this.pendienteUsdPorTid = const {},
+      this.sinAplicarUsdPorTid = const {}});
+
+  String _subtitulo(
+      ({int telegramId, String nombre, double pendiente}) o) {
+    final cup = subtituloOpcionRecogida(
+        o.pendiente, sinAplicarPorTid[o.telegramId] ?? 0);
+    final usd = lineaUsdOpcionRecogida(
+        pendienteUsdPorTid[o.telegramId] ?? 0,
+        sinAplicarUsdPorTid[o.telegramId] ?? 0);
+    return usd == null ? cup : '$cup\n$usd';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -370,8 +482,7 @@ class DialogoSelectorRecogida extends StatelessWidget {
                 ),
               ),
               title: Text(o.nombre),
-              subtitle: Text(subtituloOpcionRecogida(
-                  o.pendiente, sinAplicarPorTid[o.telegramId] ?? 0)),
+              subtitle: Text(_subtitulo(o)),
               onTap: () => Navigator.pop(context, o),
             ),
         ],
@@ -409,10 +520,23 @@ Future<({int telegramId, String nombre, double pendiente})?>
   }
   final sinAplicar = await recogidoSinAplicarPorEntrenador();
   if (!context.mounted) return null;
+  // 1.38 (recogida USD): la fila del selector también
+  // dice su USD (pendiente y exceso), en su línea.
+  final sinAplicarUsd =
+      await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+  final pendienteUsdPorTid = <int, double>{};
+  for (final o in opciones) {
+    final u = await pendienteEntregaUsd(o.telegramId);
+    if (u > 0.01) pendienteUsdPorTid[o.telegramId] = u;
+  }
+  if (!context.mounted) return null;
   return showDialog<({int telegramId, String nombre, double pendiente})>(
     context: context,
     builder: (ctx) => DialogoSelectorRecogida(
-        opciones: opciones, sinAplicarPorTid: sinAplicar),
+        opciones: opciones,
+        sinAplicarPorTid: sinAplicar,
+        pendienteUsdPorTid: pendienteUsdPorTid,
+        sinAplicarUsdPorTid: sinAplicarUsd),
   );
 }
 
@@ -445,12 +569,22 @@ Future<bool> registrarRecogidaDesdeRoster(
       (await recogidoSinAplicarPorEntrenador())[opcion.telegramId] ??
           0;
   if (!context.mounted) return false;
+  // 1.38 (recogida USD): el diálogo abre con las dos
+  // monedas del entrenador; el selector de moneda decide
+  // cuál se registra.
+  final sinAplicarUsd = (await recogidoSinAplicarPorEntrenador(
+          moneda: 'USD'))[opcion.telegramId] ??
+      0;
+  final pendienteUsd = await pendienteEntregaUsd(opcion.telegramId);
+  if (!context.mounted) return false;
   return mostrarRegistrarRecogida(
     context,
     trainerId: opcion.telegramId,
     nombre: opcion.nombre,
     pendiente: opcion.pendiente,
     sinAplicar: sinAplicar,
+    pendienteUsd: pendienteUsd,
+    sinAplicarUsd: sinAplicarUsd,
   );
 }
 
@@ -462,11 +596,17 @@ class DialogoAnularRecogida extends StatelessWidget {
   final String nombre;
   final double monto;
   final String fecha;
+
+  /// 1.38 (recogida USD): la moneda de la recogida que se
+  /// anula — la confirmación la nombra con SU moneda, nunca
+  /// con un CUP fijo que mentiría sobre una fila USD.
+  final String moneda;
   const DialogoAnularRecogida({
     super.key,
     required this.nombre,
     required this.monto,
     required this.fecha,
+    this.moneda = 'CUP',
   });
 
   @override
@@ -480,7 +620,7 @@ class DialogoAnularRecogida extends StatelessWidget {
         children: [
           Text('Entrenador: $nombre', style: AppTexto.cuerpo),
           Text(
-            'Recogida: ${fmtMonto(monto)} CUP'
+            'Recogida: ${fmtMonto(monto)} $moneda'
             '${fecha.isNotEmpty ? ' · $fecha' : ''}',
             style: AppTexto.cuerpo,
           ),
@@ -529,6 +669,8 @@ Future<bool> mostrarAnularRecogida(
       nombre: nombre,
       monto: monto,
       fecha: '${entrega['fecha_habana'] ?? ''}',
+      // 1.38: la confirmación nombra la moneda de la fila.
+      moneda: LocalDb.monedaDe(entrega),
     ),
   );
   if (ok != true || !context.mounted) return false;
