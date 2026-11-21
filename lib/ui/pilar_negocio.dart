@@ -438,6 +438,11 @@ class _TabCajaState extends State<_TabCaja> {
   /// (recogidoSinAplicarPorEntrenador).
   List<({int telegramId, String nombre, double monto})>
       _sinAplicar = const [];
+
+  /// 1.38 (recogida USD): la misma foto en USD — su propia
+  /// lista, rotulada USD; nunca se suma con la CUP.
+  List<({int telegramId, String nombre, double monto})>
+      _sinAplicarUsd = const [];
   bool _cargando = true;
   bool _fallo = false;
   // Recogida sin pendiente (campo 2026-11-20): candado
@@ -492,7 +497,17 @@ class _TabCajaState extends State<_TabCaja> {
         for (final t in mapaSinAplicar.keys)
           if (!enLista.contains(t)) t,
       ];
-      if (tidsExceso.isNotEmpty) {
+      // 1.38 (recogida USD): la foto USD, con la misma
+      // regla (fuera de la lista de pendientes).
+      final mapaSinAplicarUsd =
+          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      final excesosUsd =
+          <({int telegramId, String nombre, double monto})>[];
+      final tidsExcesoUsd = [
+        for (final t in mapaSinAplicarUsd.keys)
+          if (!enLista.contains(t)) t,
+      ];
+      if (tidsExceso.isNotEmpty || tidsExcesoUsd.isNotEmpty) {
         final canon = await nombresCanonEntrenadores();
         for (final t in tidsExceso) {
           final nombre = (canon[t] ?? '').trim();
@@ -502,11 +517,20 @@ class _TabCajaState extends State<_TabCaja> {
             monto: mapaSinAplicar[t]!,
           ));
         }
+        for (final t in tidsExcesoUsd) {
+          final nombre = (canon[t] ?? '').trim();
+          excesosUsd.add((
+            telegramId: t,
+            nombre: nombre.isEmpty ? 'Entrenador' : nombre,
+            monto: mapaSinAplicarUsd[t]!,
+          ));
+        }
       }
       if (!mounted) return;
       setState(() {
         _pendientes = lista;
         _sinAplicar = excesos;
+        _sinAplicarUsd = excesosUsd;
         _cargando = false;
         _fallo = false;
       });
@@ -717,7 +741,11 @@ class _TabCajaState extends State<_TabCaja> {
         // aplicar se VE, aunque su dueño no deba nada:
         // la anticipada no desaparece de la pestaña al
         // registrarla.
-        if (!_cargando && !_fallo && _sinAplicar.isNotEmpty) ...[
+        // 1.38: la sección se abre con cualquiera de las
+        // dos monedas; cada tarjeta dice la suya.
+        if (!_cargando &&
+            !_fallo &&
+            (_sinAplicar.isNotEmpty || _sinAplicarUsd.isNotEmpty)) ...[
           const SizedBox(height: AppEspacio.md),
           const EncabezadoSeccion(titulo: 'RECOGIDO SIN APLICAR'),
           for (final x in _sinAplicar)
@@ -739,6 +767,31 @@ class _TabCajaState extends State<_TabCaja> {
                     const Text(
                       'Ya te lo entregó en mano: se descuenta '
                       'solo cuando sincronice sus pagos.',
+                      style: AppTexto.metadato,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          for (final x in _sinAplicarUsd)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(x.nombre, style: AppTexto.subtitulo),
+                    const SizedBox(height: AppEspacio.xs),
+                    Text(
+                      'Recogido sin aplicar: '
+                      '${fmtMonto(x.monto)} USD',
+                      style:
+                          AppTexto.conTabulares(AppTexto.metrica),
+                    ),
+                    const SizedBox(height: AppEspacio.xs),
+                    const Text(
+                      'Ya te lo entregó en mano: se descuenta '
+                      'solo cuando sincronice sus ventas en USD.',
                       style: AppTexto.metadato,
                     ),
                   ],
