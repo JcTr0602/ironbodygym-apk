@@ -257,15 +257,17 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   /// Bandeja — solo se pone si el usuario confirma el
   /// envío al volver, igual que la Bandeja pregunta el
   /// resultado desde la 1.13.
-  Future<bool> _confirmarEnvioWhatsApp(String nombre) async {
+  Future<bool> _confirmarEnvioWhatsApp(String nombre,
+      {String? detalle}) async {
     if (!mounted) return false;
     final r = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('¿Se envió la felicitación?'),
-        content: Text('WhatsApp se abrió con el mensaje listo '
-            'para $nombre. Solo se marca «Felicitado» si '
-            'confirmas que lo enviaste.'),
+        content: Text(detalle ??
+            'WhatsApp se abrió con el mensaje listo '
+                'para $nombre. Solo se marca «Felicitado» si '
+                'confirmas que lo enviaste.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -277,6 +279,40 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       ),
     );
     return r == true;
+  }
+
+  /// CAMPO-G17 (pieza hermana de la puerta de la ficha):
+  /// tras aplicar el regalo, el dueño elige el CANAL de la
+  /// felicitación: 'texto' (el wa.me de siempre, solo el
+  /// mensaje canónico), 'tarjeta' (la tarjeta póster con la
+  /// foto del cliente, por la hoja de compartir del sistema,
+  /// con ESE mismo mensaje canónico de acompañamiento) o
+  /// null (ahora no). El regalo ya se aplicó UNA sola vez
+  /// por la vía de siempre: esto solo elige cómo sale la
+  /// felicitación, nunca vuelve a aplicar nada.
+  Future<String?> _elegirViaFelicitacion(String nombre) async {
+    if (!mounted) return null;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('🎁 Regalo aplicado'),
+        content: Text('El mes de regalo ya quedó aplicado a '
+            '$nombre. ¿Cómo quieres enviarle la felicitación?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Ahora no')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, 'texto'),
+              child: const Text('Abrir WhatsApp')),
+          BotonPrimario(
+            texto: 'Enviar con tarjeta 🎂',
+            onPressed: () => Navigator.pop(ctx, 'tarjeta'),
+            expandido: false,
+          ),
+        ],
+      ),
+    );
   }
 
   /// 2B: felicitar por WhatsApp (SOLO saludo, sin mencionar regalo).
@@ -494,6 +530,50 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
           : null,
       nuevoIso: nuevoHasta,
     );
+    // CAMPO-G17 (pieza hermana): el regalo YA se aplicó una
+    // sola vez arriba; aquí solo se elige el canal de la
+    // felicitación. Con tarjeta, la imagen sale por la hoja
+    // del sistema con ESTE mismo mensaje canónico de
+    // acompañamiento (no el _mensajeRegalo de la ficha: son
+    // formatos distintos a propósito, excepción de Jc).
+    final via = await _elegirViaFelicitacion(nombre);
+    if (!mounted) {
+      return;
+    }
+    if (via == null) {
+      // «Ahora no»: el regalo quedó aplicado; la
+      // felicitación se puede hacer en persona o luego.
+      return;
+    }
+    if (via == 'tarjeta') {
+      await compartirTarjetaRegaloCumple(
+        context,
+        clienteId: id,
+        fila: c,
+        nombre: nombre,
+        hastaFmt: _fechaLarga(nuevoHasta),
+        anteriorFmt: (pagadoHastaActual != null &&
+                pagadoHastaActual.length >= 10)
+            ? _fechaLarga(pagadoHastaActual)
+            : null,
+        mensaje: mensaje,
+      );
+      if (!mounted) {
+        return;
+      }
+      // La marca «Felicitado» espera la misma confirmación
+      // que la vía de texto (1.26 MEDIA 4): compartir la
+      // tarjeta tampoco prueba que se envió.
+      if (await _confirmarEnvioWhatsApp(nombre,
+          detalle: 'La felicitación con tarjeta para $nombre '
+              'se compartió desde la hoja del sistema. Solo '
+              'se marca «Felicitado» si confirmas que la '
+              'enviaste.')) {
+        await _setFelicitado(id, true);
+      }
+      return;
+    }
+    // Vía 'texto': el wa.me de siempre, intacto.
     final url = Uri.parse(
         'https://wa.me/$waNum?text=${Uri.encodeComponent(mensaje.trim())}');
     // 136-320: el false de launchUrl también es fallo.

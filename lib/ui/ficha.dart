@@ -40,6 +40,8 @@ import 'dialogo_pago.dart';
 import 'panel_bloque2.dart';
 import 'preview_cobro.dart';
 import 'tarifas_especiales.dart';
+import 'tarjetas_wa.dart'
+    show TarjetaWaRegaloCumple, mostrarCompartirTarjetaWa;
 import 'diseno.dart';
 import 'primitivas.dart';
 import 'reservas.dart';
@@ -107,6 +109,85 @@ bool mostrarFotoFicha({
     return false;
   }
   return true;
+}
+
+/// CAMPO-G17: comparte la felicitación del regalo de
+/// cumpleaños CON su tarjeta póster (TarjetaWaRegaloCumple)
+/// por la hoja del sistema, con [mensaje] como texto de
+/// acompañamiento. La comparten la ficha y la pantalla de
+/// Cumpleaños (pieza hermana): cada puerta pasa SU mensaje
+/// (la ficha, su _mensajeRegalo; Cumpleaños, el canónico
+/// mensajeCumpleConRegalo) — la tarjeta es solo el canal de
+/// envío de la felicitación y NUNCA vuelve a aplicar el
+/// regalo, que cada flujo aplica una sola vez por su vía.
+///
+/// La foto es la ESTABLECIDA del cliente — la misma que la
+/// ficha enseña: primero [fotoEnPantalla] si la puerta ya la
+/// tiene en pantalla; si no, se resuelve por el camino de
+/// _cargar de la ficha (foto_local → caché de fotos, SOLO
+/// caché: compartir no se cuelga de la red) y SOLO si la
+/// decisión de visibilidad la mostraría (mostrarFotoFicha:
+/// una foto con eliminación pendiente NO se resucita ni en
+/// la tarjeta). La precarga va con tope de 3 s (lección C16
+/// de Clientes: capturar sin esperar la foto la deja vacía):
+/// si la foto no decodifica a tiempo o falla, la tarjeta
+/// sale con el logo, nunca con el hueco.
+Future<void> compartirTarjetaRegaloCumple(
+  BuildContext context, {
+  required int clienteId,
+  required Map<String, dynamic>? fila,
+  File? fotoEnPantalla,
+  required String nombre,
+  required String hastaFmt,
+  required String? anteriorFmt,
+  required String mensaje,
+}) async {
+  File? foto = fotoEnPantalla;
+  if (foto == null && fila != null) {
+    var consultaFallida = false;
+    String? intencionBd;
+    try {
+      intencionBd =
+          await LocalDb.instance.ultimaIntencionFoto(clienteId);
+    } catch (_) {
+      consultaFallida = true;
+    }
+    if (mostrarFotoFicha(
+      intencionBd: intencionBd,
+      consultaFallida: consultaFallida,
+      eliminadaEnSesion: LocalDb.fotoEliminadaEnSesion(clienteId),
+    )) {
+      final local = fila['foto_local'] as String?;
+      if (local != null && local.isNotEmpty) {
+        final f = File(local);
+        if (await f.exists()) foto = f;
+      }
+      // Solo la CACHÉ (sin descargar): si la foto no está en
+      // el teléfono, la tarjeta sale con el logo.
+      foto ??=
+          await FotoCache.instance.enCache(fila['foto_storage'] as String?);
+    }
+  }
+  if (foto != null && context.mounted) {
+    try {
+      await precacheImage(FileImage(foto), context)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      foto = null;
+    }
+  }
+  if (!context.mounted) return;
+  await mostrarCompartirTarjetaWa(
+    context,
+    tarjeta: TarjetaWaRegaloCumple(
+      nombre: nombre,
+      hastaFmt: hastaFmt,
+      anteriorFmt: anteriorFmt,
+      foto: foto,
+    ),
+    texto: mensaje,
+    nombreArchivo: 'regalo_cumpleanos',
+  );
 }
 
 /// SL-2 G03-4: traductor del sexo del espejo para la ficha.
@@ -1919,6 +2000,14 @@ class _FichaScreenState extends State<FichaScreen> {
         telefonoInicial: telefonoInicial,
         alCopiar: () => mostrarSnack(context, 'Mensaje copiado'),
         alAbrir: (telCrudo) => _abrirWhatsAppRegalo(telCrudo, mensaje),
+        // CAMPO-G17: la felicitación también puede salir con
+        // su tarjeta póster (imagen + este mismo texto).
+        alCompartirTarjeta: () => _compartirTarjetaRegalo(
+          nombre: nombre,
+          hastaFmt: hastaFmt,
+          anteriorFmt: anteriorFmt,
+          mensaje: mensaje,
+        ),
       ),
     );
   }
@@ -1973,6 +2062,31 @@ class _FichaScreenState extends State<FichaScreen> {
       return false;
     }
     return true;
+  }
+
+  /// CAMPO-G17 (reporte de Jc, 2026-11-21): la vía con
+  /// tarjeta del diálogo del regalo — delega en el helper
+  /// compartido [compartirTarjetaRegaloCumple] (la pantalla
+  /// de Cumpleaños lo usa con SU mensaje canónico). Aquí la
+  /// foto que ya vive en pantalla (_foto) y la fila de la
+  /// ficha mandan en la resolución.
+  Future<void> _compartirTarjetaRegalo({
+    required String nombre,
+    required String hastaFmt,
+    required String? anteriorFmt,
+    required String mensaje,
+  }) async {
+    if (!mounted) return;
+    await compartirTarjetaRegaloCumple(
+      context,
+      clienteId: widget.clienteId,
+      fila: _c,
+      fotoEnPantalla: _foto,
+      nombre: nombre,
+      hastaFmt: hastaFmt,
+      anteriorFmt: anteriorFmt,
+      mensaje: mensaje,
+    );
   }
 
   /// Mensaje de felicitación con formato WhatsApp (Argón spec 5):
@@ -5977,11 +6091,18 @@ class _DialogoWhatsAppRegalo extends StatefulWidget {
     required this.telefonoInicial,
     required this.alCopiar,
     required this.alAbrir,
+    this.alCompartirTarjeta,
   });
   final String mensaje;
   final String telefonoInicial;
   final VoidCallback alCopiar;
   final Future<bool> Function(String telCrudo) alAbrir;
+
+  /// CAMPO-G17: enviar la felicitación CON su tarjeta
+  /// póster (imagen + el mismo texto) por la hoja de
+  /// compartir del sistema. Opcional: sin él, el diálogo es
+  /// el de siempre (solo texto por wa.me).
+  final Future<void> Function()? alCompartirTarjeta;
 
   @override
   State<_DialogoWhatsAppRegalo> createState() => _DialogoWhatsAppRegaloState();
@@ -6022,6 +6143,22 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
                 prefixText: '+53 ',
               ),
             ),
+            // CAMPO-G17: la vía con imagen. La tarjeta se
+            // comparte por la hoja del sistema (wa.me no
+            // adjunta imágenes); el camino de solo texto
+            // («Abrir WhatsApp») queda como alternativa.
+            if (widget.alCompartirTarjeta != null) ...[
+              const SizedBox(height: 12),
+              BotonSecundario(
+                texto: 'Enviar con tarjeta 🎂',
+                icono: Icons.image_rounded,
+                onPressed: () async {
+                  final compartir = widget.alCompartirTarjeta!;
+                  Navigator.of(context).pop();
+                  await compartir();
+                },
+              ),
+            ],
           ],
         ),
       ),

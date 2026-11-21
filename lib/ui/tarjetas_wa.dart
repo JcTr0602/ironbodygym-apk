@@ -740,6 +740,142 @@ class TarjetaWaAviso extends StatelessWidget {
   }
 }
 
+// ── 1.38 CAMPO-G17 · Tarjeta del regalo de cumpleaños ──────
+
+/// CAMPO-G17 (reporte de Jc, 2026-11-21): la felicitación
+/// del regalo de cumpleaños salía SOLO como texto por wa.me
+/// («no aparece ninguna foto para acompañar la
+/// felicitación») — el enlace wa.me no adjunta imágenes y
+/// el flujo nunca tuvo tarjeta. Esta es la tarjeta PÓSTER
+/// del regalo, sobre el lienzo de la casa: la foto
+/// ESTABLECIDA del cliente cuando la tiene (si no, el logo
+/// en su panel de marca), el saludo con su nombre, el mes
+/// regalado y el nuevo vencimiento protagonista (TJ-14.6).
+/// Las fechas llegan YA en fecha larga de la casa
+/// («21 de diciembre»): las formatea la ficha con su
+/// _fmtFechaLarga, la misma que enseña el mensaje de texto.
+/// Quien llama resuelve la foto con precarga y tope ANTES
+/// de pintar (lección C16 de Clientes: capturar sin esperar
+/// la foto la deja vacía); si la foto falla, [foto] va null
+/// y la tarjeta sale con el logo — nunca con un hueco.
+class TarjetaWaRegaloCumple extends StatelessWidget {
+  const TarjetaWaRegaloCumple({
+    super.key,
+    required this.nombre,
+    required this.hastaFmt,
+    this.anteriorFmt,
+    this.foto,
+  });
+
+  /// El nombre completo del cliente (TJ-14.4: envuelve en
+  /// 2 líneas, jamás se recorta).
+  final String nombre;
+
+  /// El nuevo vencimiento en fecha larga («21 de diciembre»).
+  final String hastaFmt;
+
+  /// El vencimiento anterior en fecha larga, si lo había.
+  final String? anteriorFmt;
+
+  /// La foto establecida del cliente; null = panel con el
+  /// logo de la casa.
+  final File? foto;
+
+  @override
+  Widget build(BuildContext context) {
+    return _LienzoTarjetaWa(
+      tipo: 'Feliz cumpleaños',
+      hijos: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: foto != null
+              ? Image.file(
+                  foto!,
+                  width: double.infinity,
+                  height: 200,
+                  fit: BoxFit.cover,
+                  // Si el archivo se movió o no decodifica,
+                  // la tarjeta cae al panel del logo: nunca
+                  // un hueco ni un icono de error.
+                  errorBuilder: (_, __, ___) =>
+                      const _PanelLogoRegalo(),
+                )
+              : const _PanelLogoRegalo(),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          '¡Feliz cumpleaños, $nombre!',
+          maxLines: 2,
+          softWrap: true,
+          overflow: TextOverflow.visible,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 27,
+            fontWeight: FontWeight.w800,
+            height: 1.15,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Te hemos regalado 1 mensualidad por tu día 🎂',
+          style: TextStyle(color: Colors.white, fontSize: 15),
+        ),
+        if (anteriorFmt != null) ...[
+          const SizedBox(height: 10),
+          _FilaTarjetaWa('Vencía el', anteriorFmt!),
+        ],
+        const SizedBox(height: 8),
+        // El nuevo vencimiento manda en el documento, como
+        // la fecha del aviso (TJ-14.6): titular naranja.
+        Text(
+          anteriorFmt != null
+              ? 'Nuevo vencimiento: $hastaFmt'
+              : 'Válida hasta el $hastaFmt',
+          key: const ValueKey('vencimiento_tarjeta_regalo'),
+          style: const TextStyle(
+            color: _naranjaWa,
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          '¡A seguir dándole duro! 💪🔥',
+          style: TextStyle(color: Colors.white, fontSize: 15),
+        ),
+      ],
+    );
+  }
+}
+
+/// El panel de marca cuando el cliente no tiene foto (o la
+/// suya no se pudo cargar): el logo oficial centrado sobre
+/// el panel suave del lienzo, a la misma altura que la foto
+/// para que el póster no cambie de proporciones.
+class _PanelLogoRegalo extends StatelessWidget {
+  const _PanelLogoRegalo();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      height: 200,
+      color: Colors.white.withValues(alpha: 0.06),
+      child: Center(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Image.asset(
+            'assets/logo.jpg',
+            width: 120,
+            height: 120,
+            fit: BoxFit.cover,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ── 136-291 · Motor: captura PNG + hoja de compartir ────────
 
 /// Muestra la tarjeta en un diálogo (la misma gramática de
