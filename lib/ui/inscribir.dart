@@ -971,20 +971,21 @@ class _InscribirScreenState extends State<InscribirScreen> {
     return _diasPeriodo() > 0 && v != null && v.isFinite && v > 0;
   }
 
-  /// 1.25 T61: barra de pasos «Datos → Membresía →
-  /// Foto» con su progreso. El paso activo es el primero
-  /// incompleto; tocar un paso salta a su sección.
-  /// SL-3 (G02-1): cada paso deriva su estado de las
-  /// MISMAS validaciones del guardado — Datos: nombre,
-  /// teléfono vacío o sanitizable, carnet sin puerta de
-  /// formato (1.37.1: cualquier valor con dígitos vale)
-  /// y, con «crear acceso», teléfono válido de 8 dígitos;
-  /// Membresía: [_membresiaOkSegunGuardado]. Foto es
-  /// OPCIONAL: se marca «opcional», nunca «pendiente», y
-  /// no bloquea el progreso ni el paso activo.
-  Widget _barraPasos() {
+  /// DES-FL-03 (aprobada por Jc el 2026-11-21): la barra
+  /// de pasos con etiquetas «Datos — Membresía — Foto»
+  /// (1.25 T61) desaparece: el formulario es una sola
+  /// página con scroll, no un asistente por pasos, y los
+  /// títulos de las tarjetas de abajo ya rotulan cada
+  /// bloque. Queda solo su línea fina de progreso (3 dp,
+  /// sin etiquetas) bajo la banda de sync, con el MISMO
+  /// cálculo de completitud de siempre (SL-3: cada paso
+  /// deriva su estado de las validaciones del guardado;
+  /// Foto es opcional y cuenta como completa). El salto a
+  /// la sección con error lo sigue haciendo el guardado al
+  /// fijar el foco.
+  Widget _lineaProgreso() {
     final tel = _telefono.text.trim();
-    // 1.29 (FB-07): el paso «Datos» valida lo mismo que el
+    // 1.29 (FB-07): «Datos» valida lo mismo que el
     // guardado: vacío o sanitizable a 8 dígitos.
     final telSano = tel.isEmpty ? '' : (sanitizarTelefono(tel) ?? '');
     final carnetDigitos = _carnet.text.replaceAll(RegExp(r'[^0-9]'), '');
@@ -992,145 +993,22 @@ class _InscribirScreenState extends State<InscribirScreen> {
         (tel.isEmpty || sanitizarTelefono(tel) != null) &&
         (carnetDigitos.isEmpty || validarCarnet(carnetDigitos)) &&
         (!_crearAccesoApp || validarTelefono(telSano));
-    final pasos = <({String etiqueta, bool ok, bool opcional, GlobalKey clave})>[
-      (etiqueta: 'Datos', ok: datosOk, opcional: false, clave: _claveDatos),
-      (
-        etiqueta: 'Membresía',
-        ok: _membresiaOkSegunGuardado,
-        opcional: false,
-        clave: _claveMembresia
-      ),
-      (
-        etiqueta: 'Foto',
-        ok: _foto != null,
-        opcional: true,
-        clave: _claveFoto
-      ),
-    ];
-    final activo = pasos.indexWhere((p) => !p.ok && !p.opcional);
-    final completos = pasos.where((p) => p.ok || p.opcional).length;
+    final completos = (datosOk ? 1 : 0) +
+        (_membresiaOkSegunGuardado ? 1 : 0) +
+        1; // Foto: opcional, cuenta como completa.
     return Material(
       color: AppColores.superficie(context),
       child: Padding(
-        // Cierre del lote 1.35: la barra respira a md en los
-        // lados — con la etiqueta «Foto · opcional» de G02-1
-        // la fila desbordaba 11 px en el arnés de la oleada 5
-        // (y en teléfonos estrechos); el contenido no cambia.
         padding: const EdgeInsets.fromLTRB(AppEspacio.md,
-            AppEspacio.sm, AppEspacio.md, AppEspacio.sm),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                for (var i = 0; i < pasos.length; i++) ...[
-                  if (i > 0)
-                    Expanded(
-                      child: Container(
-                        height: 2,
-                        color: pasos[i].ok || i <= activo
-                            ? AppColores.naranja
-                            : AppColores.borde(context),
-                      ),
-                    ),
-                  InkWell(
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.md),
-                    onTap: () {
-                      final ctx = pasos[i].clave.currentContext;
-                      if (ctx != null) {
-                        Scrollable.ensureVisible(ctx,
-                            duration: AppMovimiento.larga,
-                            curve: AppMovimiento.curvaSuave,
-                            alignment: 0.05);
-                      }
-                    },
-                    // 1.30 (Oleada D6, UI130-22): el paso
-                    // se anuncia como botón y su objetivo
-                    // táctil mide al menos 48 dp de alto
-                    // (antes ~30: círculo de 22 + 4 y 4).
-                    child: Semantics(
-                      button: true,
-                      label: 'Ir al paso ${pasos[i].etiqueta}',
-                      child: ConstrainedBox(
-                        constraints:
-                            const BoxConstraints(minHeight: 48),
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 2,
-                                vertical: AppEspacio.xs),
-                            child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircleAvatar(
-                            radius: 11,
-                            backgroundColor: pasos[i].ok
-                                ? AppColores.exito
-                                : i == activo
-                                    ? AppColores.naranja
-                                    : AppColores.borde(context),
-                            child: Icon(
-                              // SL-3 (G02-1): el paso
-                              // opcional sin completar no
-                              // es un «pendiente»: lleva su
-                              // icono propio, no el punto
-                              // de paso incompleto.
-                              pasos[i].ok
-                                  ? Icons.check_rounded
-                                  : pasos[i].opcional
-                                      ? Icons.photo_camera_rounded
-                                      : Icons.circle,
-                              size: pasos[i].ok || pasos[i].opcional
-                                  ? 13
-                                  : 6,
-                              // 136-697: el paso incompleto
-                              // lleva su icono en el color de
-                              // texto secundario sobre el borde
-                              // (blanco sobre borde era
-                              // invisible).
-                              color: pasos[i].ok
-                                  ? Colors.white
-                                  : AppColores.textoSecundario(
-                                      context),
-                            ),
-                          ),
-                          const SizedBox(width: AppEspacio.xs),
-                          Text(
-                              pasos[i].opcional
-                                  ? '${pasos[i].etiqueta} · opcional'
-                                  : pasos[i].etiqueta,
-                              style: AppTexto.etiqueta.copyWith(
-                                  // 1.30 D1 (UI130-03): el paso
-                                  // activo es TEXTO de marca:
-                                  // va por textoNaranja, no la
-                                  // marca a pelo.
-                                  color: i == activo
-                                      ? AppColores.textoNaranja(context)
-                                      : null,
-                                  fontWeight: i == activo
-                                      ? FontWeight.w700
-                                      : null)),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: AppEspacio.xs),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadio.sm),
-              child: LinearProgressIndicator(
-                value: completos / pasos.length,
-                minHeight: 3,
-                backgroundColor: AppColores.borde(context),
-                color: AppColores.naranja,
-              ),
-            ),
-          ],
+            AppEspacio.xs, AppEspacio.md, AppEspacio.xs),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadio.sm),
+          child: LinearProgressIndicator(
+            value: completos / 3,
+            minHeight: 3,
+            backgroundColor: AppColores.borde(context),
+            color: AppColores.naranja,
+          ),
         ),
       ),
     );
@@ -1146,7 +1024,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
       body: Column(
         children: [
           const SyncBanner(compact: true),
-          _barraPasos(),
+          _lineaProgreso(),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
@@ -1406,7 +1284,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
                 // clientes al inscribir (solo dueño; el PIN llega por
                 // Telegram a Jc cuando el cliente sincroniza).
                 if (AuthService().isOwner) ...[
-                  SwitchListTile(
+                  // 1.38 (DES-FL-02): la decisión va DELIMITADA
+                  // en su tarjeta, como los bloques vecinos
+                  // (Regla 5) — no suelta entre tarjetas.
+                  Tarjeta(
+                    child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                         'Crear acceso a la app de clientes'),
@@ -1435,6 +1317,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
                         }
                       }
                     },
+                    ),
                   ),
                   const SizedBox(height: AppEspacio.md),
                 ],
@@ -1443,7 +1326,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
                 // que sigue su flujo con pago).
                 if (AuthService().isOwner &&
                     widget.conversion == null) ...[
-                  SwitchListTile(
+                  // 1.38 (DES-FL-02): delimitada en su tarjeta,
+                  // como el bloque de acceso y los vecinos.
+                  Tarjeta(
+                    child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Cuenta a la Casa'),
                     subtitle: const Text(
@@ -1490,6 +1376,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
                         setState(() => _confirmandoCasa = false);
                       }
                     },
+                    ),
                   ),
                   const SizedBox(height: AppEspacio.md),
                 ],

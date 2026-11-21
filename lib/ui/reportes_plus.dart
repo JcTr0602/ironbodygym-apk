@@ -215,7 +215,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
       appBar: appBarIron(context, 'Reportes App Plus'),
       body: Column(
         children: [
-          const SyncBanner(),
+          // 1.38 (DES-FL-01): banda compacta, como el resto de
+          // pantallas de la zona — la variante grande era un
+          // cartel invasivo para un estado (Reglas 2 y 10).
+          const SyncBanner(compact: true),
           Expanded(
             // 1.36 H-C3 (136-1042, GF-078): los estados se
             // cruzan con la animación de la casa.

@@ -367,9 +367,10 @@ void main() {
       final dash = _fuente('lib/ui/dashboard.dart');
       expect(dash, contains("label: 'Ingresos del"));
       expect(dash, contains("'\$etiqueta: \$conteo'"));
-      final ins = _fuente('lib/ui/inscribir.dart');
-      expect(ins, contains('BoxConstraints(minHeight: 48)'));
-      expect(ins, contains('Ir al paso'));
+      // DES-FL-03 (2026-11-21): la barra de pasos de
+      // Inscribir se retiró por propuesta aprobada — sus
+      // expectativas de objetivo táctil/semántica salen con
+      // ella; la línea fina de progreso no es tappable.
       final serv = _fuente('lib/ui/servicios.dart');
       expect(serv, contains('minimumSize: const Size(0, 48)'));
       expect(serv, isNot(contains('MaterialTapTargetSize.shrinkWrap')));
