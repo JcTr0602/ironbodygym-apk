@@ -221,10 +221,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
         final clave = '$t';
         if (enLista.contains(clave)) continue;
         if (t == auth.telegramId) continue;
-        // Sin lista ni arrastre: la contribución entera del
-        // libro es exceso sin aplicar (fórmula con 0 y 0).
-        // 1.38: por moneda — quien solo recogió USD también
-        // recibe su tarjeta sintética.
+        // Sin lista: el exceso es la fórmula con listado
+        // 0, pero el arrastre de CADA moneda se resta
+        // igual que en la rama en-lista (ARGON-USD-APP
+        // 2.2). La premisa vieja («sin lista ni arrastre»)
+        // era falsa en USD: las tarjetas previas por
+        // arrastre nacen solo del CUP, así que un
+        // entrenador con solo arrastre USD nunca entra en
+        // lista y su arrastre se convertía en exceso
+        // falso. 1.38: por moneda — quien solo recogió
+        // USD también recibe su tarjeta sintética.
         final contribucion = await contribucionLibroC1(t);
         final contribucionUsd =
             await contribucionLibroC1(t, moneda: 'USD');
@@ -234,10 +240,18 @@ class _PendienteScreenState extends State<PendienteScreen> {
         if (canon.isEmpty) {
           canon = await nombresCanonEntrenadores();
         }
-        if (contribucion > 0.01) excesos[clave] = contribucion;
-        if (contribucionUsd > 0.01) {
-          excesosUsd[clave] = contribucionUsd;
-        }
+        final exSint = excesoRecogidoSinAplicar(
+          contribucionLibro: contribucion,
+          listadoCup: 0,
+          arrastreCup: await arrastreVivoCup(t),
+        );
+        if (exSint > 0.01) excesos[clave] = exSint;
+        final exSintUsd = excesoRecogidoSinAplicar(
+          contribucionLibro: contribucionUsd,
+          listadoCup: 0,
+          arrastreCup: await arrastreVivoUsd(t),
+        );
+        if (exSintUsd > 0.01) excesosUsd[clave] = exSintUsd;
         soloExceso.add(clave);
         lista.add(EntrenadorPendiente(
           nombre: (canon[t] ?? '').isNotEmpty
@@ -1190,12 +1204,24 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // el pendiente USD del entrenador, para su selector
       // de moneda.
       final pendienteUsd = await pendienteEntregaUsd(tid);
+      // ARGON-USD-APP 2.4: la advertencia anti-duplicado
+      // (ARGON-138 P3-A1) también por esta puerta, en las
+      // dos monedas — la vía del roster ya la traía y el
+      // diálogo la enseña por moneda al cambiar el
+      // selector.
+      final sinAplicar =
+          (await recogidoSinAplicarPorEntrenador())[tid] ?? 0;
+      final sinAplicarUsd =
+          (await recogidoSinAplicarPorEntrenador(moneda: 'USD'))[tid] ??
+              0;
       if (!mounted) return;
       final ok = await mostrarRegistrarRecogida(context,
           trainerId: tid,
           nombre: ent.nombre,
           pendiente: pendiente,
-          pendienteUsd: pendienteUsd);
+          pendienteUsd: pendienteUsd,
+          sinAplicar: sinAplicar,
+          sinAplicarUsd: sinAplicarUsd);
       if (ok && mounted) await _cargar();
     } finally {
       _recogidaEnCurso = false;
@@ -1621,10 +1647,15 @@ class _EntrenadorCard extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // ARGON-USD-APP 2.3: el exceso USD también
+            // anuncia la recogida anticipada — una tarjeta
+            // cuya única entrada es una anticipada USD no
+            // puede decir «Solo saldo de cobros parciales».
             Text(n == 0
-                ? (excesoCup > 0.01 && arrastreCup > 0.01
+                ? ((excesoCup > 0.01 || excesoUsd > 0.01) &&
+                        arrastreCup > 0.01
                     ? 'Saldo de cobros parciales y recogida anticipada'
-                    : excesoCup > 0.01
+                    : (excesoCup > 0.01 || excesoUsd > 0.01)
                         ? 'Recogida anticipada sin pagos que la cubran'
                         : 'Solo saldo de cobros parciales')
                 : '$n pago${n == 1 ? '' : 's'} sin entregar'),
