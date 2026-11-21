@@ -706,6 +706,20 @@ class _NominaScreenState extends State<NominaScreen> {
               color: AppColores.textoSecundario(context),
             ),
           ),
+          // DES-NE-07 (aprobada por Jc 2026-11-21): en la
+          // embebida, «Foto del cierre» vive en esta tarjeta
+          // (en la suelta sigue en su AppBar).
+          if (widget.embebida && esDueno) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _mostrarFotoCierre(),
+                icon: const Icon(Icons.image_rounded, size: 18),
+                label: const Text('Foto del cierre'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1054,31 +1068,21 @@ class _NominaScreenState extends State<NominaScreen> {
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
                 // 1.36 H-B3 (136-804): embebida no hay
-                // AppBar — «Foto del cierre» y «Bajar
-                // cambios» viven también en el CUERPO.
-                if (widget.embebida && esDueno) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _mostrarFotoCierre(),
-                          icon: const Icon(Icons.image_rounded,
-                              size: 18),
-                          label: const Text('Foto del cierre'),
-                        ),
-                      ),
-                      const SizedBox(width: AppEspacio.sm),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _actualizarNomina,
-                          icon: const Icon(Icons.refresh_rounded,
-                              size: 18),
-                          label: const Text('Bajar cambios'),
-                        ),
-                      ),
-                    ],
+                // AppBar — las acciones vivían en el cuerpo.
+                // DES-NE-07 (aprobada por Jc 2026-11-21): la
+                // fila permanente de dos botones SALE —
+                // «Bajar cambios» queda como icono junto al
+                // título de la pestaña y «Foto del cierre»
+                // pasa a la tarjeta de resumen.
+                if (widget.embebida) ...[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton(
+                      icon: const Icon(Icons.refresh_rounded),
+                      tooltip: 'Bajar cambios',
+                      onPressed: _actualizarNomina,
+                    ),
                   ),
-                  const SizedBox(height: 16),
                 ],
                 // 1.23 (W2): la puerta del cierre de mes guiado
                 // vive aquí (solo dueño): es la pantalla desde

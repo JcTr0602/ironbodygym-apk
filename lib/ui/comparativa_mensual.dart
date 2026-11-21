@@ -53,6 +53,16 @@ class _ComparativaMensualState
     extends State<ComparativaMensual> {
   bool _cargando = true;
   List<_Metrica> _metricas = [];
+
+  /// DES-NE-11: partición de las métricas — visibles como
+  /// tarjeta y plegadas a una línea (cero en el mes actual
+  /// y en el anterior completo).
+  List<_Metrica> get _visibles => _metricas
+      .where((m) => !(m.actual == 0 && m.anteriorTotal == 0))
+      .toList();
+  List<_Metrica> get _plegadas => _metricas
+      .where((m) => m.actual == 0 && m.anteriorTotal == 0)
+      .toList();
   String _mesActual = '';
   String _mesAnterior = '';
   // 1.36 H-B3 (136-734): error de carga con reintento.
@@ -356,16 +366,35 @@ class _ComparativaMensualState
                   // del sistema grande las tarjetas
                   // desbordaban. Ahora tarjetas a ancho
                   // completo con altura por contenido.
+                  // DES-NE-11 (aprobada por Jc 2026-11-21):
+                  // la métrica en cero en el mes actual Y en
+                  // el anterior completo no se pinta como
+                  // tarjeta: se pliega a una línea «Sin X en
+                  // ambos meses» al final (Regla 4).
                   child: ListView.builder(
                     padding:
                         const EdgeInsets.symmetric(
                             horizontal: AppEspacio.lg),
-                    itemCount: _metricas.length,
-                    itemBuilder: (ctx, i) => Padding(
-                      padding: const EdgeInsets.only(
-                          bottom: AppEspacio.md),
-                      child: _buildTarjeta(_metricas[i]),
-                    ),
+                    itemCount: _visibles.length + _plegadas.length,
+                    itemBuilder: (ctx, i) {
+                      if (i < _visibles.length) {
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                              bottom: AppEspacio.md),
+                          child: _buildTarjeta(_visibles[i]),
+                        );
+                      }
+                      final m = _plegadas[i - _visibles.length];
+                      return Padding(
+                        padding: const EdgeInsets.only(
+                            bottom: AppEspacio.sm),
+                        child: Text(
+                          'Sin ${m.titulo[0].toLowerCase()}'
+                          '${m.titulo.substring(1)} en ambos meses',
+                          style: AppTexto.secundario,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -382,7 +411,9 @@ class _ComparativaMensualState
         ? '${fmtMonto(v)} CUP'
         : '${v.toInt()}';
 
-    return Card(
+    // DES-NE-11: la tarjeta es la de la casa (Tarjeta), no
+    // un Card crudo.
+    return Tarjeta(
       child: Padding(
         padding: const EdgeInsets.all(AppEspacio.md),
         child: Column(
