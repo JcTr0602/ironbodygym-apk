@@ -1928,6 +1928,14 @@ Future<double> pendienteEntregaUsd(int? telegramId,
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue; // B-03
     total += _montoUsdOp(op);
   }
+  // 1.38 (recogida USD): el libro C1 en USD también resta,
+  // solo su moneda (contribucionLibroC1 con moneda 'USD'),
+  // igual que el CUP resta el suyo en pendienteEntrega. Sin
+  // esta resta, una recogida USD — normal o anticipada —
+  // jamás bajaba el pendiente USD: el servidor ya lo netea
+  // así desde su pieza.
+  total -= await contribucionLibroC1(telegramId,
+      moneda: 'USD', liquidadosPre: cubiertos);
   for (final l in await LocalDb.instance.allMirror('liquidaciones_caja')) {
     if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
         telegramId) {
@@ -1938,7 +1946,10 @@ Future<double> pendienteEntregaUsd(int? telegramId,
     if (LocalDb.monedaDe(l) != 'USD') continue;
     total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
   }
-  return total;
+  // H3 de pendienteEntrega, también aquí: el piso es 0 y el
+  // exceso recogido se enseña como «Recogido sin aplicar»,
+  // nunca como un pendiente negativo.
+  return total < 0 ? 0.0 : total;
 }
 
 /// v1.0.15: total pendiente a recoger por el dueño.
@@ -2080,7 +2091,12 @@ bool entregaC1Anulable(Map<String, dynamic> fila) {
 /// 'tabla:id'. Fusiona el libro local con el espejo (un teléfono
 /// que no registró la entrega la ve por el espejo). Las filas sin
 /// op_ids (legado) no cubren ids concretos: restan por monto.
-Future<Set<String>> idsCubiertosLibroC1(int? telegramId) async {
+/// 1.38 (recogida USD): [moneda] separa el libro por moneda,
+/// como el `_ids_cubiertos_libro` del servidor — una fila solo
+/// cubre ids contra el pendiente DE SU MONEDA (sin clave de
+/// moneda en la fila = 'CUP', el libro anterior a la pieza).
+Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
+    {String moneda = 'CUP'}) async {
   final cubiertos = <String>{};
   if (telegramId == null) return cubiertos;
   void agregar(dynamic raw) {
@@ -2115,6 +2131,8 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId) async {
         final uuid = '${f['op_uuid'] ?? ''}';
         if (uuid.isNotEmpty) anuladasLocales.add(uuid);
       }
+      // 1.38: solo cubren los ids de las filas de ESTA moneda.
+      if (LocalDb.monedaDe(f) != moneda) continue;
       agregar(f['op_ids_json']);
     }
   } catch (_) {}
@@ -2125,6 +2143,7 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId) async {
           telegramId) {
         final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
         if (anuladasLocales.contains(uuid)) continue;
+        if (LocalDb.monedaDe(e) != moneda) continue;
         agregar(e['op_ids_json']);
       }
     }
@@ -2140,8 +2159,15 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId) async {
 /// por estar en otra liquidación: el invariante impide el doble
 /// descuento en cualquier orden de marcado). Las filas viejas sin
 /// op_ids restan su monto entero (legado).
+/// 1.38 (recogida USD): [moneda] separa por moneda, como el
+/// `_contribucion_libro` del servidor: solo cuentan las filas
+/// del libro DE ESA MONEDA y los montos marcados se leen de las
+/// fuentes de esa moneda (en USD, solo ventas de suplementos
+/// USD; pagos, diarios y servicios son instrumentos CUP y en
+/// una fila USD no pueden venir ids suyos — el servidor los
+/// rechaza). Sin clave de moneda en la fila = 'CUP'.
 Future<double> contribucionLibroC1(int? telegramId,
-    {Set<String>? liquidadosPre}) async {
+    {Set<String>? liquidadosPre, String moneda = 'CUP'}) async {
   if (telegramId == null) return 0;
   // Filas fusionadas local + espejo (por op_uuid, como el libro).
   final porUuid = <String, Map<String, dynamic>>{};
@@ -2150,6 +2176,7 @@ Future<double> contribucionLibroC1(int? telegramId,
     final locales = await d.query('entregas_efectivo',
         where: 'entrenador_telegram_id = ?', whereArgs: [telegramId]);
     for (final f in locales) {
+      if (LocalDb.monedaDe(f) != moneda) continue;
       final uuid = '${f['op_uuid'] ?? ''}';
       if (uuid.isNotEmpty) {
         porUuid[uuid] = Map<String, dynamic>.from(f);
@@ -2163,6 +2190,8 @@ Future<double> contribucionLibroC1(int? telegramId,
           telegramId) {
         continue;
       }
+      // 1.38: el espejo de otra moneda no descuenta de esta.
+      if (LocalDb.monedaDe(e) != moneda) continue;
       final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
       if (uuid.isEmpty) continue;
       // 1.37 (H4-B1): excepción a «el espejo gana» — si la
@@ -2203,57 +2232,71 @@ Future<double> contribucionLibroC1(int? telegramId,
     return false;
   }
 
+  // 1.38: los mapas de marcados son de LA MONEDA pedida. En
+  // USD solo existen ventas de suplementos USD (los demás
+  // mapas quedan vacíos: una fila USD no puede traer ids de
+  // pagos/diarios/servicios, el servidor los rechaza).
+  final esUsd = moneda == 'USD';
   final pagosMarcados = <int, double>{};
   // (M2-A A3) un pago con anulación en cola ya salió del total
   // (todos los totales lo excluyen): si el libro lo siguiera
   // restando, el mismo pago bajaría el pendiente DOS veces.
   // Marcado -1 = cubierto por el libro pero ya no resta.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-  for (final p in await LocalDb.instance
-      .mirrorFiltrado('pagos', {'telegram_user_id': telegramId})) {
-    final id = (p['id'] as num?)?.toInt();
-    if (id != null) {
-      pagosMarcados[id] = (esPendiente(p['entregado']) &&
-              !esPagoAnulado(p, anuladosCola))
-          ? (p['monto'] as num?)?.toDouble() ?? 0
-          : -1;
+  if (!esUsd) {
+    for (final p in await LocalDb.instance
+        .mirrorFiltrado('pagos', {'telegram_user_id': telegramId})) {
+      final id = (p['id'] as num?)?.toInt();
+      if (id != null) {
+        pagosMarcados[id] = (esPendiente(p['entregado']) &&
+                !esPagoAnulado(p, anuladosCola))
+            ? (p['monto'] as num?)?.toDouble() ?? 0
+            : -1;
+      }
     }
   }
   final diariosMarcados = <int, double>{};
-  for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
-    if (LocalDb.normalizarTelegramId(d['registrado_por']) != telegramId) {
-      continue;
-    }
-    final id = (d['id'] as num?)?.toInt();
-    if (id != null) {
-      diariosMarcados[id] = esPendiente(d['entregado'])
-          ? (d['total'] as num?)?.toDouble() ?? 0
-          : -1;
+  if (!esUsd) {
+    for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
+      if (LocalDb.normalizarTelegramId(d['registrado_por']) != telegramId) {
+        continue;
+      }
+      final id = (d['id'] as num?)?.toInt();
+      if (id != null) {
+        diariosMarcados[id] = esPendiente(d['entregado'])
+            ? (d['total'] as num?)?.toDouble() ?? 0
+            : -1;
+      }
     }
   }
   final supMarcados = <int, double>{};
-  for (final v in await ventasSuplementosCup()) {
+  for (final v
+      in await (esUsd ? ventasSuplementosUsd() : ventasSuplementosCup())) {
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) {
       continue;
     }
     final id = (v['id'] as num?)?.toInt();
     if (id == null) continue;
-    supMarcados[id] = esPendiente(v['entregado']) ? totalVentaCup(v) : -1;
+    supMarcados[id] = esPendiente(v['entregado'])
+        ? (esUsd ? totalVentaUsd(v) : totalVentaCup(v))
+        : -1;
   }
   final servMarcados = <int, double>{};
-  // v61 (P1): por la columna del responsable (con su fallback).
-  for (final v in await LocalDb.instance
-      .servicioVentasPorFiltro(responsableId: telegramId)) {
-    final resp =
-        LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
-            LocalDb.normalizarTelegramId(v['registrado_por']);
-    if (resp != telegramId) continue;
-    final id = (v['id'] as num?)?.toInt();
-    if (id == null) continue;
-    servMarcados[id] = esPendiente(v['entregado'])
-        ? ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
-            ((v['cantidad'] as num?)?.toDouble() ?? 0)
-        : -1;
+  if (!esUsd) {
+    // v61 (P1): por la columna del responsable (con su fallback).
+    for (final v in await LocalDb.instance
+        .servicioVentasPorFiltro(responsableId: telegramId)) {
+      final resp =
+          LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
+              LocalDb.normalizarTelegramId(v['registrado_por']);
+      if (resp != telegramId) continue;
+      final id = (v['id'] as num?)?.toInt();
+      if (id == null) continue;
+      servMarcados[id] = esPendiente(v['entregado'])
+          ? ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
+              ((v['cantidad'] as num?)?.toDouble() ?? 0)
+          : -1;
+    }
   }
 
   double total = 0;
@@ -2430,6 +2473,28 @@ Future<double> arrastreVivoCup(int telegramId) async {
     if ((l['estado'] as String?) != 'parcial') continue;
     // (M2-A A9) moneda por el normalizador canónico.
     if (LocalDb.monedaDe(l) == 'USD') continue;
+    total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
+  }
+  return total;
+}
+
+/// 1.38 (recogida USD): espejo de [arrastreVivoCup] en USD —
+/// el saldo de arrastre vivo de liquidaciones parciales USD
+/// de un entrenador. Lo consume la fórmula del exceso
+/// «Recogido sin aplicar» en USD (la contribución del libro
+/// USD descuenta primero contra la lista visible y contra
+/// este arrastre; solo lo que sobra es exceso).
+Future<double> arrastreVivoUsd(int telegramId) async {
+  var total = 0.0;
+  for (final l
+      in await LocalDb.instance.allMirror('liquidaciones_caja')) {
+    if (LocalDb.normalizarTelegramId(l['entrenador_telegram_id']) !=
+        telegramId) {
+      continue;
+    }
+    if ((l['estado'] as String?) != 'parcial') continue;
+    // (M2-A A9) moneda por el normalizador canónico.
+    if (LocalDb.monedaDe(l) != 'USD') continue;
     total += (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
   }
   return total;
