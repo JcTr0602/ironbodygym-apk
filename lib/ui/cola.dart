@@ -25,6 +25,7 @@ import '../tipos_operacion.dart';
 import 'app_bar.dart';
 import 'auditoria.dart';
 import 'centro_sync.dart';
+import '../vigilancia_sync.dart';
 import 'componentes.dart';
 import 'incidencias/detalle_incidencia.dart';
 import 'skeleton.dart';
@@ -902,6 +903,11 @@ class _ColaScreenState extends State<ColaScreen> {
   // fila.
   List<Map<String, dynamic>> _fallidas = [];
   SyncDetalle _det = const SyncDetalle();
+  // 1.38 (DES-BU-04): nº de avisos de la vigilancia del
+  // Centro, cargado en segundo plano como la bajada: la
+  // puerta al Centro solo pesa como tarjeta cuando hay
+  // algo que mirar (avisos o un estado que no es «ok»).
+  int _avisosCentro = 0;
   // v1.12.0 (E1/E2): resumen en sencillo + retenidas en ventana
   // de edición (retenerHasta → proximo_reintento futuro).
   int _retenidas = 0;
@@ -1538,6 +1544,16 @@ class _ColaScreenState extends State<ColaScreen> {
       });
     }
     unawaited(_cargarBajada());
+    unawaited(_cargarAvisosCentro());
+  }
+
+  /// 1.38 (DES-BU-04): cuenta los avisos de la vigilancia
+  /// (las reglas M4 del Centro) sin bloquear la pantalla.
+  /// evaluarVigilanciaSync nunca lanza; si la lectura
+  /// degradara, el conteo queda en el valor anterior.
+  Future<void> _cargarAvisosCentro() async {
+    final avisos = await evaluarVigilanciaSync();
+    if (mounted) setState(() => _avisosCentro = avisos.length);
   }
 
   /// 1.35 (CAMPO-9): nombres de las entidades de los
@@ -3240,6 +3256,38 @@ class _ColaScreenState extends State<ColaScreen> {
         incidenciasLocalesError: _incLocalesError.length,
       );
 
+  /// 1.38 (DES-BU-04): el contenido de la puerta al Centro
+  /// de sincronización, compartido por sus dos formas
+  /// (tarjeta con algo que mirar, fila simple en limpio).
+  Widget _filaPuertaCentro(BuildContext context) {
+    return Row(
+      children: [
+        // Pasada (Argón): la puerta al Centro va
+        // con el badge de módulo de la casa
+        // (naranja), como las demás puertas.
+        IconoModuloBadge.naranja(Icons.radar_rounded),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Centro de sincronización',
+                  style: AppTexto.subtitulo),
+              Text(
+                'Historial de corridas, qué hay en el '
+                'teléfono por tabla y avisos',
+                style: AppTexto.minuscula.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
+          ),
+        ),
+        Icon(Icons.chevron_right_rounded,
+            color: AppColores.textoSecundario(context)),
+      ],
+    );
+  }
+
   /// 1.37 (137-31): fila de UNA op fallida en «Qué falló»:
   /// su título, su motivo y su acción en lenguaje llano
   /// (explicacionOp: la misma voz de la fila reciente, de
@@ -3585,6 +3633,26 @@ class _ColaScreenState extends State<ColaScreen> {
     // incidencias locales ni siquiera entraba — el número y
     // las filas podían divergir y una cubeta quedaba muda.
     final totalError = _totalFallidos;
+    // 1.38 (DES-BU-03): una sola fila por fallo. Las ops
+    // ya nombradas en «Qué falló» (el conjunto _fallidas,
+    // con su motivo y su acción) no se repiten en
+    // «Operaciones recientes» ni en el bloque de
+    // bloqueadas del pliegue: recientes filtra por uuid y
+    // el bloque solo sale si alguna bloqueada NO está ya
+    // nombrada arriba (p. ej. si la lectura de fallidas
+    // degradó y conservó la lista anterior).
+    final uuidsFallidas = {
+      for (final o in _fallidas) '${o['op_uuid']}',
+    };
+    final recientes = _ops
+        .where(
+            (op) => !uuidsFallidas.contains('${op['op_uuid']}'))
+        .toList();
+    final bloqueadasYaNombradas = _bloqueadas.isNotEmpty &&
+        _bloqueadas
+            .every((b) => uuidsFallidas.contains('${b['op_uuid']}'));
+    final hayRevisionSinReintento =
+        _fallidas.any((o) => '${o['estado']}' == 'necesita_revision');
     // v1.2.9+46 (Gemini): 'enviada' = confirmación pendiente (ámbar).
     final enLimbo = _heroEnLimbo;
     final totalPendiente = _totalPendientes +
@@ -3709,7 +3777,13 @@ class _ColaScreenState extends State<ColaScreen> {
                       Container(width: 4, color: colorEstado),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.all(20),
+                          // 1.38 (DES-BU-04): con fallos el
+                          // héroe se compacta (12 en vez de
+                          // 20): la sección «Qué falló» ya
+                          // explica el qué y el cómo, y la
+                          // lista de trabajo gana aire.
+                          padding: EdgeInsets.all(
+                              estadoSync == 'error' ? 12 : 20),
                           child: Column(
                             children: [
                               Container(
@@ -3755,17 +3829,14 @@ class _ColaScreenState extends State<ColaScreen> {
                                   textAlign: TextAlign.center,
                                 ),
                               ],
-                              if (estadoSync == 'error') ...[
-                                const SizedBox(height: 12),
-                                Text(
-                                  'Revisa las operaciones marcadas abajo. '
-                                  'Puedes reintentarlas o cancelarlas.',
-                                  style: AppTexto.metadato.copyWith(
-                                      color: AppColores.textoSecundario(
-                                          context)),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
+                              // 1.38 (DES-BU-04): fuera el texto
+                              // guía del estado error («Revisa
+                              // las operaciones marcadas
+                              // abajo…»): con fallidos, «Qué
+                              // falló» nombra cada uno con su
+                              // motivo y su acción justo
+                              // debajo; el héroe solo dice el
+                              // estado, una sola vez.
                               if (_sincronizando) ...[
                                 const SizedBox(height: 12),
                                 LinearProgressIndicator(
@@ -3865,37 +3936,30 @@ class _ColaScreenState extends State<ColaScreen> {
             // por tabla y avisos de vigilancia, desde el
             // diario M1). La píldora del Mostrador sigue
             // abriendo ESTA pantalla; el Centro cuelga de aquí.
-            Tarjeta(
-              onTap: () => Navigator.of(context).push(RutaIron(
-                  builder: (_) => const CentroSyncScreen())),
-              child: Row(
-                children: [
-                  // Pasada (Argón): la puerta al Centro va
-                  // con el badge de módulo de la casa
-                  // (naranja), como las demás puertas.
-                  IconoModuloBadge.naranja(Icons.radar_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Centro de sincronización',
-                            style: AppTexto.subtitulo),
-                        Text(
-                          'Historial de corridas, qué hay en el '
-                          'teléfono por tabla y avisos',
-                          style: AppTexto.minuscula.copyWith(
-                              color: AppColores.textoSecundario(
-                                  context)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chevron_right_rounded,
-                      color: AppColores.textoSecundario(context)),
-                ],
+            // 1.38 (DES-BU-04): la puerta al Centro pesa lo
+            // que pesa lo que hay que mirar: con avisos de
+            // la vigilancia o un estado que no es «ok» va
+            // como tarjeta-puerta de la casa; en limpio
+            // (todo al día y sin avisos) se degrada a fila
+            // simple sin tarjeta, y la lista de trabajo
+            // sube. El destino y los textos no cambian.
+            if (estadoSync == 'ok' && _avisosCentro == 0)
+              InkWell(
+                onTap: () => Navigator.of(context).push(RutaIron(
+                    builder: (_) => const CentroSyncScreen())),
+                borderRadius: BorderRadius.circular(AppRadio.lg),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: AppEspacio.sm),
+                  child: _filaPuertaCentro(context),
+                ),
+              )
+            else
+              Tarjeta(
+                onTap: () => Navigator.of(context).push(RutaIron(
+                    builder: (_) => const CentroSyncScreen())),
+                child: _filaPuertaCentro(context),
               ),
-            ),
             const SizedBox(height: 16),
             // G08-4: la sección de la lista y el pliegue de
             // auxiliares son UN solo hijo del ListView (una
@@ -3941,6 +4005,19 @@ class _ColaScreenState extends State<ColaScreen> {
                 _filaFotoIncidenciaFallida(context, f),
               for (final inc in _incLocalesError)
                 _filaIncidenciaLocalFallida(context, inc),
+              // 1.38 (DES-BU-03): la frase del bloque de
+              // bloqueadas vive aquí cuando ese bloque se
+              // pliega por duplicado: las de revisión no se
+              // reintentan solas, y se dice una sola vez,
+              // junto a sus filas.
+              if (hayRevisionSinReintento) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Las que necesitan revisión no se '
+                  'reintentarán solas.',
+                  style: AppTexto.secundario,
+                ),
+              ],
               const SizedBox(height: 16),
             ],
             const Text(
@@ -3956,8 +4033,17 @@ class _ColaScreenState extends State<ColaScreen> {
                 subtitulo:
                     'Las operaciones pendientes aparecerán aquí.',
               )
+            else if (recientes.isEmpty)
+              // 1.38 (DES-BU-03): hay operaciones, pero
+              // todas las recientes ya están nombradas en
+              // «Qué falló»: la sección lo dice en una
+              // línea en vez de repetir sus filas.
+              const Text(
+                'Las que fallaron están arriba, en «Qué falló».',
+                style: AppTexto.secundario,
+              )
             else
-              ..._ops.map((op) {
+              ...recientes.map((op) {
                 final estado = '${op['estado']}';
                 final esPendiente = estado == 'pendiente';
                 final esError = estado == 'error';
@@ -4260,7 +4346,11 @@ class _ColaScreenState extends State<ColaScreen> {
             ],
             const SizedBox(height: 16),
             // v1.2.5 (D15): bloqueadas que necesitan revisión manual.
-            if (_bloqueadas.isNotEmpty) ...[
+            // 1.38 (DES-BU-03): si todas las bloqueadas ya
+            // están nombradas en «Qué falló», el bloque no
+            // sale (sería la tercera presentación del mismo
+            // fallo); su frase vive en la sección de arriba.
+            if (_bloqueadas.isNotEmpty && !bloqueadasYaNombradas) ...[
               Container(
                 padding: const EdgeInsets.all(AppEspacio.lg),
                 decoration: BoxDecoration(
