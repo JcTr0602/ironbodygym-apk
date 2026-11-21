@@ -551,6 +551,15 @@ String modoAccionExtraReciboCobro({
   return 'ninguna';
 }
 
+/// 1.38 (CAMPO-G18, reporte de Jc 2026-11-21): la URL del
+/// envío del recibo por WhatsApp — SIEMPRE al número del
+/// cliente ya normalizado (con el 53, vía
+/// normalizarTelefonoWaMe) y con el texto del recibo
+/// precargado: el envío nace dirigido, sin buscar el
+/// contacto. Pura.
+String urlWaReciboCobro(String telefonoWa, String texto) =>
+    'https://wa.me/$telefonoWa?text=${Uri.encodeComponent(texto)}';
+
 Future<ResultadoCobro> cobrarConPreviewYRecibo({
   required BuildContext context,
   required String nombreCliente,
@@ -897,8 +906,10 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         // 1.25 T66: el escalón también en el recibo.
         escalonTexto:
             escalonTextoPreview('${payload['_escalon'] ?? ''}'),
-        // 1.31 (Yunque A, Pieza 3): «Enviar comprobante» con
-        // la foto del ticket y este texto como pie.
+        // 1.31 (Yunque A, Pieza 3): el pie firma el ticket
+        // y es el texto que acompaña a la tarjeta. 1.38
+        // (CAMPO-G18): ya no hay botón de foto del ticket —
+        // la imagen única del recibo es la tarjeta de abajo.
         comprobantePie: pieComprobante,
         // 1.36 (136-292): la TARJETA de recibo en el mismo
         // gesto — «Enviar tarjeta» en la confirmación la
@@ -950,9 +961,9 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
                       ? fmtFecha(vencRaw)
                       : vencRaw,
                 );
-                final url = Uri.parse(
-                    'https://wa.me/$wa'
-                    '?text=${Uri.encodeComponent(texto)}');
+                // CAMPO-G18: al número recién guardado,
+                // ya dirigido (urlWaReciboCobro).
+                final url = Uri.parse(urlWaReciboCobro(wa, texto));
                 try {
                   await launchUrl(url,
                       mode: LaunchMode.externalApplication);
@@ -984,9 +995,10 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
                   );
                   // telefonoCliente ya viene normalizado
                   // con el 53 (normalizarTelefonoWaMe).
+                  // CAMPO-G18: el envío nace dirigido a ESE
+                  // número (urlWaReciboCobro).
                   final url = Uri.parse(
-                      'https://wa.me/$telefonoCliente'
-                      '?text=${Uri.encodeComponent(texto)}');
+                      urlWaReciboCobro(telefonoCliente!, texto));
                   try {
                     await launchUrl(url,
                         mode: LaunchMode.externalApplication);
