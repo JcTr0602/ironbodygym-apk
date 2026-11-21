@@ -208,8 +208,10 @@ void _testsContratosFuente() {
         isTrue);
     expect(home.contains('_etiquetaZona(\'2 · Requiere tu acción\''),
         isTrue);
-    expect(home.contains('_etiquetaZona(\'3 · Tu semana y tu mes\''),
-        isTrue);
+    // 1.38 (integración): DES-PR-04 acortó después el
+    // rótulo de la zona 3 a «Tu mes»; la numeración literal
+    // que la restauración garantiza se conserva.
+    expect(home.contains('_etiquetaZona(\'3 · Tu mes\''), isTrue);
     // Las cifras vuelven a su forma de la 1.36
     // (36/w800 la del dinero, 21/w800 la del pulso;
     // revierte HOME-D5).

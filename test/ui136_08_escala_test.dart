@@ -36,10 +36,19 @@ void main() {
 
   group('UI136-08 · Control de acceso', () {
     final s = _src('lib/ui/control_acceso.dart');
-    test('la tarjeta-filtro respira y su valor no se corta', () {
+    test('el chip-filtro respira y su valor no se corta', () {
+      // 1.38 (integración): DES-TU-09 convirtió la
+      // tarjeta-filtro de ancho fijo (120 + FittedBox) en un
+      // chip de una línea de tamaño intrínseco — el valor ya
+      // no puede cortarse contra una caja fija porque la caja
+      // crece con el contenido. La garantía de UI136-08 se
+      // re-apunta al mecanismo nuevo con la misma intención.
       final t = _tramo(s, 'Widget _tarjetaFiltro(', 2400);
-      expect(t.contains('width: 120'), isTrue);
-      expect(t.contains('FittedBox'), isTrue);
+      expect(t.contains('MainAxisSize.min'), isTrue,
+          reason: 'el chip es intrínseco: crece con su valor');
+      expect(t.contains('width: 120'), isFalse,
+          reason: 'el ancho fijo de la tarjeta vieja se fue '
+              'con DES-TU-09');
     });
     test('la fila deja el chip en el subtítulo, no en el trailing',
         () {

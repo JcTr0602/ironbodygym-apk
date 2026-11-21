@@ -75,7 +75,15 @@ void main() {
   group('contratos de fuente', () {
     test('136-364/365/367 · SyncBanner por variante', () {
       final s = _src('lib/ui/widgets.dart');
-      expect(s, contains('_expandidoError'));
+      // 1.38 (integración): G10 rehízo el banner — el error
+      // ya no se despliega dentro de la banda (fuera
+      // _expandidoError): la banda es una tira compacta y el
+      // detalle vive en RepararSyncScreen, a un toque. El
+      // despliegue de pendientes sí se conserva.
+      expect(s, isNot(contains('_expandidoError')),
+          reason: 'G10: el error no se despliega en la banda; '
+              'su detalle vive en RepararSyncScreen');
+      expect(s, contains('RepararSyncScreen'));
       expect(s, contains('_expandidoPendientes'));
       expect(s, isNot(contains('bool _expandido = false;')));
       expect(s, contains('color.withValues(alpha: 0.10)'));

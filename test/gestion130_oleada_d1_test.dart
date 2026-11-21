@@ -235,9 +235,14 @@ void main() {
               'separada de la cabecera');
       expect(marco, isNot(contains('AppColores.cobaltoDe(context)')),
           reason: 'el marco ya no pinta nada en cobalto');
-      final ins = File('lib/ui/inscribir.dart').readAsStringSync();
-      expect(ins, contains('AppColores.textoNaranja(context)'),
-          reason: 'la etiqueta del paso activo');
+      // 1.38 (integración): la aserción sobre inscribir.dart
+      // («la etiqueta del paso activo» en textoNaranja) se
+      // retira — DES-FL-03 (aprobada por Jc 2026-11-21)
+      // eliminó la barra de pasos con sus etiquetas y la
+      // pantalla conserva solo la línea fina de progreso; el
+      // sitio migrado ya no existe. La regla UI130-03 sigue
+      // verificada en los sitios vivos (suplementos, gympedia
+      // y el marco).
     });
   });
 

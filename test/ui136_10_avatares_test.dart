@@ -21,11 +21,18 @@ String _tramo(String s, String marca, int chars) {
 }
 
 void main() {
-  test('UI136-10 · Hoy trabajan usa AvatarEntrenador (foto real)', () {
+  test('UI136-10 · el de turno usa AvatarEntrenador (foto real)', () {
+    // 1.38 (integración): la tarjeta «Hoy trabajan» salió del
+    // hub por DES-TU-06 (aprobada por Jc 2026-11-21: decía por
+    // tercera vez quién trabaja hoy). La garantía de
+    // UI136-10 — el avatar es la foto y la letra solo el
+    // respaldo — vive en la fila «De turno:» de la tarjeta de
+    // franja, que es la que lleva el estado; el test se
+    // re-apunta a ese sitio con la misma intención.
     final s = _src('lib/ui/hub_turnos.dart');
-    final t = _tramo(s, "const Text('Hoy trabajan:'", 2200);
+    final t = _tramo(s, "const Text('De turno: '", 2200);
     expect(t.contains('AvatarEntrenador('), isTrue);
-    expect(t.contains('nombre: n, tamano: 26'), isTrue);
+    expect(t.contains('tamano: 26'), isTrue);
     expect(t.contains('colorChipEntrenador(n)'), isFalse,
         reason: 'el CircleAvatar manual de inicial se fue');
   });

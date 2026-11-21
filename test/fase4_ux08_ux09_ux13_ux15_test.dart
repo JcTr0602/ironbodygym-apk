@@ -14,6 +14,9 @@
 ///   todo ancho con nombre y precio sobre el velo; el
 ///   precio sale de la tarjeta, que queda para el
 ///   stock («Cuánto queda»); vender sigue fijo al pie.
+///   (1.38: DES-TI-01 rehízo la ficha sin velo — portada
+///   220 y nombre/precio abriendo el cuerpo; el contrato
+///   de abajo se re-apuntó a esa anatomía.)
 /// - UX-15: tras el cierre, la tarjeta «Así quedó tu
 ///   turno» pinta SOLO lo que el cierre calculó (pagos
 ///   y pendientes de sincronizar); las filas en cero
@@ -167,11 +170,19 @@ void main() {
         'stock', () {
       final f = _fuente('lib/ui/detalle_suplemento.dart');
       expect(f.contains('padding: EdgeInsets.zero'), isTrue);
-      expect(f.contains('height: 300'), isTrue);
+      // 1.38 (integración): DES-TI-01 (aprobada por Jc
+      // 2026-11-21) rehízo la ficha sin velo — la portada
+      // baja a 220 y el nombre y el precio abren el cuerpo
+      // en vez de pintarse sobre la foto. El contrato se
+      // re-apunta a esa anatomía; lo demás de UX-13 se
+      // conserva (la tarjeta es para el stock y vender
+      // sigue fijo al pie).
+      expect(f.contains('height: 220'), isTrue);
+      expect(f.contains('height: 300'), isFalse);
       expect(f.contains('height: 264'), isFalse);
       expect(f.contains('Cuánto queda'), isTrue);
-      // El nombre ya no se repite bajo la portada.
-      expect(f.contains('child: Text(nombre,'), isFalse);
+      // El nombre abre el cuerpo, una sola vez.
+      expect(f.contains('Text(nombre,'), isTrue);
       // Vender sigue fijo al pie.
       expect(f.contains('bottomNavigationBar'), isTrue);
       expect(f.contains('Vender 1 unidad'), isTrue);

@@ -90,7 +90,12 @@ void main() {
       final s = _src('lib/ui/ajustes.dart');
       expect(s, contains('validar: (t) => t.trim().length > 60'));
       expect(s, contains('_errorNueva2'));
-      expect(s, contains('_errorPin1'));
+      // 1.38 (integración): el diálogo de PIN salió de
+      // Ajustes a dialogo_pin.dart con la autocuración del
+      // PIN malformado (pieza pin-autocura); su validación
+      // dentro del diálogo se verifica en su archivo nuevo.
+      expect(_src('lib/ui/dialogo_pin.dart'),
+          contains('_errorPin1'));
     });
   });
 
