@@ -32,6 +32,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../config.dart';
+import '../entrenador_identidad.dart';
 import '../negocio.dart';
 import '../novedades.dart';
 import 'admin.dart';
@@ -425,6 +426,18 @@ class _TabCaja extends StatefulWidget {
 
 class _TabCajaState extends State<_TabCaja> {
   List<Map<String, dynamic>> _pendientes = const [];
+
+  /// ARGON-138 P3-A1: recogidas anticipadas SIN aplicar
+  /// de entrenadores que NO salen en la lista de
+  /// pendientes (su pendiente es 0: la lista los omite).
+  /// Sin esta foto, tras registrar una anticipada la
+  /// pestaña volvía a decir «Nadie tiene efectivo
+  /// pendiente de entregar.» sin rastro del dinero ya
+  /// recogido — y en campo eso invita a registrarla dos
+  /// veces. La fórmula es la de «Pendiente a recoger»
+  /// (recogidoSinAplicarPorEntrenador).
+  List<({int telegramId, String nombre, double monto})>
+      _sinAplicar = const [];
   bool _cargando = true;
   bool _fallo = false;
   // Recogida sin pendiente (campo 2026-11-20): candado
@@ -464,9 +477,36 @@ class _TabCajaState extends State<_TabCaja> {
     if (mounted && !_cargando) setState(() => _cargando = true);
     try {
       final lista = await entrenadoresConPendiente();
+      // ARGON-138 P3-A1: el exceso «recogido sin
+      // aplicar» de quien NO está en la lista (pendiente
+      // 0): la anticipada registrada se sigue viendo.
+      final mapaSinAplicar =
+          await recogidoSinAplicarPorEntrenador();
+      final enLista = {
+        for (final e in lista)
+          (e['telegram_id'] as num?)?.toInt(),
+      };
+      final excesos =
+          <({int telegramId, String nombre, double monto})>[];
+      final tidsExceso = [
+        for (final t in mapaSinAplicar.keys)
+          if (!enLista.contains(t)) t,
+      ];
+      if (tidsExceso.isNotEmpty) {
+        final canon = await nombresCanonEntrenadores();
+        for (final t in tidsExceso) {
+          final nombre = (canon[t] ?? '').trim();
+          excesos.add((
+            telegramId: t,
+            nombre: nombre.isEmpty ? 'Entrenador' : nombre,
+            monto: mapaSinAplicar[t]!,
+          ));
+        }
+      }
       if (!mounted) return;
       setState(() {
         _pendientes = lista;
+        _sinAplicar = excesos;
         _cargando = false;
         _fallo = false;
       });
@@ -502,8 +542,12 @@ class _TabCajaState extends State<_TabCaja> {
       // libro; igual que la pantalla C1 original).
       mostrarSnackEnMessenger(
         messenger,
+        // ARGON-138 P3-B2: el monto con el formato de la
+        // casa (fmtMonto: separador de miles y decimales
+        // como en el resto de la app), no redondeado a
+        // mano con toStringAsFixed(0).
         'Entrega anticipada registrada para $nombre '
-        '(${r.entregado.toStringAsFixed(0)} CUP).',
+        '(${fmtMonto(r.entregado)} CUP).',
         significado: SignificadoChip.exito,
       );
     } else {
@@ -669,6 +713,47 @@ class _TabCajaState extends State<_TabCaja> {
                 ),
               ),
             ),
+        // ARGON-138 P3-A1: lo ya recogido y aún sin
+        // aplicar se VE, aunque su dueño no deba nada:
+        // la anticipada no desaparece de la pestaña al
+        // registrarla.
+        if (!_cargando && !_fallo && _sinAplicar.isNotEmpty) ...[
+          const SizedBox(height: AppEspacio.md),
+          const EncabezadoSeccion(titulo: 'RECOGIDO SIN APLICAR'),
+          for (final x in _sinAplicar)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(x.nombre, style: AppTexto.subtitulo),
+                    const SizedBox(height: AppEspacio.xs),
+                    Text(
+                      'Recogido sin aplicar: '
+                      '${fmtMonto(x.monto)} CUP',
+                      style:
+                          AppTexto.conTabulares(AppTexto.metrica),
+                    ),
+                    const SizedBox(height: AppEspacio.xs),
+                    const Text(
+                      'Ya te lo entregó en mano: se descuenta '
+                      'solo cuando sincronice sus pagos.',
+                      style: AppTexto.metadato,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () =>
+                  widget.onIr(const PendienteScreen()),
+              child: const Text('Ver en Pendiente a recoger'),
+            ),
+          ),
+        ],
         const SizedBox(height: AppEspacio.md),
         // Recogida sin pendiente (campo 2026-11-20): la
         // puerta va SIEMPRE, haya o no lista de pendientes.
