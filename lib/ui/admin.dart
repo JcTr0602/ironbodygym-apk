@@ -1993,6 +1993,14 @@ class _AdminScreenState extends State<AdminScreen> {
     // pendiente USD del entrenador, para su selector de
     // moneda.
     final pendienteUsd = await pendienteEntregaUsd(trainerId);
+    // ARGON-USD-APP 2.4: la advertencia anti-duplicado
+    // (ARGON-138 P3-A1) también por esta puerta, en las
+    // dos monedas.
+    final sinAplicar =
+        (await recogidoSinAplicarPorEntrenador())[trainerId] ?? 0;
+    final sinAplicarUsd = (await recogidoSinAplicarPorEntrenador(
+            moneda: 'USD'))[trainerId] ??
+        0;
     if (!mounted) return;
     final ok = await mostrarRegistrarRecogida(
       context,
@@ -2000,6 +2008,8 @@ class _AdminScreenState extends State<AdminScreen> {
       nombre: nombre,
       pendiente: pendiente,
       pendienteUsd: pendienteUsd,
+      sinAplicar: sinAplicar,
+      sinAplicarUsd: sinAplicarUsd,
     );
     if (ok && mounted) await _cargar();
   }
