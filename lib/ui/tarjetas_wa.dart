@@ -710,9 +710,27 @@ class TarjetaWaRegaloCumple extends StatelessWidget {
               : const _PanelLogoRegalo(),
         ),
         const SizedBox(height: 14),
+        // ARGON-RESTO-B (B9): el saludo va en DOS
+        // renglones — «¡Feliz cumpleaños!» y el nombre
+        // solo en el suyo. En un solo Text con maxLines 2,
+        // un nombre cubano típico (nombre + dos apellidos,
+        // ~24 caracteres tras un prefijo fijo de 19)
+        // necesitaba 3 líneas y la tercera se PERDÍA en
+        // silencio: el póster salía sin el apellido. El
+        // nombre conserva su renglón propio con hasta 3
+        // líneas (TJ-14.4: envuelve, jamás se recorta).
+        const Text(
+          '¡Feliz cumpleaños!',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 27,
+            fontWeight: FontWeight.w800,
+            height: 1.15,
+          ),
+        ),
         Text(
-          '¡Feliz cumpleaños, $nombre!',
-          maxLines: 2,
+          nombre,
+          maxLines: 3,
           softWrap: true,
           overflow: TextOverflow.visible,
           style: const TextStyle(
@@ -791,7 +809,17 @@ class _PanelLogoRegalo extends StatelessWidget {
 /// sistema. La captura usa la cáscara propia de la tarjeta
 /// (escala fijada en el lienzo, TJ-01) a pixelRatio 3.0
 /// sobre el lienzo de 360×450 → PNG de 1080×1350.
-Future<void> mostrarCompartirTarjetaWa(
+///
+/// ARGON-RESTO-B (B10): devuelve TRUE solo si el usuario
+/// tocó «Compartir imagen» y la hoja del sistema aceptó
+/// la imagen; cerrar la previa sin compartir devuelve
+/// false. Quien llama decide con eso si tiene sentido
+/// pedir la confirmación de envío (antes se pedía
+/// siempre, afirmando «se compartió desde la hoja del
+/// sistema» aunque no se hubiera compartido nada). Los
+/// llamadores que no necesitan el dato pueden seguir
+/// esperándola como un Future<void> cualquiera.
+Future<bool> mostrarCompartirTarjetaWa(
   BuildContext context, {
   required Widget tarjeta,
   required String texto,
@@ -799,6 +827,7 @@ Future<void> mostrarCompartirTarjetaWa(
 }) async {
   final boundaryKey = GlobalKey();
   var compartiendo = false;
+  var compartio = false;
   final messenger = ScaffoldMessenger.of(context);
   await showDialog<void>(
     context: context,
@@ -830,6 +859,7 @@ Future<void> mostrarCompartirTarjetaWa(
                             .writeAsBytes(bytes);
                         await Share.shareXFiles([XFile(f.path)],
                             text: texto);
+                        compartio = true;
                       });
                     } catch (_) {
                       mostrarSnackEnMessenger(
@@ -843,6 +873,7 @@ Future<void> mostrarCompartirTarjetaWa(
       ],
     ),
   );
+  return compartio;
 }
 
 /// Solo para tests del motor: expone el tamaño del lienzo.

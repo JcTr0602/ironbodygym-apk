@@ -163,6 +163,21 @@ void main() {
       if (call.method == 'canLaunch') return true;
       return null;
     });
+    // ARGON-RESTO-B (B10): la hoja del sistema,
+    // mockeada como en correcciones_hy4_g29 — la
+    // confirmación de envío solo se pide si la imagen
+    // se compartió de verdad desde la previa. Y el
+    // directorio temporal (path_provider), sin el cual
+    // el compartir muere antes de llegar a la hoja.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('dev.fluttercommunity.plus/share'),
+            (call) async => '');
+    final tempShare = await Directory.systemTemp.createTemp('g17_share');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (call) async => tempShare.path);
     final dir = await Directory.systemTemp.createTemp('g17_cumple');
     _fotoCliente = File('${dir.path}/foto_cliente.png');
     await _fotoCliente.writeAsBytes(base64Decode(_png1x1));
@@ -237,10 +252,19 @@ void main() {
               matching: find.byWidgetPredicate(
                   (w) => w is Image && w.image is FileImage)),
           findsOneWidget);
+      // ARGON-RESTO-B (B9): el saludo va en DOS
+      // renglones desde la corrección — la felicitación
+      // fija y el nombre en su propio Text (con el
+      // saludo unido, un nombre largo perdía su última
+      // línea por el maxLines del conjunto).
       expect(
           find.descendant(
               of: tarjeta,
-              matching: find.text('¡Feliz cumpleaños, Cumple Caso 72!')),
+              matching: find.text('¡Feliz cumpleaños!')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: tarjeta, matching: find.text('Cumple Caso 72')),
           findsOneWidget);
       final venc = tester.widget<Text>(find.descendant(
           of: tarjeta,
@@ -250,6 +274,13 @@ void main() {
       // Por esta vía NO se lanza ningún wa.me.
       expect(_urlsLanzadas, isEmpty);
 
+      // ARGON-RESTO-B (B10): la confirmación se pide
+      // tras COMPARTIR de verdad desde la previa (antes
+      // se pedía también al cerrar sin compartir, y el
+      // diálogo afirmaba que la imagen «se compartió
+      // desde la hoja del sistema»).
+      await tester.tap(find.text('Compartir imagen'));
+      await jornadaDrenar(tester, vueltas: 16, ms: 100);
       // Al cerrar la previa, la marca espera la confirmación
       // de siempre, con el detalle de la vía de tarjeta.
       await tester.tap(find.text('Cerrar'));

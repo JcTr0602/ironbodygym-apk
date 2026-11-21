@@ -17,6 +17,7 @@
 /// y pumpAndSettle no asienta nunca sobre ella.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -129,7 +130,10 @@ void main() {
       // Sin panel del logo cuando hay foto.
       expect(find.byWidgetPredicate(_esLogoGrande), findsNothing);
       expect(find.text('FELIZ CUMPLEAÑOS'), findsOneWidget);
-      expect(find.text('¡Feliz cumpleaños, María Pérez!'), findsOneWidget);
+      // ARGON-RESTO-B (B9): el saludo va en dos renglones
+      // — la frase y el nombre solo en el suyo.
+      expect(find.text('¡Feliz cumpleaños!'), findsOneWidget);
+      expect(find.text('María Pérez'), findsOneWidget);
       expect(find.text('Te hemos regalado 1 mensualidad por tu día 🎂'),
           findsOneWidget);
       expect(find.text('Vencía el'), findsOneWidget);
@@ -158,6 +162,142 @@ void main() {
           find.byKey(const ValueKey('vencimiento_tarjeta_regalo')));
       expect(venc.data, 'Válida hasta el 21 de diciembre');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'B9: un nombre largo va ENTERO en su propio renglón',
+        (tester) async {
+      await _pintarTarjeta(
+        tester,
+        const TarjetaWaRegaloCumple(
+          nombre: 'Alejandro Rodríguez Fernández',
+          hastaFmt: '21 de diciembre',
+          anteriorFmt: '21 de noviembre',
+        ),
+      );
+      expect(find.text('¡Feliz cumpleaños!'), findsOneWidget);
+      final nombre = find.text('Alejandro Rodríguez Fernández');
+      expect(nombre, findsOneWidget,
+          reason: 'el nombre completo es un Text propio: '
+              'con el saludo unido y maxLines 2, su última '
+              'línea se perdía en silencio');
+      // A 27 px en el ancho del lienzo, el nombre envuelve
+      // en 2 líneas (~62 dp); recortado a una serían ~31.
+      expect(tester.getSize(nombre).height, greaterThan(40),
+          reason: 'el nombre envuelve en su renglón, no se '
+              'recorta');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('ARGON-RESTO-B · B11 el helper de compartir', () {
+    Future<Future<void> Function()> prepararBoton(
+      WidgetTester tester, {
+      required int clienteId,
+      required Map<String, dynamic> fila,
+    }) async {
+      await jornadaPreparar(tester);
+      jornadaViewport(tester);
+      late BuildContext ctxBoton;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (ctx) {
+            ctxBoton = ctx;
+            return const Scaffold(body: SizedBox());
+          },
+        ),
+      ));
+      return () async {
+        await compartirTarjetaRegaloCumple(
+          ctxBoton,
+          clienteId: clienteId,
+          fila: fila,
+          nombre: 'Regalo Caso $clienteId',
+          hastaFmt: '21 de diciembre',
+          anteriorFmt: null,
+          mensaje: 'mensaje de prueba',
+        );
+      };
+    }
+
+    testWidgets(
+        'con la eliminación de la foto PENDIENTE, la '
+        'tarjeta sale con el logo (no resucita la foto)',
+        (tester) async {
+      final compartir = await prepararBoton(
+        tester,
+        clienteId: 71,
+        fila: {
+          'id': 71,
+          'foto_local': _fotoCliente.path,
+          'foto_storage': null,
+        },
+      );
+      // La intención vigente es ELIMINAR la foto: una op
+      // eliminar_foto pendiente en la cola.
+      final db = await LocalDb.instance.db;
+      await db.insert('ops_queue', {
+        'op_uuid': 'b11-eliminar-71',
+        'tipo': 'eliminar_foto',
+        'payload': jsonEncode({'cliente_id': 71}),
+        'estado': 'pendiente',
+        'creada_ts': '2026-11-21T10:00:00',
+      });
+      // El helper espera a que la hoja se cierre: se
+      // dispara sin await y el drenaje deja que la hoja
+      // se monte con la tarjeta ya armada.
+      await tester.runAsync(() async {
+        unawaited(compartir());
+        await Future<void>.delayed(
+            const Duration(milliseconds: 300));
+      });
+      await jornadaDrenar(tester, vueltas: 10, ms: 100);
+      final tarjeta = tester.widget<TarjetaWaRegaloCumple>(
+          find.byType(TarjetaWaRegaloCumple));
+      expect(tarjeta.foto, isNull,
+          reason: 'una foto con eliminación pendiente no '
+              'se resucita ni en la tarjeta del regalo');
+      expect(find.byWidgetPredicate(_esLogoGrande), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _cerrar(tester);
+    });
+
+    testWidgets(
+        'con la foto CORRUPTA, la tarjeta sale con el '
+        'logo y ninguna FlutterError se escapa (B8)',
+        (tester) async {
+      // E/S real en runAsync (fuera de la zona falsa
+      // del test: un await de disco ahí puede colgar).
+      final dir = await tester.runAsync(
+          () => Directory.systemTemp.createTemp('g17_corrupta'));
+      final corrupta = File('${dir!.path}/foto_rota.jpg');
+      await tester.runAsync(
+          () => corrupta.writeAsString('esto no es una imagen'));
+      final compartir = await prepararBoton(
+        tester,
+        clienteId: 72,
+        fila: {
+          'id': 72,
+          'foto_local': corrupta.path,
+          'foto_storage': null,
+        },
+      );
+      await tester.runAsync(() async {
+        unawaited(compartir());
+        await Future<void>.delayed(
+            const Duration(milliseconds: 300));
+      });
+      await jornadaDrenar(tester, vueltas: 10, ms: 100);
+      final tarjeta = tester.widget<TarjetaWaRegaloCumple>(
+          find.byType(TarjetaWaRegaloCumple));
+      expect(tarjeta.foto, isNull,
+          reason: 'la foto que no decodifica cae al logo: '
+              'el fallo se lee del onError de la precarga');
+      expect(find.byWidgetPredicate(_esLogoGrande), findsOneWidget);
+      expect(tester.takeException(), isNull,
+          reason: 'ninguna FlutterError de decodificación '
+              'queda reportada sin manejar');
+      await _cerrar(tester);
     });
   });
 
