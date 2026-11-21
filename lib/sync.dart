@@ -7110,8 +7110,10 @@ class SyncEngine {
     // ya lo ocupan las tablas de trabajo locales.
     if (tabla == 'espejo_tarifas_especiales' ||
         tabla == 'espejo_entregas_efectivo' ||
+        tabla == 'espejo_entregas_efectivo_usd' ||
         tabla == 'espejo_recordatorio_config') {
-      final id = tabla == 'espejo_entregas_efectivo'
+      final id = tabla == 'espejo_entregas_efectivo' ||
+              tabla == 'espejo_entregas_efectivo_usd'
           ? '${m['op_uuid'] ?? ''}'
           : '${m['id'] ?? ''}';
       if (id.isEmpty) return null;
@@ -7132,7 +7134,8 @@ class SyncEngine {
           'creada_ts': m['creada_ts'],
           'actualizada_ts': m['actualizada_ts'],
         });
-      } else if (tabla == 'espejo_entregas_efectivo') {
+      } else if (tabla == 'espejo_entregas_efectivo' ||
+          tabla == 'espejo_entregas_efectivo_usd') {
         data.addAll({
           'op_uuid': id,
           'entrenador_telegram_id': m['entrenador_telegram_id'],
@@ -7149,7 +7152,14 @@ class SyncEngine {
           // con el espejo (el puente la publica; las filas
           // anteriores a la pieza bajan 'CUP' por el DEFAULT
           // del espejo del servidor).
-          'moneda': m['moneda'],
+          // ARGON-USD-APP (espejo USD): en la gemela la
+          // moneda se SELLA a 'USD' — por contrato del
+          // servidor toda fila suya es USD; sellarla aquí
+          // hace imposible que una fila suya se lea CUP
+          // aunque el payload viniera sin la clave.
+          'moneda': tabla == 'espejo_entregas_efectivo_usd'
+              ? 'USD'
+              : m['moneda'],
         });
       } else {
         data.addAll({
@@ -7408,6 +7418,10 @@ class SyncEngine {
     'nomina_bonos',
     'espejo_tarifas_especiales',
     'espejo_entregas_efectivo',
+    // ARGON-USD-APP (espejo USD): la gemela USD del espejo
+    // de entregas — mismo patrón de tabla ausente (si el
+    // despliegue del servidor no la tuviera, 404 tolerado).
+    'espejo_entregas_efectivo_usd',
     'espejo_recordatorio_config',
     // H-05 (1.19): mediciones (espejo jsonb del puente, 1.15
     // M5b-02). El espejo local existe desde v42 y el wm está
@@ -7998,6 +8012,11 @@ class SyncEngine {
       // sync_bridge.py: el genérico lo incluye y el espejo es jsonb).
       'cliente_mediciones': 'sync_cliente_mediciones',
       'espejo_entregas_efectivo': 'sync_entregas_efectivo',
+      // ARGON-USD-APP (espejo USD): la tabla gemela del
+      // servidor (partición por moneda de IBG-USD-SRV #2);
+      // su watermark local es el suyo (wm_<tabla>), jamás
+      // el del espejo CUP.
+      'espejo_entregas_efectivo_usd': 'sync_entregas_efectivo_usd',
       'espejo_recordatorio_config': 'sync_recordatorio_config',
     };
     var ti = 0;
@@ -8169,6 +8188,15 @@ class SyncEngine {
                   // 1.38 (recogida USD): 'moneda' igual — el
                   // puente la publica desde la pieza de servidor
                   // y la fusión separa el libro por moneda.
+                  'op_ids_json,resto_sin_ids,moneda,'
+                  'sync_seq',
+            // ARGON-USD-APP (espejo USD): la gemela pide el
+            // MISMO select que el espejo CUP (contrato del
+            // servidor, IBG-USD-SRV): 13 columnas idénticas,
+            // moneda incluida.
+            'espejo_entregas_efectivo_usd' =>
+              'op_uuid,entrenador_telegram_id,monto_entregado,'
+                  'fecha_habana,autor_dueno_id,movimiento,creada_ts,'
                   'op_ids_json,resto_sin_ids,moneda,'
                   'sync_seq',
             'espejo_recordatorio_config' =>
