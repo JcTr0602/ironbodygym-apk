@@ -355,9 +355,15 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                                 crossAxisAlignment:
                                     CrossAxisAlignment.start,
                                 children: [
-                                  Text(widget.nombre,
-                                      style: AppTexto.subtitulo),
+                                  // DES-NE-10 (aprobada por Jc
+                                  // 2026-11-21): el nombre ya lo
+                                  // titula el AppBar — la
+                                  // cabecera del cuerpo dice el
+                                  // rol y el período, sin
+                                  // repetirlo.
                                   const Text('Entrenador',
+                                      style: AppTexto.subtitulo),
+                                  Text(_nombrePeriodo(),
                                       style: AppTexto.secundario),
                                 ],
                               ),
@@ -390,6 +396,11 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                         ),
                         const SizedBox(height: 12),
                         // Estado de entrega (idea 3)
+                        // DES-NE-10: sin cobros en el período la
+                        // sección no se pinta (sus dos filas en
+                        // cero no dicen nada; la barra ya se
+                        // condicionaba al total).
+                        if (_total > 0)
                         _seccion(Icons.outbox_rounded, 'Estado de entrega', [
                           Text(
                               'Entregado: ${fmtMonto(_entregado)} CUP',
