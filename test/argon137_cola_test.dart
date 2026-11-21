@@ -176,11 +176,19 @@ void main() {
           where: 'id = ?', whereArgs: ['inc-b2']);
     });
 
-    // Volver: la lista debe recargar y la fila desaparece.
+    // Volver: la lista recarga — asíncrono real, como la
+    // carga inicial — y la fila desaparece al asentarse la
+    // recarga (esperarla con bombeos fijos se quedaba corta:
+    // la fila vieja seguía pintada al assertar).
     await tester.pageBack();
     await _pumps(tester);
     expect(find.byType(DetalleIncidenciaScreen), findsNothing);
-    expect(find.text('Fuga en el baño'), findsNothing,
+    var filaFuera = false;
+    for (var i = 0; i < 40 && !filaFuera; i++) {
+      await _pumps(tester, 2);
+      filaFuera = find.text('Fuga en el baño').evaluate().isEmpty;
+    }
+    expect(filaFuera, isTrue,
         reason: 'B2: sin recarga al volver, la fila '
             'obsoleta seguiría pintada');
   });
