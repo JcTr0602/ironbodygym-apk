@@ -18,6 +18,7 @@
 /// sano que verifica, y la entrada con ese PIN funciona).
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -195,5 +196,91 @@ void main() {
     expect(await perfil.getPinHash(), isNull,
         reason: 'sigue sin PIN (podrá crearlo en Ajustes) '
             'y sin bloqueo que lo atrape');
+  });
+
+  // ARGON-138 P2-B2: la creación tras la curación se
+  // CONFIRMA, como en Ajustes («PIN configurado»): sin
+  // el aviso no se sabía si el PIN había quedado puesto.
+  testWidgets('1.38 · tras crear el PIN, se confirma con '
+      '«PIN configurado»', (tester) async {
+    final perfil = PerfilService.instance;
+    await perfil.setPinHash(guardadoLiteralRoto);
+    expect(await perfil.autocurarPinDanado(), isTrue);
+
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })),
+    ));
+    final futuro = mostrarCrearPinTrasCuracion(ctx);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'PIN (4 dígitos)'), '2468');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Repite el PIN'), '2468');
+    await tester.tap(find.text('Guardar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(await futuro, isTrue);
+    expect(find.text('PIN configurado'), findsOneWidget,
+        reason: 'la confirmación de la casa, la misma de '
+            'Ajustes');
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  // ARGON-138 P2-B2: durante la verificación asíncrona
+  // del PIN actual, «Guardar» no admite un segundo
+  // toque: la verificación corre una sola vez y el pop
+  // no puede caer sobre la ruta de debajo.
+  testWidgets('1.38 · doble toque en «Guardar» durante la '
+      'verificación: una sola verificación', (tester) async {
+    var verificaciones = 0;
+    final compuerta = Completer<bool>();
+    ({String accion, String pin1, String pin2})? res;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (ctx) => ElevatedButton(
+            onPressed: () async {
+              res = await showDialog<
+                  ({String accion, String pin1, String pin2})>(
+                context: ctx,
+                builder: (_) => DialogoConfigurarPin(
+                  tienePin: true,
+                  verificarActual: (pin) {
+                    verificaciones++;
+                    return compuerta.future;
+                  },
+                  quitarPinActual: () async {},
+                ),
+              );
+            },
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'PIN actual'), '1234');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'PIN (4 dígitos)'), '5678');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Repite el PIN'), '5678');
+    await tester.tap(find.text('Guardar'));
+    await tester.pump();
+    expect(verificaciones, 1);
+    await tester.tap(find.text('Guardar'), warnIfMissed: false);
+    await tester.pump();
+    expect(verificaciones, 1,
+        reason: 'el segundo toque cae sobre el botón ya '
+            'inhabilitado por la guarda');
+    compuerta.complete(true);
+    await tester.pumpAndSettle();
+    expect(res?.accion, 'guardar');
+    expect(res?.pin1, '5678');
   });
 }
