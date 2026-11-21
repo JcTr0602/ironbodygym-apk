@@ -111,6 +111,85 @@ bool mostrarFotoFicha({
   return true;
 }
 
+/// CAMPO-G17: comparte la felicitación del regalo de
+/// cumpleaños CON su tarjeta póster (TarjetaWaRegaloCumple)
+/// por la hoja del sistema, con [mensaje] como texto de
+/// acompañamiento. La comparten la ficha y la pantalla de
+/// Cumpleaños (pieza hermana): cada puerta pasa SU mensaje
+/// (la ficha, su _mensajeRegalo; Cumpleaños, el canónico
+/// mensajeCumpleConRegalo) — la tarjeta es solo el canal de
+/// envío de la felicitación y NUNCA vuelve a aplicar el
+/// regalo, que cada flujo aplica una sola vez por su vía.
+///
+/// La foto es la ESTABLECIDA del cliente — la misma que la
+/// ficha enseña: primero [fotoEnPantalla] si la puerta ya la
+/// tiene en pantalla; si no, se resuelve por el camino de
+/// _cargar de la ficha (foto_local → caché de fotos, SOLO
+/// caché: compartir no se cuelga de la red) y SOLO si la
+/// decisión de visibilidad la mostraría (mostrarFotoFicha:
+/// una foto con eliminación pendiente NO se resucita ni en
+/// la tarjeta). La precarga va con tope de 3 s (lección C16
+/// de Clientes: capturar sin esperar la foto la deja vacía):
+/// si la foto no decodifica a tiempo o falla, la tarjeta
+/// sale con el logo, nunca con el hueco.
+Future<void> compartirTarjetaRegaloCumple(
+  BuildContext context, {
+  required int clienteId,
+  required Map<String, dynamic>? fila,
+  File? fotoEnPantalla,
+  required String nombre,
+  required String hastaFmt,
+  required String? anteriorFmt,
+  required String mensaje,
+}) async {
+  File? foto = fotoEnPantalla;
+  if (foto == null && fila != null) {
+    var consultaFallida = false;
+    String? intencionBd;
+    try {
+      intencionBd =
+          await LocalDb.instance.ultimaIntencionFoto(clienteId);
+    } catch (_) {
+      consultaFallida = true;
+    }
+    if (mostrarFotoFicha(
+      intencionBd: intencionBd,
+      consultaFallida: consultaFallida,
+      eliminadaEnSesion: LocalDb.fotoEliminadaEnSesion(clienteId),
+    )) {
+      final local = fila['foto_local'] as String?;
+      if (local != null && local.isNotEmpty) {
+        final f = File(local);
+        if (await f.exists()) foto = f;
+      }
+      // Solo la CACHÉ (sin descargar): si la foto no está en
+      // el teléfono, la tarjeta sale con el logo.
+      foto ??=
+          await FotoCache.instance.enCache(fila['foto_storage'] as String?);
+    }
+  }
+  if (foto != null && context.mounted) {
+    try {
+      await precacheImage(FileImage(foto), context)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      foto = null;
+    }
+  }
+  if (!context.mounted) return;
+  await mostrarCompartirTarjetaWa(
+    context,
+    tarjeta: TarjetaWaRegaloCumple(
+      nombre: nombre,
+      hastaFmt: hastaFmt,
+      anteriorFmt: anteriorFmt,
+      foto: foto,
+    ),
+    texto: mensaje,
+    nombreArchivo: 'regalo_cumpleanos',
+  );
+}
+
 /// SL-2 G03-4: traductor del sexo del espejo para la ficha.
 /// El diálogo de edición ya decía «Masculino»/«Femenino»
 /// (ChoiceChip sobre 'M'/'F'); la fila pintaba la clave
@@ -1855,74 +1934,28 @@ class _FichaScreenState extends State<FichaScreen> {
     return true;
   }
 
-  /// CAMPO-G17 (reporte de Jc, 2026-11-21): comparte la
-  /// felicitación del regalo CON su tarjeta póster
-  /// (TarjetaWaRegaloCumple) por la hoja del sistema, con el
-  /// texto de siempre como acompañamiento. La foto es la
-  /// ESTABLECIDA del cliente — la misma que la ficha enseña:
-  /// primero la que ya vive en pantalla (_foto); si aún no
-  /// llegó, se resuelve por el camino de _cargar (foto_local
-  /// → caché de fotos) SOLO si la decisión de visibilidad de
-  /// la ficha la mostraría (mostrarFotoFicha: una foto con
-  /// eliminación pendiente NO se resucita ni en la tarjeta).
-  /// La precarga va con tope (lección C16 de Clientes:
-  /// capturar sin esperar la foto la deja vacía): si la foto
-  /// no decodifica a tiempo o falla, la tarjeta sale con el
-  /// logo, nunca con el hueco.
+  /// CAMPO-G17 (reporte de Jc, 2026-11-21): la vía con
+  /// tarjeta del diálogo del regalo — delega en el helper
+  /// compartido [compartirTarjetaRegaloCumple] (la pantalla
+  /// de Cumpleaños lo usa con SU mensaje canónico). Aquí la
+  /// foto que ya vive en pantalla (_foto) y la fila de la
+  /// ficha mandan en la resolución.
   Future<void> _compartirTarjetaRegalo({
     required String nombre,
     required String hastaFmt,
     required String? anteriorFmt,
     required String mensaje,
   }) async {
-    final c = _c;
-    File? foto = _foto;
-    if (foto == null && c != null) {
-      var consultaFallida = false;
-      String? intencionBd;
-      try {
-        intencionBd = await LocalDb.instance
-            .ultimaIntencionFoto(widget.clienteId);
-      } catch (_) {
-        consultaFallida = true;
-      }
-      if (mostrarFotoFicha(
-        intencionBd: intencionBd,
-        consultaFallida: consultaFallida,
-        eliminadaEnSesion:
-            LocalDb.fotoEliminadaEnSesion(widget.clienteId),
-      )) {
-        final local = c['foto_local'] as String?;
-        if (local != null && local.isNotEmpty) {
-          final f = File(local);
-          if (await f.exists()) foto = f;
-        }
-        // Solo la CACHÉ (sin descargar): compartir no puede
-        // colgarse de la red; si la foto no está en el
-        // teléfono, la tarjeta sale con el logo.
-        foto ??=
-            await FotoCache.instance.enCache(c['foto_storage'] as String?);
-      }
-    }
-    if (foto != null && mounted) {
-      try {
-        await precacheImage(FileImage(foto), context)
-            .timeout(const Duration(seconds: 3));
-      } catch (_) {
-        foto = null;
-      }
-    }
     if (!mounted) return;
-    await mostrarCompartirTarjetaWa(
+    await compartirTarjetaRegaloCumple(
       context,
-      tarjeta: TarjetaWaRegaloCumple(
-        nombre: nombre,
-        hastaFmt: hastaFmt,
-        anteriorFmt: anteriorFmt,
-        foto: foto,
-      ),
-      texto: mensaje,
-      nombreArchivo: 'regalo_cumpleanos',
+      clienteId: widget.clienteId,
+      fila: _c,
+      fotoEnPantalla: _foto,
+      nombre: nombre,
+      hastaFmt: hastaFmt,
+      anteriorFmt: anteriorFmt,
+      mensaje: mensaje,
     );
   }
 
