@@ -200,8 +200,13 @@ class CabeceraFicha extends StatelessWidget {
     // ambos temas (heredado del velo grafito de la banda
     // credencial, 1.35–1.37).
     return Container(
+      // 1.38 (integración): el acolchado horizontal baja a
+      // sm — en la columna de identidad de G11 (240 dp a
+      // 360 de pantalla) el chip con md desbordaba 7,8 px
+      // con la etiqueta en w700 (cazado por fase4_ux04 al
+      // integrar; en la banda ancha de la 1.37 cabía).
       padding: const EdgeInsets.symmetric(
-          horizontal: AppEspacio.md, vertical: 5),
+          horizontal: AppEspacio.sm, vertical: 5),
       decoration: BoxDecoration(
         color: AppColores.alerta.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(AppRadio.circular),
@@ -214,10 +219,16 @@ class CabeceraFicha extends StatelessWidget {
           const Icon(Icons.home_rounded,
               size: 15, color: AppColores.alerta),
           const SizedBox(width: 8),
-          Text('Cuenta a la Casa',
-              style: AppTexto.etiqueta.copyWith(
-                  color: AppColores.alerta,
-                  fontWeight: FontWeight.w700)),
+          // Con la escala de fuente al máximo la etiqueta
+          // se elide antes que desbordar la fila.
+          Flexible(
+            child: Text('Cuenta a la Casa',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTexto.etiqueta.copyWith(
+                    color: AppColores.alerta,
+                    fontWeight: FontWeight.w700)),
+          ),
         ],
       ),
     );
@@ -322,10 +333,25 @@ class CabeceraFicha extends StatelessWidget {
                     size: 18,
                     color: AppColores.textoSobreOscuro),
               const SizedBox(width: 8),
-              Text(foto == null ? 'Añadir foto' : 'Cambiar foto',
-                  style: AppTexto.etiqueta.copyWith(
-                      color: AppColores.textoSobreOscuro,
-                      fontWeight: FontWeight.w600)),
+              // 1.38 (integración): a escala de fuente 2× la
+              // etiqueta no cabe en la columna de identidad
+              // de G11 y la fila desbordaba (104 px, cazado
+              // por fase4_ux04 al integrar): la etiqueta se
+              // encoge (scaleDown, el patrón de G14) antes
+              // que romper la fila.
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                      foto == null ? 'Añadir foto' : 'Cambiar foto',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: AppTexto.etiqueta.copyWith(
+                          color: AppColores.textoSobreOscuro,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ),
             ],
             ),
           ),
