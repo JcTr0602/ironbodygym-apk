@@ -471,9 +471,11 @@ void main() {
           "SELECT name FROM pragma_table_info('comprobantes_pago')");
       expect(cols.map((c) => c['name']), contains('generacion'));
       // 1.32 (integración): la columna de v71 sigue naciendo
-      // en el esquema limpio; la versión vigente es 74
-      // (v72 sync_error/cuarentena, v73 diario, v74 AP-2).
-      expect(LocalDb.versionActual, 75);
+      // en el esquema limpio; la versión vigente es 76
+      // (v75 índices de pagos, v76 moneda en
+      // entregas_efectivo — pin movido en la integración
+      // de la 1.38, como en cada bump anterior).
+      expect(LocalDb.versionActual, 76);
     });
   });
 

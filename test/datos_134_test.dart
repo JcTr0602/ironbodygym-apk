@@ -161,9 +161,9 @@ void main() {
       },
     );
 
-    expect(await db.getVersion(), 75,
+    expect(await db.getVersion(), 76,
         reason: 'la migración deja la BD en v75');
-    expect(LocalDb.versionActual, 75);
+    expect(LocalDb.versionActual, 76);
 
     final pagosDespues = await db.rawQuery(
         'SELECT id, data, sync_seq, fecha, cliente_id, '
@@ -190,13 +190,13 @@ void main() {
       sembrar: _sembrarPagosYOps,
       soltarIndices: true,
     );
-    expect(await migrada.getVersion(), 75);
+    expect(await migrada.getVersion(), 76);
     expect(await _indicesDePagos(migrada), containsAll(_indicesPagos),
         reason: 'el paso v75 repone idx_pagos_metodo e idx_pagos_fecha');
     final mapaMigrada = await esquemaComoMapa(migrada);
 
     final limpia = await _abrirLimpia(_archivoLimpia);
-    expect(await limpia.getVersion(), 75);
+    expect(await limpia.getVersion(), 76);
     final mapaLimpia = await esquemaComoMapa(limpia);
 
     final diffs = diffEsquemas(mapaLimpia, mapaMigrada);
