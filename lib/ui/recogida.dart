@@ -25,7 +25,13 @@ import '../bloque2_resto.dart';
 import '../entrenador_identidad.dart';
 import '../errores_sync.dart' show mensajeErrorAmable;
 import '../localdb.dart';
-import '../negocio.dart' show fmtMonto;
+import '../models/pendiente.dart' show procesarPendientes;
+import '../negocio.dart'
+    show
+        arrastreVivoCup,
+        contribucionLibroC1,
+        fmtMonto,
+        pagosPendientesDetalle;
 import 'componentes.dart';
 import 'diseno.dart';
 
@@ -80,6 +86,39 @@ double excesoRecogidoSinAplicar({
   return e > 0 ? e : 0;
 }
 
+/// «Recogido sin aplicar» VISIBLE por entrenador
+/// (telegramId → monto): la MISMA fórmula de «Pendiente
+/// a recoger» ([excesoRecogidoSinAplicar] sobre la
+/// contribución del libro, la lista visible agrupada y
+/// el arrastre vivo). Solo trae a quien tiene exceso
+/// (> 0,01): es la foto que las demás superficies de
+/// dinero del dueño necesitan — la pestaña Caja, «Caja
+/// de hoy» y el selector de recogida — para que una
+/// recogida anticipada NUNCA quede invisible tras el
+/// piso 0 del pendiente (ARGON-138 P3-A1: con el
+/// entrenador fuera de toda lista, en campo se invitaba
+/// a registrar la misma recogida dos veces).
+Future<Map<int, double>> recogidoSinAplicarPorEntrenador() async {
+  final conEntregas = await entrenadoresConEntregasC1();
+  if (conEntregas.isEmpty) return const {};
+  final lista = procesarPendientes(await pagosPendientesDetalle());
+  final listadoPorTid = <int, double>{};
+  for (final e in lista) {
+    final t = int.tryParse(e.trainerTelegramId);
+    if (t != null) listadoPorTid[t] = e.totalPorMoneda('CUP');
+  }
+  final out = <int, double>{};
+  for (final t in conEntregas) {
+    final ex = excesoRecogidoSinAplicar(
+      contribucionLibro: await contribucionLibroC1(t),
+      listadoCup: listadoPorTid[t] ?? 0,
+      arrastreCup: await arrastreVivoCup(t),
+    );
+    if (ex > 0.01) out[t] = ex;
+  }
+  return out;
+}
+
 /// Las opciones del selector de recogida: TODOS los
 /// entrenadores del roster con su pendiente neto vigente
 /// (el delta C1; 0 si aún no reportó ningún pago).
@@ -108,8 +147,18 @@ Future<List<({int telegramId, String nombre, double pendiente})>>
 class DialogoRegistrarRecogida extends StatefulWidget {
   final String nombre;
   final double pendiente;
+
+  /// Lo que este entrenador YA tiene recogido y aún sin
+  /// aplicar (su exceso del libro C1): el diálogo lo
+  /// nombra para que registrar otra recogida sea una
+  /// decisión informada, no un duplicado a ciegas
+  /// (ARGON-138 P3-A1). 0 = nada recogido sin aplicar.
+  final double sinAplicar;
   const DialogoRegistrarRecogida(
-      {super.key, required this.nombre, required this.pendiente});
+      {super.key,
+      required this.nombre,
+      required this.pendiente,
+      this.sinAplicar = 0});
 
   @override
   State<DialogoRegistrarRecogida> createState() =>
@@ -149,6 +198,12 @@ class _DialogoRegistrarRecogidaState
           Text(
               'Pendiente visible: ${fmtMonto(widget.pendiente)} CUP',
               style: AppTexto.cuerpo),
+          if (widget.sinAplicar > 0.01)
+            Text(
+                'Ya recogido sin aplicar: '
+                '${fmtMonto(widget.sinAplicar)} CUP — se '
+                'descuenta cuando sincronice sus pagos.',
+                style: AppTexto.cuerpo),
           const SizedBox(height: 12),
           CampoTexto(
             controller: _montoCtrl,
@@ -158,9 +213,18 @@ class _DialogoRegistrarRecogidaState
           ),
           const SizedBox(height: 8),
           const Text(
-            'Si el monto supera el pendiente visible, se guarda '
-            'como recogida anticipada: el pendiente quedará en '
-            'negativo hasta que el entrenador sincronice sus pagos.',
+            // ARGON-138 P3-M2: el texto viejo decía que el
+            // pendiente «quedará en negativo», contra el
+            // diseño aprobado (piso 0 + «Recogido sin
+            // aplicar», nunca negativo) y contra la hoja de
+            // arqueo y «Pendiente a recoger». La frase es la
+            // de la hoja: el exceso es anticipada y se
+            // descuenta solo al sincronizar.
+            'Si el monto supera el pendiente visible, el exceso '
+            'queda como recogida anticipada («Recogido sin '
+            'aplicar») y se descuenta solo cuando el entrenador '
+            'sincronice sus pagos. El pendiente nunca queda en '
+            'negativo.',
             style: AppTexto.metadato,
           ),
         ],
@@ -197,12 +261,14 @@ Future<bool> mostrarRegistrarRecogida(
   required int trainerId,
   required String nombre,
   required double pendiente,
+  double sinAplicar = 0,
 }) async {
   final montoTexto = await showDialog<String>(
     context: context,
     builder: (ctx) => DialogoRegistrarRecogida(
       nombre: nombre,
       pendiente: pendiente,
+      sinAplicar: sinAplicar,
     ),
   );
   if (montoTexto == null || !context.mounted) return false;
@@ -237,13 +303,40 @@ Future<bool> mostrarRegistrarRecogida(
   return true;
 }
 
+/// PURO: el subtítulo de una fila del selector. Quien ya
+/// entregó dinero en mano lo dice («Recogido sin
+/// aplicar»), aunque su pendiente sea cero: el «Sin
+/// pendiente» a secas escondía la recogida ya registrada
+/// e invitaba a duplicarla (ARGON-138 P3-A1).
+String subtituloOpcionRecogida(double pendiente, double sinAplicar) {
+  final sin = sinAplicar > 0.01
+      ? 'Recogido sin aplicar: ${fmtMonto(sinAplicar)} CUP'
+      : null;
+  if (pendiente > 0.01) {
+    return sin == null
+        ? 'Pendiente: ${fmtMonto(pendiente)} CUP'
+        : 'Pendiente: ${fmtMonto(pendiente)} CUP · $sin';
+  }
+  return sin ?? 'Sin pendiente';
+}
+
 /// Selector de entrenador para registrar una recogida sin
 /// tarjeta previa: lista el roster COMPLETO (también quien
 /// aún no subió ningún pago, con «Sin pendiente»).
 class DialogoSelectorRecogida extends StatelessWidget {
   final List<({int telegramId, String nombre, double pendiente})>
       opciones;
-  const DialogoSelectorRecogida({super.key, required this.opciones});
+
+  /// «Recogido sin aplicar» por entrenador (telegramId →
+  /// monto): la fila de quien ya entregó dinero en mano
+  /// lo DICE, en vez de esconderlo tras un «Sin
+  /// pendiente» (ARGON-138 P3-A1). Vacío = nadie tiene
+  /// exceso (o el llamador no lo cargó).
+  final Map<int, double> sinAplicarPorTid;
+  const DialogoSelectorRecogida(
+      {super.key,
+      required this.opciones,
+      this.sinAplicarPorTid = const {}});
 
   @override
   Widget build(BuildContext context) {
@@ -277,9 +370,8 @@ class DialogoSelectorRecogida extends StatelessWidget {
                 ),
               ),
               title: Text(o.nombre),
-              subtitle: Text(o.pendiente > 0.01
-                  ? 'Pendiente: ${fmtMonto(o.pendiente)} CUP'
-                  : 'Sin pendiente'),
+              subtitle: Text(subtituloOpcionRecogida(
+                  o.pendiente, sinAplicarPorTid[o.telegramId] ?? 0)),
               onTap: () => Navigator.pop(context, o),
             ),
         ],
@@ -299,6 +391,13 @@ class DialogoSelectorRecogida extends StatelessWidget {
 /// entrenadores en el teléfono).
 Future<({int telegramId, String nombre, double pendiente})?>
     mostrarSelectorRecogida(BuildContext context) async {
+  // ARGON-138 P3-B1: guarda de rol en el propio helper
+  // compartido (defensa en profundidad): la escritura ya
+  // se protegía sola y cada pantalla guardaba la puerta,
+  // pero el helper cargaba roster y pendientes sin mirar
+  // el rol — una puerta futura sin guarda habría ofrecido
+  // el flujo entero a un no-dueño.
+  if (!AuthService().isOwner) return null;
   final opciones = await cargarOpcionesRecogida();
   if (!context.mounted) return null;
   if (opciones.isEmpty) {
@@ -308,9 +407,12 @@ Future<({int telegramId, String nombre, double pendiente})?>
         significado: SignificadoChip.alerta);
     return null;
   }
+  final sinAplicar = await recogidoSinAplicarPorEntrenador();
+  if (!context.mounted) return null;
   return showDialog<({int telegramId, String nombre, double pendiente})>(
     context: context,
-    builder: (ctx) => DialogoSelectorRecogida(opciones: opciones),
+    builder: (ctx) => DialogoSelectorRecogida(
+        opciones: opciones, sinAplicarPorTid: sinAplicar),
   );
 }
 
@@ -318,10 +420,12 @@ Future<({int telegramId, String nombre, double pendiente})?>
 /// selector de entrenador (también quien no debe nada)
 /// → diálogo de monto → op C1 con marca anticipada.
 /// Devuelve true si la recogida quedó registrada (la
-/// pantalla que llama recarga su lista). Las guardas de
-/// dueño y el candado anti-doble-toque viven en cada
-/// pantalla, como en el resto de puertas. Lo comparten
-/// «Pendiente a recoger», la pestaña Caja de Mi Caja y
+/// pantalla que llama recarga su lista). El candado
+/// anti-doble-toque vive en cada pantalla, como en el
+/// resto de puertas; la guarda de dueño vive en cada
+/// pantalla Y en el propio flujo (ARGON-138 P3-B1). Lo
+/// comparten «Pendiente a recoger», la pestaña Caja de
+/// Mi Caja y
 /// «Caja de hoy»: el caso pendiente = 0 no puede depender
 /// de que una sola pantalla lo ofrezca (campo 2026-11-20:
 /// en Caja y en Caja de hoy el entrenador sin pendiente
@@ -329,13 +433,24 @@ Future<({int telegramId, String nombre, double pendiente})?>
 /// no tenía puerta).
 Future<bool> registrarRecogidaDesdeRoster(
     BuildContext context) async {
+  // ARGON-138 P3-B1: la guarda de rol vive también aquí,
+  // en la entrada del flujo completo (ver
+  // mostrarSelectorRecogida).
+  if (!AuthService().isOwner) return false;
   final opcion = await mostrarSelectorRecogida(context);
   if (opcion == null || !context.mounted) return false;
+  // ARGON-138 P3-A1: el diálogo de monto nombra lo que
+  // este entrenador ya tiene recogido sin aplicar.
+  final sinAplicar =
+      (await recogidoSinAplicarPorEntrenador())[opcion.telegramId] ??
+          0;
+  if (!context.mounted) return false;
   return mostrarRegistrarRecogida(
     context,
     trainerId: opcion.telegramId,
     nombre: opcion.nombre,
     pendiente: opcion.pendiente,
+    sinAplicar: sinAplicar,
   );
 }
 
