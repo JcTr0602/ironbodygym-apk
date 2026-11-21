@@ -768,8 +768,10 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     // la carga, no una re-lectura de sesión en cada build.
     final esDueno = _esDueno;
     final opsHoy = _ops.where((o) => _diaOp(o) == hoy).length;
-    final pendientes =
-        _ops.where((o) => '${o['estado']}' == 'pendiente').length;
+    // DES-PR-08 (aprobada por Jc 2026-11-21): el conteo
+    // de pendientes de sync SALE del resumen — vive solo
+    // en el SyncBanner de esta misma pantalla (el hecho
+    // se dice una sola vez).
 
     // v1.6.0: la lista respeta el filtro elegido (por defecto
     // «Otros y alertas»); esto solo filtra la presentación por
@@ -840,8 +842,11 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
                         // hoy ya cargadas, M = las de hoy que
                         // existen. Antes decía «N operaciones
                         // hoy» contando solo las 100 cargadas.
-                        'Viendo $opsHoy de $_totalHoy de hoy · '
-                        '$pendientes pendientes de sync',
+                        // DES-PR-08: solo «Viendo N de M de
+                        // hoy» (el conteo honesto FB-16 se
+                        // conserva); los pendientes, en el
+                        // banner y solo en el banner.
+                        'Viendo $opsHoy de $_totalHoy de hoy',
                         style: AppTexto.subtitulo,
                       ),
                     ),

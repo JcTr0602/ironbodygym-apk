@@ -248,6 +248,43 @@ class _SeccionActividadAppClientesState
     if (_clienteId != null) await _consultar(++_generacion);
   }
 
+  /// DES-PR-12 (aprobada por Jc 2026-11-21): el rango
+  /// deja de ser una fila permanente de ChoiceChip sobre
+  /// el contenido — va plegado tras el botón «Rango: X»
+  /// con su hoja, como los filtros de Auditoría. El
+  /// estado se sigue leyendo de un vistazo en el botón.
+  Widget _botonRango() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        icon: const Icon(Icons.date_range_rounded, size: 18),
+        label: Text('Rango: ${_rango.etiqueta}'),
+        onPressed: () async {
+          final elegido = await showModalBottomSheet<RangoFb23>(
+            context: context,
+            builder: (ctx) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final r in RangoFb23.values)
+                    ListTile(
+                      title: Text(r.etiqueta),
+                      trailing: r == _rango
+                          ? const Icon(Icons.check_rounded,
+                              color: AppColores.naranja)
+                          : null,
+                      onTap: () => Navigator.of(ctx).pop(r),
+                    ),
+                ],
+              ),
+            ),
+          );
+          if (elegido != null) await _cambiarRango(elegido);
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // La misma compuerta que la Auditoría actual: sin
@@ -277,19 +314,10 @@ class _SeccionActividadAppClientesState
           ),
           const SizedBox(height: AppEspacio.md),
           // 1.30 (Oleada 10, FICHA-08): con cliente fijo
-          // no hay selector — solo los chips de rango.
+          // no hay selector de persona — solo el rango
+          // (DES-PR-12: plegado en su botón).
           if (widget.clienteIdFijo != null)
-            Wrap(
-              spacing: AppEspacio.sm,
-              children: [
-                for (final r in RangoFb23.values)
-                  ChoiceChip(
-                    label: Text(r.etiqueta),
-                    selected: _rango == r,
-                    onSelected: (_) => _cambiarRango(r),
-                  ),
-              ],
-            )
+            _botonRango()
           else if (_cargandoLista)
             const SkeletonLista(items: 1)
           else if (_clientes.isEmpty)
@@ -309,17 +337,7 @@ class _SeccionActividadAppClientesState
               alCambiar: _elegir,
             ),
             const SizedBox(height: AppEspacio.sm),
-            Wrap(
-              spacing: AppEspacio.sm,
-              children: [
-                for (final r in RangoFb23.values)
-                  ChoiceChip(
-                    label: Text(r.etiqueta),
-                    selected: _rango == r,
-                    onSelected: (_) => _cambiarRango(r),
-                  ),
-              ],
-            ),
+            _botonRango(),
           ],
           if (_clienteId != null) ...[
             const SizedBox(height: AppEspacio.md),

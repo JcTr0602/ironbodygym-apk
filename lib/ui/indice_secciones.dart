@@ -204,6 +204,44 @@ class PuertaTodasSecciones extends StatelessWidget {
   }
 }
 
+/// DES-PR-06 (aprobada por Jc 2026-11-21): la puerta
+/// FINA a «Todas las secciones» — una fila corta sin
+/// tarjeta, para el sitio fijo bajo la línea de contexto
+/// de la principal. La tarjeta completa
+/// ([PuertaTodasSecciones]) se conserva al final del
+/// scroll; esta es la puerta que se encuentra sin bajar.
+class PuertaTodasSeccionesFina extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const PuertaTodasSeccionesFina({super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppEspacio.xs),
+        child: Row(
+          children: [
+            const Icon(Icons.grid_view_rounded,
+                size: 20, color: AppColores.naranja),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Text('Todas las secciones',
+                  style: AppTexto.cuerpo
+                      .copyWith(fontWeight: FontWeight.w600)),
+            ),
+            Icon(Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColores.textoSecundario(context)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// La pantalla del índice: los 8 grupos del catálogo
 /// con sus funciones, navegables sin teclear nada.
 /// Cada fila resuelve por el resolvedor único de la
@@ -222,9 +260,24 @@ class PuertaTodasSecciones extends StatelessWidget {
 /// que la caché de 30 s expirara. Sin cerrar, el
 /// refresco de Home corre cuando el índice se cierra
 /// de verdad, con todo el trabajo del destino ya
-/// hecho.
-class IndiceSeccionesScreen extends StatelessWidget {
+/// hecho. (La estructura de grupos plegados en una
+/// tarjeta por grupo es DES-PR-06/07; el contrato
+/// cerrarActual: false se conserva en cada fila.)
+class IndiceSeccionesScreen extends StatefulWidget {
   const IndiceSeccionesScreen({super.key});
+
+  @override
+  State<IndiceSeccionesScreen> createState() =>
+      _IndiceSeccionesScreenState();
+}
+
+class _IndiceSeccionesScreenState
+    extends State<IndiceSeccionesScreen> {
+  /// DES-PR-07 (aprobada por Jc 2026-11-21): grupos
+  /// plegados por índice; el primero no se pliega nunca
+  /// (es la entrada del índice) y todos nacen desplegados
+  /// — el pliegue es del lector, no un escondite.
+  final Set<int> _plegados = {};
 
   @override
   Widget build(BuildContext context) {
@@ -252,39 +305,103 @@ class IndiceSeccionesScreen extends StatelessWidget {
             'en un solo lugar.',
             style: AppTexto.secundario,
           ),
-          for (final g in grupos) ...[
-            EncabezadoSeccion(titulo: g.titulo.toUpperCase()),
-            for (final f in g.funciones) ...[
+          for (var gi = 0; gi < grupos.length; gi++) ...[
+            // La cabecera del grupo: en los grupos 2..n es
+            // también su pliegue (chevron + toque).
+            InkWell(
+              onTap: gi == 0
+                  ? null
+                  : () => setState(() {
+                        if (!_plegados.remove(gi)) {
+                          _plegados.add(gi);
+                        }
+                      }),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: EncabezadoSeccion(
+                        titulo: grupos[gi].titulo.toUpperCase()),
+                  ),
+                  if (gi > 0)
+                    Icon(
+                        _plegados.contains(gi)
+                            ? Icons.expand_more_rounded
+                            : Icons.expand_less_rounded,
+                        size: 20,
+                        color:
+                            AppColores.textoSecundario(context)),
+                ],
+              ),
+            ),
+            // DES-PR-07: UNA tarjeta por grupo, con las
+            // filas separadas por Divider — fuera las ~72
+            // tarjetas sueltas.
+            if (!_plegados.contains(gi))
               Tarjeta(
-                key: ValueKey('indice-${f.id}'),
-                onTap: () => abrirFuncionLupa(context, f.id,
-                    cerrarActual: false),
-                child: Row(
+                padding: EdgeInsets.zero,
+                child: Column(
                   children: [
-                    IconoModuloBadge.naranja(f.icono,
-                        tamanoIcono: 26),
-                    const SizedBox(width: AppEspacio.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          Text(f.titulo,
-                              style: AppTexto.subtitulo),
-                          if (f.detalle != null) ...[
-                            const SizedBox(height: 2),
-                            Text(f.detalle!,
-                                style: AppTexto.secundario),
-                          ],
-                        ],
+                    for (var fi = 0;
+                        fi < grupos[gi].funciones.length;
+                        fi++) ...[
+                      if (fi > 0)
+                        const Divider(
+                            height: 1,
+                            indent: AppEspacio.lg,
+                            endIndent: AppEspacio.lg),
+                      InkWell(
+                        key: ValueKey(
+                            'indice-${grupos[gi].funciones[fi].id}'),
+                        onTap: () => abrirFuncionLupa(
+                            context, grupos[gi].funciones[fi].id,
+                            cerrarActual: false),
+                        child: Padding(
+                          padding: const EdgeInsets.all(
+                              AppEspacio.md),
+                          child: Row(
+                            children: [
+                              IconoModuloBadge.naranja(
+                                  grupos[gi].funciones[fi].icono,
+                                  tamanoIcono: 26),
+                              const SizedBox(
+                                  width: AppEspacio.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                        grupos[gi]
+                                            .funciones[fi]
+                                            .titulo,
+                                        style:
+                                            AppTexto.subtitulo),
+                                    if (grupos[gi]
+                                            .funciones[fi]
+                                            .detalle !=
+                                        null) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                          grupos[gi]
+                                              .funciones[fi]
+                                              .detalle!,
+                                          style: AppTexto
+                                              .secundario),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                  Icons.chevron_right_rounded),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: AppEspacio.sm),
-            ],
+            const SizedBox(height: AppEspacio.sm),
           ],
         ],
       ),

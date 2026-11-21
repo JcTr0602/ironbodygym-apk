@@ -491,6 +491,11 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
     );
   }
 
+  /// DES-PR-12 (aprobada por Jc 2026-11-21): el período
+  /// deja de ser una fila permanente de ChoiceChip — va
+  /// plegado tras el botón «Período: X» con su hoja, como
+  /// los filtros de Auditoría. Elegir «Rango» abre el
+  /// selector de fechas de siempre.
   Widget _selectorPeriodo() {
     const modos = {
       'dia': 'Día',
@@ -498,23 +503,43 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       'mes': 'Mes',
       'rango': 'Rango',
     };
-    return Wrap(
-      spacing: 8,
-      children: [
-        for (final e in modos.entries)
-          ChoiceChip(
-            label: Text(e.value),
-            selected: _modo == e.key,
-            onSelected: (_) async {
-              if (e.key == 'rango') {
-                await _elegirRango();
-              } else {
-                setState(() => _modo = e.key);
-                await _cargar();
-              }
-            },
-          ),
-      ],
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        icon: const Icon(Icons.date_range_rounded, size: 18),
+        label: Text('Período: ${modos[_modo] ?? _modo}'),
+        onPressed: () async {
+          final elegido = await showModalBottomSheet<String>(
+            context: context,
+            builder: (ctx) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final e in modos.entries)
+                    ListTile(
+                      title: Text(e.value),
+                      trailing: e.key == _modo
+                          ? const Icon(Icons.check_rounded,
+                              color: AppColores.naranja)
+                          : null,
+                      onTap: () => Navigator.of(ctx).pop(e.key),
+                    ),
+                ],
+              ),
+            ),
+          );
+          if (elegido == null) return;
+          // «Rango» reabre el selector de fechas aunque
+          // ya sea el modo activo (cambiar las fechas).
+          if (elegido == _modo && elegido != 'rango') return;
+          if (elegido == 'rango') {
+            await _elegirRango();
+          } else {
+            setState(() => _modo = elegido);
+            await _cargar();
+          }
+        },
+      ),
     );
   }
 

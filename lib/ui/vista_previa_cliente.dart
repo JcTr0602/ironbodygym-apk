@@ -332,7 +332,21 @@ class _VistaPreviaClienteScreenState
     return Scaffold(
       backgroundColor: _grafito,
       appBar: AppBar(
-        title: Text('Vista previa: ${widget.nombreCliente}'),
+        // DES-PR-10 (aprobada por Jc 2026-11-21): el
+        // título es fijo («Vista previa») y el nombre va
+        // como subtítulo — con nombres largos el título
+        // compuesto se cortaba y no se leía ni el rótulo.
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Vista previa'),
+            Text(widget.nombreCliente,
+                style: const TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w400),
+                overflow: TextOverflow.ellipsis),
+          ],
+        ),
         backgroundColor: _grafito,
         foregroundColor: Colors.white,
         bottom: _cargando || _error != null
