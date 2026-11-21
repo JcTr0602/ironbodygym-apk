@@ -35,6 +35,7 @@ import 'diseno.dart';
 import 'primitivas.dart';
 import 'reporte_margenes.dart';
 import 'suplementos.dart';
+import 'tarjetas_wa.dart';
 import 'venta_suplemento.dart';
 import 'widgets.dart';
 import '../errores_sync.dart';
@@ -894,15 +895,37 @@ Future<void> compartirSuplemento(BuildContext context,
     }
     archivo ??=
         await FotoCache.instance.obtener(s['foto_storage'] as String?);
-    if (archivo != null) {
-      await Share.shareXFiles([XFile(archivo.path)],
-          text: texto);
-    } else {
-      await Share.share(texto);
-    }
+    // DES-TI-03 (aprobada por Jc 2026-11-21): lo que sale
+    // es la TARJETA PÓSTER del producto (lienzo de la casa
+    // con logo, foto, nombre, presentación y precio), no
+    // la foto cruda; el texto de arriba la acompaña, como
+    // en el comprobante de venta.
+    if (!context.mounted) return;
+    await mostrarCompartirTarjetaWa(
+      context,
+      tarjeta: TarjetaWaProducto(
+        nombre: nombre,
+        presentacion: desc,
+        precio: precio,
+        moneda: moneda,
+        equivalenteCup: cup.isEmpty
+            ? null
+            : '≈ ${fmtMonto(precioOficialEn('CUP', precio, tasaUsd)!)} CUP',
+        foto: archivo,
+      ),
+      texto: texto,
+      nombreArchivo: 'tarjeta_suplemento',
+    );
   } catch (_) {
-    if (context.mounted) {
-      mostrarSnack(context, 'No se pudo compartir', significado: SignificadoChip.error);
+    // Si ni el diálogo de la tarjeta abrió, el texto solo
+    // sigue siendo mejor que nada.
+    try {
+      await Share.share(texto);
+    } catch (_) {
+      if (context.mounted) {
+        mostrarSnack(context, 'No se pudo compartir',
+            significado: SignificadoChip.error);
+      }
     }
   }
 }
