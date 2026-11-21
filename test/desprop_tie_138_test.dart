@@ -24,6 +24,8 @@
 ///   campo CLIENTE con el candado de la casa, sin emoji.
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/ui/centro_compras.dart';
@@ -225,5 +227,45 @@ void main() {
     // El importe sigue oculto (X4-04 intacto).
     expect(find.textContaining('600'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ARGON-RESTO-C (C7) · la tarjeta del producto con '
+      'la foto CORRUPTA cae al panel de marca, sin error',
+      (tester) async {
+    await jornadaPreparar(tester);
+    jornadaViewport(tester);
+    // La E/S real va en runAsync: dentro de la zona
+    // falsa del test, un await de disco puede no
+    // completar nunca (cuelgue cazado al re-correr
+    // bajo contención: timeout de 10 min).
+    final dir = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('tie_c7'));
+    final rota = File('${dir!.path}/producto_roto.jpg');
+    await tester.runAsync(() => rota.writeAsString('esto no es una imagen'));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: TarjetaWaProducto(
+            nombre: 'Proteína Whey 2 lb',
+            presentacion: 'Suero de leche, sabor chocolate',
+            precio: 2500,
+            moneda: 'CUP',
+            foto: rota,
+          ),
+        ),
+      ),
+    ));
+    await jornadaDrenar(tester, vueltas: 6);
+    // El panel de marca (el icono de inventario sobre el
+    // panel suave): el mismo que pinta sin foto.
+    expect(find.byIcon(Icons.inventory_2_rounded),
+        findsOneWidget,
+        reason: 'la foto que no decodifica cae al panel '
+            'de marca vía errorBuilder');
+    expect(find.text('Proteína Whey 2 lb'), findsOneWidget);
+    expect(tester.takeException(), isNull,
+        reason: 'ninguna FlutterError de imagen queda '
+            'reportada sin manejar');
   });
 }
