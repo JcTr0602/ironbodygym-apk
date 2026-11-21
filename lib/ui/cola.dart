@@ -1883,7 +1883,10 @@ class _ColaScreenState extends State<ColaScreen> {
       // héroe o la Salud). Y si el detalle trae un error de
       // corrida vigente — la bajada rota con la subida sana
       // del caso de Jc — la tarjeta lo dice y pierde el
-      // verde triunfal.
+      // verde triunfal. 1.38: lo que dice es el ESTADO (la
+      // pierna no está al día), no la causa: la causa se
+      // pinta una sola vez, en la banda de alerta del
+      // panel (ver la línea «Ojo:» de abajo).
       final errorVigente = _textoErrorVisible;
       // Fase 1 (SYNC-08): el aviso nombra la pierna REAL del
       // error vigente (la trae detalle()): con un error de
@@ -1958,8 +1961,16 @@ class _ColaScreenState extends State<ColaScreen> {
             if (errorVigente != null) ...[
               const SizedBox(height: 4),
               Text(
-                '⚠️ Ojo: $avisoPierna. '
-                '$errorVigente',
+                // 1.38 (campo 2026-11-20, «Aquí se repite»):
+                // aquí va SOLO el estado — la pierna no está
+                // al día — SIN el texto de la causa. La causa
+                // la dice UNA sola vez la banda de alerta de
+                // este mismo panel (la tarjeta roja de abajo),
+                // que pinta el mismo _textoErrorVisible:
+                // repetirla aquí dejaba dos tarjetas
+                // adyacentes con el mismo texto palabra por
+                // palabra y la misma hora.
+                '⚠️ Ojo: $avisoPierna.',
                 style: AppTexto.cuerpo,
               ),
             ],
@@ -1998,8 +2009,12 @@ class _ColaScreenState extends State<ColaScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Tienes $_totalPendientes operación'
-            '${_totalPendientes == 1 ? '' : 'es'} por subir'
+            // ARGON-138 P4-B1 (corrección cazada por el 4.º
+            // caso): el plural salía «operaciónes» — la base
+            // con tilde más el sufijo «es». La palabra entera
+            // por número: operación / operaciones.
+            'Tienes $_totalPendientes '
+            '${_totalPendientes == 1 ? 'operación' : 'operaciones'} por subir'
             '${masAntigua != null ? ' · la más antigua es de ${hace(masAntigua)}' : ''}.',
             style: AppTexto.cuerpo
                 .copyWith(fontWeight: FontWeight.w600),
