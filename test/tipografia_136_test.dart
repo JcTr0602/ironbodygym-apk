@@ -107,6 +107,12 @@ void main() {
       // sitios (la cifra va con AppTexto.display y el pulso
       // con su rol); la excepción queda en CERO — cualquier
       // literal 36/21 nuevo en home.dart rompe el censo.
+      // Re-fijado en la integración 1.38: la restauración de
+      // la principal (pieza alcance, decisión de Jc del
+      // 2026-11-20: vuelve el diseño 1.36) trae de vuelta la
+      // composición de campo — la cifra héroe a 36 y el
+      // título del pulso a 21 — y la excepción vuelve a su
+      // conteo exacto de 2 sitios, ni uno más.
       final sitiosHome = {36.0, 21.0};
       var sitiosHomeVistos = 0;
       for (final f in _dartLib()) {
@@ -124,10 +130,12 @@ void main() {
           }
         }
       }
-      expect(sitiosHomeVistos, 0,
-          reason: 'la excepción de home.dart quedó en cero '
-              'con HOME-D5 (137-46): ningún sitio de '
-              'composición usa ya los literales 36/21');
+      expect(sitiosHomeVistos, 2,
+          reason: 'la excepción de home.dart vuelve a sus 2 '
+              'sitios con la restauración 1.38 de la principal '
+              '(diseño 1.36, decisión de Jc 2026-11-20): la '
+              'cifra héroe a 36 y el título del pulso a 21; '
+              'un tercer sitio rompería el censo');
       expect(fallos, isEmpty, reason: fallos.join('\n'));
     });
 
@@ -165,6 +173,11 @@ void main() {
       // tipografía w800 ni siquiera existe en Barlow: era el
       // error E-tipografía de la adjudicación HOME); la
       // excepción queda en CERO.
+      // Re-fijado en la integración 1.38: la restauración de
+      // la principal (diseño 1.36, decisión de Jc 2026-11-20)
+      // devuelve los dos sitios de composición con su w800
+      // por copyWith; la excepción vuelve al conteo exacto
+      // de 2 y w900 sigue prohibido en todas partes.
       var w800Home = 0;
       for (final f in _dartLib()) {
         if (excepciones.contains(f.path)) continue;
@@ -180,9 +193,11 @@ void main() {
         expect(t.contains('FontWeight.w900'), isFalse,
             reason: '${f.path} pide w900');
       }
-      expect(w800Home, 0,
-          reason: 'la excepción de home.dart quedó en cero '
-              'con HOME-D5 (137-46): cero w800 en la principal');
+      expect(w800Home, 2,
+          reason: 'la excepción de home.dart vuelve a sus 2 '
+              'sitios con la restauración 1.38 de la principal '
+              '(diseño 1.36): cifra héroe y título del pulso; '
+              'un tercer w800 en la principal rompería el censo');
     });
 
     test('el 600 de Barlow tiene uso declarado: pinDigitos', () {
