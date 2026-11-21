@@ -31,6 +31,8 @@ import 'cierre_sesion.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../tiempo.dart';
+import '../tipos_pago.dart';
+import 'transferencia.dart';
 import 'buzon_dueno.dart';
 import 'horario_gym.dart';
 import 'reservas.dart';
@@ -571,6 +573,21 @@ class _HomeScreenState extends State<HomeScreen>
   /// contexto inventado.
   String _lineaContexto = '';
 
+  /// 1.38 (CAMPO-G16): los datos para transferir que
+  /// enseña la puerta de la principal (solo lectura),
+  /// leídos de los ajustes locales en cada _cargar — la
+  /// MISMA fuente defensiva del cobro (dialogo_pago la
+  /// lee de getAjustes al abrir): el espejo local del
+  /// teléfono, que un pull vacío nunca borra. Sin
+  /// tarjetas configuradas la puerta no se monta
+  /// (regla de la casa: filas en cero no aparecen).
+  Map<String, String> _datosTransferencia = const {};
+
+  /// 1.38 (CAMPO-G16): el precio de transferencia de
+  /// los ajustes, ya formateado, para la tarjeta de la
+  /// puerta (el mismo valor que usa el cobro).
+  String _montoTransferenciaTxt = '';
+
   /// v1.3.3: turnos abiertos sin resolver (fecha/franja anteriores).
   /// Sección "Turnos pendientes" (auditoría ChatGPT #2).
   List<Map<String, dynamic>> _turnosPendientes = [];
@@ -1068,6 +1085,26 @@ class _HomeScreenState extends State<HomeScreen>
     }
     _cargando = true;
     try {
+      // 1.38 (CAMPO-G16): los datos para transferir de
+      // la puerta de la principal, de los ajustes
+      // locales. Lectura defensiva aparte: si falla, la
+      // puerta no se monta y el resto de la principal
+      // carga igual (el cobro lee los ajustes por su
+      // cuenta al abrirse).
+      try {
+        final ajPuerta = await LocalDb.instance.getAjustes();
+        _datosTransferencia = <String, String>{
+          'bandec': '${ajPuerta['tarjeta_bandec'] ?? ''}'.trim(),
+          'bpa': '${ajPuerta['tarjeta_bpa'] ?? ''}'.trim(),
+          'movil': '${ajPuerta['movil_confirmacion'] ?? ''}'.trim(),
+          'titular': '${ajPuerta['titular'] ?? ''}'.trim(),
+        };
+        _montoTransferenciaTxt = fmtMonto(
+            montoAjusteTolerante(ajPuerta['transferencia']) ?? 2500);
+      } catch (e) {
+        AppLog.error('home', 'cargar_datos_transferencia_fallo',
+            d: '$e');
+      }
       // Lecturas independientes en paralelo (no secuenciales).
       final res = await Future.wait([
         vencenHoy(), // 0
@@ -1727,6 +1764,53 @@ class _HomeScreenState extends State<HomeScreen>
   /// sync honesto + diagnóstico del espejo + secciones por
   /// rol, con su cascada de entrada) y el Dock de acciones
   /// pegado al pie. El scroll lo recuerda PageStorageKey.
+  /// 1.38 (CAMPO-G16): el diálogo de la puerta «Datos
+  /// para transferir»: la tarjeta de solo lectura que ya
+  /// existe (la misma del cobro por transferencia), con
+  /// los datos de los ajustes locales. Sin cliente en
+  /// contexto: copiar funciona igual, y los botones de
+  /// WhatsApp/SMS avisan de que falta el móvil del
+  /// cliente — enviar con destinatario y monto vive en
+  /// el flujo de cobro, como hasta ahora. El contenido
+  /// es una Column SIN desplazable propio: DialogoApp
+  /// aporta el único (la lección de CAMPO-G15).
+  void _mostrarDatosTransferir() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Datos para transferir',
+        iconoTitulo: Icons.account_balance_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TarjetaDatosTransferir(
+              bandec: _datosTransferencia['bandec'] ?? '',
+              bpa: _datosTransferencia['bpa'] ?? '',
+              movil: _datosTransferencia['movil'] ?? '',
+              titular: _datosTransferencia['titular'] ?? '',
+              telefonoClienteWa: '',
+              montoTxt: _montoTransferenciaTxt,
+            ),
+            const SizedBox(height: AppEspacio.md),
+            const Text(
+              'Solo lectura. Para cambiarlos: '
+              'Administración → Datos bancarios '
+              '(solo el dueño).',
+              style: AppTexto.secundario,
+            ),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _cuerpoMostrador(bool esDueno) {
     final items = <Widget>[
       // Yunque 2.34 (B-3): si la base no abrió, eso va
@@ -1828,6 +1912,36 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       ),
       ..._seccionesMostrador(esDueno),
+      // 1.38 (CAMPO-G16): la puerta «Datos para
+      // transferir», al final del Mostrador y para
+      // TODOS los roles — los entrenadores son quienes
+      // la piden (Jc en campo, 2026-11-20: «deberían
+      // tener acceso a ver los datos de a donde se debe
+      // transferir de forma más rápida, como había
+      // antes»). Mismo patrón de puerta que la del
+      // índice, justo antes de ella. No va al Dock (es
+      // de acciones de cobro y Jc lo dejó tal cual:
+      // duplicaría) ni al índice (es solo del dueño,
+      // con guarda y test de completitud: los
+      // entrenadores no podrían entrar) ni a la franja
+      // de contexto (una línea de texto cuyo alto manda
+      // el texto desde G8: un icono sin rótulo no se
+      // descubre). Solo se monta con tarjetas
+      // configuradas y fuera del esqueleto de la
+      // primera carga, como la puerta del dueño.
+      if (!(_cargando && _lastFetch == null) &&
+          hayDatosTransferencia(
+              _datosTransferencia['bandec'] ?? '',
+              _datosTransferencia['bpa'] ?? ''))
+        KeyedSubtree(
+          key: const ValueKey('home-datos-transferir'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+            child: PuertaDatosTransferir(
+                onTap: _mostrarDatosTransferir),
+          ),
+        ),
       // 1.38 (alcance de secciones): la puerta
       // permanente al índice completo «Todas las
       // secciones», al final del Mostrador del dueño.
