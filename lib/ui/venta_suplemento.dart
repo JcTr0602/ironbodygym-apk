@@ -979,9 +979,12 @@ class _VentaSuplementoScreenState
                     children: [
                       Text('${widget.suplemento['nombre']}',
                           style: AppTexto.subtitulo),
-                      Text(
-                          'Oficial: ${_precioOficial.toStringAsFixed(2)} '
-                          '$_monedaSuplemento · $stock disp.',
+                      // DES-TI-05 (aprobada por Jc 2026-11-21):
+                      // el precio oficial se dice UNA vez — la
+                      // línea fija bajo «Cantidad y cobro» (el
+                      // invariante B3 de la 1.3.4) —; la tarjeta
+                      // del producto conserva nombre y stock.
+                      Text('$stock disp.',
                           style: AppTexto.secundario),
                     ],
                   ),
