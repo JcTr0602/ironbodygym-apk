@@ -1520,6 +1520,27 @@ bool esPagoAnulado(Map<String, dynamic> p, Set<int> anuladosEnCola) {
   return false;
 }
 
+/// PURO (1.38 · ARGON-137 M4): la parte de SUPLEMENTO de
+/// una op inscripcion_venta_suplemento, valorada EXACTO
+/// como la valora montoCobradoCupOp en su rama compuesta:
+/// 0 si no hay venta, si es fiada o si no es en CUP; si
+/// no, cantidad × precio. El suplemento se cobra SIEMPRE
+/// en efectivo (D-04: «el suplemento se cobra aparte, en
+/// efectivo»), aunque la inscripción vaya por
+/// transferencia — por eso Pago lo desglosa en su propio
+/// cobro en efectivo en vez de imputarlo al método de la
+/// inscripción.
+double suplementoDeInscripcionVentaOp(
+    Map<String, dynamic> payload) {
+  final v = payload['venta'];
+  if (v is! Map<String, dynamic>) return 0;
+  if (v['es_fiado'] == 1 || v['es_fiado'] == true) return 0;
+  if (LocalDb.monedaDe(v) != 'CUP') return 0;
+  final cant = (v['cantidad'] as num?)?.toDouble() ?? 0;
+  final precio = (v['precio'] as num?)?.toDouble() ?? 0;
+  return cant * precio;
+}
+
 /// v1.3.3: monto en CUP cobrado que representa una op encolada.
 /// Como [montoEfectivoOp] pero SIN filtrar por método de pago ni por
 /// entrega: para el KPI "Total cobrado" de Actividad reciente.

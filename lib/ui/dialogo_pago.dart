@@ -1205,7 +1205,10 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                 movil: datosTransferencia['movil'] ?? '',
                 titular: datosTransferencia['titular'] ?? '',
                 telefonoClienteWa: telefonoEfectivoWa(cliente),
-                montoTxt: fmtMonto(s.monto),
+                // 1.38 (ARGON-137 B6): monto aún en 0 (el
+                // Personalizado sin teclear) → sin importe
+                // en el mensaje, nunca «(0 CUP)».
+                montoTxt: s.monto > 0 ? fmtMonto(s.monto) : '',
               ),
               const SizedBox(height: 8),
               if (comprobanteRuta == null)
