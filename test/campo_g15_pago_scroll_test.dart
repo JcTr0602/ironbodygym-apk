@@ -266,7 +266,18 @@ void main() {
     // vista baja; una primera versión de este test la
     // usó de ancla y falló por el ancla, no por el
     // código — consta en el log «antes» del carril).
-    final ventana = find.byType(SingleChildScrollView).first;
+    // ARGON-RESTO-B (B1): el gesto se ancla en EL
+    // desplazable del diálogo y se AFIRMA que hay
+    // exactamente uno. Con `.first`, si el fantasma
+    // volviera (un segundo SingleChildScrollView dentro
+    // del diálogo, el defecto original de G15), el test
+    // podría anclarse en el bueno y pasar en falso.
+    final ventana = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(SingleChildScrollView));
+    expect(ventana, findsOneWidget,
+        reason: 'el diálogo de pago tiene UN solo '
+            'desplazable: el de DialogoApp');
     var alcanzado = false;
     for (var i = 0; i < 14 && !alcanzado; i++) {
       alcanzado = _aLaVista(bpaNumero) &&

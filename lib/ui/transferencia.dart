@@ -163,6 +163,16 @@ class TarjetaDatosTransferir extends StatelessWidget {
   /// Monto del cobro en curso, ya formateado ('2 500').
   final String montoTxt;
 
+  /// ARGON-RESTO-B (B3): la tarjeta se pinta SIN un
+  /// cliente en contexto (la puerta de la principal,
+  /// CAMPO-G16): no hay a quién enviarle nada, así que
+  /// los botones de envío no se pintan — antes salían
+  /// habilitados y al tocarlos la tarjeta rebotaba con
+  /// «El cliente no tiene un móvil válido en su ficha»,
+  /// un mensaje sin sentido fuera de una ficha. Copiar
+  /// los números se queda: es el uso real de la puerta.
+  final bool sinCliente;
+
   const TarjetaDatosTransferir({
     super.key,
     required this.bandec,
@@ -171,6 +181,7 @@ class TarjetaDatosTransferir extends StatelessWidget {
     required this.titular,
     required this.telefonoClienteWa,
     required this.montoTxt,
+    this.sinCliente = false,
   });
 
   Future<void> _copiar(
@@ -311,26 +322,30 @@ class TarjetaDatosTransferir extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: AppEspacio.sm),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.chat_rounded, size: 18),
-                label: const Text('WhatsApp'),
-                onPressed: () => _enviar(context, porWhatsapp: true),
+        // Sin cliente en contexto (sinCliente) la fila de
+        // envío no existe: no hay destinatario.
+        if (!sinCliente) ...[
+          const SizedBox(height: AppEspacio.sm),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.chat_rounded, size: 18),
+                  label: const Text('WhatsApp'),
+                  onPressed: () => _enviar(context, porWhatsapp: true),
+                ),
               ),
-            ),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.sms_rounded, size: 18),
-                label: const Text('SMS'),
-                onPressed: () => _enviar(context, porWhatsapp: false),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.sms_rounded, size: 18),
+                  label: const Text('SMS'),
+                  onPressed: () => _enviar(context, porWhatsapp: false),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     );
   }
