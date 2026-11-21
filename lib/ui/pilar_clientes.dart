@@ -102,12 +102,25 @@ class AccionesPilarClientes extends StatelessWidget {
     // que partirse: nunca se corta ni se apila. Las
     // acciones siguen a un toque y evidentes, y el
     // plegado al bajar no cambia.
+    // ARGON-RESTO-A (D1): sin densidad compacta ni
+    // objetivo encogido — con ambos, el botón de 40 dp
+    // nominales se renderizaba en 32. Hoy: 40 dp reales
+    // con objetivo acolchado. (D2): el estilo del botón
+    // con relleno NO se comparte con el de contorno: cada
+    // uno nace de su propio styleFrom.
     final estiloAccion = FilledButton.styleFrom(
       minimumSize: const Size(0, 40),
       padding:
-          const EdgeInsets.symmetric(horizontal: AppEspacio.md),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
+          const EdgeInsets.symmetric(horizontal: AppEspacio.sm),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      textStyle:
+          AppTexto.etiqueta.copyWith(fontWeight: FontWeight.w600),
+    );
+    final estiloAccionContorno = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding:
+          const EdgeInsets.symmetric(horizontal: AppEspacio.sm),
+      tapTargetSize: MaterialTapTargetSize.padded,
       textStyle:
           AppTexto.etiqueta.copyWith(fontWeight: FontWeight.w600),
     );
@@ -120,11 +133,21 @@ class AccionesPilarClientes extends StatelessWidget {
               key: ValueKey('clientes-acciones-plegadas'))
           : Padding(
               key: const ValueKey('clientes-acciones-plenas'),
+              // ARGON-RESTO-A (D1): el aire superior baja
+              // a xs — las acciones ya rinden su objetivo
+              // completo y la cabecera del Directorio
+              // conserva el presupuesto de G14.
               padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+                  AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
               child: Row(
                 children: [
                   Expanded(
+                    // ARGON-RESTO-A (D2): «Control de
+                    // Acceso» recibe más ancho que
+                    // «Inscribir» (flex 3 contra 2): a
+                    // 360 dp su rótulo se encogía a
+                    // ~10 px; hoy entra a tamaño natural.
+                    flex: 2,
                     child: FilledButton.icon(
                       key: const ValueKey('clientes-inscribir'),
                       onPressed: onInscribir,
@@ -149,10 +172,11 @@ class AccionesPilarClientes extends StatelessWidget {
                   if (esDueno) ...[
                     const SizedBox(width: AppEspacio.sm),
                     Expanded(
+                      flex: 3,
                       child: OutlinedButton.icon(
                         key: const ValueKey('clientes-acceso'),
                         onPressed: onAcceso,
-                        style: estiloAccion,
+                        style: estiloAccionContorno,
                         icon: const Icon(Icons.badge_rounded, size: 18),
                         label: const FittedBox(
                           fit: BoxFit.scaleDown,
