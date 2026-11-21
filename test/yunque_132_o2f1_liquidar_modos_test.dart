@@ -34,6 +34,7 @@ class _Falsas {
   double? esperadoCrear;
   double? entregadoRegistrar;
   int? tidRegistrar;
+  bool? anticipadaRegistrar;
 
   Future<({double cup, double usd})> pendienteArqueo(int tid) async =>
       (cup: 2000.0, usd: 0.0);
@@ -70,10 +71,15 @@ class _Falsas {
     required int entrenadorTelegramId,
     required double montoEntregado,
     required int autorDuenoId,
+    // Recogida sin pendiente (campo 2026-11-20): la
+    // costura declara la marca anticipada; esta falsa la
+    // acepta y la guarda para poder afirmarla.
+    bool permitirAnticipada = false,
   }) async {
     llamadasRegistrar++;
     tidRegistrar = entrenadorTelegramId;
     entregadoRegistrar = montoEntregado;
+    anticipadaRegistrar = permitirAnticipada;
     return 'uuid-entrega-falsa';
   }
 }
@@ -133,6 +139,13 @@ void main() {
     // salida de la hoja necesitan sus frames.
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
+    // La salida de la hoja tras el pop con resultado
+    // tarda más que esos 550 ms en dejar el árbol: se
+    // deja asentar. Sin esto, la expectativa de «hoja
+    // cerrada» falla aunque la operación se haya hecho
+    // (consta en el informe de la recogida sin
+    // pendiente, 2026-11-20).
+    await tester.pumpAndSettle();
   }
 
   testWidgets('modo cierre (defecto): deslizar llama a '
@@ -144,8 +157,13 @@ void main() {
     // El selector de modo está y el defecto es el cierre:
     // el esperado visible es el del arqueo (2000), no el
     // delta del libro (1500).
-    expect(find.text('Liquidación de cierre'), findsOneWidget);
-    expect(find.text('Entrega anticipada'), findsOneWidget);
+    // Las etiquetas del selector se acortaron en la 1.36
+    // (H-C2, 136-649: «Cierre» / «Entrega C1») y esta
+    // expectativa quedó vieja: el test llevaba rojo desde
+    // entonces en el árbol entregado (consta en el informe
+    // de la recogida sin pendiente, 2026-11-20).
+    expect(find.text('Cierre'), findsOneWidget);
+    expect(find.text('Entrega C1'), findsOneWidget);
     expect(find.textContaining('Pendiente confirmado'),
         findsOneWidget);
     expect(find.textContaining('2000'), findsWidgets);
@@ -170,7 +188,7 @@ void main() {
     final f = _Falsas();
     final caja = <ResultadoHojaArqueo?>[null];
     await abrirHoja(tester, f, caja);
-    await tester.tap(find.text('Entrega anticipada'));
+    await tester.tap(find.text('Entrega C1'));
     await tester.pump();
     // El esperado pasa a ser el delta del libro (1500).
     expect(find.textContaining('Pendiente en el libro de entregas'),

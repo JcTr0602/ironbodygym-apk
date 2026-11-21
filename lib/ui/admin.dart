@@ -1842,6 +1842,36 @@ class _AdminScreenState extends State<AdminScreen> {
     );
     if (notaTexto == null || !mounted) return;
     final nota = notaTexto.trim();
+    // 1.38 (ARGON-137 A2): la guarda H11 de «Pendiente a
+    // recoger» también aquí. confirmarEntregaPorIds marca
+    // los pagos entregados pero NO toca el resto del libro
+    // C1 ni los adelantos de la gaveta: con una recogida
+    // anticipada viva, confirmar desde Mi Caja dejaba el
+    // resto intacto y «Recogido sin aplicar» reaparecía
+    // como crédito fantasma sin pagos que lo cubran
+    // (descuadre de caja). Con resto o adelantos, la vía
+    // es el Arqueo, que sí consume el libro.
+    if (trainerId != null) {
+      final bloqueo =
+          await bloqueoConfirmarEntregaDirecta(trainerId);
+      if (!mounted) return;
+      if (bloqueo.bloqueado) {
+        mostrarSnack(
+            context,
+            bloqueo.porAdelantos
+                ? 'Este entrenador tiene adelantos en su pendiente. '
+                    'Confírmalo desde el Arqueo para que se descuenten '
+                    'bien.'
+                : 'Este entrenador tiene saldo de una recogida '
+                    'anticipada. Confírmalo desde el Arqueo para que '
+                    'el libro cuadre.',
+            significado: SignificadoChip.alerta);
+        await Navigator.of(context).push(
+            RutaIron(builder: (_) => const ArqueoScreen()));
+        if (mounted) await _cargar();
+        return;
+      }
+    }
     // 1.15 (Panel A2): confirmar SIEMPRE por listas de ids explícitas
     // (la pantalla empaqueta lo que muestra, nunca una orden ciega
     // por entrenador). Las listas las calcula idsPendientesEntrega
@@ -1900,6 +1930,24 @@ class _AdminScreenState extends State<AdminScreen> {
     try {
       await _registrarRecogidaImpl(
           trainerId: trainerId, nombre: nombre, pendiente: pendiente);
+    } finally {
+      _recogidaEnCurso = false;
+    }
+  }
+
+  // Recogida sin pendiente (campo 2026-11-20): la puerta
+  // general de «Caja de hoy» cuando no hay tarjetas (la
+  // lista de pendientes está vacía): selector de roster
+  // completo y registro anticipado, el flujo compartido
+  // de recogida.dart. Mismas guardas que la puerta por
+  // tarjeta (solo dueño + anti-doble-toque).
+  Future<void> _registrarRecogidaGeneral() async {
+    if (!AuthService().isOwner) return;
+    if (_recogidaEnCurso) return;
+    _recogidaEnCurso = true;
+    try {
+      final ok = await registrarRecogidaDesdeRoster(context);
+      if (ok && mounted) await _cargar();
     } finally {
       _recogidaEnCurso = false;
     }
@@ -2874,6 +2922,7 @@ class _AdminScreenState extends State<AdminScreen> {
       getPend: () => _pend,
       onConfirmarEntrega: _confirmarEntrega,
       onRegistrarRecogida: _registrarRecogida,
+      onRegistrarRecogidaGeneral: _registrarRecogidaGeneral,
       onIr: _irYRecargar,
     );
   }

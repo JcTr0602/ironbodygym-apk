@@ -2076,6 +2076,40 @@ bool entregaC1Anulable(Map<String, dynamic> fila) {
   return monto > 0 && !entregaC1Anulada(fila);
 }
 
+/// PURO (1.38 · ARGON-137 A1): ¿la fila es una recogida
+/// EXACTA (resto 0, con ids) que el libro aún no consumió
+/// en una liquidación? Es el estado al que llega la
+/// recogida por el 100 % cuando el servidor marca sus ids
+/// entregados: la contribución del libro cae a 0 y, sin
+/// esta señal, el entrenador desaparecía de «Pendiente a
+/// recoger» con su «Anular recogida» dentro — la recogida
+/// quedaba inanulable desde la UI. Si TODOS sus ids ya los
+/// consumió una liquidación, la recogida quedó gastada
+/// por un cierre y el servidor rechazaría la anulación:
+/// no cuenta. Que los ids estén efectivamente marcados se
+/// deduce del invariante de contribucionLibroC1 (un id
+/// cubierto sin marcar sumaría su monto a la
+/// contribución): este predicado solo se consulta cuando
+/// la contribución ya es ≈ 0.
+bool filaRecogidaExactaAplicada(Map<String, dynamic> fila,
+    {required Set<String> liquidados}) {
+  if (!entregaC1Anulable(fila)) return false;
+  final resto = (fila['resto_sin_ids'] as num?)?.toDouble() ?? 0;
+  if (resto.abs() > 0.01) return false;
+  final ids = idsDeFilaEntregaC1(fila);
+  if (ids == null) return false;
+  var total = 0;
+  var consumidos = 0;
+  for (final e in ids.entries) {
+    for (final id in e.value) {
+      total++;
+      if (liquidados.contains('${e.key}:$id')) consumidos++;
+    }
+  }
+  if (total == 0) return false;
+  return consumidos < total;
+}
+
 /// IDs cubiertos por el libro C1 de un entrenador, como
 /// 'tabla:id'. Fusiona el libro local con el espejo (un teléfono
 /// que no registró la entrega la ve por el espejo). Las filas sin

@@ -52,6 +52,9 @@ import 'negocio.dart'
         contribucionLibroC1,
         idsCubiertosLibroC1,
         entregaC1Anulada,
+        entregaC1Anulable,
+        filaRecogidaExactaAplicada,
+        adelantosEnPendiente,
         idsLiquidados,
         esPendiente,
         esPagoAnulado,
@@ -254,6 +257,46 @@ Future<List<Map<String, dynamic>>> historialEntregasC1(
   filas.sort(
       (a, b) => '${b['creada_ts']}'.compareTo('${a['creada_ts']}'));
   return filas;
+}
+
+/// 1.38 (ARGON-137 A1): ¿el entrenador tiene una recogida
+/// exacta ya aplicada y aún anulable? Ver
+/// filaRecogidaExactaAplicada (negocio.dart). La usa
+/// «Pendiente a recoger» para no perder la tarjeta — y
+/// con ella el botón «Anular recogida» — cuando la
+/// contribución del libro cae a 0 tras aplicarse.
+Future<bool> tieneRecogidaExactaAplicada(int telegramId) async {
+  final liquidados = await idsLiquidados(telegramId);
+  for (final f in await historialEntregasC1(telegramId)) {
+    if (filaRecogidaExactaAplicada(f, liquidados: liquidados)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 1.38 (ARGON-137 A2): ¿la confirmación DIRECTA de la
+/// entrega (confirmarEntregaPorIds, la de Mi Caja) está
+/// bloqueada para este entrenador? Esa vía marca los
+/// pagos entregados pero NO consume el resto del libro
+/// C1 ni salda los adelantos de la gaveta: con una
+/// recogida anticipada viva (resto ≠ 0) o adelantos
+/// pendientes, confirmar por ahí dejaba el resto intacto
+/// y «Recogido sin aplicar» reaparecía como crédito
+/// fantasma sin pagos que lo cubran. La vía buena es el
+/// Arqueo, que sí consume el libro — es la guarda H11 de
+/// «Pendiente a recoger» (1.26.1), ahora compartida.
+Future<({bool bloqueado, bool porAdelantos})>
+    bloqueoConfirmarEntregaDirecta(int trainerId) async {
+  final adelantos = await adelantosEnPendiente(trainerId);
+  if (adelantos > 0.01) {
+    return (bloqueado: true, porAdelantos: true);
+  }
+  var resto = 0.0;
+  for (final f in await historialEntregasC1(trainerId)) {
+    resto += (f['resto_sin_ids'] as num?)?.toDouble() ?? 0;
+  }
+  return (bloqueado: resto.abs() > 0.01, porAdelantos: false);
 }
 
 /// 1.37 (H4): telegram_ids con ALGUNA fila en el libro C1

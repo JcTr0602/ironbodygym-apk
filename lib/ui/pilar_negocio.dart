@@ -65,6 +65,7 @@ import 'panel_permisos.dart';
 import 'panel_premios_hub.dart';
 import 'panel_resto_caja.dart';
 import 'pendiente.dart';
+import 'recogida.dart';
 import 'tarifas_especiales.dart';
 import 'turnos_hub.dart';
 import 'usuarios.dart';
@@ -426,6 +427,10 @@ class _TabCajaState extends State<_TabCaja> {
   List<Map<String, dynamic>> _pendientes = const [];
   bool _cargando = true;
   bool _fallo = false;
+  // Recogida sin pendiente (campo 2026-11-20): candado
+  // anti-doble-toque de la puerta de recogida de la
+  // pestaña (el patrón de las demás puertas de dinero).
+  bool _recogidaEnCurso = false;
 
   @override
   void initState() {
@@ -514,6 +519,74 @@ class _TabCajaState extends State<_TabCaja> {
     await _cargar();
   }
 
+  /// Recogida sin pendiente (campo 2026-11-20): la puerta
+  /// de la recogida en ESTA pestaña — visible siempre,
+  /// también cuando nadie debe nada. La lista de arriba
+  /// solo trae entrenadores CON pendiente y la hoja de
+  /// liquidar cuelga de sus tarjetas: el entrenador que
+  /// entrega en mano ANTES de subir sus pagos (o sin
+  /// deber nada) no aparecía en ningún sitio y su
+  /// recogida no se podía registrar desde Caja. El flujo
+  /// (selector de roster completo + diálogo + op C1 con
+  /// marca anticipada) es el compartido de recogida.dart,
+  /// el mismo de «Pendiente a recoger».
+  Future<void> _registrarRecogidaGeneral() async {
+    if (_recogidaEnCurso) return;
+    _recogidaEnCurso = true;
+    try {
+      final ok = await registrarRecogidaDesdeRoster(context);
+      if (ok && mounted) await _cargar();
+    } finally {
+      _recogidaEnCurso = false;
+    }
+  }
+
+  /// La tarjeta-puerta de la recogida (la misma forma que
+  /// la de «Pendiente a recoger»): no es una fila en cero
+  /// — es una ACCIÓN, y las acciones no desaparecen
+  /// cuando la lista está vacía.
+  Widget _entradaRecogida() {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.handshake_rounded,
+                  color: AppColores.naranja, size: 20),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('¿Te entregaron dinero en mano?',
+                    style: AppTexto.subtitulo),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Registra la recogida aunque el entrenador aún no '
+            'haya subido sus pagos: se descuenta solo cuando '
+            'sincronice.',
+            style: AppTexto.metadato,
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.handshake_rounded, size: 18),
+              label: const Text('Registrar recogida…'),
+              onPressed:
+                  _recogidaEnCurso ? null : _registrarRecogidaGeneral,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColores.textoNaranja(context),
+                side: const BorderSide(color: AppColores.naranja),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -596,6 +669,10 @@ class _TabCajaState extends State<_TabCaja> {
                 ),
               ),
             ),
+        const SizedBox(height: AppEspacio.md),
+        // Recogida sin pendiente (campo 2026-11-20): la
+        // puerta va SIEMPRE, haya o no lista de pendientes.
+        _entradaRecogida(),
         const SizedBox(height: AppEspacio.md),
         const EncabezadoSeccion(titulo: 'CAJA Y ARQUEO'),
         _enlace('Arqueo: detalle e historial',
