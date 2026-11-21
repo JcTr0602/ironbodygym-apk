@@ -893,7 +893,13 @@ class _PagoScreenState extends State<PagoScreen> {
         children: [
           // UI136-02: sin SyncBanner propio — el estado de sync
           // se dice una sola vez, en el marco (Regla 6).
-          _resumenDia(),
+          // DES-FL-04 (aprobada por Jc 2026-11-21): con el día
+          // aún sin cobros, el resumen en cero NO se pinta —
+          // «Aún no hay cobros hoy» de la sección de últimos
+          // cobros ya lo dice, una sola vez (Regla 4: los
+          // reportes en cero no aparecen) —; el resumen nace
+          // con el primer cobro.
+          if (_cobros.isNotEmpty) _resumenDia(),
           _ultimosCobros(),
           Padding(
             padding: const EdgeInsets.all(AppEspacio.md),
