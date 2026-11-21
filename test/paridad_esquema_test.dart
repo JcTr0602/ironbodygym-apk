@@ -105,7 +105,7 @@ void main() {
   });
 
   test('paridad onCreate(actual) vs onUpgrade(62→actual): '
-      'cadena v63–v76 en una sola comparación (X2-01)', () async {
+      'cadena v63–v77 en una sola comparación (X2-01)', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
@@ -117,10 +117,10 @@ void main() {
     } catch (_) {}
     await LocalDb.resetParaTest();
 
-    // BD-A: instalación limpia actual (v76).
+    // BD-A: instalación limpia actual (v77).
     final dbA = await LocalDb.instance.db;
     expect(await dbA.getVersion(), LocalDb.versionActual);
-    expect(LocalDb.versionActual, 76);
+    expect(LocalDb.versionActual, 77);
     final mapaA = await esquemaComoMapa(dbA);
     await LocalDb.resetParaTest();
 
@@ -139,6 +139,17 @@ void main() {
         isEmpty,
         reason: 'la reversión debe eliminar las columnas '
             'v64/v71 de comprobantes_pago');
+    // ARGON-USD-APP 1.2: la misma precondición para el
+    // delta v76 — sin ella, perder el DROP COLUMN de
+    // revertirBDaV62 dejaría el test verde sin ejercitar
+    // el paso oldV < 76.
+    final colsEntregas = await crudo
+        .rawQuery('PRAGMA table_info(entregas_efectivo)');
+    expect(
+        colsEntregas.map((c) => '${c['name']}'),
+        isNot(contains('moneda')),
+        reason: 'la reversión debe eliminar la columna '
+            'moneda de entregas_efectivo (v76)');
     final tablasRev = await crudo.rawQuery(
         "SELECT name FROM sqlite_master WHERE type='table'");
     final nombresTablasRev =
@@ -164,7 +175,7 @@ void main() {
             'el paso v75 garantiza');
     await crudo.close();
 
-    // Reabrir con LocalDb dispara el onUpgrade 62→76 real.
+    // Reabrir con LocalDb dispara el onUpgrade 62→77 real.
     final dbB = await LocalDb.instance.db;
     expect(await dbB.getVersion(), LocalDb.versionActual);
     final mapaB = await esquemaComoMapa(dbB);
@@ -172,7 +183,7 @@ void main() {
     final diffs = diffEsquemas(mapaA, mapaB);
     expect(diffs, isEmpty,
         reason: 'paridad de esquema rota en la cadena '
-            'v63–v76:\n${diffs.join('\n')}');
+            'v63–v77:\n${diffs.join('\n')}');
 
     await dbB.close();
   });
