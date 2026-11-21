@@ -117,6 +117,39 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
     await _cargar();
   }
 
+  /// DES-NE-08: enlace-puerta compacto (icono, texto,
+  /// contador opcional y chevron) de la fila de puertas
+  /// bajo el título del arqueo.
+  Widget _enlacePuerta({
+    required IconData icono,
+    required String texto,
+    int? contador,
+    required VoidCallback alTocar,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      onTap: alTocar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.xs, vertical: AppEspacio.sm),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icono,
+                color: AppColores.textoSecundario(context), size: 20),
+            const SizedBox(width: AppEspacio.xs),
+            Text(texto, style: AppTexto.cuerpo),
+            if (contador != null) ...[
+              const SizedBox(width: AppEspacio.xs),
+              ContadorBadge(numero: contador),
+            ],
+            const Icon(Icons.chevron_right_rounded, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
@@ -146,72 +179,51 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
           // SL-5 G07-2: fuera la banda de SyncBanner de esta
           // pantalla — la sync se dice UNA sola vez en la
           // cáscara/pilar (uso retirado; lo anota GC-2).
-          // T5 (1.20): entrada a la bandeja de diferencias
-          // de caja, con el conteo de expedientes abiertos.
-          // SL-5 G07-2: en cero NO se pinta (regla de filas
-          // en cero de Jc): sin expedientes abiertos, la
-          // tarjeta fija no apila sobre la lista.
-          if (_difAbiertas > 0)
+          // DES-NE-08 (aprobada por Jc 2026-11-21): las dos
+          // puertas dejan de ser tarjetas permanentes sobre
+          // la lista y forman UNA fila de dos enlaces
+          // compactos bajo el título (~70 dp ganados para
+          // la lista, que es el protagonista). «Diferencias
+          // de caja» conserva su criterio: solo sale con
+          // expedientes abiertos (T5/SL-5: en cero no se
+          // pinta); «Últimas liquidaciones» (M2-BC B5) es la
+          // vista única de liquidaciones.
           Padding(
             padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                AppEspacio.sm, AppEspacio.lg, 0),
-            child: Tarjeta(
-              onTap: () async {
-                await Navigator.of(context).push(
-                  RutaIron(
-                    builder: (_) => const DiferenciasCajaScreen(),
+                AppEspacio.xs, AppEspacio.lg, 0),
+            child: Row(
+              children: [
+                if (_difAbiertas > 0) ...[
+                  _enlacePuerta(
+                    icono: Icons.folder_open_rounded,
+                    texto: 'Diferencias de caja',
+                    contador: _difAbiertas,
+                    alTocar: () async {
+                      await Navigator.of(context).push(
+                        RutaIron(
+                          builder: (_) =>
+                              const DiferenciasCajaScreen(),
+                        ),
+                      );
+                      _cargar();
+                    },
                   ),
-                );
-                _cargar();
-              },
-              child: Row(
-                children: [
-                  Icon(Icons.folder_open_rounded,
-                      color: AppColores.textoSecundario(context),
-                      size: 28),
-                  const SizedBox(width: AppEspacio.sm),
-                  const Expanded(
-                    child: Text('Diferencias de caja',
-                        style: AppTexto.subtitulo),
-                  ),
-                  if (_difAbiertas > 0) ...[
-                    ContadorBadge(numero: _difAbiertas),
-                    const SizedBox(width: AppEspacio.sm),
-                  ],
-                  const Icon(Icons.chevron_right_rounded),
+                  const SizedBox(width: AppEspacio.md),
                 ],
-              ),
-            ),
-          ),
-          // (M2-BC B5) entrada a la vista única de
-          // liquidaciones (todos los entrenadores, con
-          // búsqueda por nombre y por mes).
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                AppEspacio.sm, AppEspacio.lg, 0),
-            child: Tarjeta(
-              onTap: () async {
-                await Navigator.of(context).push(
-                  RutaIron(
-                    builder: (_) =>
-                        const LiquidacionesHistorialScreen(),
-                  ),
-                );
-                _cargar();
-              },
-              child: Row(
-                children: [
-                  Icon(Icons.receipt_long_rounded,
-                      color: AppColores.textoSecundario(context),
-                      size: 28),
-                  const SizedBox(width: AppEspacio.sm),
-                  const Expanded(
-                    child: Text('Últimas liquidaciones',
-                        style: AppTexto.subtitulo),
-                  ),
-                  const Icon(Icons.chevron_right_rounded),
-                ],
-              ),
+                _enlacePuerta(
+                  icono: Icons.receipt_long_rounded,
+                  texto: 'Últimas liquidaciones',
+                  alTocar: () async {
+                    await Navigator.of(context).push(
+                      RutaIron(
+                        builder: (_) =>
+                            const LiquidacionesHistorialScreen(),
+                      ),
+                    );
+                    _cargar();
+                  },
+                ),
+              ],
             ),
           ),
           Expanded(
