@@ -128,6 +128,16 @@ class SeccionCobrosScreen extends StatefulWidget {
   // sin puerta también en «Caja de hoy». Opcional para no
   // obligar a otros llamadores.
   final Future<void> Function()? onRegistrarRecogidaGeneral;
+
+  // ARGON-138 P3-A1: «Recogido sin aplicar» por
+  // entrenador (recogidas anticipadas que el piso 0 del
+  // pendiente esconde de la lista de pendientes): la
+  // sección lo nombra con su monto, para que «Nada
+  // pendiente. Todo cuadrado.» nunca sea la única foto
+  // cuando ya hay dinero recogido en mano. Opcional,
+  // como la puerta general.
+  final List<({int telegramId, String nombre, double monto})>
+      Function()? getSinAplicar;
   final Future<void> Function(Widget) onIr;
 
   const SeccionCobrosScreen({
@@ -139,6 +149,7 @@ class SeccionCobrosScreen extends StatefulWidget {
     required this.onRegistrarRecogida,
     required this.onIr,
     this.onRegistrarRecogidaGeneral,
+    this.getSinAplicar,
   });
 
   @override
@@ -179,6 +190,23 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
     }
   }
 
+  // ARGON-138 P3-M1: la puerta general corre con la
+  // MISMA guarda que las demás acciones de cobro de la
+  // pantalla (_operandoCobros) y refresca la vista al
+  // terminar: llamaba directo al callback, sin candado
+  // local y sin setState — la recogida registrada no se
+  // veía en «Caja de hoy» hasta salir y volver a entrar.
+  Future<void> _registrarGeneralYActualizar() async {
+    if (_operandoCobros) return;
+    _operandoCobros = true;
+    try {
+      await widget.onRegistrarRecogidaGeneral!();
+      if (mounted) setState(() {});
+    } finally {
+      _operandoCobros = false;
+    }
+  }
+
   Future<void> _irYActualizar(Widget w) async {
     await widget.onIr(w);
     if (mounted) setState(() {});
@@ -189,6 +217,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
     final caja = widget.getCaja();
     final gastosHoy = widget.getGastosHoy();
     final pend = widget.getPend();
+    // ARGON-138 P3-A1: lo recogido sin aplicar se lee en
+    // cada build, como el pendiente: tras registrar una
+    // anticipada, el refresco de la puerta general ya lo
+    // trae pintado.
+    final sinAplicar = widget.getSinAplicar?.call() ??
+        const <({int telegramId, String nombre, double monto})>[];
     final totalPend =
         pend.fold<double>(0, (s, e) => s + (e['total'] as double));
     final cobradoHoy =
@@ -244,8 +278,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                     child: BotonSecundario(
                       texto: 'Registrar recogida…',
                       icono: Icons.handshake_rounded,
-                      onPressed: () =>
-                          widget.onRegistrarRecogidaGeneral!(),
+                      onPressed: _registrarGeneralYActualizar,
                     ),
                   ),
                 for (final t in pend) ...[
@@ -306,6 +339,21 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                     onPressed: () =>
                         _confirmarYActualizar(nombre: 'todos'),
                   ),
+                // ARGON-138 P3-A1: lo ya recogido en mano y
+                // aún sin aplicar se nombra con su monto
+                // dentro de la misma sección — con la
+                // lista de pendientes vacía, «Todo
+                // cuadrado» ya no es la única foto.
+                if (sinAplicar.isNotEmpty) ...[
+                  const Divider(),
+                  for (final x in sinAplicar)
+                    filaAdmin(
+                        context,
+                        Icons.handshake_rounded,
+                        x.nombre,
+                        'Recogido sin aplicar: '
+                            '${fmtMonto(x.monto)} CUP'),
+                ],
               ]),
           // v1.3.6 (ítem 1B): arqueo de caja con liquidaciones.
           seccionAdmin(context, Icons.point_of_sale_rounded, 'Arqueo del día', [
