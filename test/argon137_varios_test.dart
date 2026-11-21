@@ -102,17 +102,29 @@ void main() {
           ),
         );
 
-    // El patrón VIEJO (ancho fijo) desborda a escala 2.0.
+    // El patrón VIEJO (ancho fijo) APRIETA el botón a 136
+    // aunque el contenido pida más: el texto se recorta.
+    // (BotonSecundario recorta sin lanzar excepción de
+    // desborde — verificado en la corrida del 2026-11-21 —,
+    // así que el contraste se mide en ANCHO, no en
+    // excepciones.)
     await tester.pumpWidget(fila(fijo: true));
-    expect(tester.takeException(), isNotNull,
-        reason: 'B7: con 136 fijos, icono + «Renovar» a '
-            'escala 2.0 no caben en 360 dp');
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(BotonSecundario)).width,
+        136,
+        reason: 'B7: con 136 fijos el botón no puede crecer '
+            'y «Renovar» se recorta a escala 2.0');
 
-    // El patrón NUEVO (136 como mínimo) crece y no falla.
+    // El patrón NUEVO (136 como mínimo) crece lo que el
+    // texto necesita y no falla.
     await tester.pumpWidget(fila(fijo: false));
     expect(tester.takeException(), isNull,
         reason: 'con minWidth el botón toma el ancho que '
             'el texto necesita');
+    expect(
+        tester.getSize(find.byType(BotonSecundario)).width,
+        greaterThan(136),
+        reason: 'con minWidth el botón crece más allá de 136');
     expect(find.text('Renovar'), findsOneWidget);
   });
 }
