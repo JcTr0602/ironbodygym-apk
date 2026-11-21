@@ -63,6 +63,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
+    // El patrón se prueba AISLADO (solo el botón, en una
+    // Row como la de la ficha): lo que B7 cambia es el
+    // ancho DEL BOTÓN, no su reparto con «Cobrar». La
+    // variante nueva replica la ficha exacta:
+    // IntrinsicWidth + mínimo 136 (sin IntrinsicWidth,
+    // BotonSecundario — que pide ancho infinito — revienta
+    // en una Row; lo cazó la corrida del 2026-11-21).
     Widget fila({required bool fijo}) => MaterialApp(
           home: Scaffold(
             body: MediaQuery(
@@ -71,13 +78,6 @@ void main() {
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: BotonPrimario(
-                          texto: 'Cobrar',
-                          icono: Icons.payments_rounded,
-                          onPressed: () {}),
-                    ),
-                    const SizedBox(width: 8),
                     if (fijo)
                       SizedBox(
                         width: 136,
@@ -87,13 +87,15 @@ void main() {
                             onPressed: () {}),
                       )
                     else
-                      ConstrainedBox(
-                        constraints:
-                            const BoxConstraints(minWidth: 136),
-                        child: BotonSecundario(
-                            texto: 'Renovar',
-                            icono: Icons.refresh_rounded,
-                            onPressed: () {}),
+                      IntrinsicWidth(
+                        child: ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minWidth: 136),
+                          child: BotonSecundario(
+                              texto: 'Renovar',
+                              icono: Icons.refresh_rounded,
+                              onPressed: () {}),
+                        ),
                       ),
                   ],
                 ),
