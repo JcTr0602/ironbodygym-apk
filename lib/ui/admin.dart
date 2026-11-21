@@ -174,6 +174,11 @@ class _AdminScreenState extends State<AdminScreen> {
   /// del Panel aunque el pendiente siga en cero.
   List<({int telegramId, String nombre, double monto})>
       _sinAplicar = const [];
+
+  /// 1.38 (recogida USD): la misma foto en USD, en su
+  /// propia lista rotulada.
+  List<({int telegramId, String nombre, double monto})>
+      _sinAplicarUsd = const [];
   List<Map<String, dynamic>> _gastos = [];
   Map<String, double> _caja = {'efectivo': 0, 'transferencia': 0};
   double _gastosHoy = 0;
@@ -438,6 +443,27 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
       ];
     }, _sinAplicar);
+    // 1.38 (recogida USD): la foto USD de «Caja de hoy»,
+    // con el mismo seguro y los mismos nombres.
+    final sinAplicarUsd = await _seguro(() async {
+      final mapa =
+          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      if (mapa.isEmpty) {
+        return const <
+            ({int telegramId, String nombre, double monto})>[];
+      }
+      final canon = await nombresCanonEntrenadores();
+      return [
+        for (final e in mapa.entries)
+          (
+            telegramId: e.key,
+            nombre: (canon[e.key] ?? '').trim().isEmpty
+                ? 'Entrenador'
+                : canon[e.key]!.trim(),
+            monto: e.value,
+          ),
+      ];
+    }, _sinAplicarUsd);
     // 1.25 T40: inscripciones del mes y morosos ya no se
     // calculan aquí: solo alimentaban el resumen fino que
     // Ingresos dejó de abrir (el Dashboard trae los suyos).
@@ -587,6 +613,7 @@ class _AdminScreenState extends State<AdminScreen> {
         _ingresos = ing;
         _pend = pend;
         _sinAplicar = sinAplicar;
+        _sinAplicarUsd = sinAplicarUsd;
         _gastos = gastos;
         _caja = caja;
         _gastosHoy = gh;
@@ -1962,11 +1989,17 @@ class _AdminScreenState extends State<AdminScreen> {
     // compartido con «Pendiente a recoger»: una sola
     // implementación para las dos puertas. Las guardas de
     // dueño y anti-doble-toque siguen en _registrarRecogida.
+    // 1.38 (recogida USD): el diálogo abre también con el
+    // pendiente USD del entrenador, para su selector de
+    // moneda.
+    final pendienteUsd = await pendienteEntregaUsd(trainerId);
+    if (!mounted) return;
     final ok = await mostrarRegistrarRecogida(
       context,
       trainerId: trainerId,
       nombre: nombre,
       pendiente: pendiente,
+      pendienteUsd: pendienteUsd,
     );
     if (ok && mounted) await _cargar();
   }
@@ -2924,6 +2957,7 @@ class _AdminScreenState extends State<AdminScreen> {
       onRegistrarRecogida: _registrarRecogida,
       onRegistrarRecogidaGeneral: _registrarRecogidaGeneral,
       getSinAplicar: () => _sinAplicar,
+      getSinAplicarUsd: () => _sinAplicarUsd,
       onIr: _irYRecargar,
     );
   }
