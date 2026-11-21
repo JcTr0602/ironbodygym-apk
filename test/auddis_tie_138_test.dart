@@ -57,13 +57,23 @@ void main() {
     expect(portada, findsOneWidget);
     expect(tester.getSize(portada).height, 220);
 
-    // Ningún degradado en la pantalla: el velo que componía
-    // texto sobre la foto ya no existe.
-    final conDegradado = find.byWidgetPredicate((w) =>
-        w is DecoratedBox &&
-        w.decoration is BoxDecoration &&
-        (w.decoration as BoxDecoration).gradient != null);
-    expect(conDegradado, findsNothing);
+    // El velo que componía texto sobre la foto ya no existe:
+    // ningún degradado GRAFITO (el suyo, negro 0→0.9) en la
+    // pantalla. La primera versión de esta aserción prohibía
+    // TODO degradado y cazaba el naranja legítimo del botón
+    // primario de la casa (componentes.dart): se acota al
+    // velo, que es lo que DES-TI-01 retiró — en
+    // detalle_suplemento.dart ya no queda ningún Gradient.
+    final conVelo = find.byWidgetPredicate((w) {
+      if (w is! DecoratedBox || w.decoration is! BoxDecoration) {
+        return false;
+      }
+      final g = (w.decoration as BoxDecoration).gradient;
+      if (g is! LinearGradient) return false;
+      return g.colors
+          .any((c) => c.r < 0.25 && c.g < 0.25 && c.b < 0.25);
+    });
+    expect(conVelo, findsNothing);
 
     // Nombre y precio se leen en el cuerpo sin desplazar.
     expect(find.text('Creatina Diseño'), findsOneWidget);
