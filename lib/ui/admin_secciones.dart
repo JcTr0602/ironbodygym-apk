@@ -138,6 +138,12 @@ class SeccionCobrosScreen extends StatefulWidget {
   // como la puerta general.
   final List<({int telegramId, String nombre, double monto})>
       Function()? getSinAplicar;
+
+  // 1.38 (recogida USD): el «Recogido sin aplicar» en USD
+  // de «Caja de hoy», en sus propias filas rotuladas USD.
+  // Opcional, como el CUP.
+  final List<({int telegramId, String nombre, double monto})>
+      Function()? getSinAplicarUsd;
   final Future<void> Function(Widget) onIr;
 
   const SeccionCobrosScreen({
@@ -150,6 +156,7 @@ class SeccionCobrosScreen extends StatefulWidget {
     required this.onIr,
     this.onRegistrarRecogidaGeneral,
     this.getSinAplicar,
+    this.getSinAplicarUsd,
   });
 
   @override
@@ -222,6 +229,9 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
     // anticipada, el refresco de la puerta general ya lo
     // trae pintado.
     final sinAplicar = widget.getSinAplicar?.call() ??
+        const <({int telegramId, String nombre, double monto})>[];
+    // 1.38: la foto USD se lee igual, en cada build.
+    final sinAplicarUsd = widget.getSinAplicarUsd?.call() ??
         const <({int telegramId, String nombre, double monto})>[];
     final totalPend =
         pend.fold<double>(0, (s, e) => s + (e['total'] as double));
@@ -353,6 +363,18 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         x.nombre,
                         'Recogido sin aplicar: '
                             '${fmtMonto(x.monto)} CUP'),
+                ],
+                // 1.38 (recogida USD): las filas USD, con su
+                // moneda — nunca sumadas a las CUP.
+                if (sinAplicarUsd.isNotEmpty) ...[
+                  if (sinAplicar.isEmpty) const Divider(),
+                  for (final x in sinAplicarUsd)
+                    filaAdmin(
+                        context,
+                        Icons.handshake_rounded,
+                        x.nombre,
+                        'Recogido sin aplicar: '
+                            '${fmtMonto(x.monto)} USD'),
                 ],
               ]),
           // v1.3.6 (ítem 1B): arqueo de caja con liquidaciones.
