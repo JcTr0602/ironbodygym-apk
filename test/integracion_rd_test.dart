@@ -134,7 +134,9 @@ void main() {
       );
       expect(tester.takeException(), isNull,
           reason: 'RD-6: 5 tarjetas desbordaban ≈30 px');
-      // (470 + 8) / 100 = 4 tarjetas; la 5ª no cabe.
+      // 470 / 102 = 4 tarjetas; la 5ª no cabe. (La ranura
+      // real es 102 desde la integración 1.38: la tarjeta
+      // mide 94 con el borde de Tarjeta, no 92.)
       expect(find.byType(SkeletonTarjeta), findsNWidgets(4));
     });
 
@@ -226,11 +228,16 @@ void main() {
     test('RD-5 · los chips de Buscar ya no usan densidad compacta',
         () {
       final buscar = _fuente('lib/ui/buscar.dart');
-      final iFiltro = buscar.indexOf('Widget _chipFiltro');
+      // 1.38 (integración): G12 plegó los filtros de estado
+      // del Directorio en su hoja (fuera _chipFiltro y su
+      // fila permanente, regla de la casa); los chips que
+      // quedan en Buscar son los de edad de la búsqueda
+      // avanzada, y la garantía RD-5 — objetivo padded, sin
+      // densidad compacta — se verifica sobre ellos.
       final iEdad = buscar.indexOf('Widget _chipEdad');
-      expect(iFiltro, greaterThanOrEqualTo(0));
-      expect(iEdad, greaterThan(iFiltro));
-      final cuerpoFiltros = buscar.substring(iFiltro, iEdad);
+      expect(iEdad, greaterThanOrEqualTo(0));
+      final cuerpoFiltros =
+          buscar.substring(iEdad, iEdad + 700);
       expect(
           cuerpoFiltros
               .contains('MaterialTapTargetSize.padded'),

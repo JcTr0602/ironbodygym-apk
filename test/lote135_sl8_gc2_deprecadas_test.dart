@@ -72,6 +72,12 @@ const kUsosSyncBannerPillListaBlanca = <String>{
   // SyncBanner por UI136-02): no es un uso vivo, es la prueba
   // de la retirada.
   'test/ui136_02_syncbanner_test.dart',
+  // Integración 1.38: el test de contrato de G10 monta el
+  // SyncBanner en un cuerpo de prueba para fijar su
+  // comportamiento nuevo (sin fallo no hay banda; con fallo,
+  // la tira compacta) — es la prueba de la pieza, no un uso
+  // vivo en una pantalla.
+  'test/gestion138_sync_ficha_test.dart',
   'test/bloque5_t8_b11_test.dart',
   'test/delta_1242_test.dart',
   'test/gestion128_m1bc_test.dart',

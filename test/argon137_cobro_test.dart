@@ -34,7 +34,17 @@ Future<void> _montarPago(WidgetTester tester) async {
     theme: ThemeData(fontFamily: 'Roboto'),
     home: const PagoScreen(),
   ));
-  await jornadaEsperar(tester, find.text('Cobrado hoy'));
+  // 1.38 (integración): DES-FL-04 (aprobada por Jc
+  // 2026-11-21) dejó de pintar el resumen «Cobrado hoy»
+  // con el día en cero — la espera de montaje acepta el
+  // vacío del día sin cobros, que es la señal de que la
+  // pantalla ya cargó en ese escenario (A3).
+  await jornadaEsperar(
+      tester,
+      find.byWidgetPredicate((w) =>
+          w is Text &&
+          (w.data == 'Cobrado hoy' ||
+              w.data == 'Aún no hay cobros hoy')));
 }
 
 Map<String, dynamic> _payloadCompuesta(String nombre) => {

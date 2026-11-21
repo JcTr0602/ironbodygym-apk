@@ -710,12 +710,22 @@ void main() {
           reason: 'las cifras del mes salen del río '
               'completo recargado, no de un río de 500');
 
-      // Semana: filtra en memoria sobre lo ya cargado.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Semana'));
+      // Semana: filtra sobre lo ya cargado. (1.38,
+      // integración: DES-PR-12 plegó el selector de período
+      // tras el botón «Período: X» con su hoja — fuera la
+      // fila permanente de ChoiceChip; el camino del toque
+      // es botón → opción de la hoja, con la misma ventana.)
+      await tester.tap(
+          find.widgetWithText(OutlinedButton, 'Período: Mes'));
+      await _pumps(tester, 16);
+      await tester.tap(find.widgetWithText(ListTile, 'Semana'));
       await _pumps(tester, 16);
       expect(find.text(mesFueraDeSemana ? '10' : '600'),
           findsOneWidget);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Mes'));
+      await tester.tap(
+          find.widgetWithText(OutlinedButton, 'Período: Semana'));
+      await _pumps(tester, 16);
+      await tester.tap(find.widgetWithText(ListTile, 'Mes'));
       await _pumps(tester, 16);
       expect(find.text('600'), findsOneWidget);
 

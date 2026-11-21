@@ -273,10 +273,23 @@ void main() {
       expect(filasTurno.single['tiene_incidencias'], 1);
       // Inicio tras el cierre: el guión esperaba que volviera a
       // ofrecer «Abrir turno», pero el diseño real es un turno
-      // por franja: la fila de hoy queda como chip «Cerrado ⏳»
-      // y SIN botón de acción (ni abrir ni cerrar) hasta la
-      // siguiente franja. Se afirma el comportamiento real.
-      await jornadaEsperar(tester, find.textContaining('Cerrado'));
+      // por franja: SIN botón de acción (ni abrir ni cerrar)
+      // hasta la siguiente franja. Se afirma el comportamiento
+      // real.
+      // 1.38 (integración): la cara visible del cierre depende
+      // de si el día cuenta — con el cobro del día rechazado
+      // por el servidor (el push del arnés sale a la API real
+      // y vuelve HTTP 400: la op queda 'rechazada' y el día
+      // queda en cero en AMBOS árboles, medido), la tarjeta
+      // «Mi Turno Hoy» no se construye (136-1082/HOME-D12: la
+      // tarjeta en cero no aparece) y queda el estado cero
+      // honesto con «Turnos de hoy»; el cierre se anuncia en
+      // el snack «Turno cerrado ⏳ (pendiente de sincronizar)
+      // con incidencias ⚠️». En la 1.37.1 la tarjeta aguantaba
+      // en pantalla por tiempos de reconstrucción, no por
+      // contrato. Lo invariante del guión es la fila de
+      // acceso y la ausencia de acciones: eso se afirma.
+      await jornadaEsperar(tester, find.text('Turnos de hoy'));
       expect(find.text('Abrir turno'), findsNothing);
       expect(find.text('Cerrar turno'), findsNothing);
       expect(toques.n, 2,
