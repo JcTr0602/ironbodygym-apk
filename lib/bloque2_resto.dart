@@ -226,8 +226,10 @@ Future<List<Map<String, dynamic>>> _entregasFusionadas(
       where: 'entrenador_telegram_id = ?', whereArgs: [telegramId]);
   List<Map<String, dynamic>> espejo = const [];
   try {
-    final todas =
-        await LocalDb.instance.allMirror('espejo_entregas_efectivo');
+    // ARGON-USD-APP (espejo USD): la fusión lee los DOS
+    // espejos — las recogidas USD de otros dispositivos
+    // viven en la gemela.
+    final todas = await LocalDb.instance.allMirrorEntregas();
     espejo = [
       for (final e in todas)
         if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) ==
@@ -287,8 +289,7 @@ Future<List<int>> entrenadoresConEntregasC1() async {
   final locales = await d.query('entregas_efectivo');
   List<Map<String, dynamic>> espejo = const [];
   try {
-    espejo =
-        await LocalDb.instance.allMirror('espejo_entregas_efectivo');
+    espejo = await LocalDb.instance.allMirrorEntregas();
   } catch (_) {}
   final fusion = fusionarEntregasEfectivo(
       locales.map((r) => Map<String, dynamic>.from(r)).toList(),
