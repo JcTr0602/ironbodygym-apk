@@ -82,20 +82,27 @@ void main() {
       );
     });
     await _montarPago(tester);
-    // Dos cobros del día (antes: ninguno de los dos).
-    await jornadaEsperar(tester, find.text('Últimos cobros (2)'));
+    // 1.38 (ARGON-137 M4): la inscripción+venta son DOS
+    // cobros (mensualidad por transferencia + suplemento
+    // en efectivo): 3 cobros en la lista. Antes viajaban
+    // fundidos en uno solo de 2500 por «transferencia» —
+    // el suplemento se cobra en efectivo (D-04).
+    await jornadaEsperar(tester, find.text('Últimos cobros (3)'));
     // Total del día: 2000 + (2000 + 500) = 4500.
     expect(find.text('4500 CUP'), findsOneWidget,
         reason: 'X4-02: Pago debe sumar las inscripciones '
             'en cola como hace Mi Día');
-    // Desglose por método: efectivo 2000, transferencia 2500.
+    // Desglose por método CORREGIDO: efectivo 2500
+    // (inscripción 2000 + suplemento 500), transferencia
+    // 2000 (solo la mensualidad de la compuesta).
     expect(find.text('2000 CUP'), findsWidgets);
     expect(find.text('2500 CUP'), findsWidgets);
-    // La lista nombra a las dos inscritas.
-    await tester.tap(find.text('Últimos cobros (2)'));
+    // La lista nombra a las dos inscritas (la compuesta,
+    // dos veces: un cobro por parte).
+    await tester.tap(find.text('Últimos cobros (3)'));
     await tester.pump(const Duration(milliseconds: 400));
     await jornadaEsperar(tester, find.text('Nueva Inscrita'));
-    expect(find.text('Inscrita Con Venta'), findsOneWidget);
+    expect(find.text('Inscrita Con Venta'), findsWidgets);
     await jornadaCerrarCascara(tester);
   });
 

@@ -187,6 +187,17 @@ class _PagoScreenState extends State<PagoScreen> {
       ...await LocalDb.instance.opsByEstado('enviada'),
     ]) {
       if ('${op['tipo']}' != 'pago_mensual') continue;
+      // 1.38 (ARGON-137 A3): la cola es multiusuario (las
+      // ops de otro usuario esperan en el mismo teléfono):
+      // el entrenador solo suma LAS SUYAS, como ya hace
+      // cobradoHoyPorMetodo. Sin este filtro, un pago de
+      // otro autor encolado en este teléfono inflaba el
+      // «Cobrado hoy» de quien abriera Pago.
+      if (soloTid != null &&
+          LocalDb.normalizarTelegramId(op['telegram_id']) !=
+              soloTid) {
+        continue;
+      }
       Map<String, dynamic> payload;
       try {
         payload = jsonDecode(op['payload'] as String);
@@ -330,7 +341,14 @@ class _PagoScreenState extends State<PagoScreen> {
           tipo != 'inscripcion_venta_suplemento') {
         continue;
       }
-      if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+      // 1.38 (ARGON-137 A3): filtro de autor, como en la
+      // sección de pago_mensual: la cola multiusuario no
+      // puede sumar inscripciones ajenas en mi día.
+      if (soloTid != null &&
+          LocalDb.normalizarTelegramId(op['telegram_id']) !=
+              soloTid) {
+        continue;
+      }
       Map<String, dynamic> payload;
       try {
         payload = jsonDecode(op['payload'] as String);
@@ -357,12 +375,57 @@ class _PagoScreenState extends State<PagoScreen> {
       } catch (_) {
         ts = ahoraHabana();
       }
+      // 1.38 (ARGON-137 A3): el descarte por espejo ya no
+      // depende de que el pago haya bajado ENTRE los de
+      // hoy y con mi firma (uuidsEspejo salía solo de
+      // pagosHoy): se consulta el espejo por el op_uuid de
+      // esta op, sea cual sea su fecha o su autor.
+      final uuidOp = '${op['op_uuid']}';
+      final enEspejo = uuidsEspejo.contains(uuidOp) ||
+          (await LocalDb.instance
+                  .mirrorFiltrado('pagos', {'op_uuid': uuidOp}))
+              .isNotEmpty;
+      if (tipo == 'inscripcion_venta_suplemento') {
+        // 1.38 (ARGON-137 M4): la op compuesta son DOS
+        // cobros reales: la mensualidad por el método de
+        // la inscripción y el suplemento SIEMPRE en
+        // efectivo (D-04). Antes viajaban fundidos bajo
+        // «transferencia» y, al bajar el pago al espejo y
+        // descartarse la op, el suplemento desaparecía del
+        // día (ninguna sección de Pago lee las ventas del
+        // espejo). Si el pago ya bajó, solo queda por
+        // contar el suplemento.
+        final sup = suplementoDeInscripcionVentaOp(payload);
+        final mens = monto - sup;
+        if (!enEspejo && mens > 0) {
+          cobros.add(_Cobro(
+            nombre: nombreInsc.isEmpty ? 'Cliente nuevo' : nombreInsc,
+            monto: mens,
+            metodo: '${payload['metodo_pago'] ?? 'efectivo'}',
+            ts: ts,
+            opUuid: uuidOp,
+            estadoOp: '${op['estado']}',
+          ));
+        }
+        if (sup > 0) {
+          cobros.add(_Cobro(
+            nombre: nombreInsc.isEmpty ? 'Cliente nuevo' : nombreInsc,
+            monto: sup,
+            metodo: 'efectivo',
+            ts: ts,
+            opUuid: uuidOp,
+            estadoOp: '${op['estado']}',
+          ));
+        }
+        continue;
+      }
+      if (enEspejo) continue;
       cobros.add(_Cobro(
         nombre: nombreInsc.isEmpty ? 'Cliente nuevo' : nombreInsc,
         monto: monto,
         metodo: '${payload['metodo_pago'] ?? 'efectivo'}',
         ts: ts,
-        opUuid: '${op['op_uuid']}',
+        opUuid: uuidOp,
         estadoOp: '${op['estado']}',
       ));
     }

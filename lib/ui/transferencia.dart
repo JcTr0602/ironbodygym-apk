@@ -132,7 +132,14 @@ String mensajeDatosTransferencia({
   final movilTxt = movil.trim().isNotEmpty
       ? 'Confirma tu pago al móvil ${movil.trim()}. '
       : '';
-  return 'Iron Body Gym: paga tu mensualidad ($montoTxt CUP) por '
+  // 1.38 (ARGON-137 B6): sin monto definido aún (p. ej.
+  // el período Personalizado recién elegido, todavía sin
+  // días ni monto tecleados), el mensaje no puede decir
+  // «(0 CUP)»: se omite el importe y el cliente confirma
+  // la cifra con el entrenador.
+  final montoParte =
+      montoTxt.trim().isEmpty ? '' : ' ($montoTxt CUP)';
+  return 'Iron Body Gym: paga tu mensualidad$montoParte por '
       'Transfermóvil/Enzona $destino$titularTxt. '
       '${movilTxt}IMPORTANTE: activa la opción para que se vea '
       'tu número y así verificamos el pago.';
