@@ -135,9 +135,15 @@ class SkeletonLista extends StatelessWidget {
   const SkeletonLista({super.key, this.items = 3});
 
   /// Alto de una tarjeta del esqueleto con su separación:
-  /// 92 de tarjeta (60 de líneas + 2×16 de padding de
-  /// Tarjeta) + 8 de separación.
-  static const double altoRanura = 100;
+  /// 94 de tarjeta (60 de líneas + 2×16 de padding de
+  /// Tarjeta + 2 del borde de 1 dp que la decora) + 8 de
+  /// separación. (Hasta la 1.38 la cuenta decía 92+8=100:
+  /// olvidaba el borde, y la fórmula de abajo podía pintar
+  /// una tarjeta de más en bandas estrechas de alto — a
+  /// 300 dp de cuerpo salían 3 tarjetas de 306 dp y la
+  /// columna desbordaba 6 px, cazado por la matriz de
+  /// compuertas al compactar G14 la cabecera del pilar.)
+  static const double altoRanura = 102;
 
   @override
   Widget build(BuildContext context) {
@@ -152,7 +158,10 @@ class SkeletonLista extends StatelessWidget {
     return LayoutBuilder(builder: (context, c) {
       var n = items;
       if (c.maxHeight.isFinite) {
-        n = ((c.maxHeight + 8) / altoRanura).floor().clamp(1, items);
+        // Cada ranura ya incluye su separación (también la
+        // última: el bucle la pinta tras cada tarjeta), así
+        // que el conteo es el cociente directo, sin +8.
+        n = (c.maxHeight / altoRanura).floor().clamp(1, items);
       }
       // 136-369: la lista es UN grupo — un solo pulso
       // para todas sus tarjetas y líneas.
