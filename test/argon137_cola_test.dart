@@ -197,5 +197,12 @@ void main() {
     // verificación de invariantes del arnés.
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
+    // Las transacciones sqflite dejan temporizadores
+    // internos de 10 s en la zona de tiempo falso, y la
+    // recarga de vuelta (lo que B2 ejercita) corre al
+    // final del test y los deja recién creados: se avanza
+    // el reloj falso más allá de su vencimiento para que
+    // la verificación de invariantes no los cace vivos.
+    await tester.pump(const Duration(seconds: 11));
   });
 }
