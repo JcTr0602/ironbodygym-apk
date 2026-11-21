@@ -1,0 +1,308 @@
+/// 1.38 · Propuestas DES de la zona BUS, aprobadas por Jc
+/// el 2026-11-21 e implementadas en la rama
+/// gestion-138-desprop-bus:
+///
+/// - DES-BU-03: una sola fila por fallo — la op ya
+///   nombrada en «Qué falló» no se repite en «Operaciones
+///   recientes» ni en el bloque de bloqueadas del pliegue;
+///   la frase «no se reintentarán solas» vive junto a sus
+///   filas en «Qué falló».
+/// - DES-BU-04: con fallos, el héroe de la Cola se
+///   compacta (fuera su texto guía) y la puerta al Centro
+///   pesa según lo que haya que mirar (tarjeta con avisos
+///   o estado no-ok; fila simple en limpio).
+/// - DES-BU-05: en Reparar sincronización, con todo en
+///   orden el veredicto se dice una sola vez (el
+///   AvisoEstado de éxito); la línea de divergentes se
+///   queda cuando encontró alguna.
+library;
+
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/reparar_sync.dart';
+import 'package:ironbody_gym/ui/cola.dart';
+import 'package:ironbody_gym/ui/componentes.dart';
+import 'package:ironbody_gym/ui/reparar_sync_screen.dart';
+import 'package:ironbody_gym/vigilancia_sync.dart';
+
+import 'jornada_ayudas.dart';
+
+Future<void> _op({
+  required String uuid,
+  required String tipo,
+  required String estado,
+  required String ts,
+  String error = '',
+  Map<String, dynamic> payload = const {'cliente_id': 7},
+}) async {
+  final db = await LocalDb.instance.db;
+  await db.insert('ops_queue', {
+    'op_uuid': uuid,
+    'tipo': tipo,
+    'payload': jsonEncode(payload),
+    'estado': estado,
+    'error': error,
+    'creada_ts': ts,
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await jornadaSetUpAll();
+    await jornadaCargarRoboto();
+  });
+
+  testWidgets(
+      'DES-BU-03 · la op fallida se nombra una sola vez: '
+      'no se repite en «Operaciones recientes»', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    await tester.runAsync(() async {
+      await _op(
+        uuid: 'bu03-error',
+        tipo: 'pago_mensual',
+        estado: 'error',
+        ts: '2026-11-20T08:00:00.000-04:00',
+        error: 'sin conexión',
+      );
+      await _op(
+        uuid: 'bu03-ok',
+        tipo: 'gasto',
+        estado: 'aplicada',
+        ts: '2026-11-20T09:00:00.000-04:00',
+        payload: {'concepto': 'Hielo del gimnasio'},
+      );
+    });
+    jornadaViewport(tester);
+    await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+    await jornadaDrenar(tester, vueltas: 12);
+
+    await tester.scrollUntilVisible(find.text('Qué falló'), 120,
+        scrollable: find.byType(Scrollable).first);
+    await jornadaDrenar(tester, vueltas: 4);
+    expect(find.text('Qué falló'), findsOneWidget);
+
+    // El título de la op fallida aparece UNA vez (su fila
+    // de «Qué falló»); antes salía también en recientes.
+    final tituloFallida = tituloDeOp({
+      'tipo': 'pago_mensual',
+      'payload': jsonEncode({'cliente_id': 7}),
+    });
+    expect(find.text(tituloFallida), findsOneWidget,
+        reason: 'una sola fila por fallo (DES-BU-03)');
+
+    // La op buena sí sigue en recientes.
+    await tester.scrollUntilVisible(
+        find.text('Operaciones recientes'), 120,
+        scrollable: find.byType(Scrollable).first);
+    await jornadaDrenar(tester, vueltas: 4);
+    final tituloBuena = tituloDeOp({
+      'tipo': 'gasto',
+      'payload': jsonEncode({'concepto': 'Hielo del gimnasio'}),
+    });
+    expect(find.text(tituloBuena), findsOneWidget,
+        reason: 'la op aplicada conserva su fila en recientes');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DES-BU-03 · la de revisión vive en «Qué falló» con '
+      'su frase, y el bloque del pliegue no la repite',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    await tester.runAsync(() async {
+      await _op(
+        uuid: 'bu03-revision',
+        tipo: 'editar_cliente',
+        estado: 'necesita_revision',
+        ts: '2026-11-20T08:00:00.000-04:00',
+        error: 'el servidor pide revisión',
+      );
+    });
+    jornadaViewport(tester);
+    await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+    await jornadaDrenar(tester, vueltas: 12);
+
+    await tester.scrollUntilVisible(find.text('Qué falló'), 120,
+        scrollable: find.byType(Scrollable).first);
+    await jornadaDrenar(tester, vueltas: 4);
+    // La frase del bloque de bloqueadas, junto a su fila.
+    expect(
+        find.text('Las que necesitan revisión no se '
+            'reintentarán solas.'),
+        findsOneWidget);
+    // Recientes no la repite: lo dice en una línea.
+    expect(
+        find.text('Las que fallaron están arriba, en «Qué falló».'),
+        findsOneWidget);
+
+    // Al abrir el pliegue, el bloque de bloqueadas NO
+    // presenta la misma op por tercera vez.
+    await tester.scrollUntilVisible(
+        find.text('Resumen y detalle'), 120,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Resumen y detalle'));
+    await jornadaDrenar(tester, vueltas: 6);
+    expect(find.text('1 necesitan revisión'), findsNothing,
+        reason: 'el bloque no repite lo ya nombrado arriba');
+    expect(find.text('Reintentar'), findsOneWidget,
+        reason: 'un solo «Reintentar»: el de su fila en '
+            '«Qué falló»');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DES-BU-04 · con fallos: héroe sin texto guía y '
+      'puerta al Centro como tarjeta', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    await tester.runAsync(() async {
+      await _op(
+        uuid: 'bu04-error',
+        tipo: 'pago_mensual',
+        estado: 'error',
+        ts: '2026-11-20T08:00:00.000-04:00',
+        error: 'sin conexión',
+      );
+    });
+    jornadaViewport(tester);
+    await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+    await jornadaDrenar(tester, vueltas: 12);
+
+    // El texto guía del héroe ya no está: «Qué falló»
+    // explica el qué y el cómo justo debajo.
+    expect(
+        find.textContaining('Revisa las operaciones marcadas abajo'),
+        findsNothing);
+    // Con algo que mirar, la puerta es la tarjeta de la casa.
+    expect(
+        find.ancestor(
+            of: find.text('Centro de sincronización'),
+            matching: find.byType(Tarjeta)),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DES-BU-04 · en limpio, la puerta al Centro se '
+      'degrada a fila simple (sin tarjeta)', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    await tester.runAsync(() async {
+      await LocalDb.instance.setMeta('last_sync_ok',
+          DateTime.now().toIso8601String());
+    });
+    // La forma de la puerta casa con la evaluación real de
+    // la vigilancia: sin avisos → fila; con avisos → tarjeta.
+    final avisos =
+        await tester.runAsync(() => evaluarVigilanciaSync());
+    jornadaViewport(tester);
+    await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+    await jornadaDrenar(tester, vueltas: 12);
+    // Deja terminar la carga en segundo plano de los avisos.
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 400)));
+    await jornadaDrenar(tester, vueltas: 6);
+
+    // El héroe dice «Sincronizado» (su título, 24 pt; el
+    // subtítulo del pliegue repite la palabra en pequeño).
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is Text &&
+            w.data == 'Sincronizado' &&
+            w.style?.fontSize == 24),
+        findsOneWidget,
+        reason: 'la pantalla quedó en estado ok');
+    final enTarjeta = find.ancestor(
+        of: find.text('Centro de sincronización'),
+        matching: find.byType(Tarjeta));
+    if (avisos != null && avisos.isEmpty) {
+      expect(enTarjeta, findsNothing,
+          reason: 'sin avisos y todo al día: fila simple');
+    } else {
+      expect(enTarjeta, findsOneWidget,
+          reason: 'con avisos de vigilancia: tarjeta');
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DES-BU-05 · Reparar: con todo en orden, el veredicto '
+      'se dice una sola vez', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    jornadaViewport(tester);
+    await tester.pumpWidget(MaterialApp(
+      home: RepararSyncScreen(
+        // La foto de diagnóstico trae 1 op en error: es lo
+        // que hace salir el botón «Reparar» (solo aparece
+        // con hallazgos que se reparan solos). El resumen
+        // se juzga solo por el record de la reparación.
+        diagnosticoParaTest: () async =>
+            const FotoAtascos(opsError: 1),
+        reparacionParaTest: () async => (
+          antes: const FotoAtascos(),
+          despues: const FotoAtascos(),
+          divergentesManifiesto: 0,
+          syncCorrio: true,
+          syncError: null,
+        ),
+      ),
+    ));
+    await jornadaDrenar(tester, vueltas: 10);
+    await tester.tap(find.text('Reparar'));
+    await jornadaDrenar(tester, vueltas: 10);
+
+    // La única voz del «todo bien».
+    expect(find.text('Todo quedó en orden.'), findsOneWidget);
+    // Ni la línea de divergentes en cero…
+    expect(find.text('La comprobación no encontró tablas desfasadas.'),
+        findsNothing);
+    // …ni la de despeje en cero…
+    expect(
+        find.text('No quedó nada pendiente de despejar por la '
+            'reparación.'),
+        findsNothing);
+    // …ni la tarjeta de Resumen vacía.
+    expect(find.text('Resumen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DES-BU-05 · Reparar: la línea de divergentes se '
+      'queda cuando encontró tablas desfasadas',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    jornadaViewport(tester);
+    await tester.pumpWidget(MaterialApp(
+      home: RepararSyncScreen(
+        diagnosticoParaTest: () async =>
+            const FotoAtascos(opsError: 1),
+        reparacionParaTest: () async => (
+          antes: const FotoAtascos(),
+          despues: const FotoAtascos(),
+          divergentesManifiesto: 2,
+          syncCorrio: true,
+          syncError: null,
+        ),
+      ),
+    ));
+    await jornadaDrenar(tester, vueltas: 10);
+    await tester.tap(find.text('Reparar'));
+    await jornadaDrenar(tester, vueltas: 10);
+
+    expect(
+        find.text('La comprobación encontró 2 tablas desfasadas '
+            'y se mandaron a re-descargar.'),
+        findsOneWidget);
+    expect(find.text('Todo quedó en orden.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
