@@ -346,7 +346,7 @@ void main() {
       );
       await Supabase.instance.client.auth.signInWithPassword(
         email: 'jctr0602@ironbody.gym',
-        password: <redacted>
+                password: 'clave-de-mentira',
       );
       expect(AuthService().isOwner, isTrue);
       await LocalDb.resetParaTest();
