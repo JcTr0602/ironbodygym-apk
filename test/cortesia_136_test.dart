@@ -116,6 +116,15 @@ Future<void> _irAlPanel(WidgetTester tester) async {
   await jornadaEsperar(tester, find.text('App Clientes'));
   await tester.tap(find.text('App Clientes'));
   await _asentar(tester);
+  // 1.38 (G13, ajuste de integración): el Panel del
+  // dueño nace PLEGADO en su tarjeta — sus filas
+  // (cortesía incluida) no existen en el árbol hasta
+  // abrirlo, como fija la costura de la propia pieza
+  // (gestion138_sync_ficha_test).
+  await tester.scrollUntilVisible(find.text('Panel del dueño'), 120,
+      scrollable: find.byType(Scrollable).first);
+  await tester.tap(find.text('Panel del dueño'));
+  await _asentar(tester);
   await tester.scrollUntilVisible(find.text('Mes de cortesía'), 120,
       scrollable: find.byType(Scrollable).first);
   // Como la fila de la Casa en la Jornada S17: nace al filo
@@ -242,6 +251,14 @@ void main() {
       await jornadaEsperar(tester, find.text('App Clientes'));
       await tester.tap(find.text('App Clientes'));
       await jornadaDrenar(tester, vueltas: 6);
+
+      // 1.38 (G13): el Panel del dueño nace plegado; se
+      // despliega antes de buscar la fila vecina (mismo
+      // paso que _irAlPanel).
+      await tester.scrollUntilVisible(find.text('Panel del dueño'), 120,
+          scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Panel del dueño'));
+      await _asentar(tester);
 
       // El panel SÍ está (es el dueño) pero sin la fila:
       // se contrasta con una fila vecina que sí vive ahí.

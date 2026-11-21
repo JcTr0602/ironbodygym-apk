@@ -185,7 +185,13 @@ void main() {
       // fila única _filaZona hereda la garantía B11 por
       // construcción (badge de 38 + relleno vertical
       // sm×2 = 54 ≥ 48). Quedan 3.
-      expect('1.23 B11'.allMatches(home).length, 3);
+      // 1.38 (integración): la principal restaurada
+      // (diseño 1.36, decisión de Jc) devuelve una fila
+      // con su marcador «1.23 B11» («la fila medía ~42 de
+      // alto»): el conteo vuelve a 4 porque una fila
+      // corregida REGRESA, no porque ninguna garantía se
+      // pierda — las alturas reales se fijan abajo.
+      expect('1.23 B11'.allMatches(home).length, 4);
       // 1.30 (D2, UI130-05): la cabecera se rehízo en dos
       // niveles y el comentario «borde hairline naranja» del
       // logo D-21 salió con ella; el rastro anclado pasa a
@@ -218,7 +224,12 @@ void main() {
         () {
       final w = _fuente('lib/ui/widgets.dart');
       expect('1.23 B11'.allMatches(w).length, 2);
-      expect('height: 48'.allMatches(w).length, 2);
+      // 1.38 (integración): G10 suma el tercer elemento
+      // con la garantía — la tira compacta de error del
+      // SyncBanner mide 48 de alto, como la píldora; el
+      // conteo sube porque la garantía CRECE (las alturas
+      // reales se fijan en el grupo de abajo).
+      expect('height: 48'.allMatches(w).length, 3);
       expect('widthFactor: 1'.allMatches(w).length, 2);
     });
   });

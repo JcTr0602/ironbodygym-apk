@@ -187,6 +187,15 @@ void main() {
       await jornadaEsperar(tester, find.text('App Clientes'));
       await tester.tap(find.text('App Clientes'));
       await jornadaDrenar(tester, vueltas: 24, ms: 100);
+      // 1.38 (G13, ajuste de integración): el Panel del
+      // dueño nace PLEGADO en su tarjeta — «Regalar
+      // mensualidad» no existe en el árbol hasta abrirlo
+      // (la costura de la pieza lo fija así).
+      await tester.scrollUntilVisible(
+          find.text('Panel del dueño'), 120,
+          scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Panel del dueño'));
+      await jornadaDrenar(tester, vueltas: 24, ms: 100);
       await tester.scrollUntilVisible(
           find.text('Regalar mensualidad'), 120,
           scrollable: find.byType(Scrollable).first);
