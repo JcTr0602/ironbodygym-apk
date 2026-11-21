@@ -140,11 +140,26 @@ void main() {
     });
     await _sesionDueno(tester);
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
-    await _pumps(tester);
-    await tester.scrollUntilVisible(find.text('Fuga en el baño'), 120,
+    // Bajo contención, el primer pintado puede ser aún el
+    // indicador de carga (sin Scrollable en el árbol) y el
+    // scrollUntilVisible directo revienta con «No element»:
+    // se espera a que la lista exista y se desplaza hasta
+    // la cabecera «Qué falló» (el patrón probado de
+    // async04), no hasta la fila.
+    var hayScrollable = false;
+    for (var i = 0; i < 40 && !hayScrollable; i++) {
+      await _pumps(tester, 2);
+      hayScrollable =
+          find.byType(Scrollable).evaluate().isNotEmpty;
+    }
+    expect(hayScrollable, isTrue,
+        reason: 'la pantalla de cola debe terminar de cargar');
+    await tester.scrollUntilVisible(find.text('Qué falló'), 120,
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
     expect(find.text('Fuga en el baño'), findsOneWidget);
+    await tester.ensureVisible(find.text('Fuga en el baño'));
+    await _pumps(tester, 2);
 
     // Abrir el detalle por el botón de la fila.
     await tester.tap(find.text('Abrir').first);
