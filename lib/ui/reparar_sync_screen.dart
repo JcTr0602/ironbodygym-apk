@@ -328,22 +328,43 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
     final quedanDueno =
         quedan.where((h) => h.clase == ClaseHallazgo.dueno).toList();
     final arregladoAuto = r.antes.reparablesAuto - r.despues.reparablesAuto;
+    // 1.38 (DES-BU-05): con todo en orden, el veredicto lo
+    // dice UNA sola vez el AvisoEstado de éxito de abajo:
+    // la línea «no encontró tablas desfasadas» y la de
+    // «no quedó nada pendiente de despejar» sobran en la
+    // tarjeta (eran el mismo «todo bien» tres veces). La
+    // línea de divergentes se queda cuando encontró alguna
+    // (>0) o la comprobación no corrió (<0), y la de
+    // despeje cuando despejó algo o no se pudo leer.
+    final todoEnOrden = quedanAuto.isEmpty &&
+        quedanDueno.isEmpty &&
+        r.despues.fotoCompleta;
+    final mostrarDespeje =
+        !(r.antes.fotoCompleta && r.despues.fotoCompleta) ||
+            arregladoAuto > 0 ||
+            !todoEnOrden;
+    final hayCuerpoResumen =
+        r.divergentesManifiesto != 0 || mostrarDespeje;
     return [
-      Tarjeta(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                    r.despues.reparablesAuto == 0 &&
-                            r.despues.deDueno == 0
-                        ? Icons.check_circle_rounded
-                        : Icons.info_rounded,
-                    color: r.despues.reparablesAuto == 0 &&
-                            r.despues.deDueno == 0
-                        ? AppColores.exito
-                        : AppColores.alerta),
+      // DES-BU-05: sin cuerpo que decir (todo en orden y
+      // nada encontrado ni despejado), la tarjeta de
+      // Resumen no sale: manda el AvisoEstado de éxito.
+      if (hayCuerpoResumen) ...[
+        Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                      r.despues.reparablesAuto == 0 &&
+                              r.despues.deDueno == 0
+                          ? Icons.check_circle_rounded
+                          : Icons.info_rounded,
+                      color: r.despues.reparablesAuto == 0 &&
+                              r.despues.deDueno == 0
+                          ? AppColores.exito
+                          : AppColores.alerta),
                 const SizedBox(width: AppEspacio.sm),
                 const Expanded(
                     child:
@@ -365,7 +386,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
                         'han re-descargado. Vuelve a revisar.',
                 style: AppTexto.cuerpo,
               ),
-            if (r.divergentesManifiesto == 0)
+            if (r.divergentesManifiesto == 0 && !todoEnOrden)
               const Text(
                 'La comprobación no encontró tablas desfasadas.',
                 style: AppTexto.cuerpo,
@@ -380,27 +401,30 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
                         'corrió. Vuelve a revisar.',
                 style: AppTexto.cuerpo,
               ),
-            const SizedBox(height: AppEspacio.xs),
+            if (mostrarDespeje)
+              const SizedBox(height: AppEspacio.xs),
             // Yunque R4-M3-1: el «se despejaron N» solo es
             // verdad con AMBAS fotos completas; con fallos
             // de lectura la diferencia puede ser un cero
             // fabricado por el error, no una cura.
-            Text(
-              !(r.antes.fotoCompleta && r.despues.fotoCompleta)
-                  ? 'La revisión de antes o de después no se '
-                      'pudo leer completa: no se puede asegurar '
-                      'cuánto se despejó. Vuelve a revisar.'
-                  : arregladoAuto > 0
-                      ? 'Se despejaron $arregladoAuto '
-                          '${arregladoAuto == 1 ? 'cosa atascada' : 'cosas atascadas'}.'
-                      : 'No quedó nada pendiente de despejar por la '
-                          'reparación.',
-              style: AppTexto.cuerpo,
-            ),
-          ],
+            if (mostrarDespeje)
+              Text(
+                !(r.antes.fotoCompleta && r.despues.fotoCompleta)
+                    ? 'La revisión de antes o de después no se '
+                        'pudo leer completa: no se puede asegurar '
+                        'cuánto se despejó. Vuelve a revisar.'
+                    : arregladoAuto > 0
+                        ? 'Se despejaron $arregladoAuto '
+                            '${arregladoAuto == 1 ? 'cosa atascada' : 'cosas atascadas'}.'
+                        : 'No quedó nada pendiente de despejar por la '
+                            'reparación.',
+                style: AppTexto.cuerpo,
+              ),
+            ],
+          ),
         ),
-      ),
-      const SizedBox(height: AppEspacio.md),
+        const SizedBox(height: AppEspacio.md),
+      ],
       if (!r.despues.fotoCompleta)
         // Yunque R4-M3-1: sin foto completa no hay «todo
         // quedó en orden» que valga.
