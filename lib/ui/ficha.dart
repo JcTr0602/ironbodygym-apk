@@ -40,6 +40,8 @@ import 'dialogo_pago.dart';
 import 'panel_bloque2.dart';
 import 'preview_cobro.dart';
 import 'tarifas_especiales.dart';
+import 'tarjetas_wa.dart'
+    show TarjetaWaRegaloCumple, mostrarCompartirTarjetaWa;
 import 'diseno.dart';
 import 'primitivas.dart';
 import 'reservas.dart';
@@ -1789,6 +1791,14 @@ class _FichaScreenState extends State<FichaScreen> {
         telefonoInicial: telefonoInicial,
         alCopiar: () => mostrarSnack(context, 'Mensaje copiado'),
         alAbrir: (telCrudo) => _abrirWhatsAppRegalo(telCrudo, mensaje),
+        // CAMPO-G17: la felicitación también puede salir con
+        // su tarjeta póster (imagen + este mismo texto).
+        alCompartirTarjeta: () => _compartirTarjetaRegalo(
+          nombre: nombre,
+          hastaFmt: hastaFmt,
+          anteriorFmt: anteriorFmt,
+          mensaje: mensaje,
+        ),
       ),
     );
   }
@@ -1843,6 +1853,77 @@ class _FichaScreenState extends State<FichaScreen> {
       return false;
     }
     return true;
+  }
+
+  /// CAMPO-G17 (reporte de Jc, 2026-11-21): comparte la
+  /// felicitación del regalo CON su tarjeta póster
+  /// (TarjetaWaRegaloCumple) por la hoja del sistema, con el
+  /// texto de siempre como acompañamiento. La foto es la
+  /// ESTABLECIDA del cliente — la misma que la ficha enseña:
+  /// primero la que ya vive en pantalla (_foto); si aún no
+  /// llegó, se resuelve por el camino de _cargar (foto_local
+  /// → caché de fotos) SOLO si la decisión de visibilidad de
+  /// la ficha la mostraría (mostrarFotoFicha: una foto con
+  /// eliminación pendiente NO se resucita ni en la tarjeta).
+  /// La precarga va con tope (lección C16 de Clientes:
+  /// capturar sin esperar la foto la deja vacía): si la foto
+  /// no decodifica a tiempo o falla, la tarjeta sale con el
+  /// logo, nunca con el hueco.
+  Future<void> _compartirTarjetaRegalo({
+    required String nombre,
+    required String hastaFmt,
+    required String? anteriorFmt,
+    required String mensaje,
+  }) async {
+    final c = _c;
+    File? foto = _foto;
+    if (foto == null && c != null) {
+      var consultaFallida = false;
+      String? intencionBd;
+      try {
+        intencionBd = await LocalDb.instance
+            .ultimaIntencionFoto(widget.clienteId);
+      } catch (_) {
+        consultaFallida = true;
+      }
+      if (mostrarFotoFicha(
+        intencionBd: intencionBd,
+        consultaFallida: consultaFallida,
+        eliminadaEnSesion:
+            LocalDb.fotoEliminadaEnSesion(widget.clienteId),
+      )) {
+        final local = c['foto_local'] as String?;
+        if (local != null && local.isNotEmpty) {
+          final f = File(local);
+          if (await f.exists()) foto = f;
+        }
+        // Solo la CACHÉ (sin descargar): compartir no puede
+        // colgarse de la red; si la foto no está en el
+        // teléfono, la tarjeta sale con el logo.
+        foto ??=
+            await FotoCache.instance.enCache(c['foto_storage'] as String?);
+      }
+    }
+    if (foto != null && mounted) {
+      try {
+        await precacheImage(FileImage(foto), context)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {
+        foto = null;
+      }
+    }
+    if (!mounted) return;
+    await mostrarCompartirTarjetaWa(
+      context,
+      tarjeta: TarjetaWaRegaloCumple(
+        nombre: nombre,
+        hastaFmt: hastaFmt,
+        anteriorFmt: anteriorFmt,
+        foto: foto,
+      ),
+      texto: mensaje,
+      nombreArchivo: 'regalo_cumpleanos',
+    );
   }
 
   /// Mensaje de felicitación con formato WhatsApp (Argón spec 5):
@@ -5820,11 +5901,18 @@ class _DialogoWhatsAppRegalo extends StatefulWidget {
     required this.telefonoInicial,
     required this.alCopiar,
     required this.alAbrir,
+    this.alCompartirTarjeta,
   });
   final String mensaje;
   final String telefonoInicial;
   final VoidCallback alCopiar;
   final Future<bool> Function(String telCrudo) alAbrir;
+
+  /// CAMPO-G17: enviar la felicitación CON su tarjeta
+  /// póster (imagen + el mismo texto) por la hoja de
+  /// compartir del sistema. Opcional: sin él, el diálogo es
+  /// el de siempre (solo texto por wa.me).
+  final Future<void> Function()? alCompartirTarjeta;
 
   @override
   State<_DialogoWhatsAppRegalo> createState() => _DialogoWhatsAppRegaloState();
@@ -5865,6 +5953,22 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
                 prefixText: '+53 ',
               ),
             ),
+            // CAMPO-G17: la vía con imagen. La tarjeta se
+            // comparte por la hoja del sistema (wa.me no
+            // adjunta imágenes); el camino de solo texto
+            // («Abrir WhatsApp») queda como alternativa.
+            if (widget.alCompartirTarjeta != null) ...[
+              const SizedBox(height: 12),
+              BotonSecundario(
+                texto: 'Enviar con tarjeta 🎂',
+                icono: Icons.image_rounded,
+                onPressed: () async {
+                  final compartir = widget.alCompartirTarjeta!;
+                  Navigator.of(context).pop();
+                  await compartir();
+                },
+              ),
+            ],
           ],
         ),
       ),
