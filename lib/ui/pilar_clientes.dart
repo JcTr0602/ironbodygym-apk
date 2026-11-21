@@ -94,6 +94,23 @@ class AccionesPilarClientes extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reducido = MediaQuery.disableAnimationsOf(context);
+    // 1.38 (G14): la fila de acciones va COMPACTA — 40 dp
+    // y rótulos en UNA línea (antes «Control de Acceso»
+    // partía en dos y la fila se comía ~76 dp de la
+    // primera pantalla; el protagonista del pilar es el
+    // listado). El rótulo se encoge con FittedBox antes
+    // que partirse: nunca se corta ni se apila. Las
+    // acciones siguen a un toque y evidentes, y el
+    // plegado al bajar no cambia.
+    final estiloAccion = FilledButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding:
+          const EdgeInsets.symmetric(horizontal: AppEspacio.md),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      textStyle:
+          AppTexto.etiqueta.copyWith(fontWeight: FontWeight.w600),
+    );
     return AnimatedSize(
       duration: reducido ? Duration.zero : AppMovimiento.media,
       curve: AppMovimiento.curvaSuave,
@@ -104,16 +121,21 @@ class AccionesPilarClientes extends StatelessWidget {
           : Padding(
               key: const ValueKey('clientes-acciones-plenas'),
               padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
               child: Row(
                 children: [
                   Expanded(
                     child: FilledButton.icon(
                       key: const ValueKey('clientes-inscribir'),
                       onPressed: onInscribir,
+                      style: estiloAccion,
                       icon: const Icon(Icons.person_add_rounded,
-                          size: 19),
-                      label: const Text('Inscribir'),
+                          size: 18),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Inscribir',
+                            maxLines: 1, softWrap: false),
+                      ),
                     ),
                   ),
                   // 1.36 (136-247 · PORTAR AL FUNDIR con el
@@ -130,8 +152,13 @@ class AccionesPilarClientes extends StatelessWidget {
                       child: OutlinedButton.icon(
                         key: const ValueKey('clientes-acceso'),
                         onPressed: onAcceso,
-                        icon: const Icon(Icons.badge_rounded, size: 19),
-                        label: const Text('Control de Acceso'),
+                        style: estiloAccion,
+                        icon: const Icon(Icons.badge_rounded, size: 18),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Control de Acceso',
+                              maxLines: 1, softWrap: false),
+                        ),
                       ),
                     ),
                   ],
@@ -139,6 +166,7 @@ class AccionesPilarClientes extends StatelessWidget {
                     IconButton(
                       key: const ValueKey('clientes-papelera'),
                       tooltip: 'Papelera',
+                      visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: onPapelera,
                     ),
@@ -313,9 +341,13 @@ class _PilarClientesState extends State<PilarClientes> {
           onPapelera: () => _ir(const PapeleraScreen()),
         ),
         // Segmentos del pilar.
+        // 1.38 (G14): el aire alrededor de los segmentos
+        // se estrecha (el SegmentedButton conserva sus
+        // 48 dp de objetivo táctil, RD-1: lo que sobraba
+        // era el acolchado, no el botón).
         Padding(
           padding: const EdgeInsets.fromLTRB(
-              AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.sm),
+              AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.xs),
           // 1.32 (integración, RD-8): con pista — al crecer
           // la fuente, «Avisos WhatsApp» quedaba fuera sin
           // señal de que hubiera más segmentos.
