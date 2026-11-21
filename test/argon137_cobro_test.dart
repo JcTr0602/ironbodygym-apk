@@ -102,7 +102,12 @@ void main() {
     await jornadaSesionEntrenador(tester);
     jornadaViewport(tester);
     await _montarPago(tester);
-    await jornadaEsperar(tester, find.text('Últimos cobros (0)'));
+    // Con cero cobros PROPIOS la sección ni se pinta: sale el
+    // vacío «Aún no hay cobros hoy» (pago.dart: con la lista
+    // vacía no hay cabecera «Últimos cobros»). Si la op de
+    // Duany colara, Gabriel vería «Últimos cobros (1)».
+    await jornadaEsperar(tester, find.text('Aún no hay cobros hoy'));
+    expect(find.textContaining('Últimos cobros'), findsNothing);
     expect(find.text('Inscrita De Duany'), findsNothing);
     expect(find.text('2000 CUP'), findsNothing,
         reason: 'A3: el «Cobrado hoy» de Gabriel no puede '
