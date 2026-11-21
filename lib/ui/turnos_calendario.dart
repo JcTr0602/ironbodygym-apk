@@ -469,16 +469,10 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: AppEspacio.md),
-                const Tarjeta(
-                  child: Text(
-                    'Lo programado es lo que se muestra en las '
-                    'apps desde la hora del turno, haya abierto '
-                    'el entrenador o no. Si abre otro, se le '
-                    'muestra a él mientras su turno siga abierto.',
-                    style: AppTexto.cuerpo,
-                  ),
-                ),
+                // DES-TU-08: la tarjeta final de precedencia
+                // SALE del calendario — la misma explicación
+                // ya vive en la puerta de turnos (turnos_hub),
+                // que es donde se entra.
               ],
             ),
     );
@@ -598,17 +592,27 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                     : Theme.of(context).dividerColor,
               ),
             ),
-            child: Opacity(
-              opacity: pasado ? 0.55 : 1,
-              child: Column(
+            // DES-TU-08 (aprobada por Jc 2026-11-21): el día
+            // pasado ya no se apaga entero con opacidad —
+            // solo su número va en color secundario (abajo);
+            // las marcas y los nombres se leen completos.
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Text('$dia',
-                          style: AppTexto.metadato.copyWith(color: esHoy
+                          style: AppTexto.metadato.copyWith(
+                              // DES-TU-08: el día pasado se
+                              // marca SOLO en su número (color
+                              // secundario), sin opacidad.
+                              color: esHoy
                                   ? AppColores.naranja
-                                  : null, fontWeight: FontWeight.w700)),
+                                  : pasado
+                                      ? AppColores.textoSecundario(
+                                          context)
+                                      : null,
+                              fontWeight: FontWeight.w700)),
                       const Spacer(),
                       // 1.25 T81: la marca de lo REAL en
                       // los días pasados (verde: abrieron
@@ -667,7 +671,6 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                   ],
                 ],
               ),
-            ),
           ),
         ),
       ),

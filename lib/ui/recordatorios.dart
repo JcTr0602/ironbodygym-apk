@@ -549,14 +549,16 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
                         'primero con el botón +.',
                   )
                 else ...[
-                const Text('Hoy', style: AppTexto.titulo),
-                const SizedBox(height: 4),
-                if (_debidos.isEmpty)
-                  const Text('Nada vence hoy.',
-                      style: AppTexto.secundario)
-                else
+                // DES-TU-03 (1.38, regla 4 de Jc): la
+                // sección «Hoy» solo aparece si vence algo
+                // hoy; el rótulo con su «Nada vence hoy.»
+                // era un reporte en cero permanente.
+                if (_debidos.isNotEmpty) ...[
+                  const Text('Hoy', style: AppTexto.titulo),
+                  const SizedBox(height: 4),
                   for (final d in _debidos) _tarjetaDebido(d),
-                const SizedBox(height: 20),
+                  const SizedBox(height: 20),
+                ],
                 // 1.29 (Oleada 4, FB-13): la hora de los avisos
                 // automáticos, elegible por el dueño.
                 if (_soyDueno) ...[
@@ -579,12 +581,12 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
                   ),
                   const SizedBox(height: 20),
                 ],
+                // DES-TU-03: sin configuraciones, la sección
+                // tampoco se pinta (el vacío total ya lo dice
+                // el EstadoVacio de arriba).
+                if (_configs.isNotEmpty) ...[
                 const Text('Mis recordatorios', style: AppTexto.titulo),
                 const SizedBox(height: 4),
-                if (_configs.isEmpty)
-                  const Text('Aún no hay recordatorios configurados.',
-                      style: AppTexto.secundario)
-                else
                   for (final c in _configs)
                     Tarjeta(
                       child: ListTile(
@@ -665,6 +667,7 @@ class _RecordatoriosScreenState extends State<RecordatoriosScreen> {
                         ),
                       ),
                     ),
+                ],
                 ],
               ],
             ),

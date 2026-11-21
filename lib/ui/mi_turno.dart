@@ -80,6 +80,9 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
   // 1.25 T119 (F3-09): «Mis vencimientos» mostraba 10 y el
   // resto era invisible; ahora se despliega la lista entera.
   bool _verTodosVencimientos = false;
+  // DES-TU-07: la explicación del reinicio del pendiente
+  // nace plegada tras «¿Por qué no baja mi pendiente?».
+  bool _verPorquePendiente = false;
   double _cobrado = 0;
   // Yunque B (YB-TRA-08): ops de hoy que miTurnoHoy no pudo
   // sumar (payload ilegible): si > 0, el «Cobrado hoy» se
@@ -1302,11 +1305,13 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                           ),
                           const SizedBox(
                               height: AppEspacio.sm),
-                          Text(
-                              'Hoy cobraste ${fmtMonto(_efectivoHoy)} CUP en efectivo '
-                              '(+ ${fmtMonto(_transferHoy)} por transferencia, que va directo).',
-                              style: AppTexto.cuerpo),
-                          const SizedBox(height: 4),
+                          // DES-TU-07 (aprobada por Jc
+                          // 2026-11-21): la línea «Hoy cobraste
+                          // X en efectivo (+ Y por
+                          // transferencia…)» SALE — «Cobrado
+                          // hoy» ya lo desglosa arriba; esta
+                          // tarjeta conserva solo el total a
+                          // entregar y su puerta al detalle.
                           Text(
                             'Total a entregar a Jc: ${fmtMonto(_pendiente)} CUP',
                             style: AppTexto.subtitulo.copyWith(
@@ -1389,26 +1394,56 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                     ),
                     const SizedBox(height: AppEspacio.md),
                     const SizedBox(height: 8),
-                    Tarjeta(
-                      color: AppColores.info
-                          .withValues(alpha: 0.08),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.info_rounded,
-                              color: AppColores.info),
-                          SizedBox(
-                              width: AppEspacio.sm),
-                          Expanded(
-                            child: Text(
-                              'El "Pendiente a entregar" SOLO se reinicia cuando '
-                              'Jc confirma que recibió el dinero. Registrar más '
-                              'cobros no lo reduce: lo aumenta.',
-                              style: AppTexto.secundario,
-                            ),
-                          ),
-                        ],
+                    // DES-TU-07: la explicación del reinicio
+                    // deja de ser una tarjeta informativa
+                    // permanente — se pliega tras su pregunta
+                    // (y sigue viviendo en el diálogo de
+                    // cierre, que es donde se actúa).
+                    InkWell(
+                      onTap: () => setState(
+                          () => _verPorquePendiente =
+                              !_verPorquePendiente),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: AppEspacio.xs),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('¿Por qué no baja mi pendiente?',
+                                style: AppTexto.secundario.copyWith(
+                                    color: AppColores.naranja,
+                                    fontWeight: FontWeight.w600)),
+                            Icon(
+                                _verPorquePendiente
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                size: 18,
+                                color: AppColores.naranja),
+                          ],
+                        ),
                       ),
                     ),
+                    if (_verPorquePendiente)
+                      Tarjeta(
+                        color: AppColores.info
+                            .withValues(alpha: 0.08),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.info_rounded,
+                                color: AppColores.info),
+                            SizedBox(
+                                width: AppEspacio.sm),
+                            Expanded(
+                              child: Text(
+                                'El "Pendiente a entregar" SOLO se reinicia cuando '
+                                'Jc confirma que recibió el dinero. Registrar más '
+                                'cobros no lo reduce: lo aumenta.',
+                                style: AppTexto.secundario,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     if (_pendPorDia.isNotEmpty) ...[
                       const EncabezadoSeccion(
                           titulo:
@@ -1484,6 +1519,10 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                     ),
                     const SizedBox(height: 12),
                     // v1.0.16: mis vencimientos (idea 3)
+                    // DES-TU-02 (1.38, regla 4 de Jc): sin
+                    // vencimientos en la ventana, la tarjeta
+                    // en cero NO aparece.
+                    if (_vencimientos.isNotEmpty)
                     Tarjeta(
                       child: Column(
                           crossAxisAlignment:
@@ -1505,11 +1544,6 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                             ),
                             const SizedBox(
                                 height: AppEspacio.sm),
-                            if (_vencimientos.isEmpty)
-                              Text(
-                                  'Nada por vencer en 7 días.',
-                                  style: AppTexto.secundario.copyWith(color: AppColores
-                                          .textoSecundario(context))),
                             for (final v in (_verTodosVencimientos
                                 ? _vencimientos
                                 : _vencimientos.take(10)))

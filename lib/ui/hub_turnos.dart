@@ -359,28 +359,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     return iso.substring(11, 16);
   }
 
-  /// T1 (estéticas 1.19): quién trabaja hoy, de un vistazo
-  /// (nombres distintos de las franjas del día, sin duplicar).
-  List<String> _quienesTrabajanHoy() {
-    if (_hoy.weekday == 7) return const [];
-    final franjas = ['manana', if (_hoy.weekday != 6) 'tarde'];
-    final nombres = <String>[];
-    for (final f in franjas) {
-      final m = estadoFranjaCompleto(
-        fecha: _hoy,
-        franja: f,
-        patron: _patron,
-        excepciones: _excepciones,
-        aperturas: _aperturas,
-        cierres: _cierres,
-      ).mostrado;
-      if (m != null && m.isNotEmpty && !nombres.contains(m)) {
-        nombres.add(m);
-      }
-    }
-    return nombres;
-  }
-
   Widget _filaFranja(String franja, String titulo) {
     final est = estadoFranjaCompleto(
       fecha: _hoy,
@@ -892,10 +870,6 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // T1: se calcula una vez (estado puro, barato, pero sin
-    // duplicar el trabajo en cada rebuild).
-    final quienesHoy =
-        _cargando || _hoy.weekday == 7 ? const <String>[] : _quienesTrabajanHoy();
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -945,56 +919,13 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                // T1 (estéticas 1.19): quién trabaja hoy.
-                if (_hoy.weekday != 7) ...[
-                  Tarjeta(
-                    child: Row(
-                      children: [
-                        Icon(Icons.group_rounded,
-                            color: AppColores.textoSecundario(context)),
-                        const SizedBox(width: 8),
-                        const Text('Hoy trabajan:',
-                            style: AppTexto.cuerpo),
-                        const SizedBox(width: 8),
-                        // 1.25 T119 (F3-29): las personas van en
-                        // un Wrap dentro de Expanded — antes la
-                        // fila era un Row pelado y con varios
-                        // entrenadores o letra grande desbordaba.
-                        Expanded(
-                          child: quienesHoy.isEmpty
-                              ? Text('sin asignar',
-                                  style: AppTexto.secundario)
-                              : Wrap(
-                                  spacing: 10,
-                                  runSpacing: 4,
-                                  crossAxisAlignment:
-                                      WrapCrossAlignment.center,
-                                  children: [
-                                    for (final n in quienesHoy)
-                                      Row(
-                                        mainAxisSize:
-                                            MainAxisSize.min,
-                                        children: [
-                                          // UI136-10: el avatar
-                                          // de la casa — foto
-                                          // real por nombre; la
-                                          // inicial es solo su
-                                          // respaldo.
-                                          AvatarEntrenador(
-                                              nombre: n, tamano: 26),
-                                          const SizedBox(width: 4),
-                                          Text(n,
-                                              style: AppTexto.cuerpo),
-                                        ],
-                                      ),
-                                  ],
-                                ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                // DES-TU-06 (aprobada por Jc 2026-11-21): la
+                // tarjeta «Hoy trabajan» SALE — decía por
+                // tercera vez quién trabaja hoy (ya lo dicen
+                // la línea de tiempo y las tarjetas de
+                // franja, que son las que llevan estado). La
+                // suplencia se sigue diciendo en su tarjeta
+                // de franja.
                 if (_hoy.weekday == 7)
                   const Tarjeta(
                     child: Text(
@@ -1221,9 +1152,18 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                const Text('Pendiente a entregar',
-                    style: AppTexto.subtitulo),
-                const SizedBox(height: 8),
+                // DES-TU-05 (1.38, regla 4 de Jc): la sección
+                // «Pendiente a entregar» solo aparece si hay
+                // un pendiente real (> 0) o un error que
+                // contar; las filas en cero y la tarjeta
+                // «Nada pendiente.» no ocupan la pantalla.
+                if (_errorCarga ||
+                    _errorPendientes ||
+                    _pendientes.any((p) => p.cup > 0 || p.usd > 0)) ...[
+                  const Text('Pendiente a entregar',
+                      style: AppTexto.subtitulo),
+                  const SizedBox(height: 8),
+                ],
                 if (_errorCarga)
                   const Tarjeta(
                     child: Text(
@@ -1232,12 +1172,11 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                         style: AppTexto.cuerpo),
                   )
                 else if (_pendientes.isEmpty && !_errorPendientes)
-                  const Tarjeta(
-                    child: Text('Nada pendiente.',
-                        style: AppTexto.cuerpo),
-                  )
+                  // DES-TU-05: sin pendientes, sin tarjeta.
+                  const SizedBox.shrink()
                 else
                   for (final p in _pendientes)
+                    if (p.cup > 0 || p.usd > 0)
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                       child: Tarjeta(
