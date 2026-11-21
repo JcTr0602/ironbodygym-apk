@@ -3421,6 +3421,39 @@ int clienteIdProvisionalOp(String opUuid) {
   return -1 - h;
 }
 
+/// 1.38 (decisión de Jc 2026-11-20, «claro excluyelas, eso
+/// solo es para tu entorno de prueba»): ids del padrón que
+/// son cuentas del entorno de prueba del banco, NO clientes:
+/// 238 «Laura López Lopez» (cuenta de prueba de Jc),
+/// 239 «Banco de Pruebas» y 241 «Banco Pago».
+const kIdsClientesPrueba = {238, 239, 241};
+
+/// ¿El cliente (mapa del espejo) es una cuenta del entorno
+/// de prueba? Verdadero si su id está en [kIdsClientesPrueba]
+/// (la 238 tiene un teléfono de aspecto normal: sin la regla
+/// por id saldría en los avisos) o si su teléfono o móvil
+/// cae en los rangos de banco 500000xx / 510000xx — así las
+/// cuentas futuras del entorno nacen ya excluidas sin tocar
+/// la lista. PURO.
+///
+/// Alcance: SOLO bandejas de avisos y lecturas de exhibición
+/// que listan clientes como reales. El Directorio, la ficha,
+/// la caja y la nómina NO se filtran: Jc necesita ver y
+/// operar estas cuentas cuando prueba.
+bool esClienteDePrueba(Map<String, dynamic> c) {
+  final id = (c['id'] as num?)?.toInt();
+  if (id != null && kIdsClientesPrueba.contains(id)) return true;
+  for (final k in const ['telefono', 'movil']) {
+    var d = '${c[k] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '');
+    if (d.length == 10 && d.startsWith('53')) d = d.substring(2);
+    if (d.length == 8 &&
+        (d.startsWith('500000') || d.startsWith('510000'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Arma la bandeja de avisos de WhatsApp del día: cumpleañeros, vencen hoy,
 /// por vencer (3 días) y recibos de pagos de hoy. Cada mapa trae:
 /// tipo, cliente_id, nombre, telefono, detalle y mensaje (texto pre-rellenado
@@ -3436,7 +3469,14 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // 1.23 (Delta Argón 4ª#2): UNA sola lectura del padrón para las
   // cuatro secciones por cliente (antes cada una llamaba a
   // _activos() por su cuenta: 4 lecturas completas del espejo).
-  final activos = await _activos();
+  // 1.38: la lectura sale ya sin las cuentas de prueba
+  // (esClienteDePrueba): cubre vencido, vence hoy, por vencer,
+  // cumpleaños y el mapa de clientes de los recibos del espejo.
+  // Los recibos resueltos fuera de esta lectura (fallback por
+  // id) y la rama de cola se chequean aparte, abajo.
+  final activos = (await _activos())
+      .where((c) => !esClienteDePrueba(c))
+      .toList();
 
   // Congelación 0.5 (M2/M5): un cliente con la pausa aprobada
   // EN CURSO no recibe avisos de vencimiento (vencido, vence
@@ -3579,6 +3619,9 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     // (136-1052) anulado o con anulación en cola: sin recibo.
     if (esPagoAnulado(p, anuladosColaRecibos)) continue;
     final cid = (p['cliente_id'] as num?)?.toInt() ?? 0;
+    // 1.38: pago de una cuenta de prueba conocida por id: sin
+    // recibo aunque su fila ya no esté en el espejo.
+    if (kIdsClientesPrueba.contains(cid)) continue;
     final c = await clienteDeRecibo(cid);
     // 1.15 (H5): recibo de un protegido tampoco sale para no-dueño.
     // Panel delta Luna ALTO: sin cliente en el espejo no se puede
@@ -3587,6 +3630,12 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
     // El dueño lo sigue viendo como «Cliente $cid».
     if (!esDueno && c == null) continue;
     if (c != null && esVistaProtegida(c, esDueno: esDueno)) continue;
+    // 1.38: recibo de una cuenta de prueba, tampoco — para
+    // TODOS los roles (a diferencia del fail-closed de
+    // protegidos): el cliente pudo salir de `activos` (p. ej.
+    // desactivado tras pagar) y este fallback por id lo
+    // resolvería igualmente.
+    if (c != null && esClienteDePrueba(c)) continue;
     final nombre = c != null ? nombreDe(c) : 'Cliente $cid';
     final monto = (p['monto'] as num?)?.toDouble() ?? 0;
     if (monto <= 0) continue;
@@ -3666,6 +3715,17 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
       final lineaCobrado =
           cobradoPor.isEmpty ? '' : '\nCobrado por: $cobradoPor';
       if (tipo == 'inscribir') {
+        // 1.38: la inscripción en cola no trae id real (lo
+        // asigna el servidor), así que la exclusión de prueba
+        // se caza por el teléfono/móvil del payload (rangos de
+        // banco): una inscripción del entorno de prueba aún
+        // sin sincronizar no genera recibo en la bandeja.
+        if (esClienteDePrueba({
+          'telefono': payload['telefono'],
+          'movil': payload['movil'],
+        })) {
+          continue;
+        }
         // Yunque 3 (K5-7): la op de inscripción NO trae
         // cliente_id (lo asigna el servidor al aplicar), así
         // que exigirlo descartaba en silencio TODO recibo de
@@ -3707,9 +3767,15 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
       }
       final cid = (payload['cliente_id'] as num?)?.toInt() ?? 0;
       if (cid <= 0) continue;
+      // 1.38: id de prueba conocido: fuera sin resolver espejo.
+      if (kIdsClientesPrueba.contains(cid)) continue;
       final c = await clienteDeRecibo(cid);
       if (!esDueno && c == null) continue;
       if (c != null && esVistaProtegida(c, esDueno: esDueno)) continue;
+      // 1.38: pago en cola de una cuenta de prueba: sin recibo
+      // (el id ya la caza si está en la lista; el predicado
+      // cubre también la resuelta por el fallback de espejo).
+      if (c != null && esClienteDePrueba(c)) continue;
       final nombre = c != null ? nombreDe(c) : 'Cliente $cid';
       avisos.add({
         'tipo': 'recibo',
@@ -7306,6 +7372,9 @@ Future<
 Future<int> cumpleanosHoyCount() async =>
     (await cumpleanosProximos(dias: 0))
         .where((c) => (c['_dias_para'] as int?) == 0)
+        // 1.38: las cuentas de prueba no cuentan como
+        // cumpleañeros del día (decisión de Jc 2026-11-20).
+        .where((c) => !esClienteDePrueba(c))
         .length;
 
 /// Dashboard 1.19 (Q6 Argón): cuentas Casa entre los activos
