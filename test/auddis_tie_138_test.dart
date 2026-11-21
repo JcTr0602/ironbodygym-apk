@@ -76,7 +76,15 @@ void main() {
     expect(conVelo, findsNothing);
 
     // Nombre y precio se leen en el cuerpo sin desplazar.
-    expect(find.text('Creatina Diseño'), findsOneWidget);
+    // El nombre también titula el AppBar (anatomía de la
+    // pantalla, no el velo): lo que DES-TI-01 afirma es el
+    // título DEL CUERPO (AppTexto.titulo, 18/w700), único.
+    final nombreCuerpo = find.byWidgetPredicate((w) =>
+        w is Text &&
+        w.data == 'Creatina Diseño' &&
+        w.style?.fontSize == 18 &&
+        w.style?.fontWeight == FontWeight.w700);
+    expect(nombreCuerpo, findsOneWidget);
     expect(find.text('3500.00 CUP'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
