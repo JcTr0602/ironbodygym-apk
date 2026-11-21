@@ -49,6 +49,7 @@ import 'localdb.dart';
 import 'negocio.dart'
     show
         pendienteEntrega,
+        pendienteEntregaUsd,
         contribucionLibroC1,
         idsCubiertosLibroC1,
         entregaC1Anulada,
@@ -59,8 +60,10 @@ import 'negocio.dart'
         esPagoDiarioEfectivo,
         fechaNacDeCarnet,
         ventasSuplementosCup,
+        ventasSuplementosUsd,
         esFiadoPendienteVenta,
-        totalVentaCup;
+        totalVentaCup,
+        totalVentaUsd;
 import 'invitados.dart' as invitados_svc;
 import 'sync.dart' show SyncEngine;
 import 'tipos_pago.dart'
