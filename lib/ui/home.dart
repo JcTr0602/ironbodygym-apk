@@ -469,7 +469,12 @@ class _HomeScreenState extends State<HomeScreen>
     if (ejecuto && mounted) {
       // Mostrar diálogo informativo.
       // 1.35 (UI-12, oleada 1): con el diálogo de la casa.
-      showDialog(
+      // ARGON-138 P2-M2: el diálogo se ESPERA — la
+      // secuencia de arranque no presenta el siguiente
+      // hasta que este se cierra (y la guarda
+      // _verificandoCierres queda arriba mientras tanto,
+      // que es su trabajo).
+      await showDialog(
         context: context,
         builder: (ctx) => DialogoApp(
           titulo: 'Cierre automático',
@@ -674,22 +679,24 @@ class _HomeScreenState extends State<HomeScreen>
     sembrarFranjasDesdeCacheHorario();
     _cargarEstacion();
     _cargar();
-    // v1.3.9 Sprint 1 (#14): cargar permisos y verificar suspensión
-    _verificarPermisos();
-    // v1.12.0 (F4): avisos del dueño al montar (tras el primer
-    // cuadro, para que el contexto admita diálogos).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _mostrarAvisosDueno();
-    });
     // 1.32: la cáscara escucha los saltos del marco (lupa,
-    // Por Decidir, Pulso) y engancha tras el primer frame
-    // la foto recuperada del selector (Compuerta 5).
+    // Por Decidir, Pulso).
     MarcoNav.pilar.addListener(_oigoMarco);
+    // ARGON-138 P2-M2: TODOS los diálogos del arranque
+    // (permisos/suspensión, cierres automáticos, bloqueo
+    // y curación del PIN, avisos del dueño, foto
+    // recuperada y «Lo Nuevo») corren EN SERIE en una
+    // sola secuencia tras el primer frame
+    // (_dialogosDeArranque). Antes cada uno nacía en su
+    // propio post-frame o directo en initState, sin
+    // serializar: en el primer arranque en frío tras
+    // actualizar se apilaban unos sobre otros — el
+    // «Crear PIN rápido» de la autocuración sobre «Lo
+    // Nuevo» o sobre el diálogo de suspensión, justo el
+    // escenario de la pieza del PIN.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_ofrecerFotoRecuperada());
+      if (mounted) unawaited(_dialogosDeArranque());
     });
-    // v1.3.9 Sprint 4 (#9): verificar cierres automáticos
-    _verificarCierresAuto();
     // Auto-actualiza contadores cuando termina una sincronización.
     // (item 11: avisa si la sincronización falla).
     _sub = SyncEngine.instance.statusStream.listen((s) async {
@@ -713,15 +720,12 @@ class _HomeScreenState extends State<HomeScreen>
         }
       }
     });
-    // "Lo Nuevo" una vez tras actualizar (punto 46).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) mostrarNovedadesSiHay(context);
-    });
-    // Bloqueo al abrir: revisa la inactividad ANTES de sellar actividad,
-    // para que el PIN también aplique en arranque en frío.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _arranqueBloqueoYCuracion();
-    });
+    // («Lo Nuevo» y el bloqueo/curación al abrir corren
+    // dentro de la secuencia serie _dialogosDeArranque,
+    // enganchada arriba: ARGON-138 P2-M2. El bloqueo
+    // sigue revisando la inactividad ANTES de sellar
+    // actividad, para que el PIN también aplique en
+    // arranque en frío.)
     // Sincronización silenciosa (v1.0.7): si hay pendientes al abrir la app,
     // intenta subirlos en segundo plano sin molestar al usuario.
     _syncSilencioso();
@@ -913,6 +917,38 @@ class _HomeScreenState extends State<HomeScreen>
     }).catchError((_) {}));
   }
 
+  /// ARGON-138 P2-M2: la secuencia SERIE de diálogos del
+  /// arranque en frío (enganchada una sola vez en
+  /// initState). Cada paso espera a que el anterior
+  /// termine de presentarse: ningún diálogo de arranque
+  /// se apila sobre otro. El orden: primero el estado de
+  /// la cuenta (si hay diálogo de suspensión o de cuenta
+  /// no habilitada, la sesión se cierra al confirmarlo y
+  /// no se presenta nada más), después el aviso de
+  /// cierre automático, el bloqueo con la curación del
+  /// PIN (la revisión espera a que la pantalla de
+  /// bloqueo se cierre), los avisos del dueño, la foto
+  /// recuperada y, al final, «Lo Nuevo».
+  Future<void> _dialogosDeArranque() async {
+    // v1.3.9 Sprint 1 (#14): cargar permisos y verificar
+    // suspensión.
+    await _verificarPermisos();
+    if (!mounted || _mostrandoDialogoSuspendido) return;
+    // v1.3.9 Sprint 4 (#9): verificar cierres automáticos.
+    await _verificarCierresAuto();
+    if (!mounted) return;
+    await _arranqueBloqueoYCuracion();
+    if (!mounted) return;
+    // v1.12.0 (F4): avisos del dueño al montar.
+    await _mostrarAvisosDueno();
+    if (!mounted) return;
+    // Compuerta 5: la foto recuperada del selector.
+    await _ofrecerFotoRecuperada();
+    if (!mounted) return;
+    // "Lo Nuevo" una vez tras actualizar (punto 46).
+    await mostrarNovedadesSiHay(context);
+  }
+
   /// 1.38: arranque en frío = revisión de bloqueo (que ya
   /// autocura el PIN malformado antes de leer el hash) y,
   /// si la autocuración dejó su marca, presentación del
@@ -921,14 +957,23 @@ class _HomeScreenState extends State<HomeScreen>
   /// marca no hay nada que presentar y el arranque es el
   /// de siempre.
   Future<void> _arranqueBloqueoYCuracion() async {
-    await _revisarBloqueo(alAbrir: true);
-    if (!mounted) return;
-    final pendiente =
-        await PerfilService.instance.pinCuracionPendiente();
-    if (!pendiente || !mounted) return;
-    await PerfilService.instance.consumirPinCuracionPendiente();
-    if (!mounted) return;
-    await mostrarCrearPinTrasCuracion(context);
+    // ARGON-138 P2-B2: la cadena entera va guardada — un
+    // fallo leyendo la marca o presentando el diálogo no
+    // puede quedar como error asíncrono sin rastro en el
+    // arranque (la revisión de bloqueo ya se guarda a sí
+    // misma; la presentación de la curación no lo hacía).
+    try {
+      await _revisarBloqueo(alAbrir: true);
+      if (!mounted) return;
+      final pendiente =
+          await PerfilService.instance.pinCuracionPendiente();
+      if (!pendiente || !mounted) return;
+      await PerfilService.instance.consumirPinCuracionPendiente();
+      if (!mounted) return;
+      await mostrarCrearPinTrasCuracion(context);
+    } catch (e) {
+      AppLog.error('home', 'arranque_curacion_fallo', d: '$e');
+    }
   }
 
   Future<void> _revisarBloqueo({bool alAbrir = false}) async {
