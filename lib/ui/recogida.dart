@@ -105,6 +105,10 @@ double excesoRecogidoSinAplicar({
 /// arrastre, todo de la misma moneda; nunca se mezclan.
 Future<Map<int, double>> recogidoSinAplicarPorEntrenador(
     {String moneda = 'CUP'}) async {
+  // ARGON-USD-APP 3.2: normalización a la entrada, como
+  // en el libro: 'usd' o ' USD ' no pueden caer en la
+  // foto CUP por la puerta de atrás.
+  moneda = moneda.trim().toUpperCase() == 'USD' ? 'USD' : 'CUP';
   final conEntregas = await entrenadoresConEntregasC1();
   if (conEntregas.isEmpty) return const {};
   final lista = procesarPendientes(await pagosPendientesDetalle());
@@ -144,6 +148,22 @@ Future<List<({int telegramId, String nombre, double pendiente})>>
     ));
   }
   return out;
+}
+
+/// PURO (ARGON-USD-APP 5.1): el texto de prellenado del
+/// monto del diálogo — el pendiente EXACTO, con sus
+/// centavos. Compone desde los centavos enteros (el
+/// patrón de fmtMonto, sin artefactos binarios): entero
+/// → sin decimales; con centavos → dos decimales. El
+/// toStringAsFixed(0) de antes redondeaba 12.50 a '13'
+/// y fabricaba una anticipada falsa de 0.50 si el dueño
+/// confirmaba sin editar.
+String textoPrellenadoRecogida(double monto) {
+  final centavos = (monto * 100).round();
+  final entero = centavos ~/ 100;
+  final dec = centavos % 100;
+  if (dec == 0) return '$entero';
+  return '$entero.${dec.toString().padLeft(2, '0')}';
 }
 
 /// Diálogo «Registrar recogida» (1.30: StatefulWidget
@@ -211,7 +231,7 @@ class _DialogoRegistrarRecogidaState
     super.initState();
     _montoCtrl = TextEditingController(
         text: widget.pendiente > 0
-            ? widget.pendiente.toStringAsFixed(0)
+            ? textoPrellenadoRecogida(widget.pendiente)
             : '');
   }
 
@@ -228,7 +248,7 @@ class _DialogoRegistrarRecogidaState
       // El prellenado es de la moneda elegida: el
       // pendiente de la otra no contamina el campo.
       _montoCtrl.text = _pendienteSel > 0
-          ? _pendienteSel.toStringAsFixed(0)
+          ? textoPrellenadoRecogida(_pendienteSel)
           : '';
     });
     widget.onMonedaCambia?.call(moneda);
@@ -413,6 +433,18 @@ String? lineaUsdOpcionRecogida(
   return sin;
 }
 
+/// PURO (ARGON-USD-APP 2.5): la composición del
+/// subtítulo de una fila del selector. Si la línea CUP
+/// es el «Sin pendiente» a secas y hay línea USD, la
+/// CUP se omite: decir «Sin pendiente» justo encima de
+/// «Pendiente USD» se contradice en la misma fila; la
+/// línea USD ya dice lo que el entrenador tiene.
+String subtituloSelectorRecogida(String cup, String? usd) {
+  if (usd == null) return cup;
+  if (cup == 'Sin pendiente') return usd;
+  return '$cup\n$usd';
+}
+
 /// Selector de entrenador para registrar una recogida sin
 /// tarjeta previa: lista el roster COMPLETO (también quien
 /// aún no subió ningún pago, con «Sin pendiente»).
@@ -447,7 +479,7 @@ class DialogoSelectorRecogida extends StatelessWidget {
     final usd = lineaUsdOpcionRecogida(
         pendienteUsdPorTid[o.telegramId] ?? 0,
         sinAplicarUsdPorTid[o.telegramId] ?? 0);
-    return usd == null ? cup : '$cup\n$usd';
+    return subtituloSelectorRecogida(cup, usd);
   }
 
   @override
