@@ -327,8 +327,13 @@ class _ConfirmacionOperacionScreenState
                   // (norma de la casa: el estado no se
                   // tiñe de marca).
                   child: Container(
-                    width: 120,
-                    height: 120,
+                    // DES-FL-06 (aprobada por Jc 2026-11-21):
+                    // la celebración se recoge — círculo de
+                    // 72 dp e icono de 44 — para que el ticket
+                    // (el protagonista) suba; la animación de
+                    // entrada se conserva.
+                    width: 72,
+                    height: 72,
                     decoration: BoxDecoration(
                       color:
                           AppColores.naranja.withValues(alpha: 0.08),
@@ -338,7 +343,7 @@ class _ConfirmacionOperacionScreenState
                     ),
                     child: const Icon(
                       Icons.check_circle_rounded,
-                      size: 80,
+                      size: 44,
                       color: AppColores.exito,
                     ),
                   ),
