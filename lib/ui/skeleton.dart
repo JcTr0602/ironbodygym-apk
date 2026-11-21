@@ -868,13 +868,22 @@ class SkeletonFicha extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppEspacio.md),
+              // ARGON-FICHA-COMP (G11): las tres líneas
+              // en Expanded, como las celdas de la tira
+              // real — a anchos fijos (90+90+70+2×16)
+              // la fila desbordaba en pantallas
+              // estrechas (≤338 dp útiles o pantalla
+              // dividida) durante la carga.
               const Row(
                 children: [
-                  SkeletonLinea(ancho: 90, alto: 14),
+                  Expanded(
+                      child: SkeletonLinea(ancho: 90, alto: 14)),
                   SizedBox(width: AppEspacio.md),
-                  SkeletonLinea(ancho: 90, alto: 14),
+                  Expanded(
+                      child: SkeletonLinea(ancho: 90, alto: 14)),
                   SizedBox(width: AppEspacio.md),
-                  SkeletonLinea(ancho: 70, alto: 14),
+                  Expanded(
+                      child: SkeletonLinea(ancho: 70, alto: 14)),
                 ],
               ),
             ],

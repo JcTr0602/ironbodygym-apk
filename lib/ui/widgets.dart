@@ -101,6 +101,24 @@ VarianteBanner varianteBannerDe(SyncStatus s) {
 /// sync no se toca.
 enum NivelBanner { ninguno, filaNeutra, avisoError }
 
+/// PURO: el texto de la tira de error del banner
+/// (1.38, G10). ARGON-FICHA-COMP: con error VIVO
+/// manda la CAUSA (el mensaje del error) — el
+/// prefijo «No se pudo sincronizar · » se comía el
+/// ancho útil de la tira a 360 dp y la causa
+/// quedaba en «No hay conex…»; el icono rojo y
+/// «Reintentar» ya dicen que no se pudo. Sin
+/// error vivo (aviso persistido), «título ·
+/// subtítulo» de siempre.
+String textoTiraErrorBanner(SyncStatus s,
+    {required String titulo, required String? subtitulo}) {
+  if (s.phase == SyncPhase.error && s.lastError != null) {
+    return s.lastError!.mensaje;
+  }
+  if (subtitulo == null || subtitulo.isEmpty) return titulo;
+  return '$titulo · $subtitulo';
+}
+
 /// PURO: el nivel de cada variante del banner.
 NivelBanner nivelBannerDe(VarianteBanner v) {
   switch (v) {
@@ -475,29 +493,38 @@ class _SyncBannerState extends State<SyncBanner>
         // el texto completo del error y su guía viven
         // allí, no desplegados en cada pantalla.
         if (esError) {
-          final textoTira = subtitulo == null || subtitulo.isEmpty
-              ? titulo
-              : '$titulo · $subtitulo';
+          final textoTira = textoTiraErrorBanner(s,
+              titulo: titulo, subtitulo: subtitulo);
           return Container(
             margin: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.md, vertical: AppEspacio.xs),
             child: Material(
               color: color.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(AppRadio.md),
-              child: InkWell(
+              // El borde va en la FORMA del Material (se
+              // pinta dentro de sus límites): en la
+              // decoración del Container interior sumaba
+              // 2 dp de layout y la tira pasaba de su
+              // presupuesto G10/G13 (≤56 con márgenes).
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadio.md),
+                side: BorderSide(
+                    color: color.withValues(alpha: 0.45)),
+              ),
+              child: InkWell(
+                customBorder: RoundedRectangleBorder(
+                  borderRadius:
+                      BorderRadius.circular(AppRadio.md),
+                ),
                 onTap: () => Navigator.of(ctx).push(
                   MaterialPageRoute(
                       builder: (_) => const RepararSyncScreen()),
                 ),
                 child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                        color: color.withValues(alpha: 0.45)),
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.md),
-                  ),
+                  // ARGON-FICHA-COMP (G10): mínimo, no
+                  // fijo — con la fuente grande la tira
+                  // crece en vez de recortar el texto.
+                  constraints:
+                      const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.symmetric(
                       horizontal: AppEspacio.md),
                   child: Row(
@@ -515,15 +542,26 @@ class _SyncBannerState extends State<SyncBanner>
                         onPressed: _dispararSync,
                         style: TextButton.styleFrom(
                           foregroundColor: color,
-                          minimumSize: const Size(0, 40),
+                          // ARGON-FICHA-COMP (G10): el
+                          // objetivo de la casa, 48 dp con
+                          // acolchado — la tira lo admite
+                          // porque su borde ya no suma
+                          // layout (vive en la forma del
+                          // Material) y el total queda en
+                          // su presupuesto de ≤56.
+                          minimumSize: const Size(0, 48),
                           padding: const EdgeInsets.symmetric(
                               horizontal: AppEspacio.sm),
                           tapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
+                              MaterialTapTargetSize.padded,
                         ),
                         child: const Text('Reintentar'),
                       ),
                       Icon(Icons.chevron_right_rounded,
+                          // ARGON-FICHA-COMP (G10): el
+                          // chevron anuncia su destino (es
+                          // de la tira, no de «Reintentar»).
+                          semanticLabel: 'Ver qué quedó sin subir',
                           color: AppColores.textoSecundario(ctx)
                               .withValues(alpha: 0.7),
                           size: 18),
