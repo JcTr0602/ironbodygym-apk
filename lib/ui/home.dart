@@ -1119,9 +1119,13 @@ class _HomeScreenState extends State<HomeScreen>
         // 1.25 T43: activos para el anillo «pagaron el mes».
         activosCount(), // 20
         // 1.25 T45: serie de 7 días para el mini-gráfico.
-        _auth.isOwner
-            ? ingresosUltimos7Dias()
-            : Future.value(const <Map<String, dynamic>>[]), // 21
+        // ARGON-138 P1-B1: la gráfica salió de la principal
+        // (1.38) y el resultado se descartaba — pero la
+        // CONSULTA seguía corriendo en cada carga del
+        // dueño. El hueco del lote se conserva (no mover
+        // los índices del resto) con un valor vacío, sin
+        // tocar SQLite.
+        Future.value(const <Map<String, dynamic>>[]), // 21
         // 1.32 (Yunque, Y-1): «al día» del Pulso con la MISMA
         // función pura y la MISMA base que el chip de su
         // destino (conteosDeBuscar sobre los activos que ve
@@ -1255,10 +1259,10 @@ class _HomeScreenState extends State<HomeScreen>
           _activosMes = res[20] as int;
           // res[21] era la serie de los últimos 7 días:
           // su gráfica salió de la principal por
-          // decisión de Jc (1.38, 2026-11-20). La
-          // consulta del lote se conserva para no mover
-          // los índices del resto; su resultado ya no
-          // se guarda ni se pinta.
+          // decisión de Jc (1.38, 2026-11-20) y su
+          // consulta murió con ella (ARGON-138 P1-B1):
+          // el hueco del lote trae un valor vacío y su
+          // resultado no se guarda ni se pinta.
           _tarifaMes = res[17] as int;
           final neto = res[18] as double?;
           if (neto != null) _pagoEntrenadoresNeto = neto;
@@ -1817,6 +1821,13 @@ class _HomeScreenState extends State<HomeScreen>
                 tooltip: 'Personalizar mi día',
                 // 1.38 (G8): diana compacta — la fila
                 // mide lo que mide su texto.
+                // ARGON-138 P1-B3: sin shrinkWrap, el
+                // tapTargetSize del tema (Material 3,
+                // padded) impone 48 dp de mínimo y anula
+                // las constraints de 36: la fila volvía a
+                // medir 48. Con shrinkWrap manda la
+                // diana declarada.
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const EdgeInsets.all(AppEspacio.sm),
                 constraints: const BoxConstraints(
                     minWidth: 36, minHeight: 36),
@@ -1845,8 +1856,16 @@ class _HomeScreenState extends State<HomeScreen>
         KeyedSubtree(
           key: const ValueKey('home-todas-secciones'),
           child: Padding(
+            // ARGON-138 P1-B2: el espaciado estaba
+            // invertido — encima de la tarjeta se
+            // sumaban el aire de 24 de las secciones y
+            // el md propio (36 dp de hueco) y debajo no
+            // había nada: la tarjeta quedaba pegada al
+            // Dock. Encima manda el aire de las
+            // secciones (24, como en el resto del pie);
+            // debajo, el respiro lg de la casa.
             padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+                AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
             child: PuertaTodasSecciones(
                 onTap: () => _ir(const IndiceSeccionesScreen())),
           ),
