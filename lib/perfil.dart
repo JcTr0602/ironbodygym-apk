@@ -215,7 +215,12 @@ class PerfilService {
     if (h == null) {
       h = p.getString(_keyLegado('seg_pin_hash'));
       if (h != null) {
+        // ARGON-138 P2-M1: migrar es MOVER, no copiar —
+        // la copia dejaba la legada viva y un borrado
+        // posterior (setPinHash(null), la autocuración)
+        // la resucitaba en la siguiente lectura.
         await p.setString(_key('seg_pin_hash'), h);
+        await p.remove(_keyLegado('seg_pin_hash'));
       }
     }
     return h;
@@ -223,7 +228,16 @@ class PerfilService {
   Future<void> setPinHash(String? h) async {
     final p = await _p;
     if (h == null) {
+      // ARGON-138 P2-M1: «sin PIN» tiene que ser sin PIN
+      // en las DOS claves: si el guardado vivía solo en
+      // la legada (username con mayúsculas/espacios/
+      // tildes, _key != _keyLegado), borrar solo la nueva
+      // dejaba la legada intacta y getPinHash resucitaba
+      // el hash — con el malformado, la autocuración
+      // dejaba de ser idempotente y el usuario quedaba
+      // atrapado otra vez.
       await p.remove(_key('seg_pin_hash'));
+      await p.remove(_keyLegado('seg_pin_hash'));
     } else {
       await p.setString(_key('seg_pin_hash'), h);
     }
@@ -239,7 +253,10 @@ class PerfilService {
     if (salt == null || salt.isEmpty) {
       salt = p.getString(_keyLegado('seg_pin_salt'));
       if (salt != null && salt.isNotEmpty) {
+        // ARGON-138 P2-M1: la misma mudanza que el hash —
+        // migrar es mover, la legada no queda viva.
         await p.setString(_key('seg_pin_salt'), salt);
+        await p.remove(_keyLegado('seg_pin_salt'));
       }
     }
     if (salt == null || salt.isEmpty) {
