@@ -885,6 +885,19 @@ class AuthService {
       await _c.auth.signOut();
     } catch (e) {
       AppLog.error('auth', 'signout_remoto_fallo', d: '$e');
+      // 1.38 (ARGON-137 B9): el signOut global revoca en
+      // el servidor ANTES de limpiar lo local; si la red
+      // lo tumba, gotrue aborta y la sesión PERSISTIDA
+      // queda viva en el teléfono — al reabrir la app, el
+      // «cerrar sesión» deliberado se deshacía solo. El
+      // respaldo es el ámbito LOCAL (sin red): la sesión
+      // sale de memoria y del almacenamiento aunque la
+      // revocación remota no haya podido completarse.
+      try {
+        await _c.auth.signOut(scope: SignOutScope.local);
+      } catch (e2) {
+        AppLog.error('auth', 'signout_local_fallo', d: '$e2');
+      }
     }
   }
 }

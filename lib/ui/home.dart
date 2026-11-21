@@ -223,6 +223,19 @@ const bloquesEstacionDiaria =
 bool selloActividadEn(AppLifecycleState estado) =>
     estado == AppLifecycleState.paused;
 
+/// 1.38 (ARGON-137 A4): ¿se sella la actividad con este
+/// cambio de ciclo de vida? NO si el bloqueo por PIN está
+/// EN PANTALLA: con PinLockScreen montada, un `paused`
+/// (salir a Home, matar desde recientes) sellaba «ahora»
+/// y la reapertura en frío dentro de la ventana de
+/// inactividad veía transcurrido ≈ 0 y abría la principal
+/// SIN PIN — el bloqueo quedaba anulado justo cuando más
+/// falta hacía. Con el PIN en pantalla no hay actividad
+/// que sellar: la sesión sigue bloqueada. PURO, testeable.
+bool debeSellarActividad(AppLifecycleState estado,
+        {required bool pinEnPantalla}) =>
+    selloActividadEn(estado) && !pinEnPantalla;
+
 const kEstacionDiariaKey = 'home_estacion_bloques_v1';
 
 /// PURO (Panel 19): los bloques visibles desde lo
@@ -771,7 +784,9 @@ class _HomeScreenState extends State<HomeScreen>
     // 1.37 (137-01 · G06-28): el sello se pone SOLO al
     // salir — ver selloActividadEn (el `inactive` de
     // retorno anulaba el bloqueo a sí mismo).
-    if (selloActividadEn(state)) {
+    // 1.38 (ARGON-137 A4): y NUNCA con el PIN en pantalla
+    // — ver debeSellarActividad.
+    if (debeSellarActividad(state, pinEnPantalla: _pinEnPantalla)) {
       PerfilService.instance.setUltimaActividad(
           DateTime.now().millisecondsSinceEpoch);
     } else if (state == AppLifecycleState.resumed) {

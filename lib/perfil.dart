@@ -310,11 +310,38 @@ class PerfilService {
   /// quedaba fotografiable como cualquier pantalla. En
   /// plataformas sin el canal nativo se ignora en silencio.
   static Future<void> ventanaSegura(bool activa) async {
+    // 1.38 (ARGON-137 B8): contador de referencias. Dos
+    // superficies pueden pedir la ventana segura a la vez
+    // (PinLockScreen y el modal que enseña el PIN de un
+    // cliente en claro); con un interruptor pelado, el
+    // dispose de la primera apagaba FLAG_SECURE con la
+    // otra aún visible y su PIN quedaba fotografiable.
+    // El canal nativo solo se toca en las transiciones
+    // 0→1 (activar) y 1→0 (desactivar).
+    if (activa) {
+      _ventanaSeguraRefs++;
+      if (_ventanaSeguraRefs > 1) return;
+    } else {
+      if (_ventanaSeguraRefs <= 0) return;
+      _ventanaSeguraRefs--;
+      if (_ventanaSeguraRefs > 0) return;
+    }
     try {
       await _canalSeg.invokeMethod<void>(
           activa ? 'activarSeguro' : 'desactivarSeguro');
     } catch (_) {}
   }
+
+  /// 1.38 (ARGON-137 B8): referencias vivas de ventana
+  /// segura — ver ventanaSegura. Visible para los tests.
+  static int _ventanaSeguraRefs = 0;
+
+  /// Solo tests: referencias actuales de ventana segura.
+  static int get ventanaSeguraRefsParaTest => _ventanaSeguraRefs;
+
+  /// Solo tests: reinicia el contador de ventana segura.
+  static void reiniciarVentanaSeguraParaTest() =>
+      _ventanaSeguraRefs = 0;
 
   /// Limpia todo el estado de bloqueo (expiró o se reinició).
   Future<void> _limpiarBloqueoPin(SharedPreferences p) async {
