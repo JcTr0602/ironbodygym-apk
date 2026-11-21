@@ -53,8 +53,10 @@ void main() {
   });
 
   testWidgets(
-      'la pantalla de confirmación sigue ofreciendo «Enviar '
-      'comprobante» con pie de recibo', (tester) async {
+      'con pie de recibo el ticket pinta la firma y la '
+      'pantalla ya NO ofrece «Enviar comprobante» '
+      '(1.38 CAMPO-G18: la foto del ticket se retiró por '
+      'redundante con la tarjeta)', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: ConfirmacionOperacionScreen(
         titulo: '¡Cobro registrado!',
@@ -63,21 +65,24 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Enviar comprobante'), findsOneWidget);
-    // F02-HD (z19_tests_sl4-3): no basta el botón — el PIE
-    // de recibo va renderizado en el ticket (la imagen que
-    // se comparte): la firma PieTarjetaImagen con su línea
-    // oficial y la de contacto con el 58191577.
+    expect(find.text('Enviar comprobante'), findsNothing,
+        reason: 'CAMPO-G18: la imagen única del recibo es '
+            'la tarjeta póster, no la foto del ticket');
+    // F02-HD (z19_tests_sl4-3): el PIE de recibo sigue
+    // renderizado en el ticket: la firma PieTarjetaImagen
+    // con su línea oficial y la de contacto con el 58191577
+    // (CAMPO-G18 solo retiró el botón de la foto, no la
+    // firma del papel).
     expect(find.byType(PieTarjetaImagen), findsOneWidget,
         reason: 'G10-6: con comprobantePie, el ticket pinta '
-            'el pie firmado que viaja DENTRO de la imagen');
+            'el pie firmado');
     expect(find.text(lineaOficialTarjetaImagen), findsOneWidget,
         reason: 'la línea oficial del pie se renderiza');
     expect(find.text(lineaContactoTarjetaImagen), findsOneWidget,
         reason: 'la línea de contacto del pie se renderiza');
     expect(find.textContaining('58191577'), findsWidgets,
-        reason: 'el número de contacto va en la imagen, no '
-            'solo en el texto que acompaña al compartir');
+        reason: 'el número de contacto va en el pie del '
+            'ticket, no solo en el texto que acompaña');
   });
 
   testWidgets(
