@@ -28,7 +28,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/ui/ajustes.dart';
 import 'package:ironbody_gym/ui/cumpleanos.dart';
+import 'package:ironbody_gym/ui/gastos.dart';
 import 'package:ironbody_gym/ui/indice_secciones.dart';
 import 'package:ironbody_gym/ui/marco.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
@@ -130,9 +132,65 @@ void main() {
       await jornadaDrenar(tester);
       expect(find.byType(CumpleanosScreen), findsOneWidget,
           reason: 'Cumpleaños aterriza en su pantalla');
-      expect(find.byType(IndiceSeccionesScreen), findsNothing,
-          reason: 'el índice se cierra al abrir el destino '
-              '(resolvedor único de la Lupa)');
+      // ARGON-138 P1-M1: el índice ya NO se cierra al
+      // entrar al destino — queda debajo, y al volver se
+      // está otra vez en él (antes el cierre al entrar
+      // disparaba el refresco de Home ANTES del trabajo
+      // del destino y la principal quedaba vieja).
+      await tester.pageBack();
+      await jornadaDrenar(tester);
+      expect(find.byType(IndiceSeccionesScreen), findsOneWidget,
+          reason: 'al volver del destino se está otra vez '
+              'en el índice');
+    });
+
+    // ARGON-138 P1-M1 (regresión): el Future de la ruta
+    // del índice — del que Home cuelga su refresco al
+    // volver — solo completa cuando el índice se cierra
+    // de verdad, no al entrar al destino.
+    testWidgets(
+        'el refresco del llamador corre al cerrar el índice, '
+        'no al entrar al destino', (tester) async {
+      await jornadaSesionDueno(tester);
+      var refrescos = 0;
+      late BuildContext ctxLanzadera;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (c) {
+            ctxLanzadera = c;
+            return const SizedBox();
+          }),
+        ),
+      ));
+      // La lanzadera imita a Home._ir: empuja el índice y
+      // engancha el «refresco» al Future de su ruta.
+      Navigator.of(ctxLanzadera)
+          .push(RutaIron(
+              builder: (_) => const IndiceSeccionesScreen()))
+          .then((_) => refrescos++);
+      await jornadaDrenar(tester);
+      final fila = find.byKey(const ValueKey('indice-cumpleanos'));
+      await tester.scrollUntilVisible(fila, 240,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pump();
+      await tester.tap(fila);
+      await jornadaDrenar(tester);
+      expect(find.byType(CumpleanosScreen), findsOneWidget);
+      expect(refrescos, 0,
+          reason: 'con el destino abierto la ruta del '
+              'índice sigue viva: el refresco no ha corrido');
+      await tester.pageBack();
+      await jornadaDrenar(tester);
+      expect(find.byType(IndiceSeccionesScreen), findsOneWidget);
+      expect(refrescos, 0,
+          reason: 'de vuelta en el índice, aún sin '
+              'refresco: corre al cerrarlo');
+      await tester.pageBack();
+      await jornadaDrenar(tester);
+      expect(refrescos, 1,
+          reason: 'al cerrar el índice, el refresco del '
+              'llamador corre una vez, con el trabajo del '
+              'destino ya hecho');
     });
 
     testWidgets('índice → «Nómina del mes» salta al Pilar Negocio',
@@ -165,6 +223,200 @@ void main() {
           find.byKey(const ValueKey('indice-cumpleanos')), findsNothing,
           reason: 'ninguna fila del índice se ofrece a un '
               'entrenador');
+    });
+
+    // ── ARGON-138 P1-M2: contrato del resolvedor ──────
+    // Los destinos que admin.dart documenta como atados
+    // al estado del Panel (la Lupa «no puede abrir
+    // igual») resuelven por el resolvedor único a su
+    // casa nueva (salto de pilar o pantalla genérica):
+    // cada uno se fija aquí con su efecto observable.
+
+    Future<void> tocarFilaIndice(
+        WidgetTester tester, String id) async {
+      await jornadaSesionDueno(tester);
+      await montarPuertaEIndice(tester);
+      final fila = find.byKey(ValueKey('indice-$id'));
+      await tester.scrollUntilVisible(fila, 240,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pump();
+      await tester.tap(fila);
+      await jornadaDrenar(tester);
+    }
+
+    testWidgets('contrato: «Cierre de caja» salta a la Caja '
+        'del Pilar Negocio', (tester) async {
+      await tocarFilaIndice(tester, 'cierre_caja');
+      expect(MarcoNav.destinoNegocio.value, 'caja',
+          reason: 'el cierre atado al Panel resuelve a su '
+              'casa nueva: la pestaña Caja del pilar');
+      expect(MarcoNav.pilar.value, PilarGestion.negocio.index);
+    });
+
+    testWidgets('contrato: «Liquidar arqueo» salta a la Caja '
+        'del Pilar Negocio', (tester) async {
+      await tocarFilaIndice(tester, 'liquidar');
+      expect(MarcoNav.destinoNegocio.value, 'caja');
+      expect(MarcoNav.pilar.value, PilarGestion.negocio.index);
+    });
+
+    testWidgets('contrato: «Gastos» abre su pantalla',
+        (tester) async {
+      await tocarFilaIndice(tester, 'gastos');
+      expect(find.byType(GastosScreen), findsOneWidget,
+          reason: 'el gastos del índice es la pantalla de '
+              'Gastos (no la sección atada al Panel)');
+    });
+
+    testWidgets('contrato: «Tipos de pago» abre Ajustes',
+        (tester) async {
+      await tocarFilaIndice(tester, 'tipos_pago');
+      expect(find.byType(AjustesScreen), findsOneWidget);
+    });
+
+    testWidgets('contrato: «Datos bancarios» abre Ajustes',
+        (tester) async {
+      await tocarFilaIndice(tester, 'bancarios');
+      expect(find.byType(AjustesScreen), findsOneWidget);
+    });
+
+    testWidgets('contrato: «Pago base» salta a Nómina del '
+        'Pilar Negocio', (tester) async {
+      await tocarFilaIndice(tester, 'pago_base');
+      expect(MarcoNav.destinoNegocio.value, 'nomina');
+      expect(MarcoNav.pilar.value, PilarGestion.negocio.index);
+    });
+
+    testWidgets('contrato: «Permisos explicados» abre su '
+        'diálogo', (tester) async {
+      await tocarFilaIndice(tester, 'permisos_explicados');
+      expect(find.text('Permisos, en sencillo'), findsOneWidget,
+          reason: 'el destino-diálogo del Panel resuelve '
+              'al mismo diálogo desde el índice');
+    });
+
+    testWidgets('contrato: «Exportar CSV» salta a App y '
+        'Reglas del Pilar Negocio', (tester) async {
+      await tocarFilaIndice(tester, 'exportar_csv');
+      expect(MarcoNav.destinoNegocio.value, 'reglas');
+      expect(MarcoNav.pilar.value, PilarGestion.negocio.index);
+    });
+
+    testWidgets('contrato: «Exportar Excel» salta a App y '
+        'Reglas del Pilar Negocio', (tester) async {
+      await tocarFilaIndice(tester, 'exportar_excel');
+      expect(MarcoNav.destinoNegocio.value, 'reglas');
+    });
+
+    testWidgets('contrato: «Bitácora» salta a App y Reglas '
+        'del Pilar Negocio', (tester) async {
+      await tocarFilaIndice(tester, 'bitacora');
+      expect(MarcoNav.destinoNegocio.value, 'reglas');
+    });
+  });
+
+  group('contrato del resolvedor (P1-M2, puro)', () {
+    test('cada id del catálogo tiene su «case» en '
+        'abrirFuncionLupa', () {
+      final fuente =
+          File('lib/ui/lupa_universal.dart').readAsStringSync();
+      final inicio = fuente.indexOf('switch (id) {');
+      expect(inicio, greaterThan(-1),
+          reason: 'el resolvedor sigue siendo un switch '
+              'por id');
+      final fin = fuente.indexOf('return navegacion;', inicio);
+      expect(fin, greaterThan(inicio));
+      final trozo = fuente.substring(inicio, fin);
+      final casos = RegExp(r"case '([a-z_0-9]+)':")
+          .allMatches(trozo)
+          .map((m) => m.group(1)!)
+          .toSet();
+      final faltan = [
+        for (final f in catalogoFuncionesPanel)
+          if (!casos.contains(f.id)) f.id,
+      ];
+      expect(faltan, isEmpty,
+          reason: 'ids del catálogo sin resolución en el '
+              'resolvedor único: $faltan');
+    });
+  });
+
+  group('pie del Mostrador (P1-B2/B3)', () {
+    test('la puerta cierra con respiro inferior y sin '
+        'doble aire encima (fuente)', () {
+      final fuente = File('lib/ui/home.dart').readAsStringSync();
+      final pos =
+          fuente.indexOf("ValueKey('home-todas-secciones')");
+      expect(pos, greaterThan(-1));
+      final trozo = fuente.substring(pos, pos + 800);
+      expect(
+          trozo.contains(
+              'AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg'),
+          isTrue,
+          reason: 'encima manda el aire de 24 de las '
+              'secciones; debajo, el respiro lg (P1-B2)');
+    });
+
+    testWidgets('la diana de 36 solo manda con shrinkWrap '
+        '(el mecanismo de P1-B3)', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Row(children: [
+            IconButton(
+              key: const ValueKey('con-shrink'),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.all(8),
+              constraints: const BoxConstraints(
+                  minWidth: 36, minHeight: 36),
+              icon: const Icon(Icons.tune_rounded, size: 20),
+              onPressed: () {},
+            ),
+            IconButton(
+              key: const ValueKey('sin-shrink'),
+              padding: const EdgeInsets.all(8),
+              constraints: const BoxConstraints(
+                  minWidth: 36, minHeight: 36),
+              icon: const Icon(Icons.tune_rounded, size: 20),
+              onPressed: () {},
+            ),
+          ]),
+        ),
+      ));
+      final con =
+          tester.getSize(find.byKey(const ValueKey('con-shrink')));
+      final sin =
+          tester.getSize(find.byKey(const ValueKey('sin-shrink')));
+      expect(con.height, 36,
+          reason: 'con shrinkWrap la diana declarada manda');
+      expect(sin.height, greaterThan(con.height),
+          reason: 'sin shrinkWrap, el tapTargetSize del '
+              'tema (48 en Material 3) anula las constraints '
+              'de 36: la fila de la cabecera volvía a medir '
+              'de más');
+    });
+
+    test('home.dart fija shrinkWrap en el botón de '
+        'personalizar (fuente)', () {
+      final fuente = File('lib/ui/home.dart').readAsStringSync();
+      final pos =
+          fuente.indexOf("ValueKey('mostrador-personalizar')");
+      expect(pos, greaterThan(-1));
+      final trozo = fuente.substring(pos, pos + 900);
+      expect(
+          trozo.contains('MaterialTapTargetSize.shrinkWrap'),
+          isTrue,
+          reason: 'la diana compacta de la cabecera lleva '
+              'su shrinkWrap (P1-B3)');
+    });
+
+    test('la consulta muerta de los 7 días ya no corre en '
+        'la carga del dueño (fuente, P1-B1)', () {
+      final fuente = File('lib/ui/home.dart').readAsStringSync();
+      expect(fuente.contains('? ingresosUltimos7Dias()'),
+          isFalse,
+          reason: 'el ternario que ejecutaba la consulta '
+              'de la gráfica retirada desapareció del lote '
+              'de carga; el hueco 21 va vacío');
     });
   });
 
