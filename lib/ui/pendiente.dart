@@ -73,6 +73,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // cubran. Se muestra con su monto; nunca es un pendiente
   // negativo silencioso tras el piso 0.
   Map<String, double> _excesosCup = {};
+  // 1.38 (recogida USD): el mismo exceso, en USD — la
+  // parte del libro C1 en USD que aún no tiene ventas USD
+  // que la cubran. Cada moneda con su mapa: nunca se
+  // suman entre sí.
+  Map<String, double> _excesosUsd = {};
   // 1.37 (H4): tarjetas sintéticas de entrenadores que SOLO
   // tienen recogida registrada (sin pagos ni arrastre en la
   // lista): su «Cobrar todo» no confirma nada, solo explica.
@@ -189,6 +194,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // como la de solo-arrastre, para que el exceso nunca
       // quede invisible tras el piso 0 del pendiente.
       final excesos = <String, double>{};
+      final excesosUsd = <String, double>{};
       final soloExceso = <String>{};
       for (final e in lista) {
         final t = int.tryParse(e.trainerTelegramId);
@@ -199,6 +205,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
           arrastreCup: arrastres[e.trainerTelegramId] ?? 0,
         );
         if (ex > 0.01) excesos[e.trainerTelegramId] = ex;
+        // 1.38: la misma fórmula en USD, con SUS insumos
+        // (libro USD, lista USD, arrastre USD).
+        final exUsd = excesoRecogidoSinAplicar(
+          contribucionLibro:
+              await contribucionLibroC1(t, moneda: 'USD'),
+          listadoCup: e.totalPorMoneda('USD'),
+          arrastreCup: await arrastreVivoUsd(t),
+        );
+        if (exUsd > 0.01) excesosUsd[e.trainerTelegramId] = exUsd;
       }
       final enLista = {for (final e in lista) e.trainerTelegramId};
       Map<int, String> canon = const {};
@@ -208,12 +223,21 @@ class _PendienteScreenState extends State<PendienteScreen> {
         if (t == auth.telegramId) continue;
         // Sin lista ni arrastre: la contribución entera del
         // libro es exceso sin aplicar (fórmula con 0 y 0).
+        // 1.38: por moneda — quien solo recogió USD también
+        // recibe su tarjeta sintética.
         final contribucion = await contribucionLibroC1(t);
-        if (contribucion <= 0.01) continue;
+        final contribucionUsd =
+            await contribucionLibroC1(t, moneda: 'USD');
+        if (contribucion <= 0.01 && contribucionUsd <= 0.01) {
+          continue;
+        }
         if (canon.isEmpty) {
           canon = await nombresCanonEntrenadores();
         }
-        excesos[clave] = contribucion;
+        if (contribucion > 0.01) excesos[clave] = contribucion;
+        if (contribucionUsd > 0.01) {
+          excesosUsd[clave] = contribucionUsd;
+        }
         soloExceso.add(clave);
         lista.add(EntrenadorPendiente(
           nombre: (canon[t] ?? '').isNotEmpty
@@ -248,6 +272,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _entrenadores = lista;
           _arrastresCup = arrastres;
           _excesosCup = excesos;
+          _excesosUsd = excesosUsd;
           _entregasPorTid = entregasPorTid;
           _soloExceso = soloExceso;
           _totalUsd = usd;
@@ -1161,9 +1186,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
     _recogidaEnCurso = true;
     try {
       final pendiente = await pendienteDeltaC1(tid);
+      // 1.38 (recogida USD): el diálogo también abre con
+      // el pendiente USD del entrenador, para su selector
+      // de moneda.
+      final pendienteUsd = await pendienteEntregaUsd(tid);
       if (!mounted) return;
       final ok = await mostrarRegistrarRecogida(context,
-          trainerId: tid, nombre: ent.nombre, pendiente: pendiente);
+          trainerId: tid,
+          nombre: ent.nombre,
+          pendiente: pendiente,
+          pendienteUsd: pendienteUsd);
       if (ok && mounted) await _cargar();
     } finally {
       _recogidaEnCurso = false;
@@ -1307,6 +1339,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
         // acción de registrar recogida desde la tarjeta.
         excesoCup:
             _excesosCup[_entrenadores[i].trainerTelegramId] ?? 0,
+        // 1.38 (recogida USD): el mismo exceso en USD.
+        excesoUsd:
+            _excesosUsd[_entrenadores[i].trainerTelegramId] ?? 0,
         // 1.37 (H4-B1): sus recogidas y la anulación.
         entregas:
             _entregasPorTid[_entrenadores[i].trainerTelegramId] ??
@@ -1444,6 +1479,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
       buf.writeln(
           '• Recogido sin aplicar: ${fmtMonto(exceso)} CUP');
     }
+    // 1.38 (recogida USD): el exceso USD también se nombra
+    // en el cuadre, con su moneda (no se suma a ningún
+    // total: ya está en mano del dueño).
+    final excesoUsd = _excesosUsd[ent.trainerTelegramId] ?? 0;
+    if (excesoUsd > 0.01) {
+      buf.writeln(
+          '• Recogido sin aplicar: ${fmtMonto(excesoUsd)} USD');
+    }
     buf.write('Total: ${fmtMonto(totalCup + arrastre)} CUP');
     if (totalUsd > 0) {
       buf.write(' + ${fmtMonto(totalUsd)} USD');
@@ -1474,6 +1517,10 @@ class _EntrenadorCard extends StatelessWidget {
   /// y la acción de registrar una recogida desde la
   /// tarjeta.
   final double excesoCup;
+
+  /// 1.38 (recogida USD): el exceso «recogido sin
+  /// aplicar» del libro en USD, con su propia línea.
+  final double excesoUsd;
   final VoidCallback onRegistrarRecogida;
 
   /// 1.37 (H4-B1): las recogidas del libro de este
@@ -1513,6 +1560,7 @@ class _EntrenadorCard extends StatelessWidget {
     this.porcion = 0,
     this.arrastreCup = 0,
     this.excesoCup = 0,
+    this.excesoUsd = 0,
     this.detalleVentas = const {},
     this.entregas = const [],
     this.onAnularRecogida,
@@ -1696,6 +1744,17 @@ class _EntrenadorCard extends StatelessWidget {
                     colorMonto: AppColores.textoNaranja(context),
                   ),
                 ],
+                // 1.38 (recogida USD): el exceso USD, en su
+                // propia línea y con su moneda.
+                if (excesoUsd > 0.01) ...[
+                  FilaLibro(
+                    icono: Icons.handshake_rounded,
+                    colorIcono: AppColores.textoNaranja(context),
+                    concepto: 'Recogido sin aplicar',
+                    monto: '${fmtMonto(excesoUsd)} USD',
+                    colorMonto: AppColores.textoNaranja(context),
+                  ),
+                ],
                 // 1.37 (H4-B1): las recogidas de este
                 // entrenador, cada una con su anulación
                 // (o su marca de ya anulada). Solo la
@@ -1715,7 +1774,7 @@ class _EntrenadorCard extends StatelessWidget {
                         Expanded(
                           child: Text(
                             '${e['fecha_habana'] ?? ''} · '
-                            '${fmtMonto((e['monto_entregado'] as num?)?.toDouble() ?? 0)} CUP',
+                            '${fmtMonto((e['monto_entregado'] as num?)?.toDouble() ?? 0)} ${LocalDb.monedaDe(e)}',
                             style: AppTexto.cuerpo,
                           ),
                         ),
