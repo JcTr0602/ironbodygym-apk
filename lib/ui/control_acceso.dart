@@ -761,14 +761,48 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     );
   }
 
+  /// DES-TU-09 (aprobada por Jc 2026-11-21): el conteo
+  /// filtrable es un CHIP compacto de una línea (rótulo ·
+  /// cifra, la gramática de los chips de filtro de la
+  /// casa), no una tarjeta de 120×~110 dp: la fila de
+  /// conteos deja de comerse ~110 dp sobre la lista. El
+  /// comportamiento no cambia: tocar filtra, la activa se
+  /// tiñe, y el «sin consultar» (1.25 T88) conserva su
+  /// tooltip — nunca un 0 falso.
   Widget _tarjetaFiltro(String vista, String etiqueta, String valor,
       IconData icono, Color color,
       {bool valorEsTexto = false}) {
     final seleccionada = _vista == vista;
+    final texto = '$etiqueta · $valor';
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+      decoration: BoxDecoration(
+        color: seleccionada
+            ? color.withValues(alpha: 0.16)
+            : color.withValues(alpha: 0.06),
+        border: Border.all(
+          color: seleccionada ? color : Colors.transparent,
+          width: 1.4,
+        ),
+        borderRadius: BorderRadius.circular(AppRadio.xl),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icono, color: color, size: 16),
+          const SizedBox(width: AppEspacio.xs),
+          Text(texto,
+              style: AppTexto.cuerpo.copyWith(
+                  fontWeight:
+                      seleccionada ? FontWeight.w700 : null)),
+        ],
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(right: AppEspacio.sm),
       child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadio.md),
+        borderRadius: BorderRadius.circular(AppRadio.xl),
         onTap: () {
           // Lote 1 Argón: la selección pertenece a la vista sinacceso;
           // al cambiar de tarjeta se limpia para no arrastrar
@@ -779,53 +813,13 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
             _seleccion.clear();
           });
         },
-        child: Container(
-          // UI136-08: 120 dp (antes 108) para que la etiqueta
-          // a dos líneas y el valor respiren a 1,45×.
-          width: 120,
-          padding: const EdgeInsets.all(AppEspacio.md),
-          decoration: BoxDecoration(
-            color: seleccionada
-                ? color.withValues(alpha: 0.16)
-                : color.withValues(alpha: 0.06),
-            border: Border.all(
-              color: seleccionada ? color : Colors.transparent,
-              width: 1.4,
-            ),
-            borderRadius: BorderRadius.circular(AppRadio.md),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icono, color: color, size: 20),
-              // (1.36 H-B4 136-883) un valor que no es cifra
-              // («sin consultar») va en estilo métrico menor
-              // y con tooltip que lo explica.
-              // UI136-08: el valor encoge con FittedBox en
-              // vez de cortarse («sin consultar», cifras
-              // largas) con la escala de letra grande.
-              valorEsTexto
-                  ? Tooltip(
-                      message:
-                          'La consulta falló: aún no se sabe cuántos son',
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(valor, style: AppTexto.metadato),
-                      ),
-                    )
-                  : FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child:
-                          Text(valor, style: AppTexto.tituloPagina),
-                    ),
-              Text(etiqueta,
-                  style: AppTexto.minuscula,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis),
-            ],
-          ),
-        ),
+        child: valorEsTexto
+            ? Tooltip(
+                message:
+                    'La consulta falló: aún no se sabe cuántos son',
+                child: chip,
+              )
+            : chip,
       ),
     );
   }
