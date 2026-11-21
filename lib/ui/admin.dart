@@ -1842,6 +1842,36 @@ class _AdminScreenState extends State<AdminScreen> {
     );
     if (notaTexto == null || !mounted) return;
     final nota = notaTexto.trim();
+    // 1.38 (ARGON-137 A2): la guarda H11 de «Pendiente a
+    // recoger» también aquí. confirmarEntregaPorIds marca
+    // los pagos entregados pero NO toca el resto del libro
+    // C1 ni los adelantos de la gaveta: con una recogida
+    // anticipada viva, confirmar desde Mi Caja dejaba el
+    // resto intacto y «Recogido sin aplicar» reaparecía
+    // como crédito fantasma sin pagos que lo cubran
+    // (descuadre de caja). Con resto o adelantos, la vía
+    // es el Arqueo, que sí consume el libro.
+    if (trainerId != null) {
+      final bloqueo =
+          await bloqueoConfirmarEntregaDirecta(trainerId);
+      if (!mounted) return;
+      if (bloqueo.bloqueado) {
+        mostrarSnack(
+            context,
+            bloqueo.porAdelantos
+                ? 'Este entrenador tiene adelantos en su pendiente. '
+                    'Confírmalo desde el Arqueo para que se descuenten '
+                    'bien.'
+                : 'Este entrenador tiene saldo de una recogida '
+                    'anticipada. Confírmalo desde el Arqueo para que '
+                    'el libro cuadre.',
+            significado: SignificadoChip.alerta);
+        await Navigator.of(context).push(
+            RutaIron(builder: (_) => const ArqueoScreen()));
+        if (mounted) await _cargar();
+        return;
+      }
+    }
     // 1.15 (Panel A2): confirmar SIEMPRE por listas de ids explícitas
     // (la pantalla empaqueta lo que muestra, nunca una orden ciega
     // por entrenador). Las listas las calcula idsPendientesEntrega

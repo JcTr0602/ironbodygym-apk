@@ -73,10 +73,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // cubran. Se muestra con su monto; nunca es un pendiente
   // negativo silencioso tras el piso 0.
   Map<String, double> _excesosCup = {};
+  // 1.38 (ARGON-137 M2): contribución del libro C1 por
+  // entrenador, para el Total neto del cuadre a WhatsApp.
+  Map<String, double> _contribucionCup = {};
   // 1.37 (H4): tarjetas sintéticas de entrenadores que SOLO
   // tienen recogida registrada (sin pagos ni arrastre en la
   // lista): su «Cobrar todo» no confirma nada, solo explica.
   Set<String> _soloExceso = {};
+  // 1.38 (ARGON-137 A1): claves con tarjeta solo-historial
+  // (recogida exacta aplicada, anulable; nada que cobrar).
+  Set<String> _soloHistorial = {};
   // 1.37 (H4): candado anti-doble-toque de la recogida (el
   // patrón de Admin: la serialización de datos no
   // deduplica dos registros tecleados a mano).
@@ -189,12 +195,22 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // como la de solo-arrastre, para que el exceso nunca
       // quede invisible tras el piso 0 del pendiente.
       final excesos = <String, double>{};
+      // 1.38 (ARGON-137 M2): contribución completa del
+      // libro C1 por entrenador — el cuadre a WhatsApp la
+      // necesita para dar el Total NETO, no el bruto.
+      final contribuciones = <String, double>{};
       final soloExceso = <String>{};
+      // 1.38 (ARGON-137 A1): tarjetas que existen SOLO
+      // para que su recogida exacta aplicada siga siendo
+      // anulable (contribución 0, sin pagos ni exceso).
+      final soloHistorial = <String>{};
       for (final e in lista) {
         final t = int.tryParse(e.trainerTelegramId);
         if (t == null) continue;
+        final contribucion = await contribucionLibroC1(t);
+        contribuciones[e.trainerTelegramId] = contribucion;
         final ex = excesoRecogidoSinAplicar(
-          contribucionLibro: await contribucionLibroC1(t),
+          contribucionLibro: contribucion,
           listadoCup: e.totalPorMoneda('CUP'),
           arrastreCup: arrastres[e.trainerTelegramId] ?? 0,
         );
@@ -209,7 +225,29 @@ class _PendienteScreenState extends State<PendienteScreen> {
         // Sin lista ni arrastre: la contribución entera del
         // libro es exceso sin aplicar (fórmula con 0 y 0).
         final contribucion = await contribucionLibroC1(t);
-        if (contribucion <= 0.01) continue;
+        contribuciones[clave] = contribucion;
+        if (contribucion <= 0.01) {
+          // 1.38 (ARGON-137 A1): contribución 0 también es
+          // el estado FINAL de la recogida exacta aplicada
+          // (el servidor ya marcó sus ids entregados). Sin
+          // tarjeta, su «Anular recogida» quedaba
+          // inalcanzable: la tarjeta sintética la sostiene,
+          // sin exceso ni pagos que cobrar.
+          if (await tieneRecogidaExactaAplicada(t)) {
+            if (canon.isEmpty) {
+              canon = await nombresCanonEntrenadores();
+            }
+            soloHistorial.add(clave);
+            lista.add(EntrenadorPendiente(
+              nombre: (canon[t] ?? '').isNotEmpty
+                  ? canon[t]!
+                  : 'Entrenador',
+              trainerTelegramId: clave,
+              dias: const [],
+            ));
+          }
+          continue;
+        }
         if (canon.isEmpty) {
           canon = await nombresCanonEntrenadores();
         }
@@ -248,8 +286,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _entrenadores = lista;
           _arrastresCup = arrastres;
           _excesosCup = excesos;
+          _contribucionCup = contribuciones;
           _entregasPorTid = entregasPorTid;
           _soloExceso = soloExceso;
+          _soloHistorial = soloHistorial;
           _totalUsd = usd;
           _totalAutoritativoCup = autCup;
           _ajusteNetoCup = ajusteCup.abs() > 0.01 ? ajusteCup : 0;
@@ -1311,6 +1351,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
         entregas:
             _entregasPorTid[_entrenadores[i].trainerTelegramId] ??
                 const [],
+        // 1.38 (ARGON-137 A1): tarjeta solo-historial.
+        soloHistorial: _soloHistorial
+            .contains(_entrenadores[i].trainerTelegramId),
         onAnularRecogida: (entrega) =>
             _anularRecogidaDe(_entrenadores[i], entrega),
         onRegistrarRecogida: () =>
@@ -1325,6 +1368,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _entrenadores[i].trainerTelegramId,
         ),
         onConfirmarTodo: () {
+          // 1.38 (ARGON-137 A1): tarjeta solo-historial:
+          // la recogida ya se aplicó entera; no queda nada
+          // por cobrar de este entrenador.
+          if (_soloHistorial
+              .contains(_entrenadores[i].trainerTelegramId)) {
+            mostrarSnack(context, 'La recogida de ${_entrenadores[i].nombre} ya cubre todos sus pagos: no queda nada por cobrar.', significado: SignificadoChip.info);
+            return;
+          }
           // 1.37 (H4): tarjeta de SOLO recogida: no hay
           // pagos que confirmar — lo recogido se aplica
           // solo cuando el entrenador sincronice. Nada de
@@ -1444,7 +1495,22 @@ class _PendienteScreenState extends State<PendienteScreen> {
       buf.writeln(
           '• Recogido sin aplicar: ${fmtMonto(exceso)} CUP');
     }
-    buf.write('Total: ${fmtMonto(totalCup + arrastre)} CUP');
+    // 1.38 (ARGON-137 M2): el Total es el NETO a entregar.
+    // La parte del listado ya cubierta por lo recogido
+    // (contribución del libro menos el exceso que sobra)
+    // no se le puede pedir dos veces: antes el texto decía
+    // «Recogido sin aplicar: 2 000» y «Total: 3 000» cuando
+    // el neto real era 0, contradiciendo a la pantalla.
+    final contribucion = _contribucionCup[ent.trainerTelegramId] ?? 0;
+    final cubierto = contribucion - exceso;
+    if (cubierto > 0.01) {
+      buf.writeln(
+          '• Ya recogido, aplicado a estos pagos: '
+          '${fmtMonto(cubierto)} CUP');
+    }
+    final netoCup = totalCup + arrastre - cubierto;
+    buf.write(
+        'Total: ${fmtMonto(netoCup > 0 ? netoCup : 0)} CUP');
     if (totalUsd > 0) {
       buf.write(' + ${fmtMonto(totalUsd)} USD');
     }
@@ -1484,6 +1550,13 @@ class _EntrenadorCard extends StatelessWidget {
   final void Function(Map<String, dynamic> entrega)?
       onAnularRecogida;
 
+  /// 1.38 (ARGON-137 A1): la tarjeta existe solo para
+  /// sostener el historial de recogidas (la exacta ya se
+  /// aplicó y sigue anulable): el subtítulo lo dice, en
+  /// vez del «Solo saldo de cobros parciales» que sería
+  /// falso aquí.
+  final bool soloHistorial;
+
   /// 1.25 T70: liquidar en el arqueo de ESTE entrenador
   /// sin salir a buscar la pantalla (el paso final del
   /// flujo único «Efectivo por entregar»).
@@ -1516,6 +1589,7 @@ class _EntrenadorCard extends StatelessWidget {
     this.detalleVentas = const {},
     this.entregas = const [],
     this.onAnularRecogida,
+    this.soloHistorial = false,
   });
 
   @override
@@ -1574,11 +1648,13 @@ class _EntrenadorCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(n == 0
-                ? (excesoCup > 0.01 && arrastreCup > 0.01
-                    ? 'Saldo de cobros parciales y recogida anticipada'
-                    : excesoCup > 0.01
-                        ? 'Recogida anticipada sin pagos que la cubran'
-                        : 'Solo saldo de cobros parciales')
+                ? (soloHistorial
+                    ? 'Recogida aplicada · sin pendiente'
+                    : excesoCup > 0.01 && arrastreCup > 0.01
+                        ? 'Saldo de cobros parciales y recogida anticipada'
+                        : excesoCup > 0.01
+                            ? 'Recogida anticipada sin pagos que la cubran'
+                            : 'Solo saldo de cobros parciales')
                 : '$n pago${n == 1 ? '' : 's'} sin entregar'),
             // (M2-BC C3) urgencia visible: la antigüedad del
             // día más viejo sin entregar, coloreada por nivel

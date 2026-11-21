@@ -11093,11 +11093,12 @@ class LocalDb {
   /// la verdad es el espejo — el servidor mantiene la
   /// recogida viva — y sus campos pisan la escritura
   /// optimista local de la anulación. Si el espejo no la
-  /// tiene (aún no bajó), la fila local se borra: el mismo
-  /// trato que la entrega rechazada, y la fusión (el
-  /// espejo gana por op_uuid) autocorrige en el siguiente
-  /// pull. [txn]: ejecutor inyectable (PF-6) para el
-  /// embudo de descarte resolverEfectosOpMuerta.
+  /// tiene (aún no bajó), la fila se reconstruye del
+  /// payload de su op de registro si esta sigue viva en
+  /// la cola (1.38 · ARGON-137 M3); solo se borra cuando
+  /// el registro ya no existe o murió. [txn]: ejecutor
+  /// inyectable (PF-6) para el embudo de descarte
+  /// resolverEfectosOpMuerta.
   Future<void> restaurarEntregaEfectivoDesdeEspejo(
       String entregaOpUuid,
       {DatabaseExecutor? txn}) async {
@@ -11113,8 +11114,73 @@ class LocalDb {
       }
     } catch (_) {}
     if (espejo == null) {
-      await d.delete('entregas_efectivo',
-          where: 'op_uuid=?', whereArgs: [entregaOpUuid]);
+      // 1.38 (ARGON-137 M3): antes de borrar, mirar la op
+      // de REGISTRO en la cola. Registrar una recogida solo
+      // empuja (sin pull): si la anulación se cancela o el
+      // servidor la rechaza ANTES del primer pull que la
+      // baje al espejo, el espejo aún no la tiene pero la
+      // recogida sigue VIVA — borrar la fila local la hacía
+      // desaparecer, el entrenador volvía a aparecer
+      // debiendo y se abría la puerta a un doble cobro
+      // hasta el próximo pull. Si la op de registro vive
+      // (o ya se aplicó: el servidor la tiene y el espejo
+      // simplemente va detrás), la fila se reconstruye de
+      // su payload, que trae todos los campos del libro.
+      // Solo se borra si el registro ya no existe o murió
+      // rechazado/descartado (su propio descarte ya borra
+      // la fila por el embudo, así que esto es idempotente).
+      var reconstruida = false;
+      try {
+        final ops = await d.query('ops_queue',
+            where: 'op_uuid=?', whereArgs: [entregaOpUuid], limit: 1);
+        if (ops.isNotEmpty) {
+          final op = ops.first;
+          final estado = '${op['estado'] ?? ''}';
+          // kTipoOpLiquidarEntrega (bloque2_resto.dart),
+          // literal por la dependencia circular.
+          if ('${op['tipo']}' == 'liquidar_entrega_efectivo' &&
+              estado != 'rechazada' &&
+              estado != 'descartada' &&
+              estado != 'cancelada') {
+            final raw = op['payload'];
+            final payload = raw is String
+                ? jsonDecode(raw) as Map<String, dynamic>
+                : (raw as Map?)?.cast<String, dynamic>();
+            if (payload != null) {
+              final fechaHora =
+                  '${payload['fecha_hora_havana'] ?? ''}';
+              await d.insert(
+                'entregas_efectivo',
+                {
+                  'op_uuid': entregaOpUuid,
+                  'entrenador_telegram_id': normalizarTelegramId(
+                      payload['entrenador_id']),
+                  'monto_entregado':
+                      (payload['monto_entregado'] as num?)
+                              ?.toDouble() ??
+                          0,
+                  'fecha_habana': fechaHora.length >= 10
+                      ? fechaHora.substring(0, 10)
+                      : fechaHora,
+                  'autor_dueno_id': payload['autor_dueno_id'],
+                  'creada_ts': fechaHora,
+                  'op_ids_json': payload['op_ids'] == null
+                      ? null
+                      : jsonEncode(payload['op_ids']),
+                  'resto_sin_ids':
+                      (payload['resto_sin_ids'] as num?)?.toDouble(),
+                },
+                conflictAlgorithm: ConflictAlgorithm.replace,
+              );
+              reconstruida = true;
+            }
+          }
+        }
+      } catch (_) {}
+      if (!reconstruida) {
+        await d.delete('entregas_efectivo',
+            where: 'op_uuid=?', whereArgs: [entregaOpUuid]);
+      }
       return;
     }
     await d.insert(

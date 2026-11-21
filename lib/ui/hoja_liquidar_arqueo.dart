@@ -301,6 +301,26 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     setState(() {
       _modo = modo;
       _contado = _esperado > 0 ? _fmt(_esperado) : '';
+      // 1.38 (ARGON-137 B4): el expediente era de la
+      // diferencia del modo anterior; no viaja.
+      _abrirExp = false;
+      _expCtrl.clear();
+    });
+  }
+
+  /// 1.38 (ARGON-137 B4): al teclear el contado, si la
+  /// diferencia deja de existir (monto exacto), la marca
+  /// de expediente y su explicación se reinician: la
+  /// casilla desaparece de pantalla y su estado no puede
+  /// quedar armado en silencio para el envío.
+  void _alCambiarContado(String v) {
+    setState(() {
+      _contado = v;
+      final n = _contadoNum;
+      if (n != null && (_esperado - n).abs() <= 0.01 && _abrirExp) {
+        _abrirExp = false;
+        _expCtrl.clear();
+      }
     });
   }
 
@@ -405,6 +425,15 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         opIds: opIds,
         nota: null,
       );
+      // 1.38 (ARGON-137 B4): el expediente solo existe si
+      // AHORA hay diferencia real. Aunque algún camino de
+      // estado dejara la marca armada (la casilla se
+      // reinicia al pasar a exacto y al cambiar de moneda),
+      // el envío se juzga contra la diferencia del momento:
+      // nunca sale abrirExpediente con monto exacto ni con
+      // la explicación de otra diferencia.
+      final diferenciaEnvio = esperado - entregado;
+      final abrirExp = _abrirExp && diferenciaEnvio > 0.01;
       final liqId = await _crearLiquidacion(
         montoEsperado: esperado,
         montoEntregado: entregado,
@@ -413,8 +442,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         // X4-01: la marca viaja SOLO si el dueño la pidió
         // en la casilla (el parcial por sí solo es arrastre,
         // no diferencia: 137-09).
-        abrirExpediente: _abrirExp,
-        explicacionExpediente: _abrirExp ? _expCtrl.text : null,
+        abrirExpediente: abrirExp,
+        explicacionExpediente: abrirExp ? _expCtrl.text : null,
       );
       if (!mounted) return;
       Navigator.of(context).pop<ResultadoHojaArqueo>((
@@ -531,6 +560,11 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                           _moneda = s.first;
                           _contado =
                               _esperado > 0 ? _fmt(_esperado) : '';
+                          // 1.38 (ARGON-137 B4): la
+                          // diferencia cambia de moneda; el
+                          // expediente marcado no viaja.
+                          _abrirExp = false;
+                          _expCtrl.clear();
                         });
                       },
                     ),
@@ -596,8 +630,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                     ),
                     TextButton(
                       onPressed: _esperado > 0
-                          ? () =>
-                              setState(() => _contado = _fmt(_esperado))
+                          ? () => _alCambiarContado(_fmt(_esperado))
                           : null,
                       child: const Text('Todo'),
                     ),
@@ -686,7 +719,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                 const SizedBox(height: AppEspacio.sm),
                 PadNumerico(
                   valor: _contado,
-                  onCambia: (v) => setState(() => _contado = v),
+                  onCambia: _alCambiarContado,
                 ),
                       ],
                     ),
