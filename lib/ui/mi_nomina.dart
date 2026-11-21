@@ -848,8 +848,14 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // formato CON SIGNO de la cara del dueño
                   // — el '+' fijo pintaba «+-500» con un
                   // bono negativo (descuento).
+                  // 1.38 (ARGON-137 B3): con fallo del
+                  // libro, Bonos también es «—» (como
+                  // Adelantos y Deuda): el 0 que caía por
+                  // defecto se pintaba como un cero real.
                   _linea('Bonos',
-                      '${fmtBonoConSigno(_bonosMes)} CUP',
+                      _libroFallo
+                          ? '—'
+                          : '${fmtBonoConSigno(_bonosMes)} CUP',
                       color: _bonosMes != 0
                           ? colorCifraNomina(_bonosMes)
                           : null),
@@ -1382,20 +1388,25 @@ String textoReciboNomina({
     b.writeln('Base: ${fmtMonto(base)} CUP');
   }
   b.writeln('Comisión dosis: $dosis dosis = ${fmtMonto(comision)} CUP');
-  // Yunque 1.37 (B-04): el signo del bono sale de
-  // fmtBonoConSigno, como en la pantalla — el '+' fijo
-  // imprimía «Bonos: +-500 CUP» con un bono negativo.
-  b.writeln('Bonos: ${fmtBonoConSigno(bonos)} CUP');
   if (libroFallo) {
     // B-01: sin lectura del libro no hay cero que enseñar
     // (la tarjeta pinta «—») y el neto se rotula PARCIAL
     // con su aviso, no ESTIMADO bueno.
+    // 1.38 (ARGON-137 B3): los BONOS salen del mismo libro
+    // que falló — el 0 del llamador es fingido y no se
+    // imprime como un cero real: «Bonos: —», como
+    // adelantos y deuda.
+    b.writeln('Bonos: —');
     b.writeln('Adelantos del mes: —');
     b.writeln('Deuda arrastrada: —');
     b.writeln('NETO PARCIAL: ${fmtMonto(neto)} CUP');
     b.writeln('Este neto NO descuenta adelantos ni deuda: '
         'no se pudieron leer.');
   } else {
+    // Yunque 1.37 (B-04): el signo del bono sale de
+    // fmtBonoConSigno, como en la pantalla — el '+' fijo
+    // imprimía «Bonos: +-500 CUP» con un bono negativo.
+    b.writeln('Bonos: ${fmtBonoConSigno(bonos)} CUP');
     b.writeln('Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
     b.writeln('Deuda arrastrada: -${fmtMonto(deudaEntrante)} CUP');
     b.writeln('NETO ESTIMADO: ${fmtMonto(neto)} CUP');

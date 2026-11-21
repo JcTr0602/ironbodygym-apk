@@ -3220,13 +3220,31 @@ class _FichaScreenState extends State<FichaScreen> {
                                 if (vencido) ...[
                                   const SizedBox(
                                       width: AppEspacio.sm),
-                                  SizedBox(
-                                    width: 136,
-                                    child: BotonSecundario(
-                                        texto: 'Renovar',
-                                        icono:
-                                            Icons.refresh_rounded,
-                                        onPressed: _renovar),
+                                  // 1.38 (ARGON-137 B7): 136
+                                  // era un ancho FIJO: con la
+                                  // letra grande del sistema,
+                                  // icono + «Renovar» no cabían
+                                  // y el botón se recortaba.
+                                  // Ahora 136 es el MÍNIMO y el
+                                  // botón crece lo que el texto
+                                  // necesite. IntrinsicWidth es
+                                  // imprescindible:
+                                  // BotonSecundario pide ancho
+                                  // infinito y en una Row (ancho
+                                  // sin acotar) un ConstrainedBox
+                                  // a secas revienta el layout —
+                                  // lo cazó el test de la pieza.
+                                  IntrinsicWidth(
+                                    child: ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(
+                                              minWidth: 136),
+                                      child: BotonSecundario(
+                                          texto: 'Renovar',
+                                          icono:
+                                              Icons.refresh_rounded,
+                                          onPressed: _renovar),
+                                    ),
                                   ),
                                 ],
                               ],
