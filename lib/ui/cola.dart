@@ -2009,8 +2009,12 @@ class _ColaScreenState extends State<ColaScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Tienes $_totalPendientes operación'
-            '${_totalPendientes == 1 ? '' : 'es'} por subir'
+            // ARGON-138 P4-B1 (corrección cazada por el 4.º
+            // caso): el plural salía «operaciónes» — la base
+            // con tilde más el sufijo «es». La palabra entera
+            // por número: operación / operaciones.
+            'Tienes $_totalPendientes '
+            '${_totalPendientes == 1 ? 'operación' : 'operaciones'} por subir'
             '${masAntigua != null ? ' · la más antigua es de ${hace(masAntigua)}' : ''}.',
             style: AppTexto.cuerpo
                 .copyWith(fontWeight: FontWeight.w600),
