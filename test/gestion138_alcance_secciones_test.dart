@@ -364,7 +364,9 @@ void main() {
           body: Row(children: [
             IconButton(
               key: const ValueKey('con-shrink'),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               padding: const EdgeInsets.all(8),
               constraints: const BoxConstraints(
                   minWidth: 36, minHeight: 36),
