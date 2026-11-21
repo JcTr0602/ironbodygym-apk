@@ -633,7 +633,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
             return Padding(
               padding: const EdgeInsets.all(AppEspacio.md),
               child: Text(
-                '$fel de ${items.length} felicitados $conteo',
+                // DES-TU-10 (aprobada por Jc 2026-11-21):
+                // con cero felicitados, el dato útil es lo
+                // que falta: «N por felicitar»; el conteo
+                // «0 de N felicitados» solo se dice cuando
+                // ya hay alguien felicitado.
+                fel == 0
+                    ? '${items.length} por felicitar $conteo'
+                    : '$fel de ${items.length} felicitados $conteo',
                 style: AppTexto.secundario.copyWith(
                     color: AppColores.textoSecundario(context)),
               ),
