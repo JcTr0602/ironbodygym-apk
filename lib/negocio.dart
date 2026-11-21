@@ -2099,6 +2099,9 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
     {String moneda = 'CUP'}) async {
   final cubiertos = <String>{};
   if (telegramId == null) return cubiertos;
+  // ARGON-USD-APP 3.2: normalización a la entrada, como
+  // en contribucionLibroC1.
+  moneda = moneda.trim().toUpperCase() == 'USD' ? 'USD' : 'CUP';
   void agregar(dynamic raw) {
     if (raw == null) return;
     try {
@@ -2138,7 +2141,7 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
   } catch (_) {}
   try {
     for (final e
-        in await LocalDb.instance.allMirror('espejo_entregas_efectivo')) {
+        in await LocalDb.instance.allMirrorEntregas()) {
       if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) ==
           telegramId) {
         final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
@@ -2169,6 +2172,10 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
 Future<double> contribucionLibroC1(int? telegramId,
     {Set<String>? liquidadosPre, String moneda = 'CUP'}) async {
   if (telegramId == null) return 0;
+  // ARGON-USD-APP 3.2: la moneda se normaliza a la
+  // entrada (el criterio de monedaDe): un llamador con
+  // 'usd' o ' USD ' no puede obtener un cero silencioso.
+  moneda = moneda.trim().toUpperCase() == 'USD' ? 'USD' : 'CUP';
   // Filas fusionadas local + espejo (por op_uuid, como el libro).
   final porUuid = <String, Map<String, dynamic>>{};
   try {
@@ -2185,7 +2192,7 @@ Future<double> contribucionLibroC1(int? telegramId,
   } catch (_) {}
   try {
     for (final e
-        in await LocalDb.instance.allMirror('espejo_entregas_efectivo')) {
+        in await LocalDb.instance.allMirrorEntregas()) {
       if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) !=
           telegramId) {
         continue;
@@ -2435,6 +2442,13 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
   // (La resta con marca vive en bloque2_resto.)
   cup -= await contribucionLibroC1(telegramId,
       liquidadosPre: cubiertos);
+  // 1.38 (ARGON-USD-APP 3.1): el libro USD también resta
+  // del arqueo, solo de SU moneda — sin esta resta, una
+  // recogida USD ya registrada no bajaba el esperado y la
+  // liquidación USD nacía descuadrada contra el servidor
+  // (que sí netea su libro por moneda).
+  usd -= await contribucionLibroC1(telegramId,
+      moneda: 'USD', liquidadosPre: cubiertos);
   // Saldo de arrastre de liquidaciones parciales (sin partir ops).
   for (final l
       in await LocalDb.instance.allMirror('liquidaciones_caja')) {
@@ -7171,8 +7185,15 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
         await contribucionLibroC1(tid,
             liquidadosPre: await cubiertosDe(tid)) +
         (arrastrePorTid[tid]?.cup ?? 0);
-    e['total_usd'] =
-        (e['total_usd'] as double) + (arrastrePorTid[tid]?.usd ?? 0);
+    // ARGON-USD-APP 3.3: el total USD resta SU libro,
+    // igual que el total resta el suyo — sin la resta, el
+    // agrupado (y pendienteRecogerUsd, que lo suma)
+    // enseñaba el pendiente USD inflado tras cualquier
+    // recogida USD, divergiendo de pendienteEntregaUsd.
+    e['total_usd'] = (e['total_usd'] as double) -
+        await contribucionLibroC1(tid,
+            moneda: 'USD', liquidadosPre: await cubiertosDe(tid)) +
+        (arrastrePorTid[tid]?.usd ?? 0);
   }
   // Panel Terra #4: solo ceros EXACTOS se eliminan. Con <= 0, un
   // saldo negativo (adelanto mayor que cobros) quedaba oculto y es
