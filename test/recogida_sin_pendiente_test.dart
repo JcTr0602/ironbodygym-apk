@@ -672,13 +672,28 @@ void main() {
             },
           ]),
         );
-        await registrarEntregaEfectivo(
-          entrenadorTelegramId: 222222,
-          montoEntregado: 5000,
-          autorDuenoId: 735772141,
-          permitirAnticipada: true,
-        );
-        await _esperarSyncInactivo();
+        // La anticipada YA registrada y viva, sembrada
+        // directa en el libro: lo que esta zona prueba es
+        // la SUPERFICIE (la pestaña pinta el exceso), no
+        // el registro — el registro real lo fijan las
+        // zonas B y D. Sembrar vía registrarEntregaEfectivo
+        // encolaba la op contra el servidor falso del
+        // arnés y el motor en vuelo acababa juzgándola
+        // rechazada, lo que limpia la fila del libro
+        // (comportamiento correcto en producción: una
+        // liquidación rechazada no descuenta) y dejaba la
+        // pestaña sin nada que pintar según el timing.
+        final d = await LocalDb.instance.db;
+        await d.insert('entregas_efectivo', {
+          'op_uuid': 'op-entrega-zona-e',
+          'entrenador_telegram_id': 222222,
+          'monto_entregado': 5000.0,
+          'fecha_habana': '2026-11-20',
+          'autor_dueno_id': 735772141,
+          'creada_ts': '2026-11-20T10:00:00.000',
+          'op_ids_json': null,
+          'resto_sin_ids': 5000.0,
+        });
       });
       await tester.pumpWidget(
           const MaterialApp(home: PilarNegocio(esDueno: true)));
