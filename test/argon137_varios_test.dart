@@ -1,0 +1,118 @@
+/// 1.38 · ARGON-137 (varios) — B3, B5 y B7.
+///
+/// B3 (BAJA): con el libro fallido, «Bonos: 0 CUP» se
+/// pintaba e imprimía como un cero real; adelantos y
+/// deuda ya salían «—». El recibo es función pura: se
+/// prueba directo.
+///
+/// B5 (BAJA): el héroe de PorCobrarScreen conservaba la
+/// cifra anterior de fiados tras un fallo de recarga
+/// mientras el subtítulo decía «no se pudo cargar»: al
+/// fallar, los fiados vuelven a «sin dato». (La costura
+/// vive en los callbacks de la pestaña incrustada; se
+/// cubre por revisión del área, sin test de pantalla
+/// propio por el peso del arnés de las dos pestañas.)
+///
+/// B7 (BAJA): el botón «Renovar» de la ficha vivía en un
+/// SizedBox de ancho FIJO 136: con la letra grande del
+/// sistema, icono + texto no cabían. Se prueba el patrón:
+/// el ancho fijo desborda a escala 2.0 en 360 dp y el
+/// mínimo (ConstrainedBox minWidth 136) no.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/ui/componentes.dart';
+import 'package:ironbody_gym/ui/mi_nomina.dart';
+
+String _recibo({bool libroFallo = false, double bonos = 0}) =>
+    textoReciboNomina(
+      pref: '2026-11',
+      clientesPagados: 10,
+      tarifa: 150,
+      dosis: 2,
+      comision: 100,
+      bonos: bonos,
+      adelantosMes: 0,
+      deudaEntrante: 0,
+      sello: 'SELLO',
+      syncTexto: 'SYNC',
+      libroFallo: libroFallo,
+    );
+
+void main() {
+  test('B3 · con libroFallo el recibo imprime «Bonos: —», '
+      'no un cero fingido', () {
+    final r = _recibo(libroFallo: true);
+    expect(r, contains('Bonos: —'));
+    expect(r, isNot(contains('Bonos: 0 CUP')));
+    expect(r, contains('NETO PARCIAL'));
+  });
+
+  test('B3 · sin fallo, los bonos se imprimen con su signo '
+      '(contrato B-04 intacto)', () {
+    expect(_recibo(bonos: 500), contains('Bonos: +500 CUP'));
+    expect(_recibo(bonos: -500), contains('Bonos: -500 CUP'));
+    expect(_recibo(bonos: 0), contains('Bonos: 0 CUP'));
+  });
+
+  testWidgets(
+      'B7 · «Renovar» con letra grande: el ancho fijo 136 '
+      'desborda; el mínimo de 136 no', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    Widget fila({required bool fijo}) => MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: BotonPrimario(
+                          texto: 'Cobrar',
+                          icono: Icons.payments_rounded,
+                          onPressed: () {}),
+                    ),
+                    const SizedBox(width: 8),
+                    if (fijo)
+                      SizedBox(
+                        width: 136,
+                        child: BotonSecundario(
+                            texto: 'Renovar',
+                            icono: Icons.refresh_rounded,
+                            onPressed: () {}),
+                      )
+                    else
+                      ConstrainedBox(
+                        constraints:
+                            const BoxConstraints(minWidth: 136),
+                        child: BotonSecundario(
+                            texto: 'Renovar',
+                            icono: Icons.refresh_rounded,
+                            onPressed: () {}),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+    // El patrón VIEJO (ancho fijo) desborda a escala 2.0.
+    await tester.pumpWidget(fila(fijo: true));
+    expect(tester.takeException(), isNotNull,
+        reason: 'B7: con 136 fijos, icono + «Renovar» a '
+            'escala 2.0 no caben en 360 dp');
+
+    // El patrón NUEVO (136 como mínimo) crece y no falla.
+    await tester.pumpWidget(fila(fijo: false));
+    expect(tester.takeException(), isNull,
+        reason: 'con minWidth el botón toma el ancho que '
+            'el texto necesita');
+    expect(find.text('Renovar'), findsOneWidget);
+  });
+}

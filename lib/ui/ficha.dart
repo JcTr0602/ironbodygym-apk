@@ -3220,8 +3220,18 @@ class _FichaScreenState extends State<FichaScreen> {
                                 if (vencido) ...[
                                   const SizedBox(
                                       width: AppEspacio.sm),
-                                  SizedBox(
-                                    width: 136,
+                                  // 1.38 (ARGON-137 B7): 136
+                                  // era un ancho FIJO: con la
+                                  // letra grande del sistema,
+                                  // icono + «Renovar» no cabían
+                                  // y el botón se recortaba.
+                                  // Ahora 136 es el MÍNIMO: el
+                                  // botón crece lo que el
+                                  // texto necesite.
+                                  ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(
+                                            minWidth: 136),
                                     child: BotonSecundario(
                                         texto: 'Renovar',
                                         icono:

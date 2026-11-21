@@ -157,7 +157,18 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                   },
                   onFalloCarga: () {
                     if (mounted) {
-                      setState(() => _fiadosFallo = true);
+                      setState(() {
+                        _fiadosFallo = true;
+                        // 1.38 (ARGON-137 B5): la cifra
+                        // anterior NO se queda en el héroe:
+                        // con el fallo, los fiados vuelven a
+                        // «sin dato» y el total combinado
+                        // deja de sumar un número viejo
+                        // mientras el subtítulo dice que la
+                        // carga falló.
+                        _fiadosCup = null;
+                        _fiadosUsd = null;
+                      });
                     }
                   },
                 ),
