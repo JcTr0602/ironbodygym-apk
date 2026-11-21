@@ -28,6 +28,7 @@ import '../cliente_protegido.dart';
 import '../invitados.dart' as invitados_svc;
 import '../localdb.dart';
 import '../plus_reportes.dart';
+import '../entrenador_identidad.dart';
 import '../negocio.dart';
 import '../nomina_calc.dart';
 import '../nomina_foto.dart';
@@ -166,6 +167,13 @@ class AdminScreen extends StatefulWidget {
 class _AdminScreenState extends State<AdminScreen> {
   double _ingresos = 0;
   List<Map<String, dynamic>> _pend = [];
+
+  /// ARGON-138 P3-A1: «Recogido sin aplicar» por
+  /// entrenador para «Caja de hoy»: la recogida
+  /// anticipada registrada no desaparece de la foto
+  /// del Panel aunque el pendiente siga en cero.
+  List<({int telegramId, String nombre, double monto})>
+      _sinAplicar = const [];
   List<Map<String, dynamic>> _gastos = [];
   Map<String, double> _caja = {'efectivo': 0, 'transferencia': 0};
   double _gastosHoy = 0;
@@ -409,6 +417,27 @@ class _AdminScreenState extends State<AdminScreen> {
     final resumenAct = await _seguro(resumenActivosMorosos,
         (activos: _clientesActivos, morosos: 0));
     final pend = await _seguro(pendientePorEntrenador, _pend);
+    // ARGON-138 P3-A1: la foto del «recogido sin
+    // aplicar» (fórmula compartida de recogida.dart),
+    // con el nombre canónico de cada entrenador.
+    final sinAplicar = await _seguro(() async {
+      final mapa = await recogidoSinAplicarPorEntrenador();
+      if (mapa.isEmpty) {
+        return const <
+            ({int telegramId, String nombre, double monto})>[];
+      }
+      final canon = await nombresCanonEntrenadores();
+      return [
+        for (final e in mapa.entries)
+          (
+            telegramId: e.key,
+            nombre: (canon[e.key] ?? '').trim().isEmpty
+                ? 'Entrenador'
+                : canon[e.key]!.trim(),
+            monto: e.value,
+          ),
+      ];
+    }, _sinAplicar);
     // 1.25 T40: inscripciones del mes y morosos ya no se
     // calculan aquí: solo alimentaban el resumen fino que
     // Ingresos dejó de abrir (el Dashboard trae los suyos).
@@ -557,6 +586,7 @@ class _AdminScreenState extends State<AdminScreen> {
       setState(() {
         _ingresos = ing;
         _pend = pend;
+        _sinAplicar = sinAplicar;
         _gastos = gastos;
         _caja = caja;
         _gastosHoy = gh;
@@ -2893,6 +2923,7 @@ class _AdminScreenState extends State<AdminScreen> {
       onConfirmarEntrega: _confirmarEntrega,
       onRegistrarRecogida: _registrarRecogida,
       onRegistrarRecogidaGeneral: _registrarRecogidaGeneral,
+      getSinAplicar: () => _sinAplicar,
       onIr: _irYRecargar,
     );
   }
