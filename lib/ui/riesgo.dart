@@ -22,6 +22,20 @@ import 'diseno.dart';
 import 'widgets.dart';
 import '../app_log.dart';
 
+/// 1.38 (DES-PR-01): etiqueta del orden activo de la lista
+/// de riesgo — el resumen que lleva el ÚNICO botón de orden
+/// junto al buscador (antes dos ChoiceChip permanentes
+/// «Por días»/«Por total» competían con el buscador en la
+/// misma fila y a 360 dp lo dejaban en ~120 dp: la regla de
+/// la casa manda lo ocasional PLEGADO tras un botón que
+/// resume su estado). PURO.
+/// Nota de alcance (136-889): el orden por TOTAL es el
+/// orden de carga de la propia lista (la consulta ya viene
+/// ordenada por total descendente y [_visibles] no la
+/// reordena); solo el orden por días reordena en memoria.
+String etiquetaOrdenRiesgo(bool porDias) =>
+    porDias ? 'Por días' : 'Por total';
+
 class RiesgoScreen extends StatefulWidget {
   const RiesgoScreen({super.key});
 
@@ -204,17 +218,33 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
                           ),
                         ),
                         const SizedBox(width: AppEspacio.sm),
-                        ChoiceChip(
-                          label: const Text('Por días'),
-                          selected: _ordenPorDias,
+                        // 1.38 (DES-PR-01): el orden va PLEGADO
+                        // en un solo botón que resume su estado
+                        // («Orden: Por total ▾»); el buscador
+                        // recupera el ancho de la fila.
+                        PopupMenuButton<bool>(
+                          key: const ValueKey('riesgo-orden'),
+                          tooltip: 'Ordenar la lista',
+                          initialValue: _ordenPorDias,
                           onSelected: (v) =>
                               setState(() => _ordenPorDias = v),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Por total'),
-                          selected: !_ordenPorDias,
-                          onSelected: (v) =>
-                              setState(() => _ordenPorDias = !v),
+                          itemBuilder: (ctx) => [
+                            const PopupMenuItem(
+                              value: false,
+                              child: Text('Por total'),
+                            ),
+                            const PopupMenuItem(
+                              value: true,
+                              child: Text('Por días'),
+                            ),
+                          ],
+                          child: Chip(
+                            avatar: const Icon(
+                                Icons.swap_vert_rounded, size: 18),
+                            label: Text(
+                                'Orden: ${etiquetaOrdenRiesgo(_ordenPorDias)}'),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
                       ],
                     ),
