@@ -111,7 +111,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // dueño (FIN-23 de Argón: faltaba su fila en «Hoy hay que…»).
   int _diferenciasAbiertas = 0;
   // T5 (1.20): expedientes de diferencia del entrenador
-  // (su vista de transparencia en «Mi dashboard»).
+  // (su vista de transparencia en «Mi panel»).
   List<Map<String, dynamic>> _misDiferencias = [];
   // (M2-BC C2) día seleccionado en el gráfico de ingresos
   // y su desglose para la burbuja (null = calculando).
@@ -739,7 +739,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return Scaffold(
         appBar: appBarIron(
           context,
-          'Mi dashboard',
+          'Mi panel',
           acciones: [
             IconButton(
               icon: const Icon(Icons.refresh_rounded),
@@ -781,7 +781,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       appBar: appBarIron(
         context,
-        'Mi dashboard',
+        'Mi panel',
         acciones: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
@@ -1808,7 +1808,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       appBar: appBarIron(
         context,
-        'Dashboard',
+        'Panel del negocio',
         acciones: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
