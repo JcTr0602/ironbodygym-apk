@@ -993,8 +993,12 @@ class _BuscarScreenState extends State<BuscarScreen>
               ),
             SliverToBoxAdapter(
               child:           Padding(
+            // 1.38 (G14): la fila del buscador pierde el
+            // aire vertical que no aportaba (el campo manda
+            // en el alto; los iconos van en densidad
+            // compacta).
             padding: const EdgeInsets.fromLTRB(AppEspacio.md,
-                AppEspacio.sm, AppEspacio.sm, AppEspacio.xs),
+                AppEspacio.xs, AppEspacio.sm, 0),
             child: Row(
               children: [
                 Expanded(
@@ -1007,6 +1011,7 @@ class _BuscarScreenState extends State<BuscarScreen>
                 ),
                 IconButton(
                   tooltip: 'Búsqueda avanzada',
+                  visualDensity: VisualDensity.compact,
                   icon: Icon(Icons.tune_rounded,
                       color: (_mostrarAvanzada ||
                               _enNotas ||
@@ -1079,10 +1084,10 @@ class _BuscarScreenState extends State<BuscarScreen>
             SliverToBoxAdapter(
               child:           // 1.30 (Oleada D6, UI130-20): fuera el héroe
           // carbón de la 1.25 T51 — en su lugar, la franja
-          // de resumen de UNA línea (total + frescura) y
-          // los chips de filtro en su propia fila, sin
-          // contenedor: los conteos por estado viven SOLO
-          // en los chips.
+          // de resumen de UNA línea (total + frescura);
+          // los conteos por estado viven en el botón
+          // «Filtros» y su hoja (1.38 G14: la fila de
+          // chips se plegó).
           FranjaResumenLista(
             principal: '${_conteos['todos'] ?? 0} clientes',
             // DES-BU-01: con lista vieja manda el cartel.
@@ -1090,30 +1095,54 @@ class _BuscarScreenState extends State<BuscarScreen>
           ),
             ),
             SliverToBoxAdapter(
-              child:           SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+              child:           Padding(
+            // 1.38 (G14): los filtros de estado van
+            // PLEGADOS (regla de Jc del 2026-11-13: lo
+            // ocasional no ocupa fila permanente). Fuera la
+            // fila de chips; queda UN botón que resume el
+            // filtro activo con su conteo y abre la hoja
+            // con las cinco opciones y sus conteos — los
+            // conteos por estado viven en el botón y en la
+            // hoja, no en una fila eterna.
             padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
                 AppEspacio.xs, AppEspacio.lg, AppEspacio.sm),
-            child: Row(
-              children: [
-                _chipFiltro('todos',
-                    'Todos (${_conteos['todos'] ?? 0})'),
-                const SizedBox(width: 8),
-                _chipFiltro('aldia',
-                    'Al día (${_conteos['aldia'] ?? 0})',
-                    punto: AppColores.exito),
-                const SizedBox(width: 8),
-                _chipFiltro('porvencer',
-                    'Por vencer (${_conteos['porvencer'] ?? 0})',
-                    punto: AppColores.alerta),
-                const SizedBox(width: 8),
-                _chipFiltro('vencidos',
-                    'Vencidos (${_conteos['vencidos'] ?? 0})',
-                    punto: AppColores.error),
-                const SizedBox(width: 8),
-                _chipFiltro('sinfoto',
-                    'Sin foto (${_conteos['sinfoto'] ?? 0})'),
-              ],
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                key: const ValueKey('directorio-filtros'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.md),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  textStyle: AppTexto.etiqueta
+                      .copyWith(fontWeight: FontWeight.w600),
+                ),
+                onPressed: _abrirHojaFiltros,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.filter_list_rounded, size: 18),
+                    const SizedBox(width: AppEspacio.sm),
+                    // Con la fuente escalada el resumen se
+                    // encoge (FittedBox) antes que desbordar
+                    // el botón: nunca se corta ni se sale.
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                            'Filtros · ${_etiquetaFiltro(_filtro)}',
+                            maxLines: 1,
+                            softWrap: false),
+                      ),
+                    ),
+                    const SizedBox(width: AppEspacio.xs),
+                    const Icon(Icons.expand_more_rounded, size: 18),
+                  ],
+                ),
+              ),
             ),
           ),
             ),
@@ -1250,33 +1279,72 @@ class _BuscarScreenState extends State<BuscarScreen>
                 !_modoSeleccion &&
                 _recientes.isNotEmpty)
               SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const EncabezadoSeccion(titulo: 'RECIENTES'),
-                    for (final c in _recientes)
-                      // 136-602: el mismo contenedor (Card con
-                      // el radio de la casa) que las filas de
-                      // resultados, no una fila suelta.
-                      Card(
-                        margin: const EdgeInsets.symmetric(
-                            horizontal: AppEspacio.md,
-                            vertical: AppEspacio.xs),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppRadio.md),
-                          side: BorderSide(
-                              color: AppColores.borde(context)),
-                        ),
-                        child: FilaCliente(
-                          cliente: c,
-                          compacta: true,
-                          desambiguar: !esVistaProtegida(c),
-                          onTap: () => _abrirFichaReciente(c),
-                        ),
+                // 1.38 (G12): el bloque es un PANEL cerrado
+                // — superficie hundida, borde y radio de la
+                // casa — para que los recientes se lean como
+                // UNA unidad y no como «más filas» del
+                // listado: antes el rótulo nacía en x=0
+                // (EncabezadoSeccion en variante sección no
+                // acolcha: supone un contenedor que sí lo
+                // hace, y la Column no acolchaba) y las
+                // tarjetas eran idénticas a las del
+                // directorio, sin cierre ni separación.
+                child: Container(
+                  key: const ValueKey('directorio-recientes-panel'),
+                  margin: const EdgeInsets.fromLTRB(AppEspacio.md,
+                      AppEspacio.sm, AppEspacio.md, AppEspacio.lg),
+                  padding: const EdgeInsets.fromLTRB(AppEspacio.md,
+                      AppEspacio.md, AppEspacio.md, AppEspacio.sm),
+                  decoration: BoxDecoration(
+                    color: AppColores.superficieHundida(context),
+                    borderRadius: BorderRadius.circular(AppRadio.lg),
+                    border:
+                        Border.all(color: AppColores.borde(context)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // El rótulo vive DENTRO del panel, con
+                      // el rol tipográfico de los demás
+                      // encabezados de sección (cabeceraSeccion,
+                      // el que pinta EncabezadoSeccion) y
+                      // alineado con las tarjetas del bloque.
+                      // No se usa EncabezadoSeccion porque su
+                      // ritmo (24 dp sobre el rótulo) es de
+                      // sección en flujo de página: dentro de
+                      // un panel cerrado rompería la unidad.
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(AppEspacio.xs, 0,
+                            AppEspacio.xs, AppEspacio.sm),
+                        child: Text('RECIENTES',
+                            style: AppTexto.cabeceraSeccion),
                       ),
-                  ],
+                      for (final c in _recientes)
+                        // 136-602: el mismo contenedor (Card con
+                        // el radio de la casa) que las filas de
+                        // resultados, no una fila suelta. Dentro
+                        // del panel, el margen horizontal lo
+                        // pone el panel; la tarjeta conserva su
+                        // anatomía, su superficie y su borde.
+                        Card(
+                          margin: const EdgeInsets.symmetric(
+                              vertical: AppEspacio.xs),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppRadio.md),
+                            side: BorderSide(
+                                color: AppColores.borde(context)),
+                          ),
+                          child: FilaCliente(
+                            cliente: c,
+                            compacta: true,
+                            desambiguar: !esVistaProtegida(c),
+                            onTap: () => _abrirFichaReciente(c),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             // 1.25 T116 (F1-52): el vacío dice SU causa
@@ -2158,33 +2226,83 @@ class _BuscarScreenState extends State<BuscarScreen>
     }
   }
 
-  Widget _chipFiltro(String valor, String etiqueta,
-      {Color? punto, bool sobreOscuro = false}) {
-    final activo = _filtro == valor;
-    return ChoiceChip(
-      label: Text(etiqueta,
-          style: AppTexto.metadato.copyWith(
-              color: sobreOscuro && !activo ? Colors.white : null)),
-      avatar: punto == null
-          ? null
-          : Icon(Icons.circle_rounded, size: 10, color: punto),
-      selected: activo,
-      backgroundColor: sobreOscuro
-          ? Colors.white.withValues(alpha: 0.14)
-          : null,
-      side: sobreOscuro ? BorderSide.none : null,
-      // 1.32 (integración, RD-5): son los filtros
-      // PRINCIPALES del Directorio, tocados con el dedo en
-      // movimiento: fuera la densidad compacta (≈32 dp) y
-      // objetivo táctil acolchado de 48.
-      materialTapTargetSize: MaterialTapTargetSize.padded,
-      onSelected: (_) {
-        // 136-605: cambiar el filtro también limpia la selección.
-        _limpiarSeleccionPorFiltro();
-        setState(() => _filtro = valor);
-        _buscar();
-      },
+  /// 1.38 (G14): las cinco opciones de filtro del
+  /// Directorio con su conteo y su punto de color — UNA
+  /// sola definición: la pintan el botón «Filtros» (la
+  /// activa, como resumen) y la hoja de filtros (todas).
+  /// Sustituye a la fila permanente de chips (la regla de
+  /// Jc del 2026-11-13: lo ocasional va plegado).
+  List<({String valor, String etiqueta, Color? punto})>
+      get _opcionesFiltro => [
+            (
+              valor: 'todos',
+              etiqueta: 'Todos (${_conteos['todos'] ?? 0})',
+              punto: null,
+            ),
+            (
+              valor: 'aldia',
+              etiqueta: 'Al día (${_conteos['aldia'] ?? 0})',
+              punto: AppColores.exito,
+            ),
+            (
+              valor: 'porvencer',
+              etiqueta: 'Por vencer (${_conteos['porvencer'] ?? 0})',
+              punto: AppColores.alerta,
+            ),
+            (
+              valor: 'vencidos',
+              etiqueta: 'Vencidos (${_conteos['vencidos'] ?? 0})',
+              punto: AppColores.error,
+            ),
+            (
+              valor: 'sinfoto',
+              etiqueta: 'Sin foto (${_conteos['sinfoto'] ?? 0})',
+              punto: null,
+            ),
+          ];
+
+  String _etiquetaFiltro(String valor) => _opcionesFiltro
+      .firstWhere((o) => o.valor == valor,
+          orElse: () => _opcionesFiltro.first)
+      .etiqueta;
+
+  /// 1.38 (G14): la hoja de filtros — las cinco opciones
+  /// con su conteo y el punto de color de siempre; la
+  /// activa lleva la marca. Elegir aplica y cierra, con
+  /// la semántica que tenían los chips. Las opciones
+  /// cierran con el contexto de la HOJA (Builder), como
+  /// manda showHojaIron.
+  Future<void> _abrirHojaFiltros() async {
+    final elegido = await showHojaIron<String>(
+      context,
+      titulo: 'Filtrar por estado',
+      icono: Icons.filter_list_rounded,
+      cuerpo: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final o in _opcionesFiltro)
+            Builder(
+              builder: (ctx) => ListTile(
+                leading: o.punto == null
+                    ? const SizedBox(width: 10)
+                    : Icon(Icons.circle_rounded,
+                        size: 10, color: o.punto),
+                title: Text(o.etiqueta),
+                trailing: _filtro == o.valor
+                    ? const Icon(Icons.check_rounded,
+                        color: AppColores.naranja)
+                    : null,
+                onTap: () => Navigator.pop(ctx, o.valor),
+              ),
+            ),
+        ],
+      ),
     );
+    if (elegido == null || elegido == _filtro || !mounted) return;
+    // 136-605: cambiar el filtro también limpia la selección.
+    _limpiarSeleccionPorFiltro();
+    setState(() => _filtro = elegido);
+    _buscar();
   }
 
   /// v1.0.15: chip de rango de edad (búsqueda avanzada).
@@ -2193,8 +2311,8 @@ class _BuscarScreenState extends State<BuscarScreen>
     return ChoiceChip(
       label: Text(etiqueta, style: AppTexto.metadato),
       selected: activo,
-      // 1.32 (integración, RD-5): como _chipFiltro — sin
-      // densidad compacta y con objetivo de 48.
+      // 1.32 (integración, RD-5): densidad NO compacta y
+      // objetivo de 48, como los antiguos chips de filtro.
       materialTapTargetSize: MaterialTapTargetSize.padded,
       onSelected: (_) {
         _limpiarSeleccionPorFiltro();
