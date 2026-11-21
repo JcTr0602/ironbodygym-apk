@@ -710,6 +710,16 @@ void main() {
       montoEntregado: 5000,
       autorDuenoId: _dueno,
     );
+    // 1.38 (ARGON-137 M3): la restauración sin espejo solo
+    // borra cuando el REGISTRO murió (rechazado/descartado);
+    // con el registro vivo, la fila se reconstruye de su
+    // payload (rama cubierta por el test M3 de
+    // argon137_dinero). N7 fija la rama de borrado — la de
+    // «la entrega rechazada» de su propio enunciado — así
+    // que el registro se marca rechazado antes de restaurar.
+    final dbReg = await LocalDb.instance.db;
+    await dbReg.update('ops_queue', {'estado': 'rechazada'},
+        where: 'op_uuid = ?', whereArgs: [uuidReg]);
     await LocalDb.instance
         .restaurarEntregaEfectivoDesdeEspejo(uuidReg);
     final db = await LocalDb.instance.db;
