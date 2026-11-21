@@ -72,6 +72,34 @@ void main() {
       (tester) async {
     await tester.runAsync(() async {
       await _fijarSesion('jctr0602@ironbody.gym', 735772141);
+      // 1.38 (DES-NE-03): el héroe solo se pinta CON dinero
+      // en la calle — la prueba siembra un fiado real para
+      // seguir afirmando lo suyo (la cifra animada) sobre
+      // el estado en que el héroe existe.
+      await LocalDb.instance.upsertMirror('clientes', 30, {
+        'id': 30,
+        'nombre': 'Fiado Héroe',
+        'estado': 'activo',
+      }, 1);
+      await LocalDb.instance.upsertMirror('suplementos', 5, {
+        'id': 5,
+        'nombre': 'Whey Héroe',
+        'stock': 10,
+        'precio': 5000,
+        'moneda': 'CUP',
+      }, 1);
+      await LocalDb.instance.upsertMirror('ventas_suplementos', 77, {
+        'id': 77,
+        'suplemento_id': 5,
+        'cantidad': 1,
+        'precio': 5000,
+        'moneda': 'CUP',
+        'fecha': '2026-11-20',
+        'es_fiado': 1,
+        'fiado_cliente_id': 30,
+        'comprador_nombre': 'Fiado Héroe',
+        'registrado_por': 735772141,
+      }, 2);
       await tester.pumpWidget(
           const MaterialApp(home: PorCobrarScreen()));
     });

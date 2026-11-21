@@ -87,6 +87,15 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
           const SyncBanner(compact: true),
           // El héroe combinado: todo el dinero en la
           // calle, de un vistazo.
+          // 1.38 (DES-NE-03): con TODO en cero el héroe NO
+          // se pinta — una tarjeta carbón sólida con «0 CUP»
+          // es un cartel gigante para un estado vacío y roba
+          // el protagonismo a las pestañas (reglas de Jc:
+          // bloques de dinero en cero fuera; nada invasivo).
+          // Es el mismo criterio que «Pendiente a recoger»
+          // ya aplica a su tarjeta total. Cargando sí se
+          // pinta (es el esqueleto de la cifra que viene).
+          if (cargando || combinadoCup > 0 || (_fiadosUsd ?? 0) > 0)
           Padding(
             padding: const EdgeInsets.all(AppEspacio.md),
             child: Tarjeta(

@@ -203,21 +203,43 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
           seccionAdmin(context, Icons.point_of_sale_rounded, 'Cierre de caja (hoy)', [
-            filaAdmin(context, Icons.payments_rounded, 'Efectivo',
-                '${fmtMonto(caja['efectivo'])} CUP'),
-            filaAdmin(context, Icons.smartphone_rounded, 'Transferencia',
-                '${fmtMonto(caja['transferencia'])} CUP'),
-            filaAdmin(context, Icons.receipt_long_rounded, 'Gastos',
-                '${fmtMonto(gastosHoy)} CUP'),
-            const Divider(),
-            filaAdmin(context, Icons.inventory_2_rounded, 'Neto',
-                '${fmtMonto(neto)} CUP',
-                negrita: true),
+            // 1.38 (DES-NE-04): las filas de dinero en CERO
+            // no se pintan (regla de Jc, viva en esta zona):
+            // al abrir el día la sección salía con Efectivo /
+            // Transferencia / Gastos / Neto todos en «0 CUP».
+            // Sin ningún movimiento, una sola línea lo dice;
+            // con movimientos, cada fila sale solo si su
+            // cifra no es cero (el Neto, con movimientos, es
+            // la cifra de la sección y se queda).
+            if (cobradoHoy == 0 && gastosHoy == 0)
+              Text(
+                'Sin movimientos hoy todavía.',
+                style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+              )
+            else ...[
+              if ((caja['efectivo'] ?? 0) != 0)
+                filaAdmin(context, Icons.payments_rounded, 'Efectivo',
+                    '${fmtMonto(caja['efectivo'])} CUP'),
+              if ((caja['transferencia'] ?? 0) != 0)
+                filaAdmin(context, Icons.smartphone_rounded, 'Transferencia',
+                    '${fmtMonto(caja['transferencia'])} CUP'),
+              if (gastosHoy != 0)
+                filaAdmin(context, Icons.receipt_long_rounded, 'Gastos',
+                    '${fmtMonto(gastosHoy)} CUP'),
+              const Divider(),
+              filaAdmin(context, Icons.inventory_2_rounded, 'Neto',
+                  '${fmtMonto(neto)} CUP',
+                  negrita: true),
+            ],
           ]),
           seccionAdmin(
               context,
               Icons.outbox_rounded,
-              'Pendiente a entregar (${fmtMonto(totalPend)} CUP)',
+              // 1.38 (DES-NE-04): el título tampoco anuncia
+              // un «(0 CUP)» en cero.
+              totalPend > 0
+                  ? 'Pendiente a entregar (${fmtMonto(totalPend)} CUP)'
+                  : 'Pendiente a entregar',
               [
                 if (pend.isEmpty)
                   // 1.36 H-B3 (136-823): el vacío con la

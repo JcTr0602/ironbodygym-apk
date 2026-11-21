@@ -727,7 +727,15 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppEspacio.lg),
           children: [
-            // B3: sello obligatorio + frescura, en cabecera.
+            // B3: sello obligatorio, en cabecera.
+            // 1.38 (DES-NE-02): la línea de frescura de sync
+            // SALE de esta banda — el estado de sincronización
+            // se dice UNA sola vez por pantalla, en el marco
+            // (regla 6 de Jc); aquí se repetía en prosa bajo el
+            // sello («Última sincronización con el gym: …»).
+            // El texto de frescura se conserva donde sí es
+            // contenido: el recibo que el entrenador reenvía
+            // (_recibo), no la cabecera permanente.
             Container(
               padding: const EdgeInsets.all(AppEspacio.md),
               decoration: BoxDecoration(
@@ -742,8 +750,6 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                     style: AppTexto.cuerpo.copyWith(
                         fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 4),
-                  Text(_syncTexto, style: AppTexto.secundario),
                   // N-11 (1.22): fuera el texto obsoleto «Sin
                   // bonos… no entran en esta vista previa»: los
                   // bonos SÍ entran en el resumen desde la 1.19.
@@ -839,36 +845,45 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // pinta la línea. Es el mismo criterio que ya
                   // usaba la barra apilada de abajo (verde lo
                   // que cobra, rojo lo descontado).
-                  _linea('Comisión dosis',
-                      '$_dosis dosis · ${fmtMonto(_comision)} CUP',
-                      color: _comision != 0
-                          ? colorCifraNomina(_comision)
-                          : null),
+                  // 1.38 (DES-NE-01): las líneas en CERO no se
+                  // pintan (regla de Jc: filas en cero fuera) —
+                  // la cara del dueño ya lo hace así en su
+                  // tarjeta por entrenador (nomina.dart solo
+                  // pinta bono/comisión/adelantos/deuda si son
+                  // != 0); esta vista previa las pintaba las
+                  // cuatro siempre, también en «0 CUP». Con el
+                  // libro en fallo la línea NO es un cero: es
+                  // un «—» que avisa, y se queda.
+                  if (_comision != 0)
+                    _linea('Comisión dosis',
+                        '$_dosis dosis · ${fmtMonto(_comision)} CUP',
+                        color: colorCifraNomina(_comision)),
                   // 1.36 H-B3 (136-799): Bonos con el
                   // formato CON SIGNO de la cara del dueño
                   // — el '+' fijo pintaba «+-500» con un
                   // bono negativo (descuento).
-                  _linea('Bonos',
-                      '${fmtBonoConSigno(_bonosMes)} CUP',
-                      color: _bonosMes != 0
-                          ? colorCifraNomina(_bonosMes)
-                          : null),
-                  _linea(
-                      'Adelantos del mes',
-                      // 1.37 (137-11): sin lectura del libro
-                      // no hay cero que enseñar: «—».
-                      _libroFallo
-                          ? '—'
-                          : '-${fmtMonto(_adelantosMes)} CUP',
-                      color:
-                          _adelantosMes > 0 ? AppColores.error : null),
-                  _linea(
-                      'Deuda arrastrada',
-                      _libroFallo
-                          ? '—'
-                          : '-${fmtMonto(_deudaEntrante)} CUP',
-                      color:
-                          _deudaEntrante > 0 ? AppColores.error : null),
+                  if (_bonosMes != 0)
+                    _linea('Bonos',
+                        '${fmtBonoConSigno(_bonosMes)} CUP',
+                        color: colorCifraNomina(_bonosMes)),
+                  if (_libroFallo || _adelantosMes > 0)
+                    _linea(
+                        'Adelantos del mes',
+                        // 1.37 (137-11): sin lectura del libro
+                        // no hay cero que enseñar: «—».
+                        _libroFallo
+                            ? '—'
+                            : '-${fmtMonto(_adelantosMes)} CUP',
+                        color:
+                            _adelantosMes > 0 ? AppColores.error : null),
+                  if (_libroFallo || _deudaEntrante > 0)
+                    _linea(
+                        'Deuda arrastrada',
+                        _libroFallo
+                            ? '—'
+                            : '-${fmtMonto(_deudaEntrante)} CUP',
+                        color:
+                            _deudaEntrante > 0 ? AppColores.error : null),
                   const Divider(),
                   // SL-5 G07-11: el NETO ESTIMADO se asienta
                   // contando hasta su cifra (MontoAnimado),

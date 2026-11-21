@@ -1129,15 +1129,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _filaDesglose('Efectivo', ef, total),
-            _filaDesglose('Transferencia', tr, total),
-            _filaDesglose('Suplementos', supM, total),
-            _filaDesglose('Servicios', servM, total),
-            const Divider(height: 16),
-            _filaDesglose('Mensualidades', men, total),
-            _filaDesglose('Pago diario', dia, total),
-            _filaDesglose('Suplementos', supT, total),
-            _filaDesglose('Servicios', servT, total),
+            // 1.38 (DES-NE-05): los dos bloques del desglose
+            // se ROTULAN («Por método» / «Por tipo») — sin
+            // rótulo, «Suplementos» y «Servicios» salían dos
+            // veces en la misma tarjeta sin que nada dijera
+            // que eran dos cortes distintos (regla de Jc:
+            // cada bloque se delimita y se diferencia de sus
+            // vecinos). Y las filas en CERO no se pintan
+            // (regla de filas en cero): un bloque entero en
+            // cero desaparece con su rótulo.
+            if (ef != 0 || tr != 0 || supM != 0 || servM != 0) ...[
+              Text('Por método',
+                  style: AppTexto.secundario
+                      .copyWith(fontWeight: FontWeight.w700)),
+              if (ef != 0) _filaDesglose('Efectivo', ef, total),
+              if (tr != 0) _filaDesglose('Transferencia', tr, total),
+              if (supM != 0) _filaDesglose('Suplementos', supM, total),
+              if (servM != 0) _filaDesglose('Servicios', servM, total),
+            ],
+            if ((ef != 0 || tr != 0 || supM != 0 || servM != 0) &&
+                (men != 0 || dia != 0 || supT != 0 || servT != 0))
+              const Divider(height: 16),
+            if (men != 0 || dia != 0 || supT != 0 || servT != 0) ...[
+              Text('Por tipo',
+                  style: AppTexto.secundario
+                      .copyWith(fontWeight: FontWeight.w700)),
+              if (men != 0) _filaDesglose('Mensualidades', men, total),
+              if (dia != 0) _filaDesglose('Pago diario', dia, total),
+              if (supT != 0) _filaDesglose('Suplementos', supT, total),
+              if (servT != 0) _filaDesglose('Servicios', servT, total),
+            ],
             // Bloque B: balance (H1 Argón). Los gastos ya no son
             // una cifra que solo aparece sola: van dentro de la
             // terna junto a brutos, nómina y utilidad.
