@@ -3522,6 +3522,17 @@ class _ColaScreenState extends State<ColaScreen> {
     if (borrada) _cargar();
   }
 
+  /// 1.38 (ARGON-137 B2): abrir el detalle de una
+  /// incidencia y RECARGAR al volver. El push pelado dejaba
+  /// la fila obsoleta (resuelta o reintentada en el
+  /// detalle, la lista seguía enseñando el estado viejo
+  /// hasta un refresco manual).
+  Future<void> _abrirDetalleIncidencia(String id) async {
+    await Navigator.of(context).push(RutaIron(
+        builder: (_) => DetalleIncidenciaScreen(incidenciaId: id)));
+    if (mounted) await _cargar();
+  }
+
   /// 1.37 (ASYNC-04): fila de UNA incidencia LOCAL en error
   /// de subida en «Qué falló»: qué incidencia es, el motivo
   /// que la subida dejó guardado (sync_error) y su acción —
@@ -3558,14 +3569,11 @@ class _ColaScreenState extends State<ColaScreen> {
               style: AppTexto.secundario,
             ),
             trailing: TextButton(
-              onPressed: () => Navigator.of(context).push(RutaIron(
-                  builder: (_) => DetalleIncidenciaScreen(
-                      incidenciaId: '${inc['id']}'))),
+              onPressed: () =>
+                  _abrirDetalleIncidencia('${inc['id']}'),
               child: const Text('Abrir'),
             ),
-            onTap: () => Navigator.of(context).push(RutaIron(
-                builder: (_) => DetalleIncidenciaScreen(
-                    incidenciaId: '${inc['id']}'))),
+            onTap: () => _abrirDetalleIncidencia('${inc['id']}'),
           ),
         ),
       ),
@@ -3675,6 +3683,22 @@ class _ColaScreenState extends State<ColaScreen> {
       iconoEstado = Icons.help_outline_rounded;
       titulo = 'Sin confirmar';
       subtitulo = 'Aún no se ha sincronizado en este teléfono';
+    } else if (_fotosSinVerificar) {
+      // 1.38 (ARGON-137 B1): la tarjeta de Fotos dice «Sin
+      // verificar» (la consulta de clientes protegidos
+      // falló y las fotos no se pudieron filtrar): el
+      // héroe no puede proclamar «Sincronizado · Todo al
+      // día» en verde a la vez. Ámbar, sin cifra: no es un
+      // fallo de subida, es una verificación que no se
+      // pudo hacer en esta carga.
+      estadoSync = 'sin_verificar';
+      colorEstado = AppColores.alerta;
+      fondoEstado = AppColores.avisoFondo;
+      cifraHeroe = null;
+      iconoEstado = Icons.visibility_off_outlined;
+      titulo = 'Sin verificar';
+      subtitulo =
+          'Las fotos no se pudieron verificar en esta carga';
     } else {
       estadoSync = 'ok';
       colorEstado = AppColores.exito;
