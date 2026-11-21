@@ -342,3 +342,55 @@ class TarjetaDatosTransferir extends StatelessWidget {
     );
   }
 }
+
+/// 1.38 (CAMPO-G16): la puerta permanente de la
+/// principal a los datos para transferir — el acceso
+/// rápido que el staff tenía hasta la 1.31 con la
+/// loseta «Transferencia» de la rejilla de herramientas
+/// y se perdió en la cáscara de la 1.32 (el destino no
+/// se redistribuyó a ningún pilar ni a la Lupa, y la
+/// pantalla quedó huérfana hasta retirarse). Espejo de
+/// PuertaTodasSecciones (indice_secciones.dart): misma
+/// tarjeta sobria al final del Mostrador, con el icono
+/// de la loseta antigua. A diferencia del índice —que
+/// es solo del dueño—, esta puerta es para TODO el
+/// personal: los entrenadores son quienes la piden.
+/// Quien la monta decide la visibilidad: solo con
+/// tarjetas configuradas (sin datos no hay puerta).
+class PuertaDatosTransferir extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const PuertaDatosTransferir({super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tarjeta(
+      onTap: onTap,
+      child: Row(
+        children: [
+          IconoModuloBadge.naranja(
+              Icons.account_balance_rounded,
+              tamanoIcono: 26),
+          const SizedBox(width: AppEspacio.md),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Datos para transferir',
+                    style: AppTexto.subtitulo),
+                SizedBox(height: 2),
+                Text(
+                  'Las tarjetas y el móvil de '
+                  'confirmación para cobrar por '
+                  'transferencia',
+                  style: AppTexto.secundario,
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+    );
+  }
+}

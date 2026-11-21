@@ -880,8 +880,17 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
     return DialogoApp(
       titulo: 'Pago — ${cliente['nombre']}',
       iconoTitulo: Icons.payments_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      // CAMPO-G15 (1.38): SIN SingleChildScrollView propio.
+      // DialogoApp ya envuelve el contenido en el suyo
+      // (componentes.dart); dos desplazables anidados en el
+      // mismo eje dejan el interno con maxScrollExtent = 0
+      // quedándose TODOS los gestos de arrastre, y el
+      // externo —el que desborda de verdad— nunca recibe el
+      // gesto: la hoja «volvía a tirar hacia arriba» y la
+      // tarjeta de datos de transferencia del fondo (la BPA)
+      // quedaba inalcanzable. Un solo desplazable: el de
+      // DialogoApp.
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1364,7 +1373,6 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                         .copyWith(color: AppColores.textoNaranja(context))),
               ),
           ],
-        ),
       ),
       acciones: [
         TextButton(
