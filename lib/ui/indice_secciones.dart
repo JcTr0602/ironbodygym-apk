@@ -207,8 +207,22 @@ class PuertaTodasSecciones extends StatelessWidget {
 /// La pantalla del índice: los 8 grupos del catálogo
 /// con sus funciones, navegables sin teclear nada.
 /// Cada fila resuelve por el resolvedor único de la
-/// Lupa (que cierra esta pantalla y abre el destino o
-/// salta al pilar que lo aloja).
+/// Lupa, SIN cerrar esta pantalla para los destinos de
+/// ruta: el destino abre ENCIMA del índice y al volver
+/// se está otra vez en el índice (como un índice de
+/// verdad). Los saltos de pilar sí cierran el índice:
+/// su destino es la cáscara, no una ruta encima.
+///
+/// ARGON-138 P1-M1: con el cierre al entrar
+/// (cerrarActual por defecto), el Future de la ruta del
+/// índice — del que cuelga el refresco de Home al
+/// volver — completaba al ENTRAR al destino, no al
+/// regresar: lo mutado en el destino no recargaba la
+/// principal y sus contadores quedaban viejos hasta
+/// que la caché de 30 s expirara. Sin cerrar, el
+/// refresco de Home corre cuando el índice se cierra
+/// de verdad, con todo el trabajo del destino ya
+/// hecho.
 class IndiceSeccionesScreen extends StatelessWidget {
   const IndiceSeccionesScreen({super.key});
 
@@ -243,7 +257,8 @@ class IndiceSeccionesScreen extends StatelessWidget {
             for (final f in g.funciones) ...[
               Tarjeta(
                 key: ValueKey('indice-${f.id}'),
-                onTap: () => abrirFuncionLupa(context, f.id),
+                onTap: () => abrirFuncionLupa(context, f.id,
+                    cerrarActual: false),
                 child: Row(
                   children: [
                     IconoModuloBadge.naranja(f.icono,
