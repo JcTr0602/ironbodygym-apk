@@ -52,6 +52,13 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
   String? _errorPin1;
   String? _errorPin2;
 
+  // ARGON-138 P2-B2: guarda anti-doble-toque durante la
+  // verificación asíncrona del PIN actual — con los
+  // botones vivos durante el await, un segundo toque
+  // repetía la verificación y el segundo pop caía sobre
+  // la ruta de debajo del diálogo ya cerrado.
+  bool _procesando = false;
+
   @override
   void dispose() {
     _c0.dispose();
@@ -157,14 +164,25 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
       acciones: [
         if (widget.tienePin)
           TextButton(
-            onPressed: () async {
-              if (!await _verificarActualSiAplica()) return;
-              await widget.quitarPinActual();
-              if (mounted) {
-                Navigator.pop(context,
-                    (accion: 'quitar', pin1: '', pin2: ''));
-              }
-            },
+            onPressed: _procesando
+                ? null
+                : () async {
+                    setState(() => _procesando = true);
+                    try {
+                      if (!await _verificarActualSiAplica()) {
+                        return;
+                      }
+                      await widget.quitarPinActual();
+                      if (mounted) {
+                        Navigator.pop(context,
+                            (accion: 'quitar', pin1: '', pin2: ''));
+                      }
+                    } finally {
+                      if (mounted) {
+                        setState(() => _procesando = false);
+                      }
+                    }
+                  },
             child: const Text('Quitar PIN',
                 style: TextStyle(color: AppColores.error)),
           ),
@@ -172,28 +190,41 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
         ElevatedButton(
-            onPressed: () async {
-              // 136-321: formato y coincidencia del PIN
-              // nuevo se validan DENTRO antes de cerrar.
-              setState(() {
-                _errorPin1 =
-                    PerfilService.esPinValido(_c1.text.trim())
-                        ? null
-                        : 'El PIN debe tener 4 dígitos';
-                _errorPin2 = _c1.text.trim() != _c2.text.trim()
-                    ? 'Los PIN no coinciden'
-                    : null;
-              });
-              if (_errorPin1 != null || _errorPin2 != null) return;
-              if (!await _verificarActualSiAplica()) return;
-              if (mounted) {
-                Navigator.pop(context, (
-                  accion: 'guardar',
-                  pin1: _c1.text,
-                  pin2: _c2.text,
-                ));
-              }
-            },
+            onPressed: _procesando
+                ? null
+                : () async {
+                    // 136-321: formato y coincidencia del PIN
+                    // nuevo se validan DENTRO antes de cerrar.
+                    setState(() {
+                      _errorPin1 =
+                          PerfilService.esPinValido(_c1.text.trim())
+                              ? null
+                              : 'El PIN debe tener 4 dígitos';
+                      _errorPin2 = _c1.text.trim() != _c2.text.trim()
+                          ? 'Los PIN no coinciden'
+                          : null;
+                    });
+                    if (_errorPin1 != null || _errorPin2 != null) {
+                      return;
+                    }
+                    setState(() => _procesando = true);
+                    try {
+                      if (!await _verificarActualSiAplica()) {
+                        return;
+                      }
+                      if (mounted) {
+                        Navigator.pop(context, (
+                          accion: 'guardar',
+                          pin1: _c1.text,
+                          pin2: _c2.text,
+                        ));
+                      }
+                    } finally {
+                      if (mounted) {
+                        setState(() => _procesando = false);
+                      }
+                    }
+                  },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColores.naranja,
               foregroundColor: Colors.white,
@@ -239,5 +270,12 @@ Future<bool> mostrarCrearPinTrasCuracion(BuildContext context) async {
   }
   await perfil.setPinHash(await perfil.hashPinNuevo(p1));
   await perfil.reiniciarBloqueoPin();
+  // ARGON-138 P2-B2: la creación se CONFIRMA, como en
+  // Ajustes («PIN configurado»): sin el aviso, el
+  // entrenador no sabía si el PIN había quedado puesto.
+  if (context.mounted) {
+    mostrarSnack(context, 'PIN configurado',
+        significado: SignificadoChip.exito);
+  }
   return true;
 }
