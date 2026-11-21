@@ -28,6 +28,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/ui/ajustes.dart';
 import 'package:ironbody_gym/ui/cumpleanos.dart';
 import 'package:ironbody_gym/ui/gastos.dart';
@@ -35,6 +36,8 @@ import 'package:ironbody_gym/ui/indice_secciones.dart';
 import 'package:ironbody_gym/ui/marco.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/panel_buscador.dart';
+
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'jornada_ayudas.dart';
 
@@ -88,7 +91,21 @@ void main() {
   });
 
   group('costura de navegación', () {
-    setUpAll(jornadaSetUpAll);
+    setUpAll(() async {
+      await jornadaSetUpAll();
+      // ARGON-138 P1-M2 (corrección del arnés): las
+      // pantallas con carga que abren las costuras del
+      // contrato (Gastos, Ajustes) anotan en la bitácora
+      // al cargar; sin factory ffi, el flush de AppLog
+      // fallaba («databaseFactory not initialized») y su
+      // Timer de reintento de 10 s quedaba pendiente al
+      // cerrar el test. Con la BD ffi propia de la
+      // batería, el flush escribe y no hay reintento.
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      LocalDb.nombreArchivoDbForzado =
+          'test_138_alcance_secciones.db';
+    });
 
     setUp(() {
       MarcoNav.reiniciar();
