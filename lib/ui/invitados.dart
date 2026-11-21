@@ -981,7 +981,50 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   ),
                   const SizedBox(width: AppEspacio.sm),
                 ],
+                // DES-FL-05 (aprobada por Jc 2026-11-21): el
+                // aviso-enlace de Reportes Plus deja de ser
+                // una franja propia bajo la cabecera y se
+                // pliega a un chip con contador JUNTO a los
+                // filtros (v1.12.0 C5: solo si hay pendientes;
+                // sin red o sin pendientes no se pinta).
+                if ((_reportesPlusPendientes ?? 0) > 0)
+                  ActionChip(
+                    avatar:
+                        const Icon(Icons.star_rounded, size: 16),
+                    label: Text('Reportes Plus por atender '
+                        '($_reportesPlusPendientes)'),
+                    onPressed: () => Navigator.of(context).push(
+                      RutaIron(
+                          builder: (_) =>
+                              const ReportesPlusScreen()),
+                    ),
+                  ),
               ],
+            ),
+          ),
+        // DES-FL-05: «Limpiar caducados» vive en la cabecera
+        // de la vista de caducados (junto a su filtro), no
+        // como franja suelta entre la cabecera y la lista.
+        // v1.12.0 (F1): la acción va por la MISMA RPC atómica
+        // de lote (lote_id), no por bucle.
+        if (!_offline &&
+            AuthService().isOwner &&
+            _filtro == 'caducados' &&
+            _listaVisible.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.cleaning_services_rounded,
+                    size: 18),
+                // 1.36 H-B3 (136-705): SIN número — la purga
+                // es GLOBAL en el servidor y el conteo visible
+                // (filtrado) mentía el alcance real.
+                label: const Text('Limpiar caducados'),
+                onPressed: _limpiarCaducados,
+              ),
             ),
           ),
         // v1.12.0 (A): buscador + orden sobre la página cargada.
@@ -1072,49 +1115,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               },
             ),
           ),
-        // v1.12.0 (C5): enlace a los reportes Plus por atender (solo
-        // si hay pendientes; sin red o sin pendientes no se pinta).
-        if (!_offline &&
-            (_reportesPlusPendientes ?? 0) > 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(Icons.star_rounded, size: 18),
-                label: Text('Reportes Plus por atender '
-                    '($_reportesPlusPendientes)'),
-                onPressed: () => Navigator.of(context).push(
-                  RutaIron(
-                      builder: (_) => const ReportesPlusScreen()),
-                ),
-              ),
-            ),
-          ),
-        // v1.12.0 (F1): limpiar caducados en un toque (solo dueño,
-        // solo con el filtro de caducados a la vista). La acción va
-        // por la MISMA RPC atómica de lote (lote_id), no por bucle.
-        if (!_offline &&
-            AuthService().isOwner &&
-            _filtro == 'caducados' &&
-            _listaVisible.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.cleaning_services_rounded,
-                    size: 18),
-                // 1.36 H-B3 (136-705): SIN número — la purga
-                // es GLOBAL en el servidor y el conteo visible
-                // (filtrado) mentía el alcance real.
-                label: const Text('Limpiar caducados'),
-                onPressed: _limpiarCaducados,
-              ),
-            ),
-          ),
+        // DES-FL-05: las franjas propias del enlace a
+        // Reportes Plus y de «Limpiar caducados» se
+        // retiraron de aquí — viven junto a los filtros y en
+        // la cabecera de la vista de caducados (arriba).
         // v1.12.0 (G3): entrada suave transversal.
         // 1.36 H-B3 (136-706): los estados (carga/error/vacío/
         // lista) cruzan con AnimatedSwitcher en vez de
