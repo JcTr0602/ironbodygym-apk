@@ -32,6 +32,7 @@ import 'por_cobrar.dart';
 import 'detalle_pendiente.dart';
 import 'diseno.dart';
 import 'historial_entrenador.dart';
+import 'panel_modulos.dart';
 import 'incidencias_sync.dart';
 import 'arqueo.dart';
 import 'nomina.dart';
@@ -329,61 +330,74 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         _confirmarYActualizar(nombre: 'todos'),
                   ),
               ]),
-          // v1.3.6 (ítem 1B): arqueo de caja con liquidaciones.
-          seccionAdmin(context, Icons.point_of_sale_rounded, 'Arqueo del día', [
-            Text(
-              'Liquida el pendiente de cada entrenador con monto esperado '
-              'vs entregado. Las parciales dejan saldo de arrastre.',
-              style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+          // DES-NE-09 (aprobada por Jc 2026-11-21): las
+          // cuatro secciones-puerta de Cobros (párrafo +
+          // botón a ancho completo cada una) pasan a la
+          // anatomía común de fila-destino — icono, título,
+          // detalle de una línea y chevron — en una sola
+          // tarjeta con divisores. Los textos se conservan.
+          Tarjeta(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                FilaModuloPanel(
+                  dato: const DatoModuloPanel(
+                    icono: Icons.point_of_sale_rounded,
+                    tinte: AppColores.naranja,
+                    titulo: 'Arqueo del día',
+                    estado: 'Liquida el pendiente de cada '
+                        'entrenador con monto esperado vs '
+                        'entregado. Las parciales dejan saldo '
+                        'de arrastre.',
+                    badge: null,
+                  ),
+                  onTap: () =>
+                      _irYActualizar(const ArqueoScreen()),
+                ),
+                const Divider(height: 1),
+                FilaModuloPanel(
+                  dato: const DatoModuloPanel(
+                    icono: Icons.payments_rounded,
+                    tinte: AppColores.naranja,
+                    titulo: 'Nómina del mes',
+                    estado: 'Proyección del pago por '
+                        'entrenador: clientes pagados × pago '
+                        'base configurado. Solo lectura.',
+                    badge: null,
+                  ),
+                  onTap: () =>
+                      _irYActualizar(const NominaScreen()),
+                ),
+                const Divider(height: 1),
+                FilaModuloPanel(
+                  dato: const DatoModuloPanel(
+                    icono: Icons.account_balance_wallet_rounded,
+                    tinte: AppColores.naranja,
+                    titulo: 'Vencidos por cobrar',
+                    estado: 'Clientes vencidos ordenados por '
+                        'monto adeudado. El dinero dormido, '
+                        'visible.',
+                    badge: null,
+                  ),
+                  onTap: () =>
+                      _irYActualizar(const PorCobrarScreen()),
+                ),
+                const Divider(height: 1),
+                FilaModuloPanel(
+                  dato: const DatoModuloPanel(
+                    icono: Icons.history_rounded,
+                    tinte: AppColores.naranja,
+                    titulo: 'Historial por entrenador',
+                    estado: 'Cobrado, pagos e inscripciones '
+                        'del mes por entrenador.',
+                    badge: null,
+                  ),
+                  onTap: () => _irYActualizar(
+                      const HistorialEntrenadorScreen()),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            BotonPrimario(
-              texto: 'Abrir arqueo del día',
-              icono: Icons.account_balance_wallet_rounded,
-              onPressed: () => _irYActualizar(const ArqueoScreen()),
-            ),
-          ]),
-          // v1.3.7 (Fase A, 6.1): pre-cálculo de nómina.
-          seccionAdmin(context, Icons.payments_rounded, 'Nómina del mes', [
-            Text(
-              'Proyección del pago por entrenador: clientes pagados '
-              '× pago base configurado. Solo lectura.',
-              style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
-            ),
-            const SizedBox(height: 8),
-            BotonPrimario(
-              texto: 'Ver nómina',
-              icono: Icons.payments_rounded,
-              onPressed: () => _irYActualizar(const NominaScreen()),
-            ),
-          ]),
-          seccionAdmin(
-              context, Icons.account_balance_wallet_rounded, 'Vencidos por cobrar', [            Text(
-              'Clientes vencidos ordenados por monto adeudado. El dinero dormido, visible.',
-              style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
-            ),
-            const SizedBox(height: 8),
-            BotonPrimario(
-              texto: 'Ver vencidos por cobrar',
-              icono: Icons.money_off_rounded,
-              onPressed: () =>
-                  _irYActualizar(const PorCobrarScreen()),
-            ),
-          ]),
-          seccionAdmin(
-              context, Icons.history_rounded, 'Historial por entrenador', [
-            Text(
-              'Cobrado, pagos e inscripciones del mes por entrenador.',
-              style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
-            ),
-            const SizedBox(height: 8),
-            BotonPrimario(
-              texto: 'Ver historial por entrenador',
-              icono: Icons.person_search_rounded,
-              onPressed: () =>
-                  _irYActualizar(const HistorialEntrenadorScreen()),
-            ),
-          ]),
+          ),
         ],
       ),
     );
