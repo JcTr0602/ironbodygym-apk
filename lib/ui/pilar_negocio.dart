@@ -487,25 +487,39 @@ class _TabCajaState extends State<_TabCaja> {
       // 0): la anticipada registrada se sigue viendo.
       final mapaSinAplicar =
           await recogidoSinAplicarPorEntrenador();
-      final enLista = {
+      // ARGON-USD-APP 2.1: la exclusión es POR MONEDA.
+      // La regla nació monomoneda (exceso > 0 ⟺
+      // pendiente 0 en LA MISMA moneda); con dos
+      // monedas, estar en la lista por el CUP no puede
+      // esconder el exceso USD, ni al revés: cada lista
+      // de exceso se filtra solo contra el pendiente de
+      // SU moneda (los campos cup/usd que
+      // entrenadoresConPendiente ya trae por entrenador).
+      final enListaCup = {
         for (final e in lista)
-          (e['telegram_id'] as num?)?.toInt(),
+          if (((e['cup'] as num?)?.toDouble() ?? 0) > 0)
+            (e['telegram_id'] as num?)?.toInt(),
+      };
+      final enListaUsd = {
+        for (final e in lista)
+          if (((e['usd'] as num?)?.toDouble() ?? 0) > 0)
+            (e['telegram_id'] as num?)?.toInt(),
       };
       final excesos =
           <({int telegramId, String nombre, double monto})>[];
       final tidsExceso = [
         for (final t in mapaSinAplicar.keys)
-          if (!enLista.contains(t)) t,
+          if (!enListaCup.contains(t)) t,
       ];
       // 1.38 (recogida USD): la foto USD, con la misma
-      // regla (fuera de la lista de pendientes).
+      // regla (fuera de la lista de pendientes USD).
       final mapaSinAplicarUsd =
           await recogidoSinAplicarPorEntrenador(moneda: 'USD');
       final excesosUsd =
           <({int telegramId, String nombre, double monto})>[];
       final tidsExcesoUsd = [
         for (final t in mapaSinAplicarUsd.keys)
-          if (!enLista.contains(t)) t,
+          if (!enListaUsd.contains(t)) t,
       ];
       if (tidsExceso.isNotEmpty || tidsExcesoUsd.isNotEmpty) {
         final canon = await nombresCanonEntrenadores();

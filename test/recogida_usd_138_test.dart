@@ -271,6 +271,7 @@ Future<void> _limpiar() async {
     'liquidaciones_caja',
     'entregas_efectivo',
     'espejo_entregas_efectivo',
+    'espejo_entregas_efectivo_usd',
   ]) {
     await db.delete(t);
   }
@@ -451,6 +452,37 @@ void main() {
       final ambas = lineaUsdOpcionRecogida(30, 10)!;
       expect(ambas, contains('Pendiente USD'));
       expect(ambas, contains('Recogido sin aplicar'));
+    });
+
+    // ARGON-USD-APP 2.5: «Sin pendiente» (CUP) no puede
+    // encabezar una fila que sí tiene pendiente USD.
+    test('subtituloSelectorRecogida: sin contradicción entre líneas',
+        () {
+      expect(subtituloSelectorRecogida('Sin pendiente', null),
+          'Sin pendiente');
+      expect(
+          subtituloSelectorRecogida(
+              'Sin pendiente', 'Pendiente USD: 30 USD'),
+          'Pendiente USD: 30 USD',
+          reason: 'con algo en USD, el «Sin pendiente» a '
+              'secas sobra: la línea USD ya dice lo que hay');
+      expect(
+          subtituloSelectorRecogida(
+              'Pendiente: 2000 CUP', 'Pendiente USD: 30 USD'),
+          'Pendiente: 2000 CUP\nPendiente USD: 30 USD');
+      expect(subtituloSelectorRecogida('Pendiente: 2000 CUP', null),
+          'Pendiente: 2000 CUP');
+    });
+
+    // ARGON-USD-APP 5.1: el prellenado conserva los
+    // centavos exactos del pendiente.
+    test('textoPrellenadoRecogida: entero sin decimales, '
+        'centavos con dos', () {
+      expect(textoPrellenadoRecogida(30), '30');
+      expect(textoPrellenadoRecogida(2000), '2000');
+      expect(textoPrellenadoRecogida(12.50), '12.50');
+      expect(textoPrellenadoRecogida(12.05), '12.05');
+      expect(textoPrellenadoRecogida(0.5), '0.50');
     });
   });
 
@@ -659,6 +691,168 @@ void main() {
           isEmpty);
       expect(await pendienteEntregaUsd(_tid), 0);
     });
+
+    // ARGON-USD-APP 3.1 [el BLOQUEANTE]: el arqueo USD
+    // resta su libro — venta USD 100 con recogida USD 40
+    // ya registrada: el esperado de la liquidación es 60,
+    // como el pendiente, no 100.
+    test('U6 · pendienteArqueo descuenta el libro USD', () async {
+      await _sembrarVenta(
+          id: 530, total: 100, moneda: 'USD', fecha: '2026-11-20');
+      await registrarEntregaEfectivo(
+        entrenadorTelegramId: _tid,
+        montoEntregado: 40,
+        autorDuenoId: _dueno,
+        moneda: 'USD',
+      );
+      expect(await pendienteEntregaUsd(_tid), 60);
+      final arq = await pendienteArqueo(_tid);
+      expect(arq.usd, 60,
+          reason: 'el arqueo es la base del monto_esperado '
+              'de liquidar_caja: sin restar el libro USD, la '
+              'liquidación nace descuadrada contra el servidor');
+      expect(arq.cup, 0);
+    });
+
+    // ARGON-USD-APP 3.3 (destapado por su pregunta Q3):
+    // el total_usd del agrupado por entrenador resta su
+    // libro, como el total CUP resta el suyo.
+    test('U7 · pendientePorEntrenador: total_usd neto de su libro',
+        () async {
+      await _sembrarVenta(
+          id: 531, total: 100, moneda: 'USD', fecha: '2026-11-20');
+      await registrarEntregaEfectivo(
+        entrenadorTelegramId: _tid,
+        montoEntregado: 40,
+        autorDuenoId: _dueno,
+        moneda: 'USD',
+      );
+      final lista = await pendientePorEntrenador();
+      final e = lista.singleWhere((x) => x['id'] == _tid);
+      expect(e['total_usd'], 60,
+          reason: 'el agrupado no puede diverger de '
+              'pendienteEntregaUsd sobre el mismo libro');
+      expect(await pendienteRecogerUsd(), 60);
+    });
+
+    // ARGON-USD-APP 3.2: la moneda se normaliza a la
+    // entrada de las funciones del libro.
+    test('U8 · moneda sin normalizar no devuelve cero silencioso',
+        () async {
+      await _sembrarVenta(
+          id: 532, total: 100, moneda: 'USD', fecha: '2026-11-20');
+      await registrarEntregaEfectivo(
+        entrenadorTelegramId: _tid,
+        montoEntregado: 40,
+        autorDuenoId: _dueno,
+        moneda: 'USD',
+      );
+      expect(await contribucionLibroC1(_tid, moneda: 'usd'), 40);
+      expect(await contribucionLibroC1(_tid, moneda: ' USD '), 40);
+      // Los ids cubiertos: se siembra la fila del libro
+      // tal como queda tras una cobertura entera (con el
+      // FIFO de registrar, el dinero parcial va al resto
+      // y nunca a los ids; el estado «id cubierto» se
+      // fija aquí directo, que es lo que la función lee).
+      final dbU8 = await LocalDb.instance.db;
+      await dbU8.insert('entregas_efectivo', {
+        'op_uuid': 'op-u8-ids',
+        'entrenador_telegram_id': _tid,
+        'monto_entregado': 100.0,
+        'fecha_habana': '2026-11-20',
+        'autor_dueno_id': _dueno,
+        'creada_ts': '2026-11-20T11:00:00-05:00',
+        'op_ids_json': jsonEncode({
+          'pagos': [],
+          'pagos_diarios': [],
+          'ventas_suplementos': [532],
+          'servicio_ventas': [],
+        }),
+        'resto_sin_ids': 0.0,
+        'moneda': 'USD',
+      });
+      expect(await idsCubiertosLibroC1(_tid, moneda: 'usd'),
+          contains('ventas_suplementos:532'));
+      expect(await idsCubiertosLibroC1(_tid, moneda: 'usd'),
+          await idsCubiertosLibroC1(_tid, moneda: 'USD'),
+          reason: 'sin normalizar y normalizada deben '
+              'devolver exactamente lo mismo');
+      // La foto del exceso, también con la moneda sin
+      // normalizar (otro entrenador, anticipada limpia).
+      await registrarEntregaEfectivo(
+        entrenadorTelegramId: 222,
+        montoEntregado: 25,
+        autorDuenoId: _dueno,
+        permitirAnticipada: true,
+        moneda: 'USD',
+      );
+      final mapaUsd =
+          await recogidoSinAplicarPorEntrenador(moneda: 'usd');
+      expect(mapaUsd[222], 25.0,
+          reason: 'la foto del exceso también normaliza: '
+              'con «usd» encuentra la anticipada de 222');
+    });
+
+    // ARGON-USD-APP (espejo USD): una recogida USD hecha
+    // en OTRO dispositivo solo existe en la gemela local
+    // (sync_entregas_efectivo_usd en el servidor). Debe
+    // entrar en la fusión como USD: descuenta del
+    // pendiente USD y NUNCA del CUP.
+    test('U9 · la fila de la gemela USD descuenta de USD, '
+        'no de CUP', () async {
+      await _sembrarVenta(
+          id: 533, total: 100, moneda: 'USD', fecha: '2026-11-20');
+      await _sembrarPago(id: 77, monto: 2000, fecha: '2026-11-20');
+      final docVacio = jsonEncode({
+        'pagos': [],
+        'pagos_diarios': [],
+        'ventas_suplementos': [],
+        'servicio_ventas': [],
+      });
+      await LocalDb.instance
+          .upsertMirror('espejo_entregas_efectivo_usd', 9002, {
+        'op_uuid': 'op-usd-espejo',
+        'entrenador_telegram_id': _tid,
+        'monto_entregado': 40,
+        'fecha_habana': '2026-11-21',
+        'autor_dueno_id': _dueno,
+        'movimiento': 'entrega_efectivo_dueno',
+        'creada_ts': '2026-11-21T09:00:00-05:00',
+        'op_ids_json': docVacio,
+        'resto_sin_ids': 40,
+        'moneda': 'USD',
+      }, 9002);
+      expect(await contribucionLibroC1(_tid, moneda: 'USD'), 40,
+          reason: 'la gemela alimenta el libro USD');
+      expect(await pendienteEntregaUsd(_tid), 60);
+      expect(await contribucionLibroC1(_tid), 0,
+          reason: 'la fila USD no descuenta del libro CUP');
+      expect(await pendienteEntrega(_tid), 2000,
+          reason: 'el pendiente CUP queda intacto');
+      final hist = await historialEntregasC1(_tid);
+      final fila = hist
+          .singleWhere((f) => '${f['op_uuid']}' == 'op-usd-espejo');
+      expect(LocalDb.monedaDe(fila), 'USD');
+      expect(await entrenadoresConEntregasC1(), contains(_tid));
+      // La misma recogida como fila LOCAL (el teléfono
+      // que la registró): la fusión la cuenta UNA vez.
+      final db = await LocalDb.instance.db;
+      await db.insert('entregas_efectivo', {
+        'op_uuid': 'op-usd-espejo',
+        'entrenador_telegram_id': _tid,
+        'monto_entregado': 40.0,
+        'fecha_habana': '2026-11-21',
+        'autor_dueno_id': _dueno,
+        'creada_ts': '2026-11-21T09:00:00-05:00',
+        'op_ids_json': docVacio,
+        'resto_sin_ids': 40.0,
+        'moneda': 'USD',
+      });
+      expect(await contribucionLibroC1(_tid, moneda: 'USD'), 40,
+          reason: 'local + gemela con el mismo op_uuid '
+              'cuentan una sola vez');
+      expect(await pendienteEntregaUsd(_tid), 60);
+    });
   });
 
   group('UI · el diálogo con moneda', () {
@@ -707,6 +901,43 @@ void main() {
       await tester.tap(find.text('Registrar'));
       await tester.pumpAndSettle();
       expect(resultado, '25');
+    });
+
+    // ARGON-USD-APP 5.1: con centavos, el prellenado al
+    // cambiar a USD es el pendiente EXACTO (12.50), no el
+    // redondeo a entero que fabricaba la anticipada falsa.
+    testWidgets('el prellenado USD conserva los centavos',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () async {
+                await showDialog<String>(
+                  context: ctx,
+                  builder: (_) => const DialogoRegistrarRecogida(
+                    nombre: 'Duany',
+                    pendiente: 0,
+                    pendienteUsd: 12.50,
+                  ),
+                );
+              },
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('USD'));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('Pendiente visible: ${fmtMonto(12.5)} USD'),
+          findsOneWidget);
+      final campo = tester.widget<TextField>(find.byType(TextField));
+      expect(campo.controller?.text, '12.50',
+          reason: 'confirmar sin editar registra 12.50, '
+              'no 13: ni anticipada falsa ni resto suelto');
     });
 
     testWidgets('el diálogo de anulación rotula la moneda de la fila',

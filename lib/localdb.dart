@@ -148,6 +148,9 @@ class CatalogoEspejos {
     'nomina_bonos',
     'espejo_tarifas_especiales',
     'espejo_entregas_efectivo',
+    // ARGON-USD-APP (espejo USD): la gemela del espejo de
+    // entregas — cursor propio como la suya, jamás hereda.
+    'espejo_entregas_efectivo_usd',
     'espejo_recordatorio_config',
   };
 
@@ -260,7 +263,7 @@ class LocalDb {
   /// repartida (v26 creó tres; el de metodo llegó por
   /// _crearTablasBloque3 en v43/v70) y ningún paso la aseguraba
   /// entera a una BD que hubiera perdido un índice.
-  static const int versionActual = 76;
+  static const int versionActual = 77;
 
   /// v37: marcas de información pública pendiente de republicar,
   /// UNA FILA POR CLAVE (compartido entre onCreate y la migración
@@ -1926,6 +1929,19 @@ class LocalDb {
           // en el espejo; ver INFORME_SERVIDOR de la pieza).
           await _addColumnIfMissing(db, 'entregas_efectivo',
               'moneda', "TEXT NOT NULL DEFAULT 'CUP'");
+          // ARGON-USD-APP 1.1 quedó SIN OBJETO (ver la
+          // adjudicación del carril): el espejo del
+          // servidor se partió por moneda y en producción
+          // jamás existió una fila USD que un teléfono
+          // 1.37.1 pudiera bajar sin moneda — no hay
+          // watermark que resetear.
+        }
+        if (oldV < 77) {
+          // ARGON-USD-APP (espejo USD): la tabla gemela
+          // local del espejo de entregas USD. MISMO
+          // método que onCreate (ver
+          // _crearTablaEspejoEntregasUsd).
+          await _crearTablaEspejoEntregasUsd(db);
         }
       },
     );
@@ -3400,6 +3416,11 @@ class LocalDb {
         // método en onCreate y en onUpgrade (ver _crearTablasFaseA).
         // Aquí (tras `meta`) porque siembra cursores propios.
         await _crearTablasFaseA(db);
+        // ARGON-USD-APP (espejo USD, v77): la gemela local
+        // del espejo de entregas USD. MISMO método en
+        // onCreate y en onUpgrade (ver
+        // _crearTablaEspejoEntregasUsd).
+        await _crearTablaEspejoEntregasUsd(db);
         // Bandeja GymPedia (1.19, v49). MISMO método en onCreate y
         // en onUpgrade (ver _crearTablasBandeja).
         await _crearTablasBandeja(db);
@@ -3912,6 +3933,30 @@ class LocalDb {
       await db.rawInsert(
           "INSERT OR IGNORE INTO meta (k, v) VALUES ('wm_$t', '0')");
     }
+  }
+
+  /// ARGON-USD-APP (espejo USD, v77): gemela local del
+  /// espejo de entregas en dólares. El servidor partió la
+  /// publicación por moneda (adjudicación IBG-USD-SRV #2):
+  /// `sync_entregas_efectivo` es SIEMPRE CUP y las filas
+  /// USD viven en `sync_entregas_efectivo_usd`, con RLS
+  /// solo-dueño como la original. Esta tabla recibe SOLO
+  /// filas USD (el conversor del pull les sella la
+  /// moneda), con la MISMA forma genérica de espejo que
+  /// su gemela (id TEXT = op_uuid, documento en `data`) y
+  /// cursor propio sembrado en 0 — watermark
+  /// independiente, nunca heredado. MISMO método en
+  /// onCreate y en onUpgrade (paridad de esquema).
+  static Future<void> _crearTablaEspejoEntregasUsd(Database db) async {
+    await db.execute(
+        'CREATE TABLE IF NOT EXISTS espejo_entregas_efectivo_usd '
+        '(id TEXT PRIMARY KEY, data TEXT NOT NULL, '
+        'sync_seq INTEGER NOT NULL)');
+    await db.execute('CREATE INDEX IF NOT EXISTS '
+        'idx_espejo_entregas_efectivo_usd_seq '
+        'ON espejo_entregas_efectivo_usd(sync_seq)');
+    await db.rawInsert("INSERT OR IGNORE INTO meta (k, v) "
+        "VALUES ('wm_espejo_entregas_efectivo_usd', '0')");
   }
 
   /// Bandeja GymPedia (1.19, v49): espejos que publica el puente.
@@ -6756,6 +6801,26 @@ class LocalDb {
       }());
     }
     return salida;
+  }
+
+  /// ARGON-USD-APP (espejo USD): TODAS las filas del
+  /// espejo de entregas, de las dos monedas — el espejo
+  /// CUP (`espejo_entregas_efectivo`, siempre CUP por el
+  /// contrato partido del servidor) MÁS la gemela USD
+  /// (`espejo_entregas_efectivo_usd`, solo filas USD con
+  /// la moneda sellada al bajar). Es LA lectura que la
+  /// fusión del libro C1 debe usar: quien leyera solo el
+  /// espejo CUP no vería las recogidas USD hechas en
+  /// otros dispositivos. Si la gemela aún no existe (BD
+  /// mínima de test), se lee solo el CUP.
+  Future<List<Map<String, dynamic>>> allMirrorEntregas(
+      {DatabaseExecutor? txn}) async {
+    final cup = await allMirror('espejo_entregas_efectivo', txn: txn);
+    List<Map<String, dynamic>> usd = const [];
+    try {
+      usd = await allMirror('espejo_entregas_efectivo_usd', txn: txn);
+    } catch (_) {}
+    return [...cup, ...usd];
   }
 
   /// Caché por isolate del último conteo de filas corruptas
@@ -10641,6 +10706,10 @@ class LocalDb {
     'servicio_compras',
     'suplemento_ajustes',
     'espejo_entregas_efectivo',
+    // ARGON-USD-APP (espejo USD): la gemela también es
+    // solo-dueño (su RLS en el servidor es h08_solo_dueno,
+    // como la del espejo CUP).
+    'espejo_entregas_efectivo_usd',
     'diferencias_caja',
     'espejo_tarifas_especiales',
     'espejo_recordatorio_config',
@@ -10719,6 +10788,11 @@ class LocalDb {
     'nomina_bonos',
     'espejo_tarifas_especiales',
     'espejo_entregas_efectivo',
+    // ARGON-USD-APP (espejo USD): entra en el mínimo como
+    // su gemela CUP — su secuencia es la global del
+    // puente y su pasada completa salta a la foto, así
+    // que una tabla USD vacía no congela el «completo».
+    'espejo_entregas_efectivo_usd',
     'espejo_recordatorio_config',
     // 1.20 (F5/T22/T5): ajustes de stock, foto de liquidación y
     // confirmaciones de nómina, expedientes de diferencia de
@@ -11117,8 +11191,10 @@ class LocalDb {
     final d = txn ?? await db;
     Map<String, dynamic>? espejo;
     try {
-      for (final e in await allMirror('espejo_entregas_efectivo',
-          txn: txn)) {
+      // ARGON-USD-APP (espejo USD): la fila puede vivir
+      // en cualquiera de los dos espejos (la USD, en su
+      // gemela) — la restauración busca en ambos.
+      for (final e in await allMirrorEntregas(txn: txn)) {
         if ('${e['op_uuid'] ?? e['id'] ?? ''}' == entregaOpUuid) {
           espejo = e;
           break;
