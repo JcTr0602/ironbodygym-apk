@@ -22,6 +22,8 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/admin_secciones.dart';
 import 'package:ironbody_gym/ui/arqueo.dart';
 import 'package:ironbody_gym/ui/comparativa_mensual.dart';
@@ -196,5 +198,102 @@ void main() {
     // Ninguna tarjeta es un Card crudo.
     expect(find.byType(Card), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ARGON-RESTO-C (C2) · «Clientes que pagaron»: el '
+      'total del mes anterior es el mes COMPLETO',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    // Un pago del mes anterior DESPUÉS del corte MTD
+    // (el día de hoy + 2, sin salir de ese mes): el
+    // cliente cuenta en el mes completo pero no al
+    // corte. Este mes no paga nadie.
+    final hoy = ahoraHabana();
+    final mesAnt = hoy.month == 1
+        ? DateTime(hoy.year - 1, 12, 1)
+        : DateTime(hoy.year, hoy.month - 1, 1);
+    final ultimoAnt = DateTime(mesAnt.year, mesAnt.month + 1, 1)
+        .subtract(const Duration(days: 1));
+    var diaPago = hoy.day + 2;
+    if (diaPago > ultimoAnt.day) diaPago = ultimoAnt.day;
+    String dos(int n) => n.toString().padLeft(2, '0');
+    final fechaPago =
+        '${mesAnt.year}-${dos(mesAnt.month)}-${dos(diaPago)}';
+    await tester.runAsync(() async {
+      await LocalDb.instance.upsertMirror('pagos', 501, {
+        'id': 501,
+        'cliente_id': 501,
+        'monto': 2000,
+        'metodo': 'efectivo',
+        'fecha': fechaPago,
+        'registrado_por': 735772141,
+      }, 1);
+    });
+    jornadaViewport(tester);
+    await tester.pumpWidget(
+        const MaterialApp(home: ComparativaMensual()));
+    await jornadaDrenar(tester, vueltas: 14);
+
+    // La métrica NO se pliega a la línea de «sin datos»:
+    // hubo un cliente que pagó el mes anterior completo.
+    expect(
+        find.text('Sin clientes que pagaron en ambos meses'),
+        findsNothing,
+        reason: 'con el total reusando el parcial MTD, la '
+            'métrica se plegaba como si nadie hubiera '
+            'pagado el mes anterior');
+    expect(find.text('Clientes que pagaron'), findsOneWidget);
+    if (diaPago > hoy.day) {
+      // Y la línea del mes completo existe (total ≠
+      // corte). Puede salir en más de una métrica (la
+      // de pagos cuenta el mismo pago): lo que se
+      // afirma es que el total va ROTULADO como mes
+      // completo, no disfrazado de corte.
+      expect(find.textContaining('Mes anterior completo:'),
+          findsWidgets);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ARGON-RESTO-C (C3) · Arqueo a 360 dp con '
+      'diferencias abiertas: los dos enlaces caben sin '
+      'desbordar', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    // Un expediente de diferencia ABIERTO: la puerta de
+    // «Diferencias de caja» se pinta junto a la de
+    // liquidaciones.
+    await tester.runAsync(() async {
+      await LocalDb.instance.upsertMirrorTexto(
+          'diferencias_caja',
+          'dif-c3',
+          {
+            'id': 'dif-c3',
+            'estado': 'abierta',
+            'fecha': '2026-11-20',
+            'liquidacion_id': 'liq-c3',
+          },
+          1);
+    });
+    jornadaViewport(tester);
+    // El teléfono estrecho de la casa: 360×800.
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pumpWidget(const MaterialApp(home: ArqueoScreen()));
+    await jornadaDrenar(tester, vueltas: 12);
+
+    expect(find.text('Diferencias de caja'), findsOneWidget);
+    final liquidaciones = find.text('Últimas liquidaciones');
+    expect(liquidaciones, findsOneWidget);
+    // El enlace entero queda dentro del ancho: con el
+    // Row desbordaba por la derecha y se recortaba.
+    final r = tester.getRect(liquidaciones);
+    expect(r.right, lessThanOrEqualTo(360),
+        reason: '«Últimas liquidaciones» cabe entero a '
+            '360 dp (su borde derecho: ${r.right})');
+    expect(tester.takeException(), isNull,
+        reason: 'sin RenderFlex overflowed a 360 dp');
   });
 }

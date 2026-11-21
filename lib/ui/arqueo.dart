@@ -191,9 +191,17 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
                 AppEspacio.xs, AppEspacio.lg, 0),
-            child: Row(
+            // ARGON-RESTO-C (C3): la fila es un Wrap, no un
+            // Row — con diferencias abiertas, los dos
+            // enlaces suman ~451 dp y a 360 dp el Row
+            // desbordaba y recortaba «Últimas
+            // liquidaciones». El Wrap los baja a una
+            // segunda línea cuando no caben.
+            child: Wrap(
+              spacing: AppEspacio.md,
+              runSpacing: AppEspacio.xs,
               children: [
-                if (_difAbiertas > 0) ...[
+                if (_difAbiertas > 0)
                   _enlacePuerta(
                     icono: Icons.folder_open_rounded,
                     texto: 'Diferencias de caja',
@@ -208,8 +216,6 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                       _cargar();
                     },
                   ),
-                  const SizedBox(width: AppEspacio.md),
-                ],
                 _enlacePuerta(
                   icono: Icons.receipt_long_rounded,
                   texto: 'Últimas liquidaciones',
