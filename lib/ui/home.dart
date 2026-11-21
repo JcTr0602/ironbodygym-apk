@@ -195,7 +195,7 @@ const bloquesEstacionDiaria =
   (
     id: 'finanzas',
     titulo: 'Dinero del día e informe',
-    ayuda: 'El titular del día y «Tu semana y tu mes», según tu rol',
+    ayuda: 'El titular del día y «Tu mes», según tu rol',
   ),
   (
     id: 'bandeja',
@@ -1827,6 +1827,23 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ),
+      // DES-PR-06 (aprobada por Jc 2026-11-21): la
+      // puerta a «Todas las secciones» sube a un sitio
+      // fijo y corto — una fila fina bajo la línea de
+      // contexto, junto a «Personalizar mi día» — sin
+      // tener que bajar todo el Mostrador para consultar
+      // algo sin pendientes (p. ej. Cumpleaños). La
+      // tarjeta del final se conserva.
+      if (esDueno && !(_cargando && _lastFetch == null))
+        KeyedSubtree(
+          key: const ValueKey('home-todas-secciones-fija'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
+            child: PuertaTodasSeccionesFina(
+                onTap: () => _ir(const IndiceSeccionesScreen())),
+          ),
+        ),
       ..._seccionesMostrador(esDueno),
       // 1.38 (alcance de secciones): la puerta
       // permanente al índice completo «Todas las
@@ -2101,7 +2118,14 @@ class _HomeScreenState extends State<HomeScreen>
         // y el informe es la Zona 3, _zonaPulso.)
         hayBuzon: _buzon.verificado && _buzon.hayPortada,
         accion: _zonaAccion(),
-        informe: _zonaPulso(),
+        // DES-PR-05 (aprobada por Jc 2026-11-21): la Zona
+        // 3 no se construye con ambas celdas en cero (la
+        // misma gramática de cero de la Zona 1 y de la
+        // tarjeta del entrenador): un día con cobro pero
+        // mes en cero no enseña una tarjeta de ceros.
+        informe: _pagaronMes == 0 && _pagoEntrenadoresNeto <= 0
+            ? null
+            : _zonaPulso(),
         onPersonalizar: _personalizarEstacion,
       ).secciones();
     }
@@ -2743,7 +2767,11 @@ class _HomeScreenState extends State<HomeScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _etiquetaZona('3 · Tu semana y tu mes',
+        // DES-PR-04 (aprobada por Jc 2026-11-21): la
+        // etiqueta dice lo que la zona ES — tras salir la
+        // mini-gráfica de 7 días solo quedan celdas del
+        // MES: «3 · Tu mes».
+        _etiquetaZona('3 · Tu mes',
             key: const ValueKey('hoy-zona-pulso')),
         Tarjeta(
           key: const ValueKey('hoy-pulso'),
@@ -3675,7 +3703,9 @@ class _VistaHoyDueno extends StatelessWidget {
   final Widget buzon;
   final bool hayBuzon;
   final Widget accion;
-  final Widget informe;
+  // DES-PR-05: null cuando el mes va en cero (ambas
+  // celdas) — la Zona 3 no existe, como la Zona 1.
+  final Widget? informe;
   final VoidCallback onPersonalizar;
 
   const _VistaHoyDueno({
@@ -3742,11 +3772,12 @@ class _VistaHoyDueno extends StatelessWidget {
           ),
         ),
       ),
-      // Campo 1.35 (2026-11-17): Zona 3 «Tu semana y
-      // tu mes» — el pulso sube a cerrar las zonas,
+      // Campo 1.35 (2026-11-17): Zona 3 «Tu mes»
+      // (DES-PR-04) — el pulso sube a cerrar las zonas,
       // abierto (antes cerraba la pantalla plegado,
-      // M-1). Lo gobierna 'finanzas', como la Zona 1.
-      if (bloquesHoy.contains('finanzas'))
+      // M-1). Lo gobierna 'finanzas', como la Zona 1, y
+      // DES-PR-05: con el mes en cero no se monta.
+      if (informe != null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-informe'),
           child: ItemCascada(
@@ -3754,7 +3785,7 @@ class _VistaHoyDueno extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: informe,
+              child: informe!,
             ),
           ),
         ),
