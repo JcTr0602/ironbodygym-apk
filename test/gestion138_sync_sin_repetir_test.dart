@@ -112,18 +112,26 @@ void main() {
   setUpAll(() async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfiNoIsolate;
+    // ARGON-138 P4-B1: la fuente real se carga SOLO si
+    // los artefactos del SDK están donde esta máquina
+    // los tiene; en otro entorno la batería corre igual
+    // (las aserciones son de conteo de textos, no de
+    // geometría) en vez de morir en el setUpAll por la
+    // ruta absoluta.
     const dirFuentes =
         '/home/hatch/flutter-sdk/flutter/bin/cache/artifacts/material_fonts';
-    final loader = FontLoader('Roboto');
-    for (final f in [
-      'Roboto-Regular.ttf',
-      'Roboto-Medium.ttf',
-      'Roboto-Bold.ttf'
-    ]) {
-      final bytes = await File('$dirFuentes/$f').readAsBytes();
-      loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+    if (await File('$dirFuentes/Roboto-Regular.ttf').exists()) {
+      final loader = FontLoader('Roboto');
+      for (final f in [
+        'Roboto-Regular.ttf',
+        'Roboto-Medium.ttf',
+        'Roboto-Bold.ttf'
+      ]) {
+        final bytes = await File('$dirFuentes/$f').readAsBytes();
+        loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+      }
+      await loader.load();
     }
-    await loader.load();
     SharedPreferences.setMockInitialValues({});
     LocalDb.nombreArchivoDbForzado = 'test_138sync.db';
     try {
@@ -139,6 +147,14 @@ void main() {
         .setMockStreamHandler(
             const EventChannel('com.llfbandit.app_links/events'),
             MockStreamHandler.inline(onListen: (_, __) {}));
+  });
+
+  // ARGON-138 P4-B1: el nombre de BD forzado es un
+  // global compartido por toda la suite del repo: se
+  // restaura al terminar, para que ningún otro archivo
+  // herede la BD de esta batería.
+  tearDownAll(() {
+    LocalDb.nombreArchivoDbForzado = null;
   });
 
   setUp(() async {
@@ -209,6 +225,50 @@ void main() {
         reason: 'sin error vigente no hay línea «Ojo:»');
     expect(_enPanel('no se pudo completar'), findsNothing);
     expect(_enPanel('se detuvo al agotar su presupuesto'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await _pumps(tester, 4);
+  });
+
+  // ARGON-138 P4-B1 (el 4.º caso sugerido): con
+  // operaciones por subir Y error vigente, la causa
+  // también se dice una sola vez — la tarjeta de
+  // resumen con pendientes no pinta línea «Ojo:» y la
+  // causa vive solo en la banda de alerta.
+  testWidgets(
+      'con pendientes y error vigente: la causa aparece '
+      'una sola vez, en la banda', (tester) async {
+    final db = LocalDb.instance;
+    await db.setMeta('last_sync_error', 'presupuesto_agotado');
+    await db.setMeta('last_sync_error_pierna', 'ciclo');
+    await db.setMeta(
+        'last_sync_error_ts', '2026-11-20T13:56:00.000');
+    // Dos operaciones por subir en la cola real.
+    final sq = await db.db;
+    for (var i = 1; i <= 2; i++) {
+      await sq.insert('ops_queue', {
+        'op_uuid': 'op-138sync-$i',
+        'tipo': 'pago',
+        'payload': '{}',
+        'estado': 'pendiente',
+        'creada_ts': '2026-11-20T13:50:00.000',
+      });
+    }
+
+    await _montarYAbrirPanel(tester);
+
+    expect(_enPanel('Tienes 2 operaciones por subir'),
+        findsOneWidget,
+        reason: 'la tarjeta de resumen es la de '
+            'pendientes, no la de subida limpia');
+    expect(_enPanel('Ojo:'), findsNothing,
+        reason: 'con pendientes, la tarjeta no pinta la '
+            'línea de estado «Ojo:»');
+    expect(_enPanel('se detuvo al agotar su presupuesto'),
+        findsOneWidget,
+        reason: 'la causa, una sola vez: la banda de '
+            'alerta');
+    expect(_enPanel('· 13:56'), findsOneWidget,
+        reason: 'ni la hora se duplica con pendientes');
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
