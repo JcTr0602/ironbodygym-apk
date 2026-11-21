@@ -264,5 +264,7 @@ Future<void> revertirBDaV62(Database db) async {
   ]) {
     await db.execute('DROP INDEX IF EXISTS $ix');
   }
+  // v76: moneda del libro C1.
+  await db.execute('ALTER TABLE entregas_efectivo DROP COLUMN moneda');
   await db.execute('PRAGMA user_version = 62');
 }

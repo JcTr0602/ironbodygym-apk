@@ -7145,6 +7145,11 @@ class SyncEngine {
           // tiraba aunque el select las trajera.
           'op_ids_json': m['op_ids_json'],
           'resto_sin_ids': m['resto_sin_ids'],
+          // 1.38 (recogida USD): la moneda de la fila viaja
+          // con el espejo (el puente la publica; las filas
+          // anteriores a la pieza bajan 'CUP' por el DEFAULT
+          // del espejo del servidor).
+          'moneda': m['moneda'],
         });
       } else {
         data.addAll({
@@ -8161,7 +8166,10 @@ class SyncEngine {
                   // H-06 (1.19): el puente ya publica estas dos
                   // columnas; sin pedirlas, la fusión del resto en
                   // la app no sabía qué entregas ya estaban contadas.
-                  'op_ids_json,resto_sin_ids,'
+                  // 1.38 (recogida USD): 'moneda' igual — el
+                  // puente la publica desde la pieza de servidor
+                  // y la fusión separa el libro por moneda.
+                  'op_ids_json,resto_sin_ids,moneda,'
                   'sync_seq',
             'espejo_recordatorio_config' =>
               // 1.24.2 (auditoría sync M2): 'frecuencia' entra

@@ -49,6 +49,7 @@ import 'localdb.dart';
 import 'negocio.dart'
     show
         pendienteEntrega,
+        pendienteEntregaUsd,
         contribucionLibroC1,
         idsCubiertosLibroC1,
         entregaC1Anulada,
@@ -62,8 +63,10 @@ import 'negocio.dart'
         esPagoDiarioEfectivo,
         fechaNacDeCarnet,
         ventasSuplementosCup,
+        ventasSuplementosUsd,
         esFiadoPendienteVenta,
-        totalVentaCup;
+        totalVentaCup,
+        totalVentaUsd;
 import 'invitados.dart' as invitados_svc;
 import 'sync.dart' show SyncEngine;
 import 'tipos_pago.dart'
@@ -116,6 +119,12 @@ Map<String, dynamic> payloadLiquidarEntrega({
   // cuando viene esta marca explícita; el resto de validaciones
   // (monto == marcado + resto, ids válidos) sigue intacto.
   bool? anticipada,
+  // 1.38 (recogida USD): moneda de la recogida. El contrato del
+  // servidor la acepta opcional (ausente = 'CUP'); la app la
+  // manda siempre que la conoce, para que la op diga su moneda
+  // sin depender del defecto. Con 'USD', el servidor valida
+  // contra el pendiente USD y solo admite ids de ventas USD.
+  String? moneda,
 }) =>
     {
       'entrenador_id': entrenadorTelegramId,
@@ -128,6 +137,7 @@ Map<String, dynamic> payloadLiquidarEntrega({
       if (opIds != null) 'op_ids': opIds,
       if (restoSinIds != null) 'resto_sin_ids': restoSinIds,
       if (anticipada == true) 'anticipada': true,
+      if (moneda != null) 'moneda': moneda,
     };
 
 /// Payload de la op de anulación de una recogida C1
@@ -142,6 +152,12 @@ Map<String, dynamic> payloadAnularEntrega({
   required double montoEntregado,
   required String fechaHoraHabana,
   required int autorDuenoId,
+  // 1.38 (recogida USD): moneda de la recogida anulada, leída
+  // de su fila del libro. El servidor la contrasta con la de
+  // su fila: si no coincide, rechaza («la moneda no coincide
+  // con la recogida registrada») — mandar la de la fila es
+  // además el seguro contra anular por la moneda equivocada.
+  String? moneda,
 }) =>
     {
       'entrega_op_uuid': entregaOpUuid,
@@ -149,6 +165,7 @@ Map<String, dynamic> payloadAnularEntrega({
       'monto_entregado': montoEntregado,
       'fecha_hora_havana': fechaHoraHabana,
       'autor_dueno_id': autorDuenoId,
+      if (moneda != null) 'moneda': moneda,
     };
 
 /// PURO (testeable sin BD): fusiona el libro local de entregas C1
@@ -195,6 +212,9 @@ List<Map<String, dynamic>> fusionarEntregasEfectivo(
       // 1.15-turnos: el espejo trae las columnas del libro con marca.
       'op_ids_json': e['op_ids_json'],
       'resto_sin_ids': e['resto_sin_ids'],
+      // 1.38 (recogida USD): la fila fusionada conserva la
+      // moneda del espejo, normalizada (sin clave = 'CUP').
+      'moneda': LocalDb.monedaDe(e),
     };
   }
   return porUuid.values.toList();
@@ -369,12 +389,19 @@ Future<String> registrarEntregaEfectivo({
   // pagos existan en su teléfono. Con false (defecto), la validación
   // de siempre: el monto no puede superar el pendiente.
   bool permitirAnticipada = false,
+  // 1.38 (recogida USD): moneda de la recogida. En 'USD' la
+  // cadena es el espejo exacto de la CUP: valida contra el
+  // pendiente USD, compone el FIFO SOLO con ventas de
+  // suplementos USD y la fila del libro nace en USD. Las
+  // monedas nunca se mezclan en ningún paso.
+  String moneda = 'CUP',
 }) =>
     _enSerieLiquidacion(() => _registrarEntregaEfectivoImpl(
           entrenadorTelegramId: entrenadorTelegramId,
           montoEntregado: montoEntregado,
           autorDuenoId: autorDuenoId,
           permitirAnticipada: permitirAnticipada,
+          moneda: moneda,
         ));
 
 Future<String> _registrarEntregaEfectivoImpl({
@@ -382,7 +409,15 @@ Future<String> _registrarEntregaEfectivoImpl({
   required double montoEntregado,
   required int autorDuenoId,
   bool permitirAnticipada = false,
+  String moneda = 'CUP',
 }) async {
+  // 1.38: normalización de la casa — solo 'USD' exacto es USD;
+  // cualquier otra cosa es CUP (mismo criterio que
+  // LocalDb.monedaDe, aplicado al parámetro).
+  final monedaLibro = moneda.trim().toUpperCase() == 'USD'
+      ? 'USD'
+      : 'CUP';
+  final esUsd = monedaLibro == 'USD';
   if (!AuthService().isOwner) {
     throw Exception('Solo el dueño puede liquidar entregas de efectivo');
   }
@@ -410,7 +445,12 @@ Future<String> _registrarEntregaEfectivoImpl({
   if (!montoEntregado.isFinite || montoEntregado <= 0) {
     throw Exception('El monto entregado debe ser positivo');
   }
-  final pendiente = await pendienteDeltaC1(entrenadorTelegramId);
+  // 1.38: cada moneda valida contra SU pendiente (el USD es
+  // pendienteEntregaUsd, ya neto de su libro; el CUP, el delta
+  // C1 de siempre).
+  final pendiente = esUsd
+      ? await pendienteEntregaUsd(entrenadorTelegramId)
+      : await pendienteDeltaC1(entrenadorTelegramId);
   // 1.15 (H4): anticipada solo cuando realmente supera el pendiente
   // visible; si no, el camino es el de siempre (sin marca).
   final anticipada =
@@ -426,8 +466,10 @@ Future<String> _registrarEntregaEfectivoImpl({
   // sincronizar del propio teléfono) viaja como resto_sin_ids.
   // Se excluyen las ya cubiertas por el libro y las ya incluidas
   // en otra liquidación (el servidor las rechazaría).
-  final cubiertosLibro =
-      await idsCubiertosLibroC1(entrenadorTelegramId);
+  // 1.38: lo cubierto se lee del libro DE ESTA MONEDA.
+  final cubiertosLibro = await idsCubiertosLibroC1(
+      entrenadorTelegramId,
+      moneda: monedaLibro);
   final liquidados = await idsLiquidados(entrenadorTelegramId);
   // (M2-A A3) un pago con anulación en cola no es candidato:
   // su dinero ya no está en la gaveta y el pendiente contra el
@@ -435,8 +477,13 @@ Future<String> _registrarEntregaEfectivoImpl({
   // marcarlo aquí dejaría la entrega cubriendo un fantasma.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
   final candidatos = <({String tabla, int id, double monto, String fecha})>[];
-  for (final p in await LocalDb.instance.mirrorFiltrado(
-      'pagos', {'telegram_user_id': entrenadorTelegramId})) {
+  // 1.38: en una recogida USD solo entran ventas de
+  // suplementos USD (el servidor rechaza cualquier otro id
+  // en una entrega USD): las fuentes CUP iteran vacío.
+  for (final p in esUsd
+      ? const <Map<String, dynamic>>[]
+      : await LocalDb.instance.mirrorFiltrado(
+          'pagos', {'telegram_user_id': entrenadorTelegramId})) {
     final id = (p['id'] as num?)?.toInt();
     if (id == null ||
         cubiertosLibro.contains('pagos:$id') ||
@@ -454,7 +501,9 @@ Future<String> _registrarEntregaEfectivoImpl({
       ));
     }
   }
-  for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
+  for (final d in esUsd
+      ? const <Map<String, dynamic>>[]
+      : await LocalDb.instance.allMirror('pagos_diarios')) {
     final id = (d['id'] as num?)?.toInt();
     if (id == null ||
         cubiertosLibro.contains('pagos_diarios:$id') ||
@@ -473,7 +522,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       ));
     }
   }
-  for (final v in await ventasSuplementosCup()) {
+  for (final v
+      in await (esUsd ? ventasSuplementosUsd() : ventasSuplementosCup())) {
     final id = (v['id'] as num?)?.toInt();
     if (id == null ||
         cubiertosLibro.contains('ventas_suplementos:$id') ||
@@ -486,7 +536,7 @@ Future<String> _registrarEntregaEfectivoImpl({
       candidatos.add((
         tabla: 'ventas_suplementos',
         id: id,
-        monto: totalVentaCup(v),
+        monto: esUsd ? totalVentaUsd(v) : totalVentaCup(v),
         fecha: '${v['fecha'] ?? ''}',
       ));
     }
@@ -494,8 +544,10 @@ Future<String> _registrarEntregaEfectivoImpl({
   // v61 (P1): por columnas (responsable + método); cubiertos,
   // casa y entregado siguen en Dart. Los candidatos se ordenan
   // más abajo, como antes.
-  for (final v in await LocalDb.instance.servicioVentasPorFiltro(
-      responsableId: entrenadorTelegramId, metodo: 'efectivo')) {
+  for (final v in esUsd
+      ? const <Map<String, dynamic>>[]
+      : await LocalDb.instance.servicioVentasPorFiltro(
+          responsableId: entrenadorTelegramId, metodo: 'efectivo')) {
     final id = (v['id'] as num?)?.toInt();
     if (id == null ||
         cubiertosLibro.contains('servicio_ventas:$id') ||
@@ -549,6 +601,8 @@ Future<String> _registrarEntregaEfectivoImpl({
       'creada_ts': ahora,
       'op_ids_json': opIdsJson,
       'resto_sin_ids': resto,
+      // 1.38: la fila del libro nace con SU moneda.
+      'moneda': monedaLibro,
     });
     await LocalDb.instance.queueOp(
       opUuid: opUuid,
@@ -561,6 +615,7 @@ Future<String> _registrarEntregaEfectivoImpl({
         opIds: opIds,
         restoSinIds: resto,
         anticipada: anticipada,
+        moneda: monedaLibro,
       ),
       txn: txn,
     );
@@ -644,6 +699,12 @@ Future<String> _anularEntregaEfectivoImpl({
     throw Exception(
         'El monto no coincide con la recogida registrada');
   }
+  // 1.38 (recogida USD): la moneda de la anulación es la de
+  // la fila (la fusión la conserva del libro local o del
+  // espejo; sin clave = 'CUP'). Viaja en la op: el servidor
+  // la contrasta con la suya y busca el cierre que la
+  // bloquea en ESA moneda.
+  final monedaFila = LocalDb.monedaDe(fila);
   // Una sola anulación por recogida en la cola: dos ops
   // vivas para la misma fila sobran (la segunda la
   // respondería el servidor como ya_anulada, pero la
@@ -691,6 +752,8 @@ Future<String> _anularEntregaEfectivoImpl({
         'op_ids_json': fila['op_ids_json'],
         'resto_sin_ids':
             (fila['resto_sin_ids'] as num?)?.toDouble() ?? 0,
+        // 1.38: la fila materializada conserva su moneda.
+        'moneda': monedaFila,
       });
     }
     await txn.update(
@@ -708,6 +771,7 @@ Future<String> _anularEntregaEfectivoImpl({
         montoEntregado: montoFila,
         fechaHoraHabana: ahora,
         autorDuenoId: autorDuenoId,
+        moneda: monedaFila,
       ),
       txn: txn,
     );

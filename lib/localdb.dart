@@ -260,7 +260,7 @@ class LocalDb {
   /// repartida (v26 creó tres; el de metodo llegó por
   /// _crearTablasBloque3 en v43/v70) y ningún paso la aseguraba
   /// entera a una BD que hubiera perdido un índice.
-  static const int versionActual = 75;
+  static const int versionActual = 76;
 
   /// v37: marcas de información pública pendiente de republicar,
   /// UNA FILA POR CLAVE (compartido entre onCreate y la migración
@@ -1917,6 +1917,15 @@ class LocalDb {
         // índices) y _crearTablasBloque3 vía v70 (el de metodo).
         if (oldV < 75) {
           await _crearIndicesPagosSiExiste(db);
+        }
+        if (oldV < 76) {
+          // 1.38 (recogida USD): el libro C1 gana su moneda.
+          // Aditivo: toda fila vieja queda 'CUP' por el DEFAULT,
+          // que es lo que el libro fue siempre hasta esta pieza
+          // (el servidor hizo la misma migración en su libro y
+          // en el espejo; ver INFORME_SERVIDOR de la pieza).
+          await _addColumnIfMissing(db, 'entregas_efectivo',
+              'moneda', "TEXT NOT NULL DEFAULT 'CUP'");
         }
       },
     );
@@ -3697,7 +3706,10 @@ class LocalDb {
         'creada_ts TEXT NOT NULL, '
         // 1.15-turnos: libro C1 con marca (ids cubiertos + resto).
         'op_ids_json TEXT, '
-        'resto_sin_ids REAL)');
+        'resto_sin_ids REAL, '
+        // 1.38 (recogida USD): moneda del libro ('CUP' por
+        // defecto: toda fila anterior a la pieza es CUP).
+        'moneda TEXT NOT NULL DEFAULT \'CUP\')');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_entregas_entrenador '
         'ON entregas_efectivo(entrenador_telegram_id)');
   }
@@ -11197,6 +11209,10 @@ class LocalDb {
         'op_ids_json': espejo['op_ids_json'],
         'resto_sin_ids':
             (espejo['resto_sin_ids'] as num?)?.toDouble(),
+        // 1.38 (recogida USD): la fila restaurada conserva
+        // la moneda del espejo (sin clave = 'CUP', el libro
+        // anterior a la pieza).
+        'moneda': monedaDe(espejo),
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );

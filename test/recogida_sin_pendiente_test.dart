@@ -49,6 +49,7 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/ui/admin_secciones.dart';
 import 'package:ironbody_gym/ui/hoja_liquidar_arqueo.dart';
+import 'package:ironbody_gym/ui/pilar_negocio.dart';
 import 'package:ironbody_gym/ui/recogida.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -174,6 +175,34 @@ Future<void> _bdVacia() async {
     await File(p.join(dir, 'ironbody.db')).delete();
   } catch (_) {}
   await LocalDb.resetParaTest();
+  final db = await LocalDb.instance.db;
+  for (final t in [
+    'pagos',
+    'pagos_diarios',
+    'ventas_suplementos',
+    'servicio_ventas',
+    'ops_queue',
+    'gastos',
+    'liquidaciones_caja',
+    'entregas_efectivo',
+    'espejo_entregas_efectivo',
+  ]) {
+    await db.delete(t);
+  }
+  await db.delete('meta', where: 'k = ?', whereArgs: ['usuarios_apk']);
+  await _fijarSesionDueno();
+}
+
+/// ARGON-138: limpieza entre tests SIN resetParaTest,
+/// para las zonas que van DESPUÉS del registro real de
+/// la zona B: cerrar la BD mataría el ciclo de sync en
+/// segundo plano aún en vuelo y su latido tardío
+/// reventaría contra la BD cerrada dentro del test
+/// siguiente (la misma trampa que recogida_137_test
+/// documenta en su _limpiar). Se borran las filas y se
+/// replanta la sesión, sin tocar el archivo.
+Future<void> _limpiarSinReset() async {
+  SharedPreferences.setMockInitialValues({});
   final db = await LocalDb.instance.db;
   for (final t in [
     'pagos',
@@ -428,8 +457,12 @@ void main() {
   });
 
   group('C · Caja de hoy sin pendientes', () {
-    Widget pantalla({required List<Map<String, dynamic>> pend,
-        required void Function() alRegistrarGeneral}) {
+    Widget pantalla(
+        {required List<Map<String, dynamic>> pend,
+        required void Function() alRegistrarGeneral,
+        List<({int telegramId, String nombre, double monto})>
+            Function()? getSinAplicar,
+        Future<void> Function()? onGeneralAsync}) {
       return MaterialApp(
         home: SeccionCobrosScreen(
           getCaja: () => {'efectivo': 0.0, 'transferencia': 0.0},
@@ -442,9 +475,11 @@ void main() {
               required String nombre,
               required double pendiente}) async {},
           onIr: (w) async {},
-          onRegistrarRecogidaGeneral: () async {
-            alRegistrarGeneral();
-          },
+          onRegistrarRecogidaGeneral: onGeneralAsync ??
+              () async {
+                alRegistrarGeneral();
+              },
+          getSinAplicar: getSinAplicar,
         ),
       );
     }
@@ -475,6 +510,205 @@ void main() {
       expect(find.text('Recogida 500 CUP'), findsOneWidget,
           reason: 'la tarjeta trae su propia recogida');
       expect(find.text('Registrar recogida…'), findsNothing);
+    });
+
+    // ARGON-138 P3-A1: con la lista de pendientes vacía,
+    // lo recogido sin aplicar se nombra con su monto —
+    // «Todo cuadrado» ya no es la única foto.
+    testWidgets(
+        'sin tarjetas pero con recogido sin aplicar: el monto se ve',
+        (tester) async {
+      await tester.pumpWidget(pantalla(
+        pend: const [],
+        alRegistrarGeneral: () {},
+        getSinAplicar: () => [
+          (telegramId: 222, nombre: 'Gabriel', monto: 5000.0),
+        ],
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Nada pendiente. Todo cuadrado.'),
+          findsOneWidget);
+      expect(find.text('Gabriel'), findsWidgets);
+      expect(
+          find.text('Recogido sin aplicar: 5000 CUP'), findsOneWidget,
+          reason: 'la anticipada registrada no desaparece '
+              'de «Caja de hoy» (ARGON-138 P3-A1)');
+    });
+
+    // ARGON-138 P3-M1: la puerta general corre con la
+    // guarda de la pantalla: un doble toque mientras el
+    // registro está en curso no llama dos veces.
+    testWidgets('doble toque en la puerta general: una sola llamada',
+        (tester) async {
+      var llamados = 0;
+      final compuerta = Completer<void>();
+      await tester.pumpWidget(pantalla(
+        pend: const [],
+        alRegistrarGeneral: () {},
+        onGeneralAsync: () async {
+          llamados++;
+          await compuerta.future;
+        },
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Registrar recogida…'));
+      await tester.pump();
+      await tester.tap(find.text('Registrar recogida…'),
+          warnIfMissed: false);
+      await tester.pump();
+      expect(llamados, 1,
+          reason: 'la guarda _operandoCobros de la pantalla '
+              'también cubre la puerta general');
+      compuerta.complete();
+      await tester.pumpAndSettle();
+      expect(llamados, 1);
+    });
+  });
+
+  // ARGON-138 P3-A1 (selector y diálogo) + P3-M2 (texto
+  // del exceso): con la anticipada YA registrada, el
+  // selector la nombra en la fila y el diálogo la repite
+  // — registrar otra es una decisión informada.
+  group('D · la anticipada ya registrada se ve al registrar otra',
+      () {
+    test('subtítulo del selector (puro)', () {
+      expect(subtituloOpcionRecogida(0, 0), 'Sin pendiente');
+      expect(subtituloOpcionRecogida(2000, 0), 'Pendiente: 2000 CUP');
+      expect(subtituloOpcionRecogida(0, 5000),
+          'Recogido sin aplicar: 5000 CUP');
+      expect(subtituloOpcionRecogida(2000, 5000),
+          'Pendiente: 2000 CUP · Recogido sin aplicar: 5000 CUP');
+    });
+
+    testWidgets(
+        'selector y diálogo nombran lo recogido sin aplicar',
+        (tester) async {
+      tester.view.physicalSize = const Size(824, 1830);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        await _limpiarSinReset();
+        await LocalDb.instance.setMeta(
+          'usuarios_apk',
+          jsonEncode([
+            {
+              'telegram_id': 222222,
+              'nombre': 'Gabriel',
+              'username': 'gabriel',
+              'rol': 'entrenador',
+            },
+          ]),
+        );
+        // La anticipada de campo: 5000 en mano, sin pagos.
+        await registrarEntregaEfectivo(
+          entrenadorTelegramId: 222222,
+          montoEntregado: 5000,
+          autorDuenoId: 735772141,
+          permitirAnticipada: true,
+        );
+        await _esperarSyncInactivo();
+      });
+      bool? resultado;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () async {
+                resultado = await registrarRecogidaDesdeRoster(ctx);
+              },
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await _pumpReal(tester, vueltas: 12);
+      await _esperarTexto(tester, 'Recogido sin aplicar: 5000 CUP');
+      expect(find.text('Recogido sin aplicar: 5000 CUP'),
+          findsOneWidget,
+          reason: 'la fila del selector ya no esconde la '
+              'recogida tras un «Sin pendiente»');
+      expect(find.text('Sin pendiente'), findsNothing);
+      await tester.tap(find.text('Gabriel'));
+      await _pumpReal(tester, vueltas: 8);
+      await _esperarTexto(tester, 'Pendiente visible: 0 CUP');
+      expect(
+          find.textContaining('Ya recogido sin aplicar: 5000 CUP'),
+          findsOneWidget,
+          reason: 'el diálogo de monto también lo nombra');
+      // P3-M2: el exceso se explica como la casa manda —
+      // «Recogido sin aplicar», jamás «quedará en
+      // negativo».
+      expect(find.textContaining('nunca queda en negativo'),
+          findsOneWidget);
+      expect(find.textContaining('quedará en negativo'),
+          findsNothing);
+      await tester.tap(find.text('Cancelar'));
+      await _pumpReal(tester, vueltas: 6);
+      expect(resultado, isFalse);
+    });
+  });
+
+  // ARGON-138 P3-A1/P3-B2: la pestaña Caja montada (vía
+  // su pilar) enseña la anticipada del entrenador sin
+  // pendiente en su sección «Recogido sin aplicar».
+  group('E · pestaña Caja', () {
+    testWidgets(
+        'la anticipada de un entrenador sin pendiente se ve',
+        (tester) async {
+      tester.view.physicalSize = const Size(824, 1830);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        await _limpiarSinReset();
+        await LocalDb.instance.setMeta(
+          'usuarios_apk',
+          jsonEncode([
+            {
+              'telegram_id': 222222,
+              'nombre': 'Gabriel',
+              'username': 'gabriel',
+              'rol': 'entrenador',
+            },
+          ]),
+        );
+        // La anticipada YA registrada y viva, sembrada
+        // directa en el libro: lo que esta zona prueba es
+        // la SUPERFICIE (la pestaña pinta el exceso), no
+        // el registro — el registro real lo fijan las
+        // zonas B y D. Sembrar vía registrarEntregaEfectivo
+        // encolaba la op contra el servidor falso del
+        // arnés y el motor en vuelo acababa juzgándola
+        // rechazada, lo que limpia la fila del libro
+        // (comportamiento correcto en producción: una
+        // liquidación rechazada no descuenta) y dejaba la
+        // pestaña sin nada que pintar según el timing.
+        final d = await LocalDb.instance.db;
+        await d.insert('entregas_efectivo', {
+          'op_uuid': 'op-entrega-zona-e',
+          'entrenador_telegram_id': 222222,
+          'monto_entregado': 5000.0,
+          'fecha_habana': '2026-11-20',
+          'autor_dueno_id': 735772141,
+          'creada_ts': '2026-11-20T10:00:00.000',
+          'op_ids_json': null,
+          'resto_sin_ids': 5000.0,
+        });
+      });
+      await tester.pumpWidget(
+          const MaterialApp(home: PilarNegocio(esDueno: true)));
+      await _pumpReal(tester, vueltas: 14);
+      await _esperarTexto(tester, 'RECOGIDO SIN APLICAR');
+      expect(find.text('RECOGIDO SIN APLICAR'), findsOneWidget,
+          reason: 'la pestaña Caja gana la sección del '
+              'exceso (ARGON-138 P3-A1)');
+      expect(find.text('Recogido sin aplicar: 5000 CUP'),
+          findsOneWidget);
+      expect(
+          find.text('Nadie tiene efectivo pendiente de entregar.'),
+          findsOneWidget,
+          reason: 'el pendiente sigue siendo cero — pero ya '
+              'no es la única foto: el dinero recogido se ve');
     });
   });
 }
