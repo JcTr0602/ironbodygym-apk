@@ -91,11 +91,14 @@ VarianteBanner varianteBannerDe(SyncStatus s) {
 /// jerarquía de la auditoría: la píldora (nivel 1) vive
 /// siempre en la cabecera; el banner global solo existe
 /// si pide algo — fila neutra compacta (nivel 2) — o si
-/// es error, que se dice con `AvisoEstado` sólido; «al
-/// día» no ocupa banda en ninguna pantalla. El detalle
-/// completo es la Cola (nivel 3). Mapa fijado por test
-/// ANTES de tocar las pantallas (exigencia de la
-/// auditoría); el motor de sync no se toca.
+/// es error, que se dice con la tira compacta de error
+/// (1.38, G10: hasta la 1.37.1 era un `AvisoEstado`
+/// sólido de ~200 dp, cazado por Jc en campo como
+/// «cartel gigante» invasivo); «al día» no ocupa banda
+/// en ninguna pantalla. El detalle completo es la Cola
+/// (nivel 3). Mapa fijado por test ANTES de tocar las
+/// pantallas (exigencia de la auditoría); el motor de
+/// sync no se toca.
 enum NivelBanner { ninguno, filaNeutra, avisoError }
 
 /// PURO: el nivel de cada variante del banner.
@@ -152,10 +155,12 @@ Color colorEstadoBanner(VarianteBanner v) {
 /// único de sync. En «al día» no ocupa banda (devuelve
 /// shrink); si pide algo, es una fila neutra compacta
 /// con el color del estado solo en el icono y el
-/// progreso; si es error, un [AvisoEstado] sólido con
-/// sus acciones. Toca para sincronizar (en reposo) o
-/// para ver el desglose (en curso). La píldora de la
-/// cabecera es el nivel 1 y la Cola el nivel 3.
+/// progreso; si es error, una tira compacta de 48 dp
+/// con el aviso en una línea, «Reintentar» y el detalle
+/// al tocarla (1.38, G10). Toca para sincronizar (en
+/// reposo) o para ver el desglose (en curso). La
+/// píldora de la cabecera es el nivel 1 y la Cola el
+/// nivel 3.
 @Deprecated('retirada: la sync se dice una sola vez, con el icono de cabecera. '
     'La superficie vigente es IconoSyncCabecera; no usar en '
     'pantallas nuevas. Los usos vivos se retiran en los lotes '
@@ -189,10 +194,10 @@ class _SyncBannerState extends State<SyncBanner>
   late final AnimationController _giro;
 
   /// 1.36 H-B1 (136-364): el expandido es POR VARIANTE —
-  /// el detalle del error y el desglose de pendientes no
-  /// comparten bandera (antes abrir uno dejaba el otro
-  /// «abierto» al cambiar de estado).
-  bool _expandidoError = false;
+  /// el desglose de pendientes no comparte bandera con
+  /// ningún otro estado. (El detalle del error ya no se
+  /// despliega aquí: vive en RepararSyncScreen, al que
+  /// lleva el toque de la tira de error — 1.38, G10.)
   bool _expandidoPendientes = false;
 
   @override
@@ -266,9 +271,10 @@ class _SyncBannerState extends State<SyncBanner>
         // 1.30 (Oleada D2, UI130-07): el lenguaje único —
         // la variante fija el NIVEL (mapa puro, fijado por
         // test antes de tocar pantallas): «al día» no
-        // ocupa banda; el error es AvisoEstado sólido;
-        // todo lo que pide algo es una fila neutra
-        // compacta con el color solo en icono y progreso.
+        // ocupa banda; el error es la tira compacta de
+        // error (1.38, G10); todo lo que pide algo es una
+        // fila neutra compacta con el color solo en icono
+        // y progreso.
         final variante = varianteBannerDe(s);
         final nivel = nivelBannerDe(variante);
         if (nivel == NivelBanner.ninguno) {
@@ -453,79 +459,78 @@ class _SyncBannerState extends State<SyncBanner>
             ),
           );
         }
-        // Nivel error: AvisoEstado sólido (el mismo
-        // componente de Salud del sync), con las acciones
-        // del error y su detalle desplegable.
+        // Nivel error: TIRA compacta (1.38, G10 — campo
+        // 2026-11-20). Hasta la 1.37.1 el error se decía
+        // con un AvisoEstado sólido que en la ficha medía
+        // ~200 dp con sus acciones apiladas: Jc lo cazó
+        // en campo como «cartel gigante» invasivo sobre
+        // el contenido de la pantalla. Ahora el error se
+        // dice en UNA fila tenue de 48 dp, con la misma
+        // forma que la compacta en error (1.36 H-B1:
+        // tinte y borde del estado): el aviso y su hora
+        // en una línea con elipsis, «Reintentar» como
+        // acción compacta (el mismo _dispararSync) y el
+        // detalle («Ver qué quedó») al tocar la tira, que
+        // abre la misma RepararSyncScreen de siempre —
+        // el texto completo del error y su guía viven
+        // allí, no desplegados en cada pantalla.
         if (esError) {
+          final textoTira = subtitulo == null || subtitulo.isEmpty
+              ? titulo
+              : '$titulo · $subtitulo';
           return Container(
             margin: const EdgeInsets.symmetric(
-                horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-            child: AvisoEstado(
-              tipo: TipoAviso.error,
-              icono: icono,
-              texto: titulo,
-              detalle: subtitulo,
-              acciones: [
-                TextButton.icon(
-                  onPressed: _dispararSync,
-                  style: TextButton.styleFrom(
-                      foregroundColor: Colors.white),
-                  icon: const Icon(Icons.refresh_rounded,
-                      color: Colors.white, size: 18),
-                  label: const Text('Reintentar ahora'),
+                horizontal: AppEspacio.md, vertical: AppEspacio.xs),
+            child: Material(
+              color: color.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadio.md),
+                onTap: () => Navigator.of(ctx).push(
+                  MaterialPageRoute(
+                      builder: (_) => const RepararSyncScreen()),
                 ),
-                TextButton.icon(
-                  onPressed: () => Navigator.of(ctx).push(
-                    MaterialPageRoute(
-                        builder: (_) => const RepararSyncScreen()),
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                        color: color.withValues(alpha: 0.45)),
+                    borderRadius:
+                        BorderRadius.circular(AppRadio.md),
                   ),
-                  style: TextButton.styleFrom(
-                      foregroundColor: Colors.white),
-                  icon: const Icon(Icons.build_rounded,
-                      color: Colors.white, size: 18),
-                  label: const Text('Ver qué quedó'),
-                ),
-                // Yunque 4 (L4-2): el pie desplegable ES el
-                // lastError en memoria; con el error solo
-                // persistido (tras reiniciar la app,
-                // lastError == null) el botón alternaba un
-                // pie inexistente: no se ofrece.
-                if (s.lastError != null)
-                  TextButton(
-                    onPressed: () => setState(
-                        () => _expandidoError = !_expandidoError),
-                    style: TextButton.styleFrom(
-                        foregroundColor: Colors.white),
-                    child: Text(_expandidoError
-                        ? 'Ocultar detalle'
-                        : 'Ver detalle'),
-                  ),
-              ],
-              pie: _expandidoError && s.lastError != null
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (s.lastError!.accionTexto.isNotEmpty)
-                          Text(
-                            'Qué hacer: ${s.lastError!.accionTexto}',
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.md),
+                  child: Row(
+                    children: [
+                      Icon(icono, color: color, size: 18),
+                      const SizedBox(width: AppEspacio.sm),
+                      Expanded(
+                        child: Text(textoTira,
                             style: AppTexto.metadato.copyWith(
-                                color: Colors.white,
                                 fontWeight: FontWeight.w600),
-                          ),
-                        if (s.lastError!.datosGuardadosLocalmente)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                                top: AppEspacio.xs),
-                            child: Text(
-                              'Tus cambios están guardados en '
-                              'este teléfono.',
-                              style: AppTexto.metadato.copyWith(
-                                  color: Colors.white),
-                            ),
-                          ),
-                      ],
-                    )
-                  : null,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      TextButton(
+                        onPressed: _dispararSync,
+                        style: TextButton.styleFrom(
+                          foregroundColor: color,
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: AppEspacio.sm),
+                          tapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Reintentar'),
+                      ),
+                      Icon(Icons.chevron_right_rounded,
+                          color: AppColores.textoSecundario(ctx)
+                              .withValues(alpha: 0.7),
+                          size: 18),
+                    ],
+                  ),
+                ),
+              ),
             ),
           );
         }

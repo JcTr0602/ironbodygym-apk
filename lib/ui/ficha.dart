@@ -214,6 +214,132 @@ class _FinCabeceraFicha extends StatelessWidget {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
+/// 1.38 (G13, campo 2026-11-20): tarjeta PLEGABLE de la
+/// ficha — la puerta de lo ocasional. Jc: la ficha «está
+/// sobresaturada y ha dejado de ser práctica». Lo diario
+/// va abierto y primero; lo de consulta ocasional vive
+/// tras esta puerta: cerrada enseña solo su cabecera
+/// (icono, título y el resumen de su estado) y abierta
+/// despliega el contenido de siempre con AnimatedSize.
+/// Ningún dato desaparece: cambia de sitio y gana una
+/// puerta evidente (regla de diseño de la casa: lo
+/// ocasional va plegado, con el estado resumido).
+class _TarjetaPlegableFicha extends StatefulWidget {
+  final IconData icono;
+  final String titulo;
+
+  /// El estado resumido que se lee con la tarjeta
+  /// cerrada (p. ej. el teléfono en Información
+  /// personal). Null = sin resumen.
+  final String? resumen;
+
+  /// La pestaña a la que pertenece la sección (la
+  /// resuelve pestanaDeSeccionFicha por este campo,
+  /// como hace con las clases propias).
+  final int pestana;
+
+  final Widget hijo;
+
+  const _TarjetaPlegableFicha({
+    required this.icono,
+    required this.titulo,
+    required this.hijo,
+    this.resumen,
+    this.pestana = 0,
+  });
+
+  @override
+  State<_TarjetaPlegableFicha> createState() =>
+      _TarjetaPlegableFichaState();
+}
+
+class _TarjetaPlegableFichaState
+    extends State<_TarjetaPlegableFicha> {
+  bool _abierta = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tarjeta(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppRadio.sm),
+              onTap: () =>
+                  setState(() => _abierta = !_abierta),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    vertical: AppEspacio.xs),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: AppColores.naranja
+                            .withValues(alpha: 0.12),
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.sm),
+                      ),
+                      child: Icon(widget.icono,
+                          size: 18,
+                          color: AppColores.naranja),
+                    ),
+                    const SizedBox(width: AppEspacio.sm),
+                    Expanded(
+                      child: Text(widget.titulo,
+                          style: AppTexto.titulo),
+                    ),
+                    if (widget.resumen != null) ...[
+                      Flexible(
+                        child: Text(widget.resumen!,
+                            style: AppTexto.secundario.copyWith(
+                                color: AppColores
+                                    .textoSecundario(context)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      const SizedBox(width: AppEspacio.xs),
+                    ],
+                    AnimatedRotation(
+                      turns: _abierta ? 0.5 : 0,
+                      duration: AppMovimiento.resuelta(
+                          context, AppMovimiento.corta),
+                      child: Icon(Icons.expand_more_rounded,
+                          size: 22,
+                          color: AppColores.textoSecundario(
+                              context)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: AppMovimiento.resuelta(
+                context, AppMovimiento.corta),
+            alignment: Alignment.topCenter,
+            child: _abierta
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment:
+                        CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: AppEspacio.sm),
+                      widget.hijo,
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 int pestanaDeSeccionFicha(Widget w) {
   // 1.36 FICHA (136-194): reparto EXPLÍCITO por tipo para
   // toda sección con clase propia — Congelación y
@@ -224,6 +350,10 @@ int pestanaDeSeccionFicha(Widget w) {
   if (w is TarjetaMedidas) return 1;
   if (w is SeccionFotosProgresoNube) return 1;
   if (w is SeccionAccesoAppFicha) return 2;
+  // 1.38 (G13): las secciones plegadas declaran su
+  // pestaña (el Panel del dueño plegado ya no es una
+  // Tarjeta a este nivel y su rótulo no se busca).
+  if (w is _TarjetaPlegableFicha) return w.pestana;
   if (w is SeccionCongelacionFicha) return 0;
   if (w is TarjetaAccionesCliente) return 0;
   if (w is SeccionQueFaltaFicha) return 0;
@@ -3688,11 +3818,14 @@ class _FichaScreenState extends State<FichaScreen> {
                         key: const ValueKey('ficha-compacta-sync'),
                         // E3 (C5-01): en error, el toque ya
                         // no dispara un reintento a ciegas:
-                        // abre la banda real en una hoja (el
-                        // texto del error, «Ver qué quedó» y
-                        // «Ver detalle» sin desplegar la
-                        // cabecera). El resto de variantes
-                        // conserva el toque = sincronizar.
+                        // abre la banda real en una hoja sin
+                        // desplegar la cabecera. 1.38 (G10):
+                        // la banda de error es la tira
+                        // compacta (aviso, «Reintentar» y el
+                        // detalle al tocarla, que abre
+                        // RepararSyncScreen). El resto de
+                        // variantes conserva el toque =
+                        // sincronizar.
                         tooltip: variante == VarianteBanner.error
                             ? 'Ver el error de sincronización'
                             : 'Sincronizar ahora',
@@ -4184,10 +4317,14 @@ class _FichaScreenState extends State<FichaScreen> {
                       const SizedBox(
                           height: AppEspacio.md),
                       // 1.36 FICHA (136-193): tras Membresía suben
-                      // los PENDIENTES («Qué le falta») y los DATOS
-                      // PERSONALES (contacto incluido); la estadística
-                      // de por vida (Resumen 360) y el Historial bajan
-                      // tras ellos — la información general primero.
+                      // los PENDIENTES («Qué le falta»).
+                      // 1.38 (G13): el HISTORIAL va tras los
+                      // pendientes — es la consulta diaria de
+                      // pagos y ventas — y los datos personales
+                      // bajan PLEGADOS tras él, con la
+                      // estadística de por vida (Resumen 360)
+                      // después: lo diario primero y grande,
+                      // lo ocasional tras su puerta.
                       // 1.28 (M4-B4): «qué le falta» a este
                       // cliente, accionable, bajo la cabecera.
                       // Sin pendientes, la sección no ocupa
@@ -4220,42 +4357,65 @@ class _FichaScreenState extends State<FichaScreen> {
                             _claveSeccionMedidas,
                             pestana: 1),
                       ),
-                      // Información personal
-                      Tarjeta(
-                        child: Column(
+                      // Bloque 1: línea de tiempo única (pagos +
+                      // ventas de suplementos y servicios) con
+                      // filtros. Absorbe las 3 tarjetas sueltas
+                      // anteriores (C4 fuera: no más tarjetas
+                      // sueltas de historial).
+                      // 1.38 (G13): el Historial SUBE a este
+                      // sitio (hasta la 1.37.1 vivía bajo
+                      // Información personal, la foto personal
+                      // y el Resumen 360: la consulta diaria
+                      // quedaba enterrada bajo ~500 dp de
+                      // consulta ocasional).
+                      TarjetaHistorialFicha(
+                        entradas: _entradasCache,
+                        filtro: _filtroHistorial,
+                        onFiltro: (v) {
+                          if (mounted) {
+                            setState(() => _filtroHistorial = v);
+                          }
+                        },
+                        serviciosHist: _serviciosHist,
+                        clienteId: widget.clienteId,
+                        esAdmin: AuthService().isAdmin,
+                        esOwner: AuthService().isOwner,
+                        onReenviarRecibo: _reenviarRecibo,
+                        onVerComprobante: _verComprobante,
+                        onCorregirPago: _corregirPago,
+                        onConciliar: _conciliarDesdeHistorial,
+                        // 1.29 (FB-03): pie con «Ver pagos
+                        // anteriores» mientras el historial
+                        // enseñe la muestra reciente.
+                        onVerAnteriores: _historialCompleto
+                            ? null
+                            : _verHistorialCompleto,
+                      ),
+                      const SizedBox(
+                          height: AppEspacio.md),
+                      // Información personal — 1.38
+                      // (G13): tarjeta PLEGADA. Es dato de
+                      // consulta ocasional (carnet, edad,
+                      // cumpleaños, sexo, inscrito por,
+                      // notas) y ocupaba ~230 dp permanentes
+                      // por delante del Historial; cerrada
+                      // enseña su puerta con el teléfono de
+                      // resumen y abierta despliega las
+                      // filas de siempre, intactas (el
+                      // teléfono abre WhatsApp y las notas
+                      // se editan al toque, igual que hoy).
+                      _TarjetaPlegableFicha(
+                        icono: Icons.person_outline_rounded,
+                        titulo: 'Información personal',
+                        resumen:
+                            _telefonoEfectivoWa(c).isNotEmpty
+                                ? _telefonoEfectivoVisible(c)
+                                : 'Sin teléfono',
+                        hijo: Column(
                           crossAxisAlignment:
                               CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 30,
-                                  height: 30,
-                                  decoration: BoxDecoration(
-                                    color: AppColores.naranja
-                                        .withValues(alpha: 0.12),
-                                    borderRadius:
-                                        BorderRadius.circular(
-                                            AppRadio.sm),
-                                  ),
-                                  child: const Icon(
-                                      Icons.person_outline_rounded,
-                                      size: 18,
-                                      // 1.36 H-C1 (136-483):
-                                      // el icono va en el
-                                      // naranja de marca sobre
-                                      // su medallón, no en gris.
-                                      color: AppColores.naranja),
-                                ),
-                                const SizedBox(
-                                    width: AppEspacio.sm),
-                                const Text(
-                                    'Información personal',
-                                    style: AppTexto.titulo),
-                              ],
-                            ),
-                            const SizedBox(
-                                height: AppEspacio.sm),
                             FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet'] ?? '—'}'),
                             if (edadDeCarnet(
                                     '${c['carnet'] ?? ''}') !=
@@ -4403,36 +4563,8 @@ class _FichaScreenState extends State<FichaScreen> {
                             resumen: _resumenPagos,
                             serieMontos: _seriePagos,
                             compradoVida: _compradoVida),
-                      // Bloque 1: línea de tiempo única (pagos +
-                      // ventas de suplementos y servicios) con
-                      // filtros. Absorbe las 3 tarjetas sueltas
-                      // anteriores (C4 fuera: no más tarjetas
-                      // sueltas de historial).
-                      TarjetaHistorialFicha(
-                        entradas: _entradasCache,
-                        filtro: _filtroHistorial,
-                        onFiltro: (v) {
-                          if (mounted) {
-                            setState(() => _filtroHistorial = v);
-                          }
-                        },
-                        serviciosHist: _serviciosHist,
-                        clienteId: widget.clienteId,
-                        esAdmin: AuthService().isAdmin,
-                        esOwner: AuthService().isOwner,
-                        onReenviarRecibo: _reenviarRecibo,
-                        onVerComprobante: _verComprobante,
-                        onCorregirPago: _corregirPago,
-                        onConciliar: _conciliarDesdeHistorial,
-                        // 1.29 (FB-03): pie con «Ver pagos
-                        // anteriores» mientras el historial
-                        // enseñe la muestra reciente.
-                        onVerAnteriores: _historialCompleto
-                            ? null
-                            : _verHistorialCompleto,
-                      ),
-                      const SizedBox(
-                          height: AppEspacio.md),
+                      // (El Historial subió tras «Qué le
+                      // falta» — 1.38, G13: ver su bloque.)
                       // v1.13.0 (D4): medidas del entrenador (filas
                       // inmutables, op registrar_medicion_cliente).
                       // 1.28 (M4-B3): dato inicial = la lectura
@@ -4659,18 +4791,25 @@ class _FichaScreenState extends State<FichaScreen> {
                             : null,
                       ),
                       // Bloque 1: panel del dueño (antes disperso
-                      // en el menú ⋮): regalo, Cuenta a la Casa y
-                      // eliminar definitivo, agrupados y solo dueño.
+                      // en el menú ⋮): regalo, Cuenta a la Casa,
+                      // protegido, tarifa especial, datos
+                      // sensibles y permisos, agrupados y solo
+                      // dueño. 1.38 (G13): tarjeta PLEGADA —
+                      // es administración ocasional y ocupaba
+                      // ~390 dp permanentes en «App Clientes»;
+                      // cerrada enseña su puerta y abierta, las
+                      // filas de siempre, intactas.
                       if (AuthService().isOwner)
-                        Tarjeta(
-                          child: Column(
+                        _TarjetaPlegableFicha(
+                          icono: Icons.admin_panel_settings_rounded,
+                          titulo: 'Panel del dueño',
+                          resumen: 'Regalos · Casa · Permisos',
+                          pestana: 2,
+                          hijo: Column(
                             crossAxisAlignment:
                                 CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text('Panel del dueño',
-                                  style: AppTexto.titulo),
-                              const SizedBox(
-                                  height: AppEspacio.sm),
                               if (!esCasa)
                                 ListTile(
                                   dense: true,

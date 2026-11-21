@@ -252,6 +252,16 @@ class TarjetaAccionesCliente extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.38 (G13): sin ninguna acción disponible (al
+    // entrenador le llegan ambos callbacks nulos: la
+    // congelación legada y la papelera son solo del
+    // dueño) la tarjeta NO se pinta — hasta la 1.37.1
+    // quedaba su cáscara con el título «Acciones» y cero
+    // filas, ocupando alto en la ficha sin ofrecer nada
+    // (regla de la casa: filas en cero fuera).
+    if (onCongelar == null && onPapelera == null) {
+      return const SizedBox.shrink();
+    }
     return Tarjeta(
       child: Column(
         mainAxisSize: MainAxisSize.min,

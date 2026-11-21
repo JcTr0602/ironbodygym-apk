@@ -835,22 +835,48 @@ class SkeletonFicha extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 1.36 FICHA (136-216): el esqueleto dibuja
-              // la silueta REAL de la ficha — banda de la
-              // credencial de 196 dp a ancho completo y
-              // su tira — no el avatar circular de la
-              // cabecera antigua: al cargar, el primer
-              // pantallazo ya no salta de forma.
+              // la silueta REAL de la ficha — al cargar,
+              // el primer pantallazo no salta de forma.
+              // 1.38 (G11): la silueta es la de la fila de
+              // identidad — avatar circular de 84 dp y
+              // las líneas de nombre e insignia al lado,
+              // con la tira de datos debajo (hasta la
+              // 1.37.1 era la banda de la credencial de
+              // 196 dp a ancho completo).
               // Sin Hero en el esqueleto: durante el
               // vuelo el Hero recibe ancho NO acotado y
               // la línea de ancho infinito revienta el
               // layout (cazado por Jornada S14). El
-              // destino del vuelo lo monta la credencial
+              // destino del vuelo lo monta la cabecera
               // en el primer frame con datos (136-214).
-              const SkeletonLinea(alto: 196),
-              const SizedBox(height: AppEspacio.sm),
-              const SkeletonLinea(ancho: 180, alto: 14),
-              const SizedBox(height: AppEspacio.xs),
-              const SkeletonLinea(ancho: 120, alto: 14),
+              const Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SkeletonLinea(ancho: 84, alto: 84),
+                  SizedBox(width: AppEspacio.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        SkeletonLinea(ancho: 180, alto: 20),
+                        SizedBox(height: AppEspacio.sm),
+                        SkeletonLinea(ancho: 120, alto: 14),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppEspacio.md),
+              const Row(
+                children: [
+                  SkeletonLinea(ancho: 90, alto: 14),
+                  SizedBox(width: AppEspacio.md),
+                  SkeletonLinea(ancho: 90, alto: 14),
+                  SizedBox(width: AppEspacio.md),
+                  SkeletonLinea(ancho: 70, alto: 14),
+                ],
+              ),
             ],
           ),
         ),
