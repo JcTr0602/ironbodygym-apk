@@ -26,6 +26,14 @@
 ///   día»: esa mitad de la vigilancia quedó sin objeto),
 ///   se vigila la coherencia cifra↔lista dentro del
 ///   Directorio mismo.
+///   RE-APUNTE 1.38 (G14): los chips de filtro del
+///   Directorio se plegaron en el botón «Filtros» y su
+///   hoja (regla de Jc del 2026-11-13). La casilla que se
+///   vigila ahora es la opción «Al día (N)» DE LA HOJA,
+///   con el botón resumiendo el total («Filtros · Todos
+///   (5)»); la vigilancia es la misma: la cifra «al día»
+///   es el conjunto de su filtro y al elegirla la lista
+///   enseña exactamente esos clientes.
 /// - Y-2 (BAJA, residuo D-5): el selector de cliente del
 ///   envío de plantillas pintaba el `telefono` CRUDO como
 ///   subtítulo; en un migrado ese campo trae el carnet y el
@@ -240,20 +248,32 @@ void main() {
         theme: ThemeData(fontFamily: 'Roboto'),
         home: const BuscarScreen()));
     await _drenar(tester, vueltas: 10);
+    // 1.38 (G14): el botón «Filtros» resume el filtro
+    // activo con el total; las cifras por estado viven
+    // en la hoja que abre.
+    expect(find.text('Filtros · Todos (5)'), findsOneWidget,
+        reason: 'el botón de filtros resume el filtro '
+            'activo con el total de activos (5)');
+    await tester
+        .tap(find.byKey(const ValueKey('directorio-filtros')));
+    await _drenar(tester, vueltas: 6);
     // La cifra «al día» enseñada es 3 (el conjunto del
     // filtro: +30 ✓, +10 ✓ y la Casa ✓) y el total de
-    // activos, 5, vive en su propio chip: no se confunden.
+    // activos, 5, vive en su propia opción: no se
+    // confunden.
     expect(find.text('Al día (3)'), findsOneWidget,
-        reason: 'el chip «Al día» del Directorio debe contar '
+        reason: 'la opción «Al día» de la hoja debe contar '
             'el conjunto de su filtro (3), no el total de '
             'activos (5)');
     expect(find.text('Todos (5)'), findsOneWidget,
         reason: 'el total de activos (5) es la cifra de '
             '«Todos», no la de «Al día»');
-    // Y la cifra promete la lista: al tocar el chip, la
-    // lista enseña exactamente esos 3 y ninguno más.
+    // Y la cifra promete la lista: al elegir la opción,
+    // la lista enseña exactamente esos 3 y ninguno más.
     await tester.tap(find.text('Al día (3)'));
     await _drenar(tester, vueltas: 6);
+    expect(find.text('Filtros · Al día (3)'), findsOneWidget,
+        reason: 'el botón resume el filtro ya aplicado');
     expect(find.text('AlDia Uno'), findsOneWidget);
     expect(find.text('AlDia Dos'), findsOneWidget);
     expect(find.text('Casa Cinco'), findsOneWidget);
