@@ -681,10 +681,10 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                                         Text('Trabajando…'),
                                       ],
                                     )
-                                  : Column(
+                                  : Row(
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment:
-                                      CrossAxisAlignment.end,
+                                      CrossAxisAlignment.center,
                                   children: [
                                     // F5-25: la acción de
                                     // recuperar era el único
@@ -718,20 +718,36 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                                       onPressed: () =>
                                           _recuperar(c),
                                     ),
-                                    TextButton(
-                                      style: TextButton.styleFrom(
-                                        padding: const EdgeInsets
-                                            .symmetric(
-                                                horizontal: 8,
-                                                vertical: 2),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize
-                                                .shrinkWrap,
-                                      ),
-                                      child: const Text('Renovar'),
-                                      onPressed: () =>
-                                          _recuperarYRenovar(c),
+                                    // DES-PR-10 (aprobada por
+                                    // Jc 2026-11-21): «Renovar»
+                                    // sale del trailing — vive
+                                    // en el menú de la fila
+                                    // (⋮ junto a Recuperar);
+                                    // «Recuperar» queda como
+                                    // ÚNICA acción visible y el
+                                    // nombre respira a 360 dp.
+                                    PopupMenuButton<String>(
+                                      icon: const Icon(
+                                          Icons.more_vert_rounded,
+                                          size: 20),
+                                      tooltip: 'Más acciones',
+                                      padding: EdgeInsets.zero,
+                                      constraints:
+                                          const BoxConstraints(
+                                              minWidth: 36,
+                                              minHeight: 36),
+                                      onSelected: (v) {
+                                        if (v == 'renovar') {
+                                          _recuperarYRenovar(c);
+                                        }
+                                      },
+                                      itemBuilder: (ctx) => const [
+                                        PopupMenuItem(
+                                          value: 'renovar',
+                                          child: Text(
+                                              'Recuperar y renovar'),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 )

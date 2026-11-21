@@ -213,8 +213,13 @@ void main() {
 
       // Recuperar y renovar al segundo: confirmar → el
       // diálogo de cobro → completar → la pareja de ops.
+      // DES-PR-10 (1.38): «Renovar» vive en el menú ⋮ de
+      // la fila — «Recuperar» es la única acción visible.
       await jornadaEsperar(tester, find.text('Renovar Jornada'));
-      await toques.tap(tester, find.text('Renovar'));
+      await toques.tap(
+          tester, find.byIcon(Icons.more_vert_rounded));
+      await jornadaDrenar(tester, vueltas: 4);
+      await toques.tap(tester, find.text('Recuperar y renovar'));
       await tester.pumpAndSettle();
       await jornadaEsperar(tester, find.text('Continuar'));
       await toques.tap(tester, find.text('Continuar'));
