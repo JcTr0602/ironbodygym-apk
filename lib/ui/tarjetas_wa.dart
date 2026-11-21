@@ -558,6 +558,99 @@ class TarjetaWaComprobante extends StatelessWidget {
   }
 }
 
+/// DES-TI-03 (aprobada por Jc 2026-11-21): la tarjeta
+/// PÓSTER del suplemento. Compartir un producto ya no
+/// adjunta la foto cruda con texto plano: sale el lienzo
+/// de la casa (logo, foto, nombre, presentación y precio)
+/// como imagen, con el texto de siempre de acompañamiento
+/// (regla de Jc: la tarjeta compartida se lee como póster,
+/// no como captura ni como foto suelta). Sin stock: el
+/// cliente no necesita verlo (criterio F4-13/T120).
+class TarjetaWaProducto extends StatelessWidget {
+  const TarjetaWaProducto({
+    super.key,
+    required this.nombre,
+    required this.presentacion,
+    required this.precio,
+    this.moneda = 'CUP',
+    this.equivalenteCup,
+    this.foto,
+  });
+
+  final String nombre;
+
+  /// La descripción del suplemento, si la tiene.
+  final String presentacion;
+  final double precio;
+  final String moneda;
+
+  /// «≈ 12.500 CUP» cuando el precio está en USD y hay
+  /// tasa: el mismo equivalente que dice el texto.
+  final String? equivalenteCup;
+
+  /// La foto del producto (local o de la caché); sin foto
+  /// la tarjeta sale con su panel de marca.
+  final File? foto;
+
+  @override
+  Widget build(BuildContext context) {
+    return _LienzoTarjetaWa(
+      tipo: 'Suplemento',
+      pieAutomatico: true,
+      hijos: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: foto != null
+              ? Image.file(
+                  foto!,
+                  width: double.infinity,
+                  height: 190,
+                  fit: BoxFit.cover,
+                )
+              : Container(
+                  width: double.infinity,
+                  height: 190,
+                  color: Colors.white.withValues(alpha: 0.06),
+                  child: const Icon(Icons.inventory_2_rounded,
+                      size: 64, color: _textoSuaveWa),
+                ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          nombre,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            height: 1.15,
+          ),
+        ),
+        if (presentacion.trim().isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            presentacion.trim(),
+            style:
+                const TextStyle(color: _textoSuaveWa, fontSize: 13),
+          ),
+        ],
+        _CajaImporteWa(
+          etiqueta: 'Precio',
+          importe: importeTarjetaWa(precio, moneda),
+        ),
+        if (equivalenteCup != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              equivalenteCup!,
+              style:
+                  const TextStyle(color: _textoSuaveWa, fontSize: 13),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 // ── 136-294 · Aviso ─────────────────────────────────────────
 
 class TarjetaWaAviso extends StatelessWidget {

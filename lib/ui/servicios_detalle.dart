@@ -375,18 +375,13 @@ Future<void> mostrarDetalleVentaServicio(
           children: [
             // G-2: el monto manda — es lo primero que se lee.
             // X4-04: en una venta protegida (no-dueño) el
-            // importe NO se lee: candado en su lugar.
-            if (protegida)
-              const Row(
-                children: [
-                  Icon(Icons.lock_rounded,
-                      size: 18, color: AppColores.naranja),
-                  SizedBox(width: AppEspacio.sm),
-                  Text('Cliente protegido 🔒',
-                      style: AppTexto.subtitulo),
-                ],
-              )
-            else
+            // importe NO se lee.
+            // DES-TI-08 (aprobada por Jc 2026-11-21): lo de
+            // protegido se dice UNA sola vez — en el valor
+            // del campo CLIENTE, con el candado de la casa y
+            // sin emoji —; la fila que lo repetía aquí en
+            // lugar del monto desaparece.
+            if (!protegida)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -432,11 +427,21 @@ Future<void> mostrarDetalleVentaServicio(
             // G-2: el comprador es el dato más importante de
             // la venta — nombre grande, no una fila más.
             Text('CLIENTE', style: AppTexto.metadato),
-            Text(
-                protegida
-                    ? 'Cliente protegido 🔒'
-                    : nombreClienteVentaServicio(v),
-                style: AppTexto.titulo),
+            if (protegida)
+              // DES-TI-08: la única mención de protegido del
+              // diálogo — candado de la casa junto al valor.
+              const Row(
+                children: [
+                  Icon(Icons.lock_rounded,
+                      size: 18, color: AppColores.naranja),
+                  SizedBox(width: AppEspacio.xs),
+                  Text('Cliente protegido',
+                      style: AppTexto.titulo),
+                ],
+              )
+            else
+              Text(nombreClienteVentaServicio(v),
+                  style: AppTexto.titulo),
             const Divider(height: 24),
             fila('Fecha',
                 '${fecha10.isEmpty ? '—' : fmtFecha(fecha10)} · ${horaVentaServicio(v)}'),

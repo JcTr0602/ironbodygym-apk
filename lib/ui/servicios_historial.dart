@@ -667,6 +667,16 @@ class _ServiciosHistorialCuerpoState
                           : _busqueda.isNotEmpty
                               ? 'Sin operaciones con esa búsqueda.'
                               : 'Sin operaciones con ese filtro.',
+                      // DES-TI-06 (aprobada por Jc 2026-11-21):
+                      // la explicación de «solo sincronizadas»
+                      // vive AQUÍ, en el vacío de quien aún no
+                      // sincronizó su primera venta — no como
+                      // pie permanente bajo la lista.
+                      subtitulo: _entradas.isEmpty
+                          ? 'Solo operaciones sincronizadas: una '
+                              'venta offline aparece aquí cuando '
+                              'sincroniza.'
+                          : null,
                       textoAccion:
                           _busqueda.isNotEmpty ? 'Limpiar búsqueda' : null,
                       onAccion: _busqueda.isNotEmpty
@@ -680,20 +690,10 @@ class _ServiciosHistorialCuerpoState
                     onRefresh: _actualizarHistorial,
                     child: ListView.builder(
                     padding: const EdgeInsets.all(AppEspacio.lg),
-                    itemCount: itemsHist.length + 1,
+                    // DES-TI-06: sin el ítem-pie permanente;
+                    // su explicación vive en el estado vacío.
+                    itemCount: itemsHist.length,
                     itemBuilder: (context, index) {
-                      if (index == itemsHist.length) {
-                        return Padding(
-                          padding:
-                              const EdgeInsets.only(top: AppEspacio.sm),
-                          child: Text(
-                            'Solo operaciones sincronizadas: una venta '
-                            'offline aparece aquí cuando sincroniza.',
-                            style: AppTexto.minuscula,
-                            textAlign: TextAlign.center,
-                          ),
-                        );
-                      }
                       final it = itemsHist[index];
                       if (it is Map<String, dynamic> &&
                           it['encabezado'] == true) {

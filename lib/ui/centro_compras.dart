@@ -154,6 +154,10 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
   // «Total general» mezclaba todo el histórico y no
   // servía para cuadrar ningún período).
   var _periodo = 'todo'; // hoy | semana | mes | todo
+  // DES-TI-04 (aprobada por Jc 2026-11-21): las reglas de
+  // cálculo de la cabecera nacen plegadas tras «Cómo se
+  // calcula» (regla de la casa: lo ocasional va plegado).
+  var _verReglas = false;
   final _busquedaCtrl = TextEditingController();
   var _busqueda = '';
   List<Map<String, dynamic>> _filas = [];
@@ -440,6 +444,58 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
         _ => 'general',
       };
 
+  /// DES-TI-04: el nombre corto del período para el botón
+  /// plegado «Período · X».
+  String get _nombrePeriodoCorto => switch (_periodo) {
+        'hoy' => 'Hoy',
+        'semana' => 'Semana',
+        'mes' => 'Mes',
+        _ => 'Todo',
+      };
+
+  /// DES-TI-04: la hoja del período (molde plegado de la
+  /// casa, como los filtros de Historial de ventas).
+  Future<void> _abrirPeriodo() async {
+    final r = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadio.xl)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Período', style: AppTexto.subtitulo),
+              ),
+            ),
+            for (final (valor, nombre) in const [
+              ('hoy', 'Hoy'),
+              ('semana', 'Semana'),
+              ('mes', 'Mes'),
+              ('todo', 'Todo'),
+            ])
+              ListTile(
+                title: Text(nombre),
+                trailing: _periodo == valor
+                    ? const Icon(Icons.check_rounded,
+                        color: AppColores.naranja)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(valor),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (r == null || !mounted || r == _periodo) return;
+    setState(() => _periodo = r);
+  }
+
   @override
   Widget build(BuildContext context) {
     // P2#6: guarda de dueño en build (antes solo el FAB la tenía).
@@ -551,14 +607,42 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
                 'Subtotal Servicios: '
                 '${textoMontosPorMoneda(_resumenPeriodo.servicios)}',
                 style: AppTexto.cuerpo),
-            const Text(
-              'Las anuladas no suman. Los totales son del período '
-              'elegido (el filtro de tipo y la búsqueda solo '
-              'recortan la lista). Las ventas del turno aparecen '
-              'solas; desde aquí solo se registran compras fuera '
-              'del turno.',
-              style: AppTexto.secundario,
+            // DES-TI-04: el párrafo de reglas (3 líneas
+            // permanentes) se pliega tras este botón; los
+            // totales — el dato — se quedan siempre.
+            InkWell(
+              onTap: () => setState(() => _verReglas = !_verReglas),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Cómo se calcula',
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.naranja,
+                            fontWeight: FontWeight.w600)),
+                    Icon(
+                        _verReglas
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 18,
+                        color: AppColores.naranja),
+                  ],
+                ),
+              ),
             ),
+            if (_verReglas)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Las anuladas no suman. Los totales son del período '
+                  'elegido (el filtro de tipo y la búsqueda solo '
+                  'recortan la lista). Las ventas del turno aparecen '
+                  'solas; desde aquí solo se registran compras fuera '
+                  'del turno.',
+                  style: AppTexto.secundario,
+                ),
+              ),
           ],
         ),
       );
@@ -582,17 +666,27 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
             ),
             const SizedBox(height: AppEspacio.sm),
             // 1.25 T93: el período del Extracto.
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'hoy', label: Text('Hoy')),
-                ButtonSegment(
-                    value: 'semana', label: Text('Semana')),
-                ButtonSegment(value: 'mes', label: Text('Mes')),
-                ButtonSegment(value: 'todo', label: Text('Todo')),
-              ],
-              selected: {_periodo},
-              onSelectionChanged: (s) =>
-                  setState(() => _periodo = s.first),
+            // DES-TI-04 (aprobada por Jc 2026-11-21): el
+            // período va PLEGADO tras su botón, que nombra
+            // el activo — sobre la lista queda un solo
+            // segmento permanente (el de tipo).
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(IconosCasa.filtros, size: 16),
+                label: Text('Período · $_nombrePeriodoCorto',
+                    style: AppTexto.metadato),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.md,
+                      vertical: AppEspacio.sm),
+                  shape: RoundedRectangleBorder(
+                    borderRadius:
+                        BorderRadius.circular(AppRadio.lg),
+                  ),
+                ),
+                onPressed: _abrirPeriodo,
+              ),
             ),
             const SizedBox(height: AppEspacio.sm),
             CampoTexto(
