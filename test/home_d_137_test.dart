@@ -1,6 +1,18 @@
 /// 1.37 (HOME-D1…D13) — el rediseño de la pantalla
 /// principal adjudicado en ARGON-137-HOME, probado
-/// contra los fallos E1…E13:
+/// contra los fallos E1…E13.
+///
+/// 1.38 (decisión de Jc, 2026-11-20): el CUERPO de la
+/// principal vuelve al diseño de la 1.36 — se
+/// revierten D1 (anatomía de filas), D3 (numeración
+/// de zonas), D5 (cifras), D10 (chip de turno, salvo
+/// su contraste) y D11 (celdas), y la gráfica de 7
+/// días sale del todo (D7 sin objeto). Se CONSERVAN:
+/// D2 (tonal), D6 (mini-celdas a igual alto), D8/D9
+/// (el Dock se queda tal como está, palabra de Jc),
+/// D12 (cero honesto del entrenador) y D13
+/// (DialogoApp). Los contratos de fuente de abajo
+/// codifican esa decisión vigente, no la de Argón.
 ///
 /// - D2: el estilo tonal de la casa resuelve a
 ///   secondaryContainer (nunca el naranja pleno del
@@ -186,62 +198,95 @@ void _testsD8D9() {
 }
 
 void _testsContratosFuente() {
-  test('HOME-D3/D5/D13/D10/D12/D1: contratos de fuente '
-      'de home.dart', () {
+  test('1.38 (restauración del diseño, decisión de Jc '
+      '2026-11-20): contratos de fuente de home.dart', () {
     final home = _fuente('lib/ui/home.dart');
-    // D3: ningún rótulo de zona con numeración literal.
-    expect(home.contains("'1 ·"), isFalse);
-    expect(home.contains("'2 ·"), isFalse);
-    expect(home.contains("'3 ·"), isFalse);
-    expect(home.contains('_etiquetaZona(\'El dinero de hoy\''),
+    // La principal vuelve al diseño de la 1.36: los
+    // rótulos de zona RECUPERAN su numeración literal
+    // (revierte HOME-D3 de Argón).
+    expect(home.contains('_etiquetaZona(\'1 · El dinero de hoy\''),
         isTrue);
-    expect(home.contains('_etiquetaZona(\'Requiere tu acción\''),
+    expect(home.contains('_etiquetaZona(\'2 · Requiere tu acción\''),
         isTrue);
-    expect(home.contains('_etiquetaZona(\'Tu semana y tu mes\''),
+    expect(home.contains('_etiquetaZona(\'3 · Tu semana y tu mes\''),
         isTrue);
-    // D5: fuera los dos w800 fuera de escala.
-    expect(home.contains('FontWeight.w800'), isFalse,
-        reason: 'ningún w800 en home.dart (E5)');
-    expect(home.contains('fontSize: 36'), isFalse);
-    expect(home.contains('fontSize: 21'), isFalse);
-    // D13: cero AlertDialog crudos; los diálogos van
-    // sobre DialogoApp.
+    // Las cifras vuelven a su forma de la 1.36
+    // (36/w800 la del dinero, 21/w800 la del pulso;
+    // revierte HOME-D5).
+    expect(home.contains('fontSize: 36'), isTrue);
+    expect(home.contains('fontSize: 21'), isTrue);
+    expect(home.contains('FontWeight.w800'), isTrue);
+    // D13 SE CONSERVA: cero AlertDialog crudos; los
+    // diálogos van sobre DialogoApp.
     expect('AlertDialog('.allMatches(home).length, 0,
         reason: 'los 6 diálogos van sobre DialogoApp');
     expect('DialogoApp('.allMatches(home).length,
         greaterThanOrEqualTo(6));
-    // D6: mini-celdas con IntrinsicHeight + stretch.
+    // D6 SE CONSERVA: mini-celdas con IntrinsicHeight
+    // + stretch.
     expect(home.contains('IntrinsicHeight('), isTrue);
     expect(home.contains('CrossAxisAlignment.stretch'), isTrue);
-    // D10: «Abrir turno» sobre exitoOscuro y el chip
-    // sobre ChipEstado; fuera el radio 20 artesanal.
+    // Del D10 se conserva SOLO el contraste: «Abrir
+    // turno» sobre exitoOscuro y los valores con el
+    // token de texto por brillo. El chip de turno
+    // vuelve al artesanal de la 1.36, con sus glifos
+    // (revierte el resto de HOME-D10).
     expect(home.contains('backgroundColor: AppColores.exitoOscuro'),
         isTrue);
     expect(home.contains('AppColores.exitoTexto(context)'), isTrue,
         reason: 'valores con el token de texto por brillo');
     expect(home.contains('AppColores.alertaTexto(context)'), isTrue);
-    expect(home.contains('ChipEstado('), isTrue);
-    expect(home.contains('BorderRadius.circular(20)'), isFalse);
-    expect(home.contains('Abierto ✓'), isFalse);
-    expect(home.contains('Cerrado ⏳'), isFalse);
-    // D12: el estado cero del entrenador existe con su
-    // clave y su puerta a Turnos.
+    expect(home.contains('Widget _chipTurnoTexto('), isTrue);
+    expect(home.contains('BorderRadius.circular(20)'), isTrue);
+    expect(home.contains('Abierto ✓'), isTrue);
+    expect(home.contains('Cerrado ⏳'), isTrue);
+    // D12 SE CONSERVA: el estado cero del entrenador
+    // existe con su clave y su puerta a Turnos.
     expect(home.contains("ValueKey('hoy-entrenador-cero')"),
         isTrue);
     expect(home.contains('Día en cero por ahora'), isTrue);
-    // D1: la anatomía única existe y las filas de
-    // atención y de WhatsApp pasan por ella.
-    expect(home.contains('Widget _filaZona('), isTrue);
-    expect('_filaZona('.allMatches(home).length,
-        greaterThanOrEqualTo(3),
-        reason: 'atención, WhatsApp y la definición');
-    // Buzón B: la clave hoy-buzon sobrevive.
+    // Las filas de atención y de WhatsApp vuelven a
+    // la anatomía de la 1.36 (icono suelto de 20 +
+    // contador en tituloPagina); fuera la anatomía
+    // única de badge de la 1.37 (revierte HOME-D1).
+    expect(home.contains('Widget _filaZona('), isFalse);
+    expect(home.contains('Widget _filaAtencion('), isTrue);
+    expect(home.contains('Bandeja WhatsApp · Avisos de hoy'),
+        isTrue);
+    // La cabecera del Buzón vuelve al icono suelto de
+    // 20 (revierte el badge de Buzón B); la clave
+    // hoy-buzon sobrevive.
     expect(home.contains("ValueKey('hoy-buzon')"), isTrue);
-    // D7: la semana va sobre la pieza de la casa y el
-    // verde artesanal salió de home.dart.
-    expect(home.contains('GraficoBarrasDiarias('), isTrue);
+    // Las celdas financieras vuelven a la superficie
+    // de la 1.36 (revierte HOME-D11).
+    expect(home.contains('Widget _celdaFinanciera('), isFalse);
+    expect(home.contains('withValues(alpha: 0.5)'), isTrue);
+    // La gráfica de los últimos 7 días SALE de la
+    // principal (decisión de Jc, 2026-11-20): ni las
+    // barras artesanales de la 1.36 ni la pieza en
+    // grafito de la 1.37 (HOME-D7 queda sin objeto).
+    expect(home.contains('Widget _semanaDueno('), isFalse);
+    expect(home.contains('_semanaDueno()'), isFalse,
+        reason: 'ni la definición ni la llamada: la '
+            'gráfica salió (la mención en el comentario '
+            'tumba no cuenta)');
+    expect(home.contains('GraficoBarrasDiarias('), isFalse);
+    // G8: la franja de contexto va compacta (diana de
+    // 36 dp para el botón de personalizar).
+    expect(home.contains('minWidth: 36, minHeight: 36'), isTrue);
     expect(home.contains('AppColores.exitoTexto'), isTrue,
         reason: 'sanity: la lectura de fuente funciona');
+  });
+
+  test('1.38: el Dock de la 1.37 SE QUEDA (palabra de '
+      'Jc): marco.dart conserva su flex por layout', () {
+    final marco = _fuente('lib/ui/marco.dart');
+    expect(marco.contains('flex: esDueno ? 5 : 1'), isTrue,
+        reason: 'el Dock A no se restaura: es la única '
+            'pieza del rediseño que Jc aprueba');
+    expect(marco.contains("'dock-suplemento'"), isTrue,
+        reason: 'la acción de Suplemento sigue en el '
+            'Dock (su clave viaja como parámetro)');
   });
 
   test('HOME-D4: la fila de arqueo ya no repite el '
