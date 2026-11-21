@@ -140,20 +140,22 @@ void main() {
     });
     await _sesionDueno(tester);
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
-    // Bajo contención, el primer pintado puede ser aún el
-    // indicador de carga (sin Scrollable en el árbol) y el
-    // scrollUntilVisible directo revienta con «No element»:
-    // se espera a que la lista exista y se desplaza hasta
-    // la cabecera «Qué falló» (el patrón probado de
-    // async04), no hasta la fila.
-    var hayScrollable = false;
-    for (var i = 0; i < 40 && !hayScrollable; i++) {
+    // La carga de la pantalla es asíncrona REAL (BD FFI):
+    // hasta que no aterriza, la sección «Qué falló» no
+    // existe y cualquier scroll revienta con «No element»
+    // (los arrastres solo bombean tiempo falso). La señal
+    // de «carga aterrizada» es el héroe «Atención
+    // requerida» — el patrón probado de async04 —, no la
+    // mera existencia de un Scrollable (que aparece ya en
+    // el estado de carga y engañó al intento anterior).
+    var cargo = false;
+    for (var i = 0; i < 40 && !cargo; i++) {
       await _pumps(tester, 2);
-      hayScrollable =
-          find.byType(Scrollable).evaluate().isNotEmpty;
+      cargo = find.text('Atención requerida').evaluate().isNotEmpty;
     }
-    expect(hayScrollable, isTrue,
-        reason: 'la pantalla de cola debe terminar de cargar');
+    expect(cargo, isTrue,
+        reason: 'con una incidencia en error, el héroe debe '
+            'pasar a «Atención requerida» al cargar');
     await tester.scrollUntilVisible(find.text('Qué falló'), 120,
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
