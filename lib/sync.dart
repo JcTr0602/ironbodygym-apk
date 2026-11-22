@@ -6373,12 +6373,25 @@ class SyncEngine {
   /// y hay entidades más allá del vencimiento (el propio
   /// flag Casa). Se drena al final del ciclo, junto al pull
   /// protegido.
+  ///
+  /// 1.39 (Argón H-03, pata 1): este conjunto de RAM es solo
+  /// la foto en caliente del conjunto DURABLE que vive en
+  /// meta ([LocalDb.refrescosSinEscrituraPendientes]): la
+  /// anotación persiste al nacer y el drenado sale del
+  /// conjunto solo cuando el refresco se consuma. La RAM
+  /// sola perdía clientes ante cualquier corte a mitad de
+  /// ciclo, con la op ya terminal.
   final Set<int> _refrescoSinEscrituraPendientes = <int>{};
 
   /// Costura de test: clientes con refresco puntual pendiente
   /// (mismo patrón que [pullProtegidoPendienteParaTest]).
   Set<int> get refrescoSinEscrituraPendientesParaTest =>
       Set.unmodifiable(_refrescoSinEscrituraPendientes);
+
+  /// Costura de test: drena ahora la red de seguridad (el
+  /// drenado real corre al final de cada ciclo de sync).
+  Future<void> drenarRefrescosSinEscrituraParaTest() =>
+      _refrescarClientesSinEscrituraPendientes();
 
   /// Reconciliación de un cierre 'aplicada' sin escritura:
   /// vía principal determinista desde el resultado (cero
@@ -6414,7 +6427,16 @@ class SyncEngine {
         try {
           final p = jsonDecode(op['payload'] as String);
           final cid = int.tryParse('${(p as Map)['cliente_id']}');
-          if (cid != null) _refrescoSinEscrituraPendientes.add(cid);
+          if (cid != null) {
+            _refrescoSinEscrituraPendientes.add(cid);
+            // 1.39 (Argón H-03): la anotación nace DURABLE
+            // en meta en el mismo acto; si el proceso muere
+            // antes del drenado de fin de ciclo, el próximo
+            // arranque la reanuda desde la meta.
+            try {
+              await _db.anotarRefrescoSinEscrituraPendiente(cid);
+            } catch (_) {}
+          }
         } catch (_) {}
       }
     } catch (_) {}
@@ -6427,11 +6449,36 @@ class SyncEngine {
   /// cliente). Es la misma ruta que usa la ficha al verificar
   /// contra el servidor. Cada cliente va con su propia red:
   /// un fallo deja el espejo como está.
+  ///
+  /// 1.39 (Argón H-03, pata 1): el conjunto de trabajo es la
+  /// UNIÓN del durable (meta) y el de RAM, así que el primer
+  /// drenado tras un arranque reanuda lo que una vida
+  /// anterior del proceso dejó a medias. Nadie sale del
+  /// conjunto por un fallo: error de red, timeout, HTTP≠200,
+  /// respuesta ilegible o `refrescarMirrorCliente` en false
+  /// (otra op no terminal en vuelo) dejan al cliente
+  /// anotado para el próximo ciclo. Un cliente sale SOLO
+  /// cuando su refresco se consuma (la RPC respondió y el
+  /// espejo quedó pisado). Ni siquiera el «la RPC devuelve
+  /// null» (el cliente no existe en el servidor) retira la
+  /// anotación: es la lectura literal de la red — el coste
+  /// de un falso positivo sería perder el remedio del
+  /// vencimiento fantasma, y el de quedarse es un viaje por
+  /// ciclo hasta que el espejo se resuelva por otra vía.
   Future<void> _refrescarClientesSinEscrituraPendientes() async {
-    if (_refrescoSinEscrituraPendientes.isEmpty) return;
-    final ids = _refrescoSinEscrituraPendientes.toList();
-    _refrescoSinEscrituraPendientes.clear();
+    Set<int> ids;
+    try {
+      ids = <int>{
+        ...await _db.refrescosSinEscrituraPendientes(),
+        ..._refrescoSinEscrituraPendientes,
+      };
+    } catch (_) {
+      ids = <int>{..._refrescoSinEscrituraPendientes};
+    }
+    if (ids.isEmpty) return;
+    _refrescoSinEscrituraPendientes.addAll(ids);
     for (final cid in ids) {
+      var resuelto = false;
       try {
         final r = await _postAuth(
           Uri.parse('$_base/rest/v1/rpc/obtener_estado_cliente'),
@@ -6439,23 +6486,36 @@ class SyncEngine {
           body: jsonEncode({'p_id': cid}),
           timeout: const Duration(seconds: 20),
         );
-        if (r.statusCode != 200) continue;
-        final res = jsonDecode(r.body);
-        // La RPC devuelve null sin lanzar cuando el cliente
-        // no existe en el servidor: nada que refrescar.
-        if (res == null) continue;
-        final data =
-            res is Map ? Map<String, dynamic>.from(res) : null;
-        if (data == null) continue;
-        final dataJson = jsonEncode(data['data'] ?? data);
-        final refrescado = await _db.refrescarMirrorCliente(
-            cid, dataJson, (data['sync_seq'] as num?)?.toInt() ?? 0);
-        if (refrescado) {
-          try {
-            await _db.actualizarFtsCliente(cid, dataJson, null);
-          } catch (_) {}
+        if (r.statusCode == 200) {
+          final res = jsonDecode(r.body);
+          // La RPC devuelve null sin lanzar cuando el cliente
+          // no existe en el servidor: nada que refrescar (y,
+          // por la regla de arriba, tampoco se retira).
+          if (res != null) {
+            final data =
+                res is Map ? Map<String, dynamic>.from(res) : null;
+            if (data != null) {
+              final dataJson = jsonEncode(data['data'] ?? data);
+              final refrescado = await _db.refrescarMirrorCliente(
+                  cid,
+                  dataJson,
+                  (data['sync_seq'] as num?)?.toInt() ?? 0);
+              if (refrescado) {
+                resuelto = true;
+                try {
+                  await _db.actualizarFtsCliente(cid, dataJson, null);
+                } catch (_) {}
+              }
+            }
+          }
         }
       } catch (_) {}
+      if (resuelto) {
+        _refrescoSinEscrituraPendientes.remove(cid);
+        try {
+          await _db.quitarRefrescoSinEscrituraPendiente(cid);
+        } catch (_) {}
+      }
     }
   }
 
