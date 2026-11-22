@@ -229,7 +229,14 @@ void main() {
       // SyncBanner mide 48 de alto, como la píldora; el
       // conteo sube porque la garantía CRECE (las alturas
       // reales se fijan en el grupo de abajo).
-      expect('height: 48'.allMatches(w).length, 3);
+      // 1.38 (fase 2, argonfix-ficha): la tira de error
+      // deja el alto FIJO por el MÍNIMO (minHeight: 48):
+      // con la fuente grande crece en vez de recortar el
+      // texto; la garantía de 48 se conserva (la altura
+      // real a escala normal la fija el grupo de abajo)
+      // y el pin sigue a la forma compuesta.
+      expect('height: 48'.allMatches(w).length, 2);
+      expect('minHeight: 48'.allMatches(w).length, 1);
       expect('widthFactor: 1'.allMatches(w).length, 2);
     });
   });
