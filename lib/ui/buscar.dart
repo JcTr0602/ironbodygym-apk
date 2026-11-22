@@ -1002,8 +1002,12 @@ class _BuscarScreenState extends State<BuscarScreen>
             // suelo del tema) y la cabecera conserva su
             // presupuesto de G14 recortando aire, no
             // objetivos.
-            padding: const EdgeInsets.fromLTRB(AppEspacio.md,
-                0, AppEspacio.sm, 0),
+            // 1.39 (GC-02): el buscador nace en el eje de
+            // la casa (lg, 16) como el resto de la
+            // cabecera — vivía a 12/8 y se veía «metido»
+            // respecto a las tarjetas y a los filtros.
+            padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                0, AppEspacio.lg, 0),
             child: Row(
               children: [
                 Expanded(
@@ -1173,7 +1177,10 @@ class _BuscarScreenState extends State<BuscarScreen>
             if (listaVieja)
               SliverToBoxAdapter(
                 child:             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              // 1.39 (GC-02): eje de la casa (lg), como el
+              // buscador y las tarjetas de esta pantalla.
+              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                  AppEspacio.sm, AppEspacio.lg, 0),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                     horizontal: AppEspacio.md, vertical: AppEspacio.sm),
@@ -1317,8 +1324,13 @@ class _BuscarScreenState extends State<BuscarScreen>
                 // directorio, sin cierre ni separación.
                 child: Container(
                   key: const ValueKey('directorio-recientes-panel'),
-                  margin: const EdgeInsets.fromLTRB(AppEspacio.md,
-                      AppEspacio.sm, AppEspacio.md, AppEspacio.lg),
+                  // 1.39 (GC-02): el borde exterior del panel
+                  // nace en el eje de la casa (lg), alineado
+                  // con las tarjetas de resultados; su
+                  // acolchado INTERNO sigue a md (anatomía
+                  // del panel cerrado de G12).
+                  margin: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                      AppEspacio.sm, AppEspacio.lg, AppEspacio.lg),
                   padding: const EdgeInsets.fromLTRB(AppEspacio.md,
                       AppEspacio.md, AppEspacio.md, AppEspacio.sm),
                   decoration: BoxDecoration(
@@ -1478,8 +1490,12 @@ class _BuscarScreenState extends State<BuscarScreen>
     // tarjeta; el tap abre la ficha.
     // v1.3.1: ValueKey por id.
     final fila = Card(
+      // 1.39 (GC-02): la tarjeta nace en el eje de la
+      // casa (lg, 16) — a md (12) la misma FilaCliente
+      // cambiaba de eje según la pantalla que la hospeda
+      // (en Lupa y Listas va a 16).
       margin: const EdgeInsets.symmetric(
-          horizontal: AppEspacio.md, vertical: AppEspacio.xs),
+          horizontal: AppEspacio.lg, vertical: AppEspacio.xs),
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius:
@@ -2809,7 +2825,10 @@ class _FilaClienteState extends State<_FilaCliente> {
               ],
             ),
           )
-        : BadgeEstado(estado: chipFila.estado, texto: chipFila.texto);
+        : BadgeEstado(
+            estado: chipFila.estado,
+            texto: chipFila.texto,
+            fecha: chipFila.fecha);
     // 1.25 T116 (F1-26): el chip de avisado en TEXTO,
     // junto a los días.
     final Widget? elChipAvisado = widget.avisoChip == null
@@ -3125,6 +3144,18 @@ double fraccionBarraAtraso(int dias) =>
 /// (para el color/icono de BadgeEstado) y texto completo
 /// con la fecha exacta. Sin fecha de vencimiento: estado
 /// sinPagos (gris), nunca «AL DÍA».
+/// 1.39 (GC-03): la fecha del chip va CORTA (dd/mm, sin
+/// año — [fmtFechaCorta]) y viaja APARTE, en [fecha]: el
+/// badge la pinta como segmento FIJO que nunca se
+/// recorta. Con el año, la píldora recortaba la fecha
+/// con elipsis de forma sistemática a 360 dp en las
+/// filas con botón de cobro (Directorio, Agregar pago);
+/// y ni sin año cabía el texto entero del vencido en la
+/// columna que dejan avatar y acciones (medido: 158 dp
+/// naturales contra 96). Lo que cede ahora es el verbo
+/// de la frase («Hace 14 días… 08/11»): el dato de
+/// urgencia y la fecha se leen siempre completos. El
+/// año completo vive en la ficha.
 /// 1.36 (136-233): el texto va DATO-PRIMERO — el dato de
 /// urgencia («hace N días» / «en N días») abre el chip y
 /// la fecha va detrás: a 1 línea con ellipsis, lo que se
@@ -3134,7 +3165,7 @@ double fraccionBarraAtraso(int dias) =>
 /// pestaña (3 días) para que anillo y chip no contradigan
 /// al rótulo en la pestaña «Al día»; el defecto conserva
 /// los 7 días de las demás superficies.
-({EstadoMembresia estado, String texto}) chipEstadoFila({
+({EstadoMembresia estado, String texto, String? fecha}) chipEstadoFila({
   required int? dias,
   required String? pagadoHasta,
   bool enPausa = false,
@@ -3145,36 +3176,45 @@ double fraccionBarraAtraso(int dias) =>
   if (enPausa) {
     return (
       estado: EstadoMembresia.congelado,
-      texto: 'EN CONGELACIÓN · no vence mientras dura'
+      texto: 'EN CONGELACIÓN · no vence mientras dura',
+      fecha: null
     );
   }
   if (dias == null) {
     return (
       estado: EstadoMembresia.sinPagos,
-      texto: 'SIN PAGOS · sin fecha'
+      texto: 'SIN PAGOS · sin fecha',
+      fecha: null
     );
   }
-  final fecha = fmtFecha(pagadoHasta);
+  final fecha = fmtFechaCorta(pagadoHasta);
   if (dias < 0) {
     final n = -dias;
     return (
       estado: EstadoMembresia.vencido,
-      texto: 'Hace $n ${n == 1 ? 'día' : 'días'} · venció $fecha'
+      texto: 'Hace $n ${n == 1 ? 'día' : 'días'} · venció',
+      fecha: fecha
     );
   }
   if (dias == 0) {
     return (
       estado: EstadoMembresia.porVencer,
-      texto: 'Vence hoy · $fecha'
+      texto: 'Vence hoy ·',
+      fecha: fecha
     );
   }
   if (dias <= umbralPorVencer) {
     return (
       estado: EstadoMembresia.porVencer,
-      texto: 'En $dias ${dias == 1 ? 'día' : 'días'} · vence $fecha'
+      texto: 'En $dias ${dias == 1 ? 'día' : 'días'} · vence',
+      fecha: fecha
     );
   }
-  return (estado: EstadoMembresia.alDia, texto: 'Al día · vence $fecha');
+  return (
+    estado: EstadoMembresia.alDia,
+    texto: 'Al día · vence',
+    fecha: fecha
+  );
 }
 
 /// 1.36 (136-234): la barra de antigüedad se pinta roja
