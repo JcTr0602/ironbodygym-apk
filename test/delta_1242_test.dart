@@ -214,4 +214,37 @@ void main() {
       expect(buscar, contains('mensajeWaSegunEstado(c)'));
     });
   });
+
+  group('H-BANCO-01 (c2′): la aplicada sin escritura reconcilia', () {
+    final errores = File('lib/errores_sync.dart').readAsStringSync();
+
+    test('la rama aplicada pasa por la reconciliación por '
+        'resultado antes de confirmar', () {
+      final i = sync.indexOf('reconciliarSinEscrituraDeOp(op, rec.resultado)');
+      expect(i, isNonNegative,
+          reason: 'sin la llamada, el cierre sin-escritura '
+              'vuelve a dejar el optimista pegado para siempre');
+      final j = sync.indexOf('confirmarOpAplicada(', i);
+      expect(j, greaterThan(i),
+          reason: 'la reconciliación debe leer el sello de '
+              'procedencia ANTES de confirmar la op');
+    });
+    test('la red de seguridad usa la RPC y la guarda del '
+        'refresco puntual', () {
+      expect(sync, contains("rpc('obtener_estado_cliente'"));
+      expect(sync, contains('refrescarMirrorCliente('));
+    });
+    test('el núcleo vive en LocalDb con las tres marcas', () {
+      expect(localdb, contains('reconciliarSinEscrituraDeOp'));
+      for (final marca in ['duplicado', 'casa_sin_cargo', 'sin_cambios']) {
+        expect(localdb, contains("'$marca'"),
+            reason: 'falta la marca $marca en el núcleo');
+      }
+    });
+    test('«Qué falló» traduce el motivo del duplicado de c1', () {
+      expect(errores,
+          contains("contains('Cobro repetido el mismo día')"));
+      expect(errores, contains('lo está revisando el dueño'));
+    });
+  });
 }
