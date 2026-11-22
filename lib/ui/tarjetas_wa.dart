@@ -581,7 +581,11 @@ class TarjetaWaProducto extends StatelessWidget {
 
   /// La descripción del suplemento, si la tiene.
   final String presentacion;
-  final double precio;
+
+  /// 1.39 (G-A-37): null = el producto no tiene precio
+  /// visible: el póster sale SIN la caja de precio, nunca
+  /// con un «0» inventado.
+  final double? precio;
   final String moneda;
 
   /// «≈ 12.500 CUP» cuando el precio está en USD y hay
@@ -646,10 +650,12 @@ class TarjetaWaProducto extends StatelessWidget {
                 const TextStyle(color: _textoSuaveWa, fontSize: 13),
           ),
         ],
-        _CajaImporteWa(
-          etiqueta: 'Precio',
-          importe: importeTarjetaWa(precio, moneda),
-        ),
+        // 1.39 (G-A-37): sin precio visible, sin caja.
+        if (precio != null)
+          _CajaImporteWa(
+            etiqueta: 'Precio',
+            importe: importeTarjetaWa(precio!, moneda),
+          ),
         if (equivalenteCup != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
