@@ -584,8 +584,11 @@ class _TabCajaState extends State<_TabCaja> {
         // casa (fmtMonto: separador de miles y decimales
         // como en el resto de la app), no redondeado a
         // mano con toStringAsFixed(0).
+        // 1.39 (Argón H-07): la moneda es la del
+        // resultado — la pestaña C1 ya registra también
+        // en USD y el aviso no puede decir CUP fijo.
         'Entrega anticipada registrada para $nombre '
-        '(${fmtMonto(r.entregado)} CUP).',
+        '(${fmtMonto(r.entregado)} ${r.moneda}).',
         significado: SignificadoChip.exito,
       );
     } else {
