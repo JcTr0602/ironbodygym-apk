@@ -250,8 +250,18 @@ class _ComparativaMensualState
           desdeActual, hastaActual);
       final cliAntMTD = await _contarActivos(
           desdeAnt, hastaAntMTD);
-      // Para clientes, el "total" del mes anterior es el MTD
-      // (no tiene sentido sumar dos veces)
+      // ARGON-RESTO-C (C2): el «total» del mes anterior de
+      // «Clientes que pagaron» es el conteo del mes
+      // anterior COMPLETO, como en las demás métricas —
+      // _contarActivos cuenta clientes DISTINTOS, no suma
+      // pagos: nadie se cuenta dos veces por pagar dos
+      // veces. Antes la fila reusaba el MTD como total y
+      // su línea «mes completo» comparaba contra el mismo
+      // parcial (y con 0 parciales a mitad de mes, la
+      // métrica se plegaba como «sin datos en ambos
+      // meses» habiendo pagado clientes el mes anterior).
+      final cliAntTotal = await _contarActivos(
+          desdeAnt, hastaAntTotal);
 
       final nuevosActual = await _contarNuevos(
           desdeActual, hastaActual);
@@ -285,7 +295,7 @@ class _ComparativaMensualState
               titulo: 'Clientes que pagaron',
               actual: cliActual.toDouble(),
               anteriorMTD: cliAntMTD.toDouble(),
-              anteriorTotal: cliAntMTD.toDouble(),
+              anteriorTotal: cliAntTotal.toDouble(),
               icono: Icons.people_rounded,
               esMoneda: false,
             ),
