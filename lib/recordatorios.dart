@@ -435,6 +435,12 @@ class RecordatoriosService {
           continue;
         }
         if (esVistaProtegida(c, esDueno: _soyDueno)) continue;
+        // 1.38 Yunque C-H1: cuentas de prueba del banco
+        // (esClienteDePrueba, decisión de Jc 2026-11-20) fuera
+        // de TODOS los avisos — era la única bandeja sin el
+        // filtro (pantalla «Mis avisos» y notificaciones
+        // nativas comparten esta fuente, debidosHoy).
+        if (esClienteDePrueba(c)) continue;
         // 1.22 R-4: Cuenta a la Casa no paga mensualidad ni
         // vence: fuera de la rama de vencimiento (conserva su
         // pagado_hasta y generaba avisos falsos de «vence

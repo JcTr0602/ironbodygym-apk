@@ -136,6 +136,52 @@ void main() {
     });
   });
 
+  group('C-H1 Yunque 1.38: cuentas de prueba fuera de debidosHoy', () {
+    test('debidosHoy: 239/241 no aparecen en cumpleaños ni '
+        'vencimiento; el real sí', () async {
+      await _seedConfig(id: 'cfg-venc-ch1', tipo: 'vencimiento');
+      await _seedConfig(id: 'cfg-cumple-ch1', tipo: 'cumpleanos');
+      // 239: cumple el 10-nov (carnet 001110…) y vence en ventana.
+      await LocalDb.instance.upsertMirror('clientes', 239, {
+        'nombre': 'Banco de Pruebas',
+        'carnet': '00111012345',
+        'telefono': '51000039',
+        'pagado_hasta': '2026-11-12',
+        'estado': 'activo',
+      }, 0);
+      // 241: cumple el 10-nov y vence en ventana.
+      await LocalDb.instance.upsertMirror('clientes', 241, {
+        'nombre': 'Banco Pago',
+        'carnet': '00111012345',
+        'telefono': '51000041',
+        'pagado_hasta': '2026-11-12',
+        'estado': 'activo',
+      }, 0);
+      // Real de control: cumple y vence igual, debe aparecer.
+      await LocalDb.instance.upsertMirror('clientes', 210, {
+        'nombre': 'Cliente Real CH1',
+        'carnet': '00111012345',
+        'telefono': '53150210',
+        'pagado_hasta': '2026-11-12',
+        'estado': 'activo',
+      }, 0);
+      final debidos = await RecordatoriosService.instance
+          .debidosHoy(hoyHabana: '2026-11-10');
+      final venc = debidos
+          .where((d) => d.tipo == 'vencimiento')
+          .map((d) => d.clienteId)
+          .toList();
+      final cumple = debidos
+          .where((d) => d.tipo == 'cumpleanos')
+          .map((d) => d.clienteId)
+          .toList();
+      expect(venc, [210],
+          reason: 'C-H1: ninguna cuenta de prueba en vencimiento');
+      expect(cumple, [210],
+          reason: 'C-H1: ninguna cuenta de prueba en cumpleaños');
+    });
+  });
+
   group('R-2 disparar asienta la fecha DEL DEBIDO', () {
     test('pantalla abierta cruzando medianoche', () async {
       await _seedConfig(id: 'cfg-r2', tipo: 'cumpleanos',
