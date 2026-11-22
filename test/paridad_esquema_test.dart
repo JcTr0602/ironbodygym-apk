@@ -27,9 +27,9 @@
 ///
 /// X2-01 (Yunque exhaustivo 1.37): el segundo test de este
 /// archivo cierra el tramo que faltaba — revierte la limpia a
-/// v62 con [revertirBDaV62] (deltas de esquema v64–v76; v63,
+/// v62 con [revertirBDaV62] (deltas de esquema v64–v77; v63,
 /// v67 y v74 son solo datos) y compara el esquema ENTERO tras
-/// la cadena 62→76 en una sola pasada, con el mismo mecanismo
+/// la cadena 62→77 en una sola pasada, con el mismo mecanismo
 /// de reversión/comparación del test original.
 ///
 /// Tolerancia FTS5: `clientes_fts` puede faltar si el módulo no cargó;
@@ -162,10 +162,15 @@ void main() {
           'sync_corridas',
           'sync_corrida_tablas',
           'sync_corrida_ops',
+          // H-10b (Argón 1.38): la tabla v77 entra en la
+          // precondición — sin ella, perder el DROP de
+          // revertirBDaV62 dejaría el test verde sin
+          // ejercitar el paso oldV < 77.
+          'espejo_entregas_efectivo_usd',
         }),
         isEmpty,
         reason: 'la reversión debe eliminar las tablas '
-            'v69/v70/v72/v73');
+            'v69/v70/v72/v73/v77');
     final idxPagosRev = await crudo.rawQuery(
         "SELECT name FROM sqlite_master WHERE type='index' "
         "AND tbl_name='pagos'");
