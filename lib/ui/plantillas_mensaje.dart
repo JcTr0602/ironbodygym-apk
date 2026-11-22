@@ -374,8 +374,7 @@ class _DialogoEditarPlantillaState
     return DialogoApp(
       titulo: p == null ? 'Nueva plantilla' : 'Editar plantilla',
       iconoTitulo: Icons.message_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
@@ -407,7 +406,6 @@ class _DialogoEditarPlantillaState
             ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
