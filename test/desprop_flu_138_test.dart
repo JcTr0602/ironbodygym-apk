@@ -24,6 +24,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/invitados.dart';
+import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/confirmacion_cobro.dart';
 import 'package:ironbody_gym/ui/inscribir.dart';
 import 'package:ironbody_gym/ui/invitados.dart' as ui_inv;
@@ -190,6 +191,60 @@ void main() {
     final icono = tester.widget<Icon>(
         find.byIcon(Icons.check_circle_rounded));
     expect(icono.size, 44);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ARGON-RESTO-C (C4) · la línea de progreso obedece '
+      'al personalizado: vacío baja a 2/3, válido vuelve '
+      'a 3/3', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionEntrenador(tester);
+    jornadaViewport(tester);
+    await tester.pumpWidget(
+        const MaterialApp(home: InscribirScreen()));
+    await jornadaDrenar(tester, vueltas: 10);
+
+    double valorLinea() => (tester.widget(find.byWidgetPredicate(
+            (w) => w is LinearProgressIndicator && w.value != null))
+        as LinearProgressIndicator)
+        .value!;
+
+    // Datos completos con el período por defecto: 3/3.
+    await tester.enterText(
+        find.byType(TextField).first, 'Cliente Personalizado');
+    await jornadaDrenar(tester, vueltas: 4);
+    expect(valorLinea(), closeTo(1.0, 0.01));
+
+    // Elegir «Personalizado…» en el selector de período:
+    // sin días ni monto, la membresía deja de contar
+    // como completa — la línea lo dice (2/3). Es el
+    // contrato que el test retirado de la barra de pasos
+    // fijaba y que FL-03 dejó sin cobertura al pasar a
+    // la línea fina.
+    final selector = find.byType(SelectorIronForm<String>);
+    await tester.scrollUntilVisible(selector, 120,
+        scrollable: find.byType(Scrollable).first);
+    await jornadaDrenar(tester, vueltas: 4);
+    await tester.tap(selector);
+    await jornadaDrenar(tester, vueltas: 6);
+    await tester.tap(find.text('Personalizado…'));
+    await jornadaDrenar(tester, vueltas: 6);
+    expect(find.widgetWithText(TextField, 'Días'),
+        findsOneWidget);
+    expect(valorLinea(), closeTo(2 / 3, 0.01),
+        reason: 'personalizado sin días ni monto: la '
+            'membresía no está completa según el guardado');
+
+    // Con días y monto válidos, vuelve a 3/3.
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Días'), '30');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Monto (CUP)'), '2000');
+    await jornadaDrenar(tester, vueltas: 4);
+    expect(valorLinea(), closeTo(1.0, 0.01),
+        reason: 'personalizado válido: la membresía '
+            'cuenta como completa otra vez');
     expect(tester.takeException(), isNull);
   });
 }
