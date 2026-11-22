@@ -240,6 +240,14 @@ class PerfilService {
       await p.remove(_keyLegado('seg_pin_hash'));
     } else {
       await p.setString(_key('seg_pin_hash'), h);
+      // H-13b (Argón 1.38): migrar es mover también al
+      // FIJAR — si la legada conservaba un hash viejo,
+      // este sobrevivía al PIN nuevo y podía resucitar
+      // si la clave nueva desaparecía por otra vía
+      // (p. ej. un cambio de username que mueva _key):
+      // la misma resurrección que P2-M1 cerró para el
+      // borrado y para la migración por lectura.
+      await p.remove(_keyLegado('seg_pin_hash'));
     }
   }
 
