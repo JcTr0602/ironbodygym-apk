@@ -9056,9 +9056,37 @@ class SyncEngine {
           if (cursor == 0 &&
               tablaMax == 0 &&
               tablasTroncales.contains(tabla)) {
-            forzar = false;
-            AppLog.aviso('sync', 'pull_wm_no_forzado',
-                d: '$tabla cursor=0 servidor=0');
+            // H-BANCO-138-1 (banco 1.38): la guarda H-02 solo
+            // tiene sentido con la vista COMPLETA (admin): ahí
+            // una troncal vacía sí es señal de RLS degradado.
+            // La vista del entrenador es parcial POR DISEÑO
+            // (RLS: pagos_diarios y ventas_suplementos solo
+            // traen lo suyo) y puede estar legítimamente vacía:
+            // congelar el cursor ahí dejaba el watermark mínimo
+            // en 0 y la bajada sin sellar PARA SIEMPRE en toda
+            // instalación fresca de entrenador (el banco lo
+            // cazó: «Sin confirmar» + «descarga incompleta» en
+            // cada ciclo, sin tabla nombrada). Con vista de rol
+            // el salto procede: lo que el rol gane después nace
+            // con sync_seq nuevo, y el manifiesto diario caza
+            // cualquier divergencia de conteo con re-descarga.
+            if (_esAdminSeguro) {
+              forzar = false;
+              // SIN marca wm_sinverificar a propósito: el
+              // veredicto de pull() (1.33, §7.5) lee el atasco
+              // persistido, y esta congelación nació invisible
+              // a ese veredicto — marcarla convertiría en
+              // «bajada incompleta» de pull() un escenario que
+              // el contrato adjudicado da por limpio (lo cazó
+              // fix_sync133_coherencia_test al primer intento).
+              // El nombre de la tabla congelada ya lo da
+              // tablaMasAtrasada (es la que realiza el mínimo).
+              AppLog.aviso('sync', 'pull_wm_no_forzado',
+                  d: '$tabla cursor=0 servidor=0');
+            } else {
+              AppLog.info('sync', 'pull_wm_vacio_legitimo_rol',
+                  d: '$tabla cursor=0 servidor=0 (vista de rol)');
+            }
           } else if (cursor == 0 && tablaMax == 0) {
             // 1.32 (O2F2S, adjudicación F-7, de R1#10B): la
             // guarda se EXTIENDE fuera de las troncales —
@@ -9165,12 +9193,28 @@ class SyncEngine {
     var pageWm = cursorBorrados;
     var borradosMax = cursorBorrados;
     var borradosOk = true;
+    // H-BANCO-138-1: la PRIMERA página de tumbas se intenta
+    // siempre, aunque el corte de la corrida esté agotado.
+    // Las tumbas son la cola de seguridad de la bajada (un
+    // cliente que el dueño borró debe dejar de ser cobrable)
+    // y van ÚLTIMAS en _download: con la red hostil del campo,
+    // el cortacircuitos compartido saltaba durante el bucle de
+    // tablas y las eliminaciones quedaban sin intentarse ciclo
+    // tras ciclo (en el banco: Bajados 0 y el cliente borrado
+    // seguía vivo en el Directorio con el servidor convergido).
+    // El coste de la exención está acotado: una sola petición
+    // por ciclo; las páginas siguientes sí honran el corte.
+    var primeraPaginaBorrados = true;
     try {
       while (true) {
         // 1.31: con el corte del arranque agotado, la pasada
         // de borrados tampoco toca la red (la bajada ya se
-        // declaró incompleta en el bucle de tablas).
-        if (corte != null && corte.agotado) break;
+        // declaró incompleta en el bucle de tablas) — salvo la
+        // primera página (H-BANCO-138-1, arriba).
+        if (!primeraPaginaBorrados && corte != null && corte.agotado) {
+          break;
+        }
+        primeraPaginaBorrados = false;
         // AP-1: los tombstones comparten la secuencia
         // global y la misma ventana de publicación — la
         // misma cota de la foto confirmada que en el bucle
