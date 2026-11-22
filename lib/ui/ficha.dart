@@ -3178,13 +3178,36 @@ class _FichaScreenState extends State<FichaScreen> {
       return;
     }
     final esCongelado = (_c?['estado'] as String?) == 'congelado';
+    // (1.39 G-A-57) Al DESCONGELAR, la misma guarda que en
+    // la lista de Congelados: si el cliente tiene una
+    // congelación APROBADA viva, la vía legada sola dejaba
+    // la pausa aprobada en el servidor y sus días se
+    // materializaban sobre un cliente ya activo. El espejo
+    // ilegible NO es «sin pausa»: sin comprobarlo no se
+    // descongela.
+    var aprobadas = const <CongelacionGestion>[];
+    if (esCongelado) {
+      final pausas = await CongelacionesService.instance
+          .aprobadasDeCliente(widget.clienteId);
+      if (!mounted) return;
+      if (!pausas.ok) {
+        mostrarSnack(context,
+            'No se pudo comprobar si ${_c?['nombre']} tiene '
+            'una congelación aprobada. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+        return;
+      }
+      aprobadas = pausas.datos;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => DialogoApp(
         titulo: esCongelado ? 'Descongelar' : 'Congelar membresía',
         iconoTitulo: Icons.ac_unit_rounded,
         contenido: Text(esCongelado
-            ? '¿Reactivar la membresía de ${_c?['nombre']}? Volverá a contar el vencimiento.'
+            ? aprobadas.isEmpty
+                ? '¿Reactivar la membresía de ${_c?['nombre']}? Volverá a contar el vencimiento.'
+                : '¿Reactivar la membresía de ${_c?['nombre']}? Volverá a contar el vencimiento. Tiene una congelación aprobada: al reactivar también se cierra y sus días se le devuelven al sincronizar.'
             : '¿Congelar la membresía de ${_c?['nombre']}? No aparecerá en vencidos mientras esté congelada.'),
         acciones: [
           TextButton(
@@ -3200,6 +3223,28 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (ok != true || !mounted) return;
+    // (1.39 G-A-57) Con pausa aprobada: PRIMERO el cierre
+    // por la vía oficial (la misma RPC de la bandeja). Si
+    // el cierre falla NO se encola cambiar_estado: el
+    // cliente sigue congelado y la pausa viva, y el dueño
+    // puede reintentar.
+    if (esCongelado && aprobadas.isNotEmpty) {
+      final cierre = await CongelacionesService.instance
+          .cerrarAprobadas(aprobadas,
+              cerradoPorNombre: AuthService().displayName);
+      if (!cierre.ok) {
+        AppLog.error('ficha', 'descongelar_cierre_fallo',
+            d: '${cierre.error ?? ''}');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo descongelar. '
+              '${mensajeCerrarCongelacionFallido(cierre.error)}',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      if (!mounted) return;
+    }
     await LocalDb.instance.queueOp(
       opUuid: const Uuid().v4(),
       tipo: 'cambiar_estado',
@@ -3213,7 +3258,9 @@ class _FichaScreenState extends State<FichaScreen> {
         {'estado': esCongelado ? 'activo' : 'congelado'});
     if (!mounted) return;
     mostrarSnack(context, esCongelado
-            ? 'Membresía descongelada'
+            ? aprobadas.isEmpty
+                ? 'Membresía descongelada'
+                : 'Membresía descongelada · congelación cerrada'
             : 'Membresía congelada', significado: SignificadoChip.exito);
     _cargar();
     SyncEngine.instance.push();
