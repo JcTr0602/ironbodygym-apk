@@ -13096,6 +13096,152 @@ class LocalDb {
     }
   }
 
+  /// 1.38 (H-BANCO-01, c2′ de la adjudicación del 2026-11-21):
+  /// reconcilia el `pagado_hasta` del espejo con el AUTORITATIVO
+  /// que trae el resultado cuando una op cierra 'aplicada' SIN
+  /// que el servidor escribiera nada (marcas `duplicado`,
+  /// `casa_sin_cargo`, `sin_cambios`): el optimista local pintó
+  /// un vencimiento que el servidor nunca escribió y ningún
+  /// delta lo corregirá jamás (la fila no cambió allá). Los
+  /// tres casos vivos ya traen el `pagado_hasta` vigente en el
+  /// resultado (contrato fijado en la adjudicación), así que la
+  /// reconciliación cuesta cero viajes.
+  ///
+  /// Guardas (las de [revertirVencimientoOptimistaDeOp],
+  /// adaptadas: aquí el destino es el valor del resultado, no
+  /// el anterior): solo se escribe si el espejo SIGUE mostrando
+  /// el valor optimista que ESTA op pintó (guarda de valor: el
+  /// payload de pago_mensual lo trae; el regalo de cumpleaños
+  /// lo guarda en su meta anual) o el sello de procedencia
+  /// nombra a ESTA op (guarda de identidad). Si la procedencia
+  /// es de OTRA op, el vencimiento vigente no es de esta: no
+  /// se pisa y se pide la re-descarga completa de clientes
+  /// (mismo remedio que la reversión, patrón Missail/H12).
+  ///
+  /// El regalo de cumpleaños gana además la coherencia de su
+  /// meta anual: si la meta sigue mostrando el «nuevo»
+  /// optimista de esta op, se reescribe con el autoritativo
+  /// (el año SÍ quedó regalado — por eso el servidor dijo
+  /// sin_cambios — pero con la fecha verdadera, no la pintada).
+  ///
+  /// Devuelve el desenlace: 'reconciliado' (el espejo quedó
+  /// con el autoritativo, o ya lo tenía), 'sin_dato' (el
+  /// resultado no trajo pagado_hasta: el llamador dispara la
+  /// red de seguridad del refresco puntual), 'ajeno' (la
+  /// procedencia es de otra op: re-descarga pedida) u
+  /// 'omitido' (nada que reconciliar, o el espejo ya se movió
+  /// por otra vía). Nunca lanza: cualquier fallo deja el
+  /// espejo como está.
+  Future<String> reconciliarPagadoHastaSinEscrituraDeOp(
+      Map<String, dynamic> op, Map<String, dynamic> resultado) async {
+    try {
+      final rawPayload = op['payload'];
+      final Map<String, dynamic> p;
+      if (rawPayload is String) {
+        p = jsonDecode(rawPayload) as Map<String, dynamic>;
+      } else if (rawPayload is Map) {
+        p = rawPayload.cast<String, dynamic>();
+      } else {
+        return 'omitido';
+      }
+      final cid = int.tryParse('${p['cliente_id']}');
+      if (cid == null) return 'omitido';
+      final miUuid = '${op['op_uuid'] ?? ''}';
+      final tipo = '${op['tipo'] ?? ''}';
+      // El valor optimista que ESTA op pintó.
+      String? optimista;
+      String? claveMetaRegalo;
+      final pintadoRaw = '${p['pagado_hasta'] ?? ''}';
+      if (pintadoRaw.isNotEmpty) {
+        optimista = pintadoRaw.length >= 10
+            ? pintadoRaw.substring(0, 10)
+            : pintadoRaw;
+      } else if (tipo == 'regalar_mes_cumpleanos') {
+        final fecha = '${p['fecha'] ?? ''}';
+        final anio = fecha.length >= 4 ? fecha.substring(0, 4) : '';
+        if (anio.isNotEmpty) {
+          claveMetaRegalo = 'regalo_cumple_${cid}_$anio';
+          final crudo = await getMeta(claveMetaRegalo);
+          if (crudo != null && crudo.isNotEmpty) {
+            try {
+              final m = jsonDecode(crudo);
+              if (m is Map && m['nuevo'] != null) {
+                final n = '${m['nuevo']}';
+                optimista = n.length >= 10 ? n.substring(0, 10) : n;
+              }
+            } catch (_) {}
+          }
+        }
+      }
+      final filas = await mirrorPorIds('clientes', [cid]);
+      if (filas.isEmpty) return 'omitido';
+      final procedencia = '${filas.first['ultimo_pago_op_uuid'] ?? ''}';
+      if (procedencia.isNotEmpty &&
+          miUuid.isNotEmpty &&
+          procedencia != miUuid) {
+        final ex = await db;
+        await setMetaEn(ex, 'forzar_redescarga_clientes', '1');
+        return 'ajeno';
+      }
+      final autoritativoRaw = '${resultado['pagado_hasta'] ?? ''}';
+      if (autoritativoRaw.isEmpty) return 'sin_dato';
+      final autoritativo = autoritativoRaw.length >= 10
+          ? autoritativoRaw.substring(0, 10)
+          : autoritativoRaw;
+      final actualRaw = '${filas.first['pagado_hasta'] ?? ''}';
+      final actual =
+          actualRaw.length >= 10 ? actualRaw.substring(0, 10) : actualRaw;
+      // Guarda de valor/identidad: solo se pisa la pintura de
+      // ESTA op. Si el espejo ya muestra otra cosa (un pull u
+      // otra op posterior ya pintaron), no es asunto de esta.
+      final esMiPintura = (optimista != null && actual == optimista) ||
+          (procedencia.isNotEmpty && procedencia == miUuid);
+      if (!esMiPintura) return 'omitido';
+      final ex = await db;
+      if (actual != autoritativo) {
+        final rows = await ex.query('clientes',
+            where: 'id=?', whereArgs: [cid], limit: 1);
+        if (rows.isEmpty) return 'omitido';
+        // Misma red que la reversión: JSON dañado → se omite
+        // (el próximo pull reescribe la fila entera).
+        final data = _decodificarDataGuardada(rows.first['data']);
+        if (data == null) return 'omitido';
+        data['pagado_hasta'] = autoritativo;
+        await ex.update(
+            'clientes',
+            {'data': jsonEncode(data), ...columnasClientes(data)},
+            where: 'id=?', whereArgs: [cid]);
+      }
+      // H5: el sello que nombra a esta op no debe sobrevivir a
+      // un cierre sin escritura — la op no escribió nada y el
+      // sello quedaría nombrando a una op muerta.
+      await limpiarProcedenciaPagoEn(ex, cid, miUuid);
+      // Coherencia de la meta anual del regalo: el «nuevo»
+      // optimista se sustituye por el autoritativo.
+      if (claveMetaRegalo != null && optimista != null) {
+        try {
+          final crudo = await getMeta(claveMetaRegalo);
+          if (crudo != null && crudo.isNotEmpty) {
+            final m = jsonDecode(crudo);
+            if (m is Map) {
+              final nuevoMeta = '${m['nuevo'] ?? ''}';
+              final nuevoMeta10 = nuevoMeta.length >= 10
+                  ? nuevoMeta.substring(0, 10)
+                  : nuevoMeta;
+              if (nuevoMeta10 == optimista) {
+                m['nuevo'] = autoritativo;
+                await setMeta(claveMetaRegalo, jsonEncode(m));
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      return 'reconciliado';
+    } catch (_) {
+      return 'omitido';
+    }
+  }
+
   /// Tipos de op que llevan una fila local en `incidencias_local`
   /// (espejo del conjunto de sync.dart): su muerte sin aplicar
   /// debe resolver esa fila o queda en 'pending' eterno y
