@@ -996,9 +996,14 @@ class _BuscarScreenState extends State<BuscarScreen>
             // 1.38 (G14): la fila del buscador pierde el
             // aire vertical que no aportaba (el campo manda
             // en el alto; los iconos van en densidad
-            // compacta).
+            // compacta). ARGON-RESTO-A (D1): el aire
+            // superior también sale — el botón «Filtros»
+            // ya rinde su objetivo completo (48 por el
+            // suelo del tema) y la cabecera conserva su
+            // presupuesto de G14 recortando aire, no
+            // objetivos.
             padding: const EdgeInsets.fromLTRB(AppEspacio.md,
-                AppEspacio.xs, AppEspacio.sm, 0),
+                0, AppEspacio.sm, 0),
             child: Row(
               children: [
                 Expanded(
@@ -1105,19 +1110,33 @@ class _BuscarScreenState extends State<BuscarScreen>
             // conteos por estado viven en el botón y en la
             // hoja, no en una fila eterna.
             padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                AppEspacio.xs, AppEspacio.lg, AppEspacio.sm),
+                0, AppEspacio.lg, AppEspacio.sm),
             child: Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton(
                 key: const ValueKey('directorio-filtros'),
+                // ARGON-RESTO-A (D1): sin densidad compacta
+                // ni objetivo encogido — con ambos, el
+                // botón de 36 dp nominales se renderizaba
+                // en 28. Hoy: 40 dp reales con objetivo
+                // acolchado, como las acciones del pilar.
+                // (D3): con un filtro activo el botón se
+                // tiñe de naranja (borde y tinta), la misma
+                // señal que usa la búsqueda avanzada.
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 36),
+                  minimumSize: const Size(0, 40),
                   padding: const EdgeInsets.symmetric(
                       horizontal: AppEspacio.md),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.padded,
                   textStyle: AppTexto.etiqueta
                       .copyWith(fontWeight: FontWeight.w600),
+                  foregroundColor:
+                      (_filtro != 'todos' || _rangoEdad != 'todas')
+                          ? AppColores.naranja
+                          : null,
+                  side: (_filtro != 'todos' || _rangoEdad != 'todas')
+                      ? const BorderSide(color: AppColores.naranja)
+                      : null,
                 ),
                 onPressed: _abrirHojaFiltros,
                 child: Row(
@@ -1275,8 +1294,15 @@ class _BuscarScreenState extends State<BuscarScreen>
             // clientes abiertos, solo con el campo vacío y
             // fuera del modo selección; al teclear manda el
             // resultado normal y la fila desaparece.
+            // ARGON-RESTO-A (D4): el panel es la vista SIN
+            // filtrar — con un filtro de estado o de edad
+            // activo también desaparece (antes quedaba
+            // visible sobre el listado filtrado y parecía
+            // parte de su resultado).
             if (_q.text.trim().isEmpty &&
                 !_modoSeleccion &&
+                _filtro == 'todos' &&
+                _rangoEdad == 'todas' &&
                 _recientes.isNotEmpty)
               SliverToBoxAdapter(
                 // 1.38 (G12): el bloque es un PANEL cerrado
@@ -1340,6 +1366,12 @@ class _BuscarScreenState extends State<BuscarScreen>
                             cliente: c,
                             compacta: true,
                             desambiguar: !esVistaProtegida(c),
+                            // ARGON-RESTO-A (D4): la fila
+                            // del panel recibe la MISMA
+                            // marca de pausa que la de
+                            // resultados (antes el panel
+                            // nunca la pintaba).
+                            enPausa: _enPausaFila(c),
                             onTap: () => _abrirFichaReciente(c),
                           ),
                         ),
