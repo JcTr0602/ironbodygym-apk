@@ -3253,11 +3253,43 @@ bool pendienteAcumuladoEnAlerta({
     cup >= kMontoAlertaPendienteCup ||
     usd >= kMontoAlertaPendienteUsd;
 
+/// 1.39 (G-A-44): ids de incidencias cuya decisión (aprobar
+/// o descartar) ya se ENCOLÓ en este teléfono y sigue en
+/// cola (pendiente/enviada/error). aprobar/descartar solo
+/// encolan la op: el espejo sigue diciendo 'pendiente'
+/// hasta que el servidor la aplique y baje el cambio, y sin
+/// esta marca la incidencia volvía a ofrecerse accionable
+/// (el dueño podía encolar después la decisión contraria).
+Future<Set<String>> incidenciasSyncConDecisionEnCola() async {
+  final ids = <String>{};
+  for (final op in await LocalDb.instance.pendingOpsLectura()) {
+    if (op['tipo'] != 'aprobar_incidencia_sync' &&
+        op['tipo'] != 'descartar_incidencia_sync') {
+      continue;
+    }
+    try {
+      final p = jsonDecode(op['payload'] as String)
+          as Map<String, dynamic>;
+      final id = '${p['incidencia_id'] ?? ''}';
+      if (id.isNotEmpty) ids.add(id);
+    } catch (_) {}
+  }
+  return ids;
+}
+
 /// Incidencias de sync pendientes de revisión (solo dueño).
+/// 1.39 (G-A-44): las que ya tienen una decisión encolada en
+/// este teléfono salen de Pendientes (su decisión va
+/// enviada; si la op sale de la cola sin aplicarse —p. ej.
+/// rechazada— y el espejo sigue 'pendiente', reaparecen).
 Future<List<Map<String, dynamic>>> incidenciasSyncPendientes() async {
+  final conDecision = await incidenciasSyncConDecisionEnCola();
   final res = <Map<String, dynamic>>[];
   for (final i in await LocalDb.instance.allMirror('incidencias_sync')) {
-    if ((i['estado'] as String?) == 'pendiente') res.add(i);
+    if ((i['estado'] as String?) == 'pendiente' &&
+        !conDecision.contains('${i['id']}')) {
+      res.add(i);
+    }
   }
   res.sort((a, b) => '${a['creada_en']}'.compareTo('${b['creada_en']}'));
   return res;
