@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtMonto;
 import '../permisos_entrenador.dart';
@@ -38,6 +39,10 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
   List<Map<String, dynamic>> _filas = [];
   // 1.14 (D13): padrón local para el fallback de nombres.
   Map<int, String> _nombresPorId = {};
+  // 1.39 G-A-36: protegidos a EXCLUIR del ranking cuando
+  // quien mira NO es el dueño (el dueño no lo puebla: ve
+  // todo, como en el historial X4-04).
+  Set<int> _protegidosIds = const {};
 
   @override
   void initState() {
@@ -82,10 +87,26 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
       final nombre = '${c['nombre'] ?? ''}'.trim();
       if (id != null && nombre.isNotEmpty) nombres[id] = nombre;
     }
+    // 1.39 G-A-36: blindaje de protegidos — para el
+    // no-dueño, los protegidos se excluyen del ranking
+    // entero (X4-04 cerró Historial y Detalle; esta era la
+    // tercera puerta). El conjunto nace del mismo espejo
+    // de clientes y con el mismo predicado que el
+    // historial. El dueño no lo puebla: ve todo.
+    var protegidosIds = const <int>{};
+    if (!AuthService().isOwner) {
+      protegidosIds = <int>{
+        for (final c in clientes)
+          if (clienteEstaProtegido(c) &&
+              (c['id'] as num?)?.toInt() != null)
+            (c['id'] as num).toInt(),
+      };
+    }
     if (mounted) {
       setState(() {
         _todas = ventas;
         _nombresPorId = nombres;
+        _protegidosIds = protegidosIds;
         _cargando = false;
         _errorCarga = false;
         _recalcular();
@@ -101,7 +122,9 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
           '${n.month.toString().padLeft(2, '0')}-01';
     }
     _filas = rankingServicios(_todas,
-        desde: desde, nombresPorId: _nombresPorId);
+        desde: desde,
+        nombresPorId: _nombresPorId,
+        clientesProtegidosIds: _protegidosIds);
   }
 
   @override
@@ -182,8 +205,10 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
                       ? EstadoVacio(
                           icono: Icons.leaderboard_rounded,
                           titulo: 'Sin compras de servicios',
-                          subtitulo: motivoRankingVacio(
-                                      _todas, _filas) ==
+                          subtitulo: motivoRankingVacio(_todas,
+                                      _filas,
+                                      clientesProtegidosIds:
+                                          _protegidosIds) ==
                                   'solo_casa_o_sin_monto'
                               ? 'En este período solo hay ventas '
                                   'de Cuenta a la Casa o sin monto: '
