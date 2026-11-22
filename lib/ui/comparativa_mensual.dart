@@ -423,86 +423,86 @@ class _ComparativaMensualState
 
     // DES-NE-11: la tarjeta es la de la casa (Tarjeta), no
     // un Card crudo.
+    // H-12 (Argón 1.38): sin Padding interior —
+    // Tarjeta ya acolcha lg (16) por defecto y el
+    // md (12) extra sumaba 28 dp por lado.
     return Tarjeta(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.md),
-        child: Column(
-          crossAxisAlignment:
-              CrossAxisAlignment.start,
-          mainAxisAlignment:
-              MainAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(m.icono,
-                    size: 18,
-                    color: AppColores.textoSecundario(context)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    m.titulo,
-                    style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
-                    maxLines: 1,
-                    overflow:
-                        TextOverflow.ellipsis,
-                  ),
+      child: Column(
+        crossAxisAlignment:
+            CrossAxisAlignment.start,
+        mainAxisAlignment:
+            MainAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(m.icono,
+                  size: 18,
+                  color: AppColores.textoSecundario(context)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  m.titulo,
+                  style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                  maxLines: 1,
+                  overflow:
+                      TextOverflow.ellipsis,
                 ),
-              ],
-            ),
-            const SizedBox(height: AppEspacio.xs),
-            Text(
-              fmt(m.actual),
-              style: AppTexto.metrica.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: AppEspacio.xs),
-            Row(
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2),
-                  decoration: BoxDecoration(
-                    color: delta == null
+              ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.xs),
+          Text(
+            fmt(m.actual),
+            style: AppTexto.metrica.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: AppEspacio.xs),
+          Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2),
+                decoration: BoxDecoration(
+                  color: delta == null
+                      ? AppColores.textoSecundario(context)
+                          .withValues(alpha: 0.12)
+                      : esPositivo
+                          ? AppColores.exito.withValues(alpha: 0.12)
+                          : AppColores.error.withValues(alpha: 0.12),
+                  borderRadius:
+                      BorderRadius.circular(AppRadio.sm),
+                ),
+                child: Text(
+                  // (136-735) sin base: rótulo, no porcentaje.
+                  delta == null
+                      ? 'Sin base'
+                      : '${esPositivo ? '+' : ''}${delta.toStringAsFixed(1)}%',
+                  style: AppTexto.metadato.copyWith(color: delta == null
                         ? AppColores.textoSecundario(context)
-                            .withValues(alpha: 0.12)
                         : esPositivo
-                            ? AppColores.exito.withValues(alpha: 0.12)
-                            : AppColores.error.withValues(alpha: 0.12),
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.sm),
-                  ),
-                  child: Text(
-                    // (136-735) sin base: rótulo, no porcentaje.
-                    delta == null
-                        ? 'Sin base'
-                        : '${esPositivo ? '+' : ''}${delta.toStringAsFixed(1)}%',
-                    style: AppTexto.metadato.copyWith(color: delta == null
-                          ? AppColores.textoSecundario(context)
-                          : esPositivo
-                              ? AppColores.exitoOscuro
-                              : AppColores.errorOscuro, fontWeight: FontWeight.bold),
-                  ),
+                            ? AppColores.exitoOscuro
+                            : AppColores.errorOscuro, fontWeight: FontWeight.bold),
                 ),
-              ],
-            ),
-            // 1.25 T24: la cifra «Ant» es la del MISMO
-            // corte que el % (antes era el mes anterior
-            // COMPLETO junto a un % calculado al corte: se
-            // veía «+32 %» con un «anterior» mayor que el
-            // actual). El mes completo queda como dato
-            // secundario, rotulado como tal.
+              ),
+            ],
+          ),
+          // 1.25 T24: la cifra «Ant» es la del MISMO
+          // corte que el % (antes era el mes anterior
+          // COMPLETO junto a un % calculado al corte: se
+          // veía «+32 %» con un «anterior» mayor que el
+          // actual). El mes completo queda como dato
+          // secundario, rotulado como tal.
+          Text(
+            'Ant. al mismo corte: ${fmt(m.anteriorMTD)}',
+            style: AppTexto.minuscula.copyWith(color: AppColores.textoSecundario(context)),
+          ),
+          if (m.anteriorTotal != m.anteriorMTD)
             Text(
-              'Ant. al mismo corte: ${fmt(m.anteriorMTD)}',
+              'Mes anterior completo: ${fmt(m.anteriorTotal)}',
               style: AppTexto.minuscula.copyWith(color: AppColores.textoSecundario(context)),
             ),
-            if (m.anteriorTotal != m.anteriorMTD)
-              Text(
-                'Mes anterior completo: ${fmt(m.anteriorTotal)}',
-                style: AppTexto.minuscula.copyWith(color: AppColores.textoSecundario(context)),
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }
