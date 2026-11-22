@@ -370,6 +370,14 @@ void main() {
   final servidor = _ServidorFalso();
 
   setUpAll(() async {
+    // H-14 (Argón 1.38): el fixture de entrada vive
+    // fuera del repo, por ruta absoluta; si la carpeta
+    // no está (otra máquina, carpeta movida), la
+    // batería debe decirlo aquí y no caer después con
+    // un error críptico al copiar el fixture.
+    expect(Directory(_dirFixture).existsSync(), isTrue,
+        reason: 'falta la carpeta del fixture de la '
+            'actualización 1.35: $_dirFixture');
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
