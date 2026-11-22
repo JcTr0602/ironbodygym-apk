@@ -710,8 +710,7 @@ class _VentaSuplementoScreenState
         // más alto que el tope del AlertDialog en pantallas
         // bajas o con texto grande y el comprobante se recortaba
         // en silencio (en el banco: desborde de 58 px a 800×600).
-        contenido: SingleChildScrollView(
-          child: Column(
+        contenido: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -744,7 +743,6 @@ class _VentaSuplementoScreenState
             ],
             ],
           ),
-        ),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
