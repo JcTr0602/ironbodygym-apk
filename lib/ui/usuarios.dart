@@ -213,7 +213,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
         context,
         titulo: 'Eliminar usuario',
         mensaje:
-            '¿Eliminar a "$username"? Perderá acceso inmediatamente.',
+            // 1.39 (G-A-47): la acción solo ENCOLA la op
+            // admin_usuario (+ push sin esperar): sin
+            // conexión el usuario sigue activo hasta que
+            // la orden suba y se aplique.
+            '¿Eliminar a "$username"? Perderá acceso en cuanto la orden se sincronice.',
         aceptar: 'Eliminar',
         peligro: true,
         icono: Icons.delete_outline_rounded,
