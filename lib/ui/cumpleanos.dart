@@ -500,19 +500,12 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     if (mounted) {
       setState(() => _regaladosAnio.add(id));
     }
-    // d) WhatsApp con el mensaje del regalo (formato de FichaScreen).
+    // d) La felicitación del regalo (formato de FichaScreen).
     // #1 (Argón cumpleaños + regla de Jc): el regalo YA se aplicó
     // arriba; sin teléfono NO se devuelve en silencio: se avisa
     // para felicitar en persona.
     // 1.32 (D-1): también con el teléfono EFECTIVO.
     final waNum = telefonoEfectivoWa(c);
-    if (waNum.isEmpty) {
-      if (mounted) {
-        mostrarSnack(context, 'Regalo aplicado. Este cliente no tiene '
-                'teléfono: felicítalo en persona.', significado: SignificadoChip.exito);
-      }
-      return;
-    }
     if (!mounted) {
       return;
     }
@@ -536,6 +529,12 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // del sistema con ESTE mismo mensaje canónico de
     // acompañamiento (no el _mensajeRegalo de la ficha: son
     // formatos distintos a propósito, excepción de Jc).
+    // ARGON-RESTO-B (B10): el selector de canal se ofrece
+    // TAMBIÉN sin teléfono — la tarjeta se comparte por la
+    // hoja del sistema y no necesita número; antes el flujo
+    // volvía en silencio tras el aviso y a un cliente sin
+    // teléfono nunca se le ofrecía la tarjeta desde esta
+    // pantalla (desde la ficha, sí).
     final via = await _elegirViaFelicitacion(nombre);
     if (!mounted) {
       return;
@@ -543,13 +542,22 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     if (via == null) {
       // «Ahora no»: el regalo quedó aplicado; la
       // felicitación se puede hacer en persona o luego.
+      // Sin teléfono se conserva el aviso de siempre.
+      if (waNum.isEmpty) {
+        mostrarSnack(context, 'Regalo aplicado. Este cliente no tiene '
+                'teléfono: felicítalo en persona.', significado: SignificadoChip.exito);
+      }
       return;
     }
     if (via == 'tarjeta') {
-      await compartirTarjetaRegaloCumple(
+      // B12: la tarjeta se arma con la fila FRESCA leída
+      // al aplicar (cli), no con la de cuando se abrió la
+      // pantalla: su foto y su pagado_hasta son los
+      // vigentes.
+      final compartio = await compartirTarjetaRegaloCumple(
         context,
         clienteId: id,
-        fila: c,
+        fila: cli.isNotEmpty ? cli.first : c,
         nombre: nombre,
         hastaFmt: _fechaLarga(nuevoHasta),
         anteriorFmt: (pagadoHastaActual != null &&
@@ -564,12 +572,26 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       // La marca «Felicitado» espera la misma confirmación
       // que la vía de texto (1.26 MEDIA 4): compartir la
       // tarjeta tampoco prueba que se envió.
-      if (await _confirmarEnvioWhatsApp(nombre,
-          detalle: 'La felicitación con tarjeta para $nombre '
-              'se compartió desde la hoja del sistema. Solo '
-              'se marca «Felicitado» si confirmas que la '
-              'enviaste.')) {
+      // B10: la confirmación solo se pide si la imagen se
+      // compartió de verdad — cerrar la previa sin
+      // compartir ya no pregunta afirmando que se
+      // compartió.
+      if (compartio &&
+          await _confirmarEnvioWhatsApp(nombre,
+              detalle: 'La felicitación con tarjeta para $nombre '
+                  'se compartió desde la hoja del sistema. Solo '
+                  'se marca «Felicitado» si confirmas que la '
+                  'enviaste.')) {
         await _setFelicitado(id, true);
+      }
+      return;
+    }
+    // Vía 'texto': sin teléfono no hay wa.me que abrir —
+    // el aviso de felicitar en persona, como siempre.
+    if (waNum.isEmpty) {
+      if (mounted) {
+        mostrarSnack(context, 'Regalo aplicado. Este cliente no tiene '
+                'teléfono: felicítalo en persona.', significado: SignificadoChip.exito);
       }
       return;
     }

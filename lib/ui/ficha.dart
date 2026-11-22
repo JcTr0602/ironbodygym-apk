@@ -133,7 +133,13 @@ bool mostrarFotoFicha({
 /// de Clientes: capturar sin esperar la foto la deja vacía):
 /// si la foto no decodifica a tiempo o falla, la tarjeta
 /// sale con el logo, nunca con el hueco.
-Future<void> compartirTarjetaRegaloCumple(
+///
+/// ARGON-RESTO-B (B10): devuelve si la imagen se compartió
+/// de verdad por la hoja del sistema (el bool de
+/// mostrarCompartirTarjetaWa): quien llama decide con eso
+/// si pedir la confirmación de envío. La ficha lo espera
+/// sin usar el dato; Cumpleaños lo usa.
+Future<bool> compartirTarjetaRegaloCumple(
   BuildContext context, {
   required int clienteId,
   required Map<String, dynamic>? fila,
@@ -170,15 +176,27 @@ Future<void> compartirTarjetaRegaloCumple(
     }
   }
   if (foto != null && context.mounted) {
+    // ARGON-RESTO-B (B8): el fallo de DECODIFICACIÓN se
+    // lee del callback onError, como fijó el patrón de
+    // la casa en C16 — precacheImage NO siempre completa
+    // su Future con error ante un archivo corrupto: el
+    // fallo se reporta como FlutterError y el try/catch
+    // solo no basta para cumplir el contrato «foto que
+    // no decodifica = tarjeta con el logo».
+    var precargaFallo = false;
     try {
-      await precacheImage(FileImage(foto), context)
-          .timeout(const Duration(seconds: 3));
+      await precacheImage(
+        FileImage(foto),
+        context,
+        onError: (_, __) => precargaFallo = true,
+      ).timeout(const Duration(seconds: 3));
     } catch (_) {
-      foto = null;
+      precargaFallo = true;
     }
+    if (precargaFallo) foto = null;
   }
-  if (!context.mounted) return;
-  await mostrarCompartirTarjetaWa(
+  if (!context.mounted) return false;
+  return mostrarCompartirTarjetaWa(
     context,
     tarjeta: TarjetaWaRegaloCumple(
       nombre: nombre,
@@ -1927,6 +1945,19 @@ class _FichaScreenState extends State<FichaScreen> {
       await _reenviarWhatsApp();
       return;
     }
+    // ARGON-RESTO-B (B7): el candado se RECONSULTA en la
+    // BD al entrar al flujo. _regaloAnio es la foto de
+    // cuando se cargó la ficha: si el regalo se aplicó
+    // entretanto desde la pantalla de Cumpleaños con
+    // esta ficha abierta, la foto no lo ve y el flujo
+    // aplicaría el regalo DOS veces. Cumpleaños ya
+    // re-chequeaba antes de aplicar; la ficha, no.
+    _regaloAnio = await _regaloDelAnio(widget.clienteId);
+    if (!mounted) return;
+    if (_regaloAnio != null) {
+      await _reenviarWhatsApp();
+      return;
+    }
     final nombre = '${c['nombre'] ?? ''}';
     final pagadoHastaActual = c['pagado_hasta'] as String?;
     // Calcula el nuevo vencimiento localmente (30 días desde lo vigente).
@@ -2123,7 +2154,15 @@ class _FichaScreenState extends State<FichaScreen> {
     final mensaje = _mensajeRegalo(
         nombre: nombre, hastaFmt: hastaFmt, anteriorFmt: anteriorFmt);
     if (!mounted) return;
-    await showDialog<void>(
+    // ARGON-RESTO-B (B7): el diálogo devuelve la ELECCIÓN
+    // y el compartir se espera AQUÍ, dentro del flujo del
+    // regalo: el candado _regaloEnCurso sigue puesto
+    // durante todo el compartir. Antes el botón cerraba
+    // el diálogo primero y compartía después: el await
+    // del showDialog se resolvía al cerrar, el flujo
+    // terminaba y la bandera caía mientras la tarjeta
+    // aún leía la BD y precargaba la foto.
+    final eleccion = await showDialog<String>(
       context: context,
       builder: (ctx) => _DialogoWhatsAppRegalo(
         mensaje: mensaje,
@@ -2132,14 +2171,17 @@ class _FichaScreenState extends State<FichaScreen> {
         alAbrir: (telCrudo) => _abrirWhatsAppRegalo(telCrudo, mensaje),
         // CAMPO-G17: la felicitación también puede salir con
         // su tarjeta póster (imagen + este mismo texto).
-        alCompartirTarjeta: () => _compartirTarjetaRegalo(
-          nombre: nombre,
-          hastaFmt: hastaFmt,
-          anteriorFmt: anteriorFmt,
-          mensaje: mensaje,
-        ),
+        conTarjeta: true,
       ),
     );
+    if (eleccion == 'tarjeta' && mounted) {
+      await _compartirTarjetaRegalo(
+        nombre: nombre,
+        hastaFmt: hastaFmt,
+        anteriorFmt: anteriorFmt,
+        mensaje: mensaje,
+      );
+    }
   }
 
   /// Abre WhatsApp con el mensaje del regalo al número tecleado
@@ -6250,18 +6292,22 @@ class _DialogoWhatsAppRegalo extends StatefulWidget {
     required this.telefonoInicial,
     required this.alCopiar,
     required this.alAbrir,
-    this.alCompartirTarjeta,
+    this.conTarjeta = false,
   });
   final String mensaje;
   final String telefonoInicial;
   final VoidCallback alCopiar;
   final Future<bool> Function(String telCrudo) alAbrir;
 
-  /// CAMPO-G17: enviar la felicitación CON su tarjeta
-  /// póster (imagen + el mismo texto) por la hoja de
-  /// compartir del sistema. Opcional: sin él, el diálogo es
-  /// el de siempre (solo texto por wa.me).
-  final Future<void> Function()? alCompartirTarjeta;
+  /// CAMPO-G17: ofrecer «Enviar con tarjeta 🎂» — la
+  /// felicitación CON su tarjeta póster (imagen + el
+  /// mismo texto) por la hoja de compartir del sistema.
+  /// ARGON-RESTO-B (B7): el botón NO comparte desde el
+  /// diálogo: cierra devolviendo 'tarjeta' y quien abrió
+  /// el diálogo ejecuta el compartir DENTRO de su flujo
+  /// (con el candado del regalo puesto). Sin la oferta,
+  /// el diálogo es el de siempre (solo texto por wa.me).
+  final bool conTarjeta;
 
   @override
   State<_DialogoWhatsAppRegalo> createState() => _DialogoWhatsAppRegaloState();
@@ -6306,16 +6352,16 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
             // comparte por la hoja del sistema (wa.me no
             // adjunta imágenes); el camino de solo texto
             // («Abrir WhatsApp») queda como alternativa.
-            if (widget.alCompartirTarjeta != null) ...[
+            // B7: el botón devuelve la elección ('tarjeta')
+            // y el compartir lo ejecuta el flujo del
+            // regalo, con su candado puesto.
+            if (widget.conTarjeta) ...[
               const SizedBox(height: 12),
               BotonSecundario(
                 texto: 'Enviar con tarjeta 🎂',
                 icono: Icons.image_rounded,
-                onPressed: () async {
-                  final compartir = widget.alCompartirTarjeta!;
-                  Navigator.of(context).pop();
-                  await compartir();
-                },
+                onPressed: () =>
+                    Navigator.of(context).pop('tarjeta'),
               ),
             ],
           ],
@@ -6325,7 +6371,7 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
         TextButton(
           onPressed: () {
             Clipboard.setData(ClipboardData(text: widget.mensaje));
-            Navigator.of(context).pop();
+            Navigator.of(context).pop('copiado');
             widget.alCopiar();
           },
           child: const Text('Copiar mensaje'),
@@ -6342,7 +6388,9 @@ class _DialogoWhatsAppRegaloState extends State<_DialogoWhatsAppRegalo> {
               }
               return;
             }
-            if (context.mounted) Navigator.of(context).pop();
+            if (context.mounted) {
+              Navigator.of(context).pop('whatsapp');
+            }
           },
           expandido: false,
         ),
