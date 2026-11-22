@@ -6535,18 +6535,24 @@ class SyncEngine {
           resultadoJson = jsonEncode(rec.resultado);
         } catch (_) {}
       }
+      // 1.38 (H-BANCO-01, c2′): un cierre 'aplicada' puede ser
+      // SIN ESCRITURA (duplicado heurístico, casa_sin_cargo,
+      // sin_cambios del regalo): el servidor no escribió nada
+      // y el vencimiento optimista quedaría fantasma para
+      // siempre. Se reconcilia desde el propio resultado
+      // ANTES de confirmar: si el proceso muriera entre la
+      // confirmación y la reconciliación, la op ya sería
+      // terminal y la reconciliación se perdería; antes de
+      // confirmar, la op sigue en vuelo y el siguiente
+      // barrido la reprocesa (la reconciliación es
+      // idempotente por sus guardas).
+      await _reconciliarCierreSinEscritura(op, rec);
       await _db.confirmarOpAplicada(
         uuid,
         resultadoJson: resultadoJson,
         incidenciaId: incidenciaId,
         tablaOptimista: tablaOptimista,
       );
-      // 1.38 (H-BANCO-01, c2′): un cierre 'aplicada' puede ser
-      // SIN ESCRITURA (duplicado heurístico, casa_sin_cargo,
-      // sin_cambios del regalo): el servidor no escribió nada
-      // y el vencimiento optimista quedaría fantasma para
-      // siempre. Se reconcilia desde el propio resultado.
-      await _reconciliarCierreSinEscritura(op, rec);
       return true;
     }
     if (rec.estado == 'rechazada' ||
