@@ -1,0 +1,368 @@
+/// H-BANCO-01 (c2′, adjudicación del 2026-11-21): los cierres
+/// SIN ESCRITURA del servidor no dejan vencimiento fantasma.
+///
+/// - Caso 1 (gemelo del test especificado en la adjudicación):
+///   un pago_mensual offline con parche optimista cierra con el
+///   sobre necesita_revision de (c1) → la op queda en revisión,
+///   el pagado_hasta vuelve al autoritativo y no queda sello de
+///   procedencia residual.
+/// - Caso 2: regalar_mes_cumpleanos cierra 'aplicada' con
+///   sin_cambios → los +30 optimistas se revierten DESDE EL
+///   RESULTADO y la meta anual queda coherente (el año sí
+///   quedó regalado, con la fecha verdadera).
+/// - Caso 3: pago_mensual sobre cliente Casa cierra 'aplicada'
+///   con casa_sin_cargo → el espejo se reconcilia desde el
+///   resultado y el cliente queda anotado para el refresco
+///   puntual (red de seguridad: el flag Casa vive más allá
+///   del vencimiento).
+/// - Caso 4: la traducción de «Qué falló» del motivo nuevo.
+/// - Caso 5 (guarda): un cierre 'aplicada' NORMAL (el pago sí
+///   nació) no toca ni el vencimiento ni el sello.
+/// - Caso 6 (guarda): si la procedencia es de OTRA op, la
+///   reconciliación no pisa y pide la re-descarga completa.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/errores_sync.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/sync.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+Future<Database> _abrirDbVacia() async {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+  SharedPreferences.setMockInitialValues({});
+  final dir = await getDatabasesPath();
+  final dbPath = p.join(dir, 'test_hbanco01_c2.db');
+  try {
+    await File(dbPath).delete();
+  } catch (_) {}
+  await LocalDb.resetParaTest();
+  return LocalDb.instance.db;
+}
+
+int _seq = 9100;
+
+Future<void> _espejoCliente(
+    Database db, int cid, String pagadoHasta) async {
+  await db.insert('clientes', {
+    'id': cid,
+    'data': jsonEncode({
+      'id': cid,
+      'nombre': 'Cliente HBanco01 $cid',
+      'pagado_hasta': pagadoHasta,
+    }),
+    'sync_seq': _seq++,
+  });
+}
+
+/// Pinta el optimista como lo hacen el preview de cobro y las
+/// pantallas del regalo: espejo + sello de procedencia + op en
+/// la cola ya enviada.
+Future<void> _pintarOptimista(
+  Database db, {
+  required String uuid,
+  required String tipo,
+  required Map<String, dynamic> payload,
+  required int cid,
+  required String optimista,
+}) async {
+  await LocalDb.instance.updateMirrorPagadoHasta(cid, optimista);
+  await LocalDb.instance.registrarProcedenciaPago(cid, uuid);
+  await db.insert('ops_queue', {
+    'op_uuid': uuid,
+    'tipo': tipo,
+    'payload': jsonEncode(payload),
+    'estado': 'enviada',
+    'creada_ts': '2026-11-21T10:00:00-04:00',
+  });
+}
+
+Future<Map<String, dynamic>> _filaCliente(int cid) async {
+  final filas = await LocalDb.instance.mirrorPorIds('clientes', [cid]);
+  return filas.single;
+}
+
+Future<String> _estadoOp(Database db, String uuid) async {
+  final ops = await db.query('ops_queue',
+      columns: ['estado'], where: 'op_uuid=?', whereArgs: [uuid]);
+  return '${ops.single['estado']}';
+}
+
+const _motivoC1 =
+    'Cobro repetido el mismo día: ya hay un pago igual de este '
+    'cliente hoy y no se cobró dos veces; lo está revisando el '
+    'dueño';
+
+void main() {
+  LocalDb.nombreArchivoDbForzado = 'test_hbanco01_c2.db';
+
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'dummy');
+  });
+
+  test('Caso 1: pago_mensual con el sobre necesita_revision de '
+      '(c1) revierte el vencimiento y no deja sello', () async {
+    final db = await _abrirDbVacia();
+    const cid = 501;
+    const uuid = 'hbanco01-caso1';
+    await _espejoCliente(db, cid, '2026-11-20');
+    await _pintarOptimista(
+      db,
+      uuid: uuid,
+      tipo: 'pago_mensual',
+      payload: {
+        'cliente_id': cid,
+        'monto': 2000,
+        'metodo': 'efectivo',
+        'periodo': 'mensual',
+        'meses': 1,
+        'fecha': '2026-11-21',
+        'pagado_hasta': '2026-12-20',
+        'pagado_hasta_anterior': '2026-11-20',
+      },
+      cid: cid,
+      optimista: '2026-12-20',
+    );
+
+    await SyncEngine.instance.barridoConfirmacion(
+      verificar: (uuids) async => {
+        for (final u in uuids)
+          u: (
+            estado: 'necesita_revision',
+            resultado: {
+              'ok': false,
+              'error': _motivoC1,
+              'necesita_revision': true,
+              'resultado': {
+                'cliente_id': cid,
+                'pagado_hasta': '2026-11-20',
+                'monto': 2000.0,
+                'duplicado': true,
+              },
+            },
+            error: _motivoC1,
+          ),
+      },
+    );
+
+    expect(await _estadoOp(db, uuid), 'necesita_revision');
+    final fila = await _filaCliente(cid);
+    expect(fila['pagado_hasta'], '2026-11-20',
+        reason: 'el vencimiento vuelve al autoritativo en el acto');
+    expect(fila['ultimo_pago_op_uuid'], isNull,
+        reason: 'sin sello de procedencia residual de la op muerta');
+    final ops = await db.query('ops_queue',
+        columns: ['error'], where: 'op_uuid=?', whereArgs: [uuid]);
+    expect('${ops.single['error']}', contains('Cobro repetido'),
+        reason: 'el motivo de (c1) queda guardado para «Qué falló»');
+    await db.close();
+  });
+
+  test('Caso 2: regalar_mes_cumpleanos aplicada con sin_cambios '
+      'revierte los +30 desde el resultado y la meta queda '
+      'coherente', () async {
+    final db = await _abrirDbVacia();
+    const cid = 502;
+    const uuid = 'hbanco01-caso2';
+    await _espejoCliente(db, cid, '2026-11-25');
+    await _pintarOptimista(
+      db,
+      uuid: uuid,
+      tipo: 'regalar_mes_cumpleanos',
+      payload: {'cliente_id': cid, 'fecha': '2026-11-21'},
+      cid: cid,
+      optimista: '2026-12-25',
+    );
+    await LocalDb.instance.setMeta(
+        'regalo_cumple_${cid}_2026',
+        jsonEncode({'anterior': '2026-11-25', 'nuevo': '2026-12-25'}));
+
+    await SyncEngine.instance.barridoConfirmacion(
+      verificar: (uuids) async => {
+        for (final u in uuids)
+          u: (
+            estado: 'aplicada',
+            resultado: {
+              'ok': true,
+              'resultado': {
+                'sin_cambios': true,
+                'motivo': 'regalo_anual_existente',
+                'pagado_hasta': '2026-12-20',
+              },
+            },
+            error: null,
+          ),
+      },
+    );
+
+    expect(await _estadoOp(db, uuid), 'aplicada');
+    final fila = await _filaCliente(cid);
+    expect(fila['pagado_hasta'], '2026-12-20',
+        reason: 'el autoritativo del resultado, no el +30 pintado');
+    expect(fila['ultimo_pago_op_uuid'], isNull,
+        reason: 'el sello nombraba a una op que no escribió nada');
+    final metaCruda =
+        await LocalDb.instance.getMeta('regalo_cumple_${cid}_2026');
+    final meta = jsonDecode(metaCruda!) as Map<String, dynamic>;
+    expect(meta['nuevo'], '2026-12-20',
+        reason: 'la meta anual conserva el año regalado con la '
+            'fecha verdadera');
+    expect(meta['anterior'], '2026-11-25');
+    await db.close();
+  });
+
+  test('Caso 3: pago_mensual aplicada con casa_sin_cargo '
+      'reconcilia desde el resultado y anota el refresco '
+      'puntual', () async {
+    final db = await _abrirDbVacia();
+    const cid = 503;
+    const uuid = 'hbanco01-caso3';
+    await _espejoCliente(db, cid, '2026-11-20');
+    await _pintarOptimista(
+      db,
+      uuid: uuid,
+      tipo: 'pago_mensual',
+      payload: {
+        'cliente_id': cid,
+        'monto': 2000,
+        'metodo': 'efectivo',
+        'periodo': 'mensual',
+        'meses': 1,
+        'fecha': '2026-11-21',
+        'pagado_hasta': '2026-12-20',
+        'pagado_hasta_anterior': '2026-11-20',
+      },
+      cid: cid,
+      optimista: '2026-12-20',
+    );
+
+    await SyncEngine.instance.barridoConfirmacion(
+      verificar: (uuids) async => {
+        for (final u in uuids)
+          u: (
+            estado: 'aplicada',
+            resultado: {
+              'ok': true,
+              'resultado': {
+                'cliente_id': cid,
+                'casa_sin_cargo': true,
+                'pagado_hasta': '2026-11-20',
+              },
+            },
+            error: null,
+          ),
+      },
+    );
+
+    expect(await _estadoOp(db, uuid), 'aplicada');
+    final fila = await _filaCliente(cid);
+    expect(fila['pagado_hasta'], '2026-11-20',
+        reason: 'Casa no se cobró: el vencimiento pintado se va');
+    expect(fila['ultimo_pago_op_uuid'], isNull);
+    expect(
+        SyncEngine.instance.refrescoSinEscrituraPendientesParaTest,
+        contains(cid),
+        reason: 'el flag Casa vive más allá del vencimiento: '
+            'queda anotado el refresco puntual de fin de ciclo');
+    await db.close();
+  });
+
+  test('Caso 4: «Qué falló» traduce el motivo de (c1)', () {
+    final e = explicacionOp(
+        estado: 'necesita_revision', error: _motivoC1);
+    expect(e.motivo,
+        'Cobro repetido el mismo día: lo está revisando el dueño.');
+    expect(e.accion, contains('La decide el dueño'));
+  });
+
+  test('Caso 5 (guarda): un cierre aplicada normal no toca el '
+      'vencimiento ni el sello', () async {
+    final db = await _abrirDbVacia();
+    const cid = 504;
+    const uuid = 'hbanco01-caso5';
+    await _espejoCliente(db, cid, '2026-11-20');
+    await _pintarOptimista(
+      db,
+      uuid: uuid,
+      tipo: 'pago_mensual',
+      payload: {
+        'cliente_id': cid,
+        'monto': 2000,
+        'metodo': 'efectivo',
+        'periodo': 'mensual',
+        'meses': 1,
+        'fecha': '2026-11-21',
+        'pagado_hasta': '2026-12-20',
+        'pagado_hasta_anterior': '2026-11-20',
+      },
+      cid: cid,
+      optimista: '2026-12-20',
+    );
+
+    await SyncEngine.instance.barridoConfirmacion(
+      verificar: (uuids) async => {
+        for (final u in uuids)
+          u: (
+            estado: 'aplicada',
+            resultado: {
+              'ok': true,
+              'resultado': {
+                'cliente_id': cid,
+                'pagado_hasta': '2026-12-20',
+                'monto': 2000.0,
+              },
+            },
+            error: null,
+          ),
+      },
+    );
+
+    expect(await _estadoOp(db, uuid), 'aplicada');
+    final fila = await _filaCliente(cid);
+    expect(fila['pagado_hasta'], '2026-12-20');
+    expect(fila['ultimo_pago_op_uuid'], uuid,
+        reason: 'el pago SÍ nació: su sello es correcto y se queda');
+    await db.close();
+  });
+
+  test('Caso 6 (guarda): procedencia de otra op → no pisa y '
+      'pide la re-descarga completa', () async {
+    final db = await _abrirDbVacia();
+    const cid = 505;
+    await _espejoCliente(db, cid, '2026-11-20');
+    // Otra op posterior ya pintó su vencimiento y su sello.
+    await LocalDb.instance.updateMirrorPagadoHasta(cid, '2027-01-19');
+    await LocalDb.instance
+        .registrarProcedenciaPago(cid, 'op-posterior');
+    final desenlace = await LocalDb.instance
+        .reconciliarPagadoHastaSinEscrituraDeOp(
+      {
+        'op_uuid': 'op-vieja',
+        'tipo': 'pago_mensual',
+        'payload': jsonEncode({
+          'cliente_id': cid,
+          'pagado_hasta': '2026-12-20',
+          'pagado_hasta_anterior': '2026-11-20',
+        }),
+      },
+      {'duplicado': true, 'pagado_hasta': '2026-11-20'},
+    );
+    expect(desenlace, 'ajeno');
+    final fila = await _filaCliente(cid);
+    expect(fila['pagado_hasta'], '2027-01-19',
+        reason: 'el vencimiento vigente es de la op posterior');
+    expect(fila['ultimo_pago_op_uuid'], 'op-posterior');
+    expect(
+        await LocalDb.instance.getMeta('forzar_redescarga_clientes'),
+        '1');
+    await db.close();
+  });
+}
