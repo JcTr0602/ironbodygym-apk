@@ -147,9 +147,16 @@ void main() {
       final fuente = File('lib/sync.dart').readAsStringSync();
       // entregas: id local = op_uuid (la RPC devuelve
       // rid = op_uuid desde la Oleada 1).
+      // 1.38 (adjudicación de suite, fase 2): el pin sigue
+      // a la forma compuesta — argonfix-usd-app (BD v77)
+      // extendió la misma regla a la gemela USD del
+      // espejo partido por moneda; la garantía (op_uuid
+      // como id local de AMBOS espejos de entregas) se
+      // conserva y crece.
       expect(
           fuente,
-          contains("final id = tabla == 'espejo_entregas_efectivo'\n"
+          contains("final id = tabla == 'espejo_entregas_efectivo' ||\n"
+              "              tabla == 'espejo_entregas_efectivo_usd'\n"
               "          ? '\${m['op_uuid'] ?? ''}'"),
           reason: 'si el conversor dejara de guardar op_uuid '
               'como id local, el manifiesto de entregas '
