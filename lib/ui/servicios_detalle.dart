@@ -368,8 +368,7 @@ Future<void> mostrarDetalleVentaServicio(
     builder: (ctx) => DialogoApp(
       titulo: esReverso ? 'Reverso · $tipoTxt' : tipoTxt,
       iconoTitulo: esReverso ? Icons.undo_rounded : Icons.bolt_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -472,7 +471,6 @@ Future<void> mostrarDetalleVentaServicio(
             ],
           ],
         ),
-      ),
       acciones: [
         // Una venta aún en cola no se revierte (no tiene id de
         // espejo): se deshace al vender, en sus 15 s.
