@@ -1,6 +1,7 @@
 /// Tests de H-08 (1.23, espejo por rol) — parte pura:
-/// - tablas activas por rol: 42 admin / 30 entrenador (las 12
-///   del Grupo 1 resuelto fuera; nomina_bonos NO es Grupo 1).
+/// - tablas activas por rol: 43 admin / 30 entrenador (las 13
+///   del Grupo 1 resuelto fuera — la 1.38 suma la gemela USD
+///   de entregas al Grupo 1; nomina_bonos NO es Grupo 1).
 ///   Eran 39/28 hasta la 1.28; la 1.29 (Oleada 4, FB-09) suma
 ///   solicitudes_relleno, que baja a AMBOS roles; y el ajuste
 ///   H-02 de Argón al código de la 1.29 saca 'gastos' del
@@ -22,14 +23,18 @@ import 'package:ironbody_gym/sync.dart';
 
 void main() {
   group('H-08: tablas activas por rol', () {
-    test('admin/dueño: las 42 (41 + cliente_congelaciones)', () {
+    test('admin/dueño: las 43 (42 + la gemela USD)', () {
       // 1.30 (D2, GEN-10): el pull suma el espejo solo-dueño
       // avisos_vistos (40 → 41 tablas activas para el dueño).
       // Congelación 0.5: el pull suma el espejo solo-dueño
       // cliente_congelaciones (41 → 42); los motivos pueden
       // traer datos de salud y NO bajan al staff.
+      // 1.38 (ARGON-USD-APP): el pull suma la gemela
+      // espejo_entregas_efectivo_usd (42 → 43), también
+      // solo-dueño (ver el Grupo 1 abajo).
       final t = SyncEngine.tablasEspejoActivasParaRol(true);
-      expect(t.length, 42);
+      expect(t.length, 43);
+      expect(t, contains('espejo_entregas_efectivo_usd'));
       expect(t, SyncEngine.tablasEspejo);
       expect(t, contains('solicitudes_relleno'));
       expect(t, contains('avisos_vistos'));
@@ -42,6 +47,11 @@ void main() {
         'servicio_compras',
         'suplemento_ajustes',
         'espejo_entregas_efectivo',
+        // 1.38 (ARGON-USD-APP): la gemela USD del libro de
+        // entregas es solo-dueño como la CUP (su RLS en el
+        // servidor es h08_solo_dueno): el entrenador no la
+        // descarga.
+        'espejo_entregas_efectivo_usd',
         'diferencias_caja',
         'espejo_tarifas_especiales',
         'espejo_recordatorio_config',
@@ -56,10 +66,10 @@ void main() {
         // por la RPC congelacion_vigente_staff, sin motivo.
         'cliente_congelaciones',
       });
-      expect(LocalDb.tablasProhibidasEntrenador.length, 12);
+      expect(LocalDb.tablasProhibidasEntrenador.length, 13);
     });
 
-    test('entrenador: 42 − 12 = 30, sin ninguna del Grupo 1', () {
+    test('entrenador: 43 − 13 = 30, sin ninguna del Grupo 1', () {
       final t = SyncEngine.tablasEspejoActivasParaRol(false);
       expect(t.length, 30);
       // FB-09: sus propias solicitudes SÍ le bajan.
@@ -120,14 +130,14 @@ void main() {
           LocalDb.tablasConWatermark);
     });
 
-    test('entrenador: fuera el Grupo 1 que lleva watermark (10)', () {
+    test('entrenador: fuera el Grupo 1 que lleva watermark (11)', () {
       final admin = LocalDb.tablasConWatermarkParaRol(true);
       final ent = LocalDb.tablasConWatermarkParaRol(false);
       for (final t in ent) {
         expect(LocalDb.tablasProhibidasEntrenador.contains(t), isFalse,
             reason: t);
       }
-      // 10 de las 12 del Grupo 1 están en tablasConWatermark
+      // 11 de las 13 del Grupo 1 están en tablasConWatermark
       // (GEN-10 suma avisos_vistos, que sí lleva watermark);
       // espejo_gympedia_borradores está exenta de antemano y
       // cliente_congelaciones también (secuencia propia: no
@@ -135,7 +145,10 @@ void main() {
       // (Hasta el ajuste H-02 eran 10 de 11: 'gastos' salió
       // del Grupo 1 y su watermark ya cuenta para el
       // entrenador, como el de nomina_bonos.)
-      expect(admin.length - ent.length, 10);
+      // 1.38 (ARGON-USD-APP): la gemela USD entra en el
+      // Grupo 1 Y en tablasConWatermark (cursor propio):
+      // la diferencia pasa de 10 a 11.
+      expect(admin.length - ent.length, 11);
       expect(ent, contains('nomina_bonos'));
       expect(ent, contains('gastos'));
       expect(ent, contains('clientes'));

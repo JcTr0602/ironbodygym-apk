@@ -495,9 +495,17 @@ void main() {
       // llegan por el isolate en tiempo REAL y la zona fake
       // de testWidgets las recoge al bombear. Bucle acotado:
       // ventanas reales cortas + bombeo, hasta que el
-      // esperado se pinte (máx. ~6 s).
+      // esperado se pinte.
+      // 1.38 (integración): el tope sube de 12 a 40 vueltas
+      // — pendienteArqueo ahora encadena también la resta
+      // del libro USD fusionado (ARGON-USD-APP 3.1) y la
+      // cadena de lecturas ffi es más larga que la de la
+      // 1.37.1; con 12 vueltas la carga no aterrizaba en
+      // esta zona y la etiqueta no llegaba a pintarse
+      // (medido: con 40 la hoja pinta y el test pasa; el
+      // bucle sale en cuanto pinta, el tope no es espera).
       var pintado = false;
-      for (var i = 0; i < 12 && !pintado; i++) {
+      for (var i = 0; i < 40 && !pintado; i++) {
         await tester.runAsync(() => Future<void>.delayed(
             const Duration(milliseconds: 500)));
         await tester.pump();
