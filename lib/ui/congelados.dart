@@ -262,15 +262,73 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
           significado: SignificadoChip.alerta);
       return;
     }
+    // (1.39 G-A-57) Antes de ofrecer la vía legada, mirar
+    // las pausas del cliente en el espejo, fresco: con una
+    // congelación APROBADA viva, encolar solo
+    // cambiar_estado dejaba la pausa aprobada en el
+    // servidor y sus días se materializaban sobre un
+    // cliente ya activo — esta lista decía «descongelado»
+    // y la bandeja de Congelaciones la seguía enseñando
+    // como aprobada. El espejo ilegible NO es «sin pausa»
+    // (triestado de la casa): sin poder comprobarlo no se
+    // descongela.
+    final pausas =
+        await CongelacionesService.instance.aprobadasDeCliente(id);
+    if (!mounted) return;
+    if (!pausas.ok) {
+      mostrarSnack(context,
+          'No se pudo comprobar si $nombre tiene una '
+          'congelación aprobada. Inténtalo de nuevo.',
+          significado: SignificadoChip.error);
+      return;
+    }
+    final aprobadas = pausas.datos;
+    final enCurso =
+        aprobadas.any((p) => p.enCursoEn(ahoraHabana()));
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Descongelar membresía',
-      mensaje: '¿Descongelar a $nombre?\n\n'
-          'Volverá a aparecer en las listas normales.',
-      aceptar: 'Descongelar',
+      mensaje: aprobadas.isEmpty
+          ? '¿Descongelar a $nombre?\n\n'
+              'Volverá a aparecer en las listas normales.'
+          : enCurso
+              ? '¿Descongelar a $nombre?\n\n'
+                  'Tiene una congelación en curso: al '
+                  'descongelar también se cierra. Los días '
+                  'congelados hasta ayer se le devuelven al '
+                  'sincronizar y desde hoy su mensualidad '
+                  'corre normal.'
+              : '¿Descongelar a $nombre?\n\n'
+                  'Tiene una congelación aprobada: al '
+                  'descongelar también se cierra y sus días '
+                  'se le devuelven al sincronizar; si aún no '
+                  'empezaba, se cancela con 0 días.',
+      aceptar: aprobadas.isEmpty ? 'Descongelar' : 'Descongelar y cerrar',
       icono: Icons.play_arrow_rounded,
     );
     if (ok != true || !mounted) return;
+    // Con pausa: PRIMERO el cierre por la vía oficial (la
+    // misma RPC de la bandeja y de la ficha). Si el cierre
+    // falla NO se encola cambiar_estado: el cliente sigue
+    // congelado y la pausa viva — las dos pantallas siguen
+    // de acuerdo y el dueño puede reintentar.
+    if (aprobadas.isNotEmpty) {
+      final cierre = await CongelacionesService.instance
+          .cerrarAprobadas(aprobadas,
+              cerradoPorNombre: AuthService().displayName);
+      if (!cierre.ok) {
+        AppLog.error('congelados', 'descongelar_cierre_fallo',
+            d: '${cierre.error ?? ''}');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo descongelar a $nombre. '
+              '${mensajeCerrarCongelacionFallido(cierre.error)}',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      if (!mounted) return;
+    }
     // (1.36 H-B4 136-878) éxito SOLO tras confirmar ambas
     // escrituras (encolar + espejo); un fallo se dice.
     try {
@@ -295,7 +353,11 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
       return;
     }
     if (mounted) {
-      mostrarSnack(context, '$nombre descongelado', significado: SignificadoChip.exito);
+      mostrarSnack(context,
+          aprobadas.isEmpty
+              ? '$nombre descongelado'
+              : '$nombre descongelado · congelación cerrada',
+          significado: SignificadoChip.exito);
       _cargar();
     }
   }
