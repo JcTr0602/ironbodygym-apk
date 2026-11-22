@@ -45,6 +45,11 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
   List<MarcaServidor> _marcas = const [];
   bool _cargando = true;
   bool _sinConexion = false;
+  // G-A-08 (1.39): el servidor respondió y rechazó (o la
+  // respuesta vino malformada) NO es «sin conexión»: se
+  // pinta el aviso neutro con Reintentar. La clasificación
+  // es la única de la casa: esErrorDeRed (errores_sync).
+  bool _errorServidor = false;
   int _generacion = 0;
   final Set<int> _verificando = <int>{};
   // 1.36 H-B2 (136-536): error de verificación POR MARCA, en
@@ -63,6 +68,7 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
       setState(() {
         _cargando = true;
         _sinConexion = false;
+        _errorServidor = false;
       });
     }
     try {
@@ -72,11 +78,15 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
         _marcas = marcas;
         _cargando = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted || gen != _generacion) return;
       setState(() {
         _cargando = false;
-        _sinConexion = true;
+        // G-A-08: se CLASIFICA antes de rotular — solo
+        // red/timeout es «sin conexión»; PostgrestException
+        // y StateError del servicio van al aviso neutro.
+        _sinConexion = esErrorDeRed(e);
+        _errorServidor = !_sinConexion;
       });
     }
   }
@@ -147,12 +157,15 @@ class _MarcasClienteScreenState extends State<MarcasClienteScreen> {
           if (_cargando)
             const CruceEstados(
                 estado: 'cargando', child: SkeletonLista(items: 3))
-          else if (_sinConexion) ...[
-            const AvisoEstado(
+          else if (_sinConexion || _errorServidor) ...[
+            AvisoEstado(
               tipo: TipoAviso.error,
-              texto: 'Sin conexión: las marcas viven en el '
-                  'servidor y no en este teléfono, así que no '
-                  'se pueden consultar ahora.',
+              texto: _sinConexion
+                  ? 'Sin conexión: las marcas viven en el '
+                      'servidor y no en este teléfono, así que no '
+                      'se pueden consultar ahora.'
+                  : 'No se pudieron consultar las marcas. '
+                      'Inténtalo de nuevo.',
             ),
             const SizedBox(height: AppEspacio.sm),
             Align(
