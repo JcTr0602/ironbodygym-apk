@@ -7756,10 +7756,28 @@ class SyncEngine {
   /// viva (o ante cualquier fallo de lectura) devuelve la
   /// fila del servidor intacta: la guarda nunca rompe la
   /// bajada, solo deja de pisar lo que aún no se confirmó.
+  ///
+  /// 1.39 (caza G-B, G-B-06): la guarda original cubría
+  /// solo esas llaves base y dejaba fuera otras con op
+  /// viva y reflejo optimista cuyo pisado sí mueve dinero
+  /// o privacidad. Se añaden LLAVES EXACTAS acotadas por
+  /// el TIPO de op viva de la entidad (mapa id → tipos):
+  /// clientes — `estado` (cambiar_estado/eliminar_cliente),
+  /// la familia `cuenta_casa` (cuenta_casa), `protegido`
+  /// (set_cliente_protegido) y `pagado_hasta`
+  /// (update_cliente_sensible); pagos — `monto`/`fecha`/
+  /// `metodo` (editar_pago). Las exactas mandan con el
+  /// estado local INCLUIDA la ausencia (copiar-o-borrar):
+  /// la «copiar si está» de las base no puede preservar
+  /// una llave que el reflejo quitó (la limpieza de
+  /// `pagado_hasta` resucitaba con el valor del servidor).
+  /// Las llaves de editar_cliente quedan fuera a
+  /// propósito: su ventana está adjudicada en ASYNC-09.
   Future<String> _fusionarOptimistaF18(String tabla, Object id,
-      String dataJsonServidor, Set<int> vivas) async {
+      String dataJsonServidor,
+      Map<int, Set<String>> vivasPorTipo) async {
     final idInt = id is int ? id : int.tryParse('$id');
-    if (idInt == null || !vivas.contains(idInt)) {
+    if (idInt == null || !vivasPorTipo.containsKey(idInt)) {
       return dataJsonServidor;
     }
     try {
@@ -7776,13 +7794,51 @@ class SyncEngine {
       final servidor = jsonDecode(dataJsonServidor);
       if (local is! Map || servidor is! Map) return dataJsonServidor;
       final fusion = Map<String, dynamic>.from(servidor);
-      final llaves = tabla == 'clientes'
+      var toco = false;
+      // Llaves base (F-18 original): copiar si la fila
+      // local las trae.
+      final llavesBase = tabla == 'clientes'
           ? const ['pagado_hasta', 'ultimo_pago_op_uuid']
           : const ['anulado'];
-      var toco = false;
-      for (final k in llaves) {
+      for (final k in llavesBase) {
         if (local.containsKey(k)) {
           fusion[k] = local[k];
+          toco = true;
+        }
+      }
+      // Llaves exactas (1.39, G-B-06): manda el estado
+      // local, incluida la ausencia.
+      final tipos = vivasPorTipo[idInt] ?? const <String>{};
+      final llavesExactas = <String>[
+        if (tabla == 'clientes') ...[
+          if (tipos.contains('cambiar_estado') ||
+              tipos.contains('eliminar_cliente'))
+            'estado',
+          if (tipos.contains('cuenta_casa')) ...[
+            'cuenta_casa',
+            'cuenta_casa_motivo',
+            'cuenta_casa_en',
+            'cuenta_casa_por',
+          ],
+          if (tipos.contains('set_cliente_protegido')) 'protegido',
+          if (tipos.contains('update_cliente_sensible'))
+            'pagado_hasta',
+        ] else if (tabla == 'pagos') ...[
+          if (tipos.contains('editar_pago')) ...[
+            'monto',
+            'fecha',
+            'metodo',
+          ],
+        ],
+      ];
+      for (final k in llavesExactas) {
+        if (local.containsKey(k)) {
+          if (!fusion.containsKey(k) || fusion[k] != local[k]) {
+            toco = true;
+          }
+          fusion[k] = local[k];
+        } else if (fusion.containsKey(k)) {
+          fusion.remove(k);
           toco = true;
         }
       }
@@ -8034,20 +8090,26 @@ class SyncEngine {
     } catch (_) {}
 
     // 1.32 (O2F2S, adjudicación F-18): guarda de ops vivas
-    // del commit por página — conjuntos de entidades con
-    // una op local aún sin confirmar, calculados UNA vez
-    // por bajada. Mientras la op viva, la fila del servidor
-    // se fusiona con las llaves optimistas locales en vez
-    // de pisarlas (el camino puntual refrescarMirrorCliente
-    // ya lo hacía; el camino por páginas no tenía red).
-    var vivasClientesF18 = const <int>{};
-    var vivasPagosF18 = const <int>{};
+    // del commit por página — entidades con una op local
+    // aún sin confirmar. Mientras la op viva, la fila del
+    // servidor se fusiona con las llaves optimistas locales
+    // en vez de pisarlas (el camino puntual
+    // refrescarMirrorCliente ya lo hacía; el camino por
+    // páginas no tenía red).
+    // 1.39 (G-B-06): los conjuntos planos pasaron a MAPAS
+    // por tipo de op (la fusión acota sus llaves exactas
+    // por tipo), y el cálculo inicial se complementa con
+    // un RECÁLCULO POR PÁGINA antes de fusionar cada
+    // página (ver la segunda pasada): esta foto de la
+    // apertura no ve las ops encoladas durante la bajada.
+    var vivasClientesF18 = const <int, Set<String>>{};
+    var vivasPagosF18 = const <int, Set<String>>{};
     try {
       if (tablas.contains('clientes')) {
-        vivasClientesF18 = await _db.clientesConOpViva();
+        vivasClientesF18 = await _db.clientesOpsVivasPorTipo();
       }
       if (tablas.contains('pagos')) {
-        vivasPagosF18 = await _db.pagosConOpViva();
+        vivasPagosF18 = await _db.pagosOpsVivasPorTipo();
       }
     } catch (_) {}
 
@@ -8634,6 +8696,27 @@ class SyncEngine {
                 }
               }
             }
+          }
+          // 1.39 (G-B-06): recálculo por página de la
+          // guarda F-18 para la tabla en curso. El cálculo
+          // inicial de la bajada es una foto de la
+          // apertura: una op encolada DURANTE una bajada
+          // larga (el usuario sigue trabajando con la app
+          // abierta) no existía en esa foto y su reflejo
+          // quedaba pisado por esta misma página al
+          // comitear. Recalcular justo antes de fusionar
+          // la página la mete en la guarda; si el
+          // recálculo falla, manda el mapa anterior (la
+          // guarda nunca rompe la bajada).
+          if (tabla == 'clientes') {
+            try {
+              vivasClientesF18 =
+                  await _db.clientesOpsVivasPorTipo();
+            } catch (_) {}
+          } else if (tabla == 'pagos') {
+            try {
+              vivasPagosF18 = await _db.pagosOpsVivasPorTipo();
+            } catch (_) {}
           }
           for (final p in prepsPagina) {
             final verif = verifs[p['id'] as Object];
