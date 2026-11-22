@@ -78,8 +78,7 @@ class _DialogoResolverDiferenciaState
     return DialogoApp(
           titulo: 'Resolver diferencia',
           iconoTitulo: Icons.task_alt_rounded,
-          contenido: SingleChildScrollView(
-            child: Column(
+          contenido: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -172,7 +171,6 @@ class _DialogoResolverDiferenciaState
                 ),
               ],
             ),
-          ),
           acciones: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
