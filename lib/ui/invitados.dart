@@ -4057,8 +4057,7 @@ class _DialogoAjustarClaveInvitadoState
     return DialogoApp(
       titulo: 'Ajustar acceso del invitado',
       iconoTitulo: Icons.key_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -4101,7 +4100,6 @@ class _DialogoAjustarClaveInvitadoState
             ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
