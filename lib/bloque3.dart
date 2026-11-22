@@ -1229,20 +1229,19 @@ class SolicitudesRellenoService {
 
   /// Pedir relleno del pomo propio (entrenador). NUNCA mueve
   /// dosis: solo encola la solicitud. Payload del contrato:
-  /// {suplemento_id, dosis_al_pedir} — dosis_al_pedir es el
-  /// saldo LOCAL que el entrenador ve al pedir (ya descuenta
-  /// sus ventas en cola); el servidor lo usa para detectar
-  /// la petición tardía (H-01). La identidad la pone el
-  /// servidor desde la sesión.
+  /// {suplemento_id} — desde la 1.39 (G-D-01) la app ya NO
+  /// conoce ni envía saldo alguno: la vista del servidor
+  /// recorta los contadores del pomo para el no-dueño, así
+  /// que ningún saldo es derivable en este teléfono. El
+  /// servidor calcula y guarda el saldo real al aplicar la
+  /// op (con sus libros completos) y con él resuelve la
+  /// petición tardía (H-01, ya en el servidor). La
+  /// identidad la pone el servidor desde la sesión.
   Future<void> pedir({
     required int suplementoId,
-    required int dosisAlPedir,
   }) async {
     if (suplementoId <= 0) {
       throw Exception('Suplemento no válido');
-    }
-    if (dosisAlPedir < 0) {
-      throw Exception('Saldo no válido');
     }
     // 1.36 H-C3 (136-1079, GF-119): idempotencia en el
     // servicio: una petición viva del mismo suplemento en
@@ -1264,7 +1263,6 @@ class SolicitudesRellenoService {
       tipo: kTipoOpSolicitarRelleno,
       payload: {
         'suplemento_id': suplementoId,
-        'dosis_al_pedir': dosisAlPedir,
       },
     );
     // 1.29 (ajuste de Argón al código, H-03): la petición

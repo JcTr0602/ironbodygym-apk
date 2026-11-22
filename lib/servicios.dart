@@ -1419,6 +1419,13 @@ Future<int> saldoPomoLocal(int pomoId, {DatabaseExecutor? txn}) async {
       await LocalDb.instance.allMirror('servicio_pomos', txn: txn);
   final pomo = pomos.where((l) => (l['id'] as num?)?.toInt() == pomoId);
   if (pomo.isEmpty) return 0;
+  // 1.39 (G-D-01): sin contadores en la fila espejo (vista
+  // recortada del no-dueño) el saldo no es derivable en
+  // este teléfono: se devuelve 0 («sin conocimiento»), no
+  // una cifra parcial. El único consumo que bloquea con
+  // este valor es el del dueño (registrarVentaServicio),
+  // y la fila del dueño siempre trae los contadores.
+  if (!pomo.first.containsKey('dosis_asignadas')) return 0;
   // 1.28 (M3-A11): ventas/salidas del pomo vía mirrorPorCampo
   // (filtradas en SQLite, con el mismo ejecutor) en vez de
   // decodificar los espejos enteros: esta lectura corre dentro
@@ -1467,15 +1474,25 @@ Future<List<Map<String, dynamic>>> pomosActivosLocal(
     }
     final id = (l['id'] as num?)?.toInt();
     if (id == null) continue;
-    final saldo = saldoPomoDesde(
-      pomo: l,
-      ventasEspejo:
-          ventas.where((v) => (v['pomo_id'] as num?)?.toInt() == id).toList(),
-      salidasEspejo: salidas
-          .where((s) => (s['pomo_id'] as num?)?.toInt() == id)
-          .toList(),
-      opsPendientes: ops,
-    );
+    // 1.39 (G-D-01): si la fila espejo NO trae los
+    // contadores (la vista del servidor los recorta para
+    // el no-dueño), el saldo es DESCONOCIDO en este
+    // teléfono y se publica como null — jamás como una
+    // cifra derivada de sumandos parciales (antes salía
+    // −(ventas+salidas), un número falso). El dueño
+    // siempre recibe los contadores: su saldo no cambia.
+    final saldo = l.containsKey('dosis_asignadas')
+        ? saldoPomoDesde(
+            pomo: l,
+            ventasEspejo: ventas
+                .where((v) => (v['pomo_id'] as num?)?.toInt() == id)
+                .toList(),
+            salidasEspejo: salidas
+                .where((s) => (s['pomo_id'] as num?)?.toInt() == id)
+                .toList(),
+            opsPendientes: ops,
+          )
+        : null;
     out.add({...l, 'saldo_local': saldo});
   }
   return out;

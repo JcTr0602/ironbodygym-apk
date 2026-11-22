@@ -2306,18 +2306,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   }
 
   /// 1.29 (Oleada 4, FB-09): pedir relleno del pomo
-  /// seleccionado. dosis_al_pedir = el saldo local que veo
-  /// (ya descuenta mis ventas en cola): es la referencia de
-  /// la petición tardía de H-01 en el servidor. Pedir NO
-  /// mueve dosis; el feedback es inmediato y el error se
-  /// enseña (nunca silencio).
+  /// seleccionado. Pedir NO mueve dosis; el feedback es
+  /// inmediato y el error se enseña (nunca silencio).
+  /// 1.39 (G-D-01): ya no se lee ni se envía el saldo local
+  /// — el teléfono del entrenador ya no lo conoce (la vista
+  /// del servidor recorta los contadores de su pomo); el
+  /// servidor calcula el saldo al aplicar la petición.
   Future<void> _pedirRelleno(Map<String, dynamic> pomo) async {
     if (_pidiendoRelleno) return;
     final supId = (pomo['suplemento_id'] as num?)?.toInt();
-    final saldo = (pomo['saldo_local'] as num?)?.toInt();
-    if (supId == null || saldo == null) {
-      // 1.36 H-B3 (136-726): sin suplemento o sin saldo el
-      // toque ya no muere en silencio: se avisa el porqué.
+    if (supId == null) {
+      // 1.36 H-B3 (136-726): sin suplemento el toque ya no
+      // muere en silencio: se avisa el porqué.
       _aviso(
           'A este pomo le falta información para pedir el relleno.',
           error: true);
@@ -2325,14 +2325,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     }
     // 1.30 (D3, UI130-15): pedir relleno pasa a confirmarse
     // en una HojaAccion (antes era acción directa al toque).
-    // Yunque B (YB-SER-02): la hoja NO enseña el saldo: el
-    // `saldo_local` de aquí es la cifra REAL derivada, no el
-    // centinela del pomo ciego, y pintarla («Saldo actual del
-    // pomo: 3 dosis») rompía la regla dura de Jc — el
-    // entrenador no ve cuántas dosis tiene su pomo. La banda
-    // que abre la hoja ya dice «menos de 5» sin cifra; la
-    // hoja se queda igual de ciega. dosis_al_pedir sigue
-    // viajando al servidor sin mostrarse.
+    // Yunque B (YB-SER-02): la hoja NO enseña el saldo —
+    // pintar «Saldo actual del pomo: 3 dosis» rompía la
+    // regla dura de Jc: el entrenador no ve cuántas dosis
+    // tiene su pomo. Desde la 1.39 (G-D-01) la ceguera es
+    // de datos, no solo de pantalla: el saldo ni siquiera
+    // viaja en la petición; el servidor lo calcula al
+    // aplicarla.
     final confirma = await showHojaIron<bool>(
       context,
       titulo: 'Pedir relleno',
@@ -2370,7 +2369,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     setState(() => _pidiendoRelleno = true);
     try {
       await SolicitudesRellenoService.instance
-          .pedir(suplementoId: supId, dosisAlPedir: saldo);
+          .pedir(suplementoId: supId);
       if (!mounted) return;
       setState(() {
         _pidiendoRelleno = false;

@@ -10698,10 +10698,19 @@ class LocalDb {
     // D-01 (cierre 1.23): 'servicio_pomos' NO está aquí a
     // propósito. La fila del pomo es OPERATIVA: la venta de
     // dosis del entrenador la lee localmente (pomosActivosLocal
-    // / _payloadVentaServicio) y sin ella no puede vender. Lo
-    // que el entrenador no debe ver es el CONTEO de dosis, y
-    // ese no vive en la fila del pomo: se deriva de
-    // 'servicio_lotes', que SÍ queda solo-dueño en esta lista.
+    // / _payloadVentaServicio) y sin ella no puede vender.
+    // Corrección 1.39 (G-D-01): el CONTEO sí vive en la fila
+    // del pomo (dosis_asignadas/dosis_repartidas son columnas
+    // de gym.db y viajan en su `data`); la ceguera no la da
+    // esta lista sino el SERVIDOR: la vista sync_servicio_
+    // pomos recorta ambas claves para el no-dueño (la tabla
+    // completa vive en raw_sync_servicio_pomos, legible solo
+    // por el dueño y el puente), así que el espejo del
+    // entrenador nunca las recibe y su saldo no es derivable
+    // en su teléfono. Ídem la solicitud de relleno: su
+    // dosis_al_pedir lo calcula el servidor al aplicar la
+    // op y la vista sync_solicitudes_relleno lo sirve NULL
+    // al no-dueño.
     'servicio_lotes',
     'servicio_compras',
     'suplemento_ajustes',

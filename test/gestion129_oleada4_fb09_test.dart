@@ -6,9 +6,13 @@
 /// 1. El puro fusiona espejo + ops en cola ('por_enviar') e
 ///    ignora payloads malformados y ops de otro tipo.
 /// 2. pedir() encola la op con el payload del contrato
-///    {suplemento_id, dosis_al_pedir}; mias() atribuye por la
-///    sesión; tengoPendientePara detecta la petición viva;
-///    pendientesParaDueno() lee solo el espejo pendiente.
+///    {suplemento_id} — desde la 1.39 (G-D-01) SIN saldo:
+///    el teléfono del entrenador ya no lo conoce (la vista
+///    del servidor recorta los contadores de su pomo) y el
+///    servidor calcula y guarda el saldo al aplicar la op;
+///    mias() atribuye por la sesión; tengoPendientePara
+///    detecta la petición viva; pendientesParaDueno() lee
+///    solo el espejo pendiente.
 /// 6. Ajuste H-03 de Argón al código de la 1.29: la petición
 ///    sigue VIVA con la op en 'enviada' o en 'error' (antes
 ///    solo 'pendiente': en vuelo desaparecía de «mías» y la
@@ -18,10 +22,11 @@
 ///    motor al encolar.
 /// 3. El espejo local nace con watermark 0 (sin heredar el
 ///    global: su descarga inicial no se salta).
-/// 4. Pantalla del entrenador: con el pomo bajo se ve
-///    «Pedir relleno»; al tocarlo la op queda encolada con
-///    el saldo local como dosis_al_pedir y la banda pasa a
-///    «Ya pediste relleno». La venta enseña IconoDosis ≥ 22.
+/// 4. Pantalla del entrenador: su pomo baja SIN contadores
+///    (vista recortada G-D-01) y aun así «Pedir relleno» se
+///    ve; al tocarlo la op queda encolada SIN saldo alguno
+///    y la banda pasa a «Ya pediste relleno». La venta
+///    enseña IconoDosis ≥ 22.
 /// 5. Pantalla del dueño: la sección lista la petición y
 ///    «Rellenar» abre el diálogo de ESE pomo; al rellenar,
 ///    la op reponer_pomo queda encolada y la petición se
@@ -37,6 +42,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/bloque3.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/servicios.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/iconos_propios.dart';
 import 'package:ironbody_gym/ui/servicios.dart';
@@ -249,14 +255,17 @@ void main() {
       await _fijarSesion(
           email: 'gabriel@ironbody.gym', telegramId: 222222);
       await SolicitudesRellenoService.instance
-          .pedir(suplementoId: 7, dosisAlPedir: 3);
+          .pedir(suplementoId: 7);
       final db = await LocalDb.instance.db;
       final ops = await db.query('ops_queue',
           where: 'tipo = ?', whereArgs: ['solicitar_relleno']);
       expect(ops.length, 1);
       final payload =
           jsonDecode(ops.single['payload'] as String) as Map;
-      expect(payload, {'suplemento_id': 7, 'dosis_al_pedir': 3});
+      // 1.39 (G-D-01): el contrato ya no lleva saldo: la
+      // app del entrenador no lo conoce y el servidor lo
+      // calcula al aplicar la op.
+      expect(payload, {'suplemento_id': 7});
       expect(await SolicitudesRellenoService.instance
           .tengoPendientePara(7), isTrue);
       expect(await SolicitudesRellenoService.instance
@@ -273,7 +282,7 @@ void main() {
       await _fijarSesion(
           email: 'gabriel@ironbody.gym', telegramId: 222222);
       await SolicitudesRellenoService.instance
-          .pedir(suplementoId: 7, dosisAlPedir: 3);
+          .pedir(suplementoId: 7);
       final db = await LocalDb.instance.db;
       // La op pasa a 'enviada' (en vuelo): antes la
       // petición desaparecía de «mías» en esta ventana y la
@@ -327,10 +336,79 @@ void main() {
     });
   });
 
+  group('G-D-01 (1.39): el saldo no se deriva sin contadores', () {
+    test('pomo sin contadores: saldo_local null y '
+        'saldoPomoLocal 0 (nunca una cifra parcial)',
+        () async {
+      await _bdVacia();
+      // La fila tal como la sirve la vista recortada al
+      // entrenador: sin dosis_asignadas/dosis_repartidas.
+      await _espejo('servicio_pomos', 10, {
+        'suplemento_id': 7,
+        'titular_telegram_id': 222222,
+        'es_principal': 0,
+        'activo': 1,
+      });
+      await _espejo('servicio_ventas', 50, {
+        'pomo_id': 10,
+        'cantidad': 4,
+        'op_uuid': 'v-gd01-1',
+      });
+      final pomos = await pomosActivosLocal();
+      expect(pomos.length, 1);
+      expect(pomos.single.containsKey('saldo_local'), isTrue);
+      expect(pomos.single['saldo_local'], isNull,
+          reason: 'sin contadores el saldo es desconocido: '
+              'antes salía −4, una cifra falsa derivada de '
+              'las ventas propias');
+      expect(await saldoPomoLocal(10), 0,
+          reason: 'sin conocimiento, no una cifra parcial');
+    });
+
+    test('pomo con contadores (dueño): el saldo sigue '
+        'exacto', () async {
+      await _bdVacia();
+      await _espejo('servicio_pomos', 10, {
+        'suplemento_id': 7,
+        'titular_telegram_id': 222222,
+        'es_principal': 0,
+        'dosis_asignadas': 26,
+        'dosis_repartidas': 0,
+        'activo': 1,
+      });
+      await _espejo('servicio_ventas', 50, {
+        'pomo_id': 10,
+        'cantidad': 3,
+        'op_uuid': 'v-gd01-2',
+      });
+      final pomos = await pomosActivosLocal();
+      expect(pomos.single['saldo_local'], 23);
+      expect(await saldoPomoLocal(10), 23);
+    });
+
+    test('el espejo de la solicitud sirve dosis_al_pedir '
+        'NULL al entrenador y el modelo lo tolera', () async {
+      await _bdVacia();
+      await _espejo('solicitudes_relleno', 'sol-gd01', {
+        'id': 'sol-gd01',
+        'entrenador_telegram_id': 222222,
+        'suplemento_id': 7,
+        'estado': 'pendiente',
+        'creado_en': '2026-11-22T10:00:00',
+        'dosis_al_pedir': null,
+      });
+      final pend = await SolicitudesRellenoService.instance
+          .pendientesParaDueno();
+      expect(pend.length, 1);
+      expect(pend.single.dosisAlPedir, isNull);
+    });
+  });
+
   group('FB-09 pantallas + D-10/D-11', () {
     testWidgets(
-        'entrenador: pomo bajo → Pedir relleno encola y la '
-        'banda cambia; la venta enseña IconoDosis ≥ 22',
+        'entrenador: pomo SIN contadores (G-D-01) → Pedir '
+        'relleno encola sin saldo y la banda cambia; la '
+        'venta enseña IconoDosis ≥ 22',
         (tester) async {
       // La siembra va en runAsync: bajo la zona FakeAsync de
       // testWidgets, los await de BD no entregan sin ciclos
@@ -351,12 +429,15 @@ void main() {
               },
             ]));
         await _espejo('suplementos', 7, {'id': 7, 'nombre': 'C4'});
+        // 1.39 (G-D-01): el pomo del entrenador baja SIN
+        // dosis_asignadas/dosis_repartidas (la vista del
+        // servidor las recorta para el no-dueño): la
+        // pantalla debe funcionar igual — vender y pedir
+        // relleno sin conocer saldo alguno.
         await _espejo('servicio_pomos', 10, {
           'suplemento_id': 7,
           'titular_telegram_id': 222222,
           'es_principal': 0,
-          'dosis_asignadas': 3,
-          'dosis_repartidas': 0,
           'activo': 1,
         });
         await _fijarSesion(
@@ -395,8 +476,9 @@ void main() {
       final payload =
           jsonDecode(ops.single['payload'] as String) as Map;
       expect(payload['suplemento_id'], 7);
-      expect(payload['dosis_al_pedir'], 3,
-          reason: 'el saldo local que el entrenador veía');
+      expect(payload.containsKey('dosis_al_pedir'), isFalse,
+          reason: 'G-D-01: ningún saldo viaja en la '
+              'petición; el servidor lo calcula al aplicarla');
       // H-03: pedir() ahora dispara el empujón del motor;
       // el ciclo de sync que arranca se drena entrelazado
       // antes de desmontar (mismo patrón que el test del
