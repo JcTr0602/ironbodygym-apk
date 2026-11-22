@@ -125,7 +125,7 @@ void main() {
     await _borrar(_dbLimpia);
     await LocalDb.resetParaTest(borrarArchivo: false);
     final d = await LocalDb.instance.db;
-    expect(await d.getVersion(), 76);
+    expect(await d.getVersion(), 77);
     final conteo = await d
         .rawQuery('SELECT COUNT(*) AS n FROM clientes');
     expect((conteo.first['n'] as num).toInt(), 0);
@@ -153,9 +153,10 @@ void main() {
     final d = await db.db;
 
     // ---- FORMATO ----
-    expect(await d.getVersion(), 76,
+    expect(await d.getVersion(), 77,
         reason: 'el disco de la 1.34 (v75) sube al candidato '
-            'vigente (v76: columna moneda en entregas_efectivo) '
+            'vigente (v76: columna moneda en entregas_efectivo; '
+            'v77: la gemela espejo_entregas_efectivo_usd) '
             'sin perder filas');
     // Paridad de esquema contra una instalación limpia 1.35.
     LocalDb.nombreArchivoDbForzado = _dbLimpia;
@@ -179,8 +180,16 @@ void main() {
         "SELECT name FROM sqlite_master WHERE type='table' "
         "AND name NOT LIKE 'sqlite_%' ORDER BY name");
     final nombresAhora = tablas.map((t) => '${t['name']}').toSet();
-    expect(nombresAhora, conteos.keys.toSet(),
-        reason: 'el conjunto de tablas no cambia al actualizar');
+    // 1.38 (v77): el conjunto crece SOLO en la gemela USD
+    // del espejo de entregas, que nace vacía al actualizar
+    // (la paridad de esquema de arriba ya probó que nace
+    // idéntica a la de la instalación limpia). Ninguna
+    // tabla del fixture se pierde ni se renombra.
+    expect(
+        nombresAhora,
+        {...conteos.keys, 'espejo_entregas_efectivo_usd'},
+        reason: 'el conjunto de tablas solo crece en la '
+            'gemela v77 al actualizar');
     for (final nombre in conteos.keys) {
       if (esFts(nombre) || excluidasConteoExacto.contains(nombre)) {
         continue;

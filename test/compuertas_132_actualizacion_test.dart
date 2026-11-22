@@ -111,7 +111,7 @@ void main() {
       'paridad total de esquema', () async {
     // ---------- Fase 1: semilla con forma de producción ----------
     var db = await LocalDb.instance.db;
-    expect(await db.getVersion(), 76,
+    expect(await db.getVersion(), 77,
         reason: 'el candidato abre en v75 antes de degradar');
 
     // Espejos con datos (uno con foto referenciada).
@@ -204,7 +204,7 @@ void main() {
 
     // ---------- Fase 3: reapertura con el candidato ----------
     db = await LocalDb.instance.db;
-    expect(await db.getVersion(), 76,
+    expect(await db.getVersion(), 77,
         reason: 'la migración deja la BD en la versión del '
             'candidato');
 
@@ -280,7 +280,7 @@ void main() {
     LocalDb.nombreArchivoDbForzado = _dbB;
     await LocalDb.resetParaTest();
     final dbFresca = await LocalDb.instance.db;
-    expect(await dbFresca.getVersion(), 76);
+    expect(await dbFresca.getVersion(), 77);
     final esquemaFresca = await _esquemaCanonico(dbFresca);
     expect(esquemaUpgradeda.keys.toSet(), esquemaFresca.keys.toSet(),
         reason: 'mismas tablas por ambos caminos');
