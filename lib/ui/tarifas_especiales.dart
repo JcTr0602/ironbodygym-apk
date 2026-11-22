@@ -855,10 +855,9 @@ class _DialogoFormularioTarifaState
           ? 'Editar tarifa especial'
           : 'Nueva tarifa especial',
       iconoTitulo: Icons.local_offer_rounded,
-      contenido: SingleChildScrollView(
+      contenido: IgnorePointer(
         // 1.36 H-B3 (136-845): campos inertes mientras la
         // previa del periodo carga.
-        child: IgnorePointer(
           ignoring: _cargandoPrevia,
           child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -958,7 +957,6 @@ class _DialogoFormularioTarifaState
           ],
           ),
         ),
-      ),
       acciones: [
         if (_activaPrevia != null && !_esMulti)
           TextButton(
