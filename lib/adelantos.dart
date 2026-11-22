@@ -16,6 +16,13 @@ import 'localdb.dart';
 import 'sync.dart';
 import 'tiempo.dart';
 
+/// 1.39 (G-A-26): respaldo real de una liquidación de
+/// nómina que `nominaLiquidada` da por hecha: confirmada
+/// (espejo u op aplicada), solo en cola de este teléfono
+/// (pendienteSync) o inexistente. La UI rotula distinto
+/// cada caso: encolado no es hecho.
+enum EstadoLiquidacionNomina { noLiquidada, pendienteSync, confirmada }
+
 /// Un mes del libro corrido de un entrenador.
 class MesLibroAdelantos {
   final String mes; // 'YYYY-MM'
@@ -396,6 +403,76 @@ class AdelantosService {
       } catch (_) {}
     }
     return false;
+  }
+
+  /// 1.39 (G-A-26): clasifica el respaldo REAL de una
+  /// liquidación que [nominaLiquidada] da por hecha. PURO.
+  ///
+  /// [nominaLiquidada] devuelve true también por la op aún
+  /// en cola de ESTE teléfono (pendiente/enviada/error): eso
+  /// sirve para las guardas (no anular adelantos de un mes
+  /// que se está liquidando), pero la UI lo pintaba como
+  /// hecho consumado («Nómina pagada ✓») con la op sin
+  /// aplicar en el servidor. Aquí se distingue:
+  /// - [EstadoLiquidacionNomina.confirmada]: la fila ya está
+  ///   en el espejo `nomina_liquidada` o la op consta
+  ///   `aplicada` (el servidor la aceptó).
+  /// - [EstadoLiquidacionNomina.pendienteSync]: solo la
+  ///   sostiene una op en cola de este teléfono.
+  /// - [EstadoLiquidacionNomina.noLiquidada]: nada.
+  static EstadoLiquidacionNomina clasificarLiquidacionNomina({
+    required bool enEspejo,
+    required Iterable<String> estadosOps,
+  }) {
+    if (enEspejo) return EstadoLiquidacionNomina.confirmada;
+    var enCola = false;
+    for (final e in estadosOps) {
+      if (e == 'aplicada') return EstadoLiquidacionNomina.confirmada;
+      if (e == 'pendiente' || e == 'enviada' || e == 'error') {
+        enCola = true;
+      }
+    }
+    return enCola
+        ? EstadoLiquidacionNomina.pendienteSync
+        : EstadoLiquidacionNomina.noLiquidada;
+  }
+
+  /// 1.39 (G-A-26): el respaldo real de la liquidación de
+  /// [mes] para [entrenadorId], con la misma coincidencia
+  /// por id APK o telegram_id que [nominaLiquidada].
+  Future<EstadoLiquidacionNomina> estadoLiquidacionNomina(
+      String mes, String entrenadorId) async {
+    bool coincide(Map<String, dynamic> fila) =>
+        '${fila['mes']}' == mes &&
+        ('${fila['entrenador']}' == entrenadorId ||
+            '${fila['entrenador_telegram_id']}' == entrenadorId);
+    var enEspejo = false;
+    for (final l in await _db.allMirror('nomina_liquidada')) {
+      if (coincide(l)) {
+        enEspejo = true;
+        break;
+      }
+    }
+    final estados = <String>[];
+    // opsDeTipo trae pendiente/enviada/aplicada; pendingOps
+    // añade el estado 'error' (la op sigue en este teléfono).
+    for (final op in await _db.opsDeTipo('liquidar_nomina')) {
+      try {
+        final p = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        if (coincide(p)) estados.add('${op['estado'] ?? ''}');
+      } catch (_) {}
+    }
+    for (final op in await _db.pendingOps()) {
+      if (op['tipo'] != 'liquidar_nomina') continue;
+      try {
+        final p = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        if (coincide(p)) estados.add('${op['estado'] ?? ''}');
+      } catch (_) {}
+    }
+    return clasificarLiquidacionNomina(
+        enEspejo: enEspejo, estadosOps: estados);
   }
 
   Future<void> _queueYEmpujar(String tipo, Map<String, dynamic> payload) async {
