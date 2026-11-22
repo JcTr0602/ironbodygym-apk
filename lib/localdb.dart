@@ -11257,6 +11257,15 @@ class LocalDb {
                       : jsonEncode(payload['op_ids']),
                   'resto_sin_ids':
                       (payload['resto_sin_ids'] as num?)?.toDouble(),
+                  // 1.39 (G-B-07): la fila reconstruida del
+                  // payload conserva SU moneda, como la rama
+                  // del espejo de abajo — sin la clave nacía
+                  // 'CUP' por el DEFAULT de la columna y una
+                  // recogida USD inflaba el libro CUP y
+                  // desaparecía del USD. monedaDe normaliza:
+                  // ausente o valor viejo = 'CUP' (el libro
+                  // anterior a la pieza 1.38).
+                  'moneda': monedaDe(payload),
                 },
                 conflictAlgorithm: ConflictAlgorithm.replace,
               );
