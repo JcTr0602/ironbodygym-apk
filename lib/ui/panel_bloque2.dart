@@ -60,8 +60,7 @@ Future<void> mostrarPermisosExplicados(BuildContext context) async {
     builder: (ctx) => DialogoApp(
       titulo: 'Permisos, en sencillo',
       iconoTitulo: Icons.security_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -84,7 +83,6 @@ Future<void> mostrarPermisosExplicados(BuildContext context) async {
             ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(ctx),
