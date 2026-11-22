@@ -12938,6 +12938,263 @@ class LocalDb {
     }
   }
 
+  /// 1.38 (H-BANCO-01, c2′ de la adjudicación): tipos que pintan
+  /// `pagado_hasta` en el espejo y cuyo cierre sin escritura se
+  /// reconcilia DESDE EL RESULTADO (ver
+  /// [reconciliarSinEscrituraDeOp]).
+  static const tiposQuePintanPagadoHasta = {
+    'pago_mensual',
+    'regalar_mes_cumpleanos',
+    'regalar_mes',
+    'regalar_dias_premio',
+    'congelar_extender',
+  };
+
+  /// 1.38 (H-BANCO-01, c2′): desenlace de la reconciliación de
+  /// un cierre 'aplicada' SIN ESCRITURA en el servidor.
+  /// - [esSinEscritura]: el resultado trae una marca de
+  ///   sin-escritura (`duplicado`, `casa_sin_cargo` o
+  ///   `sin_cambios`): el servidor no escribió nada, así que
+  ///   ningún pull delta traerá jamás la verdad de esta fila.
+  /// - [reconciliado]: el espejo quedó con el `pagado_hasta`
+  ///   autoritativo del resultado (o ya lo mostraba).
+  /// - [necesitaRefresco]: la reconciliación determinista no
+  ///   pudo cerrarse (el resultado no trae el campo, el tipo
+  ///   no pinta solo `pagado_hasta`, o no se pudo probar que
+  ///   el valor vigente sea el optimista de esta op): el
+  ///   llamador aplica la red de seguridad (refresco puntual
+  ///   `obtener_estado_cliente` + [refrescarMirrorCliente]).
+  /// - [clienteId]: cliente del cierre (para el refresco).
+  ///
+  /// 1.38 (H-BANCO-01, c2′): reconcilia el espejo tras un
+  /// cierre 'aplicada' con marca de sin-escritura. El servidor
+  /// no escribió (duplicado heurístico anterior a c1, pago
+  /// sobre Cuenta a la Casa, regalo de cumpleaños ya dado):
+  /// el optimista local (+30 días, +1 mes) quedaba pegado
+  /// para siempre porque ninguna fila del servidor cambió
+  /// de `sync_seq`. Los tres casos traen el `pagado_hasta`
+  /// autoritativo EN EL RESULTADO (contrato de la
+  /// adjudicación §B.7): se aplica con LAS MISMAS guardas de
+  /// [revertirVencimientoOptimistaDeOp] — solo si el espejo
+  /// aún muestra el optimista de ESTA op (payload
+  /// `pagado_hasta`, o la meta anual del regalo) o el sello
+  /// de procedencia la nombra; si otra op posterior ya
+  /// pintó (procedencia ajena o valor distinto del
+  /// optimista), NO se pisa: su propio cierre/pull converge.
+  ///
+  /// Para `regalar_mes_cumpleanos` con `sin_cambios` deja
+  /// además coherente la meta anual: la meta que esta op
+  /// sembró al encolar afirma un regalo que el servidor no
+  /// hizo (su `nuevo` difiere del autoritativo), así que se
+  /// borra — el candado anual pasa a mandar por la evidencia
+  /// real (el pago de cortesía del espejo, si existe), no
+  /// por el fantasma, y un regalo legítimo posterior no
+  /// queda bloqueado por esta op.
+  Future<
+      ({
+        bool esSinEscritura,
+        bool reconciliado,
+        bool necesitaRefresco,
+        int? clienteId
+      })> reconciliarSinEscrituraDeOp(
+      Map<String, dynamic> op, dynamic resultado) async {
+    const noAplica = (
+      esSinEscritura: false,
+      reconciliado: false,
+      necesitaRefresco: false,
+      clienteId: null
+    );
+    try {
+      // Desenvuelve el sobre del puente ({ok, resultado:{…}})
+      // igual que `nucleoResultado` de sync.dart (LocalDb no
+      // puede importar sync.dart: sería un ciclo).
+      Map<String, dynamic>? nucleo;
+      Map<String, dynamic>? sobre;
+      if (resultado is Map) {
+        sobre = resultado.map((k, v) => MapEntry('$k', v));
+        final inner = sobre['resultado'];
+        nucleo = inner is Map
+            ? inner.map((k, v) => MapEntry('$k', v))
+            : sobre;
+      }
+      if (nucleo == null) return noAplica;
+      bool marca(Map<String, dynamic>? m) =>
+          m != null &&
+          (m['duplicado'] == true ||
+              m['casa_sin_cargo'] == true ||
+              m['sin_cambios'] == true);
+      if (!marca(nucleo) && !marca(sobre)) return noAplica;
+
+      final tipo = '${op['tipo'] ?? ''}';
+      Map<String, dynamic> p = {};
+      try {
+        final raw = op['payload'];
+        if (raw is String) {
+          p = jsonDecode(raw) as Map<String, dynamic>;
+        } else if (raw is Map) {
+          p = raw.cast<String, dynamic>();
+        }
+      } catch (_) {}
+      final cid = int.tryParse('${nucleo['cliente_id'] ?? ''}') ??
+          int.tryParse('${p['cliente_id'] ?? ''}');
+      if (cid == null) {
+        return (
+          esSinEscritura: true,
+          reconciliado: false,
+          necesitaRefresco: true,
+          clienteId: null
+        );
+      }
+      if (!tiposQuePintanPagadoHasta.contains(tipo)) {
+        // Sin-escritura sobre una entidad que no es (solo) el
+        // pagado_hasta: manda la red de seguridad.
+        return (
+          esSinEscritura: true,
+          reconciliado: false,
+          necesitaRefresco: true,
+          clienteId: cid
+        );
+      }
+
+      final miUuid = '${op['op_uuid'] ?? ''}';
+      final filas = await mirrorPorIds('clientes', [cid]);
+      if (filas.isEmpty) {
+        return (
+          esSinEscritura: true,
+          reconciliado: false,
+          necesitaRefresco: true,
+          clienteId: cid
+        );
+      }
+      final procedencia = '${filas.first['ultimo_pago_op_uuid'] ?? ''}';
+      final actualRaw = '${filas.first['pagado_hasta'] ?? ''}';
+      final actual =
+          actualRaw.length >= 10 ? actualRaw.substring(0, 10) : actualRaw;
+
+      // Meta anual del regalo: su `nuevo` es el optimista que
+      // esta op pintó al encolar (ficha y cumpleanos la
+      // siembran en la misma transacción que la op).
+      String? claveMetaRegalo;
+      String? optimistaMeta;
+      if (tipo == 'regalar_mes_cumpleanos') {
+        final fechaOp = '${p['fecha'] ?? ''}';
+        final anio = fechaOp.length >= 4
+            ? fechaOp.substring(0, 4)
+            : '${ahoraHabana().year}';
+        claveMetaRegalo = 'regalo_cumple_${cid}_$anio';
+        try {
+          final crudo = await getMeta(claveMetaRegalo);
+          if (crudo != null && crudo.isNotEmpty) {
+            final m = jsonDecode(crudo);
+            if (m is Map && m['nuevo'] != null) {
+              final n = '${m['nuevo']}';
+              optimistaMeta = n.length >= 10 ? n.substring(0, 10) : n;
+            }
+          }
+        } catch (_) {}
+      }
+      final optimistaPayloadRaw = '${p['pagado_hasta'] ?? ''}';
+      final optimista = optimistaPayloadRaw.isNotEmpty
+          ? (optimistaPayloadRaw.length >= 10
+              ? optimistaPayloadRaw.substring(0, 10)
+              : optimistaPayloadRaw)
+          : optimistaMeta;
+
+      final autRaw = '${nucleo['pagado_hasta'] ?? ''}';
+      final autoritativo =
+          autRaw.length >= 10 ? autRaw.substring(0, 10) : autRaw;
+
+      // Coherencia de la meta anual (solo regalo sin_cambios):
+      // si la meta afirma un vencimiento que no es el
+      // autoritativo, describe el regalo fantasma de esta op
+      // y se borra (ver el doc de arriba).
+      if (tipo == 'regalar_mes_cumpleanos' &&
+          nucleo['sin_cambios'] == true &&
+          claveMetaRegalo != null &&
+          optimistaMeta != null &&
+          optimistaMeta != autoritativo) {
+        await borrarMeta(claveMetaRegalo);
+      }
+
+      if (autoritativo.isEmpty) {
+        // Sin el campo no hay reconciliación determinista:
+        // red de seguridad.
+        return (
+          esSinEscritura: true,
+          reconciliado: false,
+          necesitaRefresco: true,
+          clienteId: cid
+        );
+      }
+      if (procedencia.isNotEmpty &&
+          miUuid.isNotEmpty &&
+          procedencia != miUuid) {
+        // Otra op posterior ya pintó su vencimiento: no
+        // pisar. Su propio cierre (o el pull) converge.
+        return (
+          esSinEscritura: true,
+          reconciliado: false,
+          necesitaRefresco: false,
+          clienteId: cid
+        );
+      }
+      final esMio = (miUuid.isNotEmpty && procedencia == miUuid) ||
+          (optimista != null && actual == optimista);
+      if (actual != autoritativo && !esMio) {
+        // El espejo ya no muestra el optimista de esta op ni
+        // su sello: no se puede probar que el valor vigente
+        // sea suyo — no pisar a ciegas; red de seguridad (su
+        // guarda de ops vivas protege lo que esté en vuelo).
+        return (
+          esSinEscritura: true,
+          reconciliado: false,
+          necesitaRefresco: true,
+          clienteId: cid
+        );
+      }
+      if (actual != autoritativo) {
+        final d = await db;
+        final rows = await d.query('clientes',
+            where: 'id=?', whereArgs: [cid], limit: 1);
+        if (rows.isEmpty) {
+          return (
+            esSinEscritura: true,
+            reconciliado: false,
+            necesitaRefresco: true,
+            clienteId: cid
+          );
+        }
+        final data = _decodificarDataGuardada(rows.first['data']);
+        if (data == null) {
+          return (
+            esSinEscritura: true,
+            reconciliado: false,
+            necesitaRefresco: true,
+            clienteId: cid
+          );
+        }
+        data['pagado_hasta'] = autoritativo;
+        await d.update(
+            'clientes', {'data': jsonEncode(data), ...columnasClientes(data)},
+            where: 'id=?', whereArgs: [cid]);
+      }
+      // El sello que nombraba a esta op no debe sobrevivir a
+      // un cierre que no escribió nada (limpieza condicional
+      // al uuid exacto, como en la reversión).
+      if (miUuid.isNotEmpty) {
+        await limpiarProcedenciaPago(cid, miUuid);
+      }
+      return (
+        esSinEscritura: true,
+        reconciliado: true,
+        necesitaRefresco: false,
+        clienteId: cid
+      );
+    } catch (_) {
+      return noAplica;
+    }
+  }
+
   /// Tipos de op que llevan una fila local en `incidencias_local`
   /// (espejo del conjunto de sync.dart): su muerte sin aplicar
   /// debe resolver esa fila o queda en 'pending' eterno y

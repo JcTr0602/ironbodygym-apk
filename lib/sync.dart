@@ -29,6 +29,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:sqflite/sqflite.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import 'acceso_bloqueo.dart';
@@ -6433,12 +6434,41 @@ class SyncEngine {
           resultadoJson = jsonEncode(rec.resultado);
         } catch (_) {}
       }
+      // 1.38 (H-BANCO-01, c2′): cierre 'aplicada' SIN
+      // ESCRITURA en el servidor (marca `duplicado`,
+      // `casa_sin_cargo` o `sin_cambios` en el resultado):
+      // el servidor no escribió nada, su fila no avanzó de
+      // seq y ningún pull traerá la verdad — el optimista
+      // local quedaba pegado para siempre (el caso del
+      // banco: espejo 90 días por delante del real). Se
+      // reconcilia el pagado_hasta DESDE EL RESULTADO (lo
+      // trae autoritativo) con las guardas de la reversión
+      // determinista, ANTES de confirmar la op: la
+      // reconciliación lee el sello de procedencia vigente.
+      // Si el resultado no trae el campo o la entidad va
+      // más allá de pagado_hasta, queda pedida la red de
+      // seguridad (refresco puntual) que corre DESPUÉS de
+      // confirmar: refrescarMirrorCliente se niega a pisar
+      // si queda cualquier op no terminal del cliente, y
+      // esta op solo es terminal tras confirmarOpAplicada.
+      int? clienteRefrescoSinEscritura;
+      if (rec.resultado != null) {
+        try {
+          final r = await _db.reconciliarSinEscrituraDeOp(op, rec.resultado);
+          if (r.esSinEscritura && r.necesitaRefresco) {
+            clienteRefrescoSinEscritura = r.clienteId;
+          }
+        } catch (_) {}
+      }
       await _db.confirmarOpAplicada(
         uuid,
         resultadoJson: resultadoJson,
         incidenciaId: incidenciaId,
         tablaOptimista: tablaOptimista,
       );
+      if (clienteRefrescoSinEscritura != null) {
+        await _refrescarClienteSinEscritura(clienteRefrescoSinEscritura);
+      }
       return true;
     }
     if (rec.estado == 'rechazada' ||
@@ -6593,6 +6623,49 @@ class SyncEngine {
     }
     return false; // 'pendiente' u otro: en vuelo, no tocar.
   }
+
+  /// 1.38 (H-BANCO-01, c2′): red de seguridad de los cierres
+  /// sin escritura cuya reconciliación por resultado no
+  /// pudo cerrarse (el resultado no trae `pagado_hasta` o
+  /// la entidad va más allá de ese campo, p. ej. el flag
+  /// Casa de `casa_sin_cargo`): refresco puntual del cliente
+  /// con la misma RPC y la misma guarda que usa la ficha
+  /// (`obtener_estado_cliente` +
+  /// [LocalDb.refrescarMirrorCliente], que se niega a pisar
+  /// si queda una op no terminal del cliente). Es UN viaje
+  /// por un evento raro, dentro del ciclo que acaba de
+  /// tener conectividad. Todo fallo se traga: la op ya es
+  /// terminal y queda el remedio manual de la ficha.
+  Future<void> _refrescarClienteSinEscritura(int clienteId) async {
+    try {
+      final res = await Supabase.instance.client
+          .rpc('obtener_estado_cliente', params: {'p_id': clienteId})
+          .timeout(const Duration(seconds: 12));
+      if (res == null) return;
+      final data = res is String
+          ? jsonDecode(res) as Map<String, dynamic>
+          : Map<String, dynamic>.from(res as Map);
+      final dataJson = jsonEncode(data['data'] ?? data);
+      await _db.refrescarMirrorCliente(
+        clienteId,
+        dataJson,
+        (data['sync_seq'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {}
+  }
+
+  /// Costura de test (H-BANCO-01): ejerce
+  /// [LocalDb.reconciliarSinEscrituraDeOp] sin red.
+  @visibleForTesting
+  Future<
+      ({
+        bool esSinEscritura,
+        bool reconciliado,
+        bool necesitaRefresco,
+        int? clienteId
+      })> reconciliarSinEscrituraParaTest(
+          Map<String, dynamic> op, dynamic resultado) =>
+      _db.reconciliarSinEscrituraDeOp(op, resultado);
 
   /// 1.24 Bloque 2: restaura el `pagado_hasta` del espejo al valor
   /// que traía ANTES del cobro optimista. El núcleo (doble guarda

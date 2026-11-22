@@ -526,6 +526,19 @@ String resumenErrorDiagnostico(String crudo) {
           : 'Puedes reintentarla o descartarla con los botones '
               'de la fila. Si el motivo es un dato incorrecto, '
               'corrígelo antes de reintentar.';
+      // 1.38 (H-BANCO-01, c1): el duplicado heurístico de un
+      // pago_mensual ya no cierra 'aplicada' en silencio: el
+      // servidor lo deja en revisión con su motivo largo. La
+      // traducción propia lo dice corto y claro: no se cobró
+      // dos veces y la decisión es del dueño (la acción de
+      // revisión de arriba ya lo expresa).
+      if (err.contains('Cobro repetido el mismo día')) {
+        return (
+          motivo: 'Cobro repetido el mismo día: '
+              'lo está revisando el dueño',
+          accion: accion,
+        );
+      }
       if (err.contains('cliente no existe')) {
         return (
           motivo: 'El cliente ya no existe en el servidor '
