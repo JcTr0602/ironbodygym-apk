@@ -192,7 +192,11 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       await descartarIncidenciaSync('${inc['id']}',
           nota: nota.isEmpty ? null : nota);
       if (mounted) {
-        mostrarSnack(context, 'Incidencia descartada.', significado: SignificadoChip.exito);
+        // 1.39 (G-A-44): simétrico al de aprobar —
+        // descartarIncidenciaSync solo ENCOLA la op; la
+        // incidencia sale de Pendientes mientras su
+        // decisión siga en cola (negocio.dart).
+        mostrarSnack(context, 'Descartada. Se aplicará al sincronizar.', significado: SignificadoChip.exito);
         await _cargar();
       }
     } catch (e) {
