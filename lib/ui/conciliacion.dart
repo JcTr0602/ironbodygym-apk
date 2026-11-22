@@ -609,8 +609,7 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
     return DialogoApp(
           titulo: 'Conciliar transferencia',
           iconoTitulo: Icons.fact_check_rounded,
-          contenido: SingleChildScrollView(
-            child: Column(
+          contenido: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -686,7 +685,6 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                 ],
               ],
             ),
-          ),
           acciones: [
             TextButton(
               onPressed: () => Navigator.pop(context),
