@@ -69,11 +69,15 @@ class _Falsas {
   int llamadasRegistrar = 0;
   double? entregadoRegistrar;
   bool? anticipadaRegistrar;
+  String? monedaRegistrar;
 
   Future<({double cup, double usd})> pendienteArqueo(int tid) async =>
       (cup: arqueoCup, usd: 0.0);
 
-  Future<double> pendienteDeltaC1(int tid) async => deltaC1;
+  // 1.39 (Argón H-07): la costura lee el delta POR
+  // MONEDA; el libro de esta falsa es solo CUP.
+  Future<double> pendienteDeltaC1(int tid, String moneda) async =>
+      moneda == 'USD' ? 0.0 : deltaC1;
 
   Future<Map<String, List<int>>> idsPendiente(
           int tid, String moneda) async =>
@@ -101,10 +105,14 @@ class _Falsas {
     required double montoEntregado,
     required int autorDuenoId,
     bool permitirAnticipada = false,
+    // 1.39 (Argón H-07): la costura declara la moneda
+    // de la recogida; esta falsa la acepta y la guarda.
+    String moneda = 'CUP',
   }) async {
     llamadasRegistrar++;
     entregadoRegistrar = montoEntregado;
     anticipadaRegistrar = permitirAnticipada;
+    monedaRegistrar = moneda;
     return 'uuid-entrega-falsa';
   }
 }
@@ -498,8 +506,19 @@ void main() {
       expect(llamados, 1);
     });
 
-    testWidgets('con tarjetas: la puerta general no se duplica',
-        (tester) async {
+    // 1.39 (Argón H-06) — este test decía lo contrario
+    // («la puerta general no se duplica» → findsNothing)
+    // y fijaba el defecto como si fuera diseño: la
+    // puerta general es el selector de ROSTER, la única
+    // puerta del entrenador EN CERO (sin tarjeta en la
+    // lista). Si solo nace con la lista vacía, en cuanto
+    // OTRO entrenador tiene pendiente, el que está en
+    // cero queda inalcanzable desde «Caja de hoy» — en
+    // el pilar Negocio la misma puerta está siempre. No
+    // duplica la recogida de la fila: aquella registra
+    // para ESE entrenador con SU monto ya puesto.
+    testWidgets('con tarjetas: la puerta general sigue '
+        'visible (H-06)', (tester) async {
       await tester.pumpWidget(pantalla(
         pend: [
           {'id': 111, 'nombre': 'Gabriel', 'n': 2, 'total': 500.0},
@@ -508,8 +527,11 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.text('Recogida 500 CUP'), findsOneWidget,
-          reason: 'la tarjeta trae su propia recogida');
-      expect(find.text('Registrar recogida…'), findsNothing);
+          reason: 'la fila trae su propia recogida');
+      expect(find.text('Registrar recogida…'), findsOneWidget,
+          reason: 'la puerta general (roster completo) '
+              'vive también con pendientes ajenos: es la '
+              'única puerta del entrenador en cero');
     });
 
     // ARGON-138 P3-A1: con la lista de pendientes vacía,
