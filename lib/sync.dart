@@ -6402,7 +6402,15 @@ class SyncEngine {
       if (!sinEscritura) return;
       final desenlace =
           await _db.reconciliarPagadoHastaSinEscrituraDeOp(op, res);
-      if (desenlace == 'sin_dato' || res['casa_sin_cargo'] == true) {
+      // 1.38 Yunque A-1 (cinturón): 'omitido' con marca
+      // sin-escritura también anota el refresco puntual —
+      // omitido significa que la reconciliación determinista
+      // no pudo pisar la pintura (p. ej. sin sello/valor
+      // optimista reconocible); la red de seguridad es el
+      // único remedio que queda para no dejar fantasma.
+      if (desenlace == 'sin_dato' ||
+          desenlace == 'omitido' ||
+          res['casa_sin_cargo'] == true) {
         try {
           final p = jsonDecode(op['payload'] as String);
           final cid = int.tryParse('${(p as Map)['cliente_id']}');

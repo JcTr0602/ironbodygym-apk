@@ -20,6 +20,10 @@
 ///   nació) no toca ni el vencimiento ni el sello.
 /// - Caso 6 (guarda): si la procedencia es de OTRA op, la
 ///   reconciliación no pisa y pide la re-descarga completa.
+/// - Caso 7 (Yunque A-1): regalar_dias_premio CON sello
+///   cierra con sin_cambios → revierte al autoritativo.
+/// - Caso 8 (Yunque A-1, cinturón): sin sello → 'omitido'
+///   anota el refresco puntual.
 library;
 
 import 'dart:convert';
@@ -363,6 +367,106 @@ void main() {
     expect(
         await LocalDb.instance.getMeta('forzar_redescarga_clientes'),
         '1');
+    await db.close();
+  });
+
+  test('Caso 7 (A-1): regalar_dias_premio CON sello aplicada '
+      'con sin_cambios revierte al autoritativo', () async {
+    final db = await _abrirDbVacia();
+    const cid = 506;
+    const uuid = 'hbanco01-caso7-premio';
+    await _espejoCliente(db, cid, '2026-11-20');
+    // Pintura como la hace _aprobarReal TRAS A-1: espejo +
+    // sello de procedencia (el payload no trae pagado_hasta:
+    // sin sello la guarda era ciega — ese era el hueco).
+    await _pintarOptimista(
+      db,
+      uuid: uuid,
+      tipo: 'regalar_dias_premio',
+      payload: {
+        'cliente_id': cid,
+        'vale_id': 77,
+        'fecha': '2026-11-21',
+      },
+      cid: cid,
+      optimista: '2026-12-05',
+    );
+
+    await SyncEngine.instance.barridoConfirmacion(
+      verificar: (uuids) async => {
+        for (final u in uuids)
+          u: (
+            estado: 'aplicada',
+            resultado: {
+              'ok': true,
+              'resultado': {
+                'sin_cambios': true,
+                'motivo': 'pago_ya_insertado',
+                'pagado_hasta': '2026-11-20',
+              },
+            },
+            error: null,
+          ),
+      },
+    );
+
+    expect(await _estadoOp(db, uuid), 'aplicada');
+    final fila = await _filaCliente(cid);
+    expect(fila['pagado_hasta'], '2026-11-20',
+        reason: 'A-1: con sello, esMiPintura es verdadero y el '
+            'fantasma +15 del premio se revierte al autoritativo');
+    expect(fila['ultimo_pago_op_uuid'], isNull,
+        reason: 'el sello de una op sin escritura no sobrevive');
+    await db.close();
+  });
+
+  test('Caso 8 (A-1 cinturón): regalar_dias_premio SIN sello '
+      'con sin_cambios → omitido anota el refresco puntual',
+      () async {
+    final db = await _abrirDbVacia();
+    const cid = 507;
+    const uuid = 'hbanco01-caso8-premio-sin-sello';
+    await _espejoCliente(db, cid, '2026-11-20');
+    // Pintura LEGADA (pre A-1): espejo sin sello y payload
+    // sin pagado_hasta → la reconciliación devuelve
+    // 'omitido'; el cinturón debe anotar el refresco.
+    await LocalDb.instance.updateMirrorPagadoHasta(cid, '2026-12-05');
+    await db.insert('ops_queue', {
+      'op_uuid': uuid,
+      'tipo': 'regalar_dias_premio',
+      'payload': jsonEncode({
+        'cliente_id': cid,
+        'vale_id': 78,
+        'fecha': '2026-11-21',
+      }),
+      'estado': 'enviada',
+      'creada_ts': '2026-11-21T10:00:00-04:00',
+    });
+
+    await SyncEngine.instance.barridoConfirmacion(
+      verificar: (uuids) async => {
+        for (final u in uuids)
+          u: (
+            estado: 'aplicada',
+            resultado: {
+              'ok': true,
+              'resultado': {
+                'sin_cambios': true,
+                'motivo': 'pago_ya_insertado',
+                'pagado_hasta': '2026-11-20',
+              },
+            },
+            error: null,
+          ),
+      },
+    );
+
+    expect(await _estadoOp(db, uuid), 'aplicada');
+    expect(
+        SyncEngine.instance.refrescoSinEscrituraPendientesParaTest,
+        contains(cid),
+        reason: 'A-1 cinturón: omitido con marca sin-escritura '
+            'anota el refresco puntual de fin de ciclo');
     await db.close();
   });
 }

@@ -274,6 +274,14 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
       );
       await LocalDb.instance
           .updateMirrorPagadoHastaEn(txn, v.clienteId, nuevoHasta);
+      // 1.38 Yunque A-1: sellar la procedencia — esta op es
+      // la autora del vencimiento pintado (mismo patrón que
+      // cumpleaños/ficha/preview). Sin el sello, la guarda
+      // de H-BANCO-01 (reconciliarPagadoHastaSinEscrituraDeOp)
+      // era ciega para regalar_dias_premio: esMiPintura falso
+      // → desenlace 'omitido' y el fantasma no se revertía.
+      await LocalDb.instance
+          .registrarProcedenciaPagoEn(txn, v.clienteId, opUuid);
       await LocalDb.instance
           .setMetaEn(txn, 'premio_vale_resuelto_${v.id}', opUuid);
     });
