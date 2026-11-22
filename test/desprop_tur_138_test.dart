@@ -23,6 +23,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/control_acceso.dart';
 import 'package:ironbody_gym/ui/cumpleanos.dart';
 import 'package:ironbody_gym/ui/hub_turnos.dart';
@@ -163,11 +164,22 @@ void main() {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
     await tester.runAsync(() async {
+      // H-10a (Argón 1.38): la fecha sembrada se deriva
+      // del día actual — cumpleaños dentro de 3 días,
+      // dentro de la ventana de 7 que pinta la pantalla.
+      // Con la fecha fija '1975-11-21' el test solo
+      // pasaba hasta el propio 21-nov y fallaba el resto
+      // del año.
+      final cumple =
+          ahoraHabana().add(const Duration(days: 3));
+      final fechaNac = '1975-'
+          '${cumple.month.toString().padLeft(2, '0')}-'
+          '${cumple.day.toString().padLeft(2, '0')}';
       await LocalDb.instance.upsertMirror('clientes', 501, {
         'id': 501,
         'nombre': 'Cumpleañero De Hoy',
         'carnet': '75112112345',
-        'fecha_nacimiento': '1975-11-21',
+        'fecha_nacimiento': fechaNac,
         'estado': 'activo',
         'telefono': '58112233',
         'pagado_hasta': '2027-01-01',
