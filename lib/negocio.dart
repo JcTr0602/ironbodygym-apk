@@ -694,6 +694,21 @@ String fmtFecha(String? iso) {
   return '${dos(d.day)}/${dos(d.month)}/${d.year}';
 }
 
+/// 1.39 (GC-03): la forma CORTA de [fmtFecha] — dd/mm, sin
+/// año — para los sitios donde la fecha compite por una
+/// sola línea (el chip de estado de la fila de cliente):
+/// con el año, la píldora recortaba la fecha con elipsis
+/// de forma sistemática a 360 dp junto al botón de cobro
+/// (Directorio, Agregar pago). El año vive en la ficha,
+/// que pinta [fmtFecha] completa. Fecha ilegible → '—',
+/// como [fmtFecha].
+String fmtFechaCorta(String? iso) {
+  final d = fechaIsoEstricta(iso);
+  if (d == null) return '—';
+  String dos(int n) => n.toString().padLeft(2, '0');
+  return '${dos(d.day)}/${dos(d.month)}';
+}
+
 /// "2026-12-27" → "27 de diciembre" (formato de los mensajes de
 /// cumpleaños/regalo; sin año, como en ficha y Cumpleaños).
 String fechaLargaCorta(String? iso) {

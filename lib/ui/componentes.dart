@@ -906,10 +906,20 @@ class BadgeEstado extends StatelessWidget {
   final EstadoMembresia estado;
   final String texto;
 
+  /// 1.39 (GC-03): la fecha del chip de la fila (dd/mm),
+  /// que el badge protege como segmento fijo siempre que
+  /// su ancho lo permite — degrada en escalones medidos,
+  /// sin desbordar nunca, ni exprimido por debajo del
+  /// icono (ver el LayoutBuilder del build). Sin ella
+  /// (defecto), el badge es el de siempre: un solo texto
+  /// con elipsis.
+  final String? fecha;
+
   const BadgeEstado({
     super.key,
     required this.estado,
     required this.texto,
+    this.fecha,
   });
 
   @override
@@ -956,6 +966,7 @@ class BadgeEstado extends StatelessWidget {
         icono = Icons.ac_unit_rounded;
         break;
     }
+    final estilo = AppTexto.etiqueta.copyWith(color: frente);
     return Container(
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.sm, vertical: AppEspacio.xs),
@@ -963,24 +974,115 @@ class BadgeEstado extends StatelessWidget {
         color: fondo,
         borderRadius: BorderRadius.circular(AppRadio.circular),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icono, size: 16, color: frente),
-          const SizedBox(width: 4),
-          // Jornada 1 de la 1.34: un texto largo del badge
-          // («VENCIDO … DÍAS» en filas estrechas con
-          // trailing ancho, p. ej. la Papelera) desbordaba
-          // la columna en seco (158 px medidos); flexible
-          // con elipsis, como el chip de la Casa.
-          Flexible(
-            child: Text(texto,
-                overflow: TextOverflow.ellipsis,
-                style: AppTexto.etiqueta.copyWith(color: frente)),
-          ),
-        ],
-      ),
+      child: fecha == null
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icono, size: 16, color: frente),
+                const SizedBox(width: 4),
+                // Jornada 1 de la 1.34: un texto largo del badge
+                // («VENCIDO … DÍAS» en filas estrechas con
+                // trailing ancho, p. ej. la Papelera) desbordaba
+                // la columna en seco (158 px medidos); flexible
+                // con elipsis, como el chip de la Casa.
+                Flexible(
+                  child: Text(texto,
+                      overflow: TextOverflow.ellipsis, style: estilo),
+                ),
+              ],
+            )
+          : LayoutBuilder(builder: (context, c) {
+              // 1.39 (GC-03): con fecha, el badge se mide a sí
+              // mismo y degrada en tres escalones, sin
+              // desbordar nunca:
+              //  1. cabe todo a ancho natural → frase y fecha
+              //     íntegras, sin flexibles;
+              //  2. no cabe la frase pero sí la fecha fija →
+              //     la fecha va como segmento FIJO que jamás
+              //     se recorta y lo que cede con la elipsis es
+              //     la frase (el verbo: «Hace 14 días… 08/11»);
+              //  3. ni la fecha fija cabe (la fila con la
+              //     pastilla «Avisar» deja el badge a ~48 dp)
+              //     → un solo texto flexible, el
+              //     comportamiento histórico.
+              //  0. exprimido por debajo del icono (la
+              //     Papelera real a texto 1.3 deja el badge a
+              //     ~31 dp: acolchado 16 + icono 16 + hueco 4
+              //     = 36 > 31,2 y el Row histórico desbordaba
+              //     4,8 px) → cae el icono y queda solo el
+              //     texto con elipsis: el badge no desborda
+              //     ni exprimido.
+              final anchoFecha = _anchoTexto(' $fecha', estilo, context);
+              final anchoFrase = _anchoTexto(texto, estilo, context);
+              // Icono (16) + hueco (4) + fecha.
+              final fijo = 20 + anchoFecha;
+              final interno = c.maxWidth;
+              if (interno < 20) {
+                return Text(
+                  '$texto $fecha',
+                  style: estilo,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                );
+              }
+              if (interno >= fijo + anchoFrase) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icono, size: 16, color: frente),
+                    const SizedBox(width: 4),
+                    Text(texto, style: estilo),
+                    Text(' $fecha', style: estilo),
+                  ],
+                );
+              }
+              if (interno >= fijo + 24) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icono, size: 16, color: frente),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(texto,
+                          overflow: TextOverflow.ellipsis,
+                          style: estilo),
+                    ),
+                    Text(' $fecha', style: estilo),
+                  ],
+                );
+              }
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icono, size: 16, color: frente),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text('$texto $fecha',
+                        overflow: TextOverflow.ellipsis, style: estilo),
+                  ),
+                ],
+              );
+            }),
     );
+  }
+
+  /// Ancho natural (una línea) de [s] con [estilo], medido
+  /// con el escalador de texto del contexto: el mismo
+  /// párrafo que luego se pinta. El estilo se FUSIONA con
+  /// el DefaultTextStyle del árbol — sin la fusión, el
+  /// pintor mediría con la familia por defecto y no con
+  /// la heredada del tema, y el ancho saldría otro.
+  static double _anchoTexto(
+      String s, TextStyle estilo, BuildContext context) {
+    final efectivo = DefaultTextStyle.of(context).style.merge(estilo);
+    final tp = TextPainter(
+      text: TextSpan(text: s, style: efectivo),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    return tp.width;
   }
 
   /// Construye el badge desde días restantes (helper común).
