@@ -15,6 +15,7 @@ import '../app_log.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../reparar_sync.dart';
+import '../sync.dart';
 import 'app_bar.dart';
 import 'cola.dart';
 import 'componentes.dart';
@@ -203,7 +204,60 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
         hallazgos.where((h) => h.clase == ClaseHallazgo.auto).toList();
     final dueno =
         hallazgos.where((h) => h.clase == ClaseHallazgo.dueno).toList();
+    // ARGON-RESTO-A (A3): el error vigente del motor se
+    // enseña AQUÍ, primero. Hasta la 1.37.1 el banner
+    // desplegaba su mensaje y su «Qué hacer:»; G10 lo
+    // delegó a esta pantalla («el texto completo del
+    // error y su guía viven allí») pero la foto de
+    // atascos no lo trae: con la cola vacía y la bajada
+    // fallida, el diagnóstico decía «todo está en orden»
+    // y la guía se perdía. Los textos son los del pie
+    // retirado, palabra por palabra.
+    final errSync = SyncEngine.instance.currentStatus.lastError;
+    // El error VIVO dura poco: cada emisión ligera del
+    // motor lo sustituye y el fallo queda como aviso
+    // PERSISTIDO (avisoSyncCorto). El diagnóstico habla
+    // de los dos estados: si solo mirara el vivo, la
+    // mitad de las visitas a esta pantalla tras un
+    // fallo volverían a no decir ni la causa.
+    final avisoPersistido = errSync == null
+        ? SyncEngine.instance.currentStatus.avisoSyncCorto
+        : null;
     return [
+      if (errSync != null) ...[
+        AvisoEstado(
+          tipo: TipoAviso.error,
+          texto: 'No se pudo sincronizar: ${errSync.mensaje}',
+        ),
+        if (errSync.accionTexto.isNotEmpty) ...[
+          const SizedBox(height: AppEspacio.sm),
+          Text('Qué hacer: ${errSync.accionTexto}',
+              style: AppTexto.cuerpo),
+        ],
+        if (errSync.datosGuardadosLocalmente) ...[
+          const SizedBox(height: AppEspacio.xs),
+          const Text(
+            'Tus cambios están guardados en este teléfono.',
+            style: AppTexto.secundario,
+          ),
+        ],
+        const SizedBox(height: AppEspacio.md),
+      ],
+      if (avisoPersistido != null) ...[
+        AvisoEstado(
+          tipo: TipoAviso.error,
+          texto: 'No se pudo sincronizar: $avisoPersistido',
+        ),
+        const SizedBox(height: AppEspacio.sm),
+        const Text(
+          'Qué hacer: reintenta la sincronización; si el '
+          'fallo sigue, ejecuta la reparación desde esta '
+          'pantalla. Tus cambios están guardados en este '
+          'teléfono.',
+          style: AppTexto.cuerpo,
+        ),
+        const SizedBox(height: AppEspacio.md),
+      ],
       const Text(
         'Esto es lo que la revisión encontró en este teléfono:',
         style: AppTexto.secundario,

@@ -57,6 +57,7 @@ import 'fotos_progreso_nube_ficha.dart';
 import 'foto_elegir.dart';
 import 'medidas_cliente.dart';
 import 'pestana_progreso.dart';
+import 'reparar_sync_screen.dart';
 import 'skeleton.dart';
 import 'widgets.dart';
 import '../errores_sync.dart';
@@ -322,6 +323,7 @@ class _TarjetaPlegableFicha extends StatefulWidget {
   final Widget hijo;
 
   const _TarjetaPlegableFicha({
+    super.key,
     required this.icono,
     required this.titulo,
     required this.hijo,
@@ -337,6 +339,28 @@ class _TarjetaPlegableFicha extends StatefulWidget {
 class _TarjetaPlegableFichaState
     extends State<_TarjetaPlegableFicha> {
   bool _abierta = false;
+  bool _restaurada = false;
+
+  // ARGON-RESTO-A (A4): el estado desplegado se respalda
+  // en PageStorage (la tarjeta vive en un ListView.builder
+  // y al reciclarse la fila el State se desmonta: sin
+  // respaldo, la tarjeta se colapsaba sola al volver a
+  // ella). La clave la pone cada puerta al instanciar
+  // (PageStorageKey por tarjeta).
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_restaurada) {
+      _restaurada = true;
+      final v = PageStorage.of(context).readState(context);
+      if (v is bool) _abierta = v;
+    }
+  }
+
+  void _alternar() {
+    setState(() => _abierta = !_abierta);
+    PageStorage.of(context).writeState(context, _abierta);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -345,56 +369,78 @@ class _TarjetaPlegableFichaState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppRadio.sm),
-              onTap: () =>
-                  setState(() => _abierta = !_abierta),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    vertical: AppEspacio.xs),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: AppColores.naranja
-                            .withValues(alpha: 0.12),
-                        borderRadius:
-                            BorderRadius.circular(AppRadio.sm),
+          // ARGON-RESTO-A (A2): la cabecera ya no reparte
+          // el ancho entre título y resumen en dos mitades
+          // rígidas (a 360 dp el título saltaba a 2 líneas
+          // sin necesidad y el resumen se pegaba a él sin
+          // separación): el resumen va como SUBTÍTULO bajo
+          // el título en una sola columna expandida, la
+          // cabecera garantiza 48 dp de alto táctil y el
+          // estado se anuncia a accesibilidad (expanded).
+          Semantics(
+            // ARGON-FICHA-COMP (G13): la misma forma
+            // que las cabeceras de mes del Historial
+            // (136-510): botón expandible con nombre.
+            button: true,
+            expanded: _abierta,
+            label: widget.titulo,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadio.sm),
+                onTap: _alternar,
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(minHeight: 48),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: AppColores.naranja
+                              .withValues(alpha: 0.12),
+                          borderRadius:
+                              BorderRadius.circular(AppRadio.sm),
+                        ),
+                        child: Icon(widget.icono,
+                            size: 18,
+                            color: AppColores.naranja),
                       ),
-                      child: Icon(widget.icono,
-                          size: 18,
-                          color: AppColores.naranja),
-                    ),
-                    const SizedBox(width: AppEspacio.sm),
-                    Expanded(
-                      child: Text(widget.titulo,
-                          style: AppTexto.titulo),
-                    ),
-                    if (widget.resumen != null) ...[
-                      Flexible(
-                        child: Text(widget.resumen!,
-                            style: AppTexto.secundario.copyWith(
-                                color: AppColores
-                                    .textoSecundario(context)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
+                      const SizedBox(width: AppEspacio.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(widget.titulo,
+                                style: AppTexto.titulo),
+                            if (widget.resumen != null)
+                              Text(widget.resumen!,
+                                  style: AppTexto.secundario
+                                      .copyWith(
+                                          color: AppColores
+                                              .textoSecundario(
+                                                  context)),
+                                  maxLines: 1,
+                                  overflow:
+                                      TextOverflow.ellipsis),
+                          ],
+                        ),
                       ),
                       const SizedBox(width: AppEspacio.xs),
+                      AnimatedRotation(
+                        turns: _abierta ? 0.5 : 0,
+                        duration: AppMovimiento.resuelta(
+                            context, AppMovimiento.corta),
+                        child: Icon(Icons.expand_more_rounded,
+                            size: 22,
+                            color: AppColores.textoSecundario(
+                                context)),
+                      ),
                     ],
-                    AnimatedRotation(
-                      turns: _abierta ? 0.5 : 0,
-                      duration: AppMovimiento.resuelta(
-                          context, AppMovimiento.corta),
-                      child: Icon(Icons.expand_more_rounded,
-                          size: 22,
-                          color: AppColores.textoSecundario(
-                              context)),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -417,6 +463,90 @@ class _TarjetaPlegableFichaState
           ),
         ],
       ),
+    );
+  }
+}
+
+/// ARGON-RESTO-A (A3): el cuerpo de la hoja «Error de
+/// sincronización» de la barra compacta. Enseña el
+/// DETALLE del error vigente — el mensaje y el «Qué
+/// hacer:» que hasta la 1.37.1 vivían en el pie
+/// desplegable del banner y que G10 dejó sin superficie
+/// al plegar la cabecera — con las dos salidas directas:
+/// «Reintentar» (el ciclo del motor) y «Ver qué quedó»
+/// (cierra la hoja y abre RepararSyncScreen: un solo
+/// salto, no la tira repetida dentro de la hoja).
+class _HojaErrorSyncFicha extends StatelessWidget {
+  const _HojaErrorSyncFicha();
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<SyncStatus>(
+      stream: SyncEngine.instance.statusStream,
+      initialData: SyncEngine.instance.currentStatus,
+      builder: (ctx, snap) {
+        final s = snap.data!;
+        final err = s.lastError;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              err?.mensaje ??
+                  s.avisoSyncCorto ??
+                  'No se pudo sincronizar',
+              style: AppTexto.cuerpo,
+            ),
+            if (err != null && err.accionTexto.isNotEmpty) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text('Qué hacer: ${err.accionTexto}',
+                  style: AppTexto.secundario),
+            ],
+            if (err?.datosGuardadosLocalmente ?? false) ...[
+              const SizedBox(height: AppEspacio.sm),
+              const Text(
+                'Tus cambios están guardados en este teléfono.',
+                style: AppTexto.secundario,
+              ),
+            ],
+            const SizedBox(height: AppEspacio.md),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        SyncEngine.instance.run().then((_) {}),
+                    icon: const Icon(Icons.refresh_rounded,
+                        size: 18),
+                    label: const Text('Reintentar'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      final nav = Navigator.of(ctx);
+                      nav.pop();
+                      nav.push(MaterialPageRoute(
+                          builder: (_) =>
+                              const RepararSyncScreen()));
+                    },
+                    icon: const Icon(Icons.build_rounded,
+                        size: 18),
+                    label: const Text('Ver qué quedó'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -2165,6 +2295,21 @@ class _FichaScreenState extends State<FichaScreen> {
   /// 1.29 (FB-01): delega en telefonoEfectivoLocal.
   String _telefonoEfectivoVisible(Map<String, dynamic>? c) =>
       telefonoEfectivoLocal(c ?? const {});
+
+  /// ARGON-RESTO-A (A4): el resumen de «Información
+  /// personal» plegada. La pestaña se llama «Pagos y
+  /// Notas»: si el cliente tiene nota guardada, la puerta
+  /// cerrada lo dice («… · con nota») — antes solo salía
+  /// el teléfono, que ya está en la cabecera fija, y una
+  /// nota operativa (lesión, acuerdo de pago) quedaba
+  /// invisible hasta abrir la tarjeta.
+  String _resumenInfoPersonal(Map<String, dynamic> c) {
+    final tel = _telefonoEfectivoWa(c).isNotEmpty
+        ? _telefonoEfectivoVisible(c)
+        : 'Sin teléfono';
+    final notas = '${c['notas'] ?? ''}'.trim();
+    return notas.isNotEmpty ? '$tel · con nota' : tel;
+  }
 
   Future<void> _editar() async {
     final c = _c;
@@ -3932,14 +4077,15 @@ class _FichaScreenState extends State<FichaScreen> {
                         key: const ValueKey('ficha-compacta-sync'),
                         // E3 (C5-01): en error, el toque ya
                         // no dispara un reintento a ciegas:
-                        // abre la banda real en una hoja sin
-                        // desplegar la cabecera. 1.38 (G10):
-                        // la banda de error es la tira
-                        // compacta (aviso, «Reintentar» y el
-                        // detalle al tocarla, que abre
-                        // RepararSyncScreen). El resto de
-                        // variantes conserva el toque =
-                        // sincronizar.
+                        // abre una hoja sin desplegar la
+                        // cabecera. 1.38 (G10) la hoja traía
+                        // la banda; ARGON-RESTO-A (A3) la
+                        // hoja trae el DETALLE del error
+                        // (mensaje y «Qué hacer:») con
+                        // «Reintentar» y «Ver qué quedó»
+                        // (RepararSyncScreen) directos. El
+                        // resto de variantes conserva el
+                        // toque = sincronizar.
                         tooltip: variante == VarianteBanner.error
                             ? 'Ver el error de sincronización'
                             : 'Sincronizar ahora',
@@ -3970,12 +4116,18 @@ class _FichaScreenState extends State<FichaScreen> {
                             // 1.36 FICHA (136-223): hoja de
                             // la casa con título, no la hoja
                             // artesanal sin título.
+                            // ARGON-RESTO-A (A3): la hoja ya
+                            // no trae la tira otra vez (con
+                            // G10 la banda ES la tira: era un
+                            // doble salto hasta el detalle);
+                            // trae el DETALLE del error y sus
+                            // dos salidas directas.
                             ? () => showHojaIron<void>(
                                   ctx,
                                   titulo:
                                       'Error de sincronización',
                                   icono: Icons.sync_problem_rounded,
-                                  cuerpo: const SyncBanner(),
+                                  cuerpo: const _HojaErrorSyncFicha(),
                                 )
                             : () => SyncEngine.instance
                                 .run()
@@ -4519,12 +4671,11 @@ class _FichaScreenState extends State<FichaScreen> {
                       // teléfono abre WhatsApp y las notas
                       // se editan al toque, igual que hoy).
                       _TarjetaPlegableFicha(
+                        key: const PageStorageKey<String>(
+                            'ficha-plegable-info'),
                         icono: Icons.person_outline_rounded,
                         titulo: 'Información personal',
-                        resumen:
-                            _telefonoEfectivoWa(c).isNotEmpty
-                                ? _telefonoEfectivoVisible(c)
-                                : 'Sin teléfono',
+                        resumen: _resumenInfoPersonal(c),
                         hijo: Column(
                           crossAxisAlignment:
                               CrossAxisAlignment.start,
@@ -4647,14 +4798,21 @@ class _FichaScreenState extends State<FichaScreen> {
                           ],
                         ),
                       ),
+                      // ARGON-FICHA-COMP (G13): el aire bajo
+                      // «Información personal» es de TODOS
+                      // los roles — antes el SizedBox vivía
+                      // dentro del bloque del dueño y el
+                      // entrenador veía la tarjeta pegada a
+                      // la sección siguiente (Resumen 360 o
+                      // la que siguiera).
+                      const SizedBox(height: AppEspacio.md),
                       // 1.25 T117 (F1-45): la foto personal del
                       // cliente también vive en la ficha principal,
                       // bajo Información personal (antes solo en la
                       // ficha de acceso, donde casi nadie la veía).
                       // Solo dueño, igual que allí: con otro rol el
                       // widget ni se construye ni se llama su RPC.
-                      if (AuthService().isOwner) ...[
-                        const SizedBox(height: AppEspacio.md),
+                      if (AuthService().isOwner)
                         SeccionFotoPersonal(
                           clienteId: widget.clienteId,
                           // 1.25 T58: el par de fotos con la
@@ -4663,14 +4821,13 @@ class _FichaScreenState extends State<FichaScreen> {
                           onVerFotoGestion:
                               _foto != null ? _verFotoGrande : null,
                         ),
-                        // 1.32 (Oleada 2 F1, desviación 2 de
-                        // Argón): la galería de Fotos de
-                        // Progreso (G-23) ya no viaja aquí: es
-                        // sección propia tras las medidas, en
-                        // la pestaña «Progreso y Marcas». La
-                        // foto personal se queda con
-                        // Información personal.
-                      ],
+                      // 1.32 (Oleada 2 F1, desviación 2 de
+                      // Argón): la galería de Fotos de
+                      // Progreso (G-23) ya no viaja aquí: es
+                      // sección propia tras las medidas, en
+                      // la pestaña «Progreso y Marcas». La
+                      // foto personal se queda con
+                      // Información personal.
                       // Resumen 360
                       if (_pagos.isNotEmpty)
                         Resumen360Ficha(
@@ -4915,6 +5072,8 @@ class _FichaScreenState extends State<FichaScreen> {
                       // filas de siempre, intactas.
                       if (AuthService().isOwner)
                         _TarjetaPlegableFicha(
+                          key: const PageStorageKey<String>(
+                              'ficha-plegable-dueno'),
                           icono: Icons.admin_panel_settings_rounded,
                           titulo: 'Panel del dueño',
                           resumen: 'Regalos · Casa · Permisos',

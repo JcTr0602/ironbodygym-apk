@@ -11,10 +11,16 @@
 /// 1.38 (G10): la banda real cambió de anatomía — el
 /// error es hoy la TIRA compacta (aviso y hora en una
 /// línea, «Reintentar» y el detalle al tocarla, que abre
-/// RepararSyncScreen). Este test afirma la hoja y la
-/// banda con su anatomía vigente; la intención C5-01 no
-/// cambia: la hoja trae la banda real, no un reintento a
-/// ciegas.
+/// RepararSyncScreen).
+///
+/// ARGON-RESTO-A (A3): la hoja de la barra compacta ya
+/// no trae la tira repetida (con G10 la banda ES la
+/// tira: abrirla dentro de la hoja era un doble salto
+/// hasta el detalle). La hoja trae ahora el DETALLE del
+/// error (mensaje y «Qué hacer:») con «Reintentar» y
+/// «Ver qué quedó» directos; este test afirma ese
+/// contrato. La intención C5-01 no cambia: nada de
+/// reintento a ciegas sin ver el error.
 ///
 /// Arnés: el de correccion_campo1_banda_ficha_test (ficha
 /// real a 360×800, cliente sembrado en el espejo), con el
@@ -38,6 +44,7 @@ import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/ficha.dart';
+import 'package:ironbody_gym/ui/reparar_sync_screen.dart';
 import 'package:ironbody_gym/ui/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -209,19 +216,28 @@ void main() {
     expect(tester.widget<IconButton>(boton).tooltip,
         'Ver el error de sincronización');
 
-    // EL HALLAZGO: el toque abre la hoja con la banda real.
+    // EL HALLAZGO: el toque abre la hoja. ARGON-RESTO-A
+    // (A3): la hoja ya no repite la tira — trae el
+    // detalle del error con sus dos salidas directas.
     await tester.tap(boton);
     await _drenar(tester, vueltas: 8, ms: 60);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(SyncBanner), findsOneWidget,
-        reason: 'la hoja trae la banda real, no un '
-            'reintento a ciegas');
-    // 1.38 (G10): dentro de la hoja la banda es la tira
-    // compacta, con su «Reintentar»; el detalle («Ver
-    // qué quedó») es el toque de la tira y abre
-    // RepararSyncScreen (lo cubre gestion138_sync_ficha).
+    expect(find.byType(SyncBanner), findsNothing,
+        reason: 'la hoja no trae la tira otra vez: trae '
+            'el detalle del error');
     expect(find.text('Reintentar'), findsOneWidget);
-    expect(find.text('Ver qué quedó'), findsNothing);
+    expect(find.text('Ver qué quedó'), findsOneWidget,
+        reason: 'el detalle abre RepararSyncScreen en '
+            'un solo salto desde la hoja');
+    // Y el salto es real: «Ver qué quedó» cierra la hoja
+    // y deja RepararSyncScreen en pantalla.
+    await tester.tap(find.text('Ver qué quedó'));
+    await _drenar(tester, vueltas: 8, ms: 60);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(RepararSyncScreen), findsOneWidget);
+    expect(find.text('Ver qué quedó'), findsNothing,
+        reason: 'la hoja se cerró: no queda apilada bajo '
+            'la pantalla de reparación');
     expect(tester.takeException(), isNull);
   });
 }

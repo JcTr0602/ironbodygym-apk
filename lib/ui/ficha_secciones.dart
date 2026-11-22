@@ -195,10 +195,12 @@ class CabeceraFicha extends StatelessWidget {
           estado: EstadoMembresia.sinPagos, texto: 'SIN PAGOS');
     }
     if (!esCasa) return BadgeEstado.desdeDias(dias!);
-    // Casa en dorado: el ámbar brillante sobre su tinte
-    // lee sobre la superficie limpia de la tarjeta en
-    // ambos temas (heredado del velo grafito de la banda
-    // credencial, 1.35–1.37).
+    // Casa en dorado. ARGON-FICHA-COMP (G11): el TEXTO
+    // va por el rol de texto de la casa (alertaTexto:
+    // ámbar oscuro en claro, brillante en oscuro) — el
+    // brillante #F59E0B sobre su propio tinte en Modo
+    // Sol daba ≈1,8:1, ilegible; el tinte y el borde
+    // (relleno/gráfico) conservan el ámbar.
     return Container(
       // 1.38 (integración): el acolchado horizontal baja a
       // sm — en la columna de identidad de G11 (240 dp a
@@ -216,17 +218,19 @@ class CabeceraFicha extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.home_rounded,
-              size: 15, color: AppColores.alerta),
+          Icon(Icons.home_rounded,
+              size: 15, color: AppColores.alertaTexto(context)),
           const SizedBox(width: 8),
           // Con la escala de fuente al máximo la etiqueta
-          // se elide antes que desbordar la fila.
+          // se elide antes que desbordar la fila (integración)
+          // y su color es el rol de texto de la casa
+          // (ARGON-FICHA-COMP: alertaTexto, legible AA).
           Flexible(
             child: Text('Cuenta a la Casa',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTexto.etiqueta.copyWith(
-                    color: AppColores.alerta,
+                    color: AppColores.alertaTexto(context),
                     fontWeight: FontWeight.w700)),
           ),
         ],
@@ -463,6 +467,12 @@ class CabeceraFicha extends StatelessWidget {
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.md, vertical: AppEspacio.sm),
             child: Row(
+              // ARGON-FICHA-COMP (G11): alineadas
+              // arriba — si un valor envuelve a dos
+              // líneas («Vencido hace 14 días»), las
+              // etiquetas de las demás celdas no se
+              // desplazan al centro.
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                     child: _datoTira(context, 'Pagado hasta',
