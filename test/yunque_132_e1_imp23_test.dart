@@ -10,7 +10,7 @@
 /// viva quedó jubilada — sin meta, TODAS devuelven 0; la
 /// clasificación solo alimenta la materialización única
 /// (v74) y la foto de semillas cubre ahora todo espejo
-/// con columna sync_seq (49 claves `wm_*`).
+/// con columna sync_seq (50 claves `wm_*`).
 /// (2) PUSH LIMPIO DECLARATIVO: el veredicto se publica UNA
 /// vez al cierre de _doPush; un bump a mitad de corrida mueve
 /// el acumulador pero NO republica el veredicto que leen los
@@ -57,7 +57,7 @@ void main() {
   });
 
   group('IMP-23(1) · Catálogo Único de Espejos', () {
-    test('instalación limpia: las semillas wm_* son las 19 '
+    test('instalación limpia: las semillas wm_* son las 50 '
         'declaradas', () async {
       final db = await _abrirDbVacia();
       final rows = await db.query('meta',
@@ -66,9 +66,11 @@ void main() {
       // 1.32 (O2F2S, síntesis AP-2): la siembra ya no es
       // una lista corta de migraciones sueltas —
       // _sembrarWatermarksAp2 siembra TODA tabla local
-      // con columna sync_seq al nacer (49 hoy: los 42
-      // espejos del pull con tabla local + espejos de
-      // incidencias, tumbas y ultimo_sync). La foto se
+      // con columna sync_seq al nacer (50 hoy: los espejos
+      // del pull con tabla local — la gemela
+      // espejo_entregas_efectivo_usd incluida desde la
+      // 1.38 — + espejos de incidencias, tumbas y
+      // ultimo_sync). La foto se
       // actualiza a ese universo; una semilla nueva o
       // retirada obliga a revisar el catálogo y esta
       // foto a la vez.
@@ -77,7 +79,8 @@ void main() {
         'avisos_vistos', 'categorias_suplemento',
         'cliente_congelaciones', 'cliente_mediciones',
         'clientes', 'diferencias_caja',
-        'espejo_entregas_efectivo', 'espejo_gympedia_borradores',
+        'espejo_entregas_efectivo', 'espejo_entregas_efectivo_usd',
+        'espejo_gympedia_borradores',
         'espejo_recordatorio_config', 'espejo_tarifas_especiales',
         'gastos', 'guia_borrados', 'guia_equipos', 'guia_fichas',
         'gympedia_articulos', 'gympedia_borrados',
