@@ -32,6 +32,36 @@ import 'skeleton.dart';
 import 'widgets.dart';
 import '../app_log.dart';
 
+/// 1.39 (G-A-17/G-A-18): la parte del listado de un
+/// entrenador YA cubierta por lo recogido del libro C1:
+/// la contribución completa menos el exceso que aún no
+/// tiene pagos que lo cubran. Nunca negativa. PURA.
+double cubiertoLibroC1({
+  required double contribucion,
+  required double exceso,
+}) {
+  final c = contribucion - exceso;
+  return c > 0 ? c : 0;
+}
+
+/// 1.39 (G-A-17): el NETO que un entrenador aún debe
+/// entregar en UNA moneda: listado + arrastre − cubierto
+/// C1, con piso 0. Es la fórmula del cuadre a WhatsApp
+/// (ARGON-137 M2); la tarjeta, su botón y el cuadre la
+/// comparten para no afirmar tres cifras distintas de la
+/// misma deuda. PURA.
+double netoPendienteEntrenador({
+  required double listado,
+  required double arrastre,
+  required double contribucion,
+  required double exceso,
+}) {
+  final n = listado +
+      arrastre -
+      cubiertoLibroC1(contribucion: contribucion, exceso: exceso);
+  return n > 0 ? n : 0;
+}
+
 class PendienteScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = pestaña «A Entregar»
   /// de Mi Caja (Pilar 4), sin su AppBar.
@@ -76,6 +106,11 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // 1.38 (ARGON-137 M2): contribución del libro C1 por
   // entrenador, para el Total neto del cuadre a WhatsApp.
   Map<String, double> _contribucionCup = {};
+  // 1.39 (G-A-18): la misma contribución del libro C1 en
+  // USD — el cuadre netea también el USD y la tarjeta del
+  // entrenador pinta su neto USD. Antes solo se guardaba
+  // la CUP y el USD del cuadre salía en bruto.
+  Map<String, double> _contribucionUsd = {};
   // 1.38 (recogida USD): el mismo exceso, en USD — la
   // parte del libro C1 en USD que aún no tiene ventas USD
   // que la cubran. Cada moneda con su mapa: nunca se
@@ -204,6 +239,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // libro C1 por entrenador — el cuadre a WhatsApp la
       // necesita para dar el Total NETO, no el bruto.
       final contribuciones = <String, double>{};
+      // 1.39 (G-A-18): gemela USD de la contribución.
+      final contribucionesUsd = <String, double>{};
       final excesosUsd = <String, double>{};
       final soloExceso = <String>{};
       // 1.38 (ARGON-137 A1): tarjetas que existen SOLO
@@ -223,9 +260,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
         if (ex > 0.01) excesos[e.trainerTelegramId] = ex;
         // 1.38: la misma fórmula en USD, con SUS insumos
         // (libro USD, lista USD, arrastre USD).
+        // 1.39 (G-A-18): la contribución USD se GUARDA (antes
+        // se calculaba solo para el exceso y se perdía: el
+        // cuadre no podía netear el USD).
+        final contribucionUsd =
+            await contribucionLibroC1(t, moneda: 'USD');
+        contribucionesUsd[e.trainerTelegramId] = contribucionUsd;
         final exUsd = excesoRecogidoSinAplicar(
-          contribucionLibro:
-              await contribucionLibroC1(t, moneda: 'USD'),
+          contribucionLibro: contribucionUsd,
           listadoCup: e.totalPorMoneda('USD'),
           arrastreCup: await arrastreVivoUsd(t),
         );
@@ -251,6 +293,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
         contribuciones[clave] = contribucion;
         final contribucionUsd =
             await contribucionLibroC1(t, moneda: 'USD');
+        // 1.39 (G-A-18): también la sintética guarda su
+        // contribución USD.
+        contribucionesUsd[clave] = contribucionUsd;
         if (contribucion <= 0.01 && contribucionUsd <= 0.01) {
           // 1.38 (ARGON-137 A1): contribución 0 también es
           // el estado FINAL de la recogida exacta aplicada
@@ -328,6 +373,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _arrastresCup = arrastres;
           _excesosCup = excesos;
           _contribucionCup = contribuciones;
+          _contribucionUsd = contribucionesUsd;
           _excesosUsd = excesosUsd;
           _entregasPorTid = entregasPorTid;
           _soloExceso = soloExceso;
@@ -1385,16 +1431,23 @@ class _PendienteScreenState extends State<PendienteScreen> {
       itemCount: _entrenadores.length + 1,
       itemBuilder: (ctx, i) {
         if (i == _entrenadores.length) return _entradaRecogida();
-        // (M2-BC C3) porción del total CUP a recoger (con
-        // arrastres) que le corresponde a este entrenador.
-        final totalGeneral = _entrenadores.fold<double>(
-            0,
-            (s, e) =>
-                s +
-                e.totalPorMoneda('CUP') +
-                (_arrastresCup[e.trainerTelegramId] ?? 0));
-        final mio = _entrenadores[i].totalPorMoneda('CUP') +
-            (_arrastresCup[_entrenadores[i].trainerTelegramId] ?? 0);
+        // (M2-BC C3) porción del total CUP a recoger que le
+        // corresponde a este entrenador.
+        // 1.39 (G-A-17): la porción se calcula sobre el NETO
+        // (listado + arrastre − cubierto C1), como la cifra
+        // que la tarjeta pinta — antes salía del bruto y la
+        // barra no casaba con el total anunciado.
+        double netoCupDe(EntrenadorPendiente e) =>
+            netoPendienteEntrenador(
+              listado: e.totalPorMoneda('CUP'),
+              arrastre: _arrastresCup[e.trainerTelegramId] ?? 0,
+              contribucion:
+                  _contribucionCup[e.trainerTelegramId] ?? 0,
+              exceso: _excesosCup[e.trainerTelegramId] ?? 0,
+            );
+        final totalGeneral =
+            _entrenadores.fold<double>(0, (s, e) => s + netoCupDe(e));
+        final mio = netoCupDe(_entrenadores[i]);
         return _EntrenadorCard(
         entrenador: _entrenadores[i],
         porcion: totalGeneral > 0 ? mio / totalGeneral : 0,
@@ -1411,6 +1464,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
         // 1.38 (recogida USD): el mismo exceso en USD.
         excesoUsd:
             _excesosUsd[_entrenadores[i].trainerTelegramId] ?? 0,
+        // 1.39 (G-A-17): contribución del libro C1 por
+        // moneda, para que la tarjeta pinte el NETO.
+        contribucionCup:
+            _contribucionCup[_entrenadores[i].trainerTelegramId] ?? 0,
+        contribucionUsd:
+            _contribucionUsd[_entrenadores[i].trainerTelegramId] ?? 0,
         // 1.37 (H4-B1): sus recogidas y la anulación.
         entregas:
             _entregasPorTid[_entrenadores[i].trainerTelegramId] ??
@@ -1574,17 +1633,39 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // «Recogido sin aplicar: 2 000» y «Total: 3 000» cuando
     // el neto real era 0, contradiciendo a la pantalla.
     final contribucion = _contribucionCup[ent.trainerTelegramId] ?? 0;
-    final cubierto = contribucion - exceso;
+    final cubierto = cubiertoLibroC1(
+        contribucion: contribucion, exceso: exceso);
     if (cubierto > 0.01) {
       buf.writeln(
           '• Ya recogido, aplicado a estos pagos: '
           '${fmtMonto(cubierto)} CUP');
     }
-    final netoCup = totalCup + arrastre - cubierto;
-    buf.write(
-        'Total: ${fmtMonto(netoCup > 0 ? netoCup : 0)} CUP');
-    if (totalUsd > 0) {
-      buf.write(' + ${fmtMonto(totalUsd)} USD');
+    final netoCup = netoPendienteEntrenador(
+        listado: totalCup,
+        arrastre: arrastre,
+        contribucion: contribucion,
+        exceso: exceso);
+    buf.write('Total: ${fmtMonto(netoCup)} CUP');
+    // 1.39 (G-A-18): el USD también se netea — antes el
+    // cuadre sumaba el USD en BRUTO y Jc volvía a pedir al
+    // entrenador un dinero ya recogido y aplicado. La
+    // fórmula es la misma del CUP, con sus insumos USD.
+    final contribucionUsd =
+        _contribucionUsd[ent.trainerTelegramId] ?? 0;
+    final cubiertoUsd = cubiertoLibroC1(
+        contribucion: contribucionUsd, exceso: excesoUsd);
+    if (cubiertoUsd > 0.01) {
+      buf.writeln(
+          '• Ya recogido, aplicado a estos pagos: '
+          '${fmtMonto(cubiertoUsd)} USD');
+    }
+    final netoUsd = netoPendienteEntrenador(
+        listado: totalUsd,
+        arrastre: 0,
+        contribucion: contribucionUsd,
+        exceso: excesoUsd);
+    if (netoUsd > 0.01) {
+      buf.write(' + ${fmtMonto(netoUsd)} USD');
     }
     await Clipboard.setData(
         ClipboardData(text: buf.toString()));
@@ -1616,6 +1697,12 @@ class _EntrenadorCard extends StatelessWidget {
   /// 1.38 (recogida USD): el exceso «recogido sin
   /// aplicar» del libro en USD, con su propia línea.
   final double excesoUsd;
+
+  /// 1.39 (G-A-17): contribución completa del libro C1
+  /// por moneda — con el exceso, la tarjeta calcula el
+  /// cubierto y pinta el NETO, no el bruto.
+  final double contribucionCup;
+  final double contribucionUsd;
   final VoidCallback onRegistrarRecogida;
 
   /// 1.37 (H4-B1): las recogidas del libro de este
@@ -1663,6 +1750,8 @@ class _EntrenadorCard extends StatelessWidget {
     this.arrastreCup = 0,
     this.excesoCup = 0,
     this.excesoUsd = 0,
+    this.contribucionCup = 0,
+    this.contribucionUsd = 0,
     this.detalleVentas = const {},
     this.entregas = const [],
     this.onAnularRecogida,
@@ -1677,12 +1766,33 @@ class _EntrenadorCard extends StatelessWidget {
     // de cobros parciales (es dinero en su mano y es lo
     // que «Cobrar todo» cobra en CUP por la vía de
     // liquidación cuando hay arrastre).
-    final totalCup =
-        entrenador.totalPorMoneda('CUP') + arrastreCup;
-    final totalUsd = entrenador.totalPorMoneda('USD');
+    // 1.39 (G-A-17): la tarjeta pinta el NETO por moneda
+    // (listado + arrastre − cubierto C1), la misma cifra
+    // del héroe de la pantalla y del cuadre a WhatsApp.
+    // Antes pintaba el BRUTO: una recogida ya aplicada no
+    // bajaba la tarjeta y esta contradecía al héroe.
+    final totalCup = netoPendienteEntrenador(
+        listado: entrenador.totalPorMoneda('CUP'),
+        arrastre: arrastreCup,
+        contribucion: contribucionCup,
+        exceso: excesoCup);
+    final totalUsd = netoPendienteEntrenador(
+        listado: entrenador.totalPorMoneda('USD'),
+        arrastre: 0,
+        contribucion: contribucionUsd,
+        exceso: excesoUsd);
     final totalTxt = totalUsd > 0
         ? '${fmtMonto(totalCup)} CUP + ${fmtMonto(totalUsd)} USD'
         : '${fmtMonto(totalCup)} CUP';
+    // 1.39 (G-A-17): el botón se etiqueta SOLO con lo que
+    // su vía cobra: «Cobrar todo» confirma/liquida el CUP
+    // neto; el USD nunca entra por esta vía (va al Arqueo
+    // principal, y el propio flujo lo avisa). Antes la
+    // etiqueta sumaba el USD y prometía un cobro que el
+    // botón no hace.
+    final cobrarTxt = totalCup > 0.01
+        ? 'Cobrar todo (${fmtMonto(totalCup)} CUP)'
+        : 'Cobrar todo';
     final n = entrenador.totalPagos;
     // 1.36 H-B2 (136-680): la tarjeta del entrenador es la
     // Tarjeta de la casa (no el Card crudo) y se anuncia
@@ -1913,8 +2023,7 @@ class _EntrenadorCard extends StatelessWidget {
                   child: ElevatedButton.icon(
                     icon: const Icon(Icons.check_circle_outline_rounded,
                         size: 18),
-                    label: Text(
-                        'Cobrar todo ($totalTxt)'),
+                    label: Text(cobrarTxt),
                     onPressed: confirmando
                         ? null
                         : onConfirmarTodo,
