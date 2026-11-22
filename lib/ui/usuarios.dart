@@ -262,7 +262,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       builder: (ctx) => DialogoApp(
         titulo: 'Compartir credenciales',
         iconoTitulo: Icons.share_rounded,
-        contenido: SingleChildScrollView(child: Text(texto)),
+        contenido: Text(texto),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
