@@ -407,27 +407,52 @@ int _diasPayload(dynamic v) =>
 /// 1.25 T66: el sello CORTO del escalón para el chip
 /// del ticket (junto al cliente, en Preview y Recibo).
 /// El texto largo sigue en [escalonTextoPreview].
-String? selloPrecioPreview(String? escalon) {
+/// 1.39 (G-A-19): ¿el monto es exactamente la mitad del
+/// estándar? Solo entonces un sello puede decir «50 %».
+bool esMitadExactaDelEstandar(double? monto, double? estandar) =>
+    monto != null &&
+    estandar != null &&
+    estandar > 0 &&
+    (monto * 2 - estandar).abs() < 0.01;
+
+/// 1.39 (G-A-19): el sello de un tipo personalizado sale
+/// del tipo REAL: su nombre si viaja ([nombreTipo]); si
+/// no, «50 %» solo con la mitad exacta del estándar y,
+/// en cualquier otro caso, el genérico sin porcentaje.
+/// Antes TODO tipo personalizado nacía 'oferta' y se
+/// traducía al literal «OFERTA 50 %» aunque costara
+/// 1 200 o 1 500 CUP.
+String? selloPrecioPreview(String? escalon,
+    {String? nombreTipo, double? monto, double? montoEstandar}) {
   switch (escalon) {
     case 'especial':
       return 'ESPECIAL';
     case 'menores':
       return 'MENORES';
     case 'oferta':
-      return 'OFERTA 50 %';
+      final nombre = (nombreTipo ?? '').trim();
+      if (nombre.isNotEmpty) return nombre.toUpperCase();
+      return esMitadExactaDelEstandar(monto, montoEstandar)
+          ? 'OFERTA 50 %'
+          : 'OFERTA';
     default:
       return null;
   }
 }
 
-String? escalonTextoPreview(String? escalon) {
+String? escalonTextoPreview(String? escalon,
+    {String? nombreTipo, double? monto, double? montoEstandar}) {
   switch (escalon) {
     case 'especial':
       return 'Tarifa especial del cliente';
     case 'menores':
       return 'Tarifa de menores';
     case 'oferta':
-      return 'Oferta 50 %';
+      final nombre = (nombreTipo ?? '').trim();
+      if (nombre.isNotEmpty) return nombre;
+      return esMitadExactaDelEstandar(monto, montoEstandar)
+          ? 'Oferta 50 %'
+          : 'Oferta';
     default:
       return null;
   }
@@ -754,11 +779,19 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
                 '(${fmtFecha('${payload['base']}')}) — siguió viniendo'
             : null,
         conComprobante: payload['_comprobante_ruta'] != null,
-        escalonTexto:
-            escalonTextoPreview('${payload['_escalon'] ?? ''}'),
+        escalonTexto: escalonTextoPreview(
+            '${payload['_escalon'] ?? ''}',
+            nombreTipo: payload['_tipo_nombre'] as String?,
+            monto: monto.toDouble(),
+            montoEstandar:
+                (payload['_monto_estandar'] as num?)?.toDouble()),
         // 1.25 T65/T66: monto animado y sello del precio.
         montoValor: monto.toDouble(),
-        selloTexto: selloPrecioPreview('${payload['_escalon'] ?? ''}'),
+        selloTexto: selloPrecioPreview('${payload['_escalon'] ?? ''}',
+            nombreTipo: payload['_tipo_nombre'] as String?,
+            monto: monto.toDouble(),
+            montoEstandar:
+                (payload['_monto_estandar'] as num?)?.toDouble()),
         avisos: (payload['_avisos'] as List?)
                 ?.map((e) => '$e')
                 .toList() ??
@@ -831,6 +864,9 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
     // 1.25 T21: las claves de exhibición del Preview no
     // viajan en la op.
     ..remove('_escalon')
+    // 1.39 (G-A-19): las claves del sello tampoco viajan.
+    ..remove('_tipo_nombre')
+    ..remove('_monto_estandar')
     ..remove('_avisos')
     ..['pagado_hasta_anterior'] = pagadoHastaAnterior;
   if (rutaComprobante != null &&
@@ -904,8 +940,14 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
         montoValor: monto.toDouble(),
         montoFormato: (v) => '${fmtMonto(v)} CUP',
         // 1.25 T66: el escalón también en el recibo.
-        escalonTexto:
-            escalonTextoPreview('${payload['_escalon'] ?? ''}'),
+        // 1.39 (G-A-19): con el nombre/estándar del tipo,
+        // como en el Preview.
+        escalonTexto: escalonTextoPreview(
+            '${payload['_escalon'] ?? ''}',
+            nombreTipo: payload['_tipo_nombre'] as String?,
+            monto: monto.toDouble(),
+            montoEstandar:
+                (payload['_monto_estandar'] as num?)?.toDouble()),
         // 1.31 (Yunque A, Pieza 3): el pie firma el ticket
         // y es el texto que acompaña a la tarjeta. 1.38
         // (CAMPO-G18): ya no hay botón de foto del ticket —
