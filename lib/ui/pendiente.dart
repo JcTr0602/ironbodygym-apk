@@ -76,6 +76,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // 1.38 (ARGON-137 M2): contribución del libro C1 por
   // entrenador, para el Total neto del cuadre a WhatsApp.
   Map<String, double> _contribucionCup = {};
+  // 1.39 (Argón H-02): la misma contribución del libro
+  // C1 en USD y el arrastre vivo USD por entrenador —
+  // el cuadre netea la pata USD igual que la CUP (antes
+  // concatenaba el bruto USD y reclamaba dólares que
+  // el dueño ya tenía en mano).
+  Map<String, double> _contribucionUsd = {};
+  Map<String, double> _arrastresUsd = {};
   // 1.38 (recogida USD): el mismo exceso, en USD — la
   // parte del libro C1 en USD que aún no tiene ventas USD
   // que la cubran. Cada moneda con su mapa: nunca se
@@ -204,6 +211,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
       // libro C1 por entrenador — el cuadre a WhatsApp la
       // necesita para dar el Total NETO, no el bruto.
       final contribuciones = <String, double>{};
+      // 1.39 (Argón H-02): contribución y arrastre del
+      // libro USD por entrenador, para el neto USD del
+      // cuadre (los insumos ya se leían para el exceso;
+      // ahora también se guardan).
+      final contribucionesUsd = <String, double>{};
+      final arrastresUsd = <String, double>{};
       final excesosUsd = <String, double>{};
       final soloExceso = <String>{};
       // 1.38 (ARGON-137 A1): tarjetas que existen SOLO
@@ -223,11 +236,17 @@ class _PendienteScreenState extends State<PendienteScreen> {
         if (ex > 0.01) excesos[e.trainerTelegramId] = ex;
         // 1.38: la misma fórmula en USD, con SUS insumos
         // (libro USD, lista USD, arrastre USD).
+        // 1.39 (Argón H-02): los insumos se guardan en
+        // sus mapas — el cuadre los necesita para netear.
+        final contribucionUsd =
+            await contribucionLibroC1(t, moneda: 'USD');
+        contribucionesUsd[e.trainerTelegramId] = contribucionUsd;
+        final arrastreUsd = await arrastreVivoUsd(t);
+        arrastresUsd[e.trainerTelegramId] = arrastreUsd;
         final exUsd = excesoRecogidoSinAplicar(
-          contribucionLibro:
-              await contribucionLibroC1(t, moneda: 'USD'),
+          contribucionLibro: contribucionUsd,
           listadoCup: e.totalPorMoneda('USD'),
-          arrastreCup: await arrastreVivoUsd(t),
+          arrastreCup: arrastreUsd,
         );
         if (exUsd > 0.01) excesosUsd[e.trainerTelegramId] = exUsd;
       }
@@ -251,6 +270,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
         contribuciones[clave] = contribucion;
         final contribucionUsd =
             await contribucionLibroC1(t, moneda: 'USD');
+        // 1.39 (Argón H-02): también en su mapa.
+        contribucionesUsd[clave] = contribucionUsd;
         if (contribucion <= 0.01 && contribucionUsd <= 0.01) {
           // 1.38 (ARGON-137 A1): contribución 0 también es
           // el estado FINAL de la recogida exacta aplicada
@@ -287,10 +308,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
           arrastreCup: await arrastreVivoCup(t),
         );
         if (exSint > 0.01) excesos[clave] = exSint;
+        final arrastreUsdSint = await arrastreVivoUsd(t);
+        arrastresUsd[clave] = arrastreUsdSint;
         final exSintUsd = excesoRecogidoSinAplicar(
           contribucionLibro: contribucionUsd,
           listadoCup: 0,
-          arrastreCup: await arrastreVivoUsd(t),
+          arrastreCup: arrastreUsdSint,
         );
         if (exSintUsd > 0.01) excesosUsd[clave] = exSintUsd;
         soloExceso.add(clave);
@@ -328,6 +351,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _arrastresCup = arrastres;
           _excesosCup = excesos;
           _contribucionCup = contribuciones;
+          _contribucionUsd = contribucionesUsd;
+          _arrastresUsd = arrastresUsd;
           _excesosUsd = excesosUsd;
           _entregasPorTid = entregasPorTid;
           _soloExceso = soloExceso;
@@ -1551,6 +1576,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
       buf.writeln(
           '• Saldo de cobros parciales: ${fmtMonto(arrastre)} CUP');
     }
+    // 1.39 (Argón H-02): el arrastre USD también es
+    // dinero en su mano — se nombra y se suma a su neto,
+    // como el CUP.
+    final arrastreUsd = _arrastresUsd[ent.trainerTelegramId] ?? 0;
+    if (arrastreUsd > 0.01) {
+      buf.writeln(
+          '• Saldo de cobros parciales: ${fmtMonto(arrastreUsd)} USD');
+    }
     // 1.37 (H4): lo ya recogido y aún sin aplicar se nombra
     // (NO se suma al total: ya está en mano del dueño, no
     // es pendiente del entrenador).
@@ -1580,11 +1613,29 @@ class _PendienteScreenState extends State<PendienteScreen> {
           '• Ya recogido, aplicado a estos pagos: '
           '${fmtMonto(cubierto)} CUP');
     }
+    // 1.39 (Argón H-02): la pata USD netea EXACTAMENTE
+    // como la CUP — contribución del libro USD menos su
+    // exceso es lo ya recogido aplicado a estos pagos, y
+    // el Total pide el neto. Antes se concatenaba el
+    // BRUTO USD: con 100 USD pendientes y 150 ya
+    // recogidos, el mensaje reclamaba «+ 100 USD» cuando
+    // el neto era 0 (y con 40 recogidos, 100 en vez de
+    // los 60 reales).
+    final contribucionUsd =
+        _contribucionUsd[ent.trainerTelegramId] ?? 0;
+    final cubiertoUsd = contribucionUsd - excesoUsd;
+    if (cubiertoUsd > 0.01) {
+      buf.writeln(
+          '• Ya recogido, aplicado a estos pagos: '
+          '${fmtMonto(cubiertoUsd)} USD');
+    }
     final netoCup = totalCup + arrastre - cubierto;
     buf.write(
         'Total: ${fmtMonto(netoCup > 0 ? netoCup : 0)} CUP');
-    if (totalUsd > 0) {
-      buf.write(' + ${fmtMonto(totalUsd)} USD');
+    final netoUsd = totalUsd + arrastreUsd - cubiertoUsd;
+    if (totalUsd > 0 || arrastreUsd > 0.01 || cubiertoUsd > 0.01) {
+      buf.write(
+          ' + ${fmtMonto(netoUsd > 0 ? netoUsd : 0)} USD');
     }
     await Clipboard.setData(
         ClipboardData(text: buf.toString()));
