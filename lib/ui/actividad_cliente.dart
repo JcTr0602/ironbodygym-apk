@@ -279,7 +279,13 @@ class _SeccionActividadAppClientesState
               ),
             ),
           );
-          if (elegido != null) await _cambiarRango(elegido);
+          // ARGON-RESTO-C (C6): guarda mounted tras la
+          // hoja — si la pantalla se desmontó mientras la
+          // hoja estaba abierta, _cambiarRango haría
+          // setState sobre un State muerto.
+          if (elegido != null && context.mounted) {
+            await _cambiarRango(elegido);
+          }
         },
       ),
     );

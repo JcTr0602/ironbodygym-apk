@@ -528,7 +528,11 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
               ),
             ),
           );
-          if (elegido == null) return;
+          // ARGON-RESTO-C (C6): guarda mounted tras la
+          // hoja — sin ella, un setState sobre un State
+          // desmontado si la pantalla murió con la hoja
+          // abierta. (_elegirRango ya traía la suya.)
+          if (elegido == null || !mounted) return;
           // «Rango» reabre el selector de fechas aunque
           // ya sea el modo activo (cambiar las fechas).
           if (elegido == _modo && elegido != 'rango') return;
