@@ -165,9 +165,9 @@ void main() {
   });
 
   testWidgets(
-      '1.31 (Yunque A, Pieza 3): con comprobantePie el recibo '
-      'ofrece «Enviar comprobante» junto al envío de texto; sin '
-      'él, no aparece', (t) async {
+      '1.38 (CAMPO-G18): el recibo ofrece UNA sola imagen '
+      '(la tarjeta) junto al envío de texto; la foto del '
+      'ticket («Enviar comprobante») ya no existe', (t) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -184,23 +184,30 @@ void main() {
         alPulsar: () {},
       ),
       comprobantePie: 'Recibo de pago de prueba',
+      tarjetaWa: const SizedBox(width: 10, height: 10),
+      tarjetaTexto: 'Recibo de pago de prueba',
     )));
     await t.pump(const Duration(milliseconds: 400));
-    // Los dos botones conviven: texto (wa.me) e imagen.
+    // La botonera final: texto dirigido (principal) + la
+    // tarjeta como ÚNICA imagen + Entendido.
     expect(find.text('Enviar recibo por WhatsApp'), findsOneWidget);
-    expect(find.text('Enviar comprobante'), findsOneWidget);
-    expect(find.byIcon(Icons.image_rounded), findsOneWidget);
-    // El ticket queda envuelto en su RepaintBoundary de captura.
-    expect(find.byType(RepaintBoundary), findsWidgets);
+    expect(find.text('Enviar tarjeta'), findsOneWidget);
+    expect(find.text('Enviar comprobante'), findsNothing,
+        reason: 'CAMPO-G18: la foto del ticket pisaba a la '
+            'tarjeta (la misma imagen por el mismo selector)');
+    expect(find.byIcon(Icons.image_rounded), findsOneWidget,
+        reason: 'un solo botón de imagen: el de la tarjeta');
 
+    // Sin tarjetaWa (venta y llamadas viejas) no queda
+    // ningún botón de imagen: el flujo no se rompe.
     await t.pumpWidget(_arnes(const ConfirmacionCobroScreen(
       nombreCliente: 'María Pérez',
       monto: '2000 CUP',
       nuevoVencimiento: '2026-12-03',
     )));
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Enviar comprobante'), findsNothing,
-        reason: 'sin comprobantePie (venta y llamadas viejas) '
-            'el botón no existe');
+    expect(find.text('Enviar comprobante'), findsNothing);
+    expect(find.text('Enviar tarjeta'), findsNothing);
+    expect(find.text('Entendido'), findsOneWidget);
   });
 }

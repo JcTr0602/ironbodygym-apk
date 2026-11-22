@@ -18,22 +18,22 @@
 /// del dueño. Al cerrar la pantalla, la ventana termina. El
 /// Deshacer solo lo usa el cobro (único llamador con opUuid).
 /// 1.31 (Yunque A, Pieza 3): con [ConfirmacionOperacionScreen.comprobantePie]
-/// la pantalla ofrece además «Enviar comprobante»: fotografía el
-/// ticket (RepaintBoundary, patrón de la foto de nómina) y lo
-/// comparte como PNG por el selector del sistema con el texto del
-/// recibo como pie. Convive con el botón de texto (wa.me no admite
-/// imágenes). Solo el cobro lo activa.
+/// el ticket se firma al pie (la línea oficial y el 58191577
+/// dentro del papel) y ese texto es el que acompaña a la imagen.
+/// 1.38 (CAMPO-G18, reporte de Jc 2026-11-21): la foto del
+/// ticket («Enviar comprobante») se RETIRA — pisaba a la
+/// tarjeta: las dos eran la misma imagen del recibo con el
+/// mismo texto y las dos salían por el selector genérico, sin
+/// número. La imagen única que queda es la TARJETA póster
+/// («Enviar tarjeta»); el envío principal es el texto por
+/// wa.me AL NÚMERO DEL CLIENTE (lo compone el llamador).
 library;
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../app_log.dart';
 import '../localdb.dart';
@@ -108,10 +108,12 @@ class ConfirmacionOperacionScreen extends StatefulWidget {
   /// Acción extra opcional (WhatsApp en la venta).
   final AccionExtraConfirmacion? accionExtra;
 
-  /// 1.31 (Yunque A, Pieza 3): pie de texto del comprobante en
-  /// imagen. Si viene, la pantalla muestra «Enviar comprobante»
-  /// bajo la acción extra: captura el ticket a PNG y lo comparte
-  /// por el selector del sistema con este texto como pie.
+  /// 1.31 (Yunque A, Pieza 3): pie de texto del recibo. Si
+  /// viene, el ticket se firma al pie con la línea oficial
+  /// (PieTarjetaImagen) y este texto es el pie por defecto
+  /// de la tarjeta. 1.38 (CAMPO-G18): ya NO activa ningún
+  /// botón — la foto del ticket se retiró por redundante
+  /// con la tarjeta.
   final String? comprobantePie;
 
   /// Op local del cobro. null = confirmación sin deshacer.
@@ -162,38 +164,6 @@ class _ConfirmacionOperacionScreenState
   // de la op FALLÓ — no se afirma subida ni se ofrece
   // deshacer: la pantalla lo dice tal cual.
   bool _sinComprobar = false;
-
-  /// 1.31 (Yunque A, Pieza 3): la foto del ticket del recibo.
-  final GlobalKey _ticketKey = GlobalKey();
-  bool _compartiendoComprobante = false;
-
-  /// Fotografía el ticket y lo comparte como PNG con el texto
-  /// del recibo como pie (patrón de la foto de nómina, M3-C3).
-  Future<void> _enviarComprobante() async {
-    if (_compartiendoComprobante) return;
-    setState(() => _compartiendoComprobante = true);
-    try {
-      final boundary = _ticketKey.currentContext!
-          .findRenderObject() as RenderRepaintBoundary;
-      final imagen = await boundary.toImage(pixelRatio: 3.0);
-      // SL-4 · G10-6: la imagen se libera tras generar los
-      // bytes, también si compartir falla (conImagenTicket).
-      await conImagenTicket(imagen, (bytes) async {
-        final dir = await getTemporaryDirectory();
-        final f = await File('${dir.path}/comprobante_cobro.png')
-            .writeAsBytes(bytes);
-        await Share.shareXFiles([XFile(f.path)],
-            text: widget.comprobantePie);
-      });
-    } catch (_) {
-      if (mounted) {
-        mostrarSnack(context, 'No se pudo compartir la imagen',
-            significado: SignificadoChip.error);
-      }
-    } finally {
-      if (mounted) setState(() => _compartiendoComprobante = false);
-    }
-  }
 
   @override
   void initState() {
@@ -365,9 +335,9 @@ class _ConfirmacionOperacionScreenState
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: AppEspacio.xxl),
                   child: RepaintBoundary(
-                    // 1.31 (Yunque A, Pieza 3): el ticket es lo
-                    // que se fotografía para «Enviar comprobante».
-                    key: _ticketKey,
+                    // El ticket se aísla en su propia capa: el
+                    // monto animado repinta sin arrastrar al
+                    // resto de la pantalla.
                     child: Container(
                     decoration: BoxDecoration(
                       color: AppColores.superficie(context),
@@ -510,29 +480,17 @@ class _ConfirmacionOperacionScreenState
                   ),
                   const SizedBox(height: AppEspacio.lg),
                 ],
-                // 1.31 (Yunque A, Pieza 3): el comprobante en
-                // imagen, junto al envío de texto (wa.me no
-                // admite imágenes: conviven los dos botones).
-                if (widget.comprobantePie != null) ...[
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 48),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        icon: const Icon(Icons.image_rounded),
-                        label: const Text('Enviar comprobante'),
-                        onPressed: _compartiendoComprobante
-                            ? null
-                            : _enviarComprobante,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.lg),
-                ],
+                // 1.38 (CAMPO-G18): aquí vivía «Enviar
+                // comprobante» (la foto del ticket): fuera
+                // por redundante con la tarjeta — las dos
+                // eran la imagen del recibo con el mismo
+                // texto. La imagen única es la tarjeta.
                 // 1.36 (136-291…294): la tarjeta de WhatsApp
                 // de la operación, imagen+texto por la hoja
-                // de compartir (el motor de tarjetas_wa).
+                // de compartir (el motor de tarjetas_wa);
+                // wa.me no adjunta imágenes, por eso la
+                // imagen sale por la hoja y el TEXTO es el
+                // que va dirigido al número del cliente.
                 if (widget.tarjetaWa != null) ...[
                   Padding(
                     padding:
@@ -763,9 +721,10 @@ class ConfirmacionCobroScreen extends StatelessWidget {
   /// recibo por WhatsApp), la misma vía de la venta.
   final AccionExtraConfirmacion? accionExtra;
 
-  /// 1.31 (Yunque A, Pieza 3): pie del comprobante en imagen
-  /// (el texto del recibo); activa el botón «Enviar
-  /// comprobante» de la pantalla.
+  /// 1.31 (Yunque A, Pieza 3): pie del recibo (el texto del
+  /// recibo): firma el ticket y acompaña a la tarjeta.
+  /// 1.38 (CAMPO-G18): ya no activa el botón de la foto del
+  /// ticket, retirado por redundante con la tarjeta.
   final String? comprobantePie;
 
   /// 1.36 (136-292): la tarjeta de recibo ya pintada.
