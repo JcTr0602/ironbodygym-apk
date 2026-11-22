@@ -356,7 +356,10 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// teléfono) y quién falta, con nombres. Sin esto, el
   /// lote solo decía «completo» y el detalle se perdía.
   void _mostrarResumenLote() {
-    final grupos = resumenLoteAvisos(_avisos, _tocados);
+    // 1.39 (G-A-53): el resumen del lote se compone sobre
+    // la lista FILTRADA — es la que el lote trabaja. Sin
+    // filtro activo, filtrada y completa coinciden.
+    final grupos = resumenLoteAvisos(_avisosFiltrados, _tocados);
     Widget seccion(String titulo, IconData icono,
         List<Map<String, dynamic>> filas) {
       if (filas.isEmpty) return const SizedBox.shrink();
@@ -451,22 +454,32 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         editado.trim().isEmpty ? '${a['mensaje']}' : editado;
     final url = Uri.parse(
         'https://wa.me/$waNum?text=${Uri.encodeComponent(texto)}');
+    // 1.39 (G-A-52): launchUrl puede devolver false SIN
+    // lanzar (WhatsApp desinstalado/bloqueado): cuenta
+    // igual que el fallo y NO se arma la confirmación de
+    // un viaje que nunca ocurrió (patrón de
+    // cumpleanos.dart, corrección 136-320).
+    bool ok;
     try {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-      // Corrección panel 1.13: NO marcar aquí. launchUrl resuelve
-      // al abrir WhatsApp, no al volver; marcar al instante
-      // dejaba el aviso como contactado aunque no se enviara
-      // nada, y el Deshacer expiraba fuera de la app. La
-      // confirmación llega en didChangeAppLifecycleState al
-      // volver a primer plano.
-      if (!mounted) return;
-      _confirmarAlVolver = a;
-      _confirmarEnLote = enLote;
+      ok = await launchUrl(url, mode: LaunchMode.externalApplication);
     } catch (_) {
+      ok = false;
+    }
+    if (!ok) {
       if (mounted) {
         mostrarSnack(context, 'No se pudo abrir WhatsApp.', significado: SignificadoChip.error);
       }
+      return;
     }
+    // Corrección panel 1.13: NO marcar aquí. launchUrl resuelve
+    // al abrir WhatsApp, no al volver; marcar al instante
+    // dejaba el aviso como contactado aunque no se enviara
+    // nada, y el Deshacer expiraba fuera de la app. La
+    // confirmación llega en didChangeAppLifecycleState al
+    // volver a primer plano.
+    if (!mounted) return;
+    _confirmarAlVolver = a;
+    _confirmarEnLote = enLote;
   }
 
   /// 1.36 (136-294): la TARJETA de aviso de vencimiento de
@@ -610,8 +623,17 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Builder(builder: (_) {
-                final total = _avisos.length;
-                final hechos = _avisos
+                // 1.39 (G-A-53): con filtro o búsqueda
+                // activos, el progreso cuenta sobre la
+                // lista FILTRADA (la visible y la que el
+                // lote trabaja), no sobre el total de hoy;
+                // el rótulo ya nombra el filtro aplicado.
+                final baseProgreso =
+                    (_soloConTelefono || _busqueda.isNotEmpty)
+                        ? _avisosFiltrados
+                        : _avisos;
+                final total = baseProgreso.length;
+                final hechos = baseProgreso
                     .where((a) => _tocados.contains(_clave(a)))
                     .length;
                 final ratio = total > 0 ? hechos / total : 0.0;
