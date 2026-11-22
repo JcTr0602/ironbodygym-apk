@@ -438,6 +438,15 @@ class _HomeScreenState extends State<HomeScreen>
       _dockVisible = true;
     });
     if (MarcoNav.pilar.value != i) MarcoNav.pilar.value = i;
+    // ARGON-RESTO-B (B6): al volver al pilar principal,
+    // los datos de la puerta «Datos para transferir» se
+    // releen (pudieron editarse en el Pilar Negocio en
+    // esta misma sesión).
+    if (i == 0) {
+      _leerDatosTransferencia().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   /// Saltos externos al marco (lupa, Por Decidir, Pulso):
@@ -1178,24 +1187,10 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       // 1.38 (CAMPO-G16): los datos para transferir de
       // la puerta de la principal, de los ajustes
-      // locales. Lectura defensiva aparte: si falla, la
-      // puerta no se monta y el resto de la principal
-      // carga igual (el cobro lee los ajustes por su
-      // cuenta al abrirse).
-      try {
-        final ajPuerta = await LocalDb.instance.getAjustes();
-        _datosTransferencia = <String, String>{
-          'bandec': '${ajPuerta['tarjeta_bandec'] ?? ''}'.trim(),
-          'bpa': '${ajPuerta['tarjeta_bpa'] ?? ''}'.trim(),
-          'movil': '${ajPuerta['movil_confirmacion'] ?? ''}'.trim(),
-          'titular': '${ajPuerta['titular'] ?? ''}'.trim(),
-        };
-        _montoTransferenciaTxt = fmtMonto(
-            montoAjusteTolerante(ajPuerta['transferencia']) ?? 2500);
-      } catch (e) {
-        AppLog.error('home', 'cargar_datos_transferencia_fallo',
-            d: '$e');
-      }
+      // locales (la lectura vive en
+      // _leerDatosTransferencia: la comparten la carga,
+      // la apertura de la puerta y el regreso al pilar).
+      await _leerDatosTransferencia();
       // Lecturas independientes en paralelo (no secuenciales).
       final res = await Future.wait([
         vencenHoy(), // 0
@@ -1863,17 +1858,47 @@ class _HomeScreenState extends State<HomeScreen>
   /// sync honesto + diagnóstico del espejo + secciones por
   /// rol, con su cascada de entrada) y el Dock de acciones
   /// pegado al pie. El scroll lo recuerda PageStorageKey.
+  /// ARGON-RESTO-B (B6): la lectura de los datos de la
+  /// puerta, extraída de la carga de la principal. La
+  /// comparten tres momentos: la carga, la APERTURA de
+  /// la puerta y el regreso al pilar principal — antes
+  /// solo se leían al cargar, y tras editar las tarjetas
+  /// en el Pilar Negocio la puerta enseñaba el número
+  /// viejo hasta reabrir la app. Lectura defensiva: si
+  /// falla, se conservan los valores anteriores y la
+  /// principal carga igual.
+  Future<void> _leerDatosTransferencia() async {
+    try {
+      final ajPuerta = await LocalDb.instance.getAjustes();
+      _datosTransferencia = <String, String>{
+        'bandec': '${ajPuerta['tarjeta_bandec'] ?? ''}'.trim(),
+        'bpa': '${ajPuerta['tarjeta_bpa'] ?? ''}'.trim(),
+        'movil': '${ajPuerta['movil_confirmacion'] ?? ''}'.trim(),
+        'titular': '${ajPuerta['titular'] ?? ''}'.trim(),
+      };
+      _montoTransferenciaTxt = fmtMonto(
+          montoAjusteTolerante(ajPuerta['transferencia']) ?? 2500);
+    } catch (e) {
+      AppLog.error('home', 'cargar_datos_transferencia_fallo',
+          d: '$e');
+    }
+  }
+
   /// 1.38 (CAMPO-G16): el diálogo de la puerta «Datos
   /// para transferir»: la tarjeta de solo lectura que ya
   /// existe (la misma del cobro por transferencia), con
   /// los datos de los ajustes locales. Sin cliente en
-  /// contexto: copiar funciona igual, y los botones de
-  /// WhatsApp/SMS avisan de que falta el móvil del
-  /// cliente — enviar con destinatario y monto vive en
-  /// el flujo de cobro, como hasta ahora. El contenido
-  /// es una Column SIN desplazable propio: DialogoApp
-  /// aporta el único (la lección de CAMPO-G15).
-  void _mostrarDatosTransferir() {
+  /// contexto: copiar funciona igual, y la tarjeta va
+  /// SIN botones de envío (no hay destinatario:
+  /// ARGON-RESTO-B B3) — enviar con destinatario y
+  /// monto vive en el flujo de cobro, como hasta ahora.
+  /// El contenido es una Column SIN desplazable propio:
+  /// DialogoApp aporta el único (la lección de
+  /// CAMPO-G15).
+  Future<void> _mostrarDatosTransferir() async {
+    // B6: lectura fresca al abrir, no la de la carga.
+    await _leerDatosTransferencia();
+    if (!mounted) return;
     showDialog<void>(
       context: context,
       builder: (ctx) => DialogoApp(
@@ -1890,6 +1915,7 @@ class _HomeScreenState extends State<HomeScreen>
               titular: _datosTransferencia['titular'] ?? '',
               telefonoClienteWa: '',
               montoTxt: _montoTransferenciaTxt,
+              sinCliente: true,
             ),
             const SizedBox(height: AppEspacio.md),
             const Text(
@@ -2063,8 +2089,15 @@ class _HomeScreenState extends State<HomeScreen>
         KeyedSubtree(
           key: const ValueKey('home-datos-transferir'),
           child: Padding(
+            // ARGON-RESTO-B (B4): la puerta también lleva
+            // aire INFERIOR (antes 36 dp encima — el aire
+            // del Mostrador más el suyo — y 0 debajo: se
+            // pegaba a la puerta del índice).
             padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+                AppEspacio.lg,
+                AppEspacio.md,
+                AppEspacio.lg,
+                AppEspacio.lg),
             child: PuertaDatosTransferir(
                 onTap: _mostrarDatosTransferir),
           ),
