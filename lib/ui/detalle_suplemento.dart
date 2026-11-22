@@ -895,6 +895,26 @@ Future<void> compartirSuplemento(BuildContext context,
     }
     archivo ??=
         await FotoCache.instance.obtener(s['foto_storage'] as String?);
+    if (archivo != null && context.mounted) {
+      // H-13a (Argón 1.38): la precarga de la casa, como
+      // la tarjeta de regalo (ARGON-RESTO-B en ficha.dart)
+      // — sin ella, la captura del póster puede salir sin
+      // la foto aún decodificada o con el hueco de un
+      // archivo corrupto. El fallo de decodificación se
+      // lee del onError; si la foto no decodifica, el
+      // póster cae a su panel de marca.
+      var precargaFallo = false;
+      try {
+        await precacheImage(
+          FileImage(archivo),
+          context,
+          onError: (_, __) => precargaFallo = true,
+        ).timeout(const Duration(seconds: 3));
+      } catch (_) {
+        precargaFallo = true;
+      }
+      if (precargaFallo) archivo = null;
+    }
     // DES-TI-03 (aprobada por Jc 2026-11-21): lo que sale
     // es la TARJETA PÓSTER del producto (lienzo de la casa
     // con logo, foto, nombre, presentación y precio), no
