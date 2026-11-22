@@ -31,7 +31,9 @@ class _Falsas {
   Future<({double cup, double usd})> pendienteArqueo(int tid) async =>
       (cup: 2000.0, usd: 0.0);
 
-  Future<double> pendienteDeltaC1(int tid) async => 0.0;
+  // 1.39 (Argón H-07): la costura lee el delta POR MONEDA.
+  Future<double> pendienteDeltaC1(int tid, String moneda) async =>
+      0.0;
 
   Future<Map<String, List<int>>> idsPendiente(
           int tid, String moneda) async =>
@@ -66,6 +68,9 @@ class _Falsas {
     // acepta y no la usa (su cableado lo fija el test de
     // la recogida sin pendiente).
     bool permitirAnticipada = false,
+    // 1.39 (Argón H-07): la costura declara la moneda;
+    // esta falsa la acepta y no la usa.
+    String moneda = 'CUP',
   }) async =>
       'uuid-entrega-falsa';
 }
