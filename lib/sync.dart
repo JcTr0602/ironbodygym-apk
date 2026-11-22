@@ -3639,6 +3639,7 @@ class SyncEngine {
         _emit(SyncPhase.idle, resumen: resumen);
         // Cliente protegido (2026-10-26, A4): ídem que en pull().
         await _pullSiProtegidoPendiente();
+        await _refrescarClientesSinEscrituraPendientes();
         // v1.5.0 (Bloque G): ciclo completo sin error de push →
         // avisar al gancho (confirmación de conversiones).
         // Auditoría Definitiva (A-2): el gancho de éxito solo
@@ -3964,6 +3965,7 @@ class SyncEngine {
         // todas las tablas; el pull extra garantiza que el espejo
         // del cliente quede pisado aunque el alcance no lo cubra.
         await _pullSiProtegidoPendiente();
+        await _refrescarClientesSinEscrituraPendientes();
         // Fase 1 (SYNC-07): el alcance entra en el registro
         // único, como los demás puntos de entrada. Con filas
         // fallidas persiste su bajada_incompleta y el gancho
@@ -4315,6 +4317,7 @@ class SyncEngine {
       }
       // Cliente protegido (2026-10-26, A4): ídem que en pull().
       await _pullSiProtegidoPendiente();
+      await _refrescarClientesSinEscrituraPendientes();
       // 1.23: cierre de la tubería del drenado de fondo — las
       // fotos de incidencias, esperadas (ver el doc de arriba).
       if (esperarIncidencias) {
@@ -4686,6 +4689,7 @@ class SyncEngine {
       // descartó una op por CLIENTE_PROTEGIDO, un pull silencioso
       // extra pisa el estado optimista local.
       await _pullSiProtegidoPendiente();
+      await _refrescarClientesSinEscrituraPendientes();
       // 1.32 (O2F2S, Pieza 4a): con la sesión muerta la
       // bajada no ocurrió — el resultado lo DECLARA (antes
       // este camino devolvía éxito vacío y el gancho de
@@ -6349,6 +6353,104 @@ class SyncEngine {
     } catch (_) {}
   }
 
+  /// 1.38 (H-BANCO-01, c2′ de la adjudicación del 2026-11-21):
+  /// tipos que pintan `pagado_hasta` optimista al encolarse y
+  /// cuyo cierre 'aplicada' puede ser SIN ESCRITURA en el
+  /// servidor. Sin reconciliar al cerrar, el espejo conserva
+  /// el vencimiento fantasma para siempre: ningún delta lo
+  /// trae, porque la fila del servidor no cambió.
+  static const _tiposPintanPagadoHasta = {
+    'pago_mensual',
+    'regalar_mes_cumpleanos',
+    'regalar_mes',
+    'regalar_dias_premio',
+    'congelar_extender',
+  };
+
+  /// Clientes cuyo cierre sin-escritura necesita el refresco
+  /// puntual (red de seguridad de Argón): el resultado no
+  /// trajo el `pagado_hasta`, o el cierre es `casa_sin_cargo`
+  /// y hay entidades más allá del vencimiento (el propio
+  /// flag Casa). Se drena al final del ciclo, junto al pull
+  /// protegido.
+  final Set<int> _refrescoSinEscrituraPendientes = <int>{};
+
+  /// Costura de test: clientes con refresco puntual pendiente
+  /// (mismo patrón que [pullProtegidoPendienteParaTest]).
+  Set<int> get refrescoSinEscrituraPendientesParaTest =>
+      Set.unmodifiable(_refrescoSinEscrituraPendientes);
+
+  /// Reconciliación de un cierre 'aplicada' sin escritura:
+  /// vía principal determinista desde el resultado (cero
+  /// viajes, [LocalDb.reconciliarPagadoHastaSinEscrituraDeOp])
+  /// y, cuando el resultado no trae el campo o el cierre es
+  /// de Casa, anota el cliente para el refresco puntual de
+  /// fin de ciclo. Nunca lanza: la op ya es terminal y queda
+  /// el remedio manual de siempre si algo falla.
+  Future<void> _reconciliarCierreSinEscritura(
+      Map<String, dynamic> op, ResultadoOpServidor rec) async {
+    try {
+      if (!_tiposPintanPagadoHasta.contains('${op['tipo']}')) return;
+      final sobre = rec.resultado;
+      if (sobre is! Map) return;
+      final resCrudo = sobre['resultado'];
+      if (resCrudo is! Map) return;
+      final res = Map<String, dynamic>.from(resCrudo);
+      final sinEscritura = res['duplicado'] == true ||
+          res['casa_sin_cargo'] == true ||
+          res['sin_cambios'] == true;
+      if (!sinEscritura) return;
+      final desenlace =
+          await _db.reconciliarPagadoHastaSinEscrituraDeOp(op, res);
+      if (desenlace == 'sin_dato' || res['casa_sin_cargo'] == true) {
+        try {
+          final p = jsonDecode(op['payload'] as String);
+          final cid = int.tryParse('${(p as Map)['cliente_id']}');
+          if (cid != null) _refrescoSinEscrituraPendientes.add(cid);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  /// Drena los refrescos puntuales anotados por los cierres
+  /// sin-escritura: RPC `obtener_estado_cliente` +
+  /// [LocalDb.refrescarMirrorCliente] (que ya trae la guarda
+  /// de no pisar si queda cualquier op no terminal para ese
+  /// cliente). Es la misma ruta que usa la ficha al verificar
+  /// contra el servidor. Cada cliente va con su propia red:
+  /// un fallo deja el espejo como está.
+  Future<void> _refrescarClientesSinEscrituraPendientes() async {
+    if (_refrescoSinEscrituraPendientes.isEmpty) return;
+    final ids = _refrescoSinEscrituraPendientes.toList();
+    _refrescoSinEscrituraPendientes.clear();
+    for (final cid in ids) {
+      try {
+        final r = await _postAuth(
+          Uri.parse('$_base/rest/v1/rpc/obtener_estado_cliente'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'p_id': cid}),
+          timeout: const Duration(seconds: 20),
+        );
+        if (r.statusCode != 200) continue;
+        final res = jsonDecode(r.body);
+        // La RPC devuelve null sin lanzar cuando el cliente
+        // no existe en el servidor: nada que refrescar.
+        if (res == null) continue;
+        final data =
+            res is Map ? Map<String, dynamic>.from(res) : null;
+        if (data == null) continue;
+        final dataJson = jsonEncode(data['data'] ?? data);
+        final refrescado = await _db.refrescarMirrorCliente(
+            cid, dataJson, (data['sync_seq'] as num?)?.toInt() ?? 0);
+        if (refrescado) {
+          try {
+            await _db.actualizarFtsCliente(cid, dataJson, null);
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+  }
+
   Future<bool> _aplicarEstadoServidor(
       Map<String, dynamic> op, ResultadoOpServidor rec) async {
     final uuid = op['op_uuid'] as String;
@@ -6439,6 +6541,12 @@ class SyncEngine {
         incidenciaId: incidenciaId,
         tablaOptimista: tablaOptimista,
       );
+      // 1.38 (H-BANCO-01, c2′): un cierre 'aplicada' puede ser
+      // SIN ESCRITURA (duplicado heurístico, casa_sin_cargo,
+      // sin_cambios del regalo): el servidor no escribió nada
+      // y el vencimiento optimista quedaría fantasma para
+      // siempre. Se reconcilia desde el propio resultado.
+      await _reconciliarCierreSinEscritura(op, rec);
       return true;
     }
     if (rec.estado == 'rechazada' ||

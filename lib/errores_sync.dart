@@ -521,6 +521,21 @@ String resumenErrorDiagnostico(String crudo) {
               'para quitarla del aviso.',
         );
       }
+      // 1.38 (H-BANCO-01, c1+c2′): el duplicado heurístico de
+      // un cobro (mismo cliente, monto, método y día) ya no se
+      // traga en silencio: el servidor lo deja en revisión del
+      // dueño con este motivo. No es un fallo del teléfono ni
+      // se corrige reintentando desde aquí: lo decide el
+      // dueño en su cola de incidencias.
+      if (esRevision && err.contains('Cobro repetido el mismo día')) {
+        return (
+          motivo: 'Cobro repetido el mismo día: lo está '
+              'revisando el dueño.',
+          accion: 'La decide el dueño: si fue un segundo '
+              'cobro real, lo aprueba y el pago se crea; si '
+              'fue un doble toque, lo descarta.',
+        );
+      }
       final accion = esRevision
           ? 'La decide el dueño: reintentarla o descartarla.'
           : 'Puedes reintentarla o descartarla con los botones '
