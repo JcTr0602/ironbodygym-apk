@@ -82,6 +82,37 @@ void main() {
   });
 
   testWidgets(
+      'C-H3 Yunque 1.38 · Inscribir: un carnet no estándar '
+      '(10 dígitos) no deja la línea de progreso en 2/3',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionEntrenador(tester);
+    jornadaViewport(tester);
+    await tester.pumpWidget(
+        const MaterialApp(home: InscribirScreen()));
+    await jornadaDrenar(tester, vueltas: 10);
+
+    final linea = find.byWidgetPredicate((w) =>
+        w is LinearProgressIndicator && w.value != null);
+    expect(linea, findsOneWidget);
+    // Nombre + carnet de 10 dígitos (el caso real de la
+    // 1.37.1): «Datos» debe contar completo igual que en
+    // el guardado, que acepta el carnet tal cual.
+    await tester.enterText(
+        find.byType(TextField).at(0), 'Cliente Carnet Diez');
+    await tester.enterText(
+        find.byType(TextField).at(2), '0809062234');
+    await jornadaDrenar(tester, vueltas: 4);
+    expect(
+        (tester.widget(linea) as LinearProgressIndicator).value,
+        closeTo(1.0, 0.01),
+        reason: 'C-H3: el progreso no exige validarCarnet; '
+            'un carnet no estándar aceptado por el guardado '
+            'marca «Datos» completo');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
       'DES-FL-04 · Agregar pago sin cobros: el resumen en '
       'cero no se pinta y el vacío se dice una vez',
       (tester) async {

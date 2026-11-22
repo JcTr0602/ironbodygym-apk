@@ -988,10 +988,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
     // 1.29 (FB-07): «Datos» valida lo mismo que el
     // guardado: vacío o sanitizable a 8 dígitos.
     final telSano = tel.isEmpty ? '' : (sanitizarTelefono(tel) ?? '');
-    final carnetDigitos = _carnet.text.replaceAll(RegExp(r'[^0-9]'), '');
+    // 1.38 Yunque C-H3: «Datos» NO exige validarCarnet —
+    // el guardado acepta cualquier carnet (rectificación
+    // de Jc 2026-11-20: el formato nunca rechaza, solo
+    // avisa «conviene revisarlo»); exigir 6/11 aquí dejaba
+    // la barra en 2/3 con un carnet no estándar válido
+    // para guardar. El carnet, vacío o con contenido, no
+    // bloquea la completitud de «Datos».
     final datosOk = _nombre.text.trim().isNotEmpty &&
         (tel.isEmpty || sanitizarTelefono(tel) != null) &&
-        (carnetDigitos.isEmpty || validarCarnet(carnetDigitos)) &&
         (!_crearAccesoApp || validarTelefono(telSano));
     final completos = (datosOk ? 1 : 0) +
         (_membresiaOkSegunGuardado ? 1 : 0) +
