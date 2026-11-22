@@ -3219,6 +3219,23 @@ class _ColaScreenState extends State<ColaScreen> {
                       TextStyle(color: AppColores.naranja)),
             ),
           ],
+          // ARGON-RESTO-C (C1): el detalle ofrece la
+          // misma salida de descarte que la fila para los
+          // estados cancelables — en particular
+          // 'necesita_revision', que no tenía NINGUNA vía
+          // de cancelación en la pantalla.
+          if (estado == 'error' ||
+              estado == 'necesita_revision' ||
+              (estado == 'rechazada' && rechazadaSinMotivo(op)))
+            TextButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await _cancelar(
+                    '${op['op_uuid']}', '${op['tipo']}');
+              },
+              child: const Text('Cancelar',
+                  style: TextStyle(color: AppColores.error)),
+            ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cerrar'),
@@ -3358,10 +3375,30 @@ class _ColaScreenState extends State<ColaScreen> {
                     ),
                   ],
                 ),
-              'necesita_revision' => TextButton(
-                  onPressed: () =>
-                      _reintentarBloqueada('${op['op_uuid']}'),
-                  child: const Text('Reintentar'),
+              // ARGON-RESTO-C (C1): una en revisión también
+              // se puede DESCARTAR desde su fila — antes
+              // solo ofrecía «Reintentar» y, con DES-BU-03,
+              // ninguna otra superficie la nombraba como
+              // cancelable: quedaba sin ninguna vía de
+              // cancelación en la pantalla. Cancelar pasa
+              // por la misma _cancelar de siempre (con su
+              // guarda de autoría).
+              'necesita_revision' => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () =>
+                          _reintentarBloqueada('${op['op_uuid']}'),
+                      child: const Text('Reintentar'),
+                    ),
+                    TextButton(
+                      onPressed: () => _cancelar(
+                          '${op['op_uuid']}', '${op['tipo']}'),
+                      child: const Text('Cancelar',
+                          style:
+                              TextStyle(color: AppColores.error)),
+                    ),
+                  ],
                 ),
               // 1.37 (ASYNC-05): rechazada CON motivo →
               // «Reconocer» (archiva el rechazo explicado);
