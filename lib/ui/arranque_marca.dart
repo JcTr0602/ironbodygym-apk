@@ -84,7 +84,7 @@ class _EnvoltorioArranqueMarcaState
                   }
                 });
               },
-              child: const _MarcaArranque(),
+              child: const MarcaArranque(),
             ),
           ),
         ),
@@ -97,8 +97,12 @@ class _EnvoltorioArranqueMarcaState
 /// sobre grafito, con su resplandor naranja y la
 /// etiqueta de la app al pie. El logo ya trae el
 /// wordmark («IRON B⚡DY GYM»): no se repite en texto.
-class _MarcaArranque extends StatelessWidget {
-  const _MarcaArranque();
+/// Pública desde la 1.39 (Argón H-04): el velo del
+/// arranque en frío de HomeScreen pinta ESTA misma cara
+/// mientras la revisión de bloqueo corre — la puerta es
+/// una sola, dure lo que dure la revisión.
+class MarcaArranque extends StatelessWidget {
+  const MarcaArranque();
 
   @override
   Widget build(BuildContext context) {
