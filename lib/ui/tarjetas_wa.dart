@@ -606,6 +606,19 @@ class TarjetaWaProducto extends StatelessWidget {
                   width: double.infinity,
                   height: 190,
                   fit: BoxFit.cover,
+                  // ARGON-RESTO-C (C7): si el archivo no
+                  // decodifica (o desapareció), la tarjeta
+                  // cae al MISMO panel de marca que pinta
+                  // sin foto — sin errorBuilder, Image.file
+                  // dejaba el hueco vacío del lienzo (la
+                  // tarjeta hermana de regalo ya lo traía).
+                  errorBuilder: (_, __, ___) => Container(
+                    width: double.infinity,
+                    height: 190,
+                    color: Colors.white.withValues(alpha: 0.06),
+                    child: const Icon(Icons.inventory_2_rounded,
+                        size: 64, color: _textoSuaveWa),
+                  ),
                 )
               : Container(
                   width: double.infinity,
