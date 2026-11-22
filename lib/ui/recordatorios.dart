@@ -730,8 +730,7 @@ class _DialogoCrearRecordatorioState
     return DialogoApp(
       titulo: 'Nuevo recordatorio',
       iconoTitulo: Icons.notifications_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -837,7 +836,6 @@ class _DialogoCrearRecordatorioState
             ],
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
