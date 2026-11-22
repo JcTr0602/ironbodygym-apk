@@ -119,8 +119,13 @@ class _SolicitudesAdelantoScreenState
           aprobar: true,
           destino: destino,
           metodo: metodo);
+      // 1.39 (G-A-27): resolver() solo ENCOLA la op (y el
+      // espejo optimista): el snack dice el estado real,
+      // como el «Adelanto registrado (se sincronizará)» de
+      // Nómina — aprobado aquí no es aprobado en el servidor.
       _snack('Adelanto aprobado '
-          '(${destinoFinal == 'nomina' ? 'Nómina' : 'Pendiente a entregar'}).');
+          '(${destinoFinal == 'nomina' ? 'Nómina' : 'Pendiente a entregar'}) '
+          '(se sincronizará).');
       await _cargar();
     } catch (e) {
       AppLog.error('solicitudes_adelanto', 'aprobar_fallo', d: '$e');
@@ -147,7 +152,8 @@ class _SolicitudesAdelantoScreenState
     try {
       await SolicitudesAdelantoService.instance
           .resolver(solicitud: s, aprobar: false, motivo: motivo);
-      _snack('Solicitud rechazada.');
+      // 1.39 (G-A-27): solo encolada — «(se sincronizará)».
+      _snack('Solicitud rechazada (se sincronizará).');
       await _cargar();
     } catch (e) {
       AppLog.error('solicitudes_adelanto', 'rechazar_fallo', d: '$e');
