@@ -999,7 +999,11 @@ class _ListasScreenState extends State<ListasScreen>
   /// aquí; nunca se marca «avisado» sin avisar a nadie.
   int _pasadaAvisados = 0;
   int _pasadaTotal = 0;
-  final List<String> _pasadaSinTelefono = [];
+  // G-A-13 (1.39): el registro es por ID (mapa id → nombre
+  // para nombrarlos en el resumen), no por nombre — con la
+  // lista de nombres, dos homónimos sin teléfono contaban
+  // UNO y el resumen inventaba un «sin avisar» fantasma.
+  final Map<int, String> _pasadaSinTelefono = {};
 
   /// Índice del próximo sin avisar CON teléfono desde
   /// [desde] en la cadena unificada; los sin-teléfono del
@@ -1011,10 +1015,8 @@ class _ListasScreenState extends State<ListasScreen>
       final id = (c['id'] as num?)?.toInt() ?? 0;
       if (_avisados.contains(id)) continue;
       if (_movilCliente(c) == null) {
-        final nombre = '${c['nombre'] ?? 'Cliente'}';
-        if (!_pasadaSinTelefono.contains(nombre)) {
-          _pasadaSinTelefono.add(nombre);
-        }
+        _pasadaSinTelefono.putIfAbsent(
+            id, () => '${c['nombre'] ?? 'Cliente'}');
         continue;
       }
       return j;
@@ -1029,7 +1031,7 @@ class _ListasScreenState extends State<ListasScreen>
       '$_pasadaAvisados avisado${_pasadaAvisados == 1 ? '' : 's'}',
       if (_pasadaSinTelefono.isNotEmpty)
         '${_pasadaSinTelefono.length} sin teléfono '
-            '(${_pasadaSinTelefono.join(', ')})',
+            '(${_pasadaSinTelefono.values.join(', ')})',
       if (pendientes > 0) '$pendientes sin avisar',
     ];
     mostrarSnack(
@@ -1491,10 +1493,8 @@ class _ListasScreenState extends State<ListasScreen>
           '${c['nombre']} no tiene teléfono: no se marcó como avisado',
           significado: SignificadoChip.alerta);
       if (enPasada) {
-        final nombre = '${c['nombre'] ?? 'Cliente'}';
-        if (!_pasadaSinTelefono.contains(nombre)) {
-          _pasadaSinTelefono.add(nombre);
-        }
+        _pasadaSinTelefono.putIfAbsent(
+            id, () => '${c['nombre'] ?? 'Cliente'}');
         final i = _siguienteAvisable(rows, idx + 1);
         if (i >= 0) {
           _avisarEnCadena(rows, i, enPasada: true);
