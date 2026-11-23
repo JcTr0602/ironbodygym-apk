@@ -293,6 +293,9 @@ class _LoginScreenState extends State<LoginScreen>
                     // cuadrado redondeado, con su resplandor.
                     Container(
                       decoration: BoxDecoration(
+                        // 1.39 (GC-13): fondo grafito tras el
+                        // contain — el del propio arte del logo.
+                        color: AppColores.grafitoTactico,
                         borderRadius:
                             BorderRadius.circular(AppRadio.xl),
                         boxShadow: [
@@ -310,7 +313,10 @@ class _LoginScreenState extends State<LoginScreen>
                         child: Image.asset('assets/logo.jpg',
                             height: 130,
                             width: 130,
-                            fit: BoxFit.cover,
+                            // 1.39 (GC-13): contain — el arte
+                            // no es cuadrado y cover recortaba
+                            // el wordmark («RON BODY GYM»).
+                            fit: BoxFit.contain,
                             // 1.36 H-C1 (136-434): como el
                             // fondo — si el logo faltara, un
                             // rayo de marca, no un error
