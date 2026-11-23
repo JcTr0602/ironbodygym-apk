@@ -172,6 +172,11 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
   // locales pintados (aviso discreto) y la fuente vigente
   // (clave de transición local→RPC).
   bool _avisoSinConexion = false;
+  // G-A-09 (1.39): el refresco falló SIN ser de red (el
+  // servidor respondió y rechazó, o respuesta malformada):
+  // el aviso discreto lo dice neutro, sin afirmar «sin
+  // conexión». Clasificación única: esErrorDeRed.
+  bool _avisoFalloRefresco = false;
   String _fuente = 'local';
 
   @override
@@ -219,6 +224,16 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
   }
 
   Future<void> _cargar() async {
+    // G-A-10 (1.39): la guarda de permiso va ANTES de
+    // consultar nada — patrón de ficha_acceso.dart. Sin
+    // permiso no se lee el espejo ni se llama a
+    // listar_mediciones_cliente; _buildBody sigue pintando
+    // el aviso de sin permiso.
+    if (!PermisosEntrenador().canViewProgress &&
+        !AuthService().isOwner) {
+      if (mounted) setState(() => _cargando = false);
+      return;
+    }
     // Yunque B (YB-CLI-12): offline-first, como la ficha —
     // se pinta PRIMERO con el espejo local y la RPC
     // enriquece en segundo plano (con su timeout de 12 s).
@@ -277,23 +292,37 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
           _cargando = false;
           _error = null;
           _avisoSinConexion = false;
+          _avisoFalloRefresco = false;
           _fuente = 'rpc';
         });
       }
     } catch (e) {
       if (pintoLocal) {
-        // Lo pintado manda: sin red se queda el espejo.
+        // Lo pintado manda: se queda el espejo.
         // 136-568: el fallo ya no va SOLO a la bitácora: un
         // aviso discreto dice que lo pintado es lo guardado.
+        // G-A-09: el aviso se CLASIFICA con esErrorDeRed —
+        // solo red/timeout dice «Sin conexión»; el resto,
+        // neutro.
         AppLog.error('progreso', 'refresco_fallo', d: '$e');
-        if (mounted) setState(() => _avisoSinConexion = true);
+        if (mounted) {
+          setState(() {
+            _avisoSinConexion = esErrorDeRed(e);
+            _avisoFalloRefresco = !_avisoSinConexion;
+          });
+        }
         return;
       }
       AppLog.error('progreso', 'cargar_fallo', d: '$e');
       if (mounted) {
         setState(() {
-          _error = 'Sin conexión y sin mediciones guardadas '
-              'en este teléfono.';
+          // G-A-09: sin datos locales, el rótulo también se
+          // clasifica; el neutro no afirma conexión.
+          _error = esErrorDeRed(e)
+              ? 'Sin conexión y sin mediciones guardadas '
+                  'en este teléfono.'
+              : 'No se pudieron cargar las mediciones y no '
+                  'hay mediciones guardadas en este teléfono.';
           _cargando = false;
         });
       }
@@ -349,11 +378,14 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         key: ValueKey(_fuente),
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
-          if (_avisoSinConexion)
+          if (_avisoSinConexion || _avisoFalloRefresco)
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
               child: Text(
-                'Sin conexión: datos guardados en este teléfono',
+                _avisoSinConexion
+                    ? 'Sin conexión: datos guardados en este teléfono'
+                    : 'No se pudo actualizar: datos guardados en '
+                        'este teléfono',
                 style: AppTexto.secundario,
               ),
             ),

@@ -1027,3 +1027,39 @@ bool _esTextoDeNegocioLimpio(String t) {
   }
   return true;
 }
+
+/// G-A-08/09 (1.39): ¿el fallo es de RED (o timeout) con
+/// certeza? Único criterio de la casa para rotular «Sin
+/// conexión» en las superficies de la ficha (Marcas y
+/// Progreso): solo entonces la pantalla puede afirmarlo.
+///
+/// - PostgrestException (el servidor RESPONDIÓ y rechazó,
+///   detectada por nombre en runtime como en
+///   [mensajeErrorAmable], sin importar supabase aquí) →
+///   false: aviso neutro con Reintentar.
+/// - StateError (respuesta malformada del servicio) →
+///   false: aviso neutro.
+/// - TimeoutException, SocketException y cortes de
+///   transporte (host lookup, handshake, red inalcanzable,
+///   conexión cerrada/reiniciada, ClientException) → true.
+/// - Cualquier otro error → false: ante la duda NO se
+///   afirma «sin conexión» (la lección de
+///   `esFalloDeRedFotoPersonal` y de Actividad 136-319,
+///   unificadas aquí; el timeout sí cuenta como red por
+///   encargo expreso de G-A-08/09).
+bool esErrorDeRed(Object e) {
+  if (e.runtimeType.toString() == 'PostgrestException') return false;
+  if (e is StateError) return false;
+  if (e is TimeoutException) return true;
+  if (e is SocketException) return true;
+  final raw = e.toString().toLowerCase();
+  return raw.contains('socketexception') ||
+      raw.contains('failed host lookup') ||
+      raw.contains('clientexception') ||
+      raw.contains('handshakeexception') ||
+      raw.contains('network is unreachable') ||
+      raw.contains('connection closed') ||
+      raw.contains('connection reset') ||
+      raw.contains('connection refused') ||
+      raw.contains('network error');
+}
