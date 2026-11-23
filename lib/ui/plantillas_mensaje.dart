@@ -285,6 +285,14 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
       'folio_recibo': '—',
     };
     final render = renderPlantilla('${p['cuerpo']}', datos);
+    // 1.39 G-E-05: al ENVIAR a un cliente, si el texto renderizado
+    // no lleva ya el número de respuestas de la casa (58191577),
+    // se le añade el cierre oficial lineaMensajeAutomatico. El
+    // cuerpo guardado de la plantilla NO se reescribe: solo se
+    // compone el texto de este envío (y su vista previa).
+    final textoEnvio = render.texto.contains('58191577')
+        ? render.texto
+        : '${render.texto}$lineaMensajeAutomatico';
     final aviso = await _avisoReal();
     if (!mounted) return;
     final enviar = await showDialog<bool>(
@@ -296,7 +304,7 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(render.texto),
+            Text(textoEnvio),
             if (aviso != null)
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),
@@ -324,7 +332,7 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
       return;
     }
     final url = Uri.parse(
-        'https://wa.me/$tel?text=${Uri.encodeComponent(render.texto)}');
+        'https://wa.me/$tel?text=${Uri.encodeComponent(textoEnvio)}');
     try {
       await launchUrl(url, mode: LaunchMode.externalApplication);
     } catch (_) {
