@@ -6117,14 +6117,19 @@ Future<double> entregadoHoy() async {
   // 1.23 (auditoría extra #6): un pago anulado no suma como
   // entregado aunque conservara la marca de entrega.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
-  // v1.3.4 (B2): full scan INTENCIONAL — el filtro es `entregado_ts`
-  // (fecha de confirmación que guarda el servidor), campo del JSON sin
-  // columna indexada en la migración v26. No migra a SQL indexado.
+  // 1.39 (G-F-01): el filtro `entregado_ts` ya tiene columna
+  // indexada (`entregado_dia`, v78, patrón v26): la lectura va
+  // por ella (con el fallback de filas de columna NULL unido
+  // en el propio lector) y el filtro fino en Dart conserva el
+  // criterio exacto de _diaEntrega. pagos_diarios sigue en
+  // escaneo completo a propósito: es la tabla vigilada de
+  // G-F-05 (crece por días, no por clientes; sin columna de
+  // entrega y sin cambio de esquema para ella).
   // (136-1068) Casa tampoco suma como entregado (extensión
   // de la guarda canónica; su monto es 0, pero la cifra no
   // debe depender de eso).
   final casasE = await LocalDb.instance.idsCuentasCasa();
-  for (final p in await LocalDb.instance.allMirror('pagos')) {
+  for (final p in await LocalDb.instance.pagosEntregadosEnDia(hoy)) {
     if (esPagoAnulado(p, anuladosCola)) continue;
     if (_esPagoCasa(p, casasE)) continue;
     if (_diaEntrega(p) == hoy) {
@@ -7886,7 +7891,7 @@ Future<double> ingresosMesAnterior() async {
       t += totalVentaCup(v);
     }
   }
-  for (final v in await _servicioVentasNetas()) {
+  for (final v in await _servicioVentasNetas(desdeIso: desde, hastaIso: hasta)) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += _montoServicioVenta(v);
     }
@@ -8301,13 +8306,26 @@ Future<int> inactivosCount() async {
 /// Argón stats MEDIO (dashboard): el dinero de Servicios (dosis y agua)
 /// no aparecía en ningún total del dashboard; es ingreso real y debe
 /// sumar igual que mensualidades, diarios y suplementos.
-Future<List<Map<String, dynamic>>> _servicioVentasNetas() async {
-  final ventas = await LocalDb.instance.allMirror('servicio_ventas');
-  final reversadas = <int>{
-    for (final v in ventas)
-      if ((v['reverso_de'] as num?) != null)
-        (v['reverso_de'] as num).toInt(),
-  };
+Future<List<Map<String, dynamic>>> _servicioVentasNetas(
+    {String? desdeIso, String? hastaIso}) async {
+  final conVentana = desdeIso != null && hastaIso != null;
+  // 1.39 (G-F-03): con ventana, las filas se leen por fecha
+  // (mirrorPorFecha) en vez de traer el espejo entero — es la
+  // tabla que más crece. El neteo sigue siendo GLOBAL: el
+  // conjunto de originales revertidas se lee aparte, en una
+  // pasada SQL ligera, así un original de la ventana
+  // revertido FUERA de ella se excluye igual que antes.
+  final ventas = conVentana
+      ? await LocalDb.instance
+          .mirrorPorFecha('servicio_ventas', 'fecha', desdeIso, hastaIso)
+      : await LocalDb.instance.allMirror('servicio_ventas');
+  final reversadas = conVentana
+      ? await LocalDb.instance.idsOriginalesReversadasServicioVentas()
+      : <int>{
+          for (final v in ventas)
+            if ((v['reverso_de'] as num?) != null)
+              (v['reverso_de'] as num).toInt(),
+        };
   return ventas.where((v) {
     if ((v['reverso_de'] as num?) != null) return false;
     final id = (v['id'] as num?)?.toInt();
@@ -8417,7 +8435,9 @@ Future<Map<String, double>> ingresosPorDia(
       porDia[dia] = (porDia[dia] ?? 0) + totalVentaCup(v);
     }
   }
-  for (final v in await _servicioVentasNetas()) {
+  for (final v in await (conVentana
+      ? _servicioVentasNetas(desdeIso: desdeIso, hastaIso: hastaIso)
+      : _servicioVentasNetas())) {
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isNotEmpty && enVentana(dia)) {
       porDia[dia] = (porDia[dia] ?? 0) + _montoServicioVenta(v);
