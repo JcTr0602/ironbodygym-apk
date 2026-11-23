@@ -1260,8 +1260,15 @@ class _InscribirScreenState extends State<InscribirScreen> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: ChipEstado.semantico(
-                            texto: 'Menor de edad · tarifa '
-                                '${fmtMonto(_precioMenorVal)} CUP/mes',
+                            // G-A-16 (1.39): sin la tarifa
+                            // cargada, el chip lo dice (como el
+                            // selector de meses) en vez de
+                            // anunciar el valor inicial 1500
+                            // como si fuera el vigente.
+                            texto: _precioMenorCargado
+                                ? 'Menor de edad · tarifa '
+                                    '${fmtMonto(_precioMenorVal)} CUP/mes'
+                                : 'Menor de edad · tarifa cargando…',
                             significado: SignificadoChip.info,
                             icono: Icons.child_care_rounded,
                           ),

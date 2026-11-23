@@ -2620,6 +2620,10 @@ class _FichaScreenState extends State<FichaScreen> {
             // un toque borraba la fecha de pago y encolaba el
             // cambio sin confirmación. Ahora pide confirmación
             // explícita, como toda acción destructiva de la app.
+            // G-A-15 (1.39): solo se ofrece si HAY fecha que
+            // limpiar — con pagado_hasta vacío el botón era un
+            // callejón (confirmar «borrar» lo que ya es null).
+            if (pagadoHasta != null)
             TextButton(
                 onPressed: () async {
                   final confirma = await showDialog<bool>(

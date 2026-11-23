@@ -187,7 +187,13 @@ class DialogoConfigurarPinState extends State<DialogoConfigurarPin> {
                 style: TextStyle(color: AppColores.error)),
           ),
         TextButton(
-            onPressed: () => Navigator.pop(context),
+            // G-A-04 (1.39): Cancelar también se deshabilita
+            // mientras Guardar/Quitar procesan — antes el
+            // diálogo se cerraba como cancelado con el cambio
+            // ya ejecutándose por detrás.
+            onPressed: _procesando
+                ? null
+                : () => Navigator.pop(context),
             child: const Text('Cancelar')),
         ElevatedButton(
             onPressed: _procesando
