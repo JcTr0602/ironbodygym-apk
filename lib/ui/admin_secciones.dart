@@ -1738,7 +1738,10 @@ class _VerificacionEspejoScreenState
     final mapa = <String, int?>{};
     for (final t in _tablas) {
       try {
-        mapa[t] = (await LocalDb.instance.allMirror(t)).length;
+        // 1.39 (G-F-07): conteo en SQL (SELECT COUNT(*), el
+        // patrón de diario_sync) sin decodificar cada espejo
+        // entero solo para obtener su tamaño.
+        mapa[t] = await LocalDb.instance.contarFilasMirror(t);
       } catch (_) {
         mapa[t] = null;
       }
