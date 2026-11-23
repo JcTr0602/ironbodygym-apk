@@ -2018,8 +2018,12 @@ class _BuscarScreenState extends State<BuscarScreen>
     // Congelación 0.5 · Yunque B (YB-FLU-02): el cliente con
     // la pausa aprobada EN CURSO queda fuera de la cadena (y
     // se cuenta y se nombra, como las demás exclusiones).
-    final congelados = await CongelacionesService.instance
-        .idsCongeladosEnCurso(ahoraHabana());
+    // G-A-11 (1.39): el predicado es _enPausaFila — el mismo
+    // de la fila y su botón — que suma el legado
+    // estado='congelado' a las aprobadas en curso; antes la
+    // cadena miraba solo las aprobadas y un congelado legado
+    // seleccionado RECIBÍA el aviso. _pausados lo puebla
+    // _buscar desde el mismo servicio de congelaciones.
     var nProtegidos = 0, nCasa = 0, nSinTel = 0, nYaHoy = 0, nPausa = 0;
     final conTel = <Map<String, dynamic>>[];
     for (final c in todosL) {
@@ -2029,7 +2033,7 @@ class _BuscarScreenState extends State<BuscarScreen>
         nProtegidos++;
       } else if (esCuentaCasa(c)) {
         nCasa++;
-      } else if (congelados.contains(cid)) {
+      } else if (_enPausaFila(c)) {
         nPausa++;
       } else if (telefonoEfectivoWa(c).isEmpty) {
         // 1.29 (FB-01): sin teléfono EFECTIVO (movil primero):
