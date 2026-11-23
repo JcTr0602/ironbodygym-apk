@@ -178,10 +178,19 @@ Future<void> revertirBDaV24(Database db) async {
     // suelta antes, SQLite rechaza el DROP COLUMN de abajo
     // («error in index idx_pagos_metodo after drop column»).
     'idx_pagos_metodo',
+    // v78 (1.39, G-F-01): índice de la columna entregado_dia;
+    // se suelta antes del DROP COLUMN por la misma razón.
+    'idx_pagos_entregado_dia',
   ]) {
     await db.execute('DROP INDEX IF EXISTS $ix');
   }
-  for (final c in ['fecha', 'cliente_id', 'telegram_user_id', 'metodo']) {
+  for (final c in [
+    'fecha',
+    'cliente_id',
+    'telegram_user_id',
+    'metodo',
+    'entregado_dia',
+  ]) {
     await db.execute('ALTER TABLE pagos DROP COLUMN $c');
   }
   await db.execute('ALTER TABLE ops_queue DROP COLUMN resultado_servidor');
