@@ -751,12 +751,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final cantidad = datosVenta.cantidad;
     final vendedorSel = datosVenta.vendedorSel;
     final responsableSel = datosVenta.responsableSel;
-    final esCasaCliente = cliente != null &&
-        (cliente['cuenta_casa'] as num?)?.toInt() == 1;
     // T16 (1.20): aviso si ya hay una venta de servicio
     // igual en la cola (doble toque o reintento).
     final cidServ = (cliente?['id'] as num?)?.toInt();
-    final casaServ = esCasaCliente || paraDuenoCasa;
+    // Rectificación 2026-11-23: la venta nueva a un cliente
+    // Casa ya no es Casa; el matching de duplicado compara
+    // contra el modo real de ESTA venta (solo dueño).
+    final casaServ = paraDuenoCasa;
     final sigueServ = await confirmarSiPareceDuplicado(
       context,
       tipo: 'venta_servicio',
@@ -828,16 +829,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       // plan (sin agua → todas sin agua; con agua → todas con
       // agua) y devuelve la lista de ops para el mismo
       // Deshacer de grupo.
+      // Rectificación de Jc (2026-11-23): la venta a un
+      // cliente con Cuenta a la Casa lleva comisión y
+      // responsable como cualquier venta; solo el consumo
+      // propio del dueño (paraDuenoCasa) los omite.
       final comisionForm = _esDueno &&
               vendedorSel != _miTid &&
-              !esCasaCliente &&
               !paraDuenoCasa
           ? (double.tryParse(
                   datosVenta.comisionTexto.trim().replaceAll(',', '.')) ??
               _precios?.comision)
           : null;
       final responsableForm = _esDueno &&
-              !esCasaCliente &&
               !paraDuenoCasa &&
               metodo == 'efectivo'
           ? responsableSel
@@ -850,7 +853,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           pomosM: tipo == 'dosis_con_agua' ? cantidad : 0,
           clienteId: (cliente?['id'] as num?)?.toInt(),
           metodo: metodo,
-          casa: esCasaCliente || paraDuenoCasa,
+          casa: paraDuenoCasa,
           beneficiario: paraDuenoCasa ? 'dueno' : null,
           vendedorEsDueno: _esDueno && vendedorSel == _miTid,
           actorEsDueno: _esDueno,
@@ -875,7 +878,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             cantidad: cantidad,
             clienteId: (cliente?['id'] as num?)?.toInt(),
             metodo: metodo,
-            casa: esCasaCliente || paraDuenoCasa,
+            casa: paraDuenoCasa,
             beneficiario: paraDuenoCasa ? 'dueno' : null,
             // Ítem 8: el vendedor es el dueño solo si vende a su nombre.
             vendedorEsDueno: _esDueno && vendedorSel == _miTid,
@@ -910,7 +913,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   ? null
                   : (pomoVenta!['id'] as num).toInt(),
               'cliente_id': (cliente?['id'] as num?)?.toInt(),
-              'casa': esCasaCliente,
+              // Rectificación 2026-11-23: la venta a un
+              // cliente Casa ya es una venta normal cobrada;
+              // el descriptor de repetición nunca nace Casa
+              // (el Casa sin cobro es solo del dueño y ese
+              // bloque ya excluye paraDuenoCasa).
+              'casa': false,
               // ARG136-12: el descriptor guarda también
               // los roles de la venta, para que la
               // repetición los conserve si algún día se
@@ -1137,13 +1145,15 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
           // antes de confirmar la venta.
           final subCliente =
               cliente == null ? '' : subtituloClienteVenta(cliente!);
-          // 1.15 V7: Casa elegible = cliente con cuenta_casa=1 o
-          // consumo del dueño. Solo así hay total/comisión cero y
-          // se omite el método de cobro; un cliente no elegible
-          // nunca llega a Casa (no hay casilla para él).
+          // 1.15 V7: esCasaCliente identifica al cliente con
+          // cuenta_casa=1 (solo alimenta el distintivo).
           final esCasaCliente = cliente != null &&
               (cliente!['cuenta_casa'] as num?)?.toInt() == 1;
-          final esCasa = esCasaCliente || paraDuenoCasa;
+          // Rectificación de Jc (2026-11-23): total/comisión
+          // cero y método omitido SOLO en el consumo propio
+          // del dueño; al cliente con Cuenta a la Casa se le
+          // cobra como a cualquiera.
+          final esCasa = paraDuenoCasa;
           // 1.23 S-1/S-2: si el dueño vende «a nombre de: Yo»
           // desde el pomo de un entrenador, la múltiple sale
           // del pomo principal PROPIO del mismo suplemento
@@ -1478,11 +1488,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       ),
     );
     if (ok != true) return;
-    // 1.15 V7: Casa de la venta múltiple, igual que la simple:
-    // cliente con cuenta_casa=1 o consumo del dueño.
-    final esCasaCliente = cliente != null &&
-        (cliente!['cuenta_casa'] as num?)?.toInt() == 1;
-    final esCasa = esCasaCliente || paraDuenoCasa;
+    // Rectificación de Jc (2026-11-23): igual que la simple,
+    // el modo sin cobro es solo el consumo del dueño; al
+    // cliente con Cuenta a la Casa se le cobra.
+    final esCasa = paraDuenoCasa;
     // T16 (1.20): aviso si este cliente ya recibió una venta
     // de dosis hace pocos minutos (posible repetición de la
     // venta múltiple entera).
@@ -3335,7 +3344,13 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
     // antes de confirmar la venta.
     final subCliente =
         cliente == null ? '' : subtituloClienteVenta(cliente!);
-    final esCasa = esCasaCliente || paraDuenoCasa;
+    // Rectificación de Jc (2026-11-23): a un cliente con
+    // Cuenta a la Casa se le COBRA la venta como a cualquiera
+    // (la Casa exime la mensualidad y da la app completa, no
+    // las ventas). El modo sin cobro queda solo para el
+    // consumo propio del dueño (sin cliente); esCasaCliente
+    // sigue vivo solo como distintivo informativo.
+    final esCasa = paraDuenoCasa;
     // Ítem 7: el precio depende del método elegido y se
     // recalcula en vivo al alternar Efectivo/Transferencia.
     final metodosActivos = <String>[
