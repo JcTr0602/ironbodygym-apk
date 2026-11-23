@@ -3579,6 +3579,19 @@ class _HomeScreenState extends State<HomeScreen>
     switch (estado) {
       case 'abierto_local':
       case 'abierto_sincronizado':
+        // 1.39 (campo de Jc, 2026-11-23): el estado se
+        // pinta del registro, pero si la hora de cierre
+        // programada de la franja ya pasó y nadie cerró
+        // el turno en la app, el chip lo dice tal cual —
+        // «Sin cerrar» en alerta, como el estado
+        // no_cerrado. «Abierto ✓» a las 12:35 con la
+        // franja acabada a las 12:00 era mentira: las
+        // 12:00 son el fin programado, no un cierre
+        // automático (el cierre tardío posterior lo
+        // sigue marcando el servicio, no este chip).
+        if (turnoSinCerrarPasadaSuHora(t, ahoraHabana())) {
+          return ('Sin cerrar', AppColores.alerta);
+        }
         return ('Abierto ✓ $horaAp', AppColores.exito);
       case 'cerrado_sincronizado':
         return ('Cerrado ✓$sufijoInc', AppColores.exito);

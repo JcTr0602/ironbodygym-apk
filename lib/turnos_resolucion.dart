@@ -123,6 +123,35 @@ String? franjaDeInstante(DateTime instante) {
   return null;
 }
 
+/// 1.39 (campo de Jc, 2026-11-23), PURO: ¿la fila de turno
+/// sigue ABIERTA en el registro pasada ya la hora de cierre
+/// programada de su franja? El estado del turno se pinta del
+/// REGISTRO, no del reloj (decisión 1.25 T08): si el turno se
+/// abrió y nadie lo cerró en la app, el chip decía «Abierto»
+/// a cualquier hora — también a las 12:35 con la franja de
+/// mañana acabada a las 12:00. Las 12:00 son el fin
+/// PROGRAMADO de la franja, no un cierre automático: pasado
+/// ese fin con el registro abierto, lo veraz es «Sin cerrar».
+/// Solo juzga las filas abiertas (local o sincronizada);
+/// cualquier otro estado devuelve false (su pintura no
+/// cambia). Sin ventana ese día (domingo, tarde de sábado)
+/// no hay cierre programado que juzgar: false.
+bool turnoSinCerrarPasadaSuHora(
+    Map<String, dynamic> turno, DateTime ahora) {
+  final estado = '${turno['estado'] ?? ''}';
+  if (estado != 'abierto_local' && estado != 'abierto_sincronizado') {
+    return false;
+  }
+  final franjaCruda = '${turno['turno'] ?? ''}'.toLowerCase();
+  final franja = franjaCruda.contains('tard') ? 'tarde' : 'manana';
+  final fecha = DateTime.tryParse('${turno['fecha_turno'] ?? ''}') ??
+      DateTime(ahora.year, ahora.month, ahora.day);
+  final v = ventanaFranja(fecha, franja);
+  if (v == null) return false;
+  final fin = instanteParedDeMinutos(fecha, v.fin);
+  return !ahora.isBefore(fin);
+}
+
 /// Parsea el patrón desde el JSON de ajustes (tolerante).
 Map<int, Map<String, String?>> parsePatronTurnos(dynamic j) {
   final out = <int, Map<String, String?>>{};
