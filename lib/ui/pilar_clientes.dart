@@ -372,11 +372,11 @@ class _PilarClientesState extends State<PilarClientes> {
         Padding(
           padding: const EdgeInsets.fromLTRB(
               AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.xs),
-          // 1.32 (integración, RD-8): con pista — al crecer
-          // la fuente, «Avisos WhatsApp» quedaba fuera sin
-          // señal de que hubiera más segmentos.
-          child: ScrollHorizontalConPista(
-            colorFondo: Theme.of(context).scaffoldBackgroundColor,
+          // 1.39 (GC-08): UNA sola regla para los segmentados
+          // de pilar — la de Servicios: ancho completo y
+          // segmentos expandidos.
+          child: SizedBox(
+            width: double.infinity,
             child: SegmentedButton<String>(
               segments: [
                 const ButtonSegment(
