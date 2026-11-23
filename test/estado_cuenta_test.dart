@@ -38,8 +38,8 @@ void main() {
     // «Cortesía · 0 CUP» y el total no cambia.
     expect(t, contains('*Pagos* (3)'));
     expect(t, contains('Cortesía · 0 CUP'));
-    expect(t, contains('Transferencia · 2500 CUP'));
-    expect(t, contains('Total pagado: 4500 CUP'));
+    expect(t, contains('Transferencia · 2.500 CUP'));
+    expect(t, contains('Total pagado: 4.500 CUP'));
     expect(t, isNot(contains('Deuda pendiente')));
     expect(t, contains('Mensaje automático'));
   });
@@ -55,7 +55,7 @@ void main() {
     );
     expect(t, contains('Cuenta a la Casa: sin vencimiento.'));
     expect(t, contains('*Deuda pendiente (fiado)*'));
-    expect(t, contains('1500 CUP'));
+    expect(t, contains('1.500 CUP'));
   });
 
   test('vencido: lo dice con los días; Plus residual suma su línea',
@@ -86,8 +86,8 @@ void main() {
     );
     expect(t, contains('Venció el 28/10/2026 (hace 4 días)'));
     expect(t, contains('Plus: Activo hasta 05/01/2027'));
-    expect(t, contains('Proteína X x2 · 10000 CUP'));
-    expect(t, contains('3 dosis en total · 2700 CUP en servicios.'));
+    expect(t, contains('Proteína X x2 · 10.000 CUP'));
+    expect(t, contains('3 dosis en total · 2.700 CUP en servicios.'));
   });
 
   test('FIN-13: una dosis revertida no se cobra en el resumen',
