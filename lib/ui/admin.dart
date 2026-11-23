@@ -3173,8 +3173,8 @@ class _AdminScreenState extends State<AdminScreen> {
       ),
       _tarjetaFlujo(
         Icons.ac_unit_rounded,
-        'Membresías congeladas',
-        'Membresías en congelación',
+        'Mensualidades congeladas',
+        'Mensualidades en congelación',
         () => _ir(const CongeladosScreen()),
       ),
       _tarjetaFlujo(
