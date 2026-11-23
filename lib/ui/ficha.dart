@@ -855,11 +855,42 @@ class _FichaScreenState extends State<FichaScreen> {
     final activo = _scrollActivo;
     if (!activo.hasClients) return;
     // 1.36 FICHA (136-209): histéresis del pliegue — se
-    // pliega al cruzar 170 y solo se despliega bajo 120:
-    // oscilar junto a un umbral único ya no hace
-    // «respirar» la cabecera (el pilar usa 140/60).
+    // pliega al cruzar 170: oscilar junto a un umbral
+    // único ya no hace «respirar» la cabecera.
+    // 1.39 (CAMPO, hallazgo de Jc sobre la 1.38): el
+    // despliegue ya NO es «bajo 120»: la cabecera solo se
+    // despliega al volver del todo arriba (offset ~0) Y
+    // con recorrido por debajo (maxScrollExtent > 0).
+    // Con el umbral en 120, una pestaña de contenido
+    // corto (la de «App Clientes»: su recorrido total es
+    // menor que el pliegue de la cabecera, ~325 dp) caía
+    // en una cinta sin fin: arrastrar cruzaba 170 y
+    // plegaba la cabecera → el viewport crecía y el
+    // recorrido de la lista se reducía (hasta cero si el
+    // contenido cabía entero ya plegada) → la posición
+    // quedaba en sobredesplazamiento y el muelle de la
+    // física elástica la devolvía hacia arriba → al
+    // cruzar 120 la cabecera se desplegaba y el
+    // contenido volvía a quedar fuera de la vista. El
+    // usuario solo veía la pantalla «estirarse» sin
+    // bajar jamás (reproducido en test de costura a
+    // 360×800: tras 6 arrastres la posición volvía a
+    // ~0/439 y el último bloque nunca se alcanzaba).
+    // Con la regla nueva: si el contenido cabe entero
+    // con la cabecera plegada (recorrido 0), la cabecera
+    // SE QUEDA plegada y todo el contenido queda
+    // visible y alcanzable — nada se esconde; si queda
+    // recorrido, el fondo de la lista (cualquier máximo
+    // > 0) sostiene la cabecera plegada; y la cabecera
+    // completa vuelve al llegar arriba del todo con
+    // contenido por debajo, como en las cabeceras
+    // plegables estándar. En una pestaña cuyo contenido
+    // cabe entero plegada, Editar/Vender (fila de la
+    // cabecera completa) se alcanza desde la parte alta
+    // de cualquier pestaña con recorrido.
+    final pos = activo.position;
     final mostrar = _cabeceraCompacta
-        ? activo.offset > 120
+        ? (activo.offset > 0.5 || pos.maxScrollExtent <= 0.5)
         : activo.offset > _umbralCabeceraCompacta;
     if (mostrar != _cabeceraCompacta && mounted) {
       setState(() => _cabeceraCompacta = mostrar);
@@ -4486,132 +4517,66 @@ class _FichaScreenState extends State<FichaScreen> {
                             ),
                           ),
                         ),
-                      // Membresía
-                      Tarjeta(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            const Text('Mensualidad',
-                                style: AppTexto.titulo),
-                            const SizedBox(
-                                height: AppEspacio.sm),
-                            // 1.30 (Oleada 10, FICHA-11): la
-                            // última transferencia por
-                            // conciliar se anuncia ARRIBA en
-                            // la tarjeta, con su botón:
-                            // comprobarla sin bajar al
-                            // historial a cazar la fila con
-                            // el ⋮ (el caso Emisley se
-                            // habría resuelto en dos
-                            // toques). Solo el dueño: el
-                            // servidor exige dueño para
-                            // marcar la conciliación.
-                            if (AuthService().isOwner &&
-                                _ultimaTransferenciaPorConciliar !=
-                                    null) ...[
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(
-                                    AppEspacio.md),
-                                decoration: BoxDecoration(
-                                  color: AppColores.alerta
-                                      .withValues(alpha: 0.10),
-                                  borderRadius:
-                                      BorderRadius.circular(
-                                          AppRadio.md),
-                                  border: Border.all(
-                                      color: AppColores.alerta
-                                          .withValues(
-                                              alpha: 0.4)),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                        Icons.fact_check_rounded,
-                                        size: 20,
-                                        color:
-                                            AppColores.alerta),
-                                    const SizedBox(
-                                        width: AppEspacio.sm),
-                                    Expanded(
-                                      child: Text(
-                                        'La transferencia del '
-                                        '${fmtFecha(_ultimaTransferenciaPorConciliar!['fecha'] as String?)} '
-                                        'está '
-                                        '${etiquetaConciliacion(estadoConciliacion(_ultimaTransferenciaPorConciliar!)).toLowerCase()}.',
-                                        style:
-                                            AppTexto.secundario,
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () =>
-                                          _conciliarDesdeHistorial(
-                                              _ultimaTransferenciaPorConciliar!),
-                                      child: const Text(
-                                          'Comprobar ahora'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(
-                                  height: AppEspacio.sm),
-                            ],
-                            // 1.36 FICHA (136-202): «Pagado
-                            // hasta» y el estado ya los dice
-                            // UNA vez la credencial (insignia
-                            // + tira): Membresía no los
-                            // repite como filas; abre por el
-                            // último pago y el tipo. La línea
-                            // de período de abajo queda como
-                            // lectura del período, no como
-                            // tercera fecha.
-                            // 1.25 T117 (F1-44): el porqué de
-                            // la Casa no se pierde de vista —
-                            // el espejo ya trae motivo, fecha
-                            // y autor desde que se otorgó.
-                            if (esCasa && _textoDetalleCasa(c) != null)
-                              FilaInfoFicha(icono: Icons.home_rounded, etiqueta: 'Casa', valor: _textoDetalleCasa(c)!),
-                            FilaInfoFicha(icono: Icons.payments_rounded, etiqueta: 'Último pago', valor: _ultimoPagoReal == null
-                                    ? '—'
-                                    : fmtFecha(_ultimoPagoReal!['fecha']
-                                        as String?)),
-                            FilaInfoFicha(icono: Icons.repeat_rounded, etiqueta: 'Tipo', valor: _ultimoPagoReal == null
-                                    ? '—'
-                                    : etiquetaPeriodo(_ultimoPagoReal!)),
-                            // v1.10.0 (Bloque 2, D6): la entidad
-                            // manda. Legacy solo si NO existe ningún
-                            // registro en tarifa_especial (ajuste 3:
-                            // si existe aunque sea inactivo, la
-                            // legacy se ignora para siempre).
-                            if (_textoTarifaEspecial(c) != null)
-                              FilaInfoFicha(icono: Icons.local_offer_rounded, etiqueta: 'Tarifa especial', valor: _textoTarifaEspecial(c)!),
-                            // 17/25: Plus residual del convertido
-                            // (solo dueño; sin Plus no hay fila).
-                            // 17/25 + 1.28 (ítem fijo): la fila
-                            // Plus es un widget con estado
-                            // propio (FilaPlusResidualFicha):
-                            // consulta el residual y se repinta
-                            // sola, sin reconstruir la ficha.
-                            if (AuthService().isOwner)
-                              FilaPlusResidualFicha(
-                                  clienteId: widget.clienteId),
-                            FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', esUltima: true, valor: fmtFecha(c[
-                                        'fecha_inscripcion']
-                                    as String?)),
-                            // Bloque 1: barra del mes pagado.
-                            // 1.25 T53: el anillo del avatar la
-                            // absorbió; aquí queda su texto.
-                            // En Casa no hay vencimiento.
-                            if (!esCasa)
-                              LineaPeriodoFicha(
-                                fechaInicioRaw: _ultimoPagoReal == null
-                                    ? null
-                                    : '${_ultimoPagoReal!['fecha'] ?? ''}',
-                                pagadoHastaRaw:
-                                    '${_c?['pagado_hasta'] ?? ''}',
-                                pausada: pausado,
-                              ),
+                      // 1.39 (CAMPO 15:07): la tarjeta Membresía
+                      // ya NO abre la pestaña: baja tras
+                      // «Información personal» (su bloque va allí
+                      // con su comentario). Lo que la cabecera ya
+                      // afirma (vencido / pagado hasta) salió de
+                      // la tarjeta (la línea de período) y sus
+                      // acciones viven sobre el Historial.
+                      // 1.36 FICHA (136-193): tras Membresía suben
+                      // los PENDIENTES («Qué le falta»).
+                      // 1.38 (G13): el HISTORIAL va tras los
+                      // pendientes — es la consulta diaria de
+                      // pagos y ventas — y los datos personales
+                      // bajan PLEGADOS tras él, con la
+                      // estadística de por vida (Resumen 360)
+                      // después: lo diario primero y grande,
+                      // lo ocasional tras su puerta.
+                      // 1.28 (M4-B4): «qué le falta» a este
+                      // cliente, accionable, bajo la cabecera.
+                      // Sin pendientes, la sección no ocupa
+                      // espacio (se decide dentro del widget,
+                      // que además verifica el acceso por su
+                      // cuenta sin afirmar lo no verificado).
+                      SeccionQueFaltaFicha(
+                        clienteId: widget.clienteId,
+                        // 1.29 (FB-04): foto VERIFICADA (criterio
+                        // completo), no solo el archivo en memoria.
+                        tieneFoto: _tieneFotoVerificado,
+                        telefonoValido:
+                            _telefonoEfectivoWa(c).isNotEmpty,
+                        ultimaMedicionEn: _ultimaMedicionFecha,
+                        puedeGestionarAcceso:
+                            AuthService().isOwner ||
+                                PermisosEntrenador().canGeneratePin,
+                        onFoto: _cambiarFoto,
+                        onTelefono: () => _editar(),
+                        onAcceso: () => _irASeccionAcceso(),
+                        // 1.30 (Oleada 10, FICHA-12): el
+                        // pendiente «sin medición» ya NO
+                        // abre Progreso: desplaza a la
+                        // tarjeta de medidas de la propia
+                        // ficha, donde la medición se
+                        // registra. Progreso queda con
+                        // una sola puerta (la última
+                        // medida).
+                        onMedicion: () => _desplazarASeccion(
+                            _claveSeccionMedidas,
+                            pestana: 1),
+                      ),
+                      // 1.39 (CAMPO 15:07, hallazgo de Jc sobre
+                      // la 1.38): las acciones de la membresía
+                      // (avisar y renovar) ya no viven dentro de su
+                      // tarjeta — que bajó tras «Información
+                      // personal» — sino AQUÍ, al abrir la pestaña
+                      // tras los pendientes: los mismos toques o
+                      // menos que cuando abrían la pestaña dentro
+                      // de la tarjeta (y «Renovar» sigue además en
+                      // la barra fija inferior). Sus condiciones y
+                      // sus widgets son los de siempre, verbatim.
+                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty) ||
+                          (vencido)) ...[
                             // 1.30 FICHA-02 (FIJO de Jc): vencido
                             // o por vencer (la ventana de la
                             // casa: 3 días, la de porVencer y la
@@ -4670,52 +4635,8 @@ class _FichaScreenState extends State<FichaScreen> {
                                       'Renovación rápida (1 mes)'),
                                 ),
                               ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(
-                          height: AppEspacio.md),
-                      // 1.36 FICHA (136-193): tras Membresía suben
-                      // los PENDIENTES («Qué le falta»).
-                      // 1.38 (G13): el HISTORIAL va tras los
-                      // pendientes — es la consulta diaria de
-                      // pagos y ventas — y los datos personales
-                      // bajan PLEGADOS tras él, con la
-                      // estadística de por vida (Resumen 360)
-                      // después: lo diario primero y grande,
-                      // lo ocasional tras su puerta.
-                      // 1.28 (M4-B4): «qué le falta» a este
-                      // cliente, accionable, bajo la cabecera.
-                      // Sin pendientes, la sección no ocupa
-                      // espacio (se decide dentro del widget,
-                      // que además verifica el acceso por su
-                      // cuenta sin afirmar lo no verificado).
-                      SeccionQueFaltaFicha(
-                        clienteId: widget.clienteId,
-                        // 1.29 (FB-04): foto VERIFICADA (criterio
-                        // completo), no solo el archivo en memoria.
-                        tieneFoto: _tieneFotoVerificado,
-                        telefonoValido:
-                            _telefonoEfectivoWa(c).isNotEmpty,
-                        ultimaMedicionEn: _ultimaMedicionFecha,
-                        puedeGestionarAcceso:
-                            AuthService().isOwner ||
-                                PermisosEntrenador().canGeneratePin,
-                        onFoto: _cambiarFoto,
-                        onTelefono: () => _editar(),
-                        onAcceso: () => _irASeccionAcceso(),
-                        // 1.30 (Oleada 10, FICHA-12): el
-                        // pendiente «sin medición» ya NO
-                        // abre Progreso: desplaza a la
-                        // tarjeta de medidas de la propia
-                        // ficha, donde la medición se
-                        // registra. Progreso queda con
-                        // una sola puerta (la última
-                        // medida).
-                        onMedicion: () => _desplazarASeccion(
-                            _claveSeccionMedidas,
-                            pestana: 1),
-                      ),
+                        const SizedBox(height: AppEspacio.md),
+                      ],
                       // Bloque 1: línea de tiempo única (pagos +
                       // ventas de suplementos y servicios) con
                       // filtros. Absorbe las 3 tarjetas sueltas
@@ -4899,6 +4820,132 @@ class _FichaScreenState extends State<FichaScreen> {
                       // la sección siguiente (Resumen 360 o
                       // la que siguiera).
                       const SizedBox(height: AppEspacio.md),
+                      // 1.39 (CAMPO 15:07): la Membresía va AQUÍ,
+                      // tras los datos personales: es consulta
+                      // ocasional (último pago, tipo, inscripción,
+                      // tarifa) y ya no repite la línea de período
+                      // que la cabecera afirma. La transferencia
+                      // por conciliar se sigue anunciando arriba
+                      // en la tarjeta, con su botón.
+                      // Membresía
+                      Tarjeta(
+                        child: Column(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                          children: [
+                            const Text('Mensualidad',
+                                style: AppTexto.titulo),
+                            const SizedBox(
+                                height: AppEspacio.sm),
+                            // 1.30 (Oleada 10, FICHA-11): la
+                            // última transferencia por
+                            // conciliar se anuncia ARRIBA en
+                            // la tarjeta, con su botón:
+                            // comprobarla sin bajar al
+                            // historial a cazar la fila con
+                            // el ⋮ (el caso Emisley se
+                            // habría resuelto en dos
+                            // toques). Solo el dueño: el
+                            // servidor exige dueño para
+                            // marcar la conciliación.
+                            if (AuthService().isOwner &&
+                                _ultimaTransferenciaPorConciliar !=
+                                    null) ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(
+                                    AppEspacio.md),
+                                decoration: BoxDecoration(
+                                  color: AppColores.alerta
+                                      .withValues(alpha: 0.10),
+                                  borderRadius:
+                                      BorderRadius.circular(
+                                          AppRadio.md),
+                                  border: Border.all(
+                                      color: AppColores.alerta
+                                          .withValues(
+                                              alpha: 0.4)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                        Icons.fact_check_rounded,
+                                        size: 20,
+                                        color:
+                                            AppColores.alerta),
+                                    const SizedBox(
+                                        width: AppEspacio.sm),
+                                    Expanded(
+                                      child: Text(
+                                        'La transferencia del '
+                                        '${fmtFecha(_ultimaTransferenciaPorConciliar!['fecha'] as String?)} '
+                                        'está '
+                                        '${etiquetaConciliacion(estadoConciliacion(_ultimaTransferenciaPorConciliar!)).toLowerCase()}.',
+                                        style:
+                                            AppTexto.secundario,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          _conciliarDesdeHistorial(
+                                              _ultimaTransferenciaPorConciliar!),
+                                      child: const Text(
+                                          'Comprobar ahora'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(
+                                  height: AppEspacio.sm),
+                            ],
+                            // 1.36 FICHA (136-202): «Pagado
+                            // hasta» y el estado ya los dice
+                            // UNA vez la credencial (insignia
+                            // + tira): Membresía no los
+                            // repite como filas; abre por el
+                            // último pago y el tipo. (La
+                            // línea de período que cerraba la
+                            // tarjeta salió en la 1.39,
+                            // CAMPO 15:07: repetía ese mismo
+                            // estado por tercera vez.)
+                            // 1.25 T117 (F1-44): el porqué de
+                            // la Casa no se pierde de vista —
+                            // el espejo ya trae motivo, fecha
+                            // y autor desde que se otorgó.
+                            if (esCasa && _textoDetalleCasa(c) != null)
+                              FilaInfoFicha(icono: Icons.home_rounded, etiqueta: 'Casa', valor: _textoDetalleCasa(c)!),
+                            FilaInfoFicha(icono: Icons.payments_rounded, etiqueta: 'Último pago', valor: _ultimoPagoReal == null
+                                    ? '—'
+                                    : fmtFecha(_ultimoPagoReal!['fecha']
+                                        as String?)),
+                            FilaInfoFicha(icono: Icons.repeat_rounded, etiqueta: 'Tipo', valor: _ultimoPagoReal == null
+                                    ? '—'
+                                    : etiquetaPeriodo(_ultimoPagoReal!)),
+                            // v1.10.0 (Bloque 2, D6): la entidad
+                            // manda. Legacy solo si NO existe ningún
+                            // registro en tarifa_especial (ajuste 3:
+                            // si existe aunque sea inactivo, la
+                            // legacy se ignora para siempre).
+                            if (_textoTarifaEspecial(c) != null)
+                              FilaInfoFicha(icono: Icons.local_offer_rounded, etiqueta: 'Tarifa especial', valor: _textoTarifaEspecial(c)!),
+                            // 17/25: Plus residual del convertido
+                            // (solo dueño; sin Plus no hay fila).
+                            // 17/25 + 1.28 (ítem fijo): la fila
+                            // Plus es un widget con estado
+                            // propio (FilaPlusResidualFicha):
+                            // consulta el residual y se repinta
+                            // sola, sin reconstruir la ficha.
+                            if (AuthService().isOwner)
+                              FilaPlusResidualFicha(
+                                  clienteId: widget.clienteId),
+                            FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', esUltima: true, valor: fmtFecha(c[
+                                        'fecha_inscripcion']
+                                    as String?)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(
+                          height: AppEspacio.md),
                       // 1.25 T117 (F1-45): la foto personal del
                       // cliente también vive en la ficha principal,
                       // bajo Información personal (antes solo en la
@@ -5931,8 +5978,7 @@ class _DialogoEditarClienteState extends State<_DialogoEditarCliente> {
     return DialogoApp(
       titulo: 'Editar cliente',
       iconoTitulo: Icons.edit_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -5997,7 +6043,6 @@ class _DialogoEditarClienteState extends State<_DialogoEditarCliente> {
             ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
@@ -6245,8 +6290,7 @@ class _DialogoEditarPagoFichaState extends State<_DialogoEditarPagoFicha> {
       // 1.36 H-C1 (136-480): el contenido va en scroll —
       // con el teclado abierto en pantalla corta el
       // diálogo ya no desborda.
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           // 1.32 (O2F2, Pieza 4): el monto corregido se
@@ -6311,7 +6355,6 @@ class _DialogoEditarPagoFichaState extends State<_DialogoEditarPagoFicha> {
           ),
         ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),

@@ -2340,8 +2340,7 @@ class _DialogoRegistrarAdelantoState
     return DialogoApp(
       titulo: 'Adelanto a ${widget.nombreEntrenador}',
       iconoTitulo: Icons.payments_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2476,7 +2475,6 @@ class _DialogoRegistrarAdelantoState
             ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

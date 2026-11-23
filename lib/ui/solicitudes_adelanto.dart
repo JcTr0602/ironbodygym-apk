@@ -396,8 +396,7 @@ class _DialogoAprobarAdelantoState
     return DialogoApp(
       titulo: 'Aprobar adelanto',
       iconoTitulo: Icons.payments_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -479,7 +478,6 @@ class _DialogoAprobarAdelantoState
               ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

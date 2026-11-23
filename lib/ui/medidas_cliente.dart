@@ -597,8 +597,7 @@ class _DialogoRegistrarMedidaState
       // 1.36 H-B2 (136-555): contenido desplazable (con el
       // teclado abierto las 7 métricas no caben) y etiquetas
       // por nombreMetrica, como los chips de la tarjeta.
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
@@ -634,7 +633,6 @@ class _DialogoRegistrarMedidaState
             ],
           ],
         ),
-      ),
       acciones: [
         TextButton(
           onPressed: () => Navigator.pop(context),

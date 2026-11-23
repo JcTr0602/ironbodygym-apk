@@ -1059,8 +1059,7 @@ class _HistorialVentasScreenState
       builder: (ctx) => DialogoApp(
         titulo: 'Inscripción + venta',
         iconoTitulo: Icons.person_add_rounded,
-        contenido: SingleChildScrollView(
-          child: Column(
+        contenido: Column(
             crossAxisAlignment:
                 CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -1116,7 +1115,6 @@ class _HistorialVentasScreenState
                 fila('Promo', '1 mes gratis asignado'),
             ],
           ),
-        ),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1207,8 +1205,7 @@ class _DialogoReciboWaState extends State<_DialogoReciboWa> {
     return DialogoApp(
       titulo: 'Recibo por WhatsApp',
       iconoTitulo: Icons.receipt_long_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1225,7 +1222,6 @@ class _DialogoReciboWaState extends State<_DialogoReciboWa> {
             ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
           onPressed: () => Navigator.pop(context),

@@ -3367,8 +3367,7 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
       // UI136-11: el contenido rueda — en pantallas bajas
       // o con la escala de letra grande, la Column sin
       // scroll desbordaba el diálogo.
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -3607,7 +3606,6 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
           ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
           onPressed: () => Navigator.pop(context),

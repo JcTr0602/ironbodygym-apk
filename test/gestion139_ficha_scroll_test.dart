@@ -1,0 +1,501 @@
+/// 1.39 · CAMPO (hallazgo de Jc sobre la 1.38, 2026-11-22
+/// 15:05): en la ficha de un cliente «no puedo hacer
+/// scroll.. la pantalla siempre se estira no me deja
+/// bajar». La captura: ficha de un vencido de 8 días, en
+/// la pestaña «App Clientes», con la tarjeta «Acceso App»
+/// visible y contenido debajo inalcanzable por gesto.
+///
+/// Este test monta la ficha ENSAMBLADA (cabecera + banda
+/// + pestañas + barra fija) a tamaño de teléfono real
+/// (360×800) con un cliente como el de la captura y
+/// arrastra de verdad sobre cada pestaña: la lista de la
+/// pestaña tiene que desplazarse y su último bloque tiene
+/// que poder alcanzarse.
+///
+/// Segunda pieza del mismo carril (hallazgo de Jc de las
+/// 15:07): la pestaña «Pagos y Notas» abría con la tarjeta
+/// Membresía — datos que la cabecera ya dice — y la
+/// información principal (pagos y notas) quedaba debajo.
+/// La pestaña abre ahora con el Historial; la Membresía
+/// baja tras las notas y ya no repite la línea de período
+/// que la cabecera afirma («Vencido hace N días» /
+/// «Pagado hasta»); «Avisar por WhatsApp» y «Renovación
+/// rápida» quedan como fila de acciones al abrir la
+/// pestaña, sin bajar.
+///
+/// Arnés: el de argonfix_ficha (ficha real, espejo
+/// sembrado, sesión falsa del dueño).
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/tiempo.dart';
+import 'package:ironbody_gym/ui/diseno.dart';
+import 'package:ironbody_gym/ui/ficha.dart';
+import 'package:ironbody_gym/ui/medidas_cliente.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+String _jwtFalso() {
+  String b64(Map<String, dynamic> m) =>
+      base64Url.encode(utf8.encode(jsonEncode(m))).replaceAll('=', '');
+  final header = b64({'alg': 'HS256', 'typ': 'JWT'});
+  final payload = b64({
+    'sub': '00000000-0000-0000-0000-0000000000e6',
+    'aud': 'authenticated',
+    'exp': 4102444800,
+    'iat': 1700000000,
+    'email': 'jc@ironbody.local',
+    'role': 'authenticated',
+    'app_metadata': {'telegram_id': 735772141, 'provider': 'email'},
+  });
+  return '$header.$payload.firma';
+}
+
+Future<void> _drenar(WidgetTester tester,
+    {int vueltas = 12, int ms = 100}) async {
+  for (var i = 0; i < vueltas; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(Duration(milliseconds: ms));
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _sembrarSesion(WidgetTester tester) async {
+  final sesion = jsonEncode({
+    'access_token': _jwtFalso(),
+    'token_type': 'bearer',
+    'expires_in': 3600,
+    'refresh_token': 'refresh-x',
+    'user': {
+      'id': '00000000-0000-0000-0000-0000000000e6',
+      'aud': 'authenticated',
+      'email': 'jc@ironbody.local',
+      'app_metadata': {'telegram_id': 735772141, 'provider': 'email'},
+      'user_metadata': <String, dynamic>{},
+      'created_at': '2024-01-01T00:00:00.000Z',
+    },
+  });
+  await tester.runAsync(() async {
+    await Supabase.instance.client.auth.setInitialSession(sesion);
+  });
+}
+
+/// Cliente como el de la captura de Jc: vencido hace
+/// 8 días, con teléfono, sin acceso a la app, con
+/// historial de pagos (la pestaña 0 gana alto real).
+Future<void> _sembrarClienteVencido(WidgetTester tester) async {
+  final hoy = DateTime.parse(hoyHabanaIso());
+  final vencioHace8 =
+      hoy.subtract(const Duration(days: 8)).toIso8601String().substring(0, 10);
+  await tester.runAsync(() async {
+    await LocalDb.instance.upsertMirror('clientes', 501, {
+      'id': 501,
+      'nombre': 'Michel Lemo Montardi',
+      'telefono': '54420122',
+      'estado': 'activo',
+      'pagado_hasta': vencioHace8,
+      'fecha_inscripcion': '2025-03-14',
+      'notas': 'Nota de prueba del cliente.',
+    }, 11);
+    for (var i = 0; i < 10; i++) {
+      await LocalDb.instance.upsertMirror('pagos', 900 + i, {
+        'id': 900 + i,
+        'cliente_id': 501,
+        'monto': 2000,
+        'metodo': 'efectivo',
+        'fecha': '2026-${(1 + (i % 10)).toString().padLeft(2, '0')}-15',
+        'registrado_por': 735772141,
+      }, 20 + i);
+    }
+  });
+}
+
+/// Las posiciones de scroll vivas de la ficha (una por
+/// pestaña visitada), para el diagnóstico y la afirmación.
+List<ScrollableState> _scrollables(WidgetTester tester) =>
+    tester.stateList<ScrollableState>(find.byType(Scrollable)).toList();
+
+String _fotoScroll(WidgetTester tester) => _scrollables(tester)
+    .map((s) =>
+        '[eje ${s.axisDirection} pos ${s.position.pixels.toStringAsFixed(0)}'
+        '/${s.position.maxScrollExtent.toStringAsFixed(0)}]')
+    .join(' ');
+
+Future<void> _arrastrarSubir(WidgetTester tester, Finder sobre,
+    {int veces = 6}) async {
+  for (var i = 0; i < veces; i++) {
+    await tester.drag(sobre, const Offset(0, -320));
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+  await _drenar(tester, vueltas: 4, ms: 50);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfiNoIsolate;
+    const dirFuentes =
+        '/home/hatch/flutter-sdk/flutter/bin/cache/artifacts/material_fonts';
+    final loader = FontLoader('Roboto');
+    for (final f in [
+      'Roboto-Regular.ttf',
+      'Roboto-Medium.ttf',
+      'Roboto-Bold.ttf'
+    ]) {
+      final bytes = await File('$dirFuentes/$f').readAsBytes();
+      loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await loader.load();
+    SharedPreferences.setMockInitialValues({});
+    LocalDb.nombreArchivoDbForzado = 'test_gestion139_ficha_scroll.db';
+    try {
+      await Supabase.initialize(
+          url: 'http://127.0.0.1:9', publishableKey: 'dummy');
+    } catch (_) {}
+    final docs = await Directory.systemTemp.createTemp('ficha_scroll_docs');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (call) async => docs.path);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockStreamHandler(
+            const EventChannel('com.llfbandit.app_links/events'),
+            MockStreamHandler.inline(onListen: (_, __) {}));
+  });
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    final dir = await getDatabasesPath();
+    for (final suf in ['', '-wal', '-shm']) {
+      try {
+        await File(p.join(dir, 'test_gestion139_ficha_scroll.db$suf'))
+            .delete();
+      } catch (_) {}
+    }
+    await LocalDb.resetParaTest();
+    await LocalDb.instance.db;
+  });
+
+  Future<void> montarFicha(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await _sembrarClienteVencido(tester);
+    await _sembrarSesion(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTema.tacticoOscuro(),
+      home: const FichaScreen(clienteId: 501),
+    ));
+    await _drenar(tester);
+  }
+
+  testWidgets(
+      'CAMPO 15:05 · la pestaña «Pagos y Notas» se desplaza '
+      'con el gesto y su último bloque se alcanza',
+      (tester) async {
+    await montarFicha(tester);
+    debugPrint('SCROLL-INICIO t0: ${_fotoScroll(tester)}');
+    final lista = find.byType(ListView);
+    expect(lista, findsWidgets);
+    await _arrastrarSubir(tester, lista.first);
+    debugPrint('SCROLL-TRAS t0: ${_fotoScroll(tester)}');
+    final posiciones =
+        _scrollables(tester).map((s) => s.position.pixels).toList();
+    expect(posiciones.any((p) => p > 0), isTrue,
+        reason: 'ninguna lista se movió al arrastrar en la '
+            'pestaña 0: ${_fotoScroll(tester)}');
+  });
+
+  testWidgets(
+      'CAMPO 15:05 · la pestaña «App Clientes» (la de la '
+      'captura) deja bajar: el «Panel del dueño» se alcanza '
+      'y se sostiene', (tester) async {
+    await montarFicha(tester);
+    await tester.tap(find.text('App Clientes'));
+    await _drenar(tester);
+    debugPrint('SCROLL-INICIO t2: ${_fotoScroll(tester)}');
+    // Cadencia de campo: deslizar, dejar asentar
+    // (pliegue de la cabecera y muelle terminan) y volver
+    // a deslizar. Con la cinta sin fin de la base, cada
+    // asentamiento devolvía la ficha arriba del todo y
+    // el panel jamás quedaba a la vista.
+    for (var i = 0; i < 4; i++) {
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      for (var b = 0; b < 30; b++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      debugPrint('SCROLL-ARRASTRE $i t2: ${_fotoScroll(tester)}');
+    }
+    await _drenar(tester, vueltas: 4, ms: 50);
+    debugPrint('SCROLL-TRAS t2: ${_fotoScroll(tester)}');
+    // El último bloque de la pestaña está alcanzado:
+    // construido Y dentro de la pantalla (no basta con
+    // que exista en el árbol bajo el pliegue).
+    expect(find.text('Panel del dueño'), findsOneWidget,
+        reason: 'el último bloque de la pestaña no se '
+            'alcanzó arrastrando: ${_fotoScroll(tester)}');
+    final rectPanel = tester.getRect(find.text('Panel del dueño'));
+    expect(rectPanel.top, lessThan(800),
+        reason: 'el «Panel del dueño» quedó fuera de la '
+            'pantalla (top=${rectPanel.top})');
+    expect(rectPanel.bottom, greaterThan(0),
+        reason: 'el «Panel del dueño» quedó fuera de la '
+            'pantalla (bottom=${rectPanel.bottom})');
+    // Y SE SOSTIENE: tras diez bombas más y un drenado,
+    // sigue alcanzado (la firma de la cinta era que la
+    // posición volvía a ~0 con la cabecera desplegada y
+    // el panel desaparecía de la vista).
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await _drenar(tester, vueltas: 4, ms: 50);
+    expect(find.text('Panel del dueño'), findsOneWidget,
+        reason: 'el «Panel del dueño» dejó de estar '
+            'alcanzado tras soltar los arrastres');
+    final rectPanel2 = tester.getRect(find.text('Panel del dueño'));
+    expect(rectPanel2.top, lessThan(800),
+        reason: 'el «Panel del dueño» volvió a salir de '
+            'la pantalla tras soltar (top=${rectPanel2.top})');
+  });
+
+  testWidgets(
+      'CAMPO 15:05 · la pestaña «Progreso y Marcas» también '
+      'se desplaza con el gesto', (tester) async {
+    await montarFicha(tester);
+    await tester.tap(find.text('Progreso y Marcas'));
+    await _drenar(tester);
+    debugPrint('SCROLL-INICIO t1: ${_fotoScroll(tester)}');
+    await _arrastrarSubir(tester, find.byType(ListView).first);
+    debugPrint('SCROLL-TRAS t1: ${_fotoScroll(tester)}');
+    final posiciones =
+        _scrollables(tester).map((s) => s.position.pixels).toList();
+    expect(posiciones.any((p) => p > 0), isTrue,
+        reason: 'ninguna lista se movió al arrastrar en la '
+            'pestaña «Progreso y Marcas»: ${_fotoScroll(tester)}');
+  });
+
+  testWidgets(
+      'CAMPO 15:05 · el diálogo «Editar cliente» se desplaza '
+      'con el gesto (RESTO-B2: scroll anidado en DialogoApp)',
+      (tester) async {
+    // La condición de campo del defecto hermano: pantalla
+    // de teléfono con el TECLADO ABIERTO (el comentario
+    // H-C1 de la 1.36 lo dejó escrito: el scroll interior
+    // nació «con el teclado abierto en pantalla corta»).
+    // Sin teclado el formulario cabe y no hay nada que
+    // desplazar; con el teclado, el diálogo desborda.
+    // El teclado sube DESPUÉS de abrir el diálogo — la
+    // secuencia de campo — y a 240 dp: desborda el
+    // diálogo sin desbordar la ficha que queda detrás.
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await _sembrarClienteVencido(tester);
+    await _sembrarSesion(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTema.tacticoOscuro(),
+      home: const FichaScreen(clienteId: 501),
+    ));
+    await _drenar(tester);
+    await tester.tap(find.text('Editar'));
+    await _drenar(tester);
+    expect(find.text('Editar cliente'), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pump();
+    await _drenar(tester, vueltas: 4, ms: 50);
+    final dialogo = find.byType(AlertDialog);
+    expect(dialogo, findsOneWidget);
+    List<ScrollableState> delDialogo() => tester
+        .stateList<ScrollableState>(
+            find.descendant(of: dialogo, matching: find.byType(Scrollable)))
+        .toList();
+    debugPrint('SCROLL-DIALOGO-EDITAR inicio: '
+        '${delDialogo().map((s) => '${s.position.pixels.toStringAsFixed(0)}/${s.position.maxScrollExtent.toStringAsFixed(0)}').join(' ')}');
+    // El contenido es más alto que el diálogo: hay a
+    // dónde bajar.
+    expect(
+        delDialogo().any((s) => s.position.maxScrollExtent > 0), isTrue,
+        reason: 'el diálogo no desborda: el test no vale');
+    // El arrastre cae sobre la superficie desplazable
+    // del contenido (el centro del AlertDialog queda
+    // fuera de su viewport: el diálogo ocupa toda la
+    // pantalla y su centro cae sobre las acciones).
+    final superficieEditar = find.descendant(
+        of: dialogo, matching: find.byType(SingleChildScrollView));
+    for (var i = 0; i < 6; i++) {
+      await tester.drag(superficieEditar.first, const Offset(0, -300));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await _drenar(tester, vueltas: 4, ms: 50);
+    debugPrint('SCROLL-DIALOGO-EDITAR tras: '
+        '${delDialogo().map((s) => '${s.position.pixels.toStringAsFixed(0)}/${s.position.maxScrollExtent.toStringAsFixed(0)}').join(' ')}');
+    expect(delDialogo().any((s) => s.position.pixels > 0), isTrue,
+        reason: 'el contenido del diálogo no se movió al '
+            'arrastrar sobre su superficie desplazable');
+  });
+
+  testWidgets(
+      'CAMPO 15:05 · el diálogo «Registrar medida» se '
+      'desplaza con el gesto (RESTO-B2 en medidas)',
+      (tester) async {
+    // La tarjeta de medidas montada sola (la vía
+    // ensamblada de la ficha la cubre el test de
+    // «Editar cliente»): se abre el diálogo y DESPUÉS
+    // sube el teclado — la secuencia de campo, y la
+    // condición que el comentario H-B2 de la 1.36 dejó
+    // escrita («con el teclado abierto las 7 métricas
+    // no caben»). Sin teclado el contenido cabe y no
+    // hay nada que desplazar.
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await _sembrarClienteVencido(tester);
+    await _sembrarSesion(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTema.tacticoOscuro(),
+      home: const Scaffold(
+        body: SingleChildScrollView(
+          child: TarjetaMedidas(
+            clienteId: 501,
+            medidasIniciales: <Map<String, dynamic>>[],
+          ),
+        ),
+      ),
+    ));
+    await _drenar(tester);
+    await tester.tap(find.text('Registrar medida'));
+    await _drenar(tester);
+    final dialogo = find.byType(AlertDialog);
+    expect(dialogo, findsOneWidget);
+    // Sube el teclado: el diálogo se encoge y su
+    // contenido desborda.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    await _drenar(tester, vueltas: 4, ms: 50);
+    List<ScrollableState> delDialogo() => tester
+        .stateList<ScrollableState>(
+            find.descendant(of: dialogo, matching: find.byType(Scrollable)))
+        .toList();
+    debugPrint('SCROLL-DIALOGO-MEDIDA inicio: '
+        '${delDialogo().map((s) => '${s.position.pixels.toStringAsFixed(0)}/${s.position.maxScrollExtent.toStringAsFixed(0)}').join(' ')}');
+    expect(
+        delDialogo().any((s) => s.position.maxScrollExtent > 0), isTrue,
+        reason: 'el diálogo no desborda: el test no vale');
+    // Como en «Editar cliente»: el arrastre cae sobre
+    // la superficie desplazable del contenido.
+    final superficieMedida = find.descendant(
+        of: dialogo, matching: find.byType(SingleChildScrollView));
+    for (var i = 0; i < 6; i++) {
+      await tester.drag(superficieMedida.first, const Offset(0, -300));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    await _drenar(tester, vueltas: 4, ms: 50);
+    debugPrint('SCROLL-DIALOGO-MEDIDA tras: '
+        '${delDialogo().map((s) => '${s.position.pixels.toStringAsFixed(0)}/${s.position.maxScrollExtent.toStringAsFixed(0)}').join(' ')}');
+    expect(delDialogo().any((s) => s.position.pixels > 0), isTrue,
+        reason: 'el contenido del diálogo no se movió al '
+            'arrastrar sobre su superficie desplazable');
+  });
+
+  testWidgets(
+      'CAMPO 15:07 · «Pagos y Notas» abre con su información '
+      'principal: el Historial primero y la Membresía '
+      'después de las notas, sin repetir la cabecera',
+      (tester) async {
+    await montarFicha(tester);
+    // Al abrir, la Membresía NO está: ya no abre la
+    // pestaña (en la base era el primer bloque y se
+    // construía de inmediato).
+    expect(find.text('Membresía'), findsNothing,
+        reason: 'la Membresía ya no abre la pestaña: '
+            'vive más abajo, tras las notas');
+    // Lo que la cabecera ya afirma no se repite: al
+    // abrir, «Vencido hace 8 días» vive UNA vez (la
+    // cabecera) — en la base, la línea de período de
+    // la Membresía (primer bloque, construido al
+    // abrir) lo decía por segunda vez.
+    expect(find.textContaining('Vencido hace 8'), findsOneWidget,
+        reason: '«Vencido hace 8 días» debe decirse una '
+            'sola vez en la ficha (la cabecera)');
+    // El orden se recorre con saltos de 100 dp (la
+    // lista es perezosa y su caché es corto: saltos
+    // grandes se saltan bloques enteros sin
+    // construirlos). Se anota el primer salto en el
+    // que aparece cada bloque.
+    final pos = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    var saltoHistorial = -1;
+    var saltoInfo = -1;
+    var saltoMembresia = -1;
+    var saltoAcciones = -1;
+    for (var s = 0; s <= 30; s++) {
+      pos.jumpTo(s * 100.0);
+      await tester.pump();
+      await _drenar(tester, vueltas: 2, ms: 30);
+      if (saltoAcciones < 0 &&
+          find.text('Avisar por WhatsApp').evaluate().isNotEmpty &&
+          find.text('Renovación rápida (1 mes)').evaluate().isNotEmpty) {
+        saltoAcciones = s;
+      }
+      if (saltoHistorial < 0 &&
+          find.text('Historial').evaluate().isNotEmpty) {
+        saltoHistorial = s;
+      }
+      if (saltoInfo < 0 &&
+          find.text('Información personal').evaluate().isNotEmpty) {
+        saltoInfo = s;
+      }
+      if (find.text('Membresía').evaluate().isNotEmpty) {
+        saltoMembresia = s;
+        break;
+      }
+    }
+    debugPrint('ORDEN saltos: acciones=$saltoAcciones '
+        'historial=$saltoHistorial info=$saltoInfo '
+        'membresia=$saltoMembresia');
+    expect(saltoMembresia, greaterThan(0),
+        reason: 'la Membresía no apareció al bajar la '
+            'pestaña');
+    // Las acciones de la membresía quedan arriba, con
+    // la apertura de la pestaña (salto 1 en la práctica:
+    // tras «Qué le falta»), antes que el Historial.
+    expect(saltoAcciones, greaterThanOrEqualTo(0),
+        reason: 'las acciones (avisar y renovar) no '
+            'aparecieron al bajar');
+    expect(saltoAcciones, lessThanOrEqualTo(2),
+        reason: 'las acciones deben quedar al abrir la '
+            'pestaña (salto $saltoAcciones), no enterradas');
+    expect(saltoHistorial, greaterThanOrEqualTo(0),
+        reason: 'el Historial no apareció al bajar');
+    expect(saltoHistorial, lessThan(saltoMembresia),
+        reason: 'el Historial (salto $saltoHistorial) '
+            'debe ir ANTES que la Membresía '
+            '(salto $saltoMembresia)');
+    expect(saltoInfo, greaterThanOrEqualTo(0),
+        reason: '«Información personal» no apareció al bajar');
+    expect(saltoInfo, lessThan(saltoMembresia),
+        reason: '«Información personal» — las notas — '
+            '(salto $saltoInfo) debe ir ANTES que la '
+            'Membresía (salto $saltoMembresia)');
+    // Ni siquiera con la Membresía ya construida se
+    // repite el «Vencido hace 8 días» de la cabecera.
+    expect(find.textContaining('Vencido hace 8'), findsOneWidget,
+        reason: 'con la Membresía visible, «Vencido hace '
+            '8 días» sigue diciéndose una sola vez');
+  });
+}

@@ -434,8 +434,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
         // puerta (venta rápida desde el detalle) quedó con
         // la Column desnuda y el comprobante completo
         // desbordaba igual en pantallas bajas.
-        contenido: SingleChildScrollView(
-          child: Column(
+        contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -466,7 +465,6 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
             ],
           ],
           ),
-        ),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -488,8 +486,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     return DialogoApp(
       titulo: 'Vender ${widget.sup['nombre'] ?? 'suplemento'}',
       iconoTitulo: Icons.flash_on_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -631,7 +628,6 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
             ),
           ],
         ),
-      ),
       // SL-6 (G05-5/G05-7): total y confirmar viven en la
       // barra inferior FIJA del diálogo (las acciones de
       // DialogoApp no ruedan con el contenido ni las tapa

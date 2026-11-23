@@ -1113,8 +1113,7 @@ class _DialogoRegistrarCompraManualState
     return DialogoApp(
       titulo: 'Registrar compra manual',
       iconoTitulo: Icons.receipt_long_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
@@ -1206,7 +1205,6 @@ class _DialogoRegistrarCompraManualState
             ),
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),

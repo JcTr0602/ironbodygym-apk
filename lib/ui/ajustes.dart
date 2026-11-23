@@ -2686,8 +2686,7 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
     return DialogoApp(
       titulo: 'Cambiar contraseña',
       iconoTitulo: Icons.key_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             CampoTexto(
@@ -2708,7 +2707,6 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
                 errorText: _errorNueva2),
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),

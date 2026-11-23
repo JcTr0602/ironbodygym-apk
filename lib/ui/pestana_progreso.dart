@@ -1008,8 +1008,7 @@ class _DialogoMedicionState extends State<_DialogoMedicion> {
     return DialogoApp(
       titulo:
           widget.existente == null ? 'Nueva medición' : 'Editar medición',
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
@@ -1076,7 +1075,6 @@ class _DialogoMedicionState extends State<_DialogoMedicion> {
             ],
           ],
         ),
-      ),
       acciones: [
         TextButton(
           onPressed: () => Navigator.pop(context),

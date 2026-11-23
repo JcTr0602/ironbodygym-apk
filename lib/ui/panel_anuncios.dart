@@ -851,8 +851,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
           ? 'Nuevo anuncio'
           : 'Editar anuncio',
       iconoTitulo: Icons.campaign_rounded,
-      contenido: SingleChildScrollView(
-        child: Column(
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1071,7 +1070,6 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             ],
           ],
         ),
-      ),
       acciones: [
         TextButton(
             onPressed:
