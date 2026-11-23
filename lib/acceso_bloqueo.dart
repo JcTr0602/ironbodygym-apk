@@ -47,6 +47,22 @@ const String kMensajeCandadoDefecto =
     'Acceso pausado por el dueño. Cuando se reactive, '
     'continuarás normalmente.';
 
+/// G-A-07 (1.39): plazo tras el cual hay que REEVALUAR para
+/// que un bloqueo con caducidad caiga solo al expirar, sin
+/// esperar al próximo pull/auth/arranque. Se calcula contra
+/// la hora de servidor ESTIMADA (CD-02), nunca contra el
+/// reloj crudo del teléfono. Devuelve null si el bloqueo no
+/// tiene caducidad (manual: no hay nada que programar) y
+/// [Duration.zero] si la caducidad ya pasó para el servidor
+/// (reevaluar de inmediato). Pura.
+Duration? plazoReevaluacionExpiracion(
+    BloqueoVigente? bloqueo, DateTime ahoraServidor) {
+  final expira = bloqueo?.expiraEn;
+  if (expira == null) return null;
+  final plazo = expira.difference(ahoraServidor);
+  return plazo.isNegative ? Duration.zero : plazo;
+}
+
 /// Lote 1.35 (SL-1 · A-09): cota del adelanto que el reloj de
 /// PARED puede aportar a la hora estimada del servidor tras
 /// un reinicio. El ancla protegía el reloj ATRASADO (suelo en
@@ -176,6 +192,10 @@ class AccesoBloqueoService {
   bool _evaluando = false;
   bool _otraPedida = false;
   int _secuencia = 0;
+  // G-A-07 (1.39): temporizador a la caducidad del bloqueo
+  // vigente publicado; al vencer, reevalúa (y si el bloqueo
+  // cayó, _evaluarUnaVez despierta las ops por CD-01).
+  Timer? _timerExpiracion;
   DateTime? _anclaServer;
   DateTime? _anclaPared;
   Stopwatch? _reloj;
@@ -288,11 +308,34 @@ class AccesoBloqueoService {
   /// Detiene las escuchas (la app no lo usa: el servicio vive lo
   /// que vive el proceso; queda para tests y cierres ordenados).
   Future<void> detener() async {
+    _timerExpiracion?.cancel();
+    _timerExpiracion = null;
     await _subSync?.cancel();
     await _subAuth?.cancel();
     _subSync = null;
     _subAuth = null;
     _iniciado = false;
+  }
+
+  /// G-A-07 (1.39): (re)programa la reevaluación a la
+  /// caducidad del bloqueo recién publicado. Sin caducidad
+  /// no hay temporizador; con la caducidad ya vencida para
+  /// la hora estimada del servidor, la reevaluación es
+  /// inmediata (la pasada extra serializada de reevaluar()
+  /// decide con el estado fresco: no hay bucle, porque
+  /// evaluarBloqueoLocal ya no devuelve vigente un bloqueo
+  /// cuya caducidad pasó para esa misma hora estimada).
+  void _programarExpiracion(BloqueoVigente? nuevo) {
+    _timerExpiracion?.cancel();
+    _timerExpiracion = null;
+    final plazo =
+        plazoReevaluacionExpiracion(nuevo, ahoraServidorEstimada());
+    if (plazo == null) return;
+    if (plazo == Duration.zero) {
+      unawaited(reevaluar());
+      return;
+    }
+    _timerExpiracion = Timer(plazo, () => unawaited(reevaluar()));
   }
 
   /// Reevalúa el espejo contra la sesión actual. Si el candado
@@ -373,6 +416,11 @@ class AccesoBloqueoService {
       if (anterior != null || nuevo != null) {
         vigente.value = nuevo;
       }
+      // G-A-07 (1.39): el temporizador sigue al resultado
+      // APLICADO de esta pasada (si la pasada se descartó
+      // por vieja, el return anterior ya salió y la pasada
+      // extra programará el suyo).
+      _programarExpiracion(nuevo);
       if (anterior != null && nuevo == null) {
         await _alDesbloquear();
       }
