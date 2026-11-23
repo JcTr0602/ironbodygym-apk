@@ -802,8 +802,11 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     if (r.modo == ModoHojaArqueo.entregaC1) {
       mostrarSnackEnMessenger(
         messenger,
+        // 1.39 (Argón H-07): la moneda es la del
+        // resultado — la pestaña C1 ya registra también
+        // en USD y el aviso no puede decir CUP fijo.
         'Entrega anticipada registrada para $nombre '
-        '(${r.entregado.toStringAsFixed(0)} CUP).',
+        '(${r.entregado.toStringAsFixed(0)} ${r.moneda}).',
         significado: SignificadoChip.exito,
       );
     } else {

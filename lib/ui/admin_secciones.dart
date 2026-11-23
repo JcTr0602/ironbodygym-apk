@@ -297,14 +297,24 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         _irYActualizar(const ArqueoScreen()),
                     sinMarco: true,
                   ),
-                if (pend.isEmpty &&
-                    widget.onRegistrarRecogidaGeneral != null)
+                if (widget.onRegistrarRecogidaGeneral != null)
                   // Recogida sin pendiente (campo 2026-11-20):
                   // «todo cuadrado» no puede ser un callejón
                   // sin salida — si un entrenador entregó
                   // dinero en mano sin deber nada, la
                   // recogida se registra desde aquí con el
                   // selector de roster (anticipada).
+                  // 1.39 (Argón H-06): la puerta general vive
+                  // SIEMPRE, no solo con la lista vacía — el
+                  // entrenador en cero no tiene tarjeta en la
+                  // lista, y si la puerta solo nacía sin
+                  // pendientes, quedaba inalcanzable desde
+                  // «Caja de hoy» en cuanto OTRO entrenador
+                  // tuviera pendiente (en el pilar Negocio
+                  // la puerta está siempre). No duplica la
+                  // recogida de cada fila: aquella registra
+                  // para ESE entrenador con su monto; esta
+                  // abre el selector de roster completo.
                   Padding(
                     padding:
                         const EdgeInsets.only(top: AppEspacio.sm),

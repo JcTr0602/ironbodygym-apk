@@ -35,11 +35,15 @@ class _Falsas {
   double? entregadoRegistrar;
   int? tidRegistrar;
   bool? anticipadaRegistrar;
+  String? monedaRegistrar;
 
   Future<({double cup, double usd})> pendienteArqueo(int tid) async =>
       (cup: 2000.0, usd: 0.0);
 
-  Future<double> pendienteDeltaC1(int tid) async => 1500.0;
+  // 1.39 (Argón H-07): la costura lee el delta POR
+  // MONEDA; esta falsa solo tiene libro CUP.
+  Future<double> pendienteDeltaC1(int tid, String moneda) async =>
+      moneda == 'USD' ? 0.0 : 1500.0;
 
   Future<Map<String, List<int>>> idsPendiente(
           int tid, String moneda) async =>
@@ -75,11 +79,15 @@ class _Falsas {
     // costura declara la marca anticipada; esta falsa la
     // acepta y la guarda para poder afirmarla.
     bool permitirAnticipada = false,
+    // 1.39 (Argón H-07): la costura declara la moneda;
+    // esta falsa la acepta y la guarda para afirmarla.
+    String moneda = 'CUP',
   }) async {
     llamadasRegistrar++;
     tidRegistrar = entrenadorTelegramId;
     entregadoRegistrar = montoEntregado;
     anticipadaRegistrar = permitirAnticipada;
+    monedaRegistrar = moneda;
     return 'uuid-entrega-falsa';
   }
 }

@@ -84,7 +84,13 @@ typedef ResultadoHojaArqueo = ({
 /// operación los cubren sus tests unitarios.
 typedef PendienteArqueoFn = Future<({double cup, double usd})>
     Function(int telegramId);
-typedef PendienteDeltaC1Fn = Future<double> Function(int telegramId);
+// 1.39 (Argón H-07): el delta del libro se lee POR
+// MONEDA, como los ids del arqueo — el modo C1 también
+// registra recogidas en USD y su esperado es el
+// pendiente USD (pendienteEntregaUsd, que ya resta el
+// libro USD), no el CUP disfrazado.
+typedef PendienteDeltaC1Fn = Future<double> Function(
+    int telegramId, String moneda);
 typedef IdsPendienteArqueoFn = Future<Map<String, List<int>>>
     Function(int telegramId, String moneda);
 typedef CrearLiquidacionFn = Future<String> Function({
@@ -108,6 +114,10 @@ typedef RegistrarEntregaFn = Future<String> Function({
   // partir de cero. La falsa de los tests la acepta y la
   // registra para poder afirmarla.
   bool permitirAnticipada,
+  // 1.39 (Argón H-07): la moneda de la recogida —
+  // registrarEntregaEfectivo la acepta desde la 1.38 y
+  // esta hoja era la única puerta que no la pasaba.
+  String moneda,
 });
 
 Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
@@ -172,9 +182,15 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   Future<({double cup, double usd})> _pendArqueo() =>
       widget.pendienteArqueoFn?.call(widget.telegramId) ??
       pendienteArqueo(widget.telegramId);
-  Future<double> _pendDeltaC1() =>
-      widget.pendienteDeltaC1Fn?.call(widget.telegramId) ??
-      pendienteDeltaC1(widget.telegramId);
+  // 1.39 (Argón H-07): el delta del libro POR MONEDA —
+  // en USD es pendienteEntregaUsd (el espejo exacto del
+  // CUP: ventas USD menos la contribución del libro
+  // USD, con su arrastre); en CUP, el de siempre.
+  Future<double> _pendDeltaC1(String moneda) =>
+      widget.pendienteDeltaC1Fn?.call(widget.telegramId, moneda) ??
+      (moneda == 'USD'
+          ? pendienteEntregaUsd(widget.telegramId)
+          : pendienteDeltaC1(widget.telegramId));
   Future<Map<String, List<int>>> _idsPendiente() =>
       widget.idsPendienteArqueoFn?.call(widget.telegramId, _moneda) ??
       idsPendienteArqueo(widget.telegramId, moneda: _moneda);
@@ -214,6 +230,10 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       // nada (campo 2026-11-20). El libro recalcula la
       // marca contra el pendiente fresco al registrar.
       permitirAnticipada: true,
+      // 1.39 (Argón H-07): la moneda elegida en el modo
+      // C1 viaja a la op — la fila del libro nace en su
+      // moneda, como en las demás puertas de recogida.
+      moneda: _monedaC1,
     );
   }
   bool _liquidando = false;
@@ -226,14 +246,21 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   double _cup = 0;
   double _usd = 0;
   double _deltaC1 = 0;
+  // 1.39 (Argón H-07): el delta del libro en USD y la
+  // moneda elegida del modo C1 (la del cierre es
+  // _moneda; cada modo conserva la suya).
+  double _deltaC1Usd = 0;
   String _moneda = 'CUP';
+  String _monedaC1 = 'CUP';
   String _contado = '';
 
-  /// El esperado del MODO activo: en cierre manda la moneda
-  /// elegida (CUP/USD del arqueo); en C1 manda el delta del
-  /// libro de entregas, siempre CUP.
+  /// El esperado del MODO activo: en cierre manda la
+  /// moneda elegida (CUP/USD del arqueo); en C1 manda el
+  /// delta del libro de entregas EN SU MONEDA (1.39
+  /// H-07: antes el C1 era siempre CUP y la recogida USD
+  /// no podía entrar por esta pestaña).
   double get _esperado => _modo == ModoHojaArqueo.entregaC1
-      ? _deltaC1
+      ? (_monedaC1 == 'USD' ? _deltaC1Usd : _deltaC1)
       : (_moneda == 'USD' ? _usd : _cup);
   // 1.36 H-C2 (136-648): la coma decimal se normaliza
   // antes de parsear, como en las hojas hermanas (un
@@ -265,12 +292,17 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       // necesita saber si el libro de entregas tiene algo
       // que registrar (y arrancar en C1 si el arqueo está a 0
       // pero el libro no).
-      final delta = await _pendDeltaC1();
+      // 1.39 (Argón H-07): se leen las DOS monedas del
+      // libro — el selector del modo C1 cambia entre
+      // ellas sin volver a leer.
+      final delta = await _pendDeltaC1('CUP');
+      final deltaUsd = await _pendDeltaC1('USD');
       if (!mounted) return;
       setState(() {
         _cup = pend.cup;
         _usd = pend.usd;
         _deltaC1 = delta;
+        _deltaC1Usd = deltaUsd;
         if (_moneda == 'CUP' && _cup <= 0 && _usd > 0) _moneda = 'USD';
         if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
         // Sin nada que cerrar (arqueo y libro en cero), el
@@ -354,9 +386,15 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
       // y el servidor valida lo mismo. La cifra fresca solo
       // refresca lo que la hoja enseña detrás; no aborta ni
       // topa el registro (ese tope era el bloqueo de campo).
-      final fresco = await _pendDeltaC1();
+      // 1.39 (Argón H-07): la re-lectura fresca es del
+      // delta DE LA MONEDA ELEGIDA y refresca su estado.
+      final fresco = await _pendDeltaC1(_monedaC1);
       if (!mounted) return;
-      if ((fresco - _deltaC1).abs() > 0.01) {
+      if (_monedaC1 == 'USD') {
+        if ((fresco - _deltaC1Usd).abs() > 0.01) {
+          setState(() => _deltaC1Usd = fresco);
+        }
+      } else if ((fresco - _deltaC1).abs() > 0.01) {
         setState(() => _deltaC1 = fresco);
       }
       final uuid = await _registrarEntrega(entregado);
@@ -366,7 +404,10 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         liquidacion: null,
         entregaUuid: uuid,
         entregado: entregado,
-        moneda: 'CUP',
+        // 1.39 (Argón H-07): el resultado declara la
+        // moneda real de la recogida (antes decía CUP
+        // siempre, también mintiendo al llamador).
+        moneda: _monedaC1,
       ));
     } catch (e) {
       if (!mounted) return;
@@ -479,7 +520,9 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
     final diferencia =
         contado == null ? null : _esperado - contado;
     final esC1 = _modo == ModoHojaArqueo.entregaC1;
-    final monedaVista = esC1 ? 'CUP' : _moneda;
+    // 1.39 (Argón H-07): en C1 la moneda vista es la
+    // elegida en ESE modo (antes, fija en CUP).
+    final monedaVista = esC1 ? _monedaC1 : _moneda;
     // Cierre: como siempre — nada que liquidar con
     // esperado 0 y nunca por encima de lo esperado.
     // C1: basta un monto positivo; el pendiente puede ser
@@ -569,10 +612,37 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                       },
                     ),
                   ),
+                // 1.39 (Argón H-07): el modo C1 también
+                // elige moneda — SIEMPRE visible, también
+                // con el libro en cero: la recogida
+                // anticipada USD nace de pendiente cero,
+                // como en el diálogo de recogida. Cambiar
+                // re-siembra el contado con el esperado de
+                // la moneda nueva, igual que en Cierre.
+                if (esC1)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.sm),
+                    child: SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: 'CUP', label: Text('CUP')),
+                        ButtonSegment(value: 'USD', label: Text('USD')),
+                      ],
+                      selected: {_monedaC1},
+                      onSelectionChanged: (s) {
+                        setState(() {
+                          _monedaC1 = s.first;
+                          _contado =
+                              _esperado > 0 ? _fmt(_esperado) : '';
+                        });
+                      },
+                    ),
+                  ),
                 if (esC1) ...[
                   Text(
                     'Pendiente en el libro de entregas: '
-                    '${fmtMonto(_esperado)} CUP',
+                    '${fmtMonto(_esperado)} $monedaVista',
                     style: AppTexto.cuerpo
                         .copyWith(fontWeight: FontWeight.w600),
                   ),
@@ -656,7 +726,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                 if (diferencia != null && diferencia > 0.01)
                   Text(
                     esC1
-                        ? 'Quedan ${fmtMonto(diferencia)} CUP '
+                        ? 'Quedan ${fmtMonto(diferencia)} $monedaVista '
                             'pendientes en el libro tras esta entrega.'
                         // X4-01 + 137-09: el resto parcial es
                         // ARRASTRE (sigue pendiente y se recoge
@@ -702,7 +772,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                   Text(
                     esC1
                         ? 'Supera el pendiente en '
-                            '${fmtMonto(-diferencia)} CUP: ese '
+                            '${fmtMonto(-diferencia)} $monedaVista: ese '
                             'exceso queda como recogido sin '
                             'aplicar y se descuenta cuando el '
                             'entrenador sincronice sus pagos.'

@@ -308,14 +308,27 @@ Future<bool> tieneRecogidaExactaAplicada(int telegramId) async {
 /// fantasma sin pagos que lo cubran. La vía buena es el
 /// Arqueo, que sí consume el libro — es la guarda H11 de
 /// «Pendiente a recoger» (1.26.1), ahora compartida.
+/// 1.39 (Argón H-05): el resto se juzga SOLO en la
+/// moneda de la entrega que se confirma ([moneda], CUP
+/// por defecto: la vía directa de Mi Caja es la de los
+/// pagos CUP). El historial fusiona los dos libros y,
+/// sin el filtro, una recogida anticipada USD bloqueaba
+/// para siempre la confirmación directa CUP aunque el
+/// entrenador no tuviera ni un resto en CUP.
 Future<({bool bloqueado, bool porAdelantos})>
-    bloqueoConfirmarEntregaDirecta(int trainerId) async {
+    bloqueoConfirmarEntregaDirecta(int trainerId,
+        {String moneda = 'CUP'}) async {
   final adelantos = await adelantosEnPendiente(trainerId);
   if (adelantos > 0.01) {
     return (bloqueado: true, porAdelantos: true);
   }
+  // La moneda se normaliza a la entrada, con el
+  // criterio de la casa (solo 'USD' exacto es USD).
+  final monedaFiltro =
+      moneda.trim().toUpperCase() == 'USD' ? 'USD' : 'CUP';
   var resto = 0.0;
   for (final f in await historialEntregasC1(trainerId)) {
+    if (LocalDb.monedaDe(f) != monedaFiltro) continue;
     resto += (f['resto_sin_ids'] as num?)?.toDouble() ?? 0;
   }
   return (bloqueado: resto.abs() > 0.01, porAdelantos: false);
