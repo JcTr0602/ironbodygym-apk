@@ -631,11 +631,17 @@ class _BandejaScreenState extends State<BandejaScreen>
                           if (tid == null) return;
                           setState(() => _guardandoPermiso = true);
                           try {
-                            await cambiarPermisoBandeja(tid, v);
-                            _snack(v
-                                ? 'Permiso otorgado. Se aplicará al sincronizar.'
-                                : 'Permiso revocado. Se aplicará al sincronizar.');
-                            await _cargar();
+                            // G-A-51: por _mutar — antes el
+                            // try/finally NO tenía catch y un
+                            // fallo del encolado rebotaba en
+                            // silencio. _mutar avisa del error,
+                            // confirma el éxito y recarga.
+                            await _mutar(
+                              () => cambiarPermisoBandeja(tid, v),
+                              v
+                                  ? 'Permiso otorgado. Se aplicará al sincronizar.'
+                                  : 'Permiso revocado. Se aplicará al sincronizar.',
+                            );
                           } finally {
                             if (mounted) {
                               setState(
