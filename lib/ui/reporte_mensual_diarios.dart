@@ -34,6 +34,9 @@ class _ReporteMensualDiariosScreenState
   DateTime _mes = DateTime(
       ahoraHabana().year, ahoraHabana().month);
   Map<String, dynamic> _datos = {};
+  // 1.39 G-A-46: la última carga falló — el build pinta
+  // el error, no «Total del mes: 0 CUP · 0 días».
+  bool _errorCarga = false;
 
   static const _meses = [
     'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -57,6 +60,8 @@ class _ReporteMensualDiariosScreenState
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.39 G-A-46: y se VE (espejo de comparativa_mensual).
+      if (mounted) setState(() => _errorCarga = true);
     } finally {
       if (mounted && _cargando) {
         setState(() => _cargando = false);
@@ -77,6 +82,7 @@ class _ReporteMensualDiariosScreenState
     if (mounted) {
       setState(() {
         _datos = datos;
+        _errorCarga = false;
         _cargando = false;
       });
     }
@@ -300,7 +306,15 @@ class _ReporteMensualDiariosScreenState
           // hermanas del frente usan EstadoCargando para
           // resúmenes y SkeletonLista para listas).
           ? const EstadoCargando(texto: 'Cargando pagos diarios…')
-          : ListView(
+          // 1.39 G-A-46: espejo de comparativa_mensual:355 —
+          // error con reintento antes de los totales en cero.
+          : _errorCarga
+              ? EstadoError(
+                  titulo: 'No se pudo cargar el reporte',
+                  detalle: 'Revisa la conexión o vuelve a intentarlo.',
+                  onReintentar: _cargar,
+                )
+              : ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
                 // Selector de mes

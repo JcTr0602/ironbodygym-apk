@@ -35,6 +35,9 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
   // 1.37 (137-10): la pestaña de fiados no pudo cargar —
   // el héroe lo dice en vez de dejar la cifra anterior.
   bool _fiadosFallo = false;
+  // 1.39 G-A-20: lo mismo para la pestaña de vencidos
+  // (antes su fallo ni siquiera existía como estado).
+  bool _vencidosFallo = false;
 
   @override
   void initState() {
@@ -126,7 +129,7 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                         .copyWith(color: AppColores.naranja),
                   ),
                   Text(
-                    'Vencidos ${_totalVencidos == null ? '…' : '${fmtMonto(_totalVencidos!)} CUP'}'
+                    'Vencidos ${_vencidosFallo ? 'no se pudo cargar' : _totalVencidos == null ? '…' : '${fmtMonto(_totalVencidos!)} CUP'}'
                     ' · Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : '${fmtMonto(_fiadosCup!)} CUP'}',
                     style: AppTexto.minuscula.copyWith(
                         color: AppColores.textoSobreOscuroSuave),
@@ -150,6 +153,17 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                   onTotalCup: (t) {
                     if (mounted) {
                       setState(() => _totalVencidos = t);
+                    }
+                  },
+                  onFalloCarga: (fallo) {
+                    if (mounted) {
+                      setState(() {
+                        _vencidosFallo = fallo;
+                        // G-A-20 (espejo de ARGON-137 B5 en
+                        // fiados): con el fallo, la cifra
+                        // anterior NO se queda en el héroe.
+                        if (fallo) _totalVencidos = null;
+                      });
                     }
                   },
                 ),

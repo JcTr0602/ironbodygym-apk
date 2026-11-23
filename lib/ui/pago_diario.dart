@@ -72,6 +72,10 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   // y la recarga conserva lo ya pintado.
   bool _errorReporte = false;
   bool _reporteYaCargado = false;
+  // 1.39 G-A-23: la lista de hoy también declara su
+  // fallo (antes _cargarHoy no tenía red: la excepción
+  // quedaba sin dueño y el día se pintaba en cero).
+  bool _errorHoy = false;
   Timer? _timerSello;
 
   @override
@@ -103,16 +107,30 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   }
 
   Future<void> _cargarHoy() async {
-    // Argón lote 4 MEDIO: sin filtro, el entrenador veía los diarios
-    // de todos y podía editarlos (ver _editarRegistro). El dueño ve
-    // todo; el entrenador, solo lo suyo.
-    // Terra lote-4: si el entrenador no tiene telegram_id, null era
-    // "sin filtro" (veía TODOS). Con -1 no ve ninguno (fail-closed).
-    final h = await diariosDeHoy(
-        soloTelegramId: AuthService().isOwner
-            ? null
-            : (AuthService().telegramId ?? -1));
-    if (mounted) setState(() => _hoy = h);
+    // (Yunque R2-X1) + 1.39 G-A-23: mismo patrón que
+    // _cargarReporte — el fallo queda en bitácora y se
+    // declara en la lista de hoy; antes esta lectura no
+    // tenía red y la excepción quedaba sin dueño.
+    try {
+      // Argón lote 4 MEDIO: sin filtro, el entrenador veía los diarios
+      // de todos y podía editarlos (ver _editarRegistro). El dueño ve
+      // todo; el entrenador, solo lo suyo.
+      // Terra lote-4: si el entrenador no tiene telegram_id, null era
+      // "sin filtro" (veía TODOS). Con -1 no ve ninguno (fail-closed).
+      final h = await diariosDeHoy(
+          soloTelegramId: AuthService().isOwner
+              ? null
+              : (AuthService().telegramId ?? -1));
+      if (mounted) {
+        setState(() {
+          _hoy = h;
+          _errorHoy = false;
+        });
+      }
+    } catch (e) {
+      AppLog.error('ui', 'pago_diario_hoy_fallo', d: '$e');
+      if (mounted) setState(() => _errorHoy = true);
+    }
   }
 
   /// v1.0.15: carga los datos del reporte para la fecha seleccionada.
@@ -828,9 +846,17 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
+                // 1.39 G-A-23: con la lectura de hoy fallida
+                // se pinta el error con reintento, no el
+                // vacío «Nada registrado hoy» sobre un fallo.
+                if (_errorHoy)
+                  EstadoError(
+                    titulo: 'No se pudieron cargar los de hoy',
+                    onReintentar: _cargarHoy,
+                  ),
                 // F1-94: vacío con el componente común y su
                 // acción siguiente, no un texto suelto.
-                if (_hoy.isEmpty)
+                if (!_errorHoy && _hoy.isEmpty)
                   const EstadoVacio(
                     icono: Icons.bolt_rounded,
                     titulo: 'Nada registrado hoy todavía',
@@ -838,6 +864,7 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                         'Registra el primer pago diario con el '
                         'botón de arriba.',
                   ),
+                if (!_errorHoy)
                 for (final d in _hoy)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppEspacio.sm),

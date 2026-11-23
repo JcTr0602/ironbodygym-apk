@@ -48,6 +48,10 @@ class DetalleEntrenadorScreen extends StatefulWidget {
 
 class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   bool _cargando = true;
+  // 1.39 G-A-28 (patrón 136-802): la última carga falló —
+  // el build pinta el error, no los ceros ni el filtro
+  // anterior como si fueran el dato vigente.
+  bool _errorCarga = false;
   // Hy4 G#38: generación de carga — el bloque
   // reinicio+acumulación+publicación es síncrono, pero
   // una carga del filtro viejo que termina después que
@@ -98,6 +102,12 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.39 G-A-28: y se VE — solo si esta carga sigue
+      // siendo la vigente (una vieja no pinta su error
+      // sobre el filtro nuevo).
+      if (mounted && genEstaCarga == _genCarga) {
+        setState(() => _errorCarga = true);
+      }
     } finally {
       if (mounted && _cargando && genEstaCarga == _genCarga) {
         setState(() => _cargando = false);
@@ -108,6 +118,27 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   Future<void> _cargarDatos() async {
     final gen = ++_genCarga;
     setState(() => _cargando = true);
+    // 1.39 G-A-28: el reinicio de campos va ANTES de la
+    // primera lectura (patrón 136-802). Estaba tras las
+    // lecturas: si una lanzaba, quedaban los valores del
+    // filtro anterior (o ceros de la primera carga) y se
+    // pintaban como dato del filtro vigente. Aquí la
+    // generación acaba de nacer y es la vigente; las
+    // lecturas van a locales y la acumulación sigue
+    // tras el chequeo de generación de abajo.
+    _total = 0;
+    _nCobros = 0;
+    _nDiarios = 0;
+    _entregado = 0;
+    _pendiente = 0;
+    _totalAnterior = 0;
+    _promedioDia = 0;
+    _mejorDia = '';
+    _mejorDiaMonto = 0;
+    _cobros = [];
+    _inscripciones = [];
+    _diasActivos = [];
+    final porDia = <String, double>{};
     // (1.36 H-B4 136-869) _miTid se resuelve LOCAL y solo
     // se publica si esta generación gana.
     final miTid = widget.telegramId ??
@@ -171,17 +202,9 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
 
     // Hy4 G#38: si el filtro cambió mientras esta carga
     // leía, no toca los campos compartidos ni publica.
+    // (El reinicio de campos ya ocurrió al nacer esta
+    // generación — G-A-28; aquí solo se acumula.)
     if (gen != _genCarga) return;
-
-    _total = 0;
-    _nCobros = 0;
-    _nDiarios = 0;
-    _entregado = 0;
-    _pendiente = 0;
-    _totalAnterior = 0;
-    _cobros = [];
-    _inscripciones = [];
-    final porDia = <String, double>{};
 
     for (final p in pagos) {
       if (esPagoAnulado(p, anuladosCola)) continue;
@@ -287,6 +310,8 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
         _mejorDia = f;
       }
     }
+    // G-A-28: la publicación con éxito limpia el error.
+    _errorCarga = false;
     if (mounted) setState(() => _cargando = false);
   }
 
@@ -337,7 +362,14 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
             child: _cargando
                 // 1.35 (UI-09): esqueleto de ficha.
                 ? const SkeletonFicha()
-                : RefrescoIron(
+                // 1.39 G-A-28: con la carga fallida, error
+                // con reintento en lugar de los totales.
+                : _errorCarga
+                    ? EstadoError(
+                        titulo: 'No se pudo cargar el detalle',
+                        onReintentar: _cargar,
+                      )
+                    : RefrescoIron(
                     onRefresh: _cargar,
                     child: ListView(
                       padding: const EdgeInsets.all(AppEspacio.lg),

@@ -275,7 +275,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _atras30 = (cli[8] as List).length;
           }
           _cargando = false;
-          _falloCarga = false;
+          // G-A-01: la bandera solo se limpia si al menos un
+          // grupo cargó; si AMBOS vinieron null (fallo de
+          // lectura en los dos), la carga falló y el banner
+          // lo dice también en la vista del dueño.
+          _falloCarga = ing == null && cli == null;
         });
       }
       // Campo 2026-11-02 (1.22): las novedades se aplican en
@@ -1837,6 +1841,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 children: [
                   const SyncBanner(),
                   const SizedBox(height: AppEspacio.sm),
+                  // G-A-01: espejo del banner del entrenador
+                  // (H-B4): si la última carga falló, el dueño
+                  // también lo sabe; antes esta vista no
+                  // pintaba _falloCarga en ningún sitio.
+                  if (_falloCarga) ...[
+                    Tarjeta(
+                      child: Row(
+                        children: [
+                          Icon(Icons.cloud_off_rounded,
+                              color: AppColores.errorTexto(context)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'No se pudo actualizar el panel: '
+                              'se muestran los últimos datos '
+                              'cargados.',
+                              style: AppTexto.secundario,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _cargar(),
+                            child: const Text('Reintentar'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ],
                   // (M2-BC C1) la foto del mes abre el panel.
                   _tarjetaHeroe(),
                   const SizedBox(height: AppEspacio.lg),

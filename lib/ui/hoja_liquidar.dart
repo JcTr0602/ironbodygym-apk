@@ -15,6 +15,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../errores_sync.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
@@ -82,6 +83,10 @@ class HojaLiquidar extends StatefulWidget {
 
 class _HojaLiquidarState extends State<HojaLiquidar> {
   bool _cargando = true;
+  // 1.39 G-A-21: la carga falló — la hoja pinta el error,
+  // no «Pendiente confirmado: 0 CUP» (nombre espejo de
+  // hoja_liquidar_arqueo.dart).
+  bool _errorCarga = false;
   bool _liquidando = false;
   double _cup = 0;
   double _usd = 0;
@@ -119,10 +124,20 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
             ? _esperado.toStringAsFixed(
                 _esperado == _esperado.roundToDouble() ? 0 : 2)
             : '';
+        _errorCarga = false;
         _cargando = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _cargando = false);
+    } catch (e) {
+      // 1.39 G-A-21: el fallo queda en bitácora y se VE;
+      // antes la hoja afirmaba «Pendiente confirmado: 0
+      // CUP · calculado solo sobre datos confirmados».
+      AppLog.error('ui', 'hoja_liquidar_carga_fallo', d: '$e');
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _errorCarga = true;
+        });
+      }
     }
   }
 
@@ -249,7 +264,17 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
               padding: EdgeInsets.all(AppEspacio.lg),
               child: SkeletonTarjeta(),
             )
-          : Column(
+          // 1.39 G-A-21: espejo de hoja_liquidar_arqueo —
+          // error visible con reintento, no un «Pendiente
+          // confirmado: 0» calculado sobre nada.
+          : _errorCarga
+              ? EstadoError(
+                  titulo: 'No se pudo cargar la liquidación',
+                  detalle:
+                      'El pendiente de este entrenador no se pudo leer.',
+                  onReintentar: _cargar,
+                )
+              : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_usd > 0)

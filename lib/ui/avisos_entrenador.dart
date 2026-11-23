@@ -31,6 +31,9 @@ class AvisosEntrenadorScreen extends StatefulWidget {
 class _AvisosEntrenadorScreenState
     extends State<AvisosEntrenadorScreen> {
   bool _cargando = true;
+  // 1.39 G-A-49: la última carga falló — _cuerpo pinta el
+  // error, no «No hay avisos» sobre una lectura rota.
+  bool _errorCarga = false;
   List<AvisoEntrenador> _avisos = [];
   // GEN-10: vistos del espejo (solo bajan al dueño).
   List<VistoAviso> _vistos = [];
@@ -51,6 +54,8 @@ class _AvisosEntrenadorScreenState
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.39 G-A-49: y se VE.
+      if (mounted) setState(() => _errorCarga = true);
     } finally {
       if (mounted && _cargando) {
         setState(() => _cargando = false);
@@ -66,6 +71,7 @@ class _AvisosEntrenadorScreenState
     setState(() {
       _avisos = avisos;
       _vistos = vistos;
+      _errorCarga = false;
       _cargando = false;
     });
   }
@@ -181,6 +187,13 @@ class _AvisosEntrenadorScreenState
     if (_cargando) {
       // 1.35 (UI-09): esqueleto de lista.
       return const SkeletonLista(items: 4);
+    }
+    // 1.39 G-A-49: el error va ANTES de decidir vacío/lista.
+    if (_errorCarga) {
+      return EstadoError(
+        titulo: 'No se pudieron cargar los avisos',
+        onReintentar: _cargar,
+      );
     }
     if (_avisos.isEmpty) {
       // 1.23 B7: vacío compartido del sistema.

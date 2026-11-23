@@ -928,6 +928,16 @@ class _ColaScreenState extends State<ColaScreen> {
   // estado + pull-to-refresh + botones podían solapar cargas).
   bool _cargandoAhora = false;
   bool _recargaPendiente = false;
+  // 1.39 G-A-55: la PRIMERA carga de esta pantalla terminó
+  // en error sin filas cargadas: el build pinta EstadoError
+  // en vez de los ceros iniciales (el héroe diría «Todo al
+  // día» sobre nada). Bandera PROPIA de la cola — no es el
+  // _falloCarga de DetalleSyncScreen (más abajo en este
+  // archivo), que es de la pantalla de detalle.
+  bool _errorPrimeraCarga = false;
+  // ¿Ya aterrizó bien alguna carga? Las recargas con datos
+  // no activan _errorPrimeraCarga (conservan lo pintado).
+  bool _primeraCargaResuelta = false;
   // A-03 (1.21): comprobantes de pago en error (reintento
   // deliberado, patrón H-12 de fotos de incidencias).
   List<Map<String, dynamic>> _compError = [];
@@ -1139,6 +1149,25 @@ class _ColaScreenState extends State<ColaScreen> {
     _cargandoAhora = true;
     try {
       await _cargarInterno();
+      // 1.39 G-A-55: una carga aterrizó bien — la bandera
+      // de primera carga se apaga y ya no vuelve (las
+      // recargas posteriores conservan lo pintado aunque
+      // fallen, como el resto de lecturas de la pantalla).
+      if (!_primeraCargaResuelta) {
+        _primeraCargaResuelta = true;
+        if (mounted && _errorPrimeraCarga) {
+          setState(() => _errorPrimeraCarga = false);
+        }
+      }
+    } catch (e) {
+      // 1.39 G-A-55: si la PRIMERA carga muere en una
+      // lectura sin red (recentOps, detalle…), el error se
+      // declara; antes se absorbía en la coalescencia y la
+      // pantalla pintaba sus ceros iniciales como verdad.
+      AppLog.error('ui', 'cola_primera_carga_fallo', d: '$e');
+      if (mounted && !_primeraCargaResuelta) {
+        setState(() => _errorPrimeraCarga = true);
+      }
     } finally {
       _cargandoAhora = false;
       // Quien esperó durante esta carga se libera cuando la
@@ -3816,6 +3845,23 @@ class _ColaScreenState extends State<ColaScreen> {
       iconoEstado = Icons.check_circle_rounded;
       titulo = 'Sincronizado';
       subtitulo = 'Todo al día';
+    }
+    // 1.39 G-A-55: la primera carga falló sin filas — no
+    // hay héroe que valga: error con reintento en pantalla
+    // completa, como las hermanas del frente.
+    if (_errorPrimeraCarga &&
+        _ops.isEmpty &&
+        _bloqueadas.isEmpty &&
+        _fallidas.isEmpty) {
+      return Scaffold(
+        appBar: appBarIron(context, 'Sincronización'),
+        body: EstadoError(
+          titulo: 'No se pudo cargar la cola',
+          detalle:
+              'La lectura local de la cola falló. Reintenta.',
+          onReintentar: _cargar,
+        ),
+      );
     }
     return Scaffold(
       appBar: appBarIron(context, 'Sincronización'),
