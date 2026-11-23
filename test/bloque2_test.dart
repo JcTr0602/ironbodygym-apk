@@ -234,7 +234,7 @@ void main() {
       expect(r.total, {'USD': 125.0, 'CUP': 1200.0});
       expect(r.suplementos, {'USD': 125.0});
       expect(r.servicios, {'CUP': 1200.0});
-      expect(textoMontosPorMoneda(r.total), '1200 CUP · 125 USD');
+      expect(textoMontosPorMoneda(r.total), '1.200 CUP · 125 USD');
       expect(textoMontosPorMoneda(r.suplementos), '125 USD');
       expect(textoMontosPorMoneda({}), '0 CUP');
     });
