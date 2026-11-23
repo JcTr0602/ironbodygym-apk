@@ -10049,6 +10049,11 @@ class SyncEngine {
     'sync_tarifas_especiales': 'espejo_tarifas_especiales',
     'sync_cliente_mediciones': 'cliente_mediciones',
     'sync_entregas_efectivo': 'espejo_entregas_efectivo',
+    // 1.39 (H-11): la gemela USD entra al manifiesto — la
+    // tanda de servidor de la 1.39 ya la admite en la RPC
+    // viva sync_manifiesto (lista blanca 44 → 45 y rama USD
+    // clon de la CUP, desplegada y verificada en vivo).
+    'sync_entregas_efectivo_usd': 'espejo_entregas_efectivo_usd',
     'sync_recordatorio_config': 'espejo_recordatorio_config',
   };
 

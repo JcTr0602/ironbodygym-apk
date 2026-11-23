@@ -45,7 +45,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   group('B1 · manifiesto completo', () {
-    test('son 43 entradas: las 42 del pull + incidencias_mirror', () {
+    test('son 44 entradas: las 43 del pull + incidencias_mirror', () {
       // 1.29 (Oleada 4, FB-09): el pull suma solicitudes_relleno
       // (39 → 40) y el manifiesto la vigila como a las demás.
       // 1.30 (D2, GEN-10): el pull suma avisos_vistos (40 → 41)
@@ -53,7 +53,11 @@ void main() {
       // Congelación 0.5: el pull suma cliente_congelaciones
       // (41 → 42) y el manifiesto la vigila igual (solo-dueño
       // en la RPC, con secuencia propia).
-      expect(SyncEngine.tablasManifiesto.length, 43);
+      // 1.39 (H-11): el pull ya traía la gemela USD (42 → 43
+      // en su día) pero el manifiesto no la vigilaba; la tanda
+      // de servidor de la 1.39 la admitió en la RPC viva y el
+      // manifiesto la suma (43 → 44).
+      expect(SyncEngine.tablasManifiesto.length, 44);
       expect(SyncEngine.tablasManifiesto['sync_incidencias'],
           'incidencias_mirror');
       expect(SyncEngine.tablasManifiesto['sync_solicitudes_relleno'],
@@ -62,22 +66,16 @@ void main() {
           'avisos_vistos');
       expect(SyncEngine.tablasManifiesto['sync_cliente_congelaciones'],
           'cliente_congelaciones');
+      expect(SyncEngine.tablasManifiesto['sync_entregas_efectivo_usd'],
+          'espejo_entregas_efectivo_usd');
     });
 
     test('toda tabla que baja el pull está vigilada', () {
       final vigiladas = SyncEngine.tablasManifiesto.values.toSet();
       for (final t in SyncEngine.tablasEspejo) {
-        // 1.38 (ARGON-USD-APP): ÚNICA excepción nombrada —
-        // la gemela espejo_entregas_efectivo_usd baja en el
-        // pull pero el manifiesto del servidor NO la admite:
-        // la lista de tablas de la RPC viva sync_manifiesto
-        // (pg_get_functiondef, verificada el 2026-11-21) no
-        // la contiene y pedirla rebotaría «tabla no
-        // permitida». Su integridad descansa en su cursor
-        // propio del pull (watermark en 0 y delta por
-        // sync_seq), como decidió la adjudicación USD-SRV
-        // al partir el espejo por moneda.
-        if (t == 'espejo_entregas_efectivo_usd') continue;
+        // 1.39 (H-11): sin excepciones — la gemela USD quedó
+        // admitida por la RPC viva en la tanda de servidor de
+        // la 1.39 y el manifiesto la vigila como a las demás.
         expect(vigiladas, contains(t),
             reason: '$t baja en el pull pero el manifiesto no la '
                 'vigila: divergiría en silencio (caso Duany)');
@@ -97,36 +95,26 @@ void main() {
       expect(pares.length, SyncEngine.tablasEspejo.length,
           reason: 'supTablas y tablasEspejo deben coincidir');
       for (final (local, sup) in pares) {
-        // 1.38: la gemela USD es la única pareja de
-        // supTablas SIN entrada en el manifiesto (la RPC
-        // viva no la admite; ver el test de vigilancia).
-        if (sup == 'sync_entregas_efectivo_usd') {
-          expect(SyncEngine.tablasManifiesto[sup], isNull,
-              reason: 'la gemela USD no debe entrar al '
-                  'manifiesto: el servidor la rechaza');
-          continue;
-        }
+        // 1.39 (H-11): sin excepciones — la gemela USD mapea
+        // como cualquier otra pareja desde que la RPC viva
+        // la admite.
         expect(SyncEngine.tablasManifiesto[sup], local,
             reason: 'el manifiesto debe mapear $sup → $local '
                 '(el inverso exacto de supTablas)');
       }
-      // +1 por incidencias_mirror (entrada extra histórica)
-      // y −1 por la gemela USD fuera del manifiesto: la
-      // cuenta neta queda en pares.length.
-      expect(SyncEngine.tablasManifiesto.length, pares.length,
-          reason: 'incidencias_mirror dentro (+1) y la '
-              'gemela USD fuera (−1)');
+      // +1 por incidencias_mirror (entrada extra histórica):
+      // la cuenta neta queda en pares.length + 1.
+      expect(SyncEngine.tablasManifiesto.length, pares.length + 1,
+          reason: 'incidencias_mirror dentro (+1)');
     });
 
     test('las prohibidas del entrenador están vigiladas (dueño) '
         'y el skip por rol tiene con qué saltarlas', () {
       final vigiladas = SyncEngine.tablasManifiesto.values.toSet();
       for (final t in LocalDb.tablasProhibidasEntrenador) {
-        // 1.38: la gemela USD es prohibida del entrenador
-        // (solo-dueño) pero NO vigilada por el manifiesto
-        // — la RPC viva no la admite (ver arriba). Es la
-        // única prohibida con esta doble condición.
-        if (t == 'espejo_entregas_efectivo_usd') continue;
+        // 1.39 (H-11): sin excepciones — la gemela USD, aun
+        // siendo prohibida del entrenador, sí la vigila el
+        // manifiesto del dueño desde que la RPC la admite.
         expect(vigiladas, contains(t),
             reason: '$t es prohibida del entrenador pero el '
                 'dueño sí debe vigilarla en el manifiesto');
