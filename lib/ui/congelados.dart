@@ -22,6 +22,62 @@ import '../app_log.dart';
 import '../congelaciones_gestion.dart';
 import '../tiempo.dart';
 
+/// (1.39 G-A-61) Pausa aprobada que manda por cliente en
+/// la lista de Congelados.
+///
+/// El espejo llega ordenado por `creadoEn` descendente
+/// (leerEspejo): quedarse con la última fila escrita al
+/// mapa dejaba ganadora a la aprobada MÁS VIEJA, en curso
+/// o no, y el subtítulo pintaba su fecha. Regla: por
+/// cliente manda la pausa EN CURSO si la hay (si hubiera
+/// varias, la que termina antes); si ninguna está en
+/// curso, la de fin efectivo MÁS PRÓXIMO a hoy (distancia
+/// en días; sin fin conocido, la última). En empate manda
+/// la primera del espejo (la más reciente por creadoEn).
+Map<int, CongelacionGestion> pausasPorClienteCongelados(
+    Iterable<CongelacionGestion> filas, DateTime hoy) {
+  final porCliente = <int, List<CongelacionGestion>>{};
+  for (final f in filas) {
+    if (!f.esAprobada) continue;
+    porCliente.putIfAbsent(f.clienteId, () => []).add(f);
+  }
+  final hoyDia = DateTime.utc(hoy.year, hoy.month, hoy.day);
+  DateTime? finDia(CongelacionGestion f) {
+    final fin = f.finEfectivo;
+    if (fin == null) return null;
+    return DateTime.utc(fin.year, fin.month, fin.day);
+  }
+
+  final out = <int, CongelacionGestion>{};
+  porCliente.forEach((clienteId, lista) {
+    final enCurso = [
+      for (final f in lista)
+        if (f.enCursoEn(hoy)) f,
+    ];
+    final pool = enCurso.isNotEmpty ? enCurso : lista;
+    CongelacionGestion? elegida;
+    int? mejorClave;
+    for (final f in pool) {
+      final fin = finDia(f);
+      // En curso: clave = días hasta el fin (≥ 0), gana
+      // el menor. Sin curso: clave = distancia absoluta
+      // del fin a hoy, gana la menor. Sin fin: clave
+      // infinita (solo gana si no hay otra).
+      final clave = fin == null
+          ? 1 << 30
+          : enCurso.isNotEmpty
+              ? fin.difference(hoyDia).inDays
+              : fin.difference(hoyDia).inDays.abs();
+      if (mejorClave == null || clave < mejorClave) {
+        mejorClave = clave;
+        elegida = f;
+      }
+    }
+    if (elegida != null) out[clienteId] = elegida;
+  });
+  return out;
+}
+
 class CongeladosScreen extends StatefulWidget {
   const CongeladosScreen({super.key});
 
@@ -80,10 +136,14 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     try {
       final esp = await CongelacionesService.instance.leerEspejo();
       if (esp.ok) {
-        _pausaPorCliente.clear();
-        for (final f in esp.datos) {
-          if (f.esAprobada) _pausaPorCliente[f.clienteId] = f;
-        }
+        // (1.39 G-A-61) la pausa que manda por cliente la
+        // elige pausasPorClienteCongelados (en curso primero;
+        // si no, fin efectivo más próximo), no el orden de
+        // llegada del espejo.
+        _pausaPorCliente
+          ..clear()
+          ..addAll(
+              pausasPorClienteCongelados(esp.datos, ahoraHabana()));
       }
     } catch (_) {}
     if (mounted) {
