@@ -880,7 +880,11 @@ class _NominaScreenState extends State<NominaScreen> {
               ),
             const Divider(height: 16),
             FilaLibro(
-              concepto: 'NETO A PAGAR',
+              // 1.39 (G-A-24): una nómina ya liquidada no es
+              // «a pagar»: el concepto dice lo que la cifra
+              // ES (la misma tarjeta pinta arriba el chip
+              // «✓ nómina pagada»).
+              concepto: liquidada ? 'NETO PAGADO' : 'NETO A PAGAR',
               monto: '${fmtMonto(total)} CUP',
               // SL-5 G07-11: el NETO se asienta contando
               // hasta su cifra (MontoAnimado vía FilaLibro,
@@ -1574,6 +1578,85 @@ class _NominaScreenState extends State<NominaScreen> {
                       adelantos: adelantosF,
                       deudaEntrante: deudaF,
                     );
+                    // 1.39 (G-A-25): si la foto fresca difiere
+                    // de la cifra que el dueño confirmó, el
+                    // consentimiento fue sobre OTRA cifra: se
+                    // re-muestra el diálogo con la fresca y se
+                    // exige una segunda confirmación antes de
+                    // liquidar. Si coincide, se liquida directo.
+                    if (fotoNominaDifiereDeConfirmada(
+                      baseConfirmada: baseLiq,
+                      bonoConfirmado: bonoLiq,
+                      comisionConfirmada: comisionLiq,
+                      adelantosConfirmados: adelantosLiq,
+                      deudaConfirmada: deudaLiq,
+                      netoConfirmado: netoLiq,
+                      pagaronConfirmados: _clientesPagados,
+                      baseFresca: baseF,
+                      bonoFresco: bonoF,
+                      comisionFresca: comisionF,
+                      adelantosFrescos: adelantosF,
+                      deudaFresca: deudaF,
+                      netoFresco: netoF,
+                      pagaronFrescos: pagaronF,
+                    )) {
+                      if (!context.mounted) return;
+                      final ok2 = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('La cifra cambió'),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                  'Al recalcular, la nómina de '
+                                  '${personaF.nombre} ya no es la '
+                                  'que confirmaste '
+                                  '(${fmtMonto(netoLiq)} CUP):',
+                                  style: AppTexto.subtitulo),
+                              const SizedBox(height: AppEspacio.sm),
+                              Text('Clientes que pagaron: '
+                                  '$pagaronF × '
+                                  '${fmtMonto(fotoF.tarifa.toDouble())} CUP'),
+                              Text('Base: ${fmtMonto(baseF)} CUP'),
+                              if (bonoF > 0)
+                                Text('Bono: ${fmtMonto(bonoF)} CUP'),
+                              if (comisionF > 0)
+                                Text('Comisión por dosis: '
+                                    '${fmtMonto(comisionF)} CUP'),
+                              if (adelantosF > 0)
+                                Text('Adelantos: '
+                                    '−${fmtMonto(adelantosF)} CUP'),
+                              if (deudaF > 0)
+                                Text('Deuda del mes anterior: '
+                                    '−${fmtMonto(deudaF)} CUP'),
+                              const Divider(),
+                              Text('Neto a pagar: '
+                                  '${fmtMonto(netoF)} CUP',
+                                  style: AppTexto.subtitulo),
+                              const SizedBox(height: AppEspacio.sm),
+                              const Text(
+                                  '¿Liquidar con esta cifra nueva?'),
+                            ],
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(ctx).pop(false),
+                              child: const Text('Cancelar'),
+                            ),
+                            FilledButton(
+                              onPressed: () =>
+                                  Navigator.of(ctx).pop(true),
+                              child: const Text('Sí, liquidar'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok2 != true) return;
+                    }
                     await AdelantosService.instance.liquidarNomina(
                       mes: pref,
                       entrenadorId: personaF.id,
@@ -2149,6 +2232,40 @@ class _NominaScreenState extends State<NominaScreen> {
 /// aviso NO bloquea: arrastrar deuda es un resultado
 /// legítimo y diseñado; solo se advierte antes de
 /// guardar. null = sin aviso.
+/// 1.39 (G-A-25): ¿la foto FRESCA de la nómina difiere de
+/// la que el dueño confirmó en el diálogo de liquidación?
+/// Compara el neto Y cada componente (base, bono,
+/// comisión, adelantos, deuda entrante y el conteo de
+/// clientes que pagaron): si algo cambió entre la carga
+/// de pantalla y el «Sí, pagada», el consentimiento fue
+/// sobre otra cifra y hay que reconfirmar con la fresca.
+/// Tolerancia de centavo por componente. PURA.
+bool fotoNominaDifiereDeConfirmada({
+  required double baseConfirmada,
+  required double bonoConfirmado,
+  required double comisionConfirmada,
+  required double adelantosConfirmados,
+  required double deudaConfirmada,
+  required double netoConfirmado,
+  required int pagaronConfirmados,
+  required double baseFresca,
+  required double bonoFresco,
+  required double comisionFresca,
+  required double adelantosFrescos,
+  required double deudaFresca,
+  required double netoFresco,
+  required int pagaronFrescos,
+}) {
+  bool distinto(double a, double b) => (a - b).abs() > 0.01;
+  return distinto(baseConfirmada, baseFresca) ||
+      distinto(bonoConfirmado, bonoFresco) ||
+      distinto(comisionConfirmada, comisionFresca) ||
+      distinto(adelantosConfirmados, adelantosFrescos) ||
+      distinto(deudaConfirmada, deudaFresca) ||
+      distinto(netoConfirmado, netoFresco) ||
+      pagaronConfirmados != pagaronFrescos;
+}
+
 String? avisoAdelantoQueExcedeNomina({
   required String nombreEntrenador,
   required int monto,

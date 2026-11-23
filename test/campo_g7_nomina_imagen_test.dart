@@ -148,7 +148,12 @@ void main() {
     // «Neto: X» de antes ni un duplicado en el pie).
     expect(find.text('Neto: ${fmtMonto(6000)} CUP'),
         findsNothing);
-    expect(find.text('NETO A PAGAR'), findsOneWidget);
+    // 1.39 (G-A-24): la fila mínima está LIQUIDADA: junto
+    // al sello «✓ Liquidada» el neto se rotula «NETO»,
+    // nunca «NETO A PAGAR» (la expectativa anterior
+    // afirmaba la contradicción que el hallazgo corrige).
+    expect(find.text('NETO A PAGAR'), findsNothing);
+    expect(find.text('NETO'), findsOneWidget);
     expect(find.text('✓ Liquidada'), findsOneWidget);
   });
 

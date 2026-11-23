@@ -39,6 +39,13 @@ class PeriodoSel {
   // precio_cobro.dart) y avisos no bloqueantes (especial vencida...).
   final String escalon;
   final List<String> avisos;
+  // 1.39 (G-A-19): nombre REAL del tipo personalizado
+  // elegido y el monto estándar vigente contra el que se
+  // juzga un «50 %». Solo los trae la rama de tipo
+  // personalizado: el sello del Preview/Recibo sale de
+  // estos datos, no de un literal fijo.
+  final String? nombreTipo;
+  final double? montoEstandar;
   const PeriodoSel(
       {required this.periodo,
       this.meses = 1,
@@ -46,7 +53,9 @@ class PeriodoSel {
       required this.monto,
       this.tipoId,
       this.escalon = 'estandar',
-      this.avisos = const []});
+      this.avisos = const [],
+      this.nombreTipo,
+      this.montoEstandar});
 }
 
 int _diasDe(PeriodoSel s) {
@@ -580,6 +589,12 @@ Future<Map<String, dynamic>?> pagoDialogo(
     // esto, el «por qué cuesta eso» se perdía al salir del
     // diálogo y la confirmación era a ciegas.
     '_escalon': s.escalon,
+    // 1.39 (G-A-19): nombre real del tipo y estándar de
+    // referencia para el sello del Preview/Recibo (claves
+    // locales '_': la confirmación las retira, como
+    // '_escalon').
+    if (s.nombreTipo != null) '_tipo_nombre': s.nombreTipo,
+    if (s.montoEstandar != null) '_monto_estandar': s.montoEstandar,
     if (s.avisos.isNotEmpty) '_avisos': s.avisos,
     'siguio_viniendo': paso1.basePago != null,
     'fecha': isoFechaHabana(paso1.fechaPago),
@@ -640,6 +655,10 @@ PeriodoSel periodoSelDeCobro({
   int dias = 0;
   String escalon = 'estandar';
   List<String> avisos = const [];
+  // 1.39 (G-A-19): solo la rama de tipo personalizado los
+  // rellena (ver PeriodoSel.nombreTipo).
+  String? nombreTipoSel;
+  double? montoEstandarSel;
   final id = tipoSel.id;
   if (id == 'personalizado') {
     periodo = 'personalizado';
@@ -684,6 +703,15 @@ PeriodoSel periodoSelDeCobro({
     dias = tipoSel.dias;
     monto = tipoSel.monto;
     escalon = 'oferta';
+    // 1.39 (G-A-19): el tipo personalizado viaja con su
+    // nombre real y con el estándar del método (mensual
+    // en efectivo, transfer en transferencia): el sello
+    // «OFERTA 50 %» solo podrá salir si el monto es
+    // exactamente la mitad de ese estándar.
+    nombreTipoSel = tipoSel.nombre;
+    montoEstandarSel = metodo == 'transferencia'
+        ? (preciosMapa['transfer'] ?? 2500)
+        : (preciosMapa['mensual'] ?? 2000);
   }
   return PeriodoSel(
       periodo: periodo,
@@ -697,7 +725,9 @@ PeriodoSel periodoSelDeCobro({
       monto: monto,
       tipoId: id == 'personalizado' ? null : id,
       escalon: escalon,
-      avisos: avisos);
+      avisos: avisos,
+      nombreTipo: nombreTipoSel,
+      montoEstandar: montoEstandarSel);
 }
 
 typedef _ResultadoPaso1Pago = ({

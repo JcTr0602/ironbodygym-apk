@@ -338,12 +338,16 @@ class ImagenCierreNomina extends StatelessWidget {
         // («NETO A PAGAR», naranja grande); en la conjunta
         // es la fila de cierre de cada entrenador y el
         // protagonista del conjunto es el TOTAL del pie.
+        // 1.39 (G-A-24): si la fila ya está liquidada, la
+        // foto dice «NETO» sin «A PAGAR» — junto al sello
+        // «✓ Liquidada», «A PAGAR» invitaba a pagar dos
+        // veces.
         if (individual)
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'NETO A PAGAR',
+                  f.liquidada ? 'NETO' : 'NETO A PAGAR',
                   style: TextStyle(
                     color: _textoSuave,
                     fontSize: 12,

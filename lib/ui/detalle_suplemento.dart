@@ -855,20 +855,43 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
   }
 }
 
+/// 1.39 (G-A-37): formato de la casa para pintar un
+/// precio al cliente: miles con punto y decimales con
+/// coma, siempre dos decimales («1.500,50»). PURA.
+String fmtPrecioCasa(double v) {
+  final signo = v < 0 ? '-' : '';
+  final centavos = (v.abs() * 100).round();
+  final entero = '${centavos ~/ 100}';
+  final dec = (centavos % 100).toString().padLeft(2, '0');
+  final buf = StringBuffer(signo);
+  for (var i = 0; i < entero.length; i++) {
+    if (i > 0 && (entero.length - i) % 3 == 0) buf.write('.');
+    buf.write(entero[i]);
+  }
+  return '$buf,$dec';
+}
+
 /// Comparte la info del suplemento (foto + precio) por WhatsApp
 /// u otra app mediante la hoja de compartir del sistema.
 Future<void> compartirSuplemento(BuildContext context,
     Map<String, dynamic> s, double? tasaUsd) async {
   final nombre = '${s['nombre'] ?? 'Suplemento'}';
-  final precio =
-      (s['precio_oficial'] as num?)?.toDouble() ?? 0;
+  // 1.39 (G-A-37): el precio que se comparte es el VISIBLE
+  // (oficial → legacy → ninguno), el mismo de las tarjetas
+  // del catálogo. Antes se leía solo el oficial con caída
+  // a 0 y el cliente recibía «Precio: 0.00».
+  final visible = precioVisibleSuplemento(s);
+  final precio = visible.precio;
   // v1.4.6: la etiqueta es la moneda del propio suplemento;
   // el equivalente en CUP solo existe si el precio está en USD.
-  final moneda = LocalDb.monedaDe(s);
+  final moneda = visible.moneda;
   // Argón menos auditados MEDIO: el equivalente CUP debe usar el
   // mismo redondeo a decenas que la venta (precioOficialEn), o el
   // catálogo y la caja muestran números distintos.
-  final cup = moneda == 'USD' && tasaUsd != null && tasaUsd > 1.0
+  final cup = precio != null &&
+          moneda == 'USD' &&
+          tasaUsd != null &&
+          tasaUsd > 1.0
       ? ' (≈ ${fmtMonto(precioOficialEn('CUP', precio, tasaUsd)!)} CUP)'
       : '';
   // 1.25 T120 (F4-13): SIN stock, como el catálogo compartido
@@ -880,10 +903,13 @@ Future<void> compartirSuplemento(BuildContext context,
   // con la línea automática oficial, como todo mensaje que
   // la app compone.
   final desc = '${s['descripcion'] ?? ''}'.trim();
+  // 1.39 (G-A-37): sin precio visible, el texto dice
+  // «Consultar precio» (la frase del catálogo compartido);
+  // con precio, va en el formato de la casa.
   final texto = 'Iron Body Gym — Suplementos\n\n'
       '$nombre\n'
       '${desc.isNotEmpty ? '$desc\n' : ''}'
-      'Precio: ${precio.toStringAsFixed(2)} $moneda$cup\n\n'
+      '${precio != null ? 'Precio: ${fmtPrecioCasa(precio)} $moneda$cup' : 'Precio: Consultar precio'}\n\n'
       '$lineaMensajeAutomatico';
   try {
     // v1.3.3: preferir la foto local recién tomada (offline) si existe.
@@ -910,7 +936,7 @@ Future<void> compartirSuplemento(BuildContext context,
         moneda: moneda,
         equivalenteCup: cup.isEmpty
             ? null
-            : '≈ ${fmtMonto(precioOficialEn('CUP', precio, tasaUsd)!)} CUP',
+            : '≈ ${fmtMonto(precioOficialEn('CUP', precio!, tasaUsd)!)} CUP',
         foto: archivo,
       ),
       texto: texto,
@@ -999,8 +1025,14 @@ class DetalleSuplementoScreen extends StatelessWidget {
     final nombre = '${suplemento['nombre'] ?? 'Sin nombre'}';
     final descripcion =
         '${suplemento['descripcion'] ?? ''}'.trim();
-    final precio =
-        (suplemento['precio_oficial'] as num?)?.toDouble() ?? 0;
+    // 1.39 (G-A-37): la cabecera pinta el precio VISIBLE
+    // (oficial → legacy → ninguno ⇒ «Consultar precio»),
+    // como las tarjetas del catálogo. `precio` conserva el
+    // valor numérico (0 si no hay visible) SOLO para los
+    // cálculos internos del dueño (margen/equivalente);
+    // nunca se pinta tal cual.
+    final visible = precioVisibleSuplemento(suplemento);
+    final precio = visible.precio ?? 0;
     final stock =
         (suplemento['stock'] as num?)?.toInt() ?? 0;
     final inactivo = (suplemento['activo'] as int?) != 1;
@@ -1012,8 +1044,13 @@ class DetalleSuplementoScreen extends StatelessWidget {
     final archivoLocal = archivoFotoLocalSuplemento(suplemento);
     // v1.4.6: el equivalente en CUP solo aplica si el precio
     // oficial está en USD (moneda del propio suplemento).
-    final monedaSup = LocalDb.monedaDe(suplemento);
-    final cup = monedaSup == 'USD' && tasaUsd != null && tasaUsd! > 1.0
+    final monedaSup = visible.moneda;
+    // 1.39 (G-A-37): sin precio visible no hay equivalente
+    // que pintar (antes salía «≈ 0 CUP» bajo el «0.00»).
+    final cup = visible.precio != null &&
+            monedaSup == 'USD' &&
+            tasaUsd != null &&
+            tasaUsd! > 1.0
         ? '≈ ${fmtMonto(precioOficialEn('CUP', precio, tasaUsd)!)} CUP'
         : null;
     // v1.4.3: presentación del envase (la misma que ve el
@@ -1247,7 +1284,12 @@ class DetalleSuplementoScreen extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
-          Text('${precio.toStringAsFixed(2)} $monedaSup',
+          // 1.39 (G-A-37): precio visible en formato de la
+          // casa, o «Consultar precio» — nunca «0.00».
+          Text(
+              visible.precio != null
+                  ? '${fmtPrecioCasa(visible.precio!)} $monedaSup'
+                  : 'Consultar precio',
               style: AppTexto.displayPequeno),
           if (cup != null)
             Text(cup,
