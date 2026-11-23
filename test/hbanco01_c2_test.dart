@@ -24,6 +24,24 @@
 ///   cierra con sin_cambios → revierte al autoritativo.
 /// - Caso 8 (Yunque A-1, cinturón): sin sello → 'omitido'
 ///   anota el refresco puntual.
+///
+/// Ampliación 1.39 (Argón, veredicto del paquete nº 3 —
+/// HB01-09, parte de app):
+/// - Caso 9 (HB01-04): normalizarFilaResultado con la forma
+///   del GET de fallback (aplicada=true + sobre con
+///   necesita_revision) NO degrada a 'rechazada'; guardas
+///   P-1 intactas (rechazo sin bandera, pausa del candado).
+/// - Caso 10 (HB01-04): con el fallback, «Qué falló» conserva
+///   la traducción dedicada de H-BANCO-01.
+/// - Caso 11 (HB01-08a): el cierre sin-escritura con
+///   procedencia 'ajeno' enciende el pull protegido del ciclo.
+/// - Caso 12 (HB01-08b): en la rama necesita_revision la
+///   reversión del vencimiento precede al markOp terminal
+///   (contrato estructural sobre la fuente, precedente de la
+///   casa: la ventana de crash no se simula en runtime).
+/// (El caso «casa_sin_cargo con pagado_hasta: null» de
+/// HB01-09 vive en el carril H-03: test/hbanco01_h03_localdb_
+/// test.dart, casos H03-L1/H03-L2 — HB01-05 es su corrección.)
 library;
 
 import 'dart:convert';
@@ -468,5 +486,168 @@ void main() {
         reason: 'A-1 cinturón: omitido con marca sin-escritura '
             'anota el refresco puntual de fin de ciclo');
     await db.close();
+  });
+
+  test('Caso 9 (HB01-04): normalizarFilaResultado no degrada '
+      'la revisión en el GET de fallback', () {
+    // Forma RPC (control): la columna estado ya dice revisión.
+    final rpc = normalizarFilaResultado({
+      'estado': 'necesita_revision',
+      'resultado': {
+        'ok': false,
+        'error': _motivoC1,
+        'necesita_revision': true,
+        'resultado': {'duplicado': true},
+      },
+      'error': _motivoC1,
+    });
+    expect(rpc.estado, 'necesita_revision');
+
+    // Forma GET de fallback (el hueco de HB01-04): sin columna
+    // estado, aplicada=true y el sobre ok=false CON la bandera
+    // de revisión — la regla P-1 lo degradaba a 'rechazada'.
+    final fallback = normalizarFilaResultado({
+      'aplicada': true,
+      'resultado': {
+        'ok': false,
+        'error': _motivoC1,
+        'necesita_revision': true,
+        'resultado': {'duplicado': true},
+      },
+    });
+    expect(fallback.estado, 'necesita_revision',
+        reason: 'la bandera del sobre manda sobre la '
+            'degradación P-1: es revisión, no rechazo');
+
+    // Guardas P-1 intactas: el rechazo del puente SIN bandera
+    // sigue degradando, y la pausa del candado no es rechazo.
+    final rechazo = normalizarFilaResultado({
+      'aplicada': true,
+      'resultado': {'ok': false, 'error': 'motivo de negocio'},
+    });
+    expect(rechazo.estado, 'rechazada');
+    final pausada = normalizarFilaResultado({
+      'aplicada': true,
+      'resultado': {'ok': false, 'codigo': 'ACCESO_PAUSADO'},
+    });
+    expect(pausada.estado, 'aplicada');
+    final aplicadaOk = normalizarFilaResultado({
+      'aplicada': true,
+      'resultado': {
+        'ok': true,
+        'resultado': {'pagado_hasta': '2026-12-20'},
+      },
+    });
+    expect(aplicadaOk.estado, 'aplicada');
+    final enVuelo = normalizarFilaResultado({
+      'aplicada': false,
+      'resultado': null,
+    });
+    expect(enVuelo.estado, 'pendiente');
+  });
+
+  test('Caso 10 (HB01-04): con el fallback, «Qué falló» '
+      'conserva la traducción dedicada de H-BANCO-01', () {
+    final rec = normalizarFilaResultado({
+      'aplicada': true,
+      'resultado': {
+        'ok': false,
+        'error': _motivoC1,
+        'necesita_revision': true,
+        'resultado': {'duplicado': true},
+      },
+    });
+    final e = explicacionOp(estado: rec.estado, error: _motivoC1);
+    expect(e.motivo,
+        'Cobro repetido el mismo día: lo está revisando el dueño.');
+    expect(e.accion, contains('La decide el dueño'));
+    expect(e.accion, isNot(contains('Puedes reintentarla')),
+        reason: 'la acción genérica de rechazo empujaba a '
+            'reintentar un cobro que el dueño está revisando');
+  });
+
+  test('Caso 11 (HB01-08a): el cierre sin-escritura con '
+      'procedencia ajena enciende el pull protegido del ciclo',
+      () async {
+    final db = await _abrirDbVacia();
+    const cid = 508;
+    const uuid = 'hbanco01-caso11';
+    await _espejoCliente(db, cid, '2026-11-20');
+    // La pintura vigente es de OTRA op posterior (como el
+    // Caso 6, pero ejercido a través del motor).
+    await LocalDb.instance.updateMirrorPagadoHasta(cid, '2027-01-19');
+    await LocalDb.instance
+        .registrarProcedenciaPago(cid, 'op-posterior');
+    await db.insert('ops_queue', {
+      'op_uuid': uuid,
+      'tipo': 'pago_mensual',
+      'payload': jsonEncode({
+        'cliente_id': cid,
+        'monto': 2000,
+        'metodo': 'efectivo',
+        'periodo': 'mensual',
+        'meses': 1,
+        'fecha': '2026-11-21',
+        'pagado_hasta': '2026-12-20',
+        'pagado_hasta_anterior': '2026-11-20',
+      }),
+      'estado': 'enviada',
+      'creada_ts': '2026-11-21T10:00:00-04:00',
+    });
+    SyncEngine.instance.limpiarPullProtegidoParaTest();
+
+    await SyncEngine.instance.barridoConfirmacion(
+      verificar: (uuids) async => {
+        for (final u in uuids)
+          u: (
+            estado: 'aplicada',
+            resultado: {
+              'ok': true,
+              'resultado': {
+                'cliente_id': cid,
+                'duplicado': true,
+                'pagado_hasta': '2026-11-20',
+              },
+            },
+            error: null,
+          ),
+      },
+    );
+
+    expect(await _estadoOp(db, uuid), 'aplicada');
+    expect(
+        await LocalDb.instance.getMeta('forzar_redescarga_clientes'),
+        '1',
+        reason: 'el núcleo pide la re-descarga completa (meta)');
+    expect(SyncEngine.instance.pullProtegidoPendienteParaTest,
+        isTrue,
+        reason: 'HB01-08a: «ajeno» también enciende el pull '
+            'protegido de ESTE ciclo, como hace la reversión '
+            'del vencimiento ante la misma procedencia');
+    final fila = await _filaCliente(cid);
+    expect(fila['pagado_hasta'], '2027-01-19',
+        reason: 'la pintura de la op posterior no se pisa');
+    await db.close();
+  });
+
+  test('Caso 12 (HB01-08b): en la rama necesita_revision la '
+      'reversión del vencimiento precede al markOp terminal',
+      () {
+    final src = File('lib/sync.dart').readAsStringSync();
+    final inicio =
+        src.indexOf("if (rec.estado == 'necesita_revision') {");
+    expect(inicio, greaterThanOrEqualTo(0),
+        reason: 'la rama de revisión de _aplicarEstadoServidor '
+            'debe existir');
+    final rama = src.substring(inicio);
+    final iMark = rama.indexOf("markOp(uuid, 'necesita_revision'");
+    final iRev = rama.indexOf('_revertirVencimientoOptimista(op)');
+    expect(iMark, greaterThanOrEqualTo(0));
+    expect(iRev, greaterThanOrEqualTo(0));
+    expect(iRev, lessThan(iMark),
+        reason: 'si el proceso muere entre el markOp y la '
+            'reversión, la op ya terminal conserva el '
+            'vencimiento fantasma: la reversión va primero '
+            '(HB01-08b)');
   });
 }

@@ -1152,7 +1152,18 @@ ResultadoOpServidor normalizarFilaResultado(Map<String, dynamic> fila) {
   // ACCESO_PAUSADO) NO es un rechazo — la fila no se tocó y
   // _aplicarEstadoServidor la retiene por su código.
   var estadoFinal = estado;
-  if (estadoFinal == 'aplicada' &&
+  // 1.39 (Argón HB01-04): el sobre de REVISIÓN manda sobre la
+  // degradación P-1. El GET de fallback no trae columna
+  // `estado`: la fila viene aplicada=true con el sobre
+  // {ok:false, necesita_revision:true} y la regla P-1 la
+  // degradaba a 'rechazada' — «Qué falló» perdía la traducción
+  // dedicada de H-BANCO-01 (esRevision=false) y empujaba a
+  // reintentar un cobro que el dueño está revisando. La
+  // bandera del sobre es la palabra del servidor: si pide
+  // revisión, es revisión, venga por el RPC o por el fallback.
+  if (esNecesitaRevisionServidor(fila['resultado'])) {
+    estadoFinal = 'necesita_revision';
+  } else if (estadoFinal == 'aplicada' &&
       esRechazoServidor(fila['resultado']) &&
       !esAccesoPausado(fila['resultado'])) {
     estadoFinal = 'rechazada';
@@ -1283,6 +1294,17 @@ class _RetencionesPull {
 bool esRechazoServidor(dynamic resultado) {
   if (resultado is! Map) return false;
   return resultado['ok'] == false;
+}
+
+/// 1.39 (Argón HB01-04): true si el sobre del puente derivó la
+/// op a REVISIÓN del dueño (H-BANCO-01: ok=false con
+/// necesita_revision=true en la raíz del sobre). Es un
+/// desenlace distinto del rechazo: el pago no nació, pero
+/// tampoco está muerto — lo decide el dueño en su cola de
+/// incidencias.
+bool esNecesitaRevisionServidor(dynamic resultado) {
+  if (resultado is! Map) return false;
+  return resultado['necesita_revision'] == true;
 }
 
 /// 1.21 (candado, Opción B de Argón): true si el resultado es la
@@ -6415,6 +6437,16 @@ class SyncEngine {
       if (!sinEscritura) return;
       final desenlace =
           await _db.reconciliarPagadoHastaSinEscrituraDeOp(op, res);
+      // 1.39 (Argón HB01-08a): 'ajeno' también enciende el pull
+      // protegido de ESTE ciclo. El núcleo ya dejó pedida la
+      // re-descarga completa por meta (el remedio persistente),
+      // pero sin la bandera en memoria la convergencia esperaba
+      // a un ciclo posterior — la asimetría con
+      // _revertirVencimientoOptimista, que sí la enciende al
+      // detectar esta misma procedencia ajena.
+      if (desenlace == 'ajeno') {
+        _pullProtegidoPendiente = true;
+      }
       // 1.38 Yunque A-1 (cinturón): 'omitido' con marca
       // sin-escritura también anota el refresco puntual —
       // omitido significa que la reconciliación determinista
@@ -6712,6 +6744,22 @@ class SyncEngine {
       return false;
     }
     if (rec.estado == 'necesita_revision') {
+      // 1.24 Bloque 2: en revisión el pago TAMPOCO está aplicado:
+      // el vencimiento optimista no debe quedarse pintado como si
+      // fuera real. Si el dueño aprueba la op en el servidor, la
+      // fila del cliente cambia, su seq avanza y el pull trae el
+      // vencimiento verdadero.
+      // 1.39 (Argón HB01-08b): la reversión va ANTES de marcar la
+      // op terminal (resolver/markOp de abajo) — el mismo orden
+      // que la rama aplicada guarda con su reconciliación antes
+      // de confirmarOpAplicada. Si el proceso muriera entre el
+      // markOp y la reversión, la op ya sería terminal, ningún
+      // barrido la reprocesaría y el vencimiento falso quedaría
+      // pintado; antes del markOp la op sigue en vuelo y el
+      // siguiente barrido repite el desenlace entero.
+      if ('${op['tipo']}' == 'pago_mensual') {
+        await _revertirVencimientoOptimista(op);
+      }
       if (comentarioId != null) {
         // 1.32 (IMP-23): la revisión del comentario resuelve
         // SU fila, no la de la incidencia padre.
@@ -6736,14 +6784,8 @@ class SyncEngine {
                 'El servidor pidió revisión manual de esta operación.');
         await _guardarResultadoServidor(uuid, rec.resultado);
       }
-      // 1.24 Bloque 2: en revisión el pago TAMPOCO está aplicado:
-      // el vencimiento optimista no debe quedarse pintado como si
-      // fuera real. Si el dueño aprueba la op en el servidor, la
-      // fila del cliente cambia, su seq avanza y el pull trae el
-      // vencimiento verdadero.
-      if ('${op['tipo']}' == 'pago_mensual') {
-        await _revertirVencimientoOptimista(op);
-      }
+      // (La reversión del vencimiento de pago_mensual ya corrió
+      // ARRIBA, antes del markOp — 1.39 HB01-08b.)
       // 1.24.2 (auditoría sync M1-F1): la revisión limpia el
       // dinero optimista IGUAL que el rechazo — hasta hoy solo
       // se revertía el vencimiento de pago_mensual: una
