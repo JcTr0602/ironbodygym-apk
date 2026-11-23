@@ -552,7 +552,7 @@ void main() {
           lessThanOrEqualTo(rectLista.bottom),
           reason: 'la Membresía no queda cortada al pie '
               'como en la captura de Jc');
-      expect(find.text('Membresía'), findsOneWidget);
+      expect(find.text('Mensualidad'), findsOneWidget);
       expect(find.text('Último pago'), findsOneWidget);
       // El primario de la ficha es «Cobrar», fijo.
       expect(find.text('Cobrar'), findsOneWidget);
@@ -615,7 +615,7 @@ void main() {
       // De vuelta a Pagos y Notas.
       await tester.tap(find.byKey(const ValueKey('ficha-tab-pagos')));
       await _drenar(tester, vueltas: 6, ms: 60);
-      expect(find.text('Membresía'), findsOneWidget);
+      expect(find.text('Mensualidad'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
