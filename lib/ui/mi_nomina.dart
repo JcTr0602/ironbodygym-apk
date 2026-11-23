@@ -607,13 +607,21 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   Widget _tarjetaPorConfirmar(Map<String, dynamic> item) {
     final mes = '${item['mes']}';
     final snap = item['snapshot'] as Map<String, dynamic>?;
-    double? v(String k) => (snap?[k] as num?)?.toDouble();
-    final neto = v('neto');
-    final base = v('base');
-    final bonos = v('bonos');
-    final comisiones = v('comisiones');
-    final adelantos = v('adelantos');
-    final deuda = v('deuda_entrante');
+    // G-A-31 (1.39): la foto se lee con el lector ÚNICO
+    // (AdelantosService.importesDeFotoLiquidacion, el de
+    // Nómina y del cierre), que tolera importes como texto.
+    // El cast duro local dejaba neto/base en null con la
+    // foto ya en el teléfono y la tarjeta caía en «el
+    // detalle aún no llega», invitando a confirmar la
+    // recepción a ciegas. Foto sin base ni neto legibles =
+    // null, como manda el lector (no se inventa la foto).
+    final imp = AdelantosService.importesDeFotoLiquidacion(snap);
+    final neto = imp?.neto;
+    final base = imp?.base;
+    final bonos = imp?.bonos;
+    final comisiones = imp?.comisiones;
+    final adelantos = imp?.adelantos;
+    final deuda = imp?.deudaEntrante;
     return Padding(
       padding: const EdgeInsets.only(top: AppEspacio.md),
       child: Tarjeta(

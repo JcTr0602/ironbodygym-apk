@@ -926,6 +926,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                 // franja, que son las que llevan estado). La
                 // suplencia se sigue diciendo en su tarjeta
                 // de franja.
+                // G-A-34 (1.39): con error de carga, las
+                // franjas NO se pintan como dato («Sin
+                // asignar» sería mentira): la tarjeta de
+                // error con reintento de arriba es la única
+                // verdad de esta zona.
+                if (!_errorCarga) ...[
                 if (_hoy.weekday == 7)
                   const Tarjeta(
                     child: Text(
@@ -941,6 +947,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                     _filaFranja('tarde', 'Tarde'),
                     const SizedBox(height: 8),
                   ],
+                ],
                 ],
                 // F9: suplencias de hoy (quién cubre a quién).
                 Builder(builder: (_) {
@@ -966,7 +973,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                     ),
                   );
                 }),
-                _semanaCalor(),
+                // G-A-34: la semana tampoco se pinta como
+                // dato («0/2») con la carga fallida.
+                if (!_errorCarga) _semanaCalor(),
                 // 1.28 (M3-B2): comprobar los cierres con el
                 // servidor A DEMANDA (el entrenador la pide y
                 // ve el resultado; antes solo corría sola en

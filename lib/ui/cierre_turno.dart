@@ -44,6 +44,22 @@ String motivoErrorCierre(Object? error) {
           '${error ?? 'motivo desconocido'}';
 }
 
+/// G-A-32 (1.39): el aviso de cifra parcial del cierre.
+/// `prepararCierre` marca `incompleto`/`noCalculados`
+/// cuando hay ops pendientes sin importe calculable
+/// (turno_service, desglosePendientes): la suma de
+/// pendientes es entonces PARCIAL y ninguna superficie
+/// del cierre puede presentarla como exacta. Devuelve la
+/// frase (sin punto final) o null si la cifra es completa.
+/// PURO, para el diálogo, la tarjeta y el texto a compartir.
+String? textoAvisoCierreParcial(Map<String, dynamic> prep) {
+  if (prep['incompleto'] != true) return null;
+  final n = (prep['noCalculados'] as num?)?.toInt() ?? 0;
+  if (n <= 0) return null;
+  return 'Hay $n cambios sin importe calculable: '
+      'la cifra es parcial';
+}
+
 /// Ejecuta el cierre del turno abierto del usuario:
 /// prepararCierre + confirmarCierre. [forzado] manda si
 /// viene dado; si no, se deriva de la limpieza que
@@ -96,6 +112,10 @@ Future<bool> cerrarTurnoConDialogo(BuildContext context) async {
   }
   if (!context.mounted) return false;
   final limpio = prep['limpio'] == true;
+  // G-A-32: si la preparación marcó ops sin valorar, el
+  // resumen del deslizar lo dice ANTES de decidir «cerrar
+  // de todos modos» (la cifra de pendientes es parcial).
+  final avisoParcial = textoAvisoCierreParcial(prep);
   // 1.32 (O2F2, Pieza 4): cerrar la caja del día ya no se
   // confirma con un toque: el resumen se lee y se DESLIZA
   // (confirmarDeslizando). La ejecución del cierre
@@ -110,6 +130,7 @@ Future<bool> cerrarTurnoConDialogo(BuildContext context) async {
         '(${fmtMonto((prep['pendientesCup'] as num).toDouble())} CUP'
         '${(prep['pendientesUsd'] as num) > 0 ? ' + ${fmtMonto((prep['pendientesUsd'] as num).toDouble())} USD' : ''})'
         '${(prep['revisionCount'] as int) > 0 ? ', ${prep['revisionCount']} en revisión' : ''}.'
+        '${avisoParcial != null ? ' $avisoParcial.' : ''}'
         '${limpio ? '' : ' Cerrar de todos modos deja los pendientes guardados en este teléfono.'}',
     textoDeslizar: limpio
         ? 'Desliza para cerrar el turno'
@@ -180,6 +201,9 @@ class _TarjetaCierreTurnoScreenState
       (widget.prep['pendientesUsd'] as num?)?.toDouble() ?? 0;
   int get _revision =>
       (widget.prep['revisionCount'] as num?)?.toInt() ?? 0;
+  // G-A-32: la marca de cifra parcial de la preparación,
+  // leída por la misma regla del diálogo (helper puro).
+  String? get _avisoParcial => textoAvisoCierreParcial(widget.prep);
 
   String get _turnoEtiqueta {
     final fecha = '${widget.prep['fechaTurno'] ?? ''}';
@@ -209,6 +233,10 @@ class _TarjetaCierreTurnoScreenState
           '${_pendientesUsd > 0 ? ' + ${fmtMonto(_pendientesUsd)} USD' : ''})');
     }
     if (_revision > 0) b.write('\nEn revisión: $_revision');
+    // G-A-32: lo compartido tampoco presenta la cifra
+    // parcial como exacta.
+    final parcial = _avisoParcial;
+    if (parcial != null) b.write('\n⚠ $parcial.');
     return b.toString();
   }
 
@@ -346,6 +374,20 @@ class _TarjetaCierreTurnoScreenState
                             if (_revision > 0) ...[
                               const Divider(),
                               _fila('En revisión', '$_revision'),
+                            ],
+                            // G-A-32: la tarjeta tampoco
+                            // presenta como exacta una cifra
+                            // que la preparación marcó parcial.
+                            if (_avisoParcial != null) ...[
+                              const Divider(),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: AppEspacio.sm),
+                                child: Text(
+                                  '⚠ $_avisoParcial.',
+                                  style: AppTexto.secundario,
+                                ),
+                              ),
                             ],
                           ],
                         ),

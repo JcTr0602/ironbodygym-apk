@@ -154,7 +154,12 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
     if (mounted) setState(() => _cargando = false);
   }
 
-  Future<void> _guardar() async {
+  /// [previas]: copia profunda de las excepciones ANTES
+  /// de la edición en curso (G-A-33): si el guardado
+  /// falla, se restaura para que el calendario no pinte
+  /// como guardada una excepción que nunca se guardó.
+  Future<void> _guardar(
+      {Map<String, Map<String, String?>>? previas}) async {
     setState(() => _guardando = true);
     try {
       final podadas = podarExcepciones(_excepciones);
@@ -177,6 +182,11 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
         mostrarSnack(context, 'Excepciones guardadas (se sincronizarán)', significado: SignificadoChip.exito);
       }
     } catch (e) {
+      // G-A-33: el guardado falló → la edición NO quedó
+      // guardada y el calendario no puede pintarla como
+      // tal: se restaura la copia previa de las
+      // excepciones (el setState del finally repinta).
+      if (previas != null) _excepciones = previas;
       // SL-11 (G12-8): nada crudo a pantalla — mensaje amable
       // de la casa y la excepción a la bitácora.
       AppLog.error('turnos_calendario', 'guardar_excepciones_fallo',
@@ -300,6 +310,15 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                             delDia[e.key] = e.value;
                           }
                         }
+                        // G-A-33: copia profunda PREVIA a
+                        // mutar: si _guardar falla, restaura
+                        // esta foto y la excepción editada no
+                        // se pinta como guardada.
+                        final previas =
+                            <String, Map<String, String?>>{
+                          for (final e in _excepciones.entries)
+                            e.key: Map<String, String?>.from(e.value),
+                        };
                         setState(() {
                           if (delDia.isEmpty) {
                             _excepciones.remove(iso);
@@ -308,7 +327,7 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                           }
                         });
                         Navigator.of(ctx).pop();
-                        await _guardar();
+                        await _guardar(previas: previas);
                       },
                 child: const Text('Guardar'),
               ),

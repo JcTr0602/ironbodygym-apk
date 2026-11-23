@@ -48,6 +48,13 @@ class _ComparativaEntrenadoresScreenState
   // 1.36 H-B3 (136-738): perfiles elegidos para la tabla
   // (índices en _filas; vacío = los 3 con más actividad).
   final Set<int> _elegidos = {};
+  // G-A-29 (1.39): centinela de «selección tocada». Sin
+  // tocar, el conjunto vacío significa «los 3 con más»;
+  // una vez que el dueño desmarca a mano, el conjunto
+  // vacío es una elección EXPLÍCITA (tabla vacía), no la
+  // vuelta al top 3 — antes desmarcar el último perfil
+  // resucitaba los 3 como si nadie hubiera tocado nada.
+  bool _seleccionTocada = false;
 
   @override
   void initState() {
@@ -98,6 +105,9 @@ class _ComparativaEntrenadoresScreenState
     setState(() {
       _filas = filas;
       _elegidos.clear();
+      // G-A-29: una carga nueva (otro mes) vuelve a la
+      // lectura por defecto «los 3 con más».
+      _seleccionTocada = false;
       _cargando = false;
     });
   }
@@ -183,7 +193,10 @@ class _ComparativaEntrenadoresScreenState
   Widget _tabla() {
     // 1.36 H-B3 (136-738): las columnas son las ELEGIDAS
     // (hasta 3); sin elección mandan los 3 con más actividad.
-    final cols = _elegidos.isEmpty
+    // G-A-29 (1.39): «sin elección» solo vale si la selección
+    // nunca se tocó; tocada y vacía = cero columnas a
+    // propósito (la tabla lo dice, no resucita el top 3).
+    final cols = !_seleccionTocada
         ? _filas.take(3).toList()
         : [
             for (final i in _elegidos.toList()..sort())
@@ -216,12 +229,17 @@ class _ComparativaEntrenadoresScreenState
                 for (var i = 0; i < _filas.length; i++)
                   FilterChip(
                     label: Text('${_filas[i]['nombre']}'),
-                    selected: _elegidos.isEmpty
+                    selected: !_seleccionTocada
                         ? i < 3
                         : _elegidos.contains(i),
                     onSelected: (sel) {
                       setState(() {
-                        if (_elegidos.isEmpty) {
+                        // G-A-29: el primer toque materializa
+                        // el top 3 implícito y marca la
+                        // selección como tocada; desde ahí el
+                        // conjunto vacío manda como elección.
+                        if (!_seleccionTocada) {
+                          _seleccionTocada = true;
                           _elegidos.addAll([0, 1, 2]);
                         }
                         if (sel) {
@@ -239,6 +257,19 @@ class _ComparativaEntrenadoresScreenState
             ),
             const SizedBox(height: AppEspacio.sm),
           ],
+          // G-A-29: selección tocada y vacía = tabla vacía
+          // con su texto (los chips de arriba siguen vivos
+          // para volver a elegir).
+          if (cols.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppEspacio.md),
+              child: Text(
+                'Sin perfiles elegidos: toca un nombre arriba '
+                'para ver su comparativa.',
+                style: AppTexto.cuerpo,
+              ),
+            )
+          else ...[
           // Cabecera: nombre de cada entrenador (tocable →
           // su detalle).
           Row(
@@ -328,6 +359,7 @@ class _ComparativaEntrenadoresScreenState
           _filaMetrica('Total movido', cols,
               (f) => '${fmtMonto(f['total_cup'])} CUP',
               clave: 'total_cup', destacada: true),
+          ],
         ],
       ),
     );
