@@ -229,29 +229,37 @@ void main() {
 
       // ── Venta 2: dosis a cliente Casa identificado ──
       // (la regresión de la 1.32: no debe bloquearse).
+      // Rectificación de Jc (2026-11-23): la dosis a una
+      // cuenta Casa SE COBRA como a cualquier cliente — el
+      // diálogo ya no pasa a «sin cobro»: el botón sigue
+      // siendo «Cobrar» y la venta lleva método y precio.
       await toques.tap(tester, find.text('Dosis'));
       await jornadaEsperar(tester, find.text('Cobrar'));
       await _elegirClienteVenta(tester, toques, 'Cliente Casa');
-      // Con el Casa identificado, el diálogo pasa a «sin
-      // cobro» y el botón a «Registrar».
-      await jornadaEsperar(tester, find.text('Registrar'));
-      await toques.tap(tester, find.text('Registrar'));
+      expect(find.text('Registrar'), findsNothing,
+          reason: 'a la Casa ya no se le regala la dosis: '
+              'el botón de cobro no cambia a «Registrar»');
+      await toques.tap(tester, find.text('Cobrar'));
       await jornadaDrenar(tester, vueltas: 6);
 
       ops = await jornadaOpsTodas('venta_servicio');
       expect(ops, hasLength(2));
-      final opCasa =
-          ops.firstWhere((o) => jornadaPayloadDe(o)['casa'] == true);
+      final opCasa = ops.firstWhere(
+          (o) => jornadaPayloadDe(o)['cliente_id'] == 21);
       payload = jornadaPayloadDe(opCasa);
       expect(payload['tipo'], 'dosis_sin_agua');
       expect(payload['pomo_id'], 7,
           reason: 'el stock se atribuye al titular del pomo');
       expect(payload['cliente_id'], 21);
-      expect(payload.containsKey('metodo'), isFalse,
-          reason: 'la dosis Casa no cobra: sin método de pago');
-      // La Casa no es dinero a entregar.
-      expect(montoEfectivoOp(opCasa, precios), 0);
-      // Y el pomo descuenta también la dosis Casa: 10 − 2 = 8.
+      expect(payload['casa'], isNot(true),
+          reason: 'la venta a Casa ya no nace marcada casa');
+      expect(payload['metodo'], 'efectivo',
+          reason: 'la dosis a la Casa se cobra: con método');
+      expect((payload['precio_unitario'] as num).toInt(), 600);
+      expect((payload['comision_unitaria'] as num).toInt(), 50);
+      // Y SÍ es dinero a entregar, como cualquier venta.
+      expect(montoEfectivoOp(opCasa, precios), 600);
+      // Y el pomo descuenta también esta dosis: 10 − 2 = 8.
       expect(
           saldoPomoDesde(
               pomo: pomo,
@@ -262,7 +270,7 @@ void main() {
 
       expect(toques.n, 9,
           reason: 'entrada 1 + por venta (Dosis + elegir '
-              'cliente + cliente + Cobrar/Registrar = 4) × 2 '
+              'cliente + cliente + Cobrar = 4) × 2 '
               'ventas = 9 toques');
       await _salirServicios(tester);
     });

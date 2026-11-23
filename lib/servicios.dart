@@ -58,8 +58,12 @@ import 'tiempo.dart';
 ///   (del lote o del agua); el servidor NUNCA rechaza una venta ya
 ///   hecha por stock teórico (Argón A3): aplica y marca descuadre.
 /// - Comisión 0 en agua suelta y en ventas del dueño (A5).
-/// - Casa: solo cliente con cuenta_casa=1 o el dueño beneficiario;
-///   precio 0, sin método, fuera de caja y de comisión.
+/// - Casa (sin cobro): SOLO el consumo propio del dueño
+///   (beneficiario 'dueno', sin cliente); precio 0, sin método,
+///   fuera de caja y de comisión. A un cliente —también con
+///   cuenta_casa— la venta se cobra como a cualquiera
+///   (rectificación de Jc 2026-11-23: la Casa exime la
+///   mensualidad, no las ventas).
 /// - Dosis a cliente identificado menor de 15 años: bloqueada.
 
 const kTiposVentaServicio = {
@@ -163,9 +167,9 @@ bool metodoServicioActivo(
 bool mostrarCheckboxPolvoPerdido(bool esDueno) => esDueno;
 
 /// 1.15 V7: totales que muestra el diálogo de venta múltiple.
-/// Casa elegible: total cero y comisión cero (mismo trato que la
-/// venta simple); en otro caso, la suma por variantes y la
-/// comisión unitaria por dosis. PURO.
+/// Casa (solo el consumo propio del dueño, rectificación
+/// 2026-11-23): total cero y comisión cero; en otro caso, la
+/// suma por variantes y la comisión unitaria por dosis. PURO.
 ({double total, double comision}) totalesVentaMultipleServicio({
   required bool esCasa,
   required int dosisN,
@@ -2042,12 +2046,20 @@ Future<({Map<String, dynamic> payload, String? retener})>
             'a la Casa');
       }
     }
-    final esCasaCliente =
-        cliente != null && (cliente['cuenta_casa'] as num?)?.toInt() == 1;
-    if (beneficiario != 'dueno' && !esCasaCliente) {
-      throw ServicioError('validacion', 
-          'La Cuenta a la Casa solo aplica a clientes con la cuenta '
-          'otorgada o al dueño');
+    if (beneficiario != 'dueno') {
+      // Rectificación de Jc (2026-11-23, en campo sobre la
+      // 1.38): la Cuenta a la Casa exime SOLO la mensualidad y
+      // da la app de Clientes completa — las VENTAS a una
+      // cuenta Casa se cobran como a cualquier cliente. El
+      // modo Casa (sin cobro) queda únicamente para el consumo
+      // propio del dueño (beneficiario 'dueno', sin cliente).
+      // Antes un cliente con cuenta_casa pasaba esta guarda y
+      // su dosis nacía a precio 0, sin método ni comisión: no
+      // sumaba en caja, ni en ingresos, ni en la nómina.
+      throw ServicioError('validacion',
+          'La Cuenta a la Casa solo aplica al consumo propio '
+          'del dueño: a un cliente se le cobra la venta '
+          'como a cualquiera');
     }
   } else {
     if (metodo != 'efectivo' && metodo != 'transferencia') {
