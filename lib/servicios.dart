@@ -943,12 +943,25 @@ int segundosRestantesDeshacer(DateTime cobradoEn, DateTime ahora) {
 /// 1.36 H-B3 (136-732): por qué el ranking salió vacío —
 /// «sin ventas» no es lo mismo que «solo Casa/pendientes o
 /// sin monto» y la UI lo distingue. PURO.
+///
+/// 1.39 G-A-36: con protegidos excluidos (vista del
+/// no-dueño), el motivo se juzga sobre las ventas VISIBLES:
+/// si solo compraron protegidos, para quien mira no hay
+/// ventas — no se afirma que «solo hay Casa» ni se delata
+/// que existe actividad oculta.
 String motivoRankingVacio(
   List<Map<String, dynamic>> ventas,
-  List<Map<String, dynamic>> ranking,
-) {
+  List<Map<String, dynamic>> ranking, {
+  Set<int> clientesProtegidosIds = const {},
+}) {
   if (ranking.isNotEmpty) return '';
-  if (ventas.isEmpty) return 'sin_ventas';
+  final visibles = clientesProtegidosIds.isEmpty
+      ? ventas
+      : ventas
+          .where((v) => !clientesProtegidosIds
+              .contains(parseIdClienteServicio(v['cliente_id'])))
+          .toList();
+  if (visibles.isEmpty) return 'sin_ventas';
   return 'solo_casa_o_sin_monto';
 }
 
@@ -2706,6 +2719,13 @@ List<Map<String, dynamic>> rankingServicios(
   List<Map<String, dynamic>> ventas, {
   String? desde,
   Map<int, String>? nombresPorId,
+  // 1.39 G-A-36: clientes protegidos para la vista del
+  // no-dueño (el llamador solo lo puebla cuando quien mira
+  // NO es el dueño, como en X4-04). A diferencia del
+  // historial —que enmascara—, aquí la venta se EXCLUYE
+  // entera: en un ranking, un nombre enmascarado con monto,
+  // posición y conteos identificaría igual al protegido.
+  Set<int> clientesProtegidosIds = const {},
 }) {
   String nombreDe(int cid, Map<String, dynamic> v) {
     final propio = '${v['cliente_nombre'] ?? ''}'.trim();
@@ -2721,6 +2741,10 @@ List<Map<String, dynamic>> rankingServicios(
     // cliente_id en TEXTO ya no se descarta del ranking.
     final cid = parseIdClienteServicio(v['cliente_id']);
     if (cid == null) continue;
+    // 1.39 G-A-36: el protegido no entra en el ranking del
+    // no-dueño en ninguna forma: ni fila, ni posición, ni
+    // totales (la agregación ni siquiera lo acumula).
+    if (clientesProtegidosIds.contains(cid)) continue;
     // Argón #9 (BAJO): el ranking mide compradores COMERCIALES.
     // Las cortesías Casa (casa == 1, precio 0) no suman unidades ni
     // raciones/combos: un cliente con compras + cortesías veía sus
