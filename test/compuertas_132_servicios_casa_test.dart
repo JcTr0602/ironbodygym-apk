@@ -212,10 +212,9 @@ void main() {
     });
 
     test(
-        '(5) REPETIR: la repetición de Mi Turno enhebra el '
-        'mismo criterio — una Casa de CLIENTE repetida por el '
-        'entrenador sigue pasando (su guarda no es la del '
-        'dueño)', () async {
+        '(5) REPETIR: una Casa de CLIENTE legada ya NO se '
+        'repite gratis (rectificación de Jc 2026-11-23): la '
+        'capa de datos la rechaza y no encola nada', () async {
       await _bdVacia();
       await _siembraPomoDuany();
       await _espejo('clientes', 79, {
@@ -224,24 +223,94 @@ void main() {
         'cuenta_casa': 1,
         'fecha_inscripcion': '2026-01-01',
       });
-      final uuids = await repetirUltimaVentaServicio(
-        {
-          'forma': 'simple',
-          'tipo': 'dosis_sin_agua',
-          'cantidad': 1,
-          'pomo_id': 10,
-          'cliente_id': 79,
-          'casa': true,
-        },
-        topePomosAgua: 10,
-        actorEsDueno: false,
+      await expectLater(
+        repetirUltimaVentaServicio(
+          {
+            'forma': 'simple',
+            'tipo': 'dosis_sin_agua',
+            'cantidad': 1,
+            'pomo_id': 10,
+            'cliente_id': 79,
+            'casa': true,
+          },
+          topePomosAgua: 10,
+          actorEsDueno: false,
+        ),
+        throwsA(isA<Exception>().having((e) => e.toString(), 'mensaje',
+            contains('solo aplica al consumo propio del dueño'))),
       );
-      expect(uuids, hasLength(1));
+      expect(await _opsEnCola(), 0,
+          reason: 'el rechazo no deja ninguna op encolada');
+      expect(await saldoPomoLocal(10), 40,
+          reason: 'ni el pomo se toca: la dosis no salió gratis');
+    });
+
+    test(
+        '(6) VENTA NORMAL a cliente con Cuenta a la Casa: se '
+        'cobra como a cualquiera (precio del método, método '
+        'presente, comisión del entrenador, sin marca casa)',
+        () async {
+      await _bdVacia();
+      await _siembraPomoDuany();
+      await _espejo('clientes', 80, {
+        'nombre': 'De La Casa',
+        'estado': 'activo',
+        'cuenta_casa': 1,
+        'fecha_inscripcion': '2026-01-01',
+      });
+      final uuid = await registrarVentaServicio(
+        tipo: 'dosis_sin_agua',
+        pomoId: 10,
+        cantidad: 1,
+        clienteId: 80,
+        metodo: 'efectivo',
+        vendedorEsDueno: false,
+        actorEsDueno: false,
+        vendedorId: 969869611,
+      );
+      expect(uuid, isNotEmpty);
       expect(await saldoPomoLocal(10), 39);
-      final pay = await _payloadDe(uuids.single);
-      expect(pay['casa'], isTrue);
-      expect(pay['cliente_id'], 79);
-      expect(pay['precio_unitario'], 0);
+      final pay = await _payloadDe(uuid);
+      expect(pay['casa'], isNot(true),
+          reason: 'la venta a una cuenta Casa ya no nace '
+              'marcada casa: es una venta cobrada');
+      expect(pay['cliente_id'], 80);
+      expect(pay['metodo'], 'efectivo');
+      expect(pay['precio_unitario'], 600,
+          reason: 'precio oficial vigente del método');
+      expect(pay['comision_unitaria'], 50,
+          reason: 'la comisión del entrenador sigue la regla '
+              'normal también vendiendo a cuentas Casa');
+    });
+
+    test(
+        '(7) Casa DIRECTA a cliente con cuenta_casa: '
+        'rechazada en la capa de datos (el sin cobro es solo '
+        'del dueño)', () async {
+      await _bdVacia();
+      await _siembraPomoDuany();
+      await _espejo('clientes', 81, {
+        'nombre': 'De La Casa',
+        'estado': 'activo',
+        'cuenta_casa': 1,
+        'fecha_inscripcion': '2026-01-01',
+      });
+      await expectLater(
+        registrarVentaServicio(
+          tipo: 'dosis_sin_agua',
+          pomoId: 10,
+          cantidad: 1,
+          clienteId: 81,
+          casa: true,
+          vendedorEsDueno: false,
+          actorEsDueno: true,
+          vendedorId: 969869611,
+        ),
+        throwsA(isA<Exception>().having((e) => e.toString(), 'mensaje',
+            contains('solo aplica al consumo propio del dueño'))),
+      );
+      expect(await _opsEnCola(), 0);
+      expect(await saldoPomoLocal(10), 40);
     });
   });
 }

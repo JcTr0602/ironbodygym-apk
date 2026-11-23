@@ -107,16 +107,21 @@ void main() {
       await db.close();
     });
 
-    test('cliente Casa sin beneficiario sigue pasando el guard', () async {
+    test(
+        'cliente Casa sin beneficiario: el guard YA lo rechaza '
+        '(rectificación 2026-11-23)', () async {
       await _bdVacia();
       final db = await LocalDb.instance.db;
       await _cliente(db, id: 21, cuentaCasa: 1);
-      // Pasa el guard y cae en el pomo (inexistente): el error de
-      // lote prueba que el guard no lo rechazó.
+      // Antes de la rectificación este caso PASABA el guard y
+      // la venta nacía gratis; ahora el modo Casa es solo el
+      // consumo del dueño y el guard rechaza en el acto: a un
+      // cliente con Cuenta a la Casa se le cobra como a
+      // cualquiera.
       await expectLater(
         _venta(clienteId: 21, vendedorEsDueno: true, actorEsDueno: true),
         throwsA(isA<Exception>().having((e) => e.toString(), 'mensaje',
-            contains('El pomo no está activo'))),
+            contains('solo aplica al consumo propio del dueño'))),
       );
       await db.close();
     });

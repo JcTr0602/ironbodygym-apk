@@ -415,27 +415,52 @@ void main() {
     test('ventaMultiple_casaTotalYComisionCeroPayloadCasa', () async {
       await _siembraVentaServicio();
       await _espejo('clientes', 80, {'cuenta_casa': 1});
-      final uuids = await registrarVentaMultipleServicio(
+      // Rectificación de Jc (2026-11-23): la venta múltiple
+      // Casa a un CLIENTE —también con cuenta_casa— ya no
+      // existe: el sin cobro es solo el consumo del dueño.
+      // La capa de datos la rechaza y no encola nada.
+      await expectLater(
+        registrarVentaMultipleServicio(
+          pomoId: 10,
+          dosisN: 3,
+          pomosM: 1,
+          clienteId: 80,
+          casa: true,
+          vendedorEsDueno: false,
+          actorEsDueno: false,
+          topeDosis: 40,
+          topePomos: 10,
+        ),
+        throwsException,
+      );
+      expect(await _opsPendientes(), isEmpty);
+      // La misma venta SIN la marca casa se cobra como a
+      // cualquiera: método, precio oficial y comisión.
+      final uuidsCobrada = await registrarVentaMultipleServicio(
         pomoId: 10,
         dosisN: 3,
         pomosM: 1,
         clienteId: 80,
-        casa: true,
+        metodo: 'efectivo',
         vendedorEsDueno: false,
         actorEsDueno: false,
         topeDosis: 40,
         topePomos: 10,
       );
-      expect(uuids, hasLength(2));
-      final pays = (await _opsPendientes()).map(_payloadOp).toList();
-      expect(pays, hasLength(2));
-      for (final pay in pays) {
-        expect(pay['casa'], isTrue);
-        expect(pay['precio_unitario'], 0);
-        expect(pay['comision_unitaria'], 0);
-        expect(pay.containsKey('metodo'), isFalse);
+      expect(uuidsCobrada, hasLength(2));
+      final paysCobradas =
+          (await _opsPendientes()).map(_payloadOp).toList();
+      expect(paysCobradas, hasLength(2));
+      for (final pay in paysCobradas) {
+        expect(pay['casa'], isNot(true));
+        expect(pay['metodo'], 'efectivo');
+        expect(pay['precio_unitario'], greaterThan(0));
+        expect(pay['comision_unitaria'], 50);
       }
-      // Totales del diálogo: Casa muestra cero y cero.
+      await _limpiar();
+      await _siembraVentaServicio();
+      // Totales del diálogo: Casa (consumo del dueño) muestra
+      // cero y cero.
       final resumen = totalesVentaMultipleServicio(
         esCasa: true,
         dosisN: 3,
