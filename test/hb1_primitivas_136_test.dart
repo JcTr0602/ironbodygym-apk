@@ -114,9 +114,17 @@ void main() {
       expect(_src('lib/ui/primitivas.dart'),
           contains('Tacto.seleccion();\n                      setState(() => _valor = r.valor);'));
     });
-    test('136-341 · Tienda con ScrollHorizontalConPista', () {
+    test('136-341 · Tienda con ScrollHorizontalConPista '
+        '(SUSTITUIDO por GC-08 en la 1.39)', () {
+      // 1.39 (GC-08): una sola regla para los segmentados de
+      // pilar — ancho completo, como Servicios —; la pista de
+      // scroll de 136-341 deja de aplicar a los pilares. El
+      // componente ScrollHorizontalConPista sigue vivo para
+      // el resto de usos (y gana el chevron de GC-07).
       expect(_src('lib/ui/pilar_tienda.dart'),
-          contains('ScrollHorizontalConPista('));
+          contains('width: double.infinity'));
+      expect(_src('lib/ui/pilar_tienda.dart'),
+          isNot(contains('ScrollHorizontalConPista(')));
     });
     test('136-338/339 · Caja: recarga anunciada y liquidar sin Telegram',
         () {
