@@ -485,6 +485,14 @@ class _TarjetaPlegableFichaState
   }
 }
 
+/// 1.39 (H-09, Argón 1.38): ¿el estado del motor ya no
+/// trae error que enseñar? Sin ErrorSync y sin aviso
+/// corto no hay error vigente: la hoja de error no puede
+/// seguir afirmando «No se pudo sincronizar» sobre un
+/// estado limpio.
+bool estadoSyncSinErrorHoja(SyncStatus s) =>
+    s.lastError == null && s.avisoSyncCorto == null;
+
 /// ARGON-RESTO-A (A3): el cuerpo de la hoja «Error de
 /// sincronización» de la barra compacta. Enseña el
 /// DETALLE del error vigente — el mensaje y el «Qué
@@ -494,8 +502,37 @@ class _TarjetaPlegableFichaState
 /// «Reintentar» (el ciclo del motor) y «Ver qué quedó»
 /// (cierra la hoja y abre RepararSyncScreen: un solo
 /// salto, no la tira repetida dentro de la hoja).
-class _HojaErrorSyncFicha extends StatelessWidget {
+///
+/// 1.39 (H-09): la hoja lee el estado VIVO, así que un
+/// reintento exitoso la dejaba abierta afirmando «No se
+/// pudo sincronizar» justo tras sincronizar (el literal
+/// por defecto con el estado ya limpio). Ahora el
+/// reintento espera al motor: si el estado queda limpio,
+/// la hoja SE CIERRA; si el estado se limpia por otra
+/// vía con la hoja abierta, enseña el éxito con su
+/// «Cerrar» en vez del literal falso.
+class _HojaErrorSyncFicha extends StatefulWidget {
   const _HojaErrorSyncFicha();
+
+  @override
+  State<_HojaErrorSyncFicha> createState() =>
+      _HojaErrorSyncFichaState();
+}
+
+class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
+  bool _reintentando = false;
+
+  Future<void> _reintentar() async {
+    if (_reintentando) return;
+    setState(() => _reintentando = true);
+    await SyncEngine.instance.run();
+    if (!mounted) return;
+    if (estadoSyncSinErrorHoja(SyncEngine.instance.currentStatus)) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _reintentando = false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -505,6 +542,33 @@ class _HojaErrorSyncFicha extends StatelessWidget {
       builder: (ctx, snap) {
         final s = snap.data!;
         final err = s.lastError;
+        // H-09: estado limpio sin reintento en curso —
+        // la hoja enseña el éxito, no el error que ya no
+        // existe.
+        if (!_reintentando && estadoSyncSinErrorHoja(s)) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Ya se sincronizó: todo quedó al día.',
+                style: AppTexto.cuerpo,
+              ),
+              const SizedBox(height: AppEspacio.md),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Icons.check_rounded, size: 18),
+                  label: const Text('Cerrar'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,11 +596,11 @@ class _HojaErrorSyncFicha extends StatelessWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () =>
-                        SyncEngine.instance.run().then((_) {}),
+                    onPressed: _reintentando ? null : _reintentar,
                     icon: const Icon(Icons.refresh_rounded,
                         size: 18),
-                    label: const Text('Reintentar'),
+                    label: Text(
+                        _reintentando ? 'Reintentando…' : 'Reintentar'),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(48),
                     ),
