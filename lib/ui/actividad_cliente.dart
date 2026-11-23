@@ -244,8 +244,34 @@ class _SeccionActividadAppClientesState
 
   Future<void> _cambiarRango(RangoFb23 r) async {
     if (r == _rango) return;
-    setState(() => _rango = r);
-    if (_clienteId != null) await _consultar(++_generacion);
+    // G-A-12 (1.39): el cambio de rango sigue el MISMO
+    // camino que _elegir — antes solo consultaba, y si la
+    // consulta fallaba quedaban pintadas las filas del
+    // rango ANTERIOR bajo la banda con la fecha de descarga
+    // vieja (una foto de otro rango afirmando ser de este).
+    // Ahora: se limpia, se pinta la caché DEL RANGO NUEVO
+    // si la hay, y después se consulta; sin caché y con
+    // fallo, la pantalla queda vacía con la banda honesta.
+    final gen = ++_generacion;
+    setState(() {
+      _rango = r;
+      _filas = [];
+      _descargadoEn = null;
+      _desdeCache = false;
+      _sinConexion = false;
+    });
+    final id = _clienteId;
+    if (id == null) return;
+    final cache = await _servicio.leerCache(id, rangoClave: r.name);
+    if (!mounted || gen != _generacion) return;
+    if (cache != null) {
+      setState(() {
+        _filas = cache.filas;
+        _descargadoEn = cache.descargadoEn;
+        _desdeCache = true;
+      });
+    }
+    await _consultar(gen);
   }
 
   /// DES-PR-12 (aprobada por Jc 2026-11-21): el rango
