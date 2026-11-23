@@ -31,6 +31,17 @@
 ///     hasta el 30 de noviembre» (fechaLargaCorta).
 /// 10. Pie con tamaño mínimo del sistema (11) y el teléfono
 ///     canónico junto: 58191577.
+/// 136-1096 · GESTO H (1.39; aprobado por Jc en bloque el
+/// 2026-11-18 — tarjetas_canva/PROPUESTAS.md §3, concepto H,
+/// canva_recibo_3): SOLO en el recibo de mensualidad, el
+/// sello «PAGADO» sube SOBRE la cabecera y la caja del
+/// importe pasa a naranja SÓLIDA con la cifra en blanco,
+/// más contundente que la caja ámbar translúcida del
+/// diseño aprobado. Para el recibo sustituye a la
+/// colocación de TJ-14.5; el comprobante de venta conserva
+/// su sello junto al título y su caja ámbar, y la tarjeta
+/// de producto conserva su caja ámbar de precio: la cita
+/// cubre el recibo, no los demás documentos.
 /// TJ-01 (solo motor): la captura se renderiza con su
 /// escala de texto PROPIA fijada dentro de la cáscara de
 /// captura (TextScaler.noScaling), no con la del teléfono —
@@ -98,6 +109,7 @@ class _LienzoTarjetaWa extends StatelessWidget {
     required this.tipo,
     required this.hijos,
     this.pieAutomatico = false,
+    this.selloCabecera,
   });
 
   /// El tipo del documento en naranja y versalitas.
@@ -107,6 +119,12 @@ class _LienzoTarjetaWa extends StatelessWidget {
   /// true en el aviso (pie = línea automática estándar);
   /// false en recibo/comprobante (pie = gracias + contacto).
   final bool pieAutomatico;
+
+  /// 136-1096 (GESTO H): el sello que se estampa SOBRE la
+  /// cabecera (la fila del logo y el wordmark), solapándola
+  /// como un cuño. Solo lo pasa el recibo de mensualidad;
+  /// el resto de documentos va sin él (null).
+  final Widget? selloCabecera;
 
   @override
   Widget build(BuildContext context) {
@@ -127,8 +145,11 @@ class _LienzoTarjetaWa extends StatelessWidget {
             Container(height: 8, color: _naranjaWa),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              child: Row(
+              child: Stack(
+                clipBehavior: Clip.none,
                 children: [
+                  Row(
+                    children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: Image.asset(
@@ -164,6 +185,17 @@ class _LienzoTarjetaWa extends StatelessWidget {
                       ],
                     ),
                   ),
+                    ],
+                  ),
+                  // 136-1096: el cuño va SOBRE la cabecera,
+                  // a su derecha, solapando el wordmark —
+                  // como en el molde de Canva (recibo_3).
+                  if (selloCabecera != null)
+                    Positioned(
+                      right: 0,
+                      top: 8,
+                      child: selloCabecera!,
+                    ),
                 ],
               ),
             ),
@@ -262,27 +294,44 @@ class _FilaTarjetaWa extends StatelessWidget {
 /// TJ-14.3/5: la caja ámbar del importe protagonista. El
 /// importe va en UN solo Text sin envoltura (softWrap
 /// false, overflow visible): es bloque indivisible.
+/// 136-1096 (GESTO H): con [solida] la caja pasa a naranja
+/// SÓLIDA con la cifra en blanco — solo el recibo de
+/// mensualidad la pide; comprobante y producto quedan
+/// con la caja ámbar del diseño aprobado.
 class _CajaImporteWa extends StatelessWidget {
-  const _CajaImporteWa({required this.etiqueta, required this.importe});
+  const _CajaImporteWa({
+    required this.etiqueta,
+    required this.importe,
+    this.solida = false,
+  });
 
   final String etiqueta;
   final String importe;
 
+  /// true = caja naranja sólida, cifra en blanco (recibo).
+  final bool solida;
+
   @override
   Widget build(BuildContext context) {
     return Container(
+      key: const ValueKey('caja_importe_tarjeta_wa'),
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: _ambarCajaWa,
+        color: solida ? _naranjaWa : _ambarCajaWa,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _naranjaWa.withValues(alpha: 0.55)),
+        border: solida
+            ? null
+            : Border.all(color: _naranjaWa.withValues(alpha: 0.55)),
       ),
       child: Row(
         children: [
           Text(
             etiqueta,
-            style: const TextStyle(color: _textoSuaveWa, fontSize: 14),
+            style: TextStyle(
+              color: solida ? Colors.white : _textoSuaveWa,
+              fontSize: 14,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -292,8 +341,8 @@ class _CajaImporteWa extends StatelessWidget {
               softWrap: false,
               overflow: TextOverflow.visible,
               textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: _naranjaWa,
+              style: TextStyle(
+                color: solida ? Colors.white : _naranjaWa,
                 fontSize: 25,
                 fontWeight: FontWeight.w800,
               ),
@@ -305,9 +354,12 @@ class _CajaImporteWa extends StatelessWidget {
   }
 }
 
-/// TJ-14.5: el sello «PAGADO» — rotación leve, sin sombra,
-/// y quien lo coloca lo pone sobre la zona del título,
-/// lejos de la caja ámbar y del «Pagado hasta».
+/// TJ-14.5: el sello «PAGADO» — rotación leve, sin sombra.
+/// Su colocación la decide quien lo usa: en el recibo va
+/// SOBRE la cabecera (136-1096, GESTO H, vía
+/// _LienzoTarjetaWa.selloCabecera); en el comprobante va
+/// junto al título, lejos de la caja del importe y del
+/// «Pagado hasta».
 class _SelloPagadoWa extends StatelessWidget {
   const _SelloPagadoWa();
 
@@ -437,6 +489,13 @@ class TarjetaWaRecibo extends StatelessWidget {
   Widget build(BuildContext context) {
     return _LienzoTarjetaWa(
       tipo: 'Recibo de pago',
+      // 136-1096 (GESTO H): el sello ya no va junto al
+      // título — se estampa SOBRE la cabecera del recibo.
+      // El recibo solo se emite de un cobro ya registrado
+      // (confirmación del cobro o reenvío de un cobro de
+      // Actividad), así que el «PAGADO» es siempre verdad
+      // en este documento: no existe variante pendiente.
+      selloCabecera: const _SelloPagadoWa(),
       hijos: [
         // Yunque 1.36 (C7-01): el título ES el concepto
         // del cobro — antes titulaba siempre «Mensualidad»
@@ -445,15 +504,17 @@ class TarjetaWaRecibo extends StatelessWidget {
         // fila de concepto sale: el título ya lo dice.
         _TituloConSelloWa(
           titulo: concepto.isNotEmpty ? concepto : 'Mensualidad',
-          sello: const _SelloPagadoWa(),
         ),
         const SizedBox(height: 10),
         _FilaTarjetaWa('Cliente', cliente),
         _FilaTarjetaWa('Método', metodo),
         _FilaTarjetaWa('Fecha', fechaTarjetaWa(fechaIso)),
+        // 136-1096 (GESTO H): caja naranja sólida, cifra
+        // en blanco.
         _CajaImporteWa(
           etiqueta: 'Total pagado',
           importe: importeTarjetaWa(total, moneda),
+          solida: true,
         ),
         const SizedBox(height: 8),
         _FilaTarjetaWa(
