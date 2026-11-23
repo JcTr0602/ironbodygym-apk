@@ -6547,6 +6547,56 @@ class LocalDb {
     return ids;
   }
 
+  /// 1.39 (caza G-B, G-B-06): la misma noción de
+  /// [clientesConOpViva] pero POR TIPO de op: id → tipos
+  /// de op viva que lo referencian. La fusión F-18
+  /// ampliada acota sus llaves exactas por tipo (no
+  /// protege lo mismo una cambiar_estado viva que una
+  /// editar_cliente viva). Mismo filtro de no terminales
+  /// y mismo parseo tolerante del id que el conjunto.
+  Future<Map<int, Set<String>>> clientesOpsVivasPorTipo() async {
+    final d = await db;
+    final rows = await d.query('ops_queue',
+        columns: ['tipo', 'payload'],
+        where: "estado NOT IN ($estadosOpsTerminalesSql)");
+    final mapa = <int, Set<String>>{};
+    for (final r in rows) {
+      try {
+        final p =
+            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final id = int.tryParse('${p['cliente_id']}');
+        final tipo = r['tipo'];
+        if (id != null && tipo is String) {
+          (mapa[id] ??= <String>{}).add(tipo);
+        }
+      } catch (_) {}
+    }
+    return mapa;
+  }
+
+  /// 1.39 (caza G-B, G-B-06): gemelo de
+  /// [clientesOpsVivasPorTipo] para pagos (el payload
+  /// trae pago_id).
+  Future<Map<int, Set<String>>> pagosOpsVivasPorTipo() async {
+    final d = await db;
+    final rows = await d.query('ops_queue',
+        columns: ['tipo', 'payload'],
+        where: "estado NOT IN ($estadosOpsTerminalesSql)");
+    final mapa = <int, Set<String>>{};
+    for (final r in rows) {
+      try {
+        final p =
+            jsonDecode(r['payload'] as String) as Map<String, dynamic>;
+        final id = int.tryParse('${p['pago_id']}');
+        final tipo = r['tipo'];
+        if (id != null && tipo is String) {
+          (mapa[id] ??= <String>{}).add(tipo);
+        }
+      } catch (_) {}
+    }
+    return mapa;
+  }
+
   /// Actualización optimista de la tarifa especial por transferencia
   /// (v0.6.0, Pieza A): null quita la clave del espejo (sin especial,
   /// rige el ajuste global); un valor la fija.
