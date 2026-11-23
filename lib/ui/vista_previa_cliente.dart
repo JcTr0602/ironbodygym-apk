@@ -55,7 +55,7 @@ SemaforoVistaPrevia semaforoVistaPrevia(
   if (esCasa) {
     return const SemaforoVistaPrevia(
       titulo: 'CUENTA A LA CASA',
-      subtitulo: 'Cliente de la casa: su membresía no vence.',
+      subtitulo: 'Cliente de la casa: su mensualidad no vence.',
       badge: 'Casa',
       color: AppColores.casaIcono,
     );
@@ -98,7 +98,7 @@ SemaforoVistaPrevia semaforoVistaPrevia(
   if (diasRestantes < 0) {
     final diasVencido = diasRestantes.abs();
     return SemaforoVistaPrevia(
-      titulo: 'MEMBRESÍA VENCIDA',
+      titulo: 'MENSUALIDAD VENCIDA',
       subtitulo:
           'Tu cuota venció hace $diasVencido ${diasVencido == 1 ? "día" : "días"}. '
           'Renueva en recepción.',
