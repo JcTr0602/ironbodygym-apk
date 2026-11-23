@@ -108,7 +108,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
           child: Padding(
             padding: EdgeInsets.all(24),
             child: Text(
-              'La lista de membresías congeladas solo la ve el '
+              'La lista de mensualidades congeladas solo la ve el '
               'dueño.',
               textAlign: TextAlign.center,
             ),
@@ -143,7 +143,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
                               'No hay clientes congelados',
                           subtitulo:
                               'Desde la ficha de un cliente puedes '
-                              'congelar su membresía para detener el '
+                              'congelar su mensualidad para detener el '
                               'vencimiento.',
                         )
                       : RefrescoIron(
@@ -264,7 +264,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     }
     final ok = await DialogoApp.confirmar(
       context,
-      titulo: 'Descongelar membresía',
+      titulo: 'Descongelar mensualidad',
       mensaje: '¿Descongelar a $nombre?\n\n'
           'Volverá a aparecer en las listas normales.',
       aceptar: 'Descongelar',
