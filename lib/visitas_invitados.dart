@@ -115,6 +115,28 @@ Future<int> registrarVisitaInvitadoAhora({
   return filas.length;
 }
 
+/// G-A-60: ¿ya hay una visita de [clave] HOY (día Habana)?
+/// Solo AVISA: la decisión de conteo no cambia — dos
+/// registros el mismo día siguen contando dos visitas (ver
+/// [registrarVisitaInvitadoAhora]). Las marcas se guardan
+/// como instante UTC; el «hoy» se juzga por la fecha
+/// Habana de cada marca.
+Future<bool> yaVisitoHoyInvitado(String clave) async {
+  if (clave.isEmpty) return false;
+  final hoy = hoyHabanaIso();
+  // Ventana de 2 días: cubre la visita de la madrugada UTC
+  // que aún es «hoy» en La Habana; el filtro fino es la
+  // fecha Habana de cada fila.
+  final filas =
+      await LocalDb.instance.visitasDeInvitado(clave, _desdeIso(2));
+  for (final f in filas) {
+    final ts = DateTime.tryParse('${f['ts'] ?? ''}');
+    if (ts == null) continue;
+    if (isoHabana(aHabana(ts)).substring(0, 10) == hoy) return true;
+  }
+  return false;
+}
+
 /// Visitas de [clave] en la ventana de 30 días.
 Future<int> conteoVisitasInvitado(String clave) async {
   final filas = await LocalDb.instance
