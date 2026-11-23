@@ -94,8 +94,9 @@ void main() {
       'watermark en 0', () async {
     await _init();
     final db = await LocalDb.instance.db;
-    expect(LocalDb.versionActual, 77);
-    expect(await db.getVersion(), 77);
+    // 1.39 (v78): la versión actual subió tras esta pieza;
+    // lo que este test garantiza es la gemela, no el número.
+    expect(await db.getVersion(), LocalDb.versionActual);
     final info = await _infoGemela(db);
     expect(info.keys, ['id', 'data', 'sync_seq'],
         reason: 'la gemela lleva la forma genérica de '
@@ -113,7 +114,8 @@ void main() {
       'queda intacto', () async {
     await _init();
     final db = await _reabrirTrasDegradar();
-    expect(await db.getVersion(), 77);
+    // La cadena sigue hasta la versión actual (v78 en 1.39).
+    expect(await db.getVersion(), LocalDb.versionActual);
     expect((await _infoGemela(db)).keys, ['id', 'data', 'sync_seq']);
     expect(
         await LocalDb.instance
