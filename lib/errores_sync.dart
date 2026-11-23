@@ -440,6 +440,25 @@ String resumenErrorDiagnostico(String crudo) {
       'exporta la bitácora desde Salud del Sync';
 }
 
+/// 1.39 (Argón HB01R-01): ¿el motivo guardado es el DESCARTE
+/// DEFINITIVO del dueño? Cuando el dueño descarta una
+/// incidencia, el servidor sella la op con este texto
+/// (sync.py, apply_operations: «operación descartada por el
+/// dueño: el descarte es definitivo y no se puede
+/// re-aplicar») y cualquier re-empuje del mismo op_uuid
+/// rebota con él (HB01-02): no es un rechazo corregible ni
+/// una revisión pendiente — la op está muerta por decisión
+/// del dueño. Lo reconocen [explicacionOp] (su rama
+/// dedicada) y la cola (que retira «Reintentar»/«Reenviar»
+/// de estas filas: ofrecerlos alimentaba un ciclo inútil
+/// reintentar → rechazada → reenviar contra un servidor que
+/// siempre responde lo mismo).
+bool esDescarteDefinitivoDueno(String error) {
+  final e = error.trim();
+  return e.contains('descartada por el dueño') ||
+      e.contains('descarte es definitivo');
+}
+
 /// 1.28 (M1-C5): explicación EN LENGUAJE LLANO de por qué
 /// una operación de la cola está como está y qué se puede
 /// hacer con ella. Función PURA y única: la usan la fila de
@@ -502,6 +521,23 @@ String resumenErrorDiagnostico(String crudo) {
     case 'rechazada':
     case 'necesita_revision':
       final esRevision = estado == 'necesita_revision';
+      // 1.39 (Argón HB01R-01): el descarte DEFINITIVO del
+      // dueño va primero que cualquier otra lectura del
+      // motivo. Sin esta rama, el texto del servidor pasaba
+      // por «motivo de negocio» y la acción genérica de
+      // rechazada empujaba a reintentar («Puedes
+      // reintentarla o descartarla…») contra la palabra del
+      // propio servidor: el descarte no se revierte
+      // reintentando, y la fila solo puede salir por
+      // descarte local o reconocimiento.
+      if (esDescarteDefinitivoDueno(err)) {
+        return (
+          motivo: 'El dueño descartó esta operación en su '
+              'revisión: el descarte es definitivo y no se '
+              'puede volver a aplicar.',
+          accion: 'No es necesario reintentar: descártala.',
+        );
+      }
       // 1.37 (137-31, CAMPO-G3): el rechazo POR DISEÑO de
       // CAMPO-15 — el servidor no acepta la liquidación del
       // propio dueño porque su efectivo nunca entra al

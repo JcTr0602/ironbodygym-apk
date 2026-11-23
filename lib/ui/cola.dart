@@ -2184,42 +2184,12 @@ class _ColaScreenState extends State<ColaScreen> {
     if (mounted) _sincronizar();
   }
 
-  /// v1.2.5 (D15): reintento manual de una bloqueada. La devuelve a
-  /// 'pendiente' (limpia backoff); si vuelve a fallar, se reclasifica.
-  Future<void> _reintentarBloqueada(String opUuid) async {
-    // Ronda 17 M6-H2: candado anti-doble-toque.
-    if (_opsReintentando.contains(opUuid)) return;
-    _opsReintentando.add(opUuid);
-    try {
-      // UPDATE atómico y acotado: solo se reactiva si sigue en
-      // estado reintentable; si el sync la aplicó mientras tanto,
-      // no se resucita (n == 0).
-      final d = await LocalDb.instance.db;
-      final n = await d.rawUpdate(
-          'UPDATE ops_queue SET estado=?, error=NULL, '
-          'proximo_reintento=NULL, codigo_error=NULL, '
-          'intentos=0 WHERE op_uuid=? AND estado IN '
-          "('error','rechazada','necesita_revision')",
-          ['pendiente', opUuid]);
-      if (n == 0) {
-        if (mounted) {
-          mostrarSnack(context, 'La operación ya cambió de estado', significado: SignificadoChip.alerta);
-        }
-        await _cargar();
-        return;
-      }
-      await _cargar();
-      // v1.3.1 (E6): sincronizar al instante.
-      unawaited(SyncEngine.instance.push());
-      // v1.2.6 (Gemini): confirmación háptica en reintento manual.
-      await vibrarConfirmacion();
-      if (mounted) {
-        mostrarSnack(context, 'Reintentando sincronización...', significado: SignificadoChip.info);
-      }
-    } finally {
-      _opsReintentando.remove(opUuid);
-    }
-  }
+  // 1.39 (Argón HB01R-01): el reintento manual de bloqueadas
+  // (_reintentarBloqueada, v1.2.5 D15) se retiró con sus dos
+  // últimos llamadores: las filas en 'necesita_revision' ya no
+  // ofrecen «Reintentar» en ninguna superficie de esta
+  // pantalla. El reintento de filas en 'error' y de
+  // rechazadas ordinarias sigue vivo en _reenviar.
 
   /// Muestra un diálogo con el resumen de la sincronización recién hecha.
   /// v1.4.0: el texto explica el resultado en lenguaje claro (todo al
@@ -3237,7 +3207,16 @@ class _ColaScreenState extends State<ColaScreen> {
               },
               child: const Text('Reconocer rechazo'),
             ),
-          if (estado == 'rechazada') ...[
+          // 1.39 (Argón HB01R-01): con el descarte
+          // DEFINITIVO del dueño no hay «Reenviar» que
+          // ofrecer — _reenviar re-empuja el MISMO op_uuid
+          // y el servidor lo rebota siempre con el mismo
+          // motivo (HB01-02); el botón solo alimentaba el
+          // ciclo reintentar → rechazada → reenviar. Las
+          // salidas de esa fila son reconocer el rechazo o
+          // cancelarla, como dice su explicación.
+          if (estado == 'rechazada' &&
+              !esDescarteDefinitivoDueno(error)) ...[
             TextButton(
               onPressed: () async {
                 Navigator.of(ctx).pop();
@@ -3354,8 +3333,9 @@ class _ColaScreenState extends State<ColaScreen> {
   /// (explicacionOp: la misma voz de la fila reciente, de
   /// las bloqueadas y del detalle) y la acción que le toca
   /// según su estado — reintentar/cancelar en error,
-  /// reintentar en revisión, reconocer en rechazada. El
-  /// toque abre el detalle de siempre.
+  /// cancelar en revisión (HB01R-01: la decide el dueño,
+  /// re-empujarla no cambia nada), reconocer en rechazada.
+  /// El toque abre el detalle de siempre.
   Widget _filaFallidaOp(BuildContext context, Map<String, dynamic> op) {
     final estado = '${op['estado']}';
     final expl = explicacionOp(
@@ -3404,30 +3384,26 @@ class _ColaScreenState extends State<ColaScreen> {
                     ),
                   ],
                 ),
-              // ARGON-RESTO-C (C1): una en revisión también
-              // se puede DESCARTAR desde su fila — antes
-              // solo ofrecía «Reintentar» y, con DES-BU-03,
-              // ninguna otra superficie la nombraba como
-              // cancelable: quedaba sin ninguna vía de
-              // cancelación en la pantalla. Cancelar pasa
-              // por la misma _cancelar de siempre (con su
-              // guarda de autoría).
-              'necesita_revision' => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      onPressed: () =>
-                          _reintentarBloqueada('${op['op_uuid']}'),
-                      child: const Text('Reintentar'),
-                    ),
-                    TextButton(
-                      onPressed: () => _cancelar(
-                          '${op['op_uuid']}', '${op['tipo']}'),
-                      child: const Text('Cancelar',
-                          style:
-                              TextStyle(color: AppColores.error)),
-                    ),
-                  ],
+              // ARGON-RESTO-C (C1) dejó «Cancelar» en esta
+              // fila; 1.39 (Argón HB01R-01) retira
+              // «Reintentar»: una op en revisión la decide
+              // el dueño en el servidor y re-empujarla desde
+              // aquí no cambia el desenlace — con la
+              // incidencia pendiente el servidor devuelve el
+              // mismo sobre de revisión, y si el dueño ya la
+              // DESCARTÓ, el re-empuje solo voltea la fila a
+              // 'rechazada' con el texto de descarte
+              // definitivo y destapa el «Reenviar» del
+              // detalle: un ciclo inútil contra un servidor
+              // que siempre responde lo mismo. La salida de
+              // la fila es descartarla en local (la misma
+              // _cancelar de siempre, con su guarda de
+              // autoría); el toque abre el detalle.
+              'necesita_revision' => TextButton(
+                  onPressed: () => _cancelar(
+                      '${op['op_uuid']}', '${op['tipo']}'),
+                  child: const Text('Cancelar',
+                      style: TextStyle(color: AppColores.error)),
                 ),
               // 1.37 (ASYNC-05): rechazada CON motivo →
               // «Reconocer» (archiva el rechazo explicado);
@@ -4174,6 +4150,17 @@ class _ColaScreenState extends State<ColaScreen> {
                 final esBloqueada =
                     estado == 'rechazada' || estado == 'necesita_revision';
                 final cancelable = esPendiente || esError || esBloqueada;
+                // 1.39 (Argón HB01R-01): «Reintentar» ya no se
+                // ofrece en revisión (la decide el dueño en el
+                // servidor; re-empujar no cambia el desenlace)
+                // ni en una rechazada por descarte DEFINITIVO
+                // del dueño (el servidor rebota el mismo
+                // op_uuid siempre). En ambos casos la fila
+                // conserva «Cancelar» y el detalle.
+                final puedeReintentar = esError ||
+                    (estado == 'rechazada' &&
+                        !esDescarteDefinitivoDueno(
+                            '${op['error'] ?? ''}'));
                 // v1.0.14: tiempo relativo para saber hace cuánto espera
                 final creada = '${op['creada_ts'] ?? ''}';
                 final hace = tiempoRelativo(creada);
@@ -4310,7 +4297,7 @@ class _ColaScreenState extends State<ColaScreen> {
                         ? Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (esError || esBloqueada)
+                              if (puedeReintentar)
                                 IconButton(
                                   tooltip: 'Reintentar',
                                   icon: const Icon(Icons.refresh_rounded,
@@ -4532,10 +4519,21 @@ class _ColaScreenState extends State<ColaScreen> {
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis);
                         }),
+                        // 1.39 (Argón HB01R-01): la bloqueada
+                        // está en revisión del dueño — su
+                        // «Reintentar» era el mismo re-empuje
+                        // inútil de la fila de «Qué falló» (y
+                        // el primer paso del ciclo tras un
+                        // descarte definitivo). Su acción es
+                        // descartarla en local, como en su
+                        // fila principal.
                         trailing: TextButton(
-                          onPressed: () => _reintentarBloqueada(
-                              b['op_uuid'] as String),
-                          child: const Text('Reintentar'),
+                          onPressed: () => _cancelar(
+                              b['op_uuid'] as String,
+                              '${b['tipo'] ?? ''}'),
+                          child: const Text('Cancelar',
+                              style:
+                                  TextStyle(color: AppColores.error)),
                         ),
                       ),
                   ],

@@ -151,9 +151,15 @@ void main() {
     await jornadaDrenar(tester, vueltas: 6);
     expect(find.text('1 necesitan revisión'), findsNothing,
         reason: 'el bloque no repite lo ya nombrado arriba');
-    expect(find.text('Reintentar'), findsOneWidget,
-        reason: 'un solo «Reintentar»: el de su fila en '
-            '«Qué falló»');
+    // 1.39 (Argón HB01R-01): la fila en revisión ya no
+    // ofrece «Reintentar» en NINGUNA superficie (la decide
+    // el dueño en el servidor; re-empujarla no cambia el
+    // desenlace y tras su descarte definitivo solo voltea
+    // la fila a 'rechazada'). Antes aquí se fijaba un solo
+    // «Reintentar» — el de su fila en «Qué falló».
+    expect(find.text('Reintentar'), findsNothing,
+        reason: 'HB01R-01: sin «Reintentar» para una op en '
+            'revisión; su salida es «Cancelar»');
     expect(tester.takeException(), isNull);
   });
 
@@ -329,14 +335,18 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     await jornadaDrenar(tester, vueltas: 4);
 
-    // La fila ofrece las DOS salidas: reintentar y
-    // descartar. Antes de C1 solo existía «Reintentar» y
-    // la op quedaba sin vía de cancelación.
-    expect(find.text('Reintentar'), findsWidgets);
+    // C1 dejó la salida de descarte en la fila (antes solo
+    // existía «Reintentar» y la op quedaba sin vía de
+    // cancelación); 1.39 (Argón HB01R-01) retiró el
+    // «Reintentar»: la fila ofrece SOLO descartar — la
+    // revisión la decide el dueño en el servidor.
+    expect(find.text('Reintentar'), findsNothing,
+        reason: 'HB01R-01: una en revisión no se reintenta '
+            'desde el teléfono');
     final cancelar = find.text('Cancelar');
     expect(cancelar, findsOneWidget,
         reason: 'la fila de una en revisión ofrece '
-            'Cancelar además de Reintentar');
+            'Cancelar como su salida');
 
     // Y cancelar funciona de verdad: confirmación y la
     // op sale de la cola.
