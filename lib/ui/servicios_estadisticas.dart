@@ -829,8 +829,16 @@ class _ServiciosEstadisticasScreenState
       return;
     }
     var bote = abiertos.first;
-    var precioSin = 600.0;
-    var precioCon = 900.0;
+    // 1.39 G-A-40: el simulador se siembra con los precios
+    // VIGENTES resueltos, no con los literales de fábrica
+    // (600/900): si el dueño ya los ajustó, la primera lectura
+    // de márgenes debe partir de lo que rige hoy. Los
+    // deslizadores topan en 2000, así que la siembra se acota
+    // a ese rango.
+    final vigentes = await preciosServicios();
+    if (!mounted) return;
+    var precioSin = vigentes.sinAgua.clamp(0.0, 2000.0).toDouble();
+    var precioCon = vigentes.conAgua.clamp(0.0, 2000.0).toDouble();
     // Etiquetas del desplegable (nombre + posición, para no
     // confundir dos botes abiertos del mismo suplemento sin
     // pintar la clave interna — SL-7 G06-4).

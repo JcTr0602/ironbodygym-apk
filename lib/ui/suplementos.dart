@@ -2747,7 +2747,17 @@ class _EditarSuplementoScreenState
         'stock': stockParse ?? 0,
         'activo': _activo ? 1 : 0,
         // v1.2.1: categoría asignada.
-        if (_categoriaId != null) 'categoria_id': _categoriaId,
+        if (_categoriaId != null)
+          'categoria_id': _categoriaId
+        // 1.39 G-A-38: al EDITAR, pasar a «Sin categoría» es una
+        // limpieza explícita: la clave viaja con null y el
+        // servidor (tanda 139-ga-tienda) la trata como «quitar la
+        // categoría». Omitirla conservaría la categoría actual
+        // (semántica «clave ausente = conservar») y el gesto se
+        // perdería en silencio. Al CREAR, null no viaja: el
+        // producto nace sin categoría por defecto.
+        else if (_editando && _iniCategoriaId != null)
+          'categoria_id': null,
         if (_editando) 'suplemento_id': widget.suplemento!['id'],
         // v1.3.7: costo solo lo envía el dueño (el campo UI ya lo
         // restringe); umbral siempre.

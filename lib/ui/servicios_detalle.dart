@@ -186,7 +186,16 @@ class _HojaRevertirVentaState extends State<HojaRevertirVenta> {
           Text(
               'Se registrará un reverso auditable de esta venta '
               '(${fmtMonto(((v['precio_unitario'] as num?)?.toDouble() ?? 0) * ((v['cantidad'] as num?)?.toDouble() ?? 0))} CUP). '
-              'La dosis vuelve al pomo, el pomo al agua común'
+              // 1.39 G-A-39: la frase de stock se compone por
+              // tipo — antes prometía dosis+pomo también para el
+              // agua suelta (sin dosis) y para la dosis sin agua
+              // (sin devolución de agua).
+              '${switch (v['tipo']) {
+                'dosis_con_agua' =>
+                  'La dosis vuelve al pomo y el pomo vuelve al agua común',
+                'agua_suelta' => 'El pomo vuelve al agua común',
+                _ => 'La dosis vuelve al pomo',
+              }}'
               '${com > 0 ? ' y se restan los ${fmtMonto(com)} CUP de comisión' : ''}.'),
           const SizedBox(height: AppEspacio.md),
           CampoTexto(

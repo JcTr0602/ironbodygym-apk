@@ -602,18 +602,26 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-                _periodo == 'todo'
-                    ? 'Total general: ${textoMontosPorMoneda(_resumenPeriodo.total)}'
-                    : 'Total $_nombrePeriodo: ${textoMontosPorMoneda(_resumenPeriodo.total)}',
-                style: AppTexto.titulo),
-            const SizedBox(height: 4),
-            Text(
-                'Subtotal Suplementos: '
-                '${textoMontosPorMoneda(_resumenPeriodo.suplementos)} · '
-                'Subtotal Servicios: '
-                '${textoMontosPorMoneda(_resumenPeriodo.servicios)}',
-                style: AppTexto.cuerpo),
+            // 1.39 G-A-43: con el período sin movimientos, el
+            // total y los subtotales se OCULTAN (antes pintaban
+            // «0 CUP» sobre el EstadoVacio «Sin compras»; patrón
+            // DES-TI-02 de Historial de ventas). El resumen es
+            // cero si ningún monto de ninguna moneda suma.
+            if (_resumenPeriodo.total.values
+                .any((v) => v != 0)) ...[
+              Text(
+                  _periodo == 'todo'
+                      ? 'Total general: ${textoMontosPorMoneda(_resumenPeriodo.total)}'
+                      : 'Total $_nombrePeriodo: ${textoMontosPorMoneda(_resumenPeriodo.total)}',
+                  style: AppTexto.titulo),
+              const SizedBox(height: 4),
+              Text(
+                  'Subtotal Suplementos: '
+                  '${textoMontosPorMoneda(_resumenPeriodo.suplementos)} · '
+                  'Subtotal Servicios: '
+                  '${textoMontosPorMoneda(_resumenPeriodo.servicios)}',
+                  style: AppTexto.cuerpo),
+            ],
             // DES-TI-04: el párrafo de reglas (3 líneas
             // permanentes) se pliega tras este botón; los
             // totales — el dato — se quedan siempre.
@@ -927,8 +935,13 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     }
     final id = const Uuid().v4();
     final ts = isoHabana(ahoraHabana());
-    final db = await LocalDb.instance.db;
-    await db.transaction((txn) async {
+    // 1.39 G-A-42: red de error espejo de _anularManual
+    // (136-761): el diálogo ya cerró; si la escritura local
+    // falla, se avisa en vez de morir en silencio (el dueño
+    // podía duplicar la compra al reintentar sin saber).
+    try {
+      final db = await LocalDb.instance.db;
+      await db.transaction((txn) async {
       await txn.insert('compras', {
         'id': id,
         'tipo': tipo,
@@ -957,7 +970,14 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
         },
         txn: txn,
       );
-    });
+      });
+    } catch (e) {
+      AppLog.error('centro_compras', 'registrar_fallo', d: '$e');
+      if (!context.mounted) return;
+      mostrarSnack(context, 'No se pudo registrar la compra.',
+          significado: SignificadoChip.error);
+      return;
+    }
     if (!context.mounted) return;
     mostrarSnack(context, 'Compra registrada', significado: SignificadoChip.exito);
     // Argón #9 (BAJO): sin push, la op quedaba estancada hasta que

@@ -232,7 +232,17 @@ class _ServiciosPreciosScreenState
       _aviso('Sin cambios');
       return;
     }
-    await _aplicarCambiosAjustes(cambios);
+    // 1.39 G-A-41: red de error (patrón de Categorías 136-759):
+    // si el guardado lanza, se avisa y el grupo SIGUE «Cambios
+    // sin guardar» (no se marca guardado ni se recarga la base).
+    try {
+      await _aplicarCambiosAjustes(cambios);
+    } catch (e) {
+      AppLog.error('servicios_precios', 'guardar_grupo_fallo',
+          d: '$e');
+      _aviso('No se pudieron guardar los precios', error: true);
+      return;
+    }
     if (!mounted) return;
     setState(() => _guardadoEn[stem] = _horaHabana());
     _aviso('Precios guardados (se sincronizarán)');
@@ -261,7 +271,15 @@ class _ServiciosPreciosScreenState
       _aviso('Sin cambios');
       return;
     }
-    await _aplicarCambiosAjustes(cambios);
+    // 1.39 G-A-41: misma red que el grupo de precios.
+    try {
+      await _aplicarCambiosAjustes(cambios);
+    } catch (e) {
+      AppLog.error('servicios_precios', 'guardar_comision_fallo',
+          d: '$e');
+      _aviso('No se pudo guardar la comisión', error: true);
+      return;
+    }
     if (!mounted) return;
     setState(() => _guardadoEn['comision'] = _horaHabana());
     _aviso('Precios guardados (se sincronizarán)');
