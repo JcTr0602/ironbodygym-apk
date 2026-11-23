@@ -19,10 +19,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/horario_gym.dart';
 import 'package:ironbody_gym/ui/primitivas.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 String _fuente(String ruta) => File(ruta).readAsStringSync();
@@ -54,6 +56,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
+    // BD real (FFI) como en lote135_slx2_horario_test: sin
+    // ella, AppLog no puede vaciar su buffer y reprograma
+    // su flush con Timers que quedan pendientes al cerrar
+    // el test de Horario.
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfiNoIsolate;
+    await LocalDb.resetParaTest();
+    await LocalDb.instance.db;
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
         url: 'http://127.0.0.1:9', publishableKey: 'dummy');
@@ -179,8 +189,10 @@ void main() {
       expect(find.byType(Switch), findsNothing,
           reason: 'solo lectura: ningún control de edición');
       // Que el timeout de la RPC (12 s) dispare antes de
-      // cerrar: si no, queda un Timer pendiente al disponer.
-      await tester.pump(const Duration(seconds: 13));
+      // cerrar y con él el Timer de flush de AppLog (3 s)
+      // que el error programa: si no, queda un Timer
+      // pendiente al disponer el árbol.
+      await tester.pump(const Duration(seconds: 20));
     });
   });
 
