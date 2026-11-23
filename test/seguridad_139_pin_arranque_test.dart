@@ -247,7 +247,7 @@ void main() {
 
   testWidgets(
       'H04-3 · minimizar durante la ventana no sella la '
-      'actividad y el bloqueo salta igual',
+      'actividad y al volver el bloqueo salta igual',
       (tester) async {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
@@ -259,7 +259,13 @@ void main() {
     await _montarHome(tester);
     // LA VENTANA: la app se minimiza antes de que la
     // revisión presente el PIN (en el orden viejo,
-    // permisos seguiría esperando la red aquí).
+    // permisos seguiría esperando la red aquí). La
+    // bajada va por su camino legal de estados (el de
+    // S-11b: inactive → hidden → paused).
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding
         .handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump();
@@ -270,14 +276,61 @@ void main() {
             'renueva la actividad: la sesión sigue vencida '
             'y el bypass de H-04 no existe');
 
-    // Al volver, el candado salta: la inactividad sigue
-    // vencida (60 min > 15).
+    // LA VUELTA. (En el arnés, con el ciclo de vida en
+    // paused la asincronía de plataforma no avanza y la
+    // revisión queda congelada a mitad — en el teléfono
+    // las lecturas locales terminan en segundo plano y
+    // la pantalla ya está puesta al volver; en ambos
+    // mundos es la vuelta la que deja el candado a la
+    // vista, y eso es lo que se fija aquí.) La subida
+    // también va por su camino legal (hidden → inactive
+    // → resumed): el salto directo paused → resumed lo
+    // rechaza el propio framework.
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await jornadaEsperar(tester, find.byType(PinLockScreen));
     expect(find.byType(PinLockScreen), findsOneWidget,
-        reason: 'el bloqueo no se eludió minimizando');
+        reason: 'el bloqueo no se eludió minimizando: '
+            'la inactividad sigue vencida (60 min > 15)');
+    // Ni siquiera con el PIN ya en pantalla se selló
+    // por detrás: la revisión del arranque, al ver el
+    // bloqueo puesto por la revisión de la vuelta, no
+    // renueva la ventana bajo un PIN sin resolver.
+    final selloConPin = await tester.runAsync(
+        () => PerfilService.instance.getUltimaActividad());
+    expect(selloConPin, selloViejo,
+        reason: 'con el PIN en pantalla no hay actividad '
+            'que sellar, venga la revisión de donde venga');
+
     await _teclearPin(tester);
     await jornadaDrenar(tester, vueltas: 6);
     expect(find.byType(PinLockScreen), findsNothing);
+    expect(find.byKey(const ValueKey('velo-arranque')),
+        findsNothing,
+        reason: 'la secuencia del arranque completó: el '
+            'velo cayó');
+    // Cierre del guion: la app vuelve a segundo plano
+    // por su camino legal. No es decorado: el observador
+    // de ciclo de vida de supabase_flutter arranca al
+    // `resumed` un temporizador periódico de refresco de
+    // sesión (10 s, GoTrue) que solo se detiene al pasar
+    // a segundo plano; un test que termina en primer
+    // plano lo deja pendiente y la invariante del
+    // framework («A Timer is still pending») caza el
+    // CIERRE, no la conducta. Diagnosticado con zona
+    // espía de temporizadores en este carril; S-11b no
+    // lo veía porque sus guiones terminan minimizados.
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
     await jornadaCerrarCascara(tester);
   });
 }
