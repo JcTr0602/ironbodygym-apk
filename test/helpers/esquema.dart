@@ -209,8 +209,8 @@ Future<void> revertirBDaV24(Database db) async {
   await db.execute('PRAGMA user_version = 24');
 }
 
-/// Revierte una BD en v75 (instalación limpia) al esquema v62:
-/// deshace SOLO los deltas de ESQUEMA de la cadena v63–v75 y
+/// Revierte una BD en v77 (instalación limpia) al esquema v62:
+/// deshace SOLO los deltas de ESQUEMA de la cadena v63–v77 y
 /// fija user_version=62, para que el test de paridad ejercite
 /// esa cadena entera en una sola comparación (X2-01 del Yunque
 /// exhaustivo 1.37: la cadena no se revertía ni se comparaba
@@ -234,6 +234,8 @@ Future<void> revertirBDaV24(Database db) async {
 /// - v75: los cuatro índices del espejo pagos (el paso los
 ///   garantiza vía _crearIndicesPagosSiExiste; se sueltan los
 ///   cuatro para que la cadena los recree).
+/// - v77: tabla espejo_entregas_efectivo_usd (+ su índice
+///   _seq), vía _crearTablaEspejoEntregasUsd.
 Future<void> revertirBDaV62(Database db) async {
   // v64 + v71: columnas de comprobantes_pago.
   await db.execute(
@@ -278,5 +280,12 @@ Future<void> revertirBDaV62(Database db) async {
   // v78 (1.39, G-F-01): columna e índice entregado_dia de pagos.
   await db.execute('DROP INDEX IF EXISTS idx_pagos_entregado_dia');
   await db.execute('ALTER TABLE pagos DROP COLUMN entregado_dia');
+  // v77 (H-10b, Argón 1.38): sin soltar la tabla USD, el
+  // CREATE TABLE IF NOT EXISTS del paso v77 era un no-op
+  // sobre la BD revertida y la cadena de paridad nunca
+  // ejercitaba ese paso.
+  await db.execute(
+      'DROP INDEX IF EXISTS idx_espejo_entregas_efectivo_usd_seq');
+  await db.execute('DROP TABLE IF EXISTS espejo_entregas_efectivo_usd');
   await db.execute('PRAGMA user_version = 62');
 }

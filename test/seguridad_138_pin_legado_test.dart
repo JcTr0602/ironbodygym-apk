@@ -22,6 +22,11 @@
 /// (no resucita, no se vuelve a curar ni a marcar), la
 /// migración de un guardado sano es mudanza, y el
 /// borrado a secas también alcanza las dos claves.
+///
+/// H-13b (Argón 1.38): la misma doctrina al FIJAR un
+/// PIN nuevo — setPinHash con valor dejaba viva la
+/// legada, y su hash viejo podía resucitar si la clave
+/// nueva desaparecía por otra vía.
 library;
 
 import 'dart:convert';
@@ -143,6 +148,28 @@ void main() {
         reason: 'el PIN migrado entra como siempre');
     expect(await perfil.autocurarPinDanado(), isFalse,
         reason: 'lo sano no se cura');
+  });
+
+  test('H-13b · setPinHash con valor nuevo borra '
+      'también la legada: el hash viejo no resucita',
+      () async {
+    final perfil = PerfilService.instance;
+    final p = await SharedPreferences.getInstance();
+    // La legada conserva un hash viejo (el roto de la
+    // 1.35/1.36 sirve de «viejo») y se fija un PIN nuevo
+    // por la vía normal.
+    await p.setString(claveLegada, guardadoLiteralRoto);
+    final nuevo = await perfil.hashPinNuevo('4321');
+    await perfil.setPinHash(nuevo);
+    expect(p.getString(claveNueva), nuevo);
+    expect(p.getString(claveLegada), isNull,
+        reason: 'fijar un PIN nuevo mueve el guardado: '
+            'la legada no conserva el hash viejo');
+    expect(await perfil.getPinHash(), nuevo,
+        reason: 'la lectura devuelve el PIN nuevo, no '
+            'el viejo de la legada');
+    expect(await perfil.verificarPin('4321'), isTrue,
+        reason: 'el PIN nuevo entra como siempre');
   });
 
   test('P2-M1 · setPinHash(null) borra las DOS claves',

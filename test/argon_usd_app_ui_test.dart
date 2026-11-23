@@ -93,6 +93,10 @@ Future<void> _bdVacia() async {
     'liquidaciones_caja',
     'entregas_efectivo',
     'espejo_entregas_efectivo',
+    // H-15 (Argón 1.38): la tabla USD real también se
+    // limpia; sin esto, al sembrar en ella las filas se
+    // filtrarían entre tests.
+    'espejo_entregas_efectivo_usd',
   ]) {
     await db.delete(t);
   }
@@ -156,8 +160,14 @@ Future<void> _sembrarPagoCup() async {
 
 /// Una recogida USD ya sincronizada, tal como baja al
 /// espejo (resto entero, sin ids: anticipada pura).
+/// H-15 (Argón 1.38): siembra en la tabla USD real,
+/// `espejo_entregas_efectivo_usd` — antes caía en la
+/// tabla CUP con 'moneda': 'USD' en el payload y la
+/// batería pasaba sin tocar jamás la lectura del
+/// espejo USD de producción.
 Future<void> _sembrarEspejoEntregaUsd(double monto, String uuid) async {
-  await LocalDb.instance.upsertMirror('espejo_entregas_efectivo', 9001, {
+  await LocalDb.instance
+      .upsertMirror('espejo_entregas_efectivo_usd', 9001, {
     'op_uuid': uuid,
     'entrenador_telegram_id': _tid,
     'monto_entregado': monto,

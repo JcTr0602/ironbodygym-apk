@@ -635,6 +635,10 @@ class TarjetaWaProducto extends StatelessWidget {
         const SizedBox(height: 14),
         Text(
           nombre,
+          // H-13a (Argón 1.38): el lienzo del póster es
+          // fijo; sin tope, un nombre largo desbordaba.
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: Colors.white,
             fontSize: 22,
@@ -646,6 +650,8 @@ class TarjetaWaProducto extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             presentacion.trim(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style:
                 const TextStyle(color: _textoSuaveWa, fontSize: 13),
           ),
