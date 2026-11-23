@@ -84,6 +84,11 @@ class _NominaScreenState extends State<NominaScreen> {
   Map<String, MesLibroAdelantos> _libroMes = {};
   Map<String, List<Map<String, dynamic>>> _eventosAdelantos = {};
   Map<String, bool> _nominaLiquidadaMes = {};
+  // 1.39 (G-A-26): de las liquidadas, cuáles SOLO constan
+  // por la op aún en cola de este teléfono (sin espejo ni
+  // op aplicada): su chip se rotula «Marcada como pagada ·
+  // se sincronizará», no «✓ nómina pagada».
+  Map<String, bool> _nominaPendienteSyncMes = {};
   // 1.32 (H-DIN-1, cerrojo (b)): la foto de liquidación (fila
   // del espejo u op local) de cada entrenador liquidado, para
   // que su tarjeta pinte las cifras CONGELADAS con las que se
@@ -205,6 +210,18 @@ class _NominaScreenState extends State<NominaScreen> {
           telegramId: persona.telegramId,
         );
       }
+      // 1.39 (G-A-26): el respaldo real de cada liquidación
+      // (confirmada en el servidor vs solo encolada aquí),
+      // para rotular el chip sin afirmar lo no aplicado.
+      final pendientesSync = <String, bool>{};
+      for (final e in foto.liquidadas.entries) {
+        if (e.value != true) continue;
+        final persona = foto.personas[e.key];
+        if (persona == null) continue;
+        pendientesSync[e.key] = await AdelantosService.instance
+                .estadoLiquidacionNomina(pref, persona.id) ==
+            EstadoLiquidacionNomina.pendienteSync;
+      }
       // #7 (Argón nómina): el doble chequeo era redundante.
       // (M2-A A4) y si una carga más nueva ya arrancó, esta
       // foto vieja no pisa su estado.
@@ -215,6 +232,7 @@ class _NominaScreenState extends State<NominaScreen> {
         _libroMes = foto.libroMes;
         _eventosAdelantos = foto.eventosPorEnt;
         _nominaLiquidadaMes = foto.liquidadas;
+        _nominaPendienteSyncMes = pendientesSync;
         _fotosLiquidadas = fotosLiq;
         _confirmacionMes = foto.confirmaciones;
         _clientesPagados = clientesPagados;
@@ -811,9 +829,18 @@ class _NominaScreenState extends State<NominaScreen> {
                       Text(nombre, style: AppTexto.subtitulo),
                 ),
                 if (liquidada)
-                  const ChipEstado.semantico(
-                    texto: '✓ nómina pagada',
-                    significado: SignificadoChip.exito,
+                  // 1.39 (G-A-26): si la liquidación solo
+                  // consta por la op en cola de este
+                  // teléfono, el chip lo dice: marcada, a la
+                  // espera de sincronizar — no pagada ya en
+                  // el servidor.
+                  ChipEstado.semantico(
+                    texto: (_nominaPendienteSyncMes[ent] ?? false)
+                        ? 'Marcada como pagada · se sincronizará'
+                        : '✓ nómina pagada',
+                    significado: (_nominaPendienteSyncMes[ent] ?? false)
+                        ? SignificadoChip.alerta
+                        : SignificadoChip.exito,
                   ),
               ],
             ),
@@ -1560,6 +1587,18 @@ class _NominaScreenState extends State<NominaScreen> {
                       adelantos: adelantosF,
                       deudaEntrante: deudaF,
                     );
+                    // 1.39 (G-A-26): liquidarNomina solo
+                    // ENCOLA la op (el push va en segundo
+                    // plano, sin await): el respaldo real de
+                    // la liquidación en este instante es «en
+                    // cola», y el diálogo de abajo se rotula
+                    // con ese estado, no como hecho del
+                    // servidor.
+                    final estadoLiq = await AdelantosService
+                        .instance
+                        .estadoLiquidacionNomina(pref, personaF.id);
+                    final liqPendienteSync = estadoLiq ==
+                        EstadoLiquidacionNomina.pendienteSync;
                     if (mounted) {
                       // 1.28 (M3-B1): el resumen LISTO PARA
                       // ENVIAR, armado con las cifras FRESCAS
@@ -1593,9 +1632,33 @@ class _NominaScreenState extends State<NominaScreen> {
                       await showDialog<void>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          title: const Text('Nómina pagada ✓'),
+                          // 1.39 (G-A-26): con la op aún en
+                          // cola, el título dice el estado
+                          // local real; «Nómina pagada ✓»
+                          // solo si ya consta aplicada o
+                          // espejada al abrir el diálogo.
+                          title: Text(liqPendienteSync
+                              ? 'Marcada como pagada · se sincronizará'
+                              : 'Nómina pagada ✓'),
                           content: SingleChildScrollView(
-                            child: SelectableText(textoResumen),
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (liqPendienteSync) ...[
+                                  const Text(
+                                      'La liquidación quedó marcada '
+                                      'en este teléfono: se '
+                                      'sincronizará en cuanto haya '
+                                      'conexión y aún no consta '
+                                      'aplicada en el servidor.'),
+                                  const SizedBox(
+                                      height: AppEspacio.sm),
+                                ],
+                                SelectableText(textoResumen),
+                              ],
+                            ),
                           ),
                           actions: [
                             TextButton(
