@@ -235,6 +235,11 @@ class NominaCalc {
   /// la compra) y un cobro de 0 CUP tampoco (regalo, ajuste),
   /// tampoco en personalizados ni ofertas. El monto se parsea
   /// tolerante (num o String numérico).
+  ///
+  /// 1.39 (G-B-02): el filtro por método excluye también la
+  /// cortesía, junto a la promo — paridad con el servidor
+  /// (`pagaron_mes_canonico`): un regalo no es una mensualidad
+  /// pagada aunque una fila fantasma le pusiera monto.
   static bool esPagoMensualidad(Map<String, dynamic> p) {
     // N-1 (1.22, blindaje): un pago anulado/eliminado nunca
     // cuenta como mensualidad (misma tolerancia de tipos que
@@ -251,7 +256,14 @@ class NominaCalc {
     }
     var periodo = '${p['periodo'] ?? 'mensual'}';
     if (periodo.isEmpty) periodo = 'mensual';
-    if (p['metodo'] == 'promo') return false;
+    // 1.39 (G-B-02, gemela de la tanda de servidor): la
+    // cortesía tampoco genera comisión — es un regalo, no
+    // una mensualidad pagada, tenga el monto que tenga la
+    // fila (el juez del servidor, pagaron_mes_canonico,
+    // excluye ambos métodos desde la misma tanda).
+    if (p['metodo'] == 'promo' || p['metodo'] == 'cortesia') {
+      return false;
+    }
     final monto = montoTolerante(p['monto']);
     if (monto == null || monto <= 0) return false;
     if (periodo == 'mensual') return true;
