@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth.dart';
+import '../cliente_banco.dart';
 import '../cliente_protegido.dart';
 import '../localdb.dart';
 import 'ajustes.dart';
@@ -393,7 +394,16 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
         await prefs.setStringList(_kRecientesLupa, vigentes);
       }
       setState(() {
-        _clientes = filas;
+        // 1.39 (G-G-02): los resultados de clientes de la
+        // lupa pasan el mismo filtro del padrón ofrecido
+        // (con sesión del banco, solo clientes de prueba).
+        // La poda de recientes de arriba sigue contra la
+        // lista COMPLETA: un reciente real no se borra del
+        // guardado, solo deja de pintarse en esta sesión
+        // (recientesClientesVisiblesLupa resuelve contra
+        // esta lista ya filtrada).
+        _clientes = padronOfrecibleBanco(filas,
+            sesionBanco: _auth.esSesionBanco);
         _recientes = vigentes;
         _cargando = false;
         _errorCarga = false;
