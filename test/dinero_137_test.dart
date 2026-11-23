@@ -105,7 +105,7 @@ void main() {
       // el titular debe decir lo mismo, no los 2000 del espejo.
       await jornadaEsperar(tester, find.text('4.000 CUP'));
       expect(find.text('4.000 CUP'), findsOneWidget);
-      expect(find.textContaining('Ef. 4000'), findsOneWidget);
+      expect(find.textContaining('Ef. 4.000'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
