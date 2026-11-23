@@ -857,6 +857,34 @@ class _ScrollHorizontalConPistaState
     );
   }
 
+  /// 1.39 (GC-07): el degradado solo no se percibía en las
+  /// capturas del banco (la pestaña cortada de Listas no
+  /// anunciaba su contador): sobre el degradado va un
+  /// chevron del color de texto secundario, que SÍ se lee
+  /// como «hay más hacia aquí». No tapa toques.
+  Widget _chevron(bool haciaDerecha, bool visible) {
+    return Positioned(
+      top: 0,
+      bottom: 0,
+      right: haciaDerecha ? 0 : null,
+      left: haciaDerecha ? null : 0,
+      width: 28,
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: AppMovimiento.corta,
+          child: Icon(
+            haciaDerecha
+                ? Icons.chevron_right_rounded
+                : Icons.chevron_left_rounded,
+            size: 20,
+            color: AppColores.textoSecundario(context),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Tras el primer frame se sabe si el contenido desborda.
@@ -871,6 +899,8 @@ class _ScrollHorizontalConPistaState
         ),
         _degradado(true, _hayMasDerecha),
         _degradado(false, widget.pistaIzquierda && _hayMasIzquierda),
+        _chevron(true, _hayMasDerecha),
+        _chevron(false, widget.pistaIzquierda && _hayMasIzquierda),
       ],
     );
   }
