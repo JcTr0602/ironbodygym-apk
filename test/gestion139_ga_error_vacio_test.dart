@@ -109,7 +109,8 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: PorCobrarScreen()));
       await jornadaDrenar(tester, vueltas: 10);
-      expect(find.text('Vencidos no se pudo cargar'), findsOneWidget);
+      expect(find.textContaining('Vencidos no se pudo cargar'),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -365,7 +366,8 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: DashboardScreen()));
       await jornadaDrenar(tester, vueltas: 12);
-      expect(find.text('No se pudo cargar el panel'), findsNothing);
+      expect(find.textContaining('No se pudo actualizar el panel'),
+          findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -380,7 +382,8 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: DashboardScreen()));
       await jornadaDrenar(tester, vueltas: 12);
-      expect(find.text('No se pudo cargar el panel'), findsNothing);
+      expect(find.textContaining('No se pudo actualizar el panel'),
+          findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -394,7 +397,8 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: DashboardScreen()));
       await jornadaDrenar(tester, vueltas: 12);
-      expect(find.text('No se pudo cargar el panel'), findsOneWidget);
+      expect(find.textContaining('No se pudo actualizar el panel'),
+          findsOneWidget);
       expect(find.text('Reintentar'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
