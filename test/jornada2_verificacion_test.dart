@@ -254,8 +254,11 @@ void main() {
       // El badge de texto largo está en el árbol (su texto
       // puede ir con elipsis visual, el widget conserva el
       // texto completo). El texto real del chip de vencido
-      // (chipEstadoFila) es «Venció <fecha> · hace 400 días».
-      expect(find.textContaining('hace 400 días'), findsWidgets,
+      // (chipEstadoFila) es dato-primero desde la 1.36:
+      // «Hace 400 días · venció» + la fecha corta aparte
+      // (1.39, GC-03); el segmento de la frase se conserva
+      // íntegro en el widget en cualquier escalón del badge.
+      expect(find.textContaining('Hace 400 días'), findsWidgets,
           reason: 'el BadgeEstado de texto largo está pintado');
       expect(tester.takeException(), isNull,
           reason: 'la fila de Papelera con badge largo, '
@@ -290,7 +293,7 @@ void main() {
       await tester.pumpAndSettle();
       await jornadaEsperar(
           tester, find.text('Papelera Verificacion Nombre Largo Jornada'));
-      expect(find.textContaining('hace 400 días'), findsWidgets,
+      expect(find.textContaining('Hace 400 días'), findsWidgets,
           reason: 'la pantalla real pinta el badge largo');
       expect(tester.takeException(), isNull,
           reason: 'la Papelera real no desborda a 360 dp + 1.3');

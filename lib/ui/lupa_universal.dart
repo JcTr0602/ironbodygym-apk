@@ -528,11 +528,21 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
                     key: const ValueKey('lupa-resultados'),
                     children: [
                       if (clientesRes.isNotEmpty) ...[
-                        const EncabezadoSeccion(titulo: 'CLIENTES'),
+                        // 1.39 (GC-01): variante pagina — esta
+                        // lista no aporta margen horizontal y
+                        // la variante sección (horizontal 0)
+                        // dejaba el rótulo pegado al borde
+                        // (x=0) mientras el buscador y las
+                        // filas viven a 16.
+                        const EncabezadoSeccion(
+                            titulo: 'CLIENTES',
+                            variante: VarianteEncabezado.pagina),
                         for (final c in clientesRes) _filaCliente(c),
                       ],
                       if (funcionesRes.isNotEmpty) ...[
-                        const EncabezadoSeccion(titulo: 'HERRAMIENTAS'),
+                        const EncabezadoSeccion(
+                            titulo: 'HERRAMIENTAS',
+                            variante: VarianteEncabezado.pagina),
                         for (final f in funcionesRes)
                           ListTile(
                             leading: Icon(f.icono),
@@ -606,8 +616,11 @@ class _LupaUniversalScreenState extends State<LupaUniversalScreen> {
       key: const ValueKey('lupa-recientes'),
       children: [
         // 136-581: «Borrar recientes» en el propio encabezado.
+        // 1.39 (GC-01): variante pagina, como los rótulos de
+        // resultados — la lista no aporta margen horizontal.
         EncabezadoSeccion(
           titulo: 'RECIENTES',
+          variante: VarianteEncabezado.pagina,
           accionTexto: 'Borrar recientes',
           onAccion: _borrarRecientes,
         ),

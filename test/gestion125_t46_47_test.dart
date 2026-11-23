@@ -20,23 +20,33 @@ void main() {
   test('T47: chip de vencido con fecha y días en singular/plural', () {
     final c5 = chipEstadoFila(dias: -5, pagadoHasta: '2026-10-28');
     expect(c5.estado, EstadoMembresia.vencido);
-    expect(c5.texto, 'Hace 5 días · venció 28/10/2026');
+    // 1.39 (GC-03): la fecha del chip va corta (dd/mm, sin
+    // año — el año vive en la ficha) y APARTE de la frase:
+    // el badge la pinta como segmento fijo que nunca se
+    // recorta.
+    expect(c5.texto, 'Hace 5 días · venció');
+    expect(c5.fecha, '28/10');
     final c1 = chipEstadoFila(dias: -1, pagadoHasta: '2026-11-04');
-    expect(c1.texto, 'Hace 1 día · venció 04/11/2026');
+    expect(c1.texto, 'Hace 1 día · venció');
+    expect(c1.fecha, '04/11');
   });
 
   test('T47: chip de hoy, por vencer y al día', () {
     final hoy = chipEstadoFila(dias: 0, pagadoHasta: '2026-11-05');
     expect(hoy.estado, EstadoMembresia.porVencer);
-    expect(hoy.texto, 'Vence hoy · 05/11/2026');
+    expect(hoy.texto, 'Vence hoy ·');
+    expect(hoy.fecha, '05/11');
     final en4 = chipEstadoFila(dias: 4, pagadoHasta: '2026-11-09');
     expect(en4.estado, EstadoMembresia.porVencer);
-    expect(en4.texto, 'En 4 días · vence 09/11/2026');
+    expect(en4.texto, 'En 4 días · vence');
+    expect(en4.fecha, '09/11');
     final en1 = chipEstadoFila(dias: 1, pagadoHasta: '2026-11-06');
-    expect(en1.texto, 'En 1 día · vence 06/11/2026');
+    expect(en1.texto, 'En 1 día · vence');
+    expect(en1.fecha, '06/11');
     final alDia = chipEstadoFila(dias: 20, pagadoHasta: '2026-11-25');
     expect(alDia.estado, EstadoMembresia.alDia);
-    expect(alDia.texto, 'Al día · vence 25/11/2026');
+    expect(alDia.texto, 'Al día · vence');
+    expect(alDia.fecha, '25/11');
   });
 
   test('T47: sin fecha es SIN PAGOS gris, nunca «al día»', () {

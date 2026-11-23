@@ -106,7 +106,11 @@ void main() {
     test('136-233: el vencido abre con el dato de urgencia', () {
       final c = chipEstadoFila(dias: -12, pagadoHasta: '2026-11-05');
       expect(c.texto, startsWith('Hace 12 días'));
-      expect(c.texto, contains('venció 05/11/2026'));
+      // 1.39 (GC-03): la fecha del chip va corta (dd/mm,
+      // sin año — el año vive en la ficha) y APARTE de la
+      // frase: el badge la pinta como segmento fijo.
+      expect(c.texto, 'Hace 12 días · venció');
+      expect(c.fecha, '05/11');
       final p = chipEstadoFila(dias: 2, pagadoHasta: '2026-11-19');
       expect(p.texto, startsWith('En 2 días'));
     });

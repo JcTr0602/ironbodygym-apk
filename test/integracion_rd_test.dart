@@ -294,8 +294,12 @@ void main() {
       // 1.36 (136-233): el chip compone dato-primero
       // («Hace N días · venció …»); la fuente ya no trae
       // el «Venció » inicial que este test fijaba.
+      // 1.39 (GC-03): la frase va SIN la fecha («Hace N días
+      // · venció») y la fecha viaja aparte, en corto
+      // (fmtFechaCorta), como segmento fijo de BadgeEstado.
       expect(buscar.contains('Hace '), isTrue);
-      expect(buscar.contains('venció '), isTrue);
+      expect(buscar.contains('· venció'), isTrue);
+      expect(buscar.contains('fmtFechaCorta'), isTrue);
       expect(buscar.contains('Vence '), isTrue);
     });
 
