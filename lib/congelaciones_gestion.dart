@@ -225,6 +225,50 @@ class CongelacionesService {
     return [for (final f in r.datos) if (f.clienteId == clienteId) f];
   }
 
+  /// (1.39 G-A-57) Las congelaciones APROBADAS de un cliente
+  /// según el espejo, con el triestado de la casa: ok=false
+  /// es FALLO de lectura, jamás «no tiene ninguna». Quien
+  /// descongela por la vía legada (cambiar_estado) decide
+  /// con esto si primero hay que cerrar la pausa: sin poder
+  /// comprobarlo no se puede afirmar «descongelado».
+  Future<({bool ok, List<CongelacionGestion> datos})>
+      aprobadasDeCliente(int clienteId) async {
+    final r = await leerEspejo();
+    if (!r.ok) return (ok: false, datos: const <CongelacionGestion>[]);
+    return (
+      ok: true,
+      datos: [
+        for (final f in r.datos)
+          if (f.clienteId == clienteId && f.esAprobada) f,
+      ],
+    );
+  }
+
+  /// (1.39 G-A-57) Cierra por la vía oficial
+  /// (admin_cerrar_congelacion, la misma RPC de la bandeja
+  /// y de la ficha) TODAS las aprobadas de la lista, en
+  /// orden. La RPC es idempotente: una ya cerrada o ya
+  /// terminada devuelve ok con ya_cerrada/ya_terminada y
+  /// cuenta como cerrada. Al primer rechazo devuelve
+  /// ok=false con la causa y el conteo de las ya cerradas:
+  /// quien llama NO debe seguir con su vía (el estado
+  /// legado) si esto sale mal — la pausa seguiría viva y
+  /// materializaría sus días sobre un cliente ya activo.
+  Future<({bool ok, int cerradas, String? error})> cerrarAprobadas(
+    List<CongelacionGestion> aprobadas, {
+    required String cerradoPorNombre,
+  }) async {
+    var n = 0;
+    for (final f in aprobadas) {
+      final res = await cerrar(id: f.id, cerradoPorNombre: cerradoPorNombre);
+      if (res['ok'] != true) {
+        return (ok: false, cerradas: n, error: '${res['error'] ?? ''}');
+      }
+      n++;
+    }
+    return (ok: true, cerradas: n, error: null);
+  }
+
   /// Clientes con pausa EN CURSO hoy según el espejo. En el
   /// teléfono de un entrenador el espejo está vacío por
   /// diseño (prohibido): el conjunto sale vacío y sus
