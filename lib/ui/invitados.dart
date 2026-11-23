@@ -592,39 +592,78 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// ajustar clave ni eliminar en masa.
   Widget _barraLote() {
     final esDueno = AuthService().isOwner;
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 8,
-              offset: const Offset(0, -2)),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppEspacio.sm, vertical: AppEspacio.sm),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          if (esDueno)
-            TextButton.icon(
-              onPressed: () => _confirmarLote('plus_cortesia'),
-              icon: const Icon(Icons.star_rounded, size: 18),
-              label: const Text('Dar Plus'),
+    // 1.39 (campo, Jc 2026-11-22): la barra de lote deja de
+    // ser una franja a todo ancho pegada al Dock (mismo
+    // grafito que él, sombra negra al 8 % invisible sobre
+    // pizarra, sin SafeArea) y pasa a ser una pieza flotante
+    // de la casa, con la anatomía de las celdas del Dock
+    // (icono sobre etiqueta, etiqueta que se encoge con
+    // FittedBox): la fila anterior de TextButton.icon
+    // DESBORDABA a 360 dp con las tres acciones del dueño
+    // (medido: su Row pedía ~390 dp reales). Mismas
+    // acciones, mismos iconos, mismos destinos.
+    final colorAccion = Theme.of(context).colorScheme.primary;
+    Widget celda(IconData icono, String etiqueta, VoidCallback alTocar) {
+      return Expanded(
+        child: Semantics(
+          button: true,
+          label: etiqueta,
+          child: InkWell(
+            onTap: alTocar,
+            borderRadius: BorderRadius.circular(AppRadio.lg),
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(vertical: AppEspacio.sm),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icono, size: 20, color: colorAccion),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      etiqueta,
+                      style: AppTexto.etiqueta.copyWith(
+                          color: colorAccion,
+                          fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          if (esDueno)
-            TextButton.icon(
-              onPressed: () => _confirmarLote('plus_quitar'),
-              icon: const Icon(Icons.star_border_rounded, size: 18),
-              label: const Text('Quitar Plus'),
-            ),
-          TextButton.icon(
-            onPressed: () => _confirmarLote('vida_extender'),
-            icon: const Icon(Icons.event_available_rounded, size: 18),
-            label: const Text('Extender vida'),
           ),
-        ],
+        ),
+      );
+    }
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+            AppEspacio.sm, AppEspacio.lg, AppEspacio.sm),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardColor,
+            borderRadius: BorderRadius.circular(AppRadio.lg),
+            border: Border.all(color: AppColores.borde(context)),
+            boxShadow: AppElevacion.sombra(context, 2),
+          ),
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.sm, vertical: AppEspacio.xs),
+          child: Row(
+            children: [
+              if (esDueno)
+                celda(Icons.star_rounded, 'Dar Plus',
+                    () => _confirmarLote('plus_cortesia')),
+              if (esDueno)
+                celda(Icons.star_border_rounded, 'Quitar Plus',
+                    () => _confirmarLote('plus_quitar')),
+              celda(Icons.event_available_rounded, 'Extender vida',
+                  () => _confirmarLote('vida_extender')),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -910,20 +949,31 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         .copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
-                TextButton(
-                  onPressed: () => setState(() {
-                    // 136-700: el tope de 50 cuenta la
-                    // selección PREVIA (antes: 30 previos +
-                    // 50 cargados = 80).
-                    final hueco = 50 - _seleccion.length;
-                    if (hueco > 0) {
-                      _seleccion.addAll([
-                        for (final i in _listaVisible.take(hueco))
-                          i.id,
-                      ]);
-                    }
-                  }),
-                  child: const Text('Seleccionar los cargados'),
+                // 1.39 (campo): el botón va en Flexible con
+                // elipsis — la fila desbordaba a 360 dp (el
+                // contador es Expanded pero el botón pedía
+                // su ancho intrínseco siempre).
+                Flexible(
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      // 136-700: el tope de 50 cuenta la
+                      // selección PREVIA (antes: 30 previos +
+                      // 50 cargados = 80).
+                      final hueco = 50 - _seleccion.length;
+                      if (hueco > 0) {
+                        _seleccion.addAll([
+                          for (final i in _listaVisible.take(hueco))
+                            i.id,
+                        ]);
+                      }
+                    }),
+                    child: const Text(
+                      'Seleccionar los cargados',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
                 IconButton(
                   tooltip: 'Salir de la selección',
@@ -933,7 +983,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               ],
             ),
           ),
-        if (widget.embebido)
+        // 1.39 (campo): durante la selección la fila
+        // descriptiva se COLAPSA (regla de la casa: cero
+        // espacios competidos) — mandan la barra de
+        // selección y la lista; la fila vuelve al salir de
+        // la selección, con sus acciones intactas.
+        if (widget.embebido && !_modoSeleccion)
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
@@ -951,7 +1006,21 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             ),
           ),
         if (!_offline)
-          SingleChildScrollView(
+          // 1.39 (campo): la fila de filtros lleva el
+          // degradado de la casa (el de Actividad desde
+          // 1.3.5: «nunca chips mutilados sin pista visual
+          // de scroll») — antes el chip que caía en el borde
+          // se cortaba en seco, sin señal de que hubiera
+          // más filtros a la derecha.
+          ShaderMask(
+            shaderCallback: (rect) => const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [Colors.black, Colors.black, Colors.transparent],
+              stops: [0.0, 0.88, 1.0],
+            ).createShader(rect),
+            blendMode: BlendMode.dstIn,
+            child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -1000,6 +1069,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     ),
                   ),
               ],
+            ),
             ),
           ),
         // DES-FL-05: «Limpiar caducados» vive en la cabecera
@@ -1263,7 +1333,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   onRefresh: _cargar,
                   child: ListView.builder(
                     controller: _scroll,
-                    padding: const EdgeInsets.all(AppEspacio.lg),
+                    // 1.39: el margen derecho lo pone el
+                    // riel de letras (delimitado); la lista
+                    // solo deja un respiro de xs junto a él.
+                    padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                        AppEspacio.lg, AppEspacio.xs, AppEspacio.lg),
                     itemCount: visible.length,
                     itemBuilder: (ctx, i) {
                       final inv = visible[i];
@@ -1293,8 +1367,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             child: GestureDetector(
               onLongPress: _offline ? null : alternar,
               child: Tarjeta(
+              // 1.39 (campo): la seleccionada se TIÑE sobre
+              // su superficie (alphaBlend), no la SUSTITUYE:
+              // el naranja translúcido a pelo componía sobre
+              // la pizarra un marrón que no es de la casa y
+              // la tarjeta perdía el grafito de sus hermanas.
               color: seleccionado
-                  ? AppColores.naranja.withValues(alpha: 0.07)
+                  ? Color.alphaBlend(
+                      AppColores.naranja.withValues(alpha: 0.07),
+                      Theme.of(ctx).cardTheme.color ??
+                          AppColores.superficie(ctx))
                   : null,
               onTap: () async {
                 if (_offline) {
@@ -1488,30 +1570,70 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     ),
                   ),
                 ),
-                // v1.12.0 (A): barra de letras discreta (patrón de
-                // Buscar, Bloque 1): solo letras presentes; al tocar,
-                // salta al primer invitado de esa letra (estimación
-                // de alto de tarjeta, igual que en Buscar).
+                // 1.39 (campo): el índice deja de ser letras
+                // sueltas a ras del borde (gris fijo #9E9E9E:
+                // 2,5:1 sobre el fondo claro, suspenso) y de
+                // una Column que DESBORDABA por abajo en
+                // cuanto la lista se acortaba (selección) o
+                // había muchas letras. Ahora es un riel
+                // delimitado de la casa — superficie elevada,
+                // borde y radio — con el color de texto
+                // secundario del tema, blancos de 22 dp y
+                // scroll interno cuando no cabe entero
+                // (centrado cuando cabe). El salto por letra
+                // no cambia.
                 if (letras.isNotEmpty)
-                  SizedBox(
-                    width: 22,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (final letra
-                            in (letras.keys.toList()..sort()))
-                          GestureDetector(
-                            onTap: () => _saltarALetra(letra),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 1.5),
-                              child: Text(
-                                letra,
-                                style: AppTexto.minuscula.copyWith(color: Colors.grey),
-                              ),
+                  Padding(
+                    padding: const EdgeInsets.only(
+                        top: AppEspacio.lg,
+                        right: AppEspacio.sm,
+                        bottom: AppEspacio.lg),
+                    child: Container(
+                      width: 26,
+                      decoration: BoxDecoration(
+                        color:
+                            AppColores.superficieElevada(context),
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.md),
+                        border: Border.all(
+                            color: AppColores.borde(context)),
+                      ),
+                      child: LayoutBuilder(
+                        builder: (ctxRiel, consRiel) =>
+                            SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                                minHeight: consRiel.maxHeight),
+                            child: Column(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.center,
+                              children: [
+                                for (final letra in (letras.keys
+                                    .toList()
+                                  ..sort()))
+                                  GestureDetector(
+                                    onTap: () =>
+                                        _saltarALetra(letra),
+                                    child: SizedBox(
+                                      height: 22,
+                                      width: 26,
+                                      child: Center(
+                                        child: Text(
+                                          letra,
+                                          style: AppTexto.minuscula
+                                              .copyWith(
+                                                  color: AppColores
+                                                      .textoSecundario(
+                                                          context)),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                      ],
+                        ),
+                      ),
                     ),
                   ),
               ],
