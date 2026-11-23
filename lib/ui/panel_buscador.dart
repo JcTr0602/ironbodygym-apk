@@ -136,7 +136,7 @@ const catalogoFuncionesPanel = <FuncionPanel>[
       icono: Icons.person_search_rounded),
   FuncionPanel(
       id: 'congeladas',
-      titulo: 'Membresías congeladas',
+      titulo: 'Mensualidades congeladas',
       sinonimos: ['congelar', 'pausadas', 'congelados'],
       icono: Icons.ac_unit_rounded),
   FuncionPanel(

@@ -103,9 +103,9 @@ void main() {
       await jornadaDrenar(tester, vueltas: 10);
       // El desglose siempre contó espejo + cola (Ef. 4000);
       // el titular debe decir lo mismo, no los 2000 del espejo.
-      await jornadaEsperar(tester, find.text('4000 CUP'));
-      expect(find.text('4000 CUP'), findsOneWidget);
-      expect(find.textContaining('Ef. 4000'), findsOneWidget);
+      await jornadaEsperar(tester, find.text('4.000 CUP'));
+      expect(find.text('4.000 CUP'), findsOneWidget);
+      expect(find.textContaining('Ef. 4.000'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

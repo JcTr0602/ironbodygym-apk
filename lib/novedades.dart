@@ -548,7 +548,7 @@ const novedades = [
   ]),
   Novedad('1.0.9', [
     'Historial por entrenador: cobrado, pagos, inscripciones y pendiente',
-    '️ Congelar membresía: pausa el vencimiento (no aparece en vencidos)',
+    '️ Congelar mensualidad: pausa el vencimiento (no aparece en vencidos)',
     'Exportar Excel: clientes y pagos del mes en CSV',
   ]),
   Novedad('1.0.8', [

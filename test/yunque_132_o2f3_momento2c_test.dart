@@ -260,7 +260,7 @@ void main() {
         });
         await tester.pump(const Duration(milliseconds: 60));
         if (i >= 7 &&
-            find.text('Membresía').evaluate().isNotEmpty) {
+            find.text('Mensualidad').evaluate().isNotEmpty) {
           break;
         }
       }

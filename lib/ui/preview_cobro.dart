@@ -499,7 +499,7 @@ String textoReciboCobroWa({
       '💰 Monto: $montoTxt\n'
       '💳 Método: $metodoTxt\n'
       '📅 Período: $periodoTxt\n'
-      '✅ Tu membresía vence el $vencimientoTxt.\n'
+      '✅ Tu mensualidad vence el $vencimientoTxt.\n'
       '¡Gracias por entrenar con nosotros! 💪'
       '$lineaMensajeAutomatico';
 }

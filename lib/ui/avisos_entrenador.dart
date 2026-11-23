@@ -188,7 +188,7 @@ class _AvisosEntrenadorScreenState
         icono: Icons.campaign_rounded,
         titulo: 'No hay avisos.',
         subtitulo: 'Crea uno con el botón «Nuevo aviso»: '
-            'aparecerá en el Home de los entrenadores.',
+            'aparecerá en el Inicio de los entrenadores.',
       );
     }
     return RefrescoIron(

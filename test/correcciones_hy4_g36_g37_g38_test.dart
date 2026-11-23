@@ -180,7 +180,7 @@ void main() {
       home: const HistorialEntrenadorScreen(),
     ));
     await _drenar(tester);
-    expect(find.textContaining('2000'), findsWidgets,
+    expect(find.textContaining('2.000'), findsWidgets,
         reason: 'noviembre arranca con los 2000 de Gabriel');
     // Dos toques seguidos al mes anterior y de vuelta.
     final atras = find.byIcon(Icons.chevron_left_rounded);
@@ -189,7 +189,7 @@ void main() {
     await tester.tap(atras);
     await _drenar(tester);
     // Mes final: septiembre — sin pagos de Gabriel.
-    expect(find.textContaining('2000'), findsNothing,
+    expect(find.textContaining('2.000'), findsNothing,
         reason: 'las cifras visibles son las del mes '
             'final, no las de un mes intermedio');
     expect(find.textContaining('700'), findsNothing);
@@ -205,13 +205,13 @@ void main() {
       home: const ComparativaEntrenadoresScreen(),
     ));
     await _drenar(tester);
-    expect(find.textContaining('2000'), findsWidgets);
+    expect(find.textContaining('2.000'), findsWidgets);
     final atras = find.byTooltip('Mes anterior');
     await tester.tap(atras);
     await tester.pump(const Duration(milliseconds: 30));
     await tester.tap(atras);
     await _drenar(tester);
-    expect(find.textContaining('2000'), findsNothing,
+    expect(find.textContaining('2.000'), findsNothing,
         reason: 'septiembre no tiene los 2000 de '
             'noviembre: la fila visible es del mes final');
     expect(find.textContaining('700'), findsNothing);

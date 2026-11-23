@@ -476,7 +476,7 @@ void main() {
               sumaVentasCup: 2900,
               sumaVentasUsd: 0,
               nMovimientos: 8),
-          '3 pagos · 7500 CUP — 5 ventas · 2900 CUP');
+          '3 pagos · 7.500 CUP — 5 ventas · 2.900 CUP');
       expect(
           textoResumenMesFicha(
               nPagos: 0,
@@ -485,7 +485,7 @@ void main() {
               sumaVentasCup: 1200,
               sumaVentasUsd: 0,
               nMovimientos: 2),
-          '2 ventas · 1200 CUP');
+          '2 ventas · 1.200 CUP');
       expect(
           textoResumenMesFicha(
               nPagos: 1,
@@ -494,7 +494,7 @@ void main() {
               sumaVentasCup: 0,
               sumaVentasUsd: 0,
               nMovimientos: 1),
-          '1 pago · 2000 CUP');
+          '1 pago · 2.000 CUP');
       expect(
           textoResumenMesFicha(
               nPagos: 0,
@@ -580,7 +580,7 @@ void main() {
               key: ValueKey(id),
               clienteId: id,
               editarAlAbrir: editarAlAbrir)));
-      await _esperarVisible(tester, find.text('Membresía'));
+      await _esperarVisible(tester, find.text('Mensualidad'));
     }
 
     testWidgets('FICHA-10: el editor enseña el teléfono '
@@ -707,7 +707,7 @@ void main() {
 
       // Vencido sin teléfono: no hay botón.
       await abrirFicha(tester, 73);
-      await tester.scrollUntilVisible(find.text('Membresía'), 200,
+      await tester.scrollUntilVisible(find.text('Mensualidad'), 200,
           scrollable: find.byType(Scrollable).first);
       await _drenar(tester, vueltas: 3);
       expect(find.text('Avisar por WhatsApp'), findsNothing);
@@ -715,7 +715,7 @@ void main() {
 
       // Al día con teléfono: no hay botón.
       await abrirFicha(tester, 74);
-      await tester.scrollUntilVisible(find.text('Membresía'), 200,
+      await tester.scrollUntilVisible(find.text('Mensualidad'), 200,
           scrollable: find.byType(Scrollable).first);
       await _drenar(tester, vueltas: 3);
       expect(find.text('Avisar por WhatsApp'), findsNothing);

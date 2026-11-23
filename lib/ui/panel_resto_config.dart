@@ -192,7 +192,7 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
       // pregunta: no hay cambios sin guardar).
       _firmaCargada = _firmaActual;
       if (mounted) {
-        mostrarSnack(context, 'Ajustes guardados y sincronizados', significado: SignificadoChip.exito);
+        mostrarSnack(context, 'Ajustes guardados (se sincronizarán)', significado: SignificadoChip.exito);
       }
     } catch (e) {
       // 1.36 H-B3 (136-820): snack amable; el detalle a la

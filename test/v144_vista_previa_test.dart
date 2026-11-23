@@ -22,7 +22,7 @@ void main() {
 
     test('vencida hace 3 días (contra fecha del servidor)', () {
       final s = semaforoVistaPrevia('2026-10-18', '2026-10-21');
-      expect(s.titulo, 'MEMBRESÍA VENCIDA');
+      expect(s.titulo, 'MENSUALIDAD VENCIDA');
       expect(s.subtitulo, contains('hace 3 días'));
       expect(s.badge, 'Vencido');
     });

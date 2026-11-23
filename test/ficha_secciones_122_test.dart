@@ -111,7 +111,7 @@ void main() {
       ),
     ));
     expect(find.text('7'), findsOneWidget);
-    expect(find.text('14000'), findsOneWidget);
+    expect(find.text('14.000'), findsOneWidget);
     expect(find.text('pagos'), findsOneWidget);
     expect(find.text('CUP total'), findsOneWidget);
     expect(find.byIcon(Icons.payments_rounded), findsOneWidget);

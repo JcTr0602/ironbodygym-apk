@@ -587,43 +587,48 @@ class _CuentasPorCobrarScreenState
               children: [
                 Text(nombreCli, style: AppTexto.secundario),
                 Text(fmtFecha(fecha), style: AppTexto.secundario),
+                // 1.39 G-E-09: el monto baja al subtítulo
+                // (ver la nota del trailing): sale de la
+                // columna trailing para que el botón de
+                // 40 dp quepa sin desbordar la ranura.
+                Text(
+                    '${totalVentaRegistrado(v).toStringAsFixed(2)} $moneda',
+                    style: AppTexto.cuerpo.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: AppColores.naranja)),
                 // F2-18: antigüedad del fiado con semáforo —
                 // la fecha ya estaba y no se usaba.
                 _chipAntiguedadFiado(fecha),
               ],
             ),
             isThreeLine: true,
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                    '${totalVentaRegistrado(v).toStringAsFixed(2)} $moneda',
-                    style: AppTexto.cuerpo.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppColores.naranja)),
-                TextButton(
-                  // 136-1035: bloqueado hasta que la op
-                  // del cobro queda encolada.
-                  // Jornada 1.37 S-13: botón COMPACTO — el
-                  // TextButton por defecto (48 dp) + el monto
-                  // desbordaban la ranura trailing del
-                  // ListTile (56 dp) por 13 px a 420×800 con
-                  // Roboto real: la columna se pintaba
-                  // recortada en campo.
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(64, 32),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed:
-                      _saldando.contains((v['id'] as num?)?.toInt())
-                          ? null
-                          : () => _saldar(v),
-                  child: const Text('Cobrar'),
-                ),
-              ],
+            trailing: TextButton(
+              // 136-1035: bloqueado hasta que la op
+              // del cobro queda encolada.
+              // Jornada 1.37 S-13: botón COMPACTO — el
+              // TextButton por defecto (48 dp) + el monto
+              // desbordaban la ranura trailing del
+              // ListTile (56 dp) por 13 px a 420×800 con
+              // Roboto real: la columna se pintaba
+              // recortada en campo.
+              // 1.39 G-E-09: alto 32 → 40 dp (diana usable
+              // para una acción de dinero repetida). Con el
+              // monto en el subtítulo, el trailing es solo
+              // el botón (40 dp) y cabe en la ranura sin
+              // volver al desborde de S-13: monto + 40 dp
+              // en la columna desbordaba por 5 px (cazado
+              // por jornada137_fiado S-13 en este carril).
+              style: TextButton.styleFrom(
+                minimumSize: const Size(64, 40),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed:
+                  _saldando.contains((v['id'] as num?)?.toInt())
+                      ? null
+                      : () => _saldar(v),
+              child: const Text('Cobrar'),
             ),
           ),
         );

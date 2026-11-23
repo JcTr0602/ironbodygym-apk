@@ -3073,7 +3073,7 @@ class _FichaScreenState extends State<FichaScreen> {
         _enPausaCongelacion) {
       mostrarSnack(context,
           'Está en congelación: el vencimiento no corre. '
-          'Reanuda la membresía antes de renovar.',
+          'Reanuda la mensualidad antes de renovar.',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -3181,11 +3181,11 @@ class _FichaScreenState extends State<FichaScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => DialogoApp(
-        titulo: esCongelado ? 'Descongelar' : 'Congelar membresía',
+        titulo: esCongelado ? 'Descongelar' : 'Congelar mensualidad',
         iconoTitulo: Icons.ac_unit_rounded,
         contenido: Text(esCongelado
-            ? '¿Reactivar la membresía de ${_c?['nombre']}? Volverá a contar el vencimiento.'
-            : '¿Congelar la membresía de ${_c?['nombre']}? No aparecerá en vencidos mientras esté congelada.'),
+            ? '¿Reactivar la mensualidad de ${_c?['nombre']}? Volverá a contar el vencimiento.'
+            : '¿Congelar la mensualidad de ${_c?['nombre']}? No aparecerá en vencidos mientras esté congelada.'),
         acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -3213,8 +3213,8 @@ class _FichaScreenState extends State<FichaScreen> {
         {'estado': esCongelado ? 'activo' : 'congelado'});
     if (!mounted) return;
     mostrarSnack(context, esCongelado
-            ? 'Membresía descongelada'
-            : 'Membresía congelada', significado: SignificadoChip.exito);
+            ? 'Mensualidad descongelada'
+            : 'Mensualidad congelada', significado: SignificadoChip.exito);
     _cargar();
     SyncEngine.instance.push();
   }
@@ -3598,7 +3598,7 @@ class _FichaScreenState extends State<FichaScreen> {
                               padding: EdgeInsets.only(
                                   bottom: AppEspacio.xs),
                               child: Text(
-                                'Membresía en congelación · el vencimiento no corre',
+                                'Mensualidad en congelación · el vencimiento no corre',
                                 style: AppTexto.secundario,
                               ),
                             ),
@@ -4441,7 +4441,7 @@ class _FichaScreenState extends State<FichaScreen> {
                           crossAxisAlignment:
                               CrossAxisAlignment.start,
                           children: [
-                            const Text('Membresía',
+                            const Text('Mensualidad',
                                 style: AppTexto.titulo),
                             const SizedBox(
                                 height: AppEspacio.sm),

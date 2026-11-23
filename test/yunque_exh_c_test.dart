@@ -218,7 +218,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(
-          find.text('La lista de membresías congeladas solo la '
+          find.text('La lista de mensualidades congeladas solo la '
               've el dueño.'),
           findsOneWidget);
       expect(find.text('Carlos Congelado'), findsNothing,

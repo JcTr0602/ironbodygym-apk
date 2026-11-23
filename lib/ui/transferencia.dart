@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../localdb.dart';
+import '../negocio.dart' show lineaMensajeAutomatico;
 import 'componentes.dart';
 import 'diseno.dart';
 
@@ -139,10 +140,13 @@ String mensajeDatosTransferencia({
   // la cifra con el entrenador.
   final montoParte =
       montoTxt.trim().isEmpty ? '' : ' ($montoTxt CUP)';
+  // 1.39 G-E-04: todo mensaje automático al cliente cierra con
+  // la línea oficial (regla de Jc 2026-11-01).
   return 'Iron Body Gym: paga tu mensualidad$montoParte por '
       'Transfermóvil/Enzona $destino$titularTxt. '
       '${movilTxt}IMPORTANTE: activa la opción para que se vea '
-      'tu número y así verificamos el pago.';
+      'tu número y así verificamos el pago.'
+      '$lineaMensajeAutomatico';
 }
 
 /// 1.37 (137-15, CAMPO-G1): la tarjeta de SOLO LECTURA

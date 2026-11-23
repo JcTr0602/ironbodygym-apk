@@ -249,7 +249,7 @@ void main() {
   group('136-318 · higiene de composición', () {
     test('fmtMontoConMoneda une cifra y moneda con espacio duro', () {
       final s = fmtMontoConMoneda(1400, 'CUP');
-      expect(s, '1400\u00A0CUP');
+      expect(s, '1.400\u00A0CUP');
       expect(s.contains('\u00A0'), isTrue);
       expect(s.contains(' CUP'), isFalse,
           reason: 'sin espacio ordinario entre cifra y moneda');

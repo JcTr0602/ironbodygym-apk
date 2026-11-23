@@ -12,6 +12,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../errores_sync.dart';
 import '../mediciones_cliente.dart';
 import '../negocio.dart' show fmtFecha;
 import '../permisos_entrenador.dart';
@@ -231,7 +232,7 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
       }
     } catch (e) {
       if (mounted) {
-        mostrarSnack(context, e.toString().replaceFirst('Exception: ', ''), significado: SignificadoChip.error);
+        mostrarSnack(context, mensajeErrorAmable(e), significado: SignificadoChip.error);
       }
     }
   }

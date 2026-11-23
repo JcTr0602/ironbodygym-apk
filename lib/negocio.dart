@@ -926,12 +926,22 @@ String fmtMonto(dynamic m) {
   final absC = centavos.abs();
   final entero = absC ~/ 100;
   final dec = absC % 100;
-  if (dec == 0) return '$signo$entero';
+  // 1.39 G-E-01: formato de la casa — miles agrupados de 3 en 3
+  // con '.' y decimales con ',': 20800 → «20.800»,
+  // 1133.33 → «1.133,33», 100.5 → «100,5».
+  final enteroTxt = entero.toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < enteroTxt.length; i++) {
+    if (i > 0 && (enteroTxt.length - i) % 3 == 0) buf.write('.');
+    buf.write(enteroTxt[i]);
+  }
+  final enteroFmt = buf.toString();
+  if (dec == 0) return '$signo$enteroFmt';
   var decS = dec.toString().padLeft(2, '0');
   while (decS.endsWith('0')) {
     decS = decS.substring(0, decS.length - 1);
   }
-  return '$signo$entero.$decS';
+  return '$signo$enteroFmt,$decS';
 }
 
 /// v1.4.6: línea «Cobró: …» del historial de pagos de la ficha
