@@ -782,6 +782,40 @@ class AuthService {
   static bool esDelDueno(int? tid) =>
       tid != null && tid == telegramIdDueno;
 
+  /// G-G-02 (1.39): la identidad de la cuenta del BANCO
+  /// de pruebas («Prueba Banco», trainers.user_id −1003,
+  /// telegram_id −1003, dispositivo 1003, login
+  /// «pruebabanco») como DATO, junto a la del dueño: la
+  /// app la reconoce para pintarse en modo prueba
+  /// (franja «CUENTA DE PRUEBA» + padrón ofrecido
+  /// recortado a los clientes «Prueba Banco …»). La
+  /// barrera REAL sigue en el servidor (_barrera_banco);
+  /// esto es solo la cara, para que una corrida del
+  /// banco no encole ni por error ops contra clientes
+  /// reales que el puente rebotaría.
+  static const int telegramIdBanco = -1003;
+  static const String usernameBanco = 'pruebabanco';
+
+  /// G-G-02: ¿este telegram_id es el del banco de
+  /// pruebas? Puro, como esDelDueno. Un id negativo
+  /// nunca es un usuario real (regla de la identidad
+  /// de escritura del banco).
+  static bool esTelegramBanco(int? tid) =>
+      tid != null && tid == telegramIdBanco;
+
+  /// G-G-02: ¿la sesión viva es la del banco de
+  /// pruebas? Basta UNA de las dos señales (OR): si la
+  /// cuenta del banco se recreara sin una de ellas
+  /// (p. ej. metadatos sin telegram_id), la otra la
+  /// sigue reconociendo. Un falso positivo exigiría que
+  /// una cuenta real se llamara «pruebabanco» (el login
+  /// lo asigna el servidor al crear la cuenta) o
+  /// tuviera telegram_id −1003: ambos únicos del banco
+  /// por construcción. Para Duany/Gabriel/Jc vale false
+  /// y cada superficie queda como hoy.
+  bool get esSesionBanco =>
+      username == usernameBanco || esTelegramBanco(telegramId);
+
   /// ¿Es el dueño? Solo Jc tiene acciones restringidas (ej. borrado
   /// definitivo en papelera).
   bool get isOwner {
