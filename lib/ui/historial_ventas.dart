@@ -1191,7 +1191,7 @@ class _DialogoReciboWaState extends State<_DialogoReciboWa> {
         // cierra con su confirmación — antes quedaba abierto
         // sin decir si el recibo salió.
         Navigator.pop(context);
-        mostrarSnack(context, 'Recibo enviado por WhatsApp',
+        mostrarSnack(context, 'WhatsApp abierto con el recibo: envíalo en el chat',
             significado: SignificadoChip.exito);
       }
     } catch (_) {
