@@ -298,16 +298,35 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
   Future<({Map<String, double> cup, Map<String, double> usd})>
       _cobradosPorFranja(List<Map<String, dynamic>> cierres) async {
     final keys = clavesDeCierres(cierres);
+    // 1.39 (G-F-03): diarios y ventas de servicio se leen por
+    // la ventana de días de los cierres pintados (ensanchada
+    // ±1 día: el filtro fino de agruparCobradosPorFranja sigue
+    // decidiendo por el par día|entrenador exacto, así que la
+    // semántica no cambia y no se trae el historial entero de
+    // la tabla que más crece).
+    var diarios = await LocalDb.instance.allMirror('pagos_diarios');
+    var ventasServicio =
+        await LocalDb.instance.allMirror('servicio_ventas');
+    if (keys.paresDia.isNotEmpty) {
+      final dias = keys.paresDia.map((e) => e.split('|').first).toList()
+        ..sort();
+      final desde = sumarDiasIso(dias.first, -1);
+      final hasta = sumarDiasIso(dias.last, 1);
+      diarios = await LocalDb.instance
+          .mirrorPorFecha('pagos_diarios', 'fecha', desde, hasta);
+      ventasServicio = await LocalDb.instance
+          .mirrorPorFecha('servicio_ventas', 'fecha', desde, hasta);
+    }
     return agruparCobradosPorFranja(
       paresDia: keys.paresDia,
       claves: keys.claves,
       primerTurno: keys.primerTurno,
       pagos: await LocalDb.instance
           .pagosPorParesDiaEntrenador(keys.paresDia),
-      diarios: await LocalDb.instance.allMirror('pagos_diarios'),
+      diarios: diarios,
       ventasCup: await ventasSuplementosCup(),
       ventasUsd: await ventasSuplementosUsd(),
-      ventasServicio: await LocalDb.instance.allMirror('servicio_ventas'),
+      ventasServicio: ventasServicio,
     );
   }
 
