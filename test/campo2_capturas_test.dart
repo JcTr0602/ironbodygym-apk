@@ -404,8 +404,6 @@ void main() {
     await sembrarUsuarios(tester);
     final bandeja = BandejaPorDecidir(
       incidencias: 2,
-      rellenos: 1,
-      adelantos: 0,
       onIr: (_) {},
       // Mezcla honesta: dos remotas con algo que atender
       // (Plus 3, solicitudes 1) y dos verificadas en CERO

@@ -83,8 +83,6 @@ void main() {
         BandejaPorDecidir(
           key: key,
           incidencias: 1,
-          rellenos: 1,
-          adelantos: 1,
           onIr: (_) {},
           cargarRemotas: () async =>
               const ConteosRemotosPorDecidir(
@@ -126,19 +124,21 @@ void main() {
       expect(y('Vales de premio por aprobar'),
           lessThan(y('Alertas de catálogo (stock o precio)')));
       // El resto conserva su orden tras el bloque.
+      // 1.39 (principal nueva, decisión de Jc): las
+      // filas de Pomos y Adelantos YA NO viven en la
+      // bandeja — su único sitio es el Buzón —; tras el
+      // catálogo sigue Comunidad directamente.
       expect(y('Alertas de catálogo (stock o precio)'),
-          lessThan(y('Pomos por rellenar')));
-      expect(y('Pomos por rellenar'),
-          lessThan(y('Adelantos por responder')));
-      expect(y('Adelantos por responder'),
           lessThan(y('Reportes de Comunidad')));
+      expect(find.text('Pomos por rellenar'), findsNothing);
+      expect(find.text('Adelantos por responder'),
+          findsNothing);
       // La fila de catálogo enseña su conteo (2) y el
-      // titular suma todo: 1 local +1 rellenos +1
-      // adelantos +1 congelaciones +2 catálogo +4
-      // remotas = 10 decisiones.
+      // titular suma todo: 1 local +1 congelaciones +2
+      // catálogo +4 remotas = 8 decisiones.
       expect(find.text('Alertas de catálogo (stock o precio)'),
           findsOneWidget);
-      expect(find.textContaining('10 decisiones'), findsOneWidget);
+      expect(find.textContaining('8 decisiones'), findsOneWidget);
       expect(find.textContaining('Todo al día'), findsNothing);
     });
 

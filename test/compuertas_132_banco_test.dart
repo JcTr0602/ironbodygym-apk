@@ -60,8 +60,6 @@ BandejaPorDecidir _bandeja({
 }) {
   return BandejaPorDecidir(
     incidencias: incidencias,
-    rellenos: 0,
-    adelantos: 0,
     onIr: (_) {},
     cargarRemotas: remotas,
     cargarCongelaciones: () async => (ok: true, pendientes: 0),
