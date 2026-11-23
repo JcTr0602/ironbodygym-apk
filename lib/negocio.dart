@@ -538,6 +538,11 @@ bool _enPausa(Map<String, dynamic> c, Set<int> congelados) =>
 /// 1.23 (Delta Argón 4ª#2): [activosPre] permite reutilizar una
 /// lectura del padrón ya hecha por el llamador (avisosWhatsappHoy
 /// llamaba a _activos() 4 veces, una por sección).
+/// 1.39 (H-08, decisión de Jc 2026-11-22): las cuentas de prueba
+/// quedan FUERA con el mismo criterio de las bandejas de avisos
+/// ([esClienteDePrueba]) — esta función alimenta el contador
+/// «Vencen hoy» de la principal y una cuenta del entorno de
+/// prueba vencida hoy no es un vencimiento real que contar.
 Future<List<Map<String, dynamic>>> vencenHoy(
     {List<Map<String, dynamic>>? activosPre}) async {
   final hoy = _hoyIso();
@@ -546,6 +551,7 @@ Future<List<Map<String, dynamic>>> vencenHoy(
   final res = rows
       .where((c) =>
           !esCuentaCasa(c) &&
+          !esClienteDePrueba(c) &&
           !_enPausa(c, congelados) &&
           (c['pagado_hasta'] as String?) == hoy)
       .toList();
@@ -568,9 +574,15 @@ Future<List<Map<String, dynamic>>> atrasados(
   // nada: excluirla explícitamente, no por accidente del filtro).
   // Yunque B (YB-FLU-01): el cliente en pausa tampoco es
   // atrasado, en ninguna de las dos ramas.
+  // 1.39 (H-08, decisión de Jc 2026-11-22): las cuentas de
+  // prueba tampoco, en ninguna de las dos ramas y con el mismo
+  // criterio de las bandejas de avisos ([esClienteDePrueba]) —
+  // esta función alimenta los contadores «Atrasados» (≤30 y
+  // >30) de la principal.
   if (masDe30) {
     res = rows.where((c) {
       if (esCuentaCasa(c)) return false;
+      if (esClienteDePrueba(c)) return false;
       if (_enPausa(c, congelados)) return false;
       final ph = c['pagado_hasta'] as String?;
       return ph != null && ph.compareTo(limite) < 0;
@@ -578,6 +590,7 @@ Future<List<Map<String, dynamic>>> atrasados(
   } else {
     res = rows.where((c) {
       if (esCuentaCasa(c)) return false;
+      if (esClienteDePrueba(c)) return false;
       if (_enPausa(c, congelados)) return false;
       final ph = c['pagado_hasta'] as String?;
       return ph == null ||
@@ -3612,10 +3625,13 @@ const kIdsClientesPrueba = {238, 239, 241};
 /// cuentas futuras del entorno nacen ya excluidas sin tocar
 /// la lista. PURO.
 ///
-/// Alcance: SOLO bandejas de avisos y lecturas de exhibición
-/// que listan clientes como reales. El Directorio, la ficha,
-/// la caja y la nómina NO se filtran: Jc necesita ver y
-/// operar estas cuentas cuando prueba.
+/// Alcance: bandejas de avisos y lecturas de exhibición
+/// que listan clientes como reales, y — desde la 1.39
+/// (H-08, decisión de Jc 2026-11-22) — los contadores de
+/// vencimiento de la principal vía [vencenHoy] y [atrasados].
+/// El Directorio, la ficha, la caja y la nómina NO se
+/// filtran: Jc necesita ver y operar estas cuentas cuando
+/// prueba.
 bool esClienteDePrueba(Map<String, dynamic> c) {
   final id = (c['id'] as num?)?.toInt();
   if (id != null && kIdsClientesPrueba.contains(id)) return true;
