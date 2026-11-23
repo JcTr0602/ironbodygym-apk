@@ -250,6 +250,48 @@ Set<String> bloquesVisiblesEstacion(List<String>? guardados) {
   return guardados.where(conocidos.contains).toSet();
 }
 
+/// 1.39 (G-G-02): la franja permanente de la cuenta del
+/// banco de pruebas. Se monta SOLO con sesión del banco
+/// (para cualquier otra sesión ni se construye: cero
+/// espacios muertos), sobre el contenido de la principal
+/// en cualquier variante de rol, y no se puede descartar:
+/// quien corre el banco debe ver en todo momento que está
+/// en una cuenta de prueba, limitada a sus clientes
+/// «Prueba Banco …» (la barrera dura sigue en el
+/// servidor; esto es la cara).
+class FranjaCuentaPrueba extends StatelessWidget {
+  const FranjaCuentaPrueba({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('franja-cuenta-prueba'),
+      width: double.infinity,
+      color: AppColores.alerta,
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.science_rounded,
+              size: 16, color: Colors.black87),
+          const SizedBox(width: AppEspacio.sm),
+          Flexible(
+            child: Text(
+              'CUENTA DE PRUEBA · Prueba Banco — '
+              'solo clientes de prueba',
+              style: AppTexto.etiqueta.copyWith(
+                  color: Colors.black87,
+                  fontWeight: FontWeight.w700),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -1791,6 +1833,10 @@ class _HomeScreenState extends State<HomeScreen>
               // queda como en la base.)
               onActividad: () => _ir(const ActividadScreen()),
             ),
+            // 1.39 (G-G-02): con sesión del banco, la
+            // franja de cuenta de prueba va fija sobre
+            // el contenido, en cualquier pilar y rol.
+            if (_auth.esSesionBanco) const FranjaCuentaPrueba(),
             Expanded(
               // 1.35 (UI-22): el sensor de desplazamiento
               // de los pilares (las notificaciones suben
