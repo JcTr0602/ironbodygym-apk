@@ -167,6 +167,15 @@ class _GympediaScreenState extends State<GympediaScreen> {
   List<Map<String, dynamic>> get _publicadosVisibles => _publicados
       .where((p) => GympediaValidacion.coincideBusqueda(p, _busqueda))
       .toList();
+
+  /// G-A-58: publicados visibles cuya categoría NO está en
+  /// la taxonomía conocida (se cuentan pero no caían en
+  /// ningún bucle de categoría).
+  List<Map<String, dynamic>> get _publicadosOtrasCategorias =>
+      _publicadosVisibles
+          .where((p) =>
+              !GympediaValidacion.categorias.contains('${p['categoria']}'))
+          .toList();
   List<Map<String, dynamic>> get _borradoresVisibles => _borradores
       .where((b) => GympediaValidacion.coincideBusqueda(b, _busqueda))
       .toList();
@@ -363,6 +372,61 @@ class _GympediaScreenState extends State<GympediaScreen> {
                 ),
           errorBuilder: (_, __, ___) =>
               Icon(Icons.circle_rounded, size: 16, color: sello),
+        ),
+      ),
+    );
+  }
+
+  /// Fila de un artículo publicado (G-A-58: extraída del
+  /// bucle de categorías para reutilizarla también en
+  /// «Otras categorías»). G-A-63: chip de nivel junto al
+  /// sello — nivel por `LocalDb.nivelGympediaDe` (único
+  /// punto de verdad; ilegible → Plus, nunca se regala
+  /// acceso).
+  Widget _filaPublicado(Map<String, dynamic> p) {
+    final esencial = LocalDb.nivelGympediaDe(p) == 'esencial';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Tarjeta(
+        padding: const EdgeInsets.all(AppEspacio.md),
+        onTap: () => _abrirEditor(publicado: p),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _miniaturaArticulo(p),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${p['titulo']}',
+                      style: AppTexto.subtitulo,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
+                  Text(
+                      // (1.36 H-B4 136-952) sin
+                      // «· con imagen»: la miniatura
+                      // ya lo muestra.
+                      'Rev. ${(p['revision'] as num?)?.toInt() ?? 1}',
+                      style: AppTexto.secundario),
+                  // GY3: el sello con su texto.
+                  Text(_textoSello('${p['sello']}'),
+                      style: AppTexto.metadato.copyWith(
+                          color: _colorSello(context, '${p['sello']}'),
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  ChipEstado.semantico(
+                    texto: esencial ? 'Esencial' : 'Plus',
+                    significado: esencial
+                        ? SignificadoChip.info
+                        : SignificadoChip.neutral,
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded),
+          ],
         ),
       ),
     );
@@ -586,52 +650,22 @@ class _GympediaScreenState extends State<GympediaScreen> {
                     ),
                     for (final p in _publicadosVisibles.where(
                         (p) => '${p['categoria']}' == cat))
-                      Padding(
-                        padding: const EdgeInsets.only(
-                            bottom: AppEspacio.sm),
-                        child: Tarjeta(
-                          padding:
-                              const EdgeInsets.all(AppEspacio.md),
-                          onTap: () => _abrirEditor(publicado: p),
-                          child: Row(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              _miniaturaArticulo(p),
-                              const SizedBox(width: AppEspacio.sm),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                  children: [
-                                    Text('${p['titulo']}',
-                                        style: AppTexto.subtitulo,
-                                        maxLines: 2,
-                                        overflow:
-                                            TextOverflow.ellipsis),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                        // (1.36 H-B4 136-952) sin
-                                        // «· con imagen»: la miniatura
-                                        // ya lo muestra.
-                                        'Rev. ${(p['revision'] as num?)?.toInt() ?? 1}',
-                                        style: AppTexto.secundario),
-                                    // GY3: el sello con su texto.
-                                    Text(_textoSello('${p['sello']}'),
-                                        style: AppTexto.metadato.copyWith(
-                                            color: _colorSello(context,
-                                                '${p['sello']}'),
-                                            fontWeight:
-                                                FontWeight.w600)),
-                                  ],
-                                ),
-                              ),
-                              const Icon(Icons.chevron_right_rounded),
-                            ],
-                          ),
-                        ),
-                      ),
+                      _filaPublicado(p),
                   ],
+                // G-A-58: un artículo con categoría fuera de
+                // la taxonomía se contaba en «Publicados (N)»
+                // y nunca se pintaba. Ahora cae aquí, bajo
+                // cabecera plana (sin portada de categoría).
+                if (_publicadosOtrasCategorias.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(
+                        top: AppEspacio.md, bottom: AppEspacio.xs),
+                    child: Text('Otras categorías',
+                        style: AppTexto.subtitulo),
+                  ),
+                  for (final p in _publicadosOtrasCategorias)
+                    _filaPublicado(p),
+                ],
                 const SizedBox(height: 12),
                 const Text(
                   'Los artículos se leen sin conexión en la app de '
