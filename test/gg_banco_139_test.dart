@@ -366,6 +366,14 @@ void main() {
           findsOneWidget);
       expect(find.textContaining('CUENTA DE PRUEBA'),
           findsOneWidget);
+      // Drenaje del arnés de la Home (como en
+      // home_a_entregar_127): que ningún future FFI ni
+      // temporizador de la pantalla quede vivo al cerrar.
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(seconds: 2));
+      });
+      await tester.pump(const Duration(milliseconds: 300));
+      await _avanzarTiempo(tester);
     });
 
     testWidgets('con sesión de entrenador no hay franja '
@@ -380,6 +388,14 @@ void main() {
           findsNothing);
       expect(find.textContaining('CUENTA DE PRUEBA'),
           findsNothing);
+      // Drenaje del arnés de la Home (como en
+      // home_a_entregar_127): que ningún future FFI ni
+      // temporizador de la pantalla quede vivo al cerrar.
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(seconds: 2));
+      });
+      await tester.pump(const Duration(milliseconds: 300));
+      await _avanzarTiempo(tester);
     });
   });
 }
