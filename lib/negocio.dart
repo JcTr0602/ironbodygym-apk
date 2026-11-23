@@ -7891,7 +7891,11 @@ Future<double> ingresosMesAnterior() async {
       t += totalVentaCup(v);
     }
   }
-  for (final v in await _servicioVentasNetas(desdeIso: desde, hastaIso: hasta)) {
+  final ultimoDiaAnt = DateTime(anio, mes + 1, 0).day;
+  for (final v in await _servicioVentasNetas(
+      desdeIso: '$pref-01',
+      hastaIso:
+          '$pref-${ultimoDiaAnt.toString().padLeft(2, '0')}')) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += _montoServicioVenta(v);
     }
@@ -8378,7 +8382,7 @@ Future<double> ingresosMes() async {
       t += totalVentaCup(v);
     }
   }
-  for (final v in await _servicioVentasNetas()) {
+  for (final v in await _servicioVentasNetas(desdeIso: desde, hastaIso: hasta)) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
       t += _montoServicioVenta(v);
     }
