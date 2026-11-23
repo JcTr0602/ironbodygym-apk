@@ -247,7 +247,17 @@ class PerfilService {
       // (p. ej. un cambio de username que mueva _key):
       // la misma resurrección que P2-M1 cerró para el
       // borrado y para la migración por lectura.
-      await p.remove(_keyLegado('seg_pin_hash'));
+      // 1.39 (integración, caza de la fusión): la legada
+      // solo se borra si es OTRA clave — para un username
+      // ya limpio ('jc', 'duany'…), _key y _keyLegado
+      // COINCIDEN, y el remove incondicional borraba el
+      // hash recién escrito: fijar el PIN lo destruía en
+      // el acto (lo cazó H04-1 sobre el árbol integrado:
+      // el candado nunca aparecía porque ya no había PIN).
+      final legada = _keyLegado('seg_pin_hash');
+      if (legada != _key('seg_pin_hash')) {
+        await p.remove(legada);
+      }
     }
   }
 
