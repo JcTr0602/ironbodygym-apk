@@ -6121,7 +6121,7 @@ Future<double> entregadoHoy() async {
   // indexada (`entregado_dia`, v78, patrón v26): la lectura va
   // por ella (con el fallback de filas de columna NULL unido
   // en el propio lector) y el filtro fino en Dart conserva el
-  // criterio exacto de _diaEntrega. pagos_diarios sigue en
+  // criterio exacto de siempre. pagos_diarios sigue en
   // escaneo completo a propósito: es la tabla vigilada de
   // G-F-05 (crece por días, no por clientes; sin columna de
   // entrega y sin cambio de esquema para ella).
