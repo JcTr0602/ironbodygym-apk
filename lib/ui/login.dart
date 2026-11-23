@@ -449,7 +449,7 @@ class _LoginScreenState extends State<LoginScreen>
                           ),
                     const SizedBox(height: AppEspacio.lg),
                     Text(
-                      'Sin conexión puedes entrar igual si ya lo hiciste antes.\n'
+                      'Si ya entraste en este teléfono, la app se abre sola aunque no haya conexión.\n'
                       'Todo se guarda y sincroniza solo.',
                       style: AppTexto.metadato.copyWith(color: AppColores.textoSobreOscuroMedio),
                       textAlign: TextAlign.center,
