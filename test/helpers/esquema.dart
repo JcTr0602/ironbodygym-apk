@@ -266,5 +266,8 @@ Future<void> revertirBDaV62(Database db) async {
   }
   // v76: moneda del libro C1.
   await db.execute('ALTER TABLE entregas_efectivo DROP COLUMN moneda');
+  // v78 (1.39, G-F-01): columna e índice entregado_dia de pagos.
+  await db.execute('DROP INDEX IF EXISTS idx_pagos_entregado_dia');
+  await db.execute('ALTER TABLE pagos DROP COLUMN entregado_dia');
   await db.execute('PRAGMA user_version = 62');
 }
