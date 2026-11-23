@@ -86,6 +86,15 @@ class _AvisosEntrenadorScreenState
       builder: (ctx) => _DialogoEditarAviso(actual: actual),
     );
     if (datos == null || !mounted) return;
+    // G-A-48: la ventana de vigencia debe ser coherente
+    // (las fechas viajan como strings ISO yyyy-MM-dd, el
+    // mismo formato que guardan los pickers).
+    if (datos.desde != null &&
+        datos.hasta != null &&
+        datos.hasta!.compareTo(datos.desde!) < 0) {
+      _snack('La fecha «hasta» no puede ser anterior a «desde».');
+      return;
+    }
     final titulo = datos.titulo.trim();
     final mensaje = datos.mensaje.trim();
     if (titulo.isEmpty || mensaje.isEmpty) {
@@ -135,6 +144,41 @@ class _AvisosEntrenadorScreenState
       await _cargar();
     } catch (e) {
       _snack('No se pudo desactivar: ${mensajeErrorAmable(e)}');
+    }
+  }
+
+  // G-A-48: gemelo de _desactivar — reactivar un aviso
+  // inactivo (antes no había vía: editar NO reactiva por
+  // G#30 y la lista solo ofrecía Desactivar).
+  Future<void> _reactivar(AvisoEntrenador a) async {
+    // P2#9: escritura solo-dueño.
+    if (!AuthService().isOwner) {
+      _snack('Solo el dueño puede reactivar avisos.');
+      return;
+    }
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Reactivar aviso',
+      mensaje:
+          '«${a.titulo}» volverá a aparecer en los teléfonos de los entrenadores.',
+      aceptar: 'Reactivar',
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AvisosEntrenadorService.instance.guardar(AvisoEntrenador(
+        id: a.id,
+        titulo: a.titulo,
+        mensaje: a.mensaje,
+        modo: a.modo,
+        activo: true,
+        vigenteDesde: a.vigenteDesde,
+        vigenteHasta: a.vigenteHasta,
+        destinatarioTelegramId: a.destinatarioTelegramId,
+      ));
+      _snack('Aviso reactivado.');
+      await _cargar();
+    } catch (e) {
+      _snack('No se pudo reactivar: ${mensajeErrorAmable(e)}');
     }
   }
 
@@ -263,6 +307,13 @@ class _AvisosEntrenadorScreenState
                               size: 18),
                           label: const Text('Desactivar'),
                           onPressed: () => _desactivar(a),
+                        ),
+                      if (!a.activo)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.play_arrow_rounded,
+                              size: 18),
+                          label: const Text('Reactivar'),
+                          onPressed: () => _reactivar(a),
                         ),
                     ],
                   ),
@@ -417,6 +468,14 @@ class _DialogoEditarAvisoState extends State<_DialogoEditarAviso> {
                         : 'Desde ${fmtFecha(_desde)}'),
                   ),
                 ),
+                // G-A-48: quitar una fecha ya puesta (antes
+                // no había forma de volver a «sin fecha»).
+                if (_desde != null)
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: 'Quitar fecha',
+                    onPressed: () => setState(() => _desde = null),
+                  ),
                 const SizedBox(width: AppEspacio.sm),
                 Expanded(
                   child: OutlinedButton(
@@ -437,6 +496,12 @@ class _DialogoEditarAvisoState extends State<_DialogoEditarAviso> {
                         : 'Hasta ${fmtFecha(_hasta)}'),
                   ),
                 ),
+                if (_hasta != null)
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: 'Quitar fecha',
+                    onPressed: () => setState(() => _hasta = null),
+                  ),
               ],
             ),
           ],
