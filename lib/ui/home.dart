@@ -436,6 +436,12 @@ class _HomeScreenState extends State<HomeScreen>
       _pilaresVisitados.add(i);
       // 1.35 (M-7): al cambiar de pilar, el Dock vuelve.
       _dockVisible = true;
+      // 1.39 (GC-05): la cabecera también vuelve desplegada:
+      // el plegado era del pilar saliente y el entrante no
+      // siempre emite scroll que lo reevalúe (un pilar sin
+      // scroll quedaba sin nombre ni rol para siempre).
+      _cabeceraPlegada = false;
+      _cabeceraConScroll = false;
     });
     if (MarcoNav.pilar.value != i) MarcoNav.pilar.value = i;
     // ARGON-RESTO-B (B6): al volver al pilar principal,
