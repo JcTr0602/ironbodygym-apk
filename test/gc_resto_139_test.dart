@@ -210,13 +210,21 @@ void main() {
     test('GC-06/GC-15: eje de la celda plana y radio de la onda',
         () {
       final home = _fuente('lib/ui/home.dart');
+      // 1.39 (integración): la principal nueva re-compuso
+      // la tarjeta del entrenador como rejilla 2×2 con
+      // filetes — la celda plana y la tocable comparten
+      // eje POR CONSTRUCCIÓN y el acolchado quirúrgico de
+      // GC-06 (sobre el layout viejo) ya no existe ni hace
+      // falta. Lo que se guarda ahora es la planitud de
+      // «Cobrado hoy» dentro de la rejilla (F1-15: sin
+      // superficie ni flecha, como fijó la mitigación).
       expect(
-          "Padding(\n                        padding: const EdgeInsets.only(left: AppEspacio.sm),\n                        child: _datoFinanciero(\n                        'Cobrado hoy'"
-              .allMatches(home)
-              .length,
-          1,
-          reason: 'GC-06: «Cobrado hoy» gana el acolchado '
-              'izquierdo de la tocable');
+          home.contains(
+              "child: _datoFinanciero(\n                              'Cobrado hoy'"),
+          isTrue,
+          reason: 'GC-06 en la principal nueva: «Cobrado '
+              'hoy» plano dentro de la rejilla 2×2, en el '
+              'mismo eje que la tocable');
       final i = home.indexOf('Widget _datoFinancieroTappable');
       final cuerpo = home.substring(i, i + 700);
       expect(cuerpo.contains('BorderRadius.circular(AppRadio.sm)'),
