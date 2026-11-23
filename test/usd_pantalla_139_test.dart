@@ -296,6 +296,13 @@ void main() {
       await tester.tap(find.text('Duany').first);
       await _pumpReal(tester, vueltas: 6);
       await _esperarTexto(tester, 'Más acciones');
+      // El pliegue «Más acciones» nace bajo el borde de
+      // la superficie (412×915): sin desplazarlo a la
+      // vista, el toque cae fuera, el pliegue no se abre
+      // y las aserciones del cuadre nunca se ejecutan.
+      await tester
+          .ensureVisible(find.textContaining('Más acciones').first);
+      await _pumpReal(tester, vueltas: 4);
       await tester.tap(find.textContaining('Más acciones').first);
       await _pumpReal(tester, vueltas: 6);
       await _esperarTexto(tester, 'Cuadre a WhatsApp');
