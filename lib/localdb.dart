@@ -263,7 +263,7 @@ class LocalDb {
   /// repartida (v26 creó tres; el de metodo llegó por
   /// _crearTablasBloque3 en v43/v70) y ningún paso la aseguraba
   /// entera a una BD que hubiera perdido un índice.
-  static const int versionActual = 77;
+  static const int versionActual = 78;
 
   /// v37: marcas de información pública pendiente de republicar,
   /// UNA FILA POR CLAVE (compartido entre onCreate y la migración
@@ -1943,6 +1943,18 @@ class LocalDb {
           // _crearTablaEspejoEntregasUsd).
           await _crearTablaEspejoEntregasUsd(db);
         }
+        if (oldV < 78) {
+          // 1.39 (G-F-01): columna indexada entregado_dia
+          // en el espejo pagos (patrón v26): nace la columna,
+          // se rellena desde el JSON con el extractor único
+          // (columnasPagos) y el índice entra por el punto
+          // único de índices de pagos. onCreate la crea en
+          // la propia tabla + el mismo método de índices:
+          // paridad de esquema limpia vs migrada.
+          await _addColumnIfMissing(db, 'pagos', 'entregado_dia', 'TEXT');
+          await _backfillEntregadoDiaPagos(db);
+          await _crearIndicesPagosSiExiste(db);
+        }
       },
     );
     // v1.2.5+28: repara el índice FTS si la migración lo omitió y el
@@ -2122,11 +2134,22 @@ class LocalDb {
     // Cuba y su columna debe decir 2026-10-31; antes el corte
     // crudo substring(0, 10) lo indexaba en noviembre.
     final fechaNeg = fs == null ? '' : fechaNegocioHabana(fs);
+    // 1.39 (G-F-01, v78): día de negocio (Habana) de la
+    // confirmación de entrega `entregado_ts`, como columna
+    // indexada — entregadoHoy() filtraba por ese campo del
+    // JSON escaneando TODO el espejo. Sin marca de entrega
+    // (o ilegible) queda NULL: el lector indexado une las
+    // filas NULL como fallback y las juzga en Dart, igual
+    // que mirrorPorFecha con la columna fecha.
+    final entTs = data['entregado_ts'];
+    final entDia =
+        entTs is String ? fechaNegocioHabana(entTs.trim()) : '';
     return {
       'fecha': fechaNeg.isNotEmpty ? fechaNeg : null,
       'cliente_id': normalizarTelegramId(data['cliente_id']),
       'telegram_user_id': normalizarTelegramId(data['telegram_user_id']),
       'metodo': data['metodo'] is String ? data['metodo'] as String : null,
+      'entregado_dia': entDia.isNotEmpty ? entDia : null,
     };
   }
 
@@ -2902,6 +2925,10 @@ class LocalDb {
           'CREATE INDEX IF NOT EXISTS idx_pagos_telegram ON pagos(telegram_user_id, fecha)',
       'idx_pagos_metodo':
           'CREATE INDEX IF NOT EXISTS idx_pagos_metodo ON pagos(metodo)',
+      // 1.39 (G-F-01, v78): índice del día de entrega.
+      'idx_pagos_entregado_dia':
+          'CREATE INDEX IF NOT EXISTS idx_pagos_entregado_dia '
+              'ON pagos(entregado_dia)',
     };
     for (final e in sentencias.entries) {
       try {
@@ -3046,6 +3073,41 @@ class LocalDb {
     }
   }
 
+  /// 1.39 (G-F-01, v78): backfill de la columna
+  /// `entregado_dia` del espejo pagos desde el JSON, con el
+  /// extractor único [columnasPagos] (mismo patrón Dart que
+  /// la pasada de normalización de v26/H-NULL-1: sin depender
+  /// de JSON1 ni de cortes crudos de texto). Solo escribe las
+  /// filas cuyo valor difiere.
+  static Future<void> _backfillEntregadoDiaPagos(Database db) async {
+    try {
+      final t = await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='pagos'");
+      if (t.isEmpty) return;
+    } catch (_) {
+      return;
+    }
+    try {
+      final rows = await db
+          .rawQuery('SELECT id, data, entregado_dia FROM pagos');
+      final batch = db.batch();
+      var hayCambios = false;
+      for (final r in rows) {
+        try {
+          final data =
+              jsonDecode(r['data'] as String) as Map<String, dynamic>;
+          final dia = columnasPagos(data)['entregado_dia'];
+          if (dia != r['entregado_dia']) {
+            hayCambios = true;
+            batch.rawUpdate('UPDATE pagos SET entregado_dia = ? WHERE id = ?',
+                [dia, r['id']]);
+          }
+        } catch (_) {}
+      }
+      if (hayCambios) await batch.commit(noResult: true);
+    } catch (_) {}
+  }
+
   /// Seed de tipos de incidencia por defecto (v1.3.0).
   /// UUIDs fijos para consistencia entre dispositivos.
   static Future<void> _seedTiposIncidencia(Database db) async {
@@ -3134,7 +3196,8 @@ class LocalDb {
     // sin depender del módulo JSON1 del teléfono.
     await db.execute('CREATE TABLE pagos ('
         'id INTEGER PRIMARY KEY, data TEXT NOT NULL, sync_seq INTEGER NOT NULL, '
-        'fecha TEXT, cliente_id INTEGER, telegram_user_id INTEGER, metodo TEXT)');
+        'fecha TEXT, cliente_id INTEGER, telegram_user_id INTEGER, metodo TEXT, '
+        'entregado_dia TEXT)');
     // 1.36 H-C2 (136-923): los índices de pagos nacen por
     // el punto ÚNICO (_crearIndicesPagosSiExiste), el
     // mismo de las migraciones — aquí se creaban 3 a mano
@@ -7376,6 +7439,62 @@ class LocalDb {
   /// indexada `fecha` (LIKE 'YYYY-MM%', idx_pagos_fecha) en vez de
   /// allMirror + startsWith en Dart. Fallback en Dart para filas con
   /// `fecha` NULL, igual que [pagosPorDiaYEntrenador].
+  /// 1.39 (G-F-01): pagos cuya entrega se confirmó el día
+  /// [diaIso] (YYYY-MM-DD, día de negocio Habana), leídos por
+  /// la columna indexada `entregado_dia` (v78). Las filas con
+  /// la columna en NULL (marca ilegible o BD anterior al
+  /// backfill) se unen como fallback y el llamador las juzga
+  /// en Dart con su criterio exacto — el mismo patrón de
+  /// mirrorPorFecha para la columna fecha. Si la columna aún
+  /// no existe (BD mínima de test), cae al espejo completo.
+  Future<List<Map<String, dynamic>>> pagosEntregadosEnDia(
+      String diaIso) async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery(
+          'SELECT id, data FROM pagos '
+          'WHERE entregado_dia = ? OR entregado_dia IS NULL',
+          [diaIso]);
+      final res = <Map<String, dynamic>>[];
+      for (final r in rows) {
+        final m = _decodificarDataGuardada(r['data']);
+        if (m == null) continue;
+        res.add({...m, 'id': r['id']});
+      }
+      return res;
+    } catch (_) {
+      return allMirror('pagos');
+    }
+  }
+
+  /// 1.39 (G-F-03): ids de ventas de servicio REVERTIDAS
+  /// (el `reverso_de` de alguna fila), leídos con UNA pasada
+  /// SQL ligera (solo ese campo, sin decodificar el espejo
+  /// entero en Dart). El neteo de reversos es global — un
+  /// original de un mes revertido en otro debe excluirse
+  /// igual — y este conjunto es lo único global que un
+  /// lector acotado por ventana necesita fuera de su ventana.
+  Future<Set<int>> idsOriginalesReversadasServicioVentas() async {
+    final d = await db;
+    try {
+      final rows = await d.rawQuery(
+          "SELECT json_extract(data, '\$.reverso_de') AS r "
+          "FROM servicio_ventas "
+          "WHERE json_extract(data, '\$.reverso_de') IS NOT NULL");
+      return {
+        for (final r in rows)
+          if (r['r'] is num) (r['r'] as num).toInt(),
+      };
+    } catch (_) {
+      final todos = await allMirror('servicio_ventas');
+      return {
+        for (final v in todos)
+          if ((v['reverso_de'] as num?) != null)
+            (v['reverso_de'] as num).toInt(),
+      };
+    }
+  }
+
   Future<List<Map<String, dynamic>>> pagosDelMes(String pref) async {
     final d = await db;
     final res = <Map<String, dynamic>>[];
