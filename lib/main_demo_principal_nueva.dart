@@ -291,7 +291,14 @@ class _MostradorDemoState extends State<MostradorDemo> {
               },
               onActividad: _sinDestino,
               onLupa: _sinDestino,
-              onSyncTap: _sinDestino,
+              // El panel se abre con pulsación larga Y
+              // también con un toque: en el emulador del
+              // banco la pulsación larga inyectada por adb
+              // no llega al GestureDetector (verificado en
+              // la corrida de capturas); el panel no forma
+              // parte del diseño, es la herramienta de
+              // captura.
+              onSyncTap: _panelDemo,
               onSyncLargo: _panelDemo,
               onSol: widget.onModoSol,
               solActivo: !widget.oscuro,
@@ -593,7 +600,11 @@ class _MostradorDemoState extends State<MostradorDemo> {
   /// Par Operativo: Turnos de hoy | Datos para transferir.
   Widget _parOperativo(BuildContext context,
       {String turnoEstado = '1 abierto'}) {
-    return Row(
+    // IntrinsicHeight: Row con stretch dentro del
+    // ListView (alto sin cota) — sin él revienta el
+    // layout (cazado en el banco).
+    return IntrinsicHeight(
+        child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
@@ -625,7 +636,7 @@ class _MostradorDemoState extends State<MostradorDemo> {
         const SizedBox(width: AppEspacio.md),
         Expanded(child: _celdaTransferir(context)),
       ],
-    );
+    ));
   }
 
   Widget _celdaTransferir(BuildContext context) {
@@ -882,7 +893,12 @@ class BuzonDemo extends StatelessWidget {
                 const SizedBox(height: AppEspacio.md),
                 for (var f = 0; f < _items.length; f += 2) ...[
                   if (f > 0) const SizedBox(height: AppEspacio.sm),
-                  Row(
+                  // IntrinsicHeight: sin él, el Row con
+                  // stretch dentro del ListView (alto sin
+                  // cota) revienta el layout de la tarjeta
+                  // (cazado en el banco del demo).
+                  IntrinsicHeight(
+                      child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(child: _celda(context, _items[f])),
@@ -895,7 +911,7 @@ class BuzonDemo extends StatelessWidget {
                             child: _celda(context, _items[f + 1])),
                       ],
                     ],
-                  ),
+                  )),
                 ],
               ],
             ),
