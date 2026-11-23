@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import 'dart:convert';
 
+import '../adelantos.dart';
 import '../app_log.dart';
 import '../errores_sync.dart';
 import '../auth.dart';
@@ -224,12 +225,66 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
         }
       }
     }
+    // G-A-35 (1.39): el desglose de adelantos se compone
+    // con el MISMO overlay espejo+cola del total canónico
+    // (sumaAdelantosPendientes vía pendienteEntrega): antes
+    // salía solo del espejo, y un adelanto recién
+    // registrado o anulado sin sincronizar descuadraba la
+    // suma del desglose por día frente al «Total a
+    // entregar» de la cabecera, sin aviso. La decisión por
+    // fila replica adelantosEspejoQueDescuentan (anulación
+    // en cola fuera; con corrección en cola manda el
+    // origen nuevo) y los registros aún sin espejo entran
+    // por su op, como en la suma.
+    final opsPendientes =
+        await LocalDb.instance.pendingOpsLectura();
+    final overlay = overlayAdelantosEnCola(opsPendientes);
+    final espejoAdelantos =
+        await LocalDb.instance.allMirror('adelantos');
+    final uuidsAdelantosEspejo = <String>{
+      for (final a in espejoAdelantos)
+        if ('${a['op_uuid'] ?? ''}'.trim().isNotEmpty)
+          '${a['op_uuid']}'.trim(),
+    };
     final adel = <Map<String, dynamic>>[];
-    for (final a in await LocalDb.instance.allMirror('adelantos')) {
-      if (LocalDb.normalizarTelegramId(a['descuenta_a']) == tid &&
-          (a['en_pendiente'] as num?)?.toInt() == 1) {
+    for (final a in espejoAdelantos) {
+      if ((a['en_pendiente'] as num?)?.toInt() != 1) continue;
+      final id = (a['id'] as num?)?.toInt();
+      if (id != null && overlay.anuladosEnCola.contains(id)) {
+        continue;
+      }
+      final corr = id != null ? overlay.correcciones[id] : null;
+      if (corr != null) {
+        final gaveta = LocalDb.normalizarTelegramId(
+            corr['descuenta_a'] ?? a['descuenta_a']);
+        if ('${corr['nuevo_origen'] ?? ''}' == 'caja_turno' &&
+            '${a['metodo'] ?? 'efectivo'}' == 'efectivo' &&
+            gaveta == tid) {
+          adel.add(a);
+        }
+        continue;
+      }
+      if (LocalDb.normalizarTelegramId(a['descuenta_a']) == tid) {
         adel.add(a);
       }
+    }
+    for (final op in opsPendientes) {
+      if ('${op['tipo']}' != 'registrar_adelanto') continue;
+      final opUuid = '${op['op_uuid'] ?? ''}'.trim();
+      if (opUuid.isNotEmpty &&
+          uuidsAdelantosEspejo.contains(opUuid)) {
+        continue;
+      }
+      try {
+        final p = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        if ('${p['origen'] ?? 'caja_turno'}' == 'caja_turno' &&
+            '${p['metodo'] ?? 'efectivo'}' == 'efectivo' &&
+            LocalDb.normalizarTelegramId(p['descuenta_a']) ==
+                tid) {
+          adel.add({'fecha': p['fecha'], 'monto': p['monto']});
+        }
+      } catch (_) {}
     }
     final opsDia = <(String, double)>[];
     final pr = await preciosVigentes();
@@ -238,7 +293,9 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     // pendienteEntrega, que SÍ cuenta las ops en vuelo; con la
     // lista corta, una op recién enviada desaparecía del
     // desglose por día pero no del total.
-    for (final op in await LocalDb.instance.pendingOpsLectura()) {
+    // G-A-35: la misma lectura de cola ya traída arriba
+    // para el overlay de adelantos (una sola pasada).
+    for (final op in opsPendientes) {
       // Argón 1.21 AR-C03: si la op ya bajó al espejo, la
       // cuentan las listas de espejo; re-sumarla aquí duplicaba
       // el desglose por día frente al total superior.
