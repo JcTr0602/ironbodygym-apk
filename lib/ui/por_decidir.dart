@@ -2,11 +2,13 @@
 /// Pilar 1 (solo dueño), bajo la COMPUERTA 1 del veredicto
 /// g132, que aquí se cumple al pie de la letra:
 ///
-/// - Pinta en el frame 1 con fuentes LOCALES (incidencias,
-///   rellenos y adelantos llegan del estado de Home, que ya
-///   los contó en local; congelaciones del espejo local con
+/// - Pinta en el frame 1 con fuentes LOCALES (las
+///   incidencias llegan del estado de Home, que ya las
+///   contó en local; congelaciones del espejo local con
 ///   su triestado; arqueos del libro local) MÁS la última
-///   FOTO PERSISTIDA de los contadores remotos.
+///   FOTO PERSISTIDA de los contadores remotos. (1.39:
+///   rellenos y adelantos ya no son de esta bandeja —
+///   viven solo en el Buzón; decisión de Jc 2026-11-22.)
 /// - Las remotas (Vales, Plus, Comunidad, Solicitudes de
 ///   invitados) se refrescan DETRÁS, cada una con su timeout
 ///   de 12 s y guarda de generación; al verificar, la foto
@@ -44,7 +46,6 @@ import 'panel_comunidad.dart';
 import 'panel_premios.dart';
 import 'panel_premios_hub.dart';
 import 'reportes_plus.dart';
-import 'solicitudes_adelanto.dart' as ui_adelantos;
 import 'suplementos.dart';
 
 /// Conteos remotos de la bandeja: null en un campo = esa
@@ -206,10 +207,17 @@ Future<ConteosRemotosPorDecidir> cargarRemotasPorDecidir() async {
 
 class BandejaPorDecidir extends StatefulWidget {
   /// Conteos locales que Home ya calculó (incidencias del
-  /// espejo local, buzón de rellenos y adelantos).
+  /// espejo local).
+  ///
+  /// 1.39 (principal nueva — DECISIÓN DE JC, 2026-11-22):
+  /// los conteos de rellenos y adelantos SALEN de la
+  /// bandeja: «Pomos por rellenar» y «Adelantos por
+  /// responder» viven SOLO en el Buzón de la principal,
+  /// con los mismos conteos del mismo ConteoBuzon. La
+  /// bandeja ya no los recibe, no los suma y no pinta
+  /// sus filas — el mismo pendiente no se anuncia dos
+  /// veces en la misma pantalla.
   final int incidencias;
-  final int rellenos;
-  final int adelantos;
 
   /// Navegación a pantallas sueltas (el _ir de Home).
   final void Function(Widget pantalla) onIr;
@@ -242,8 +250,6 @@ class BandejaPorDecidir extends StatefulWidget {
   const BandejaPorDecidir({
     super.key,
     required this.incidencias,
-    required this.rellenos,
-    required this.adelantos,
     required this.onIr,
     this.cargarRemotas,
     this.cargarCongelaciones,
@@ -389,9 +395,9 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       comunidad: vCom.valor,
       solicitudes: vSol.valor,
     );
+    // 1.39: rellenos y adelantos ya no suman aquí —
+    // su conteo vive en el Buzón (decisión de Jc).
     final locales = widget.incidencias +
-        widget.rellenos +
-        widget.adelantos +
         (_congelacionesOk ? (_congelaciones ?? 0) : 0) +
         (_catalogoOk ? _alertasCatalogo : 0);
     final verificadasAhora = ahora?.todasVerificadas ?? false;
@@ -535,93 +541,12 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       if (_verificandoRemotas) indicadorVerificando,
     ];
     final filasBandeja = <Widget>[
-          // --- Prioridad del dueño (1.32, Fase 3 —
-          // Momento 4 del plano): 1º incidencias y
-          // conversiones, 2º Plus, 3º congelaciones,
-          // 4º vales, 5º alertas de catálogo. El resto
-          // de la bandeja (rellenos, adelantos, comunidad)
-          // sigue debajo en su orden de siempre, y los
-          // arqueos cierran como franja de acción. Las
-          // locales pintan en el frame 1 y las remotas
-          // con su foto/sello: el orden visual no cambia
-          // esa compuerta (cada fila enseña su estado).
-          fila(
-            icono: Icons.sync_problem_rounded,
-            titulo: 'Incidencias de sincronización',
-            valor: widget.incidencias,
-            onTap: () => widget.onIr(const ListaIncidenciasScreen()),
-          ),
-          fila(
-            icono: Icons.person_add_rounded,
-            titulo: 'Solicitudes de inscripción',
-            valor: vSol.valor,
-            deFoto: vSol.deFoto,
-            localOk: false,
-            onTap: () => MarcoNav.irAClientes(
-                const DestinoClientes(segmento: 'invitados')),
-          ),
-          fila(
-            icono: Icons.workspace_premium_rounded,
-            titulo: 'Reportes App Plus por confirmar',
-            valor: vPlus.valor,
-            deFoto: vPlus.deFoto,
-            localOk: false,
-            onTap: () => widget.onIr(const ReportesPlusScreen()),
-          ),
-          fila(
-            icono: Icons.ac_unit_rounded,
-            titulo: 'Congelaciones por decidir',
-            valor: _congelacionesOk ? _congelaciones : null,
-            localOk: _congelacionesOk,
-            onTap: () => widget.onIr(const CongelacionesScreen()),
-          ),
-          if (!_congelacionesOk)
-            const Text(
-              'Congelaciones: no se pudo leer el espejo local.',
-              style: AppTexto.metadato,
-            ),
-          fila(
-            icono: Icons.emoji_events_rounded,
-            titulo: 'Vales de premio por aprobar',
-            valor: vVales.valor,
-            deFoto: vVales.deFoto,
-            localOk: false,
-            onTap: () => widget.onIr(const PremiosHubScreen()),
-          ),
-          fila(
-            icono: Icons.inventory_2_rounded,
-            titulo: 'Alertas de catálogo (stock o precio)',
-            valor: _catalogoOk ? _alertasCatalogo : null,
-            localOk: _catalogoOk,
-            onTap: () => widget.onIr(const SuplementosScreen()),
-          ),
-          if (!_catalogoOk)
-            const Text(
-              'Catálogo: no se pudo leer el espejo local.',
-              style: AppTexto.metadato,
-            ),
-          fila(
-            icono: Icons.science_rounded,
-            titulo: 'Pomos por rellenar',
-            valor: widget.rellenos,
-            onTap: () => MarcoNav.irAPilar(PilarGestion.tienda),
-          ),
-          fila(
-            icono: Icons.request_quote_rounded,
-            titulo: 'Adelantos por responder',
-            valor: widget.adelantos,
-            onTap: () =>
-                widget.onIr(const ui_adelantos.SolicitudesAdelantoScreen()),
-          ),
-          fila(
-            icono: Icons.groups_rounded,
-            titulo: 'Reportes de Comunidad',
-            valor: vCom.valor,
-            deFoto: vCom.deFoto,
-            localOk: false,
-            onTap: () => widget.onIr(const ComunidadPanelScreen()),
-          ),
           // --- Arqueos (Momento 3A): liquidar sin salir ---
+          // 1.39 (principal nueva, híbrido): los arqueos
+          // ABREN la bandeja — es dinero en mano de los
+          // entrenadores esperando la mano del dueño, con
+          // su botón «Liquidar Arqueo» en la propia fila.
+          // (Hasta la 1.38 cerraban la lista.)
           if (!_arqueosOk)
             const Text(
               'Arqueos: no se pudo leer el pendiente de arqueo.',
@@ -695,6 +620,84 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                 child: const Text('Liquidar Arqueo'),
               ),
             ),
+          // --- Prioridad del dueño (1.32, Fase 3 —
+          // Momento 4 del plano): 1º incidencias y
+          // conversiones, 2º Plus, 3º congelaciones,
+          // 4º vales, 5º alertas de catálogo y comunidad
+          // al final. 1.39: los arqueos ABREN la bandeja
+          // (bloque anterior) y rellenos/adelantos ya no
+          // son filas de aquí — viven solo en el Buzón.
+          // Las locales pintan en el frame 1 y las
+          // remotas con su foto/sello: el orden visual
+          // no cambia esa compuerta (cada fila enseña
+          // su estado).
+          fila(
+            icono: Icons.sync_problem_rounded,
+            titulo: 'Incidencias de sincronización',
+            valor: widget.incidencias,
+            onTap: () => widget.onIr(const ListaIncidenciasScreen()),
+          ),
+          fila(
+            icono: Icons.person_add_rounded,
+            titulo: 'Solicitudes de inscripción',
+            valor: vSol.valor,
+            deFoto: vSol.deFoto,
+            localOk: false,
+            onTap: () => MarcoNav.irAClientes(
+                const DestinoClientes(segmento: 'invitados')),
+          ),
+          fila(
+            icono: Icons.workspace_premium_rounded,
+            titulo: 'Reportes App Plus por confirmar',
+            valor: vPlus.valor,
+            deFoto: vPlus.deFoto,
+            localOk: false,
+            onTap: () => widget.onIr(const ReportesPlusScreen()),
+          ),
+          fila(
+            icono: Icons.ac_unit_rounded,
+            titulo: 'Congelaciones por decidir',
+            valor: _congelacionesOk ? _congelaciones : null,
+            localOk: _congelacionesOk,
+            onTap: () => widget.onIr(const CongelacionesScreen()),
+          ),
+          if (!_congelacionesOk)
+            const Text(
+              'Congelaciones: no se pudo leer el espejo local.',
+              style: AppTexto.metadato,
+            ),
+          fila(
+            icono: Icons.emoji_events_rounded,
+            titulo: 'Vales de premio por aprobar',
+            valor: vVales.valor,
+            deFoto: vVales.deFoto,
+            localOk: false,
+            onTap: () => widget.onIr(const PremiosHubScreen()),
+          ),
+          fila(
+            icono: Icons.inventory_2_rounded,
+            titulo: 'Alertas de catálogo (stock o precio)',
+            valor: _catalogoOk ? _alertasCatalogo : null,
+            localOk: _catalogoOk,
+            onTap: () => widget.onIr(const SuplementosScreen()),
+          ),
+          if (!_catalogoOk)
+            const Text(
+              'Catálogo: no se pudo leer el espejo local.',
+              style: AppTexto.metadato,
+            ),
+          // 1.39: las filas de «Pomos por rellenar» y
+          // «Adelantos por responder» SALEN de la bandeja
+          // (decisión de Jc, 2026-11-22): viven solo en
+          // el Buzón de la principal.
+          fila(
+            icono: Icons.groups_rounded,
+            titulo: 'Reportes de Comunidad',
+            valor: vCom.valor,
+            deFoto: vCom.deFoto,
+            localOk: false,
+            onTap: () => widget.onIr(const ComunidadPanelScreen()),
+          ),
           if (algunaSinVerificar)
             // 1.33 (diseño): el aviso de «sin conexión» va
             // integrado en la tarjeta como línea con su
