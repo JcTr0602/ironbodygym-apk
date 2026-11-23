@@ -12327,9 +12327,19 @@ class LocalDb {
   Future<DateTime?> creadaTsOpPendienteMasVieja() async {
     try {
       final d = await db;
+      // 1.39 (G-B-09): la más antigua se elige por ÉPOCA
+      // (strftime honra el offset de cada texto), no por
+      // MIN(creada_ts) lexicográfico: en la hora repetida del
+      // cambio de hora, el orden de texto elegía una op más
+      // joven como la más vieja. Misma regla que
+      // pendientesParaEnvio y la poda de aplicadas; rowid
+      // desempata en el mismo instante.
       final r = await d.rawQuery(
-          'SELECT MIN(creada_ts) m FROM ops_queue WHERE estado IN '
-          "('pendiente', 'enviada', 'error')");
+          'SELECT creada_ts m FROM ops_queue WHERE estado IN '
+          "('pendiente', 'enviada', 'error') "
+          "ORDER BY CAST(strftime('%s', creada_ts) AS INTEGER) ASC, "
+          'rowid ASC LIMIT 1');
+      if (r.isEmpty) return null;
       final m = r.first['m'];
       if (m is! String || m.isEmpty) return null;
       return DateTime.tryParse(m);
@@ -13834,8 +13844,13 @@ class LocalDb {
         // más de 6 horas también debe activar el aviso de
         // antigüedad (simetría con countPendingOps). countOpsRetenidas
         // (backoff futuro) se deja como está: es otro concepto.
+        // 1.39 (G-B-09): el orden va por ÉPOCA, no por texto —
+        // en la hora repetida del cambio de hora el texto
+        // elegía una op más joven como la más antigua (misma
+        // regla que pendientesParaEnvio y la poda).
         where: "estado IN ('pendiente','enviada','error')",
-        orderBy: 'creada_ts ASC',
+        orderBy:
+            "CAST(strftime('%s', creada_ts) AS INTEGER) ASC, rowid ASC",
         limit: 1);
     if (rows.isEmpty) return null;
     return rows.first['creada_ts'] as String?;
