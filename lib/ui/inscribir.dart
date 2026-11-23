@@ -1365,11 +1365,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
                         titulo: '¿Inscribir como Cuenta a la Casa?',
                         mensaje:
                             'La Casa no cobra: mientras esté '
-                            'activa, la membresía elegida no se '
+                            'activa, la mensualidad elegida no se '
                             'usa ni se cobra, y el cliente queda '
                             'con acceso permanente, sin '
                             'vencimiento. Si quitas la Casa, la '
-                            'selección de membresía vuelve tal '
+                            'selección de mensualidad vuelve tal '
                             'cual estaba.',
                         aceptar: 'Sí, es Casa',
                         icono: Icons.home_rounded,
@@ -1401,7 +1401,7 @@ class _InscribirScreenState extends State<InscribirScreen> {
                               color: AppColores.textoSecundario(context)),
                           SizedBox(
                               width: AppEspacio.sm),
-                          Text('Membresía',
+                          Text('Mensualidad',
                               style: AppTexto.titulo),
                         ],
                       ),
