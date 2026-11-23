@@ -69,7 +69,7 @@ const destinosComunicacion = <DestinoComunicacion>[
   DestinoComunicacion(
     id: 'avisos_entrenadores',
     titulo: 'Avisos para entrenadores',
-    ayuda: 'PopUp en el Home de cada entrenador',
+    ayuda: 'Aviso emergente en el Inicio de cada entrenador',
     icono: Icons.campaign_rounded,
   ),
   DestinoComunicacion(
