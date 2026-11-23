@@ -38,6 +38,27 @@ import 'widgets.dart';
 /// se construía uno nuevo por cliente en cada búsqueda.
 final _reNoDigitosListas = RegExp(r'[^0-9]');
 
+/// 1.39 (G-B-08, corrección de 136-236): método del estimado
+/// de Listas derivado de la tarifa especial. La fila de
+/// `tarifa_especial` NO tiene clave `metodo` (su esquema solo
+/// trae `monto_efectivo`/`monto_transferencia`): la versión
+/// original de 136-236 leía `especial['metodo']`, siempre
+/// vacío, y el estimado caía siempre a efectivo — una
+/// especial SOLO-transferencia se estimaba al estándar en
+/// efectivo. PURO: transferencia solo si la fila trae monto
+/// de transferencia y NO trae monto en efectivo; en cualquier
+/// otro caso rige la convención de la cabecera (efectivo),
+/// y `precioCobroConEspecial` resuelve el monto de ese
+/// método (o cae al siguiente escalón si es null).
+String metodoEstimadoDeEspecial(Map<String, dynamic>? especial) {
+  if (especial != null &&
+      especial['monto_efectivo'] == null &&
+      especial['monto_transferencia'] != null) {
+    return 'transferencia';
+  }
+  return 'efectivo';
+}
+
 /// Buscador de Listas (16/25, PURO): coincide por nombre o
 /// por dígitos del teléfono.
 /// 1.29 (Oleada 3, FB-01 · D-B1-02): los dígitos se contrastan
@@ -357,19 +378,16 @@ class _ListasScreenState extends State<ListasScreen>
     for (final c in lista) {
       final especial =
           _especialesFoto[(c['id'] as num?)?.toInt()];
-      // 1.36 (136-236): si el cliente tiene tarifa especial,
-      // el estimado usa SU método (una especial de solo
-      // transferencia ya no se ignora cayendo a efectivo).
-      // Sin especial no hay período/método del cliente que
-      // leer: rige la convención declarada en la cabecera
+      // 1.36 (136-236) + 1.39 (G-B-08): si el cliente tiene
+      // tarifa especial, el estimado usa SU método, derivado
+      // de qué monto trae la fila (la especial no tiene clave
+      // `metodo`: ver metodoEstimadoDeEspecial). Sin especial
+      // rige la convención declarada en la cabecera
       // («una mensualidad en efectivo de cada uno»).
-      final metodoEsp = '${especial?['metodo'] ?? ''}';
       total += precioCobroConEspecial(
         cliente: c,
         periodo: 'mensual',
-        metodo: (metodoEsp == 'transferencia' || metodoEsp == 'efectivo')
-            ? metodoEsp
-            : 'efectivo',
+        metodo: metodoEstimadoDeEspecial(especial),
         precios: _preciosFoto,
         especial: especial,
       ).monto;

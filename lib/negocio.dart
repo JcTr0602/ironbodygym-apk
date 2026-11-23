@@ -5432,22 +5432,44 @@ Future<Map<String, Map<String, double>>> resumenDiarioPorTurno(
 Future<List<Map<String, dynamic>>> totalesDiariosUltimos(
     int dias) async {
   final todos = await LocalDb.instance.allMirror('pagos_diarios');
-  final porFecha = <String, double>{};
-  for (final d in todos) {
-    final dia = fechaNegocioHabana(d['fecha']);
-    if (dia.isNotEmpty) {
-      porFecha[dia] =
-          (porFecha[dia] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
-    }
-  }
   // 1.36 H-C3 (136-1064, GF-102): días por aritmética de
   // fecha pura (sumarDiasIso), no subtract(Duration) sobre
   // la pared Habana (un cambio de hora oficial desplazaba
   // el día calculado).
   final hoyIso = _hoyIso();
+  final fechas = <String>[
+    for (var i = dias - 1; i >= 0; i--) sumarDiasIso(hoyIso, -i),
+  ];
+  final enVentana = fechas.toSet();
+  // 1.39 (G-B-04): el MISMO overlay de diarios pendientes que
+  // diariosDeHoy/diariosDeFecha y que el resumen mensual
+  // (136-1066/GF-105) — antes esta serie sumaba solo el
+  // espejo y la barra de hoy del Reporte de Pago Diario
+  // excluía los diarios aún en cola, contradiciendo el total
+  // del día de la misma pantalla. Se agrupa el espejo por
+  // día de la ventana y el overlay deduplica contra esas
+  // filas (misma clave de negocio que diariosDeFecha).
+  final porDiaFilas = <String, List<Map<String, dynamic>>>{
+    for (final f in fechas) f: <Map<String, dynamic>>[],
+  };
+  for (final d in todos) {
+    final dia = fechaNegocioHabana(d['fecha']);
+    if (dia.isNotEmpty && enVentana.contains(dia)) {
+      porDiaFilas[dia]!.add(d);
+    }
+  }
+  final porFecha = <String, double>{};
+  for (final fecha in fechas) {
+    final filas = porDiaFilas[fecha]!;
+    await _overlayDiariosPendientes(filas, fecha);
+    var total = 0.0;
+    for (final d in filas) {
+      total += (d['total'] as num?)?.toDouble() ?? 0;
+    }
+    porFecha[fecha] = total;
+  }
   final res = <Map<String, dynamic>>[];
-  for (var i = dias - 1; i >= 0; i--) {
-    final fecha = sumarDiasIso(hoyIso, -i);
+  for (final fecha in fechas) {
     res.add({'fecha': fecha, 'total': porFecha[fecha] ?? 0.0});
   }
   return res;
