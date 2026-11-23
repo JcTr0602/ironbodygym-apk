@@ -6,7 +6,10 @@ void main() {
   test('T66: el sello corto del escalón', () {
     expect(selloPrecioPreview('especial'), 'ESPECIAL');
     expect(selloPrecioPreview('menores'), 'MENORES');
-    expect(selloPrecioPreview('oferta'), 'OFERTA 50 %');
+    // 1.39 (G-A-19): sin nombre de tipo ni mitad exacta
+    // del estándar, el sello es el genérico sin porcentaje
+    // (antes afirmaba «50 %» para cualquier personalizado).
+    expect(selloPrecioPreview('oferta'), 'OFERTA');
     expect(selloPrecioPreview('estandar'), isNull);
     expect(selloPrecioPreview(''), isNull);
     expect(selloPrecioPreview(null), isNull);
