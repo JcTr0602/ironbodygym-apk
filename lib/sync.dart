@@ -6565,6 +6565,33 @@ class SyncEngine {
     }
     if (rec.estado == 'rechazada' ||
         (rec.estado == 'aplicada' && rechazadaPorPuente)) {
+      // 1.24 Bloque 2: reversión DETERMINISTA del vencimiento
+      // optimista de pago_mensual (su bloque completo vive
+      // aquí desde 1.39; antes corría al final de la rama).
+      // El payload ya trae 'pagado_hasta_anterior' (contrato
+      // P1#4 del preview): se restaura el espejo en el acto,
+      // sin depender del pull protegido de AT-04 (delta por
+      // sync_seq: si el pago rebotó, la fila del cliente en
+      // el servidor no cambió, su seq no avanzó y ese pull
+      // puede no traerla nunca — el vencimiento falso quedaba
+      // pegado, patrón Missail).
+      // 1.39 (nota menor de Argón a HB01-08): la reversión va
+      // ANTES de resolver/marcar la op, el mismo orden que
+      // HB01-08b fijó en la rama de revisión y que la rama
+      // aplicada guarda con su reconciliación antes de
+      // confirmar. Si el proceso muriera entre el marcado
+      // 'rechazada' y la reversión, la op ya sería terminal,
+      // ningún barrido la reprocesaría y el vencimiento
+      // falso quedaría pintado; antes del marcado la op
+      // sigue en vuelo y el siguiente barrido repite el
+      // desenlace entero (la reversión es idempotente por
+      // su doble guarda valor+identidad). Orden puro: la
+      // reversión solo toca el espejo de clientes y sus
+      // metas; los pasos que siguen tocan ops_queue,
+      // incidencias, entregas y suplementos.
+      if ('${op['tipo']}' == 'pago_mensual') {
+        await _revertirVencimientoOptimista(op);
+      }
       if (comentarioId != null) {
         // 1.32 (IMP-23): el rechazo del comentario resuelve
         // SU fila, no la de la incidencia padre.
@@ -6630,17 +6657,9 @@ class SyncEngine {
         // se restauran en el acto con la re-descarga focalizada.
         await _marcarRestauracionSuplemento();
       }
-      if ('${op['tipo']}' == 'pago_mensual') {
-        // 1.24 Bloque 2: reversión DETERMINISTA del vencimiento
-        // optimista. El pull protegido de AT-04 es delta por
-        // sync_seq: si el pago rebotó, la fila del cliente en el
-        // servidor no cambió, su seq no avanzó y ese pull puede
-        // no traerla nunca — el vencimiento falso quedaba pegado
-        // (patrón Missail). El payload ya trae
-        // 'pagado_hasta_anterior' (contrato P1#4 del preview):
-        // se restaura el espejo en el acto, sin depender del pull.
-        await _revertirVencimientoOptimista(op);
-      }
+      // (La reversión del vencimiento de pago_mensual ya
+      // corrió ARRIBA, antes de resolver/marcar la op —
+      // 1.39, nota menor de HB01-08.)
       if (op['tipo'] == 'reponer_lote') {
         // Revierte el optimismo local de la reposición.
         try {
