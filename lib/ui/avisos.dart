@@ -22,6 +22,10 @@ class _AvisosScreenState extends State<AvisosScreen> {
   bool _cumpleanos = true;
   bool _sync = true;
   bool _cargando = true;
+  // 1.39 G-A-50 (patrón Ajustes _cargaPerfilFallo): la
+  // lectura falló — los valores en pantalla son los de
+  // por defecto, NO el estado guardado, y se dice.
+  bool _cargaFallo = false;
 
   @override
   void initState() {
@@ -39,6 +43,10 @@ class _AvisosScreenState extends State<AvisosScreen> {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.39 G-A-50: y se VE — sin esto, los tres
+      // interruptores se pintaban «activados» (su valor
+      // por defecto) como si fuera el estado guardado.
+      if (mounted) setState(() => _cargaFallo = true);
     } finally {
       if (mounted && _cargando) {
         setState(() => _cargando = false);
@@ -55,6 +63,7 @@ class _AvisosScreenState extends State<AvisosScreen> {
         _vencimientos = v != '0';
         _cumpleanos = c != '0';
         _sync = s != '0';
+        _cargaFallo = false;
         _cargando = false;
       });
     }
@@ -92,6 +101,37 @@ class _AvisosScreenState extends State<AvisosScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(AppEspacio.lg),
                     children: [
+                      // 1.39 G-A-50: con la lectura fallida,
+                      // aviso visible y los interruptores
+                      // deshabilitados hasta reintentar con
+                      // éxito (los «activado» en pantalla
+                      // serían el valor por defecto, no el
+                      // estado guardado).
+                      if (_cargaFallo) ...[
+                        Tarjeta(
+                          child: Row(
+                            children: [
+                              Icon(Icons.cloud_off_rounded,
+                                  color:
+                                      AppColores.errorTexto(context)),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'No se pudieron leer tus avisos: '
+                                  'los interruptores pueden no '
+                                  'reflejar tu configuración.',
+                                  style: AppTexto.secundario,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _cargar,
+                                child: const Text('Reintentar'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       Text(
                         'Elige qué avisos quieres recibir en la app.',
                         style: AppTexto.secundario.copyWith(
@@ -104,9 +144,11 @@ class _AvisosScreenState extends State<AvisosScreen> {
                         subtitle: const Text(
                             'Avisar cuando haya clientes por vencer o vencidos'),
                         value: _vencimientos,
-                        onChanged: (v) => _guardar(
-                            'aviso_vencimientos', v,
-                            (nv) => _vencimientos = nv),
+                        onChanged: _cargaFallo
+                            ? null
+                            : (v) => _guardar(
+                                'aviso_vencimientos', v,
+                                (nv) => _vencimientos = nv),
                       ),
                       const Divider(),
                       SwitchListTile(
@@ -115,9 +157,10 @@ class _AvisosScreenState extends State<AvisosScreen> {
                         subtitle: const Text(
                             'Avisar de los cumpleaños del mes'),
                         value: _cumpleanos,
-                        onChanged: (v) => _guardar(
-                            'aviso_cumpleanos', v,
-                            (nv) => _cumpleanos = nv),
+                        onChanged: _cargaFallo
+                            ? null
+                            : (v) => _guardar('aviso_cumpleanos', v,
+                                (nv) => _cumpleanos = nv),
                       ),
                       const Divider(),
                       SwitchListTile(
@@ -126,8 +169,10 @@ class _AvisosScreenState extends State<AvisosScreen> {
                         subtitle: const Text(
                             'Avisar cuando haya pendientes por sincronizar'),
                         value: _sync,
-                        onChanged: (v) => _guardar(
-                            'aviso_sync', v, (nv) => _sync = nv),
+                        onChanged: _cargaFallo
+                            ? null
+                            : (v) => _guardar(
+                                'aviso_sync', v, (nv) => _sync = nv),
                       ),
                     ],
                   ),
