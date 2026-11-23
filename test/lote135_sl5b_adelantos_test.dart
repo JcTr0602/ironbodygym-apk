@@ -167,8 +167,8 @@ void main() {
         reason: 'el MontoAnimado lleva el total sembrado, '
             'no cualquier cifra');
     await _pumpReal(tester, vueltas: 8);
-    expect(find.text('5000 CUP pedidos'), findsOneWidget,
+    expect(find.text('5.000 CUP pedidos'), findsOneWidget,
         reason: 'el total renderizado es el sembrado: '
-            '5000 CUP pedidos');
+            '5.000 CUP pedidos');
   });
 }
