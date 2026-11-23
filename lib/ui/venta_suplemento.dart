@@ -34,6 +34,7 @@ import '../permisos_entrenador.dart';
 import 'permisos_ui.dart';
 import '../tiempo.dart';
 import '../tipos_pago.dart';
+import '../cliente_banco.dart';
 import '../cliente_protegido.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -346,10 +347,16 @@ class _VentaSuplementoScreenState
     } finally {
       if (mounted) setState(() => _eligiendoCliente = false);
     }
-    final activos = clientes
-        .where((c) => (c['estado'] as String?) == 'activo')
-        .toList()
-      ..sort(compararPorNombre);
+    // 1.39 (G-G-02): el selector de comprador ofrece el
+    // padrón filtrado por la sesión: con la cuenta de
+    // prueba solo se vende a clientes «Prueba Banco …».
+    final activos = padronOfrecibleBanco(
+      clientes
+          .where((c) => (c['estado'] as String?) == 'activo')
+          .toList()
+        ..sort(compararPorNombre),
+      sesionBanco: AuthService().esSesionBanco,
+    );
     if (!mounted) return;
     final sel = await showDialog<Map<String, dynamic>>(
       context: context,
