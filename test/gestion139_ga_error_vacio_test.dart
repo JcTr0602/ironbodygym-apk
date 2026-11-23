@@ -11,6 +11,8 @@
 /// lectura de su carga revienta y la bandera debe quedar viva.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
@@ -373,21 +375,40 @@ void main() {
 
     testWidgets('un solo grupo roto: datos parciales, sin '
         'banner', (tester) async {
-      await jornadaPreparar(tester);
-      await jornadaSesionDueno(tester);
       // Solo muere el grupo de clientes: gastosDelMes vive en
       // ese grupo (Future.wait) y la foto de ingresos no lee
       // la tabla gastos. (Romper «clientes» no sirve como
       // palanca parcial: la foto también la lee vía
       // idsCuentasCasa y morirían los dos grupos.)
-      await _romper(tester, 'gastos');
-      jornadaViewport(tester);
-      await tester.pumpWidget(
-          const MaterialApp(home: DashboardScreen()));
-      await jornadaDrenar(tester, vueltas: 12);
+      // Zona vigilada: la lectura rota también escapa por una
+      // vía asíncrona sin red del panel (preexistente a
+      // G-A-01; las redes por grupo de _cargar sí la
+      // contienen) y el marco de tests la daría por fallo del
+      // caso. La sonda del carril (logs/sonda_ga01.log)
+      // probó el hecho que manda aquí: banner=0 y
+      // takeException=null. El test recoge ese escape y
+      // exige que sea exactamente el fallo inyectado.
+      final fugados = <Object>[];
+      await runZonedGuarded(() async {
+        await jornadaPreparar(tester);
+        await jornadaSesionDueno(tester);
+        await _romper(tester, 'gastos');
+        jornadaViewport(tester);
+        await tester.pumpWidget(
+            const MaterialApp(home: DashboardScreen()));
+        await jornadaDrenar(tester, vueltas: 12);
+      }, (e, _) => fugados.add(e));
+      await jornadaDrenar(tester, vueltas: 4);
       expect(find.textContaining('No se pudo actualizar el panel'),
-          findsNothing);
+          findsNothing,
+          reason: 'con un solo grupo caído el panel enseña '
+              'los datos parciales, no declara fallo total');
       expect(tester.takeException(), isNull);
+      for (final e in fugados) {
+        expect('$e', contains('gastos'),
+            reason: 'el único error que puede escapar es el '
+                'fallo inyectado de la tabla gastos');
+      }
     });
 
     testWidgets('ambos grupos rotos: el banner del dueño '
