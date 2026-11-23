@@ -106,8 +106,8 @@ void main() {
     final db = await LocalDb.instance.db;
     // El pin de «versión actual» sube con cada bump (77
     // tras el espejo USD de ARGON-USD-APP).
-    expect(LocalDb.versionActual, 77);
-    expect(await db.getVersion(), 77);
+    expect(LocalDb.versionActual, 78);
+    expect(await db.getVersion(), 78);
     final info = await _infoDiario(db);
     for (final t in _tablasDiario) {
       expect(info[t], isNotEmpty,
@@ -129,7 +129,7 @@ void main() {
       'diario nace vacío', () async {
     await _init();
     final db = await _reabrirTrasDegradar();
-    expect(await db.getVersion(), 77);
+    expect(await db.getVersion(), 78);
     final filas = await db.query('clientes',
         where: 'id = ?', whereArgs: [9001]);
     expect(filas, hasLength(1),

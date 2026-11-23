@@ -125,7 +125,7 @@ void main() {
     await _borrar(_dbLimpia);
     await LocalDb.resetParaTest(borrarArchivo: false);
     final d = await LocalDb.instance.db;
-    expect(await d.getVersion(), 77);
+    expect(await d.getVersion(), 78);
     final conteo = await d
         .rawQuery('SELECT COUNT(*) AS n FROM clientes');
     expect((conteo.first['n'] as num).toInt(), 0);
@@ -153,7 +153,7 @@ void main() {
     final d = await db.db;
 
     // ---- FORMATO ----
-    expect(await d.getVersion(), 77,
+    expect(await d.getVersion(), 78,
         reason: 'el disco de la 1.34 (v75) sube al candidato '
             'vigente (v76: columna moneda en entregas_efectivo; '
             'v77: la gemela espejo_entregas_efectivo_usd) '

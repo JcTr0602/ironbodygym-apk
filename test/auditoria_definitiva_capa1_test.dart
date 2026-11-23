@@ -475,7 +475,7 @@ void main() {
       // (v75 índices de pagos, v76 moneda en
       // entregas_efectivo — pin movido en la integración
       // de la 1.38, como en cada bump anterior).
-      expect(LocalDb.versionActual, 77);
+      expect(LocalDb.versionActual, 78);
     });
   });
 

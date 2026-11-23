@@ -88,8 +88,8 @@ void main() {
     // ARGON-USD-APP (espejo USD): la versión vigente ya
     // es la 77 (la gemela del espejo); la columna v76 se
     // sigue asertando aquí, que es su batería.
-    expect(LocalDb.versionActual, 77);
-    expect(await db.getVersion(), 77);
+    expect(LocalDb.versionActual, 78);
+    expect(await db.getVersion(), 78);
     final info = await _infoEntregas(db);
     expect(info['moneda'], "TEXT|nn=1|dflt='CUP'|pk=0",
         reason: 'sin la columna, ninguna recogida USD puede '
@@ -103,7 +103,7 @@ void main() {
     // La cadena corre hasta la versión vigente (77 tras
     // el espejo USD); el delta que esta batería juzga es
     // el de la columna.
-    expect(await db.getVersion(), 77);
+    expect(await db.getVersion(), 78);
     final filas = await db.query('entregas_efectivo',
         where: 'op_uuid = ?', whereArgs: ['uuid-v75-viva']);
     expect(filas, hasLength(1),
