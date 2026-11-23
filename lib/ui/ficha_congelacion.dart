@@ -55,6 +55,14 @@ String textoCierreCongelacion({
           'cerraste tú.';
     }
     final dias = h.difference(i).inDays;
+    // (1.39 G-A-14) empieza HOY: aún no terminó nada —
+    // decir «terminó ayer» describe un ayer que no
+    // existió; se cancela con 0 días devueltos.
+    if (dias == 0) {
+      return 'La congelación empieza hoy: se cancela '
+          'con 0 días devueltos. Queda registrado que la '
+          'cerraste tú.';
+    }
     final aplicados = diasYaAplicados > 0
         ? ' De ellos, $diasYaAplicados ya están aplicados '
             'a su vigencia.'
@@ -360,7 +368,11 @@ class _SeccionCongelacionFichaState
             const SizedBox(height: AppEspacio.xs),
             Text(
               '${_fmtF(inicio)} → ${_fmtF(fin)}'
-              '${mat != null ? ' · +$mat días ya aplicados' : ' · su vigencia se extiende al terminar'}',
+              // (1.39 G-A-14) con mat == 0 no se imprime
+              // «+0 días ya aplicados»: sin días aplicados
+              // manda el texto de extensión, como decide la
+              // vista del dueño por su flag materializada.
+              '${mat != null && mat > 0 ? ' · +$mat días ya aplicados' : ' · su vigencia se extiende al terminar'}',
             ),
             const SizedBox(height: AppEspacio.sm),
             Align(
