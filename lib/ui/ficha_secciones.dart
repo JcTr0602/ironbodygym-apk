@@ -301,10 +301,21 @@ class CabeceraFicha extends StatelessWidget {
   /// insignia: mismo texto («Añadir foto» / «Cambiar
   /// foto»), mismo candado sin permiso y mismo
   /// indicador en curso.
-  Widget _botonFoto() {
+  Widget _botonFoto(BuildContext context) {
+    // 1.39 (GC-14): en tema oscuro la pastilla de grafito
+    // fijo al 62 % se fundía con la tarjeta y el botón
+    // perdía su contorno: superficie del tema + borde con
+    // el token de borde. En claro se conserva la pastilla
+    // grafito pensada para vivir sobre la foto.
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
     final boton = Material(
-      color: AppColores.grafitoTactico.withValues(alpha: 0.62),
-      borderRadius: BorderRadius.circular(AppRadio.circular),
+      color: oscuro
+          ? AppColores.superficie(context)
+          : AppColores.grafitoTactico.withValues(alpha: 0.62),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadio.circular),
+        side: BorderSide(color: AppColores.borde(context)),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadio.circular),
         onTap: (puedeCambiarFoto && !fotoOcupada)
@@ -453,7 +464,7 @@ class CabeceraFicha extends StatelessWidget {
                             WrapCrossAlignment.center,
                         children: [
                           _insignia(context),
-                          _botonFoto(),
+                          _botonFoto(context),
                         ],
                       ),
                     ],

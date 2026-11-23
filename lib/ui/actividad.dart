@@ -1046,7 +1046,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
     final hayDatos =
         _serie.any((d) => ((d['total'] as num?)?.toInt() ?? 0) > 0);
     if (!hayDatos) return const SizedBox.shrink();
-    return Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Tarjeta(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12), child: Column(
+    return Padding(padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 8, AppEspacio.lg, 0), child: Tarjeta(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12), child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -2248,7 +2248,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
         children: [
           // v1.2.1: buscador por cliente, suplemento o texto.
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 8, AppEspacio.lg, 0),
             child: TextField(
               controller: _busquedaCtrl,
               decoration: InputDecoration(
@@ -2297,7 +2297,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
           // tope del servidor (500) y puede faltar historia.
           if (_feedRecortado)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+              padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 4),
               child: Text(
                 'Mostrando las últimas 500 acciones.',
                 style: AppTexto.etiqueta.copyWith(
@@ -2312,7 +2312,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
           // su Reintentar.
           if (_errorCarga != null && _items.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 8),
               child: AvisoEstado(
                 tipo: TipoAviso.error,
                 texto: 'No se pudo actualizar la actividad',
@@ -2811,7 +2811,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
           'Servicios ${fmtMonto(porCat['servicios']!)}');
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 4),
       child: Tarjeta(
         padding: const EdgeInsets.symmetric(
             horizontal: 14, vertical: 10),

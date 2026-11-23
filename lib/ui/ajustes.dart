@@ -1681,7 +1681,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       return const SizedBox.shrink();
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
+      // 1.39 (GC-12): horizontal 0 — el ListView anfitrión
+      // ya aporta el eje de 16; los 4 dp extra corrían
+      // todos los rótulos de sección respecto a su contenido.
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 4),
       child: Text(titulo,
           style: AppTexto.secundario.copyWith(color: AppColores.naranja, fontWeight: FontWeight.bold)),
     );

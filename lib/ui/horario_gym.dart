@@ -559,16 +559,103 @@ class _HorarioGymState extends State<HorarioGym> {
     }
   }
 
+  /// 1.39 (GC-10): las franjas de un día en texto llano,
+  /// para la vista de solo lectura del no-dueño.
+  String _franjasDe(DiaHorario dia) {
+    if (!dia.abierto) return 'Cerrado';
+    final partes = <String>[];
+    if (dia.apertura1 != null && dia.cierre1 != null) {
+      partes.add('${dia.apertura1}–${dia.cierre1}');
+    }
+    if (dia.apertura2 != null && dia.cierre2 != null) {
+      partes.add('${dia.apertura2}–${dia.cierre2}');
+    }
+    return partes.isEmpty ? 'Cerrado' : partes.join(' y ');
+  }
+
+  /// 1.39 (GC-10): el no-dueño VE el horario (la puerta de
+  /// Ajustes promete «solo lectura»), con la tarjeta de la
+  /// casa — antes era un texto pelado que ni enseñaba el
+  /// horario. Sin controles: editar sigue siendo del dueño.
+  Widget _vistaSoloLectura(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      children: [
+        Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.schedule_rounded,
+                      color: AppColores.textoSecundario(context)),
+                  const SizedBox(width: AppEspacio.sm),
+                  const Expanded(
+                      child: Text('Horario del gym',
+                          style: AppTexto.titulo)),
+                ],
+              ),
+              if (textoHorarioCanonico(_dias).isNotEmpty) ...[
+                const SizedBox(height: AppEspacio.sm),
+                Text(textoHorarioCanonico(_dias),
+                    style: AppTexto.secundario),
+              ],
+              const SizedBox(height: AppEspacio.sm),
+              Text('Solo lectura: lo edita el dueño.',
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.textoSecundario(context))),
+              if (_refrescoFallo) ...[
+                const SizedBox(height: AppEspacio.sm),
+                const ChipEstado.semantico(
+                    texto: 'Sin conexión: copia guardada',
+                    significado: SignificadoChip.alerta),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppEspacio.md),
+        for (final dia in _dias)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppEspacio.md),
+            child: Tarjeta(
+              child: Row(
+                children: [
+                  Expanded(
+                      child: Text(dia.nombre, style: AppTexto.cuerpo)),
+                  Flexible(
+                    child: Text(_franjasDe(dia),
+                        textAlign: TextAlign.right,
+                        style: AppTexto.secundario.copyWith(
+                            color: dia.abierto
+                                ? null
+                                : AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
       return Scaffold(
-        appBar:
-            appBarIron(context, 'Horario'),
-        body: const Center(
-          child: Text(
-              'Solo el dueño puede configurar el horario.'),
-        ),
+        appBar: appBarIron(context, 'Horario'),
+        body: _cargando && _dias.isEmpty
+            ? const EstadoCargando(texto: 'Cargando horario…')
+            : _dias.isEmpty
+                ? EstadoVacio(
+                    icono: Icons.schedule_rounded,
+                    titulo: 'No se pudo cargar el horario',
+                    subtitulo:
+                        'Sin conexión y sin una copia guardada en este teléfono.',
+                    textoAccion: 'Reintentar',
+                    onAccion: _cargar,
+                  )
+                : _vistaSoloLectura(context),
       );
     }
     // 1.25 T89: salir con cambios sin guardar pide

@@ -1466,9 +1466,14 @@ class EstadoVacio extends StatelessWidget {
         child: columna,
       );
     }
+    // 1.39 (GC-11): el acolchado horizontal es el eje de
+    // página (lg) — también para el botón de acción, que
+    // con xxl nacía inset a 32 dp —; el xxl queda solo
+    // en vertical.
     final acolchado = Padding(
-      padding:
-          EdgeInsets.all(compacto ? AppEspacio.md : AppEspacio.xxl),
+      padding: EdgeInsets.symmetric(
+          horizontal: AppEspacio.lg,
+          vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
       child: columna,
     );
     // Alto sin cota (dentro de una lista): el Center de

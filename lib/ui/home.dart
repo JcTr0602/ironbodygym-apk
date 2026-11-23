@@ -436,6 +436,12 @@ class _HomeScreenState extends State<HomeScreen>
       _pilaresVisitados.add(i);
       // 1.35 (M-7): al cambiar de pilar, el Dock vuelve.
       _dockVisible = true;
+      // 1.39 (GC-05): la cabecera también vuelve desplegada:
+      // el plegado era del pilar saliente y el entrante no
+      // siempre emite scroll que lo reevalúe (un pilar sin
+      // scroll quedaba sin nombre ni rol para siempre).
+      _cabeceraPlegada = false;
+      _cabeceraConScroll = false;
     });
     if (MarcoNav.pilar.value != i) MarcoNav.pilar.value = i;
     // ARGON-RESTO-B (B6): al volver al pilar principal,
@@ -2687,7 +2693,14 @@ class _HomeScreenState extends State<HomeScreen>
                 // sitio que la cabecera de la tarjeta (que
                 // conserva su chevron).
                 Expanded(
-                    child: _datoFinanciero(
+                    // 1.39 (GC-06): la celda plana gana el mismo
+                    // acolchado izquierdo (sm) que la superficie
+                    // de la tocable, sin superficie ni chevron:
+                    // la distinción funcional F1-15 se conserva
+                    // y la columna comparte eje.
+                    child: Padding(
+                        padding: const EdgeInsets.only(left: AppEspacio.sm),
+                        child: _datoFinanciero(
                         'Cobrado hoy',
                         fmtMonto(_cobradoHoy),
                         // 1.37 (HOME-D10 · E10b): el valor
@@ -2696,7 +2709,7 @@ class _HomeScreenState extends State<HomeScreen>
                         // (Se conserva en la restauración
                         // 1.38: es legibilidad, no identidad
                         // del diseño.)
-                        AppColores.exitoTexto(context))),
+                        AppColores.exitoTexto(context)))),
                 // 1.27 (pedido de Jc, campo Duany 2026-11-06):
                 // «A entregar» SÍ es tocable y NO va a Mi Turno:
                 // abre el detalle completo de SU pendiente
@@ -2709,14 +2722,19 @@ class _HomeScreenState extends State<HomeScreen>
                 // detalle que abrir: queda la celda simple.
                 Expanded(
                     child: _auth.telegramId == null
-                        ? _datoFinanciero(
+                        ? Padding(
+                            // 1.39 (GC-06): mismo eje que la
+                            // variante tocable de esta celda.
+                            padding:
+                                const EdgeInsets.only(left: AppEspacio.sm),
+                            child: _datoFinanciero(
                             'A entregar',
                             fmtMonto(_pendiente),
                             // 1.37 (HOME-D10): texto por brillo.
                             AppColores.alertaTexto(context),
                             detalle: _pendienteUsd > 0
                                 ? '+ ${fmtMonto(_pendienteUsd)} USD'
-                                : null)
+                                : null))
                         : _datoFinancieroTappable(
                             'A entregar',
                             fmtMonto(_pendiente),
@@ -3636,8 +3654,11 @@ class _HomeScreenState extends State<HomeScreen>
       Color color, VoidCallback onTap,
       {String? detalle}) {
     return InkWell(
+      // 1.39 (GC-15): el radio de la onda = el de la
+      // decoración (sm); con md la onda desbordaba 4 dp
+      // por las esquinas al tocar.
       borderRadius:
-          BorderRadius.circular(AppRadio.md),
+          BorderRadius.circular(AppRadio.sm),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(AppEspacio.sm),
