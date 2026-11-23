@@ -580,7 +580,7 @@ void main() {
               key: ValueKey(id),
               clienteId: id,
               editarAlAbrir: editarAlAbrir)));
-      await _esperarVisible(tester, find.text('Membresía'));
+      await _esperarVisible(tester, find.text('Mensualidad'));
     }
 
     testWidgets('FICHA-10: el editor enseña el teléfono '
@@ -707,7 +707,7 @@ void main() {
 
       // Vencido sin teléfono: no hay botón.
       await abrirFicha(tester, 73);
-      await tester.scrollUntilVisible(find.text('Membresía'), 200,
+      await tester.scrollUntilVisible(find.text('Mensualidad'), 200,
           scrollable: find.byType(Scrollable).first);
       await _drenar(tester, vueltas: 3);
       expect(find.text('Avisar por WhatsApp'), findsNothing);
@@ -715,7 +715,7 @@ void main() {
 
       // Al día con teléfono: no hay botón.
       await abrirFicha(tester, 74);
-      await tester.scrollUntilVisible(find.text('Membresía'), 200,
+      await tester.scrollUntilVisible(find.text('Mensualidad'), 200,
           scrollable: find.byType(Scrollable).first);
       await _drenar(tester, vueltas: 3);
       expect(find.text('Avisar por WhatsApp'), findsNothing);
