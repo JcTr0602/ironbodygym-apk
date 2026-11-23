@@ -377,6 +377,10 @@ class ReporteComunidadAdmin {
         if (proyeccion['constancia'] != null) 'Constancia',
         if (proyeccion['nivel'] != null) 'Nivel',
         if (proyeccion['logros'] != null) 'Logros',
+        // G-A-65: los bloques foto/cumple de la vitrina
+        // también se nombran en el reporte (faltaban).
+        if (proyeccion['foto'] != null) 'Foto',
+        if (proyeccion['cumple'] != null) 'Cumpleaños',
       ];
 }
 
