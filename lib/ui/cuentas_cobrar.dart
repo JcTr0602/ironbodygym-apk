@@ -23,8 +23,17 @@ class CuentasCobrarScreen extends StatefulWidget {
   final bool incrustada;
   final ValueChanged<double>? onTotalCup;
 
+  /// 1.39 G-A-20 (gemelo del de fiados, ARGON-137 B5):
+  /// la carga terminó en fallo (true) o en éxito (false)
+  /// — el héroe combinado de «Por cobrar» se entera y
+  /// deja de enseñar la cifra anterior como si fuera buena.
+  final ValueChanged<bool>? onFalloCarga;
+
   const CuentasCobrarScreen(
-      {super.key, this.incrustada = false, this.onTotalCup});
+      {super.key,
+      this.incrustada = false,
+      this.onTotalCup,
+      this.onFalloCarga});
 
   @override
   State<CuentasCobrarScreen> createState() =>
@@ -34,6 +43,9 @@ class CuentasCobrarScreen extends StatefulWidget {
 class _CuentasCobrarScreenState
     extends State<CuentasCobrarScreen> {
   bool _cargando = true;
+  // 1.39 G-A-20: la última carga falló — el build pinta
+  // el error con reintento, nunca el vacío sano.
+  bool _falloCarga = false;
   List<Map<String, dynamic>> _cuentas = [];
   double _total = 0;
 
@@ -49,10 +61,19 @@ class _CuentasCobrarScreenState
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
       await _cargarDatos();
+      // 1.39 G-A-20: éxito — la bandera baja y el
+      // padre (héroe combinado) se entera.
+      if (mounted) setState(() => _falloCarga = false);
+      widget.onFalloCarga?.call(false);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.39 G-A-20: y se VE — antes el fallo se pintaba
+      // como «Sin vencidos por cobrar · Todos los
+      // clientes activos están al día» con total 0.
+      if (mounted) setState(() => _falloCarga = true);
+      widget.onFalloCarga?.call(true);
     } finally {
       if (mounted && _cargando) {
         setState(() => _cargando = false);
@@ -131,7 +152,17 @@ class _CuentasCobrarScreenState
           ? const Padding(
               padding: EdgeInsets.all(AppEspacio.lg),
               child: SkeletonLista(items: 3))
-          : RefrescoIron(
+          // 1.39 G-A-20: con la carga fallida se pinta el
+          // error con reintento (también incrustada: el
+          // vacío «Sin vencidos por cobrar» sería mentir;
+          // el héroe del padre además lo dice vía
+          // onFalloCarga).
+          : _falloCarga
+              ? EstadoError(
+                  titulo: 'No se pudieron cargar los vencidos',
+                  onReintentar: _cargar,
+                )
+              : RefrescoIron(
               onRefresh: _cargar,
               child: ListView(
                 padding:
