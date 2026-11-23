@@ -661,7 +661,7 @@ class BarraMesFicha extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             pausada
-                ? 'Período de congelación: membresía congelada '
+                ? 'Período de congelación: mensualidad congelada '
                     '(el vencimiento no corre)'
                 : diasRest < 0
                     ? 'Vencido hace ${-diasRest} día${-diasRest == 1 ? '' : 's'}'
@@ -1602,7 +1602,7 @@ class LineaPeriodoFicha extends StatelessWidget {
       padding: const EdgeInsets.only(top: AppEspacio.xs),
       child: Text(
         pausada
-            ? 'Período de congelación: membresía congelada '
+            ? 'Período de congelación: mensualidad congelada '
                 '(el vencimiento no corre)'
             : diasRest < 0
                 ? 'Vencido hace ${-diasRest} día${-diasRest == 1 ? '' : 's'}'
