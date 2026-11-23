@@ -15,6 +15,7 @@ import '../auth.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'ficha.dart';
 import '../app_log.dart';
 
 /// 1.36 H-C2 (136-636, pura): turnos cerrados del detalle
@@ -126,6 +127,17 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     }
   }
 
+  /// G-A-03 (1.39): las filas de «Cobros realizados hoy» y
+  /// «Por cobrar hoy» abren la ficha del cliente (el mismo
+  /// destino que usa el resto de la app); al volver, el día
+  /// se recarga por si hubo un cobro dentro.
+  void _abrirFicha(int id) {
+    Navigator.push(
+      context,
+      RutaIron(builder: (_) => FichaScreen(clienteId: id)),
+    ).then((_) => _cargar());
+  }
+
   Future<void> _cargarDatos() async {
     setState(() => _cargando = true);
     final hoy = _hoyCorto();
@@ -162,6 +174,9 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       if (cli != null && esVistaProtegida(cli)) continue;
       final monto = (p['monto'] as num?)?.toDouble() ?? 0;
       cobrados.add({
+        // G-A-03 (1.39): el id viaja en el mapa para que la
+        // fila de «Cobros realizados hoy» pueda abrir la ficha.
+        'cliente_id': (p['cliente_id'] as num?)?.toInt(),
         'nombre': nombres[p['cliente_id'] as int?] ?? '—',
         'monto': monto,
         'metodo': '${p['metodo'] ?? 'efectivo'}',
@@ -1003,6 +1018,14 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                         child: Tarjeta(
                           padding: EdgeInsets.zero,
                           child: ListTile(
+                            // G-A-03 (1.39): la fila abre la
+                            // ficha; sin id conocido, sin destino.
+                            onTap: (c['cliente_id'] as num?)
+                                        ?.toInt() ==
+                                    null
+                                ? null
+                                : () => _abrirFicha(
+                                    (c['cliente_id'] as num).toInt()),
                             leading: _FotoMini(
                               fotoStorage:
                                   c['foto_storage'] as String?,
@@ -1055,6 +1078,13 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
                         child: Tarjeta(
                           padding: EdgeInsets.zero,
                           child: ListTile(
+                            // G-A-03 (1.39): la fila abre la
+                            // ficha (la fila de vencenHoy trae
+                            // su id de cliente).
+                            onTap: (c['id'] as num?)?.toInt() == null
+                                ? null
+                                : () => _abrirFicha(
+                                    (c['id'] as num).toInt()),
                             leading: _FotoMini(
                               fotoStorage:
                                   c['foto_storage'] as String?,
