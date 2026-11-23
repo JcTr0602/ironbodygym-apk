@@ -119,7 +119,7 @@ void main() {
     await jornadaEsperar(tester, find.text('Aún no hay cobros hoy'));
     expect(find.textContaining('Últimos cobros'), findsNothing);
     expect(find.text('Inscrita De Duany'), findsNothing);
-    expect(find.text('2000 CUP'), findsNothing,
+    expect(find.text('2.000 CUP'), findsNothing,
         reason: 'A3: el «Cobrado hoy» de Gabriel no puede '
             'sumar la inscripción encolada de Duany');
     await jornadaCerrarCascara(tester);
@@ -169,9 +169,9 @@ void main() {
     // Dos cobros: el del espejo (2000 transf.) y el
     // suplemento de la op (500 efectivo). Total 2500.
     await jornadaEsperar(tester, find.text('Últimos cobros (2)'));
-    expect(find.text('2500 CUP'), findsWidgets,
+    expect(find.text('2.500 CUP'), findsWidgets,
         reason: 'M4: espejo 2000 + suplemento 500 = 2500');
-    expect(find.text('4500 CUP'), findsNothing,
+    expect(find.text('4.500 CUP'), findsNothing,
         reason: 'la mensualidad no se cuenta dos veces');
     await jornadaCerrarCascara(tester);
   });
