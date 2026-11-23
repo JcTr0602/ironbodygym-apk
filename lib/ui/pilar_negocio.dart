@@ -354,11 +354,11 @@ class _PilarNegocioState extends State<PilarNegocio> {
         Padding(
           padding: const EdgeInsets.fromLTRB(
               AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.sm),
-          // 1.32 (integración, RD-8): con pista — al crecer
-          // la fuente, «App y Reglas» quedaba fuera sin
-          // señal de que hubiera más segmentos.
-          child: ScrollHorizontalConPista(
-            colorFondo: Theme.of(context).scaffoldBackgroundColor,
+          // 1.39 (GC-08): UNA sola regla para los segmentados
+          // de pilar — la de Servicios: ancho completo y
+          // segmentos expandidos.
+          child: SizedBox(
+            width: double.infinity,
             child: SegmentedButton<String>(
               segments: [
                 for (final t in tabs)
