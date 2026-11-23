@@ -2916,7 +2916,7 @@ class LocalDb {
     // garantía de índices de la v75 a medias y sin rastro
     // (el debugPrint es el patrón de esta misma clase para
     // pasos de migración que fallan sin ser fatales).
-    const sentencias = <String, String>{
+    final sentencias = <String, String>{
       'idx_pagos_fecha':
           'CREATE INDEX IF NOT EXISTS idx_pagos_fecha ON pagos(fecha)',
       'idx_pagos_cliente':
@@ -2925,11 +2925,20 @@ class LocalDb {
           'CREATE INDEX IF NOT EXISTS idx_pagos_telegram ON pagos(telegram_user_id, fecha)',
       'idx_pagos_metodo':
           'CREATE INDEX IF NOT EXISTS idx_pagos_metodo ON pagos(metodo)',
-      // 1.39 (G-F-01, v78): índice del día de entrega.
-      'idx_pagos_entregado_dia':
-          'CREATE INDEX IF NOT EXISTS idx_pagos_entregado_dia '
-              'ON pagos(entregado_dia)',
     };
+    // 1.39 (G-F-01, v78): el índice del día de entrega solo
+    // se intenta cuando la columna ya existe — este método
+    // también lo llaman los pasos v26/v75 sobre BDs previas
+    // a v78, donde intentarlo sería un fallo ruidoso (el paso
+    // v78 lo crea tras añadir la columna).
+    try {
+      final cols = await db.rawQuery('PRAGMA table_info(pagos)');
+      if (cols.any((c) => c['name'] == 'entregado_dia')) {
+        sentencias['idx_pagos_entregado_dia'] =
+            'CREATE INDEX IF NOT EXISTS idx_pagos_entregado_dia '
+            'ON pagos(entregado_dia)';
+      }
+    } catch (_) {}
     for (final e in sentencias.entries) {
       try {
         await db.execute(e.value);
