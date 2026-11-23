@@ -375,9 +375,12 @@ void main() {
         'banner', (tester) async {
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
-      // Solo muere el grupo de clientes (foto de ingresos sana):
-      // el panel enseña lo que sí cargó, sin declarar fallo.
-      await _romper(tester, 'clientes');
+      // Solo muere el grupo de clientes: gastosDelMes vive en
+      // ese grupo (Future.wait) y la foto de ingresos no lee
+      // la tabla gastos. (Romper «clientes» no sirve como
+      // palanca parcial: la foto también la lee vía
+      // idsCuentasCasa y morirían los dos grupos.)
+      await _romper(tester, 'gastos');
       jornadaViewport(tester);
       await tester.pumpWidget(
           const MaterialApp(home: DashboardScreen()));
