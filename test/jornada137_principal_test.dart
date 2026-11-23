@@ -75,12 +75,18 @@ void main() {
     expect(
         find.descendant(
             of: find.byKey(const ValueKey('hoy-por-recoger')),
-            matching: find.text('2000 CUP')),
+            matching: find.text('2.000 CUP')),
         findsOneWidget,
         reason: 'la cifra del pendiente se lee entera '
             'en su módulo (la misma cifra vive también '
             'en la fila de arqueo de la bandeja: por eso '
-            'se busca DENTRO del módulo)');
+            'se busca DENTRO del módulo). La forma '
+            '«2.000» es el formato de la casa de G-E-01 '
+            '(miles con punto, en fmtMonto desde la '
+            '1.39): la expectativa original «2000 CUP» '
+            'quedó escrita contra el fmtMonto anterior '
+            'a la integración de ge-textos (re-fijada '
+            'en el cierre de la integración, como GC-06)');
 
     // Dock del dueño: las 6 etiquetas completas, sin recortes.
     for (final etiqueta in [
