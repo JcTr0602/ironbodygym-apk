@@ -258,7 +258,7 @@ void main() {
       }
       expect(items[ModuloPanel.caja]![0].titulo, 'Liquidar a Duany');
       expect(items[ModuloPanel.caja]![0].detalle,
-          contains('1400 CUP por entregar'));
+          contains('1.400 CUP por entregar'));
       final clientes = items[ModuloPanel.clientes]!;
       expect(clientes.map((i) => i.destino), [
         DestinoPorRevisar.solicitudesInvitados,
