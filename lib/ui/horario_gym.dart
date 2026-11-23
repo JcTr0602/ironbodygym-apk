@@ -590,8 +590,9 @@ class _HorarioGymState extends State<HorarioGym> {
                   Icon(Icons.schedule_rounded,
                       color: AppColores.textoSecundario(context)),
                   const SizedBox(width: AppEspacio.sm),
-                  const Text('Horario del gym',
-                      style: AppTexto.titulo),
+                  const Expanded(
+                      child: Text('Horario del gym',
+                          style: AppTexto.titulo)),
                 ],
               ),
               if (textoHorarioCanonico(_dias).isNotEmpty) ...[
@@ -621,12 +622,15 @@ class _HorarioGymState extends State<HorarioGym> {
                 children: [
                   Expanded(
                       child: Text(dia.nombre, style: AppTexto.cuerpo)),
-                  Text(_franjasDe(dia),
-                      style: AppTexto.secundario.copyWith(
-                          color: dia.abierto
-                              ? null
-                              : AppColores.errorTexto(context),
-                          fontWeight: FontWeight.w600)),
+                  Flexible(
+                    child: Text(_franjasDe(dia),
+                        textAlign: TextAlign.right,
+                        style: AppTexto.secundario.copyWith(
+                            color: dia.abierto
+                                ? null
+                                : AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w600)),
+                  ),
                 ],
               ),
             ),
