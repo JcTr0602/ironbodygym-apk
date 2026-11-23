@@ -204,6 +204,12 @@ class _PremiosCatalogoTabState extends State<PremiosCatalogoTab> {
   }
 }
 
+/// G-A-62: meta de la casa del logro `constancia_real`
+/// (regla viva del proyecto, 2026-11-07: catálogo
+/// constancia_real, meta 15 días). El diálogo la muestra
+/// y cambiarla exige confirmación expresa.
+const int _metaCasaConstanciaReal = 15;
+
 /// Editor de una entrada del catálogo. StatefulWidget
 /// propio con dispose (regla de la casa). Valida en
 /// cliente con las mismas reglas del servidor para dar
@@ -264,6 +270,21 @@ class _DialogoEditarPremioState extends State<_DialogoEditarPremio> {
       setState(() => _error = error);
       return;
     }
+    // G-A-62: apartarse de la meta de la casa en
+    // constancia_real se confirma antes de guardar.
+    if (widget.entrada.logroId == 'constancia_real' &&
+        meta != _metaCasaConstanciaReal) {
+      final sigue = await DialogoApp.confirmar(
+        context,
+        titulo: 'Cambiar la meta de la casa',
+        mensaje: 'La meta de la casa es '
+            '$_metaCasaConstanciaReal días y la estás '
+            'cambiando a $meta. ¿Guardar de todos modos?',
+        aceptar: 'Guardar de todos modos',
+        cancelar: 'Volver',
+      );
+      if (sigue != true || !mounted) return;
+    }
     setState(() {
       _guardando = true;
       _error = null;
@@ -298,6 +319,19 @@ class _DialogoEditarPremioState extends State<_DialogoEditarPremio> {
       contenido: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // G-A-62: la meta de la casa, visible al editar
+          // constancia_real (antes nada la distinguía).
+          if (widget.entrada.logroId == 'constancia_real') ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Meta de la casa: $_metaCasaConstanciaReal días',
+                style: AppTexto.secundario
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           CampoTexto(
               controller: _metaCtrl,
               etiqueta: 'Meta (días entrenados verificados)',
