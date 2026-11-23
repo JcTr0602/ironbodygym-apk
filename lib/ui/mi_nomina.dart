@@ -71,6 +71,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   // adelantos/deuda se enseñan como no leídos y el neto como
   // parcial, no como cifra buena.
   bool _libroFallo = false;
+  // 1.39 G-A-30: la lectura de solicitudes falló en esta
+  // carga (gemela de _libroFallo) — la sección lo dice en
+  // vez de afirmar «Ninguna solicitud pendiente».
+  bool _solicitudesFallo = false;
   List<Map<String, dynamic>> _eventos = [];
   List<SolicitudAdelanto> _solicitudes = [];
   List<Map<String, dynamic>> _ventas = [];
@@ -347,9 +351,17 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       AppLog.error('ui', 'mi_nomina_libro_fallo', d: '$e');
     }
     List<SolicitudAdelanto> solicitudes = [];
+    var solicitudesFallo = false;
     try {
       solicitudes = await SolicitudesAdelantoService.instance.mias();
-    } catch (_) {}
+    } catch (e) {
+      // 1.39 G-A-30: antes catch mudo — la lista quedaba
+      // en [] y la UI afirmaba «Ninguna solicitud
+      // pendiente» sobre una lectura rota (el bloque del
+      // libro, justo arriba, sí declara su fallo: 137-11).
+      solicitudesFallo = true;
+      AppLog.error('ui', 'mi_nomina_solicitudes_fallo', d: '$e');
+    }
     // C5: mis ventas (servicios por vendedor_id o registrado_por).
     // Yunque 1.34 (C2-2, decisión con la delegación de Jc): los
     // SUPLEMENTOS se unifican al mismo criterio — antes iban
@@ -446,6 +458,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       _bonosMes = libro?.bonos ?? 0;
       _libro = libro;
       _libroFallo = libroFallo;
+      _solicitudesFallo = solicitudesFallo;
       _eventos = eventos;
       _solicitudes = solicitudes;
       _ventas = ventas;
@@ -1024,7 +1037,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   ],
                   const Text('Solicitudes pendientes (no descuentan)',
                       style: AppTexto.secundario),
-                  if (_solicitudes
+                  // 1.39 G-A-30: con la lectura fallida se
+                  // dice eso, no «ninguna pendiente».
+                  if (_solicitudesFallo)
+                    const Text('No se pudieron leer tus solicitudes.',
+                        style: AppTexto.secundario)
+                  else if (_solicitudes
                       .where((s) => s.pendiente)
                       .isEmpty)
                     const Text('Ninguna solicitud pendiente.',
