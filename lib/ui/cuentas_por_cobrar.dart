@@ -611,8 +611,14 @@ class _CuentasPorCobrarScreenState
                   // ListTile (56 dp) por 13 px a 420×800 con
                   // Roboto real: la columna se pintaba
                   // recortada en campo.
+                  // 1.39 G-E-09: alto 32 → 40 dp (diana usable
+                  // para una acción de dinero repetida); la
+                  // columna trailing (monto + botón = ~60 dp)
+                  // cabe en la altura que ya dan el título y
+                  // el subtítulo de 3 líneas del ListTile, sin
+                  // volver al 48 que desbordaba en S-13.
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(64, 32),
+                    minimumSize: const Size(64, 40),
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
