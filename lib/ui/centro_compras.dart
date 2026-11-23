@@ -210,24 +210,31 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
   }
 
   Future<void> _cargarDatos() async {
-    final ventas =
-        await LocalDb.instance.allMirror('ventas_suplementos');
-    final servicios =
-        await LocalDb.instance.allMirror('servicio_ventas');
-    final suplementos =
-        await LocalDb.instance.allMirror('suplementos');
-    final clientes = await LocalDb.instance.allMirror('clientes');
+    // 1.39 (G-F-03): lecturas en paralelo. Sin ventana a
+    // propósito: el Extracto agrega sobre TODAS las filas y
+    // sus períodos (hoy/semana/mes/todo) se filtran en memoria
+    // desde esta foto, sin recargar al cambiar de período.
+    final espejos = await Future.wait([
+      LocalDb.instance.allMirror('ventas_suplementos'),
+      LocalDb.instance.allMirror('servicio_ventas'),
+      LocalDb.instance.allMirror('suplementos'),
+      LocalDb.instance.allMirror('clientes'),
+      LocalDb.instance.allMirror('servicio_lotes'),
+      LocalDb.instance.allMirror('servicio_botes'),
+      LocalDb.instance.allMirror('servicio_pomos'),
+    ]);
+    final ventas = espejos[0];
+    final servicios = espejos[1];
+    final suplementos = espejos[2];
+    final clientes = espejos[3];
     // v1.13.0 (Extracto): nombre visible del producto en las filas
     // de servicio (venta → lote → bote → suplemento).
-    final lotes =
-        await LocalDb.instance.allMirror('servicio_lotes');
-    final botes =
-        await LocalDb.instance.allMirror('servicio_botes');
+    final lotes = espejos[4];
+    final botes = espejos[5];
     // P2#6: nombre por pomo_id (servicio_pomos), con fallback a
     // lote_id. El nombre no es un conteo de dosis: no afecta al
     // pomo ciego.
-    final pomos =
-        await LocalDb.instance.allMirror('servicio_pomos');
+    final pomos = espejos[6];
     final supDePomo = <int, int>{
       for (final p in pomos)
         if ((p['id'] as num?) != null)
@@ -822,10 +829,12 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     // titulares de pomos), por la vía indexada que ya usa
     // Servicios; el vendedor sin pagos registrados se
     // resuelve con el nombre que trae su propia venta.
-    final ventasServ =
-        await LocalDb.instance.allMirror('servicio_ventas');
-    final pomosServ =
-        await LocalDb.instance.allMirror('servicio_pomos');
+    final espejosServ = await Future.wait([
+      LocalDb.instance.allMirror('servicio_ventas'),
+      LocalDb.instance.allMirror('servicio_pomos'),
+    ]);
+    final ventasServ = espejosServ[0];
+    final pomosServ = espejosServ[1];
     final personas = await LocalDb.instance.nombresPorTelegramIds(
         tidsImplicadosServicios(ventasServ, pomosServ));
     for (final e in nombresEnVentasServicio(ventasServ).entries) {

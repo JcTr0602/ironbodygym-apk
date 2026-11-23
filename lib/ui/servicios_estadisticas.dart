@@ -151,16 +151,27 @@ class _ServiciosEstadisticasScreenState
 
   Future<void> _cargarDatos({bool releer = true}) async {
     if (releer || _eVentas == null) {
-      _eVentas = await LocalDb.instance.allMirror('servicio_ventas');
-      _eSalidas =
-          await LocalDb.instance.allMirror('servicio_salidas');
-      _eBotes = await LocalDb.instance.allMirror('servicio_botes');
-      _eLotes = await LocalDb.instance.allMirror('servicio_lotes');
-      _eMovsAgua = await LocalDb.instance
-          .allMirror('servicio_agua_movimientos');
-      _eSuplementos =
-          await LocalDb.instance.allMirror('suplementos');
-      _ePomos = await LocalDb.instance.allMirror('servicio_pomos');
+      // 1.39 (G-F-03): los 7 espejos se leen EN PARALELO (antes
+      // en serie). No se acotan por ventana a propósito: la
+      // pantalla pinta «Este mes», «Todo» y rangos a medida
+      // —incluido el período anterior— desde esta misma foto
+      // cacheada, sin recargar al cambiar de período.
+      final espejos = await Future.wait([
+        LocalDb.instance.allMirror('servicio_ventas'),
+        LocalDb.instance.allMirror('servicio_salidas'),
+        LocalDb.instance.allMirror('servicio_botes'),
+        LocalDb.instance.allMirror('servicio_lotes'),
+        LocalDb.instance.allMirror('servicio_agua_movimientos'),
+        LocalDb.instance.allMirror('suplementos'),
+        LocalDb.instance.allMirror('servicio_pomos'),
+      ]);
+      _eVentas = espejos[0];
+      _eSalidas = espejos[1];
+      _eBotes = espejos[2];
+      _eLotes = espejos[3];
+      _eMovsAgua = espejos[4];
+      _eSuplementos = espejos[5];
+      _ePomos = espejos[6];
     }
     final ventas = _eVentas!;
     final salidas = _eSalidas!;

@@ -1191,11 +1191,20 @@ class _HomeScreenState extends State<HomeScreen>
       // _leerDatosTransferencia: la comparten la carga,
       // la apertura de la puerta y el regreso al pilar).
       await _leerDatosTransferencia();
+      // 1.39 (G-F-06): UNA lectura del padrón activo compartida
+      // por los cálculos que la aceptan (vencenHoy, atrasados ×2
+      // y el anillo de activos), en vez de releerla ~4 veces por
+      // carga. avisosWhatsappHoy NO la recibe: su foto excluye
+      // las cuentas de prueba (esClienteDePrueba) y esta no —
+      // compartirla cambiaría su semántica; clientesActivos()
+      // como futuro tampoco, porque su resultado ES la foto y
+      // aquí se deriva de la misma lectura sin releer.
+      final activosPre = await clientesActivos();
       // Lecturas independientes en paralelo (no secuenciales).
       final res = await Future.wait([
-        vencenHoy(), // 0
-        atrasados(masDe30: false), // 1
-        atrasados(masDe30: true), // 2
+        vencenHoy(activosPre: activosPre), // 0
+        atrasados(masDe30: false, activosPre: activosPre), // 1
+        atrasados(masDe30: true, activosPre: activosPre), // 2
         pendienteEntrega(_auth.telegramId), // 3
         LocalDb.instance.countPendingOps(), // 4
         SyncEngine.instance.detalle(), // 5
@@ -1240,7 +1249,8 @@ class _HomeScreenState extends State<HomeScreen>
                 excluirTelegramId: _auth.telegramId)
             : pendienteEntregaUsd(_auth.telegramId), // 19
         // 1.25 T43: activos para el anillo «pagaron el mes».
-        activosCount(), // 20
+        // 1.39 (G-F-06): sale de la foto compartida, sin releer.
+        Future.value(activosPre.length), // 20
         // 1.25 T45: serie de 7 días para el mini-gráfico.
         // ARGON-138 P1-B1: la gráfica salió de la principal
         // (1.38) y el resultado se descartaba — pero la
@@ -1256,7 +1266,7 @@ class _HomeScreenState extends State<HomeScreen>
         // vista aplicado igual que en el resto de contadores
         // de la principal): la cifra promete lo que el
         // destino muestra.
-        clientesActivos().then((rows) => conteosDeBuscar(rows
+        Future.value(conteosDeBuscar(activosPre
             .where((c) => !esVistaProtegida(c))
             .toList())['aldia'] ?? 0), // 22
         // 1.36 H-C1 (136-331): marca de la op pendiente más

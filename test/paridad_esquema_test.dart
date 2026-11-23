@@ -117,10 +117,10 @@ void main() {
     } catch (_) {}
     await LocalDb.resetParaTest();
 
-    // BD-A: instalación limpia actual (v77).
+    // BD-A: instalación limpia actual (v78).
     final dbA = await LocalDb.instance.db;
     expect(await dbA.getVersion(), LocalDb.versionActual);
-    expect(LocalDb.versionActual, 77);
+    expect(LocalDb.versionActual, 78);
     final mapaA = await esquemaComoMapa(dbA);
     await LocalDb.resetParaTest();
 

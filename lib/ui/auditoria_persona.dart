@@ -18,7 +18,7 @@ import '../app_log.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
-import '../negocio.dart' show fmtFecha, fmtMonto;
+import '../negocio.dart' show fmtFecha, fmtMonto, sumarDiasIso;
 import '../tiempo.dart';
 import '../turnos_resolucion.dart';
 import 'app_bar.dart';
@@ -202,20 +202,61 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
     }
   }
 
+  // 1.39 (G-F-04): cobertura de la foto de pagos (ventana
+  // indexada); se amplía por unión como el río, sin recargar
+  // el resto de la base.
+  String? _pagosDesdeIso;
+  String? _pagosHastaIso;
+
   /// D-B3-09: carga la base (ajustes + seis espejos) si aún
   /// no se cargó en esta entrada a la pantalla.
-  Future<void> _asegurarBase() async {
-    if (_baseLista) return;
+  /// 1.39 (G-F-04): los espejos se leen EN PARALELO (antes en
+  /// serie) y `pagos` ya no se trae entero: se lee por la
+  /// ventana indexada que la pantalla va a auditar
+  /// (mirrorPorFecha sobre la columna fecha de v26), con la
+  /// misma regla de ampliación por unión que el río — si la
+  /// ventana crece, solo se re-lee pagos por la unión; si se
+  /// estrecha, no se toca nada.
+  Future<void> _asegurarBase(String desdeIso, String hastaIso) async {
     final db = LocalDb.instance;
-    _ajustesBase = await db.getAjustes();
-    _aperturasBase = await db.allMirror('turnos_apertura');
-    _cierresBase = await db.allMirror('turnos_cierre');
-    _pagosBase = await db.allMirror('pagos');
-    _anuladosColaBase = await db.pagosAnuladosEnCola();
-    _diariosBase = await db.allMirror('pagos_diarios');
-    _ventasSupBase = await db.allMirror('ventas_suplementos');
-    _ventasServBase = await db.allMirror('servicio_ventas');
-    _baseLista = true;
+    if (!_baseLista) {
+      final espejos = await Future.wait([
+        db.allMirror('turnos_apertura'),
+        db.allMirror('turnos_cierre'),
+        db.allMirror('pagos_diarios'),
+        db.allMirror('ventas_suplementos'),
+        db.allMirror('servicio_ventas'),
+      ]);
+      _ajustesBase = await db.getAjustes();
+      _aperturasBase = espejos[0];
+      _cierresBase = espejos[1];
+      _anuladosColaBase = await db.pagosAnuladosEnCola();
+      _diariosBase = espejos[2];
+      _ventasSupBase = espejos[3];
+      _ventasServBase = espejos[4];
+      _baseLista = true;
+    }
+    final cubierto = _pagosDesdeIso != null &&
+        desdeIso.compareTo(_pagosDesdeIso!) >= 0 &&
+        hastaIso.compareTo(_pagosHastaIso!) <= 0;
+    if (cubierto) return;
+    final nuevoDesde = (_pagosDesdeIso == null ||
+            desdeIso.compareTo(_pagosDesdeIso!) < 0)
+        ? desdeIso
+        : _pagosDesdeIso!;
+    final nuevoHasta = (_pagosHastaIso == null ||
+            hastaIso.compareTo(_pagosHastaIso!) > 0)
+        ? hastaIso
+        : _pagosHastaIso!;
+    // La ventana de LECTURA se ensancha ±1 día: mirrorPorFecha
+    // filtra fino por día de negocio (Habana) y la auditoría
+    // por el día crudo del texto (_enPeriodo); con el ensanche,
+    // toda fila que _enPeriodo acepta está en la foto y la
+    // decisión final sigue siendo la de siempre.
+    _pagosBase = await db.mirrorPorFecha('pagos', 'fecha',
+        sumarDiasIso(nuevoDesde, -1), sumarDiasIso(nuevoHasta, 1));
+    _pagosDesdeIso = nuevoDesde;
+    _pagosHastaIso = nuevoHasta;
   }
 
   /// D-B3-09 + H-06: el río se recarga SOLO si la ventana
@@ -246,6 +287,8 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
   /// invalida la base y la ventana del río y recalcula.
   Future<void> _recargarTodo() async {
     _baseLista = false;
+    _pagosDesdeIso = null;
+    _pagosHastaIso = null;
     _rio = [];
     _rioDesdeIso = null;
     _rioHastaIso = null;
@@ -260,7 +303,7 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
       final per = _periodo();
       final desdeIso = isoFechaTurno(per.desde);
       final hastaIso = isoFechaTurno(per.hasta);
-      await _asegurarBase();
+      await _asegurarBase(desdeIso, hastaIso);
       await _asegurarRio(desdeIso, hastaIso);
       final ajustes = _ajustesBase;
       final aperturas = _aperturasBase;
