@@ -4,9 +4,14 @@
 /// HomeScreen, viewport 420×800:
 /// - Dueño: el Buzón es tarjeta PROPIA (key `hoy-buzon`, fuera
 ///   de «Requiere tu acción»); el Dock trae los 6 botones con
-///   etiquetas COMPLETAS (nada de «Suplem.»); «por recoger»
-///   lleva la CIFRA primero («2000 por recoger»); las filas en
-///   cero no aparecen (sin pendiente, la fila no existe).
+///   etiquetas COMPLETAS (nada de «Suplem.»); lo «Por recoger»
+///   vive en su módulo propio de la Zona 1 (key
+///   `hoy-por-recoger`) con la cifra protagonista; las filas en
+///   cero no aparecen (sin pendiente, el módulo no existe).
+///   (La redacción «2000 por recoger» con la cifra primero era
+///   la voz de la 1.37/1.38; la principal nueva de la 1.39 —
+///   decisión de Jc 2026-11-22 — la presenta como módulo
+///   rótulo + cifra, como el resto del mosaico de dinero.)
 /// - Entrenador: «Mi Turno Hoy» OCULTA en cero (turno de hoy
 ///   cerrado y todas las cifras en cero).
 library;
@@ -30,7 +35,7 @@ void main() {
 
   testWidgets(
       'S-10 dueño · Buzón tarjeta propia, Dock de 6 etiquetas '
-      'completas y «por recoger» con la cifra primero',
+      'completas y «Por recoger» en su módulo con la cifra',
       (tester) async {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
@@ -60,10 +65,22 @@ void main() {
     expect(find.byKey(const ValueKey('hoy-buzon')), findsOneWidget,
         reason: 'Buzón B: tarjeta propia, no fundida en la acción');
 
-    // «Por recoger» con la cifra PRIMERO.
-    await jornadaEsperar(tester, find.textContaining('por recoger'));
-    expect(find.text('2000 por recoger'), findsOneWidget,
-        reason: 'la cifra manda: «2000 por recoger», no al revés');
+    // «Por recoger»: módulo propio de la Zona 1 con
+    // su rótulo y la cifra protagonista (1.39).
+    await jornadaEsperar(
+        tester, find.byKey(const ValueKey('hoy-por-recoger')));
+    expect(find.byKey(const ValueKey('hoy-por-recoger')),
+        findsOneWidget);
+    expect(find.text('Por recoger'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('hoy-por-recoger')),
+            matching: find.text('2000 CUP')),
+        findsOneWidget,
+        reason: 'la cifra del pendiente se lee entera '
+            'en su módulo (la misma cifra vive también '
+            'en la fila de arqueo de la bandeja: por eso '
+            'se busca DENTRO del módulo)');
 
     // Dock del dueño: las 6 etiquetas completas, sin recortes.
     for (final etiqueta in [
@@ -90,8 +107,11 @@ void main() {
     await jornadaSesionDueno(tester);
     await jornadaMontarHome(tester);
     await jornadaDrenar(tester, vueltas: 10);
-    expect(find.textContaining('por recoger'), findsNothing,
-        reason: 'regla de la casa: la fila en cero no aparece');
+    expect(find.byKey(const ValueKey('hoy-por-recoger')),
+        findsNothing,
+        reason: 'regla de la casa: el módulo en cero '
+            'no aparece');
+    expect(find.text('Por recoger'), findsNothing);
     expect(find.byKey(const ValueKey('hoy-buzon')), findsNothing,
         reason: 'sin nada por responder, el Buzón no ocupa '
             'tarjeta (hayBuzon=false)');

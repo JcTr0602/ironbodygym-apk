@@ -314,8 +314,6 @@ BandejaPorDecidir _bandejaEmbebida({
 }) {
   return BandejaPorDecidir(
     incidencias: incidencias,
-    rellenos: 0,
-    adelantos: 0,
     onIr: (_) {},
     embebida: true,
     alCambiarContenido: reportes.add,

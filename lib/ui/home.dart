@@ -1737,53 +1737,131 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  /// El icono de cada parte del Buzón (la rejilla de la
+  /// principal nueva): el mismo vocabulario de iconos
+  /// que usan las filas de Por Decidir y las bandejas.
+  IconData _iconoBuzon(DestinoBuzon destino) => switch (destino) {
+        DestinoBuzon.reservas => Icons.shopping_bag_rounded,
+        DestinoBuzon.adelantos => Icons.request_quote_rounded,
+        DestinoBuzon.rellenos => Icons.science_rounded,
+        DestinoBuzon.conciliaciones => Icons.fact_check_rounded,
+      };
+
   /// 1.29 (Oleada 5, FB-12): la tarjeta del buzón en el
-  /// nivel «Hoy» — una fila por parte no-cero, cada una
-  /// a su bandeja. Sin pendientes no existe.
+  /// nivel «Hoy». Sin pendientes no existe.
+  ///
+  /// 1.39 (principal nueva, híbrido): la tarjeta gana su
+  /// identidad propia — filete izquierdo de 3 dp en
+  /// naranja — y pinta las CUATRO partes en rejilla de
+  /// 2 columnas, TODO visible sin deslizar (el carril
+  /// horizontal quedó rechazado: ningún pendiente puede
+  /// quedar fuera de pantalla). La cabecera conserva su
+  /// forma (icono suelto de 20 + título) y suma la
+  /// pastilla con el total. DECISIÓN DE JC (2026-11-22):
+  /// adelantos y rellenos viven SOLO aquí — la portada
+  /// anuncia [ConteoBuzon.partes] entero, no el recorte
+  /// E3 de la 1.35. El ítem impar se expande al 100 %
+  /// del ancho (cero huecos, R4).
   Widget _tarjetaBuzon() {
+    final partes = _buzon.partes;
     return Tarjeta(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1.38 (restauración del diseño): la cabecera
-          // del Buzón vuelve a su forma de la 1.36 —
-          // icono suelto de 20 en naranja. La 1.37
-          // (HOME-D1 · Buzón B) la había pasado al badge
-          // de la familia; la tarjeta del Buzón se queda
-          // PROPIA, como sección de la principal.
-          const Row(
-            children: [
-              Icon(Icons.markunread_mailbox_rounded,
-                  color: AppColores.naranja, size: 20),
-              SizedBox(width: 8),
-              Text('Buzón · por responder',
-                  style: AppTexto.subtitulo),
-            ],
-          ),
-          const SizedBox(height: AppEspacio.xs),
-          // E3 (C6-01): la portada solo anuncia las partes
-          // que Por Decidir no cubre (partesPortada).
-          for (final parte in _buzon.partesPortada)
-            InkWell(
-              borderRadius: BorderRadius.circular(AppRadio.md),
-              onTap: () => _abrirBuzon(parte.destino),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 48),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppEspacio.sm),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(parte.texto,
-                          style: AppTexto.secundario),
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadio.lg),
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Container(width: 3, color: AppColores.naranja),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                  AppEspacio.md, AppEspacio.lg, AppEspacio.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.markunread_mailbox_rounded,
+                          color: AppColores.naranja, size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text('Buzón · por responder',
+                            style: AppTexto.subtitulo),
+                      ),
+                      // V6: cantidad → ContadorBadge,
+                      // nunca chip de estado.
+                      ContadorBadge(numero: _buzon.total),
+                    ],
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                  for (var f = 0; f < partes.length; f += 2) ...[
+                    if (f > 0) const SizedBox(height: AppEspacio.sm),
+                    // IntrinsicHeight: sin él, el Row con
+                    // stretch dentro del ListView (alto sin
+                    // cota) revienta el layout de la
+                    // tarjeta (cazado en el banco del demo
+                    // de esta misma composición).
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                              child: _celdaBuzon(partes[f])),
+                          if (f + 1 < partes.length) ...[
+                            const SizedBox(width: AppEspacio.sm),
+                            Expanded(
+                                child:
+                                    _celdaBuzon(partes[f + 1])),
+                          ],
+                        ],
+                      ),
                     ),
-                    const Icon(Icons.chevron_right_rounded,
-                        size: 20),
                   ],
-                ),
+                ],
               ),
             ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Una celda de la rejilla del Buzón: icono + cifra
+  /// protagonista + etiqueta corta, a su bandeja en un
+  /// toque (el mismo destino de siempre, [_abrirBuzon]).
+  Widget _celdaBuzon(ParteBuzon parte) {
+    return Material(
+      color: AppColores.superficieElevada(context),
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        onTap: () => _abrirBuzon(parte.destino),
+        child: Padding(
+          padding: const EdgeInsets.all(AppEspacio.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(_iconoBuzon(parte.destino),
+                      size: 18, color: AppColores.naranja),
+                  const SizedBox(width: AppEspacio.xs),
+                  Text('${parte.conteo}',
+                      style: AppTexto.displayPequeno.copyWith(
+                        fontWeight: FontWeight.w800,
+                      )),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(parte.etiqueta,
+                  style: AppTexto.secundario, maxLines: 2),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2227,43 +2305,14 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ..._seccionesMostrador(esDueno),
-      // 1.38 (CAMPO-G16): la puerta «Datos para
-      // transferir», al final del Mostrador y para
-      // TODOS los roles — los entrenadores son quienes
-      // la piden (Jc en campo, 2026-11-20: «deberían
-      // tener acceso a ver los datos de a donde se debe
-      // transferir de forma más rápida, como había
-      // antes»). Mismo patrón de puerta que la del
-      // índice, justo antes de ella. No va al Dock (es
-      // de acciones de cobro y Jc lo dejó tal cual:
-      // duplicaría) ni al índice (es solo del dueño,
-      // con guarda y test de completitud: los
-      // entrenadores no podrían entrar) ni a la franja
-      // de contexto (una línea de texto cuyo alto manda
-      // el texto desde G8: un icono sin rótulo no se
-      // descubre). Solo se monta con tarjetas
-      // configuradas y fuera del esqueleto de la
-      // primera carga, como la puerta del dueño.
-      if (!(_cargando && _lastFetch == null) &&
-          hayDatosTransferencia(
-              _datosTransferencia['bandec'] ?? '',
-              _datosTransferencia['bpa'] ?? ''))
-        KeyedSubtree(
-          key: const ValueKey('home-datos-transferir'),
-          child: Padding(
-            // ARGON-RESTO-B (B4): la puerta también lleva
-            // aire INFERIOR (antes 36 dp encima — el aire
-            // del Mostrador más el suyo — y 0 debajo: se
-            // pegaba a la puerta del índice).
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg,
-                AppEspacio.md,
-                AppEspacio.lg,
-                AppEspacio.lg),
-            child: PuertaDatosTransferir(
-                onTap: _mostrarDatosTransferir),
-          ),
-        ),
+      // 1.39 (principal nueva): la puerta «Datos para
+      // transferir» (CAMPO-G16, para TODOS los roles)
+      // ya no vive suelta al final del Mostrador: es la
+      // celda derecha del Par Operativo, dentro de las
+      // secciones de cada rol (ver _parOperativo) —
+      // siempre visible junto a «Turnos de hoy», sin
+      // bajar hasta el fondo. Su key
+      // 'home-datos-transferir' se conserva en la celda.
       // 1.38 (alcance de secciones): la puerta
       // permanente al índice completo «Todas las
       // secciones», al final del Mostrador del dueño.
@@ -2533,18 +2582,22 @@ class _HomeScreenState extends State<HomeScreen>
         // 136-1082: la sección no existe, sin hueco.
         finanzas: _zonaDineroVacia ? null : _zonaDinero(),
         buzon: _tarjetaBuzon(),
-        // E3 (C6-01): la tarjeta existe en la portada solo
-        // si trae algo que Por Decidir no anuncia ya.
-        // 1.36 H-C2 (136-873): la tarjeta solo se pinta
-        // con un conteo VERIFICADO (alguna fuente leída
-        // de verdad): el flag existía en ConteoBuzon y
-        // la portada no lo consultaba. (Integración 1.36:
-        // la guarda verificada del cierre se conserva
-        // sobre la composición de campo; las alertas ya
-        // no son argumento — viven dentro de _zonaAccion
-        // y el informe es la Zona 3, _zonaPulso.)
-        hayBuzon: _buzon.verificado && _buzon.hayPortada,
+        // 1.39 (principal nueva — DECISIÓN DE JC,
+        // 2026-11-22): la tarjeta del Buzón existe con
+        // que UNA de sus cuatro partes traiga algo:
+        // adelantos y rellenos salieron de «Por Decidir»
+        // y viven SOLO aquí, así que la compuerta E3 de
+        // la 1.35 (solo reservas y conciliaciones) queda
+        // superada — con ella, un día con solo adelantos
+        // pendientes no enseñaría el Buzón en ninguna
+        // parte. Se conserva la guarda H-C2: solo con
+        // conteo VERIFICADO (alguna fuente leída de
+        // verdad).
+        hayBuzon: _buzon.verificado && _buzon.hay,
         accion: _zonaAccion(),
+        // 1.39: el Par Operativo (Turnos de hoy | Datos
+        // para transferir), siempre visible.
+        parOperativo: _parOperativo(),
         // DES-PR-05 (aprobada por Jc 2026-11-21): la Zona
         // 3 no se construye con ambas celdas en cero (la
         // misma gramática de cero de la Zona 1 y de la
@@ -2564,12 +2617,96 @@ class _HomeScreenState extends State<HomeScreen>
       // estado cero honesto con «Turnos de hoy».
       finanzas: _miTurnoEnCero ? null : _tarjetaFinanciera(),
       alertas: _tiraAlertas(),
+      // 1.39: el Par Operativo también es del
+      // entrenador (Turnos de hoy | Datos para
+      // transferir); en su estado cero la vista lo
+      // pinta dentro de la tarjeta honesta.
+      parOperativo: _parOperativo(),
       onPersonalizar: _personalizarEstacion,
       onTurnosHoy: () => _ir(const HubTurnosScreen()),
     ).secciones();
   }
 
 
+
+  /// 1.39 (principal nueva, híbrido): el PAR OPERATIVO —
+  /// las dos puertas de trabajo diario del mostrador en
+  /// una sola tarjeta dividida por un filete: «Turnos de
+  /// hoy» (el hub de turnos) y «Datos para transferir»
+  /// (CAMPO-G16: el acceso directo del staff a las
+  /// tarjetas, que hasta la 1.38 vivía suelto al final
+  /// del scroll). Siempre visible para ambos roles; sin
+  /// tarjetas configuradas, la celda de datos no existe
+  /// y «Turnos de hoy» ocupa el ancho entero (cero
+  /// huecos, R4). Las keys de ambas puertas se conservan
+  /// de la 1.38 ('hoy-turnos' y 'home-datos-transferir').
+  Widget _parOperativo() {
+    final hayDatos = hayDatosTransferencia(
+        _datosTransferencia['bandec'] ?? '',
+        _datosTransferencia['bpa'] ?? '');
+    return Tarjeta(
+      padding: EdgeInsets.zero,
+      // IntrinsicHeight: el Row con stretch vive dentro
+      // del ListView del Mostrador (alto sin cota) —
+      // sin la cota intrínseca el layout revienta.
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _celdaParOperativo(
+                key: const ValueKey('hoy-turnos'),
+                icono: Icons.schedule_rounded,
+                etiqueta: 'Turnos de hoy',
+                onTap: () => _ir(const HubTurnosScreen()),
+              ),
+            ),
+            if (hayDatos) ...[
+              Container(width: 1, color: AppColores.borde(context)),
+              Expanded(
+                child: _celdaParOperativo(
+                  key: const ValueKey('home-datos-transferir'),
+                  icono: Icons.account_balance_rounded,
+                  etiqueta: 'Datos para transferir',
+                  onTap: _mostrarDatosTransferir,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _celdaParOperativo({
+    required Key key,
+    required IconData icono,
+    required String etiqueta,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(AppEspacio.md),
+        child: Row(
+          children: [
+            Icon(icono, size: 20, color: AppColores.naranja),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Text(etiqueta,
+                  style: AppTexto.cuerpo
+                      .copyWith(fontWeight: FontWeight.w600),
+                  maxLines: 2),
+            ),
+            Icon(Icons.chevron_right_rounded,
+                size: 18,
+                color: AppColores.textoSecundario(context)),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// Texto del rol sin emojis (v1.1: iconos Material).
   String _rolSimple() {
@@ -2765,216 +2902,208 @@ class _HomeScreenState extends State<HomeScreen>
   /// Nómina (que por rol muestra su resumen). La cabecera
   /// «Mi Turno Hoy» sigue llevando a Mi Turno.
   /// 1.35 (M-8): la tarjeta del ENTRENADOR («Mi Turno Hoy»)
-  /// no fue auditada por la pieza del Mostrador y queda
-  /// como estaba; la del dueño se jubiló — su dinero de hoy
-  /// vivía en el titular del día y su semana/mes en el
-  /// informe plegado. Campo 1.35 (2026-11-17): la
-  /// composición aprobada por Jc los sustituye a ambos —
-  /// el dinero vive en la Zona 1 (_zonaDinero) y la
-  /// semana/mes en la Zona 3 (_zonaPulso); la tarjeta del
-  /// entrenador no cambia.
+  /// no fue auditada por la pieza del Mostrador y quedó
+  /// como estaba en la 1.35–1.38; la 1.39 la recompone
+  /// (ver el comentario siguiente).
+  /// La tarjeta del entrenador «Mi Turno Hoy».
+  ///
+  /// 1.39 (principal nueva, híbrido): la composición
+  /// cambia sin tocar un solo dato ni destino —
+  /// (1) la banda de turnos sin cerrar sube ENCIMA de
+  /// la tarjeta (es lo primero que el entrenador debe
+  /// ver, no el pie de su tarjeta); (2) las cuatro
+  /// cifras van en rejilla 2×2 con filetes, con la
+  /// mitigación de Gemini: flecha/superficie SOLO en
+  /// las celdas pulsables — «Cobrado hoy» sigue plano,
+  /// sin flecha ni fondo, como manda T116; «A entregar»
+  /// lleva el tinte ámbar suave de «efectivo
+  /// esperando»; (3) el botón de acción del turno
+  /// (Abrir/Cerrar) sube a la CABECERA, junto al chip
+  /// del turno; (4) «Mi nómina» queda como pie a ancho
+  /// completo; (5) el botón ancho «Turnos de hoy» SALE
+  /// de la tarjeta: esa puerta vive en el Par Operativo
+  /// de debajo, siempre visible también en cero.
   Widget _tarjetaFinanciera() {
-      // Rediseño Argón: cabecera en una línea (título + chip
-      // compacto), 2x2 de métricas y una sola fila de acciones
-      // (nómina + acción de turno). Sin acción (turno ya
-      // cerrado), la nómina ocupa todo el ancho.
       final chip = _chipTurnoCompacto();
       final accion = _botonAccionTurno();
-      return Tarjeta(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      // 1.24 Bloque 3 (H-6): can_view_payroll manda la
+      // VISIBILIDAD del pie de nómina: sin la clave el
+      // botón se oculta en silencio, no se avisa.
+      final puedeNomina =
+          _auth.isOwner || PermisosEntrenador().canViewPayroll;
+      final tinteEntregar = AppColores.alerta.withValues(
+          alpha: Theme.of(context).brightness == Brightness.dark
+              ? 0.10
+              : 0.16);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // La banda de turnos sin cerrar, ENCIMA de la
+          // tarjeta (devuelve shrink cuando no hay).
+          _turnosPendientesCard(),
+          Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: InkWell(
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.md),
-                    onTap: () => _ir(const MiTurnoScreen()),
-                    // 1.23 B11: la fila medía ~20 de alto; el
-                    // área tocable sube a 48 con el contenido
-                    // centrado (el dibujo no cambia).
-                    child: ConstrainedBox(
-                      constraints:
-                          const BoxConstraints(minHeight: 48),
-                      child: Center(
-                        child: Row(
-                          children: [
-                            Icon(Icons.schedule_rounded,
-                                size: 18,
-                                color:
-                                    AppColores.textoSecundario(context)),
-                            const SizedBox(width: 8),
-                            const Flexible(
-                              child: Text('Mi Turno Hoy',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTexto.subtitulo),
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.md),
+                        onTap: () => _ir(const MiTurnoScreen()),
+                        // 1.23 B11: el área tocable de la
+                        // cabecera mide 48 con el contenido
+                        // centrado (el dibujo no cambia).
+                        child: ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minHeight: 48),
+                          child: Center(
+                            child: Row(
+                              children: [
+                                Icon(Icons.schedule_rounded,
+                                    size: 18,
+                                    color: AppColores.textoSecundario(
+                                        context)),
+                                const SizedBox(width: 8),
+                                const Flexible(
+                                  child: Text('Mi Turno Hoy',
+                                      maxLines: 1,
+                                      overflow:
+                                          TextOverflow.ellipsis,
+                                      style: AppTexto.subtitulo),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(Icons.chevron_right_rounded,
+                                    color: Colors.grey, size: 18),
+                              ],
                             ),
-                            const SizedBox(width: 4),
-                            Icon(Icons.chevron_right_rounded,
-                                color: Colors.grey, size: 18),
-                          ],
+                          ),
                         ),
                       ),
                     ),
+                    if (chip != null) ...[
+                      const SizedBox(width: AppEspacio.sm),
+                      chip,
+                    ],
+                    // 1.39: la acción del turno vive en la
+                    // cabecera, junto al chip que dice el
+                    // estado del turno.
+                    if (accion != null) ...[
+                      const SizedBox(width: AppEspacio.sm),
+                      accion,
+                    ],
+                  ],
+                ),
+                const SizedBox(height: AppEspacio.sm),
+                // Yunque 1.36 (C4-01): la frescura de sync
+                // se dice UNA sola vez en la pantalla, en
+                // la línea de contexto (home-act).
+                // --- Rejilla 2×2 con filetes ---
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment:
+                        CrossAxisAlignment.stretch,
+                    children: [
+                      // T116 (F1-15): «Cobrado hoy» NO es
+                      // tocable por separado — plano, sin
+                      // flecha ni superficie (mitigación
+                      // de Gemini).
+                      Expanded(
+                          child: _datoFinanciero(
+                              'Cobrado hoy',
+                              fmtMonto(_cobradoHoy),
+                              AppColores.exitoTexto(context))),
+                      Container(
+                          width: 1,
+                          color: AppColores.borde(context)),
+                      // 1.27 (campo Duany): «A entregar» SÍ
+                      // es tocable y abre el detalle de SU
+                      // pendiente (no Mi Turno). Sin
+                      // telegram_id no hay detalle que
+                      // abrir: queda la celda simple, con
+                      // el mismo tinte.
+                      Expanded(
+                          child: _auth.telegramId == null
+                              ? Container(
+                                  padding: const EdgeInsets.all(
+                                      AppEspacio.sm),
+                                  decoration: BoxDecoration(
+                                    color: tinteEntregar,
+                                    borderRadius:
+                                        BorderRadius.circular(
+                                            AppRadio.sm),
+                                  ),
+                                  child: _datoFinanciero(
+                                      'A entregar',
+                                      fmtMonto(_pendiente),
+                                      AppColores.alertaTexto(
+                                          context),
+                                      detalle: _pendienteUsd > 0
+                                          ? '+ ${fmtMonto(_pendienteUsd)} USD'
+                                          : null),
+                                )
+                              : _datoFinancieroTappable(
+                                  'A entregar',
+                                  fmtMonto(_pendiente),
+                                  AppColores.alertaTexto(context),
+                                  () => _ir(DetallePendienteScreen(
+                                      trainerId: _auth.telegramId!,
+                                      nombre: _auth.displayName)),
+                                  detalle: _pendienteUsd > 0
+                                      ? '+ ${fmtMonto(_pendienteUsd)} USD'
+                                      : null,
+                                  fondo: tinteEntregar)),
+                    ],
                   ),
                 ),
-                if (chip != null) ...[
-                  const SizedBox(width: AppEspacio.sm),
-                  chip,
-                ],
-              ],
-            ),
-            const SizedBox(height: AppEspacio.sm),
-            // Yunque 1.36 (C4-01): fuera la línea larga de
-            // frescura de esta tarjeta — la frescura de sync
-            // se dice UNA sola vez en la pantalla, en la
-            // línea de contexto (home-act), como ya hacía la
-            // Zona 1 del dueño.
-            Row(
-              children: [
-                // 1.25 T116 (F1-15): «Cobrado hoy» sigue sin
-                // ser tocable por separado — llevaba al mismo
-                // sitio que la cabecera de la tarjeta (que
-                // conserva su chevron).
-                Expanded(
-                    // 1.39 (GC-06): la celda plana gana el mismo
-                    // acolchado izquierdo (sm) que la superficie
-                    // de la tocable, sin superficie ni chevron:
-                    // la distinción funcional F1-15 se conserva
-                    // y la columna comparte eje.
-                    child: Padding(
-                        padding: const EdgeInsets.only(left: AppEspacio.sm),
-                        child: _datoFinanciero(
-                        'Cobrado hoy',
-                        fmtMonto(_cobradoHoy),
-                        // 1.37 (HOME-D10 · E10b): el valor
-                        // como TEXTO va con el token de
-                        // texto según brillo, no el crudo.
-                        // (Se conserva en la restauración
-                        // 1.38: es legibilidad, no identidad
-                        // del diseño.)
-                        AppColores.exitoTexto(context)))),
-                // 1.27 (pedido de Jc, campo Duany 2026-11-06):
-                // «A entregar» SÍ es tocable y NO va a Mi Turno:
-                // abre el detalle completo de SU pendiente
-                // (DetallePendienteScreen, que ya restringe
-                // al entrenador a ver solo el suyo). El
-                // micro-chevron de _datoFinancieroTappable es
-                // el mismo lenguaje visual de las celdas
-                // tocables de abajo («Pagaron el mes»/«Mi
-                // base»). Sin telegram_id en la sesión no hay
-                // detalle que abrir: queda la celda simple.
-                Expanded(
-                    child: _auth.telegramId == null
-                        ? Padding(
-                            // 1.39 (GC-06): mismo eje que la
-                            // variante tocable de esta celda.
-                            padding:
-                                const EdgeInsets.only(left: AppEspacio.sm),
-                            child: _datoFinanciero(
-                            'A entregar',
-                            fmtMonto(_pendiente),
-                            // 1.37 (HOME-D10): texto por brillo.
-                            AppColores.alertaTexto(context),
-                            detalle: _pendienteUsd > 0
-                                ? '+ ${fmtMonto(_pendienteUsd)} USD'
-                                : null))
-                        : _datoFinancieroTappable(
-                            'A entregar',
-                            fmtMonto(_pendiente),
-                            AppColores.alertaTexto(context),
-                            () => _ir(DetallePendienteScreen(
-                                trainerId: _auth.telegramId!,
-                                nombre: _auth.displayName)),
-                            detalle: _pendienteUsd > 0
-                                ? '+ ${fmtMonto(_pendienteUsd)} USD'
-                                : null)),
-              ],
-            ),
-            const SizedBox(height: AppEspacio.sm),
-            // v1.4.0: pagaron el mes + mi base (sin bonos: los bonos los
-            // gestiona el dueño en su teléfono; la base es lo seguro).
-            Row(
-              children: [
-                Expanded(
-                    child: _datoFinancieroTappable(
-                        'Pagaron el mes',
-                        '$_pagaronMes',
-                        AppColores.naranja,
-                        () => _ir(const PagaronMesScreen()))),
-                Expanded(
-                    child: _datoFinancieroTappable(
-                        'Mi base del mes (×$_tarifaMes)',
-                        fmtMonto(_pagaronMes * _tarifaMes),
-                        // 1.37 (HOME-D10): texto por brillo.
-                        AppColores.exitoTexto(context),
-                        () => _ir(const NominaScreen()))),
-              ],
-            ),
-            const SizedBox(height: AppEspacio.sm),
-            // v1.12.0 (B3): vista previa de nómina en vivo.
-            // 1.24 Bloque 3 (H-6 de la auditoría de permisos):
-            // can_view_payroll por fin se lee — es VISIBILIDAD:
-            // sin la clave el botón se oculta en silencio (regla
-            // de Argón), no se avisa.
-            if (_auth.isOwner || PermisosEntrenador().canViewPayroll)
-              if (accion == null)
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.account_balance_wallet_rounded,
-                      size: 18),
-                  // 1.25 T116 (F1-14): el destino se llama
-                  // igual haya o no acción de turno al lado.
-                  label: const Text('Mi nómina'),
-                  onPressed: () => _ir(const MiNominaScreen()),
+                const Divider(height: AppEspacio.md),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment:
+                        CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                          child: _datoFinancieroTappable(
+                              'Pagaron el mes',
+                              '$_pagaronMes',
+                              AppColores.naranja,
+                              () =>
+                                  _ir(const PagaronMesScreen()))),
+                      Container(
+                          width: 1,
+                          color: AppColores.borde(context)),
+                      Expanded(
+                          child: _datoFinancieroTappable(
+                              'Mi base del mes (×$_tarifaMes)',
+                              fmtMonto(_pagaronMes * _tarifaMes),
+                              AppColores.exitoTexto(context),
+                              () => _ir(const NominaScreen()))),
+                    ],
+                  ),
                 ),
-              )
-            else
-              Row(
-                children: [
-                  Expanded(
+                // v1.12.0 (B3): vista previa de nómina en
+                // vivo, como pie a ancho completo.
+                // T116 (F1-14): el destino se llama igual
+                // siempre («Mi nómina»).
+                if (puedeNomina) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  SizedBox(
+                    width: double.infinity,
                     child: OutlinedButton.icon(
                       icon: const Icon(
                           Icons.account_balance_wallet_rounded,
                           size: 18),
                       label: const Text('Mi nómina'),
-                      onPressed: () => _ir(const MiNominaScreen()),
+                      onPressed: () =>
+                          _ir(const MiNominaScreen()),
                     ),
                   ),
-                  const SizedBox(width: AppEspacio.sm),
-                  Expanded(child: accion),
                 ],
-              )
-            else if (accion != null)
-              // 1.24.1 (Argón G-01): sin vista de nómina, la acción
-              // de turno NO se oculta con ella — abrir/cerrar turno
-              // es operativo, no nómina: ocupa todo el ancho.
-              SizedBox(width: double.infinity, child: accion),
-            // v1.3.3: turnos abiertos sin resolver (auditoría ChatGPT #2).
-            // Solo se pinta si los hay (el método ya devuelve
-            // shrink cuando está vacío).
-            _turnosPendientesCard(),
-            // 24/25: hub operativo del día (quién está de turno,
-            // abrir/cerrar, pendiente a entregar).
-            const SizedBox(height: AppEspacio.sm),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.schedule_rounded, size: 18),
-                label: const Text('Turnos de hoy'),
-                onPressed: () => _ir(const HubTurnosScreen()),
-              ),
+              ],
             ),
-            // 1.35 (CAMPO-16, segunda parte — orden de Jc):
-            // fuera el enlace «Ver actividad reciente» del pie
-            // de «Mi Turno»: la ÚNICA puerta a Actividad es el
-            // botón `marco-actividad` de la cabecera, junto a
-            // la lupa.
-          ],
-        ),
+          ),
+        ],
       );
   }
 
@@ -3056,150 +3185,180 @@ class _HomeScreenState extends State<HomeScreen>
   bool get _zonaDineroVacia =>
       _cobradoHoy <= 0 && _porRecoger <= 0 && _pendienteUsd <= 0;
 
+  /// 1.39 (principal nueva, híbrido): la Zona 1 pasa de
+  /// UNA tarjeta con divisor a DOS módulos — «Cobrado
+  /// hoy» y «Por recoger» — en mosaico 62/38 cuando el
+  /// pendiente es solo CUP; si el pendiente trae USD
+  /// (dos monedas en el módulo estrecho), el mosaico se
+  /// APILA en dos módulos compactos a ancho completo en
+  /// vez de achicar la fuente (mitigación de Gemini:
+  /// la cifra protagonista nunca se encoge). Con un
+  /// solo dato, su módulo ocupa el ancho entero. Las
+  /// llaves y los destinos no cambian: 'hoy-dinero'
+  /// sobre el módulo de cobrado (→ Panel del negocio) y
+  /// 'hoy-por-recoger' sobre la fila del pendiente
+  /// (→ Entregas pendientes).
   Widget _zonaDinero() {
     final hayCobrado = _cobradoHoy > 0;
     final hayPendiente = _porRecoger > 0 || _pendienteUsd > 0;
     if (!hayCobrado && !hayPendiente) {
       return const SizedBox.shrink();
     }
+    Widget moduloCobrado() => Tarjeta(
+          key: const ValueKey('hoy-dinero'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Cobrado hoy',
+                  style: AppTexto.secundario),
+              InkWell(
+                borderRadius: BorderRadius.circular(AppRadio.sm),
+                onTap: () => _ir(const DashboardScreen()),
+                // La cifra conserva su forma de la
+                // 1.36/1.38 (36/w800 en naranja) y va
+                // SOLA: con la palabra «cobrados» al
+                // lado, la fila desbordaba 16 px en la
+                // celda del 62 % a 420 dp con una cifra
+                // de 6 dígitos (cazado por la Jornada
+                // S-10 sobre la Home ensamblada con
+                // datos). El rótulo ya dice «Cobrado
+                // hoy» y el desglose de debajo lleva el
+                // contexto (efectivo/transferencia: el
+                // cobrado de hoy es CUP por construcción;
+                // el USD de la casa vive en el pendiente).
+                child: Text(fmtMonto(_cobradoHoy),
+                    style: AppTexto.display.copyWith(
+                        fontSize: 36,
+                        height: 1.0,
+                        fontWeight: FontWeight.w800,
+                        color: AppColores.naranja)),
+              ),
+              const SizedBox(height: AppEspacio.xs),
+              Text.rich(
+                TextSpan(
+                  style: AppTexto.secundario,
+                  children: [
+                    if (_cobradoHoyTr <= 0) ...[
+                      const TextSpan(text: 'Todo en '),
+                      TextSpan(
+                          text: 'efectivo',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColores.texto(context))),
+                    ] else if (_cobradoHoyEf <= 0) ...[
+                      const TextSpan(text: 'Todo por '),
+                      TextSpan(
+                          text: 'transferencia',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColores.texto(context))),
+                    ] else ...[
+                      const TextSpan(text: 'En mano '),
+                      TextSpan(
+                          text: fmtMonto(_cobradoHoyEf),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColores.texto(context))),
+                      const TextSpan(text: ' · En cuenta '),
+                      TextSpan(
+                          text: fmtMonto(_cobradoHoyTr),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColores.texto(context))),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+    Widget moduloPendiente() => Tarjeta(
+          // El módulo del pendiente viste el tinte ámbar
+          // suave de la casa: el color significa «efectivo
+          // esperando», como en la fila de arqueo.
+          color: AppColores.alerta.withValues(
+              alpha: Theme.of(context).brightness == Brightness.dark
+                  ? 0.10
+                  : 0.16),
+          child: InkWell(
+            key: const ValueKey('hoy-por-recoger'),
+            borderRadius: BorderRadius.circular(AppRadio.sm),
+            onTap: () => _ir(const PendienteScreen()),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Por recoger',
+                          style: AppTexto.secundario),
+                      Text(
+                        _porRecoger > 0
+                            ? '${fmtMonto(_porRecoger)} CUP'
+                            : '${fmtMonto(_pendienteUsd)} USD',
+                        style: AppTexto.subtitulo.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColores.alertaTexto(context)),
+                      ),
+                      Text(
+                        'En mano de los entrenadores · '
+                        'ver entregas pendientes'
+                        '${_porRecoger > 0 && _pendienteUsd > 0 ? ' · + ${fmtMonto(_pendienteUsd)} USD' : ''}',
+                        style: AppTexto.metadato,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded,
+                    size: 22,
+                    color: AppColores.textoSecundario(context)),
+              ],
+            ),
+          ),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _etiquetaZona('1 · El dinero de hoy',
             key: const ValueKey('hoy-zona-dinero')),
-        Tarjeta(
-          key: const ValueKey('hoy-dinero'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (hayCobrado) ...[
-                const Text('Hoy', style: AppTexto.secundario),
-                InkWell(
-                  borderRadius: BorderRadius.circular(AppRadio.sm),
-                  onTap: () => _ir(const DashboardScreen()),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      // 1.38 (restauración del diseño):
-                      // la cifra vuelve a su forma de la
-                      // 1.36 (36/w800) — la 1.37 (HOME-D5)
-                      // la había pasado al rol display.
-                      Text(fmtMonto(_cobradoHoy),
-                          style: AppTexto.display.copyWith(
-                              fontSize: 36,
-                              height: 1.0,
-                              fontWeight: FontWeight.w800,
-                              color: AppColores.naranja)),
-                      const SizedBox(width: AppEspacio.sm),
-                      const Text('cobrados',
-                          style: AppTexto.subtitulo),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppEspacio.xs),
-                Text.rich(
-                  TextSpan(
-                    style: AppTexto.secundario,
-                    children: [
-                      if (_cobradoHoyTr <= 0) ...[
-                        const TextSpan(text: 'Todo en '),
-                        TextSpan(
-                            text: 'efectivo',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: AppColores.texto(context))),
-                      ] else if (_cobradoHoyEf <= 0) ...[
-                        const TextSpan(text: 'Todo por '),
-                        TextSpan(
-                            text: 'transferencia',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: AppColores.texto(context))),
-                      ] else ...[
-                        const TextSpan(text: 'En mano '),
-                        TextSpan(
-                            text: fmtMonto(_cobradoHoyEf),
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: AppColores.texto(context))),
-                        const TextSpan(text: ' · En cuenta '),
-                        TextSpan(
-                            text: fmtMonto(_cobradoHoyTr),
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: AppColores.texto(context))),
-                      ],
-                    ],
-                  ),
-                ),
+        if (hayCobrado && hayPendiente && _pendienteUsd > 0) ...[
+          // Apilado: el pendiente con USD no cabe honesto
+          // en el 38 % sin achicar la cifra.
+          moduloCobrado(),
+          const SizedBox(height: AppEspacio.md),
+          moduloPendiente(),
+        ] else if (hayCobrado && hayPendiente)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: 62, child: moduloCobrado()),
+                const SizedBox(width: AppEspacio.md),
+                Expanded(flex: 38, child: moduloPendiente()),
               ],
-              if (hayPendiente) ...[
-                if (hayCobrado) ...[
-                  const SizedBox(height: AppEspacio.md),
-                  const Divider(height: 1),
-                  const SizedBox(height: AppEspacio.sm),
-                ],
-                InkWell(
-                  key: const ValueKey('hoy-por-recoger'),
-                  borderRadius: BorderRadius.circular(AppRadio.sm),
-                  onTap: () => _ir(const PendienteScreen()),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: AppEspacio.xs),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _porRecoger > 0
-                                    ? '${fmtMonto(_porRecoger)} por recoger'
-                                    : '${fmtMonto(_pendienteUsd)} USD por recoger',
-                                style: AppTexto.subtitulo.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color:
-                                        AppColores.alertaTexto(context)),
-                              ),
-                              Text(
-                                'En mano de los entrenadores · '
-                                'ver entregas pendientes'
-                                '${_porRecoger > 0 && _pendienteUsd > 0 ? ' · + ${fmtMonto(_pendienteUsd)} USD' : ''}',
-                                style: AppTexto.metadato,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded,
-                            size: 22,
-                            color: AppColores.textoSecundario(context)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+            ),
+          )
+        else if (hayCobrado)
+          moduloCobrado()
+        else
+          moduloPendiente(),
       ],
     );
   }
 
-  /// Campo 1.35 (2026-11-17): Zona 3 de la composición
-  /// aprobada por Jc — «Tu semana y tu mes» ARRIBA y
-  /// ABIERTA: deja de cerrar la pantalla plegada (la
-  /// M-1 de la 1.35 se jubila por su veredicto: el pulso
-  /// de la semana y el mes se ve casi sin bajar). La
-  /// tarjeta trae dos mini-celdas sobre la
-  /// superficie elevada de la casa: «Pagaron el mes»
-  /// (la cifra grande y su % de activos en el detalle —
-  /// el anillo de la 1.25 se jubila: su dato vive en el
-  /// texto, como en la composición aprobada; la celda
-  /// sigue llevando a PagaronMesScreen) y «Pago de
-  /// entrenadores» (toca → Nómina). Sin enlace a
-  /// Actividad (CAMPO-16 sigue: la única puerta es el
+  /// Zona 3 «Tu mes». Campo 1.35: la zona va ARRIBA y
+  /// ABIERTA, sin plegar (M-1 jubilada por veredicto de
+  /// Jc). 1.39 (principal nueva, híbrido — pieza de la
+  /// Propuesta 2 de Gemini): las dos mini-celdas lado a
+  /// lado pasan a TABLA de 2 filas en una sola tarjeta:
+  /// etiqueta y detalle a la izquierda, la cifra a la
+  /// derecha en su forma de siempre (21/w800 naranja),
+  /// chevron al final. Mismos destinos con los mismos
+  /// toques: «Pagaron el mes» → PagaronMesScreen y
+  /// «Pago de entrenadores» → NominaScreen. Sin enlace
+  /// a Actividad (CAMPO-16 sigue: la única puerta es el
   /// botón de cabecera `marco-actividad`).
   Widget _zonaPulso() {
     final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
@@ -3214,47 +3373,25 @@ class _HomeScreenState extends State<HomeScreen>
             key: const ValueKey('hoy-zona-pulso')),
         Tarjeta(
           key: const ValueKey('hoy-pulso'),
+          padding: EdgeInsets.zero,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1.38 (decisión de Jc, 2026-11-20): la
-              // mini-gráfica de «Últimos 7 días» SALE de
-              // esta tarjeta — el bloque conserva solo
-              // sus cifras (las dos mini-celdas). Sin la
-              // gráfica, la tarjeta abre directa en las
-              // celdas: no queda hueco que rellenar.
-              // 1.37 (HOME-D6 · E6): las dos mini-celdas
-              // comparten alto (IntrinsicHeight + stretch):
-              // fuera los fondos desparejos que cerraban
-              // donde acababa el texto de cada una.
-              IntrinsicHeight(
-                child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _miniPulso(
-                      cifra: '$_pagaronMes',
-                      titulo: 'Pagaron el mes',
-                      detalle: _activosMes > 0
-                          ? '${pct ?? 0} % de $_activosMes activos'
-                          : 'sin activos cargados',
-                      alTocar: () => _ir(const PagaronMesScreen()),
-                    ),
-                  ),
-                  const SizedBox(width: AppEspacio.md),
-                  Expanded(
-                    child: _miniPulso(
-                      cifra: _pagoEntrenadoresNeto <= 0
-                          ? '—'
-                          : fmtMonto(_pagoEntrenadoresNeto),
-                      titulo: 'Pago de entrenadores',
-                      detalle:
-                          'Estimado del mes · toca para la nómina',
-                      alTocar: () => _ir(const NominaScreen()),
-                    ),
-                  ),
-                ],
-                ),
+              _filaPulso(
+                titulo: 'Pagaron el mes',
+                detalle: _activosMes > 0
+                    ? '${pct ?? 0} % de $_activosMes activos'
+                    : 'sin activos cargados',
+                cifra: '$_pagaronMes',
+                alTocar: () => _ir(const PagaronMesScreen()),
+              ),
+              const Divider(height: 1, indent: AppEspacio.lg),
+              _filaPulso(
+                titulo: 'Pago de entrenadores',
+                detalle: 'Estimado del mes · toca para la nómina',
+                cifra: _pagoEntrenadoresNeto <= 0
+                    ? '—'
+                    : fmtMonto(_pagoEntrenadoresNeto),
+                alTocar: () => _ir(const NominaScreen()),
               ),
             ],
           ),
@@ -3263,53 +3400,46 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Una mini-celda de la Zona 3: cifra grande naranja,
-  /// título y detalle, sobre la superficie elevada de
-  /// la casa — la «tarjeta dentro de la tarjeta» de la
-  /// composición aprobada.
-  Widget _miniPulso({
-    required String cifra,
+  /// Una fila de la tabla de «Tu mes»: título y detalle
+  /// a la izquierda, la cifra a la derecha y el chevron
+  /// de puerta. La fila entera es el toque.
+  Widget _filaPulso({
     required String titulo,
     required String detalle,
-    VoidCallback? alTocar,
+    required String cifra,
+    required VoidCallback alTocar,
   }) {
-    final celda = Container(
-      decoration: BoxDecoration(
-        color: AppColores.superficieElevada(context),
-        borderRadius: BorderRadius.circular(AppRadio.md),
-      ),
-      padding: const EdgeInsets.all(AppEspacio.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Integración 1.36: la celda del pulso es la de
-          // campo (cifra/título/detalle). El titular
-          // grafito del principal (136-306/309/335) quedó
-          // jubilado por la composición aprobada: su
-          // contenido vive en la Zona 1 (_zonaDinero) con
-          // sus propios destinos (Dashboard / Pendiente).
-          // 1.38 (restauración del diseño): la cifra
-          // vuelve a su forma de la 1.36 (21/w800) —
-          // la 1.37 (HOME-D5) la había pasado al rol
-          // metrica de la escala.
-          Text(cifra,
-              style: AppTexto.tituloPagina.copyWith(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                  color: AppColores.naranja)),
-          const SizedBox(height: AppEspacio.xs),
-          Text(titulo,
-              style:
-                  AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w600)),
-          Text(detalle, style: AppTexto.metadato),
-        ],
-      ),
-    );
-    if (alTocar == null) return celda;
     return InkWell(
-      borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: alTocar,
-      child: celda,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.lg, vertical: AppEspacio.md),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titulo,
+                      style: AppTexto.cuerpo
+                          .copyWith(fontWeight: FontWeight.w600)),
+                  Text(detalle, style: AppTexto.metadato),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppEspacio.md),
+            Text(cifra,
+                style: AppTexto.tituloPagina.copyWith(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: AppColores.naranja)),
+            const SizedBox(width: AppEspacio.xs),
+            Icon(Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColores.textoSecundario(context)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -3798,7 +3928,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// parecían texto estático).
   Widget _datoFinancieroTappable(String titulo, String valor,
       Color color, VoidCallback onTap,
-      {String? detalle}) {
+      {String? detalle, Color? fondo}) {
     return InkWell(
       // 1.39 (GC-15): el radio de la onda = el de la
       // decoración (sm); con md la onda desbordaba 4 dp
@@ -3815,9 +3945,13 @@ class _HomeScreenState extends State<HomeScreen>
           // la 1.37 (HOME-D11) la había igualado a la
           // superficie elevada y envuelto las celdas no
           // tocables en _celdaFinanciera.
-          color: Theme.of(context)
-              .scaffoldBackgroundColor
-              .withValues(alpha: 0.5),
+          // 1.39: [fondo] permite el tinte propio de la
+          // celda (el ámbar suave de «A entregar» en la
+          // rejilla de «Mi Turno Hoy»).
+          color: fondo ??
+              Theme.of(context)
+                  .scaffoldBackgroundColor
+                  .withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(AppRadio.sm),
         ),
         child: Stack(
@@ -3894,40 +4028,6 @@ class _HomeScreenState extends State<HomeScreen>
     return filas;
   }
 
-  /// Una fila de atención: icono con su color (el resto
-  /// del texto neutro), texto y número grande a la
-  /// derecha.
-  /// 1.38 (restauración del diseño): vuelve la
-  /// anatomía de la 1.36 — icono suelto de 20 con su
-  /// color y contador en tituloPagina. La 1.37
-  /// (HOME-D1) la había unificado sobre
-  /// IconoModuloBadge de 38×38 con contador en
-  /// subtitulo w700; Jc pidió de vuelta el diseño
-  /// anterior (2026-11-20).
-  Widget _filaAtencion(
-      ({IconData icono, String texto, int conteo, Color color, VoidCallback ir})
-          f) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      onTap: f.ir,
-      child: Padding(
-        // 1.23 B11: la fila medía ~42 de alto
-        // (contenido ~26 + padding sm×2); con md×2
-        // queda en ~50.
-        padding: const EdgeInsets.symmetric(vertical: AppEspacio.md),
-        child: Row(
-          children: [
-            Icon(f.icono, size: 20, color: f.color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(f.texto, style: AppTexto.cuerpo),
-            ),
-            Text('${f.conteo}', style: AppTexto.tituloPagina),
-          ],
-        ),
-      ),
-    );
-  }
 
   /// 1.35 (M-8): la fila de la Bandeja de WhatsApp del
   /// dueño — solo con avisos pendientes y solo si su
@@ -3957,45 +4057,87 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// 1.35 (M-5): el acceso a Turnos del dueño, como fila
-  /// fina — fuera el botón ancho de la tarjeta de dinero
-  /// jubilada. Es un ACCESO operativo, no un reporte:
-  /// vive aunque no haya nada pendiente.
-  Widget _filaTurnosHoy() {
+
+  /// 1.39 (principal nueva, híbrido — pieza de la
+  /// Propuesta 2 de Gemini): la TIRA SEGMENTADA de
+  /// alertas de clientes — UNA sola superficie dividida
+  /// por filetes verticales, un segmento por alerta con
+  /// su cifra en el color de texto de su rol y su
+  /// rótulo debajo. Sustituye a las filas de atención
+  /// apiladas (la rejilla 2×2 de la Propuesta 1 quedó
+  /// rechazada): las alertas se leen de un vistazo y la
+  /// zona deja de crecer una fila por alerta. Cada
+  /// segmento conserva el destino de su fila.
+  Widget _tiraSegmentadaAlertas(
+      List<
+              ({
+                IconData icono,
+                String texto,
+                int conteo,
+                Color color,
+                VoidCallback ir
+              })>
+          filas) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < filas.length; i++) ...[
+            if (i > 0)
+              Container(width: 1, color: AppColores.borde(context)),
+            Expanded(child: _segmentoAlerta(filas[i])),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _segmentoAlerta(
+      ({
+        IconData icono,
+        String texto,
+        int conteo,
+        Color color,
+        VoidCallback ir
+      })
+          f) {
+    // La cifra va en el token de TEXTO de su rol (el
+    // color crudo de la fila es para iconos/superficies;
+    // el de Atrasados ya llega como color de urgencia,
+    // pensado para texto).
+    final colorCifra = f.color == AppColores.alerta
+        ? AppColores.alertaTexto(context)
+        : f.color == AppColores.info
+            ? AppColores.infoTexto(context)
+            : f.color;
     return InkWell(
-      key: const ValueKey('hoy-turnos'),
-      borderRadius: BorderRadius.circular(AppRadio.sm),
-      onTap: () => _ir(const HubTurnosScreen()),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding:
-            const EdgeInsets.symmetric(horizontal: AppEspacio.md),
-        child: Row(
+      onTap: f.ir,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.xs, vertical: AppEspacio.sm),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.schedule_rounded,
-                size: 20, color: AppColores.textoSecundario(context)),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text('Turnos de hoy', style: AppTexto.cuerpo),
-            ),
-            Icon(Icons.chevron_right_rounded,
-                size: 20,
-                color: AppColores.textoSecundario(context)),
+            Text('${f.conteo}',
+                style: AppTexto.displayPequeno.copyWith(
+                    fontWeight: FontWeight.w800, color: colorCifra)),
+            Text(f.texto,
+                style: AppTexto.metadato,
+                textAlign: TextAlign.center,
+                maxLines: 2),
           ],
         ),
       ),
     );
   }
 
-  /// v1.13.0 (Bloque 4): «Atención hoy» — una sola
-  /// tarjeta con las filas de atención. La usa el
-  /// ENTRENADOR tal cual; el dueño la tiene fundida en
-  /// su Zona 2 (_zonaAccion). (1.35 M-8/M-5: en la
-  /// vista del dueño, la Bandeja de WhatsApp entraba
-  /// como fila más de esta tarjeta, el aviso de turnos
-  /// sin reporte vivía bajo ella y el acceso a Turnos
-  /// como fila fina junto a él — ese conjunto es hoy la
-  /// Zona 2.)
+  /// v1.13.0 (Bloque 4): «Atención hoy» del ENTRENADOR —
+  /// una sola tarjeta con sus alertas. 1.39: las filas
+  /// apiladas pasan a la tira segmentada (la misma pieza
+  /// que la Zona 2 del dueño). (La ruta esDueno de esta
+  /// tira quedó sin llamadores en la 1.35: la Zona 2 del
+  /// dueño es _zonaAccion; el parámetro se conserva por
+  /// compatibilidad de la pieza.)
   Widget _tiraAlertas({bool esDueno = false}) {
     final filas = _datosFilasAtencion();
     final hayWhats = esDueno &&
@@ -4014,13 +4156,31 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           if (filas.isNotEmpty || hayWhats)
             Tarjeta(
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Atención hoy', style: AppTexto.titulo),
-                  const SizedBox(height: AppEspacio.sm),
-                  for (final f in filas) _filaAtencion(f),
-                  if (hayWhats) _filaBandejaWhatsapp(),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(AppEspacio.lg,
+                        AppEspacio.md, AppEspacio.lg, 0),
+                    child:
+                        Text('Atención hoy', style: AppTexto.titulo),
+                  ),
+                  if (filas.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppEspacio.lg),
+                      child: _tiraSegmentadaAlertas(filas),
+                    ),
+                  if (hayWhats) ...[
+                    if (filas.isNotEmpty) const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppEspacio.lg),
+                      child: _filaBandejaWhatsapp(),
+                    ),
+                  ],
+                  const SizedBox(height: AppEspacio.xs),
                 ],
               ),
             ),
@@ -4028,49 +4188,71 @@ class _HomeScreenState extends State<HomeScreen>
             const SizedBox(height: AppEspacio.md),
             _avisoTurnosSinReporte(),
           ],
-          if (esDueno) ...[
-            const SizedBox(height: AppEspacio.xs),
-            _filaTurnosHoy(),
-          ],
         ],
       ),
     );
   }
 
-  /// Campo 1.35 (2026-11-17): Zona 2 de la composición
-  /// aprobada por Jc — «Requiere tu acción»: «Por
-  /// Decidir» y «Atención hoy» dejan de ser dos
-  /// tarjetas que se repiten el protagonismo y se
-  /// juntan en UNA (la bandeja en modo embebida + las
-  /// filas de atención). Cada fila en cero desaparece
-  /// sola —las reglas que ya traían ambas piezas— y la
-  /// tarjeta SOLO existe si alguna de las dos trae
-  /// algo: el «Todo al día» verificado en cero ya no
-  /// ocupa tarjeta. La bandeja vive montada aunque la
-  /// tarjeta no exista (con su GlobalKey conserva el
+  /// 1.39: ¿el día del dueño está en CERO? Sin dinero,
+  /// sin Buzón, sin mes y sin turnos por reportar (la
+  /// bandeja, las alertas y la fila de WhatsApp se
+  /// comprueban en _zonaAccion, que es quien las
+  /// conoce). NO se excluye la carga inicial: como
+  /// todas las zonas de esta portada (que pintan su
+  /// forma vacía mientras _cargar aterriza, patrón de
+  /// la casa desde la 1.35), la tarjeta sobria es la
+  /// forma en cero de la Zona 2; cuando los datos
+  /// aterrizan, la composición real la sustituye en el
+  /// mismo setState. (Sin esto, además, el arnés de la
+  /// Home ensamblada — donde _cargar no aterriza bajo
+  /// FakeAsync — no puede ejercitar el estado cero.)
+  bool get _esDiaCeroDueno =>
+      _zonaDineroVacia &&
+      !_buzon.hay &&
+      _pagaronMes == 0 &&
+      _pagoEntrenadoresNeto <= 0 &&
+      _turnosSinReporteVisibles.isEmpty;
+
+  /// Zona 2 «Requiere tu acción» del dueño.
+  ///
+  /// Campo 1.35: «Por Decidir» y «Atención hoy» se
+  /// fundieron en UNA tarjeta. 1.39 (principal nueva,
+  /// híbrido): vuelven a ser DOS tarjetas con identidad
+  /// propia — la fusión quedó rechazada en el pliego —
+  /// : «Por Decidir» en su superficie de ancho completo
+  /// (con los arqueos y su «Liquidar Arqueo» abriendo
+  /// la bandeja) y debajo la tarjeta de alertas con la
+  /// TIRA SEGMENTADA y la fila de WhatsApp a ancho
+  /// completo. La bandeja vive montada aunque ninguna
+  /// tarjeta exista (con su GlobalKey conserva el
   /// estado al reparentarse): es quien carga su foto y
-  /// reporta cuándo aparece algo. Bajo la tarjeta
-  /// quedan, como hoy, el aviso de turnos sin reporte
-  /// y la fila fina de «Turnos de hoy» (un acceso
-  /// operativo, no un reporte en cero).
-  /// Mapeo de la personalización: las filas de
-  /// atención las gobierna el bloque 'alertas' y la de
-  /// WhatsApp además el 'bandeja', como hasta hoy; la
-  /// bandeja no la gobierna ningún bloque, como hasta
-  /// hoy.
+  /// reporta cuándo aparece algo. La fila fina de
+  /// «Turnos de hoy» SALE de la zona: vive en el Par
+  /// Operativo. En el día en cero absoluto, la zona es
+  /// la tarjeta sobria «Mostrador al día» (la bandeja
+  /// sigue montada e invisible dentro del Column).
+  /// Mapeo de la personalización: las alertas las
+  /// gobierna el bloque 'alertas' y la fila de WhatsApp
+  /// además el 'bandeja', como hasta hoy; la bandeja no
+  /// la gobierna ningún bloque, como hasta hoy.
   Widget _zonaAccion() {
-    final filasAt = <Widget>[
-      if (_bloquesHoy.contains('alertas')) ...[
-        for (final f in _datosFilasAtencion()) _filaAtencion(f),
-        if (_bloquesHoy.contains('bandeja') && _avisosPendientes > 0)
-          _filaBandejaWhatsapp(),
-      ],
-    ];
+    final muestraAlertas = _bloquesHoy.contains('alertas');
+    final filas = muestraAlertas
+        ? _datosFilasAtencion()
+        : <
+            ({
+              IconData icono,
+              String texto,
+              int conteo,
+              Color color,
+              VoidCallback ir
+            })>[];
+    final hayWhats = muestraAlertas &&
+        _bloquesHoy.contains('bandeja') &&
+        _avisosPendientes > 0;
     final bandeja = BandejaPorDecidir(
       key: _clavePorDecidir,
       incidencias: _incidenciasAbiertas,
-      rellenos: _buzon.rellenos,
-      adelantos: _buzon.adelantos,
       onIr: _ir,
       embebida: true,
       alCambiarContenido: (v) {
@@ -4079,32 +4261,79 @@ class _HomeScreenState extends State<HomeScreen>
         }
       },
     );
-    final hayTarjeta = _bandejaTiene || filasAt.isNotEmpty;
+    final hayAccion = _bandejaTiene || filas.isNotEmpty || hayWhats;
+    final diaCero = _esDiaCeroDueno && !hayAccion;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (hayTarjeta) ...[
-          _etiquetaZona('2 · Requiere tu acción',
-              key: const ValueKey('hoy-zona-accion')),
+        if (diaCero) ...[
           Tarjeta(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            key: const ValueKey('home-dia-cero'),
+            child: Row(
               children: [
-                bandeja,
-                if (_bandejaTiene && filasAt.isNotEmpty)
-                  const Divider(height: AppEspacio.lg),
-                ...filasAt,
+                Icon(Icons.check_circle_rounded,
+                    size: 20,
+                    color: AppColores.exitoTexto(context)),
+                const SizedBox(width: AppEspacio.sm),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Mostrador al día',
+                          style: AppTexto.subtitulo),
+                      Text(
+                        'Sin cobros hoy y sin nada por '
+                        'decidir. El día está en cero.',
+                        style: AppTexto.secundario,
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
+          // La bandeja, montada e invisible (en cero no
+          // pinta nada): conserva su foto y su estado.
+          bandeja,
+        ] else if (hayAccion) ...[
+          _etiquetaZona('2 · Requiere tu acción',
+              key: const ValueKey('hoy-zona-accion')),
+          if (_bandejaTiene)
+            Tarjeta(child: bandeja)
+          else
+            bandeja,
+          if (filas.isNotEmpty || hayWhats) ...[
+            const SizedBox(height: AppEspacio.md),
+            Tarjeta(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (filas.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppEspacio.lg,
+                          vertical: AppEspacio.xs),
+                      child: _tiraSegmentadaAlertas(filas),
+                    ),
+                  if (filas.isNotEmpty && hayWhats)
+                    const Divider(height: 1),
+                  if (hayWhats)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppEspacio.lg),
+                      child: _filaBandejaWhatsapp(),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ] else
           bandeja,
         if (_turnosSinReporteVisibles.isNotEmpty) ...[
           const SizedBox(height: AppEspacio.md),
           _avisoTurnosSinReporte(),
         ],
-        const SizedBox(height: AppEspacio.xs),
-        _filaTurnosHoy(),
       ],
     );
   }
@@ -4145,6 +4374,11 @@ class _VistaHoyDueno extends StatelessWidget {
   final Widget buzon;
   final bool hayBuzon;
   final Widget accion;
+  // 1.39: el Par Operativo (Turnos de hoy | Datos para
+  // transferir), siempre visible entre la acción y el
+  // mes. No lo gobierna ningún bloque: es puerta
+  // permanente, como el cierre.
+  final Widget parOperativo;
   // DES-PR-05: null cuando el mes va en cero (ambas
   // celdas) — la Zona 3 no existe, como la Zona 1.
   final Widget? informe;
@@ -4156,6 +4390,7 @@ class _VistaHoyDueno extends StatelessWidget {
     required this.buzon,
     required this.hayBuzon,
     required this.accion,
+    required this.parOperativo,
     required this.informe,
     required this.onPersonalizar,
   });
@@ -4214,6 +4449,20 @@ class _VistaHoyDueno extends StatelessWidget {
           ),
         ),
       ),
+      // 1.39: el Par Operativo, entre la acción y el
+      // mes — las dos puertas de trabajo diario del
+      // mostrador, siempre a la vista.
+      KeyedSubtree(
+        key: const ValueKey('hoy-par-operativo'),
+        child: ItemCascada(
+          indice: 3,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+            child: parOperativo,
+          ),
+        ),
+      ),
       // Campo 1.35 (2026-11-17): Zona 3 «Tu mes»
       // (DES-PR-04) — el pulso sube a cerrar las zonas,
       // abierto (antes cerraba la pantalla plegado,
@@ -4223,7 +4472,7 @@ class _VistaHoyDueno extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-informe'),
           child: ItemCascada(
-            indice: 3,
+            indice: 4,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -4287,14 +4536,22 @@ class _VistaHoyEntrenador extends StatelessWidget {
   // nada que atender): la sección no existe.
   final Widget? finanzas;
   final Widget alertas;
+  // 1.39: el Par Operativo (Turnos de hoy | Datos para
+  // transferir), siempre visible tras la tarjeta del
+  // turno (o tras el estado cero honesto).
+  final Widget parOperativo;
   final VoidCallback onPersonalizar;
   // 1.37 (HOME-D12): la puerta a Turnos del estado cero.
+  // 1.39: la conserva el Par Operativo (su celda
+  // «Turnos de hoy»); el parámetro queda por si la
+  // vista vuelve a necesitar la puerta suelta.
   final VoidCallback onTurnosHoy;
 
   const _VistaHoyEntrenador({
     required this.bloquesHoy,
     required this.finanzas,
     required this.alertas,
+    required this.parOperativo,
     required this.onPersonalizar,
     required this.onTurnosHoy,
   });
@@ -4333,11 +4590,12 @@ class _VistaHoyEntrenador extends StatelessWidget {
       // 1.37 (HOME-D12 · E12): estado cero HONESTO del
       // entrenador — con bloques visibles pero todo en
       // cero, Hoy ya no abre en un lienzo vacío: un
-      // mensaje mínimo que dice el cero y el acceso
-      // «Turnos de hoy» SIEMPRE presente (esa puerta
-      // vivía dentro de la tarjeta ausente y moría con
-      // ella; es la ganancia del punto 3.5 de la
-      // adjudicación, no una pérdida).
+      // mensaje mínimo que dice el cero. 1.39: el botón
+      // «Turnos de hoy» que vivía dentro de esta tarjeta
+      // sale: la puerta vive ahora en el Par Operativo
+      // de justo debajo (siempre presente, también con
+      // la tarjeta de turno montada) — una sola puerta,
+      // no dos al mismo destino.
       if (finanzas == null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-entrenador-cero'),
@@ -4347,28 +4605,29 @@ class _VistaHoyEntrenador extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
               child: Tarjeta(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Día en cero por ahora: sin cobros ni '
-                      'nada por entregar hoy.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.secundario,
-                    ),
-                    const SizedBox(height: AppEspacio.md),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.schedule_rounded,
-                          size: 18),
-                      label: const Text('Turnos de hoy'),
-                      onPressed: onTurnosHoy,
-                    ),
-                  ],
+                child: Text(
+                  'Día en cero por ahora: sin cobros ni '
+                  'nada por entregar hoy.',
+                  textAlign: TextAlign.center,
+                  style: AppTexto.secundario,
                 ),
               ),
             ),
           ),
         ),
+      // 1.39: el Par Operativo del entrenador, tras su
+      // tarjeta (o tras el estado cero).
+      KeyedSubtree(
+        key: const ValueKey('hoy-par-operativo'),
+        child: ItemCascada(
+          indice: 3,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+            child: parOperativo,
+          ),
+        ),
+      ),
       // Panel 19: estación vacía por elección. F02-PB
       // (z06_mostrador-3): sin TextButton duplicado — el
       // único acceso a «Personalizar mi día» en vacío es

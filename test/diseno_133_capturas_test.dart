@@ -309,8 +309,6 @@ void main() {
             children: [
               BandejaPorDecidir(
                 incidencias: 2,
-                rellenos: 1,
-                adelantos: 1,
                 onIr: (_) {},
                 cargarRemotas: () async =>
                     const ConteosRemotosPorDecidir(

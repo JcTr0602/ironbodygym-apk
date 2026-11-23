@@ -3,6 +3,13 @@
 /// el total pedido en SolicitudesAdelantoScreen y la
 /// cifra de la fila «Adelantos por responder» en la
 /// BandejaPorDecidir dejan de saltar en un Text crudo.
+///
+/// 1.39 (principal nueva, DECISIÓN DE JC 2026-11-22):
+/// la fila «Adelantos por responder» de la bandeja se
+/// jubiló — los adelantos viven SOLO en el Buzón. El
+/// primer test pasa a fijar esa ausencia; el de la
+/// pantalla de Solicitudes (donde el MontoAnimado sí
+/// sigue) queda intacto.
 library;
 
 import 'dart:convert';
@@ -74,15 +81,13 @@ void main() {
     } catch (_) {}
   });
 
-  testWidgets('G07-11 · la fila de Adelantos de la bandeja '
-      'lleva su cifra en MontoAnimado', (tester) async {
+  testWidgets('1.39 · la bandeja ya NO pinta la fila de '
+      'Adelantos (su único sitio es el Buzón)', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: BandejaPorDecidir(
           incidencias: 0,
-          rellenos: 0,
-          adelantos: 2,
           onIr: (_) {},
           cargarRemotas: () async =>
               const ConteosRemotosPorDecidir(
@@ -96,18 +101,10 @@ void main() {
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    final fila = find.ancestor(
-      of: find.text('Adelantos por responder'),
-      matching: find.byType(ListTile),
-    );
-    expect(fila, findsOneWidget, reason: 'la fila se pintó');
-    expect(
-      find.descendant(of: fila, matching: find.byType(MontoAnimado)),
-      findsOneWidget,
-      reason: 'la cifra se asienta animada',
-    );
-    expect(find.descendant(of: fila, matching: find.text('2')),
-        findsOneWidget);
+    expect(find.text('Adelantos por responder'), findsNothing,
+        reason: 'decisión de Jc (2026-11-22): adelantos '
+            'solo en el Buzón');
+    expect(find.text('Pomos por rellenar'), findsNothing);
   });
 
   testWidgets('G07-11 · el total por decidir de Solicitudes '

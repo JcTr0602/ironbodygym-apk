@@ -174,30 +174,68 @@ class PuertaTodasSecciones extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.39 (principal nueva, híbrido): la tarjeta de
+    // cierre imprime el MAPA de los 8 grupos con su
+    // conteo de secciones, derivado de la fuente única
+    // [gruposIndiceSecciones]: el mapa que la 1.38 solo
+    // nombraba en el subtítulo ahora se ve. Los conteos
+    // salen de las listas (nunca un literal): si un grupo
+    // gana o pierde una sección, el mapa se corrige solo.
+    final total = gruposIndiceSecciones.fold<int>(
+        0, (suma, g) => suma + g.ids.length);
     return Tarjeta(
       onTap: onTap,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconoModuloBadge.naranja(Icons.grid_view_rounded,
-              tamanoIcono: 26),
-          const SizedBox(width: AppEspacio.md),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Todas las secciones',
-                    style: AppTexto.subtitulo),
-                SizedBox(height: 2),
-                Text(
-                  'El índice completo: caja, clientes, '
-                  'comunicación, equipo, tienda, precios '
-                  'y sistema',
-                  style: AppTexto.secundario,
+          Row(
+            children: [
+              IconoModuloBadge.naranja(Icons.grid_view_rounded,
+                  tamanoIcono: 26),
+              const SizedBox(width: AppEspacio.md),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Todas las secciones',
+                        style: AppTexto.subtitulo),
+                    SizedBox(height: 2),
+                    Text(
+                      'Todo el mapa de la app, en un toque.',
+                      style: AppTexto.secundario,
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const Icon(Icons.chevron_right_rounded),
+            ],
           ),
-          const Icon(Icons.chevron_right_rounded),
+          const SizedBox(height: AppEspacio.sm),
+          const Divider(height: 1),
+          const SizedBox(height: AppEspacio.sm),
+          for (final g in gruposIndiceSecciones)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(g.titulo,
+                        style: AppTexto.secundario,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  Text('${g.ids.length}',
+                      style: AppTexto.secundario.copyWith(
+                        fontWeight: FontWeight.w700,
+                      )),
+                ],
+              ),
+            ),
+          const SizedBox(height: AppEspacio.xs),
+          Text(
+            '$total secciones en total',
+            style: AppTexto.metadato,
+          ),
         ],
       ),
     );

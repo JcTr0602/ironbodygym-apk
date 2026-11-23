@@ -35,10 +35,18 @@ class ParteBuzon {
   final int conteo;
   final String texto;
 
+  /// 1.39 (principal nueva, híbrido): la etiqueta CORTA
+  /// de la parte para la rejilla de 2 columnas del Buzón
+  /// en la principal — la frase completa ([texto]) no
+  /// cabe como rótulo de celda sin recortarse (R16).
+  /// Dice lo mismo en las palabras del inventario.
+  final String etiqueta;
+
   const ParteBuzon({
     required this.destino,
     required this.conteo,
     required this.texto,
+    required this.etiqueta,
   });
 }
 
@@ -82,6 +90,7 @@ class ConteoBuzon {
             texto: reservas == 1
                 ? '1 reserva por responder'
                 : '$reservas reservas por responder',
+            etiqueta: 'Reservas de suplementos',
           ),
         if (adelantos > 0)
           ParteBuzon(
@@ -90,6 +99,7 @@ class ConteoBuzon {
             texto: adelantos == 1
                 ? '1 solicitud de adelanto'
                 : '$adelantos solicitudes de adelanto',
+            etiqueta: 'Adelantos por responder',
           ),
         if (rellenos > 0)
           ParteBuzon(
@@ -98,6 +108,7 @@ class ConteoBuzon {
             texto: rellenos == 1
                 ? '1 solicitud de relleno'
                 : '$rellenos solicitudes de relleno',
+            etiqueta: 'Pomos por rellenar',
           ),
         // 1.30 (D2, UI130-33): la cuarta parte va AL
         // FINAL, tras rellenos, con la gramática de la
@@ -109,6 +120,7 @@ class ConteoBuzon {
             texto: conciliaciones == 1
                 ? '1 transferencia por comprobar'
                 : '$conciliaciones transferencias por comprobar',
+            etiqueta: 'Transferencias por comprobar',
           ),
       ];
 
@@ -118,23 +130,12 @@ class ConteoBuzon {
   String get textoCompleto =>
       partes.map((p) => p.texto).join(' · ');
 
-  /// 1.35 (corrección E3, C6-01): las partes que la
-  /// PORTADA anuncia desde esta tarjeta: solo las que
-  /// «Por Decidir» no cubre — reservas y conciliaciones.
-  /// Adelantos y rellenos son filas de Por Decidir con
-  /// los mismos conteos: anunciarlos también aquí
-  /// pintaba el mismo número dos veces en la misma
-  /// pantalla. La bandeja del Buzón sigue usando
-  /// [partes] entero; esto es solo la voz de la portada.
-  List<ParteBuzon> get partesPortada => partes
-      .where((p) =>
-          p.destino == DestinoBuzon.reservas ||
-          p.destino == DestinoBuzon.conciliaciones)
-      .toList();
-
-  /// ¿La portada pinta la tarjeta del Buzón? Con solo
-  /// adelantos o rellenos pendientes, NO: su sitio es
-  /// Por Decidir y la tarjeta no aparece (la regla de
-  /// Jc: lo que no aporta, no ocupa).
-  bool get hayPortada => reservas > 0 || conciliaciones > 0;
+  /// 1.39 (principal nueva — DECISIÓN DE JC, 2026-11-22):
+  /// la regla E3 de la 1.35 queda SUPERADA. Adelantos y
+  /// rellenos SALEN de «Por Decidir» y viven SOLO en el
+  /// Buzón: la portada anuncia las CUATRO partes desde
+  /// esta tarjeta (con [partes]) y la tarjeta existe con
+  /// que UNA parte traiga algo ([hay]). Los getters
+  /// `partesPortada`/`hayPortada` de la regla anterior se
+  /// retiran: ya nadie reparte la voz entre dos tarjetas.
 }

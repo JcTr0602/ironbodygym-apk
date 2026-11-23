@@ -25,8 +25,6 @@ BandejaPorDecidir _bandeja({
 }) {
   return BandejaPorDecidir(
     incidencias: incidencias,
-    rellenos: 0,
-    adelantos: 0,
     onIr: (_) {},
     embebida: embebida,
     alCambiarContenido: alCambiarContenido,

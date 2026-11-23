@@ -251,8 +251,18 @@ void _testsContratosFuente() {
     // la anatomía de la 1.36 (icono suelto de 20 +
     // contador en tituloPagina); fuera la anatomía
     // única de badge de la 1.37 (revierte HOME-D1).
+    // 1.39 (principal nueva, decisión de Jc): las
+    // filas de atención se funden en la TIRA
+    // SEGMENTADA de una tarjeta (pieza de la
+    // Propuesta 2 de Gemini en el híbrido aprobado):
+    // _filaAtencion se jubila y la fila de WhatsApp
+    // conserva su título y su sitio bajo la tira.
     expect(home.contains('Widget _filaZona('), isFalse);
-    expect(home.contains('Widget _filaAtencion('), isTrue);
+    expect(home.contains('Widget _filaAtencion('), isFalse,
+        reason: '1.39: las filas de atención son la '
+            'tira segmentada');
+    expect(home.contains('Widget _tiraSegmentadaAlertas('),
+        isTrue);
     expect(home.contains('Bandeja WhatsApp · Avisos de hoy'),
         isTrue);
     // La cabecera del Buzón vuelve al icono suelto de
