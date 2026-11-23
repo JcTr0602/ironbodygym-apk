@@ -9,13 +9,20 @@
 ///
 /// - P2-M2: initState engancha UNA sola secuencia tras
 ///   el primer frame (_dialogosDeArranque) y los pasos
-///   se esperan en orden: permisos → cierres
-///   automáticos → bloqueo/curación → avisos → foto
-///   recuperada → «Lo Nuevo». Ningún otro
+///   se esperan en orden. Ningún otro
 ///   addPostFrameCallback puede reaparecer en el
 ///   archivo con un diálogo suelto.
 /// - P2-B2: la cadena de la curación va guardada con
 ///   try/catch y rastro en la bitácora.
+///
+/// 1.39 (Argón H-04): el ORDEN de la secuencia cambió
+/// por veredicto adjudicado — el candado (revisión de
+/// bloqueo, solo local) ABRE la serie y la presentación
+/// de la curación pasa a después de permisos/cierres.
+/// Este contrato fija el orden nuevo; el comportamiento
+/// (velo, PIN primero, sello en la ventana) se prueba
+/// sobre la cáscara real en
+/// seguridad_139_pin_arranque_test.dart.
 library;
 
 import 'dart:io';
@@ -41,15 +48,17 @@ void main() {
               'secuencia serie');
     });
 
-    test('la secuencia espera los pasos en orden', () {
+    test('la secuencia espera los pasos en orden '
+        '(H-04: el candado abre)', () {
       final inicio =
           fuente.indexOf('Future<void> _dialogosDeArranque()');
       expect(inicio, greaterThan(-1));
       final cuerpo = fuente.substring(inicio, inicio + 2400);
       const pasos = [
+        '_arranqueBloqueo()',
         '_verificarPermisos()',
         '_verificarCierresAuto()',
-        '_arranqueBloqueoYCuracion()',
+        '_presentarCuracionPendiente()',
         '_mostrarAvisosDueno()',
         '_ofrecerFotoRecuperada()',
         'mostrarNovedadesSiHay(context)',
@@ -66,20 +75,45 @@ void main() {
           isTrue,
           reason: 'con el diálogo de suspensión en '
               'pantalla no se presenta nada más');
+      expect(cuerpo.contains('_veloArranque = false'), isTrue,
+          reason: 'tras la revisión de bloqueo la '
+              'secuencia levanta el velo del arranque');
+    });
+
+    test('el paso del candado es solo la revisión local '
+        'de bloqueo al abrir', () {
+      final inicio =
+          fuente.indexOf('Future<void> _arranqueBloqueo()');
+      expect(inicio, greaterThan(-1));
+      final cuerpo = fuente.substring(inicio, inicio + 1200);
+      expect(
+          cuerpo.contains(
+              'await _revisarBloqueo(alAbrir: true)'),
+          isTrue,
+          reason: 'el candado del arranque es la revisión '
+              'de siempre, sin red por delante');
+      expect(cuerpo.contains('mostrarCrearPinTrasCuracion'),
+          isFalse,
+          reason: 'la presentación de la curación ya no '
+              'vive pegada a la revisión (H-04)');
     });
   });
 
   group('P2-B2 · la curación del arranque va guardada', () {
-    test('_arranqueBloqueoYCuracion tiene try/catch con '
+    test('_presentarCuracionPendiente tiene try/catch con '
         'rastro', () {
       final inicio = fuente
-          .indexOf('Future<void> _arranqueBloqueoYCuracion()');
+          .indexOf('Future<void> _presentarCuracionPendiente()');
       expect(inicio, greaterThan(-1));
       final cuerpo = fuente.substring(inicio, inicio + 1600);
       expect(cuerpo.contains('try {'), isTrue);
       expect(cuerpo.contains('arranque_curacion_fallo'), isTrue,
           reason: 'el fallo queda en la bitácora, no como '
               'error asíncrono sin rastro');
+      expect(cuerpo.contains('mostrarCrearPinTrasCuracion'),
+          isTrue,
+          reason: 'la presentación sigue siendo la de la '
+              'casa, solo cambia su sitio en la secuencia');
     });
   });
 }

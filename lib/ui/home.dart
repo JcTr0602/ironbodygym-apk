@@ -42,6 +42,7 @@ import 'servicios_admin.dart';
 import 'solicitudes_adelanto.dart';
 import 'ajustes.dart';
 import 'actividad.dart';
+import 'arranque_marca.dart';
 import 'ayuda.dart';
 import 'buscar.dart';
 import 'bandeja_whatsapp.dart';
@@ -235,9 +236,20 @@ bool selloActividadEn(AppLifecycleState estado) =>
 /// SIN PIN — el bloqueo quedaba anulado justo cuando más
 /// falta hacía. Con el PIN en pantalla no hay actividad
 /// que sellar: la sesión sigue bloqueada. PURO, testeable.
+///
+/// 1.39 (Argón H-04): TAMPOCO durante la ventana del
+/// arranque en frío ([arranquePendiente]): la revisión
+/// de bloqueo aún no ha corrido — la pantalla de PIN
+/// todavía no existe — y sellar «ahora» renovaba la
+/// ventana de inactividad ANTES de que el candado
+/// pudiera pedir el PIN: minimizar la app en esa
+/// ventana eludía el bloqueo en la siguiente apertura.
+/// Mientras el arranque está pendiente, la sesión se
+/// trata como bloqueada a efectos del sello.
 bool debeSellarActividad(AppLifecycleState estado,
-        {required bool pinEnPantalla}) =>
-    selloActividadEn(estado) && !pinEnPantalla;
+        {required bool pinEnPantalla,
+        bool arranquePendiente = false}) =>
+    selloActividadEn(estado) && !pinEnPantalla && !arranquePendiente;
 
 const kEstacionDiariaKey = 'home_estacion_bloques_v1';
 
@@ -514,6 +526,18 @@ class _HomeScreenState extends State<HomeScreen>
   /// desbloquear una quedaba la otra debajo pidiendo el
   /// PIN otra vez.
   bool _pinEnPantalla = false;
+
+  /// 1.39 (Argón H-04): el arranque en frío está «en
+  /// revisión de bloqueo» hasta que la revisión local
+  /// termina. Nace en true CON el State — desde el
+  /// primer frame, antes de que la secuencia de arranque
+  /// corra — y lo levanta [_dialogosDeArranque] al
+  /// terminar la revisión. Mientras tanto: la principal
+  /// va VELADA (ni se ve ni se toca, ver build), el Dock
+  /// no se monta, un `paused` NO sella actividad (ver
+  /// [debeSellarActividad]) y un `resumed` no presenta
+  /// diálogos previos al candado.
+  bool _veloArranque = true;
 
   /// 1.29 (Oleada 2, D-B2-04): guarda anti-doble-corrida
   /// de la verificación de cierres automáticos: el
@@ -853,7 +877,13 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // v1.3.9 Sprint 1 (#14): re-verificar al volver del background
-    if (state == AppLifecycleState.resumed) {
+    // 1.39 (Argón H-04): con el velo del arranque arriba,
+    // la vuelta NO adelanta diálogos previos al candado:
+    // permisos y cierres corren en su sitio de la
+    // secuencia cuando la revisión termine; solo la
+    // revisión de bloqueo puede correr durante la
+    // ventana.
+    if (state == AppLifecycleState.resumed && !_veloArranque) {
       _verificarPermisos();
     }
     // 1.37 (137-01 · G06-28): el sello se pone SOLO al
@@ -861,23 +891,29 @@ class _HomeScreenState extends State<HomeScreen>
     // retorno anulaba el bloqueo a sí mismo).
     // 1.38 (ARGON-137 A4): y NUNCA con el PIN en pantalla
     // — ver debeSellarActividad.
-    if (debeSellarActividad(state, pinEnPantalla: _pinEnPantalla)) {
+    // 1.39 (Argón H-04): ni durante la ventana del
+    // arranque en frío — ver debeSellarActividad.
+    if (debeSellarActividad(state,
+        pinEnPantalla: _pinEnPantalla,
+        arranquePendiente: _veloArranque)) {
       PerfilService.instance.setUltimaActividad(
           DateTime.now().millisecondsSinceEpoch);
     } else if (state == AppLifecycleState.resumed) {
       _revisarBloqueo();
-      // v1.3.3: refrescar el estado del turno al volver (pudo cambiar
-      // la fecha/franja mientras la app estaba en background).
-      _refrescarTurno();
-      // 1.29 (Oleada 2, D-B2-04): el auto-cierre también
-      // se verifica al VOLVER a la app, no solo al
-      // arrancar: un turno que venció con la app en
-      // segundo plano (o cerrada y reabierta sin reinicio
-      // del proceso) quedaba abierto hasta el próximo
-      // arranque en frío. La guarda de
-      // _verificarCierresAuto evita la doble corrida si
-      // el arranque y el resumed se pisan.
-      _verificarCierresAuto();
+      if (!_veloArranque) {
+        // v1.3.3: refrescar el estado del turno al volver (pudo cambiar
+        // la fecha/franja mientras la app estaba en background).
+        _refrescarTurno();
+        // 1.29 (Oleada 2, D-B2-04): el auto-cierre también
+        // se verifica al VOLVER a la app, no solo al
+        // arrancar: un turno que venció con la app en
+        // segundo plano (o cerrada y reabierta sin reinicio
+        // del proceso) quedaba abierto hasta el próximo
+        // arranque en frío. La guarda de
+        // _verificarCierresAuto evita la doble corrida si
+        // el arranque y el resumed se pisan.
+        _verificarCierresAuto();
+      }
     }
   }
 
@@ -1011,15 +1047,33 @@ class _HomeScreenState extends State<HomeScreen>
   /// arranque en frío (enganchada una sola vez en
   /// initState). Cada paso espera a que el anterior
   /// termine de presentarse: ningún diálogo de arranque
-  /// se apila sobre otro. El orden: primero el estado de
-  /// la cuenta (si hay diálogo de suspensión o de cuenta
-  /// no habilitada, la sesión se cierra al confirmarlo y
-  /// no se presenta nada más), después el aviso de
-  /// cierre automático, el bloqueo con la curación del
-  /// PIN (la revisión espera a que la pantalla de
-  /// bloqueo se cierre), los avisos del dueño, la foto
+  /// se apila sobre otro.
+  ///
+  /// 1.39 (Argón H-04): el CANDADO abre la secuencia. La
+  /// revisión de bloqueo es solo lectura local (sin
+  /// red): corre primero y, si toca bloquear, la
+  /// pantalla del PIN es lo primero que se presenta —
+  /// la revisión espera a que se cierre. Antes el orden
+  /// era permisos (que espera la red: la RPC lleva
+  /// timeout de 12 s) → cierres automáticos (cuyo
+  /// diálogo ya se espera) → bloqueo, y durante toda
+  /// esa ventana la principal quedaba visible y usable
+  /// sin PIN, con el diálogo de cierre por delante del
+  /// candado. Tras la revisión se levanta el velo del
+  /// arranque y sigue la serie de siempre: el estado de
+  /// la cuenta (si hay diálogo de suspensión o de
+  /// cuenta no habilitada, la sesión se cierra al
+  /// confirmarlo y no se presenta nada más), el aviso
+  /// de cierre automático, la presentación de la
+  /// curación del PIN, los avisos del dueño, la foto
   /// recuperada y, al final, «Lo Nuevo».
   Future<void> _dialogosDeArranque() async {
+    await _arranqueBloqueo();
+    // Revisión terminada (con o sin pantalla de PIN de
+    // por medio): el velo del arranque se levanta — lo
+    // que sigue ya no es la ventana ciega de H-04.
+    if (mounted) setState(() => _veloArranque = false);
+    if (!mounted) return;
     // v1.3.9 Sprint 1 (#14): cargar permisos y verificar
     // suspensión.
     await _verificarPermisos();
@@ -1027,7 +1081,7 @@ class _HomeScreenState extends State<HomeScreen>
     // v1.3.9 Sprint 4 (#9): verificar cierres automáticos.
     await _verificarCierresAuto();
     if (!mounted) return;
-    await _arranqueBloqueoYCuracion();
+    await _presentarCuracionPendiente();
     if (!mounted) return;
     // v1.12.0 (F4): avisos del dueño al montar.
     await _mostrarAvisosDueno();
@@ -1039,22 +1093,41 @@ class _HomeScreenState extends State<HomeScreen>
     await mostrarNovedadesSiHay(context);
   }
 
-  /// 1.38: arranque en frío = revisión de bloqueo (que ya
-  /// autocura el PIN malformado antes de leer el hash) y,
-  /// si la autocuración dejó su marca, presentación del
-  /// diálogo de crear el PIN nuevo en el acto. La marca se
-  /// consume al presentar: se ofrece una sola vez. Sin
-  /// marca no hay nada que presentar y el arranque es el
-  /// de siempre.
-  Future<void> _arranqueBloqueoYCuracion() async {
-    // ARGON-138 P2-B2: la cadena entera va guardada — un
-    // fallo leyendo la marca o presentando el diálogo no
-    // puede quedar como error asíncrono sin rastro en el
-    // arranque (la revisión de bloqueo ya se guarda a sí
-    // misma; la presentación de la curación no lo hacía).
+  /// 1.39 (Argón H-04): la revisión de bloqueo del
+  /// arranque en frío, SOLA: autocura el PIN malformado
+  /// y revisa la inactividad (lo que ya hace
+  /// [_revisarBloqueo] con `alAbrir`). Solo lectura
+  /// local, sin red: por eso puede abrir la secuencia.
+  /// La presentación del «crear PIN» de la curación NO
+  /// va aquí: va tras permisos/cierres (ver
+  /// [_presentarCuracionPendiente]).
+  Future<void> _arranqueBloqueo() async {
+    // ARGON-138 P2-B2: la cadena va guardada — un fallo
+    // no puede quedar como error asíncrono sin rastro
+    // en el arranque (la revisión de bloqueo ya se
+    // guarda a sí misma y su respaldo es fail-closed;
+    // esto cubre el resto del paso).
     try {
       await _revisarBloqueo(alAbrir: true);
-      if (!mounted) return;
+    } catch (e) {
+      AppLog.error('home', 'arranque_curacion_fallo', d: '$e');
+    }
+  }
+
+  /// 1.38: si la autocuración del arranque dejó su
+  /// marca, presentación del diálogo de crear el PIN
+  /// nuevo en el acto. La marca se consume al presentar:
+  /// se ofrece una sola vez. Sin marca no hay nada que
+  /// presentar y el arranque es el de siempre.
+  /// 1.39 (Argón H-04): la presentación va DESPUÉS de
+  /// permisos y cierres automáticos — es un diálogo más
+  /// de la serie, no el candado — para que una cuenta
+  /// suspendida cierre la sesión sin que el «crear PIN»
+  /// se le adelante.
+  Future<void> _presentarCuracionPendiente() async {
+    // ARGON-138 P2-B2: también la presentación va
+    // guardada, con el mismo rastro.
+    try {
       final pendiente =
           await PerfilService.instance.pinCuracionPendiente();
       if (!pendiente || !mounted) return;
@@ -1120,7 +1193,16 @@ class _HomeScreenState extends State<HomeScreen>
       }
       // Al abrir, sellar actividad después de revisar (el PIN ya sella
       // al validarse; esto cubre el caso donde no hizo falta bloquear).
-      if (alAbrir) await _sellarActividad();
+      // 1.39 (Argón H-04): si el bloqueo lo está mostrando
+      // OTRA revisión concurrente (un `resumed` que se
+      // adelantó a la del arranque), esta NO sella: con
+      // el PIN en pantalla no hay actividad que sellar
+      // (la misma regla de A4 para el `paused`) — sellar
+      // aquí renovaría la ventana de inactividad bajo un
+      // PIN aún sin resolver, y un cierre del proceso en
+      // ese instante reabriría sin bloqueo dentro del
+      // plazo.
+      if (alAbrir && !_pinEnPantalla) await _sellarActividad();
     } catch (e) {
       // 1.37 (137-02 · G06-29): FAIL-CLOSED con rastro.
       // Antes el catch era vacío: si la revisión lanzaba
@@ -1887,19 +1969,37 @@ class _HomeScreenState extends State<HomeScreen>
             ],
             ),
           ),
+          // 1.39 (Argón H-04): el velo del arranque en
+          // frío — la misma cara de marca que abre la app
+          // (MarcaArranque), pero opaca y ABSORBENTE:
+          // hasta que la revisión de bloqueo termina, la
+          // principal ni se ve ni se toca. Si toca PIN,
+          // su pantalla se monta ENCIMA de este velo (la
+          // revisión la espera dentro de la secuencia).
+          if (_veloArranque)
+            Positioned.fill(
+              child: AbsorbPointer(
+                key: const ValueKey('velo-arranque'),
+                child: const MarcaArranque(),
+              ),
+            ),
         ],
       ),
-      bottomNavigationBar: BarraPilares(
-        key: const ValueKey('marco-pilares'),
-        activo: _pilarActivo,
-        esDueno: esDueno,
-        urgencias: urgenciasHome(
-          atras: _atras,
-          incidencias: _incidenciasAbiertas,
-          atencion: _atencion.total,
-        ),
-        onTap: _seleccionarPilar,
-      ),
+      // 1.39 (Argón H-04): sin Dock bajo el velo del
+      // arranque — sería principal usable antes del PIN.
+      bottomNavigationBar: _veloArranque
+          ? null
+          : BarraPilares(
+              key: const ValueKey('marco-pilares'),
+              activo: _pilarActivo,
+              esDueno: esDueno,
+              urgencias: urgenciasHome(
+                atras: _atras,
+                incidencias: _incidenciasAbiertas,
+                atencion: _atencion.total,
+              ),
+              onTap: _seleccionarPilar,
+            ),
     );
   }
 
