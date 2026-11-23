@@ -104,6 +104,15 @@ class AccesoCliente {
     // 1.28 (M4-A6): el id acepta num o texto numérico (la
     // guarda dura vive en intentarDesdeJson).
     final crudoId = j['cliente_id'];
+    // G-A-05 (1.39): el instante CRUDO de bloqueado_hasta se
+    // deriva UNA vez y sin forzar — el `!` anterior sobre el
+    // tryParse era una mina: su seguridad dependía de que
+    // parseFecha devolviera null exactamente en los mismos
+    // casos, y si algún día divergen, la fila entera se
+    // perdía en intentarDesdeJson. Fecha ilegible = null =
+    // bloqueo vigente (lado seguro), como ya juzgaba la
+    // primera rama de la expresión.
+    final hastaBloqueo = DateTime.tryParse('${j['bloqueado_hasta']}');
     return AccesoCliente(
       clienteId: crudoId is num
           ? crudoId.toInt()
@@ -122,7 +131,7 @@ class AccesoCliente {
       bloqueoManualVigente: j['bloqueo_manual_vigente'] != null
           ? j['bloqueo_manual_vigente'] == true
           : (j['bloqueado'] == true &&
-              (parseFecha(j['bloqueado_hasta']) == null ||
+              (hastaBloqueo == null ||
                   // 1.24 Bloque 2 (auditoría de reloj, hallazgo 2):
                   // bloqueado_hasta es un INSTANTE (el servidor lo
                   // manda con zona) y se compara contra el instante
@@ -135,9 +144,7 @@ class AccesoCliente {
                   // el wall-clock Habana (isUtc=false) y Dart lo
                   // reinterpretaba en la zona del SO al compararlo
                   // con ahoraUtcReal(), deshaciendo el arreglo.
-                  DateTime.tryParse('${j['bloqueado_hasta']}')!
-                      .toUtc()
-                      .isAfter(ahoraUtcReal()))),
+                  hastaBloqueo.toUtc().isAfter(ahoraUtcReal()))),
       motivoBloqueo: j['motivo_bloqueo']?.toString(),
       revocado: j['revocado'] == true,
       revocadoEn: parseFecha(j['revocado_en']),
