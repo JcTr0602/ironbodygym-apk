@@ -19,7 +19,9 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../auth.dart';
 import 'actividad.dart';
+import 'app_bar.dart';
 import 'primitivas.dart';
 import 'auditoria.dart';
 import 'auditoria_persona.dart';
@@ -60,6 +62,21 @@ class CentroControlScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.39 (G-G-04): autoprotección del contenedor, con
+    // el patrón exacto de las hermanas (arqueo.dart,
+    // servicios_estadisticas.dart). Tres de las pestañas
+    // ya se guardaban solas y la cuarta (Actividad) es
+    // pantalla legítima del entrenador POR SU RUTA
+    // PROPIA, que no pasa por aquí: lo que se cierra es
+    // solo el contenedor de dueño, venga de donde venga
+    // el salto (índice, lupa o un enlace futuro).
+    if (!AuthService().isOwner) {
+      return Scaffold(
+        appBar: appBarIron(context, 'Centro de control'),
+        body: const Center(
+            child: Text('Solo el dueño ve el centro de control.')),
+      );
+    }
     return DefaultTabController(
       length: pestanasCentroControl.length,
       child: Scaffold(

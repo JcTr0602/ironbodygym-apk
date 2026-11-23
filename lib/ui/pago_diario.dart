@@ -318,12 +318,35 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
         duracion: const Duration(seconds: 3));
   }
 
+  /// 1.39 (G-G-02): defensa de esta pantalla con sesión
+  /// del banco. El pase diario NO va atado a ningún
+  /// cliente: no existe un «cliente de prueba» que lo
+  /// ampare, así que la guarda gemela de la de pago.dart
+  /// aquí es por sesión — aviso honesto y no se encola
+  /// nada. La barrera del servidor queda detrás, como
+  /// siempre.
+  bool _sinPasesPorSesionBanco() {
+    if (!AuthService().esSesionBanco) return false;
+    mostrarSnack(
+        context,
+        'Cuenta de prueba: los pases diarios no se '
+        'registran desde esta cuenta (no van atados a '
+        'un cliente de prueba).',
+        significado: SignificadoChip.alerta);
+    return true;
+  }
+
   Future<void> _guardar() async {
     if (_guardando) return;
     // 1.36 H-B2 (136-615): la guarda sube ANTES de la
     // comprobación de permiso: durante ese await el botón
     // ya está deshabilitado y un segundo toque no pasa.
     setState(() => _guardando = true);
+    // 1.39 (G-G-02): con sesión del banco no se registra.
+    if (_sinPasesPorSesionBanco()) {
+      if (mounted) setState(() => _guardando = false);
+      return;
+    }
     // 1.24 Bloque 3: el pago diario cuelga de can_cobrar_pagos
     // en el servidor; sin la clave, aviso al tocar y no se
     // encola una op condenada a rebotar.
@@ -355,6 +378,13 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     // 136-615: la guarda sube antes de la comprobación,
     // como en _guardar.
     setState(() => _guardando = true);
+    // 1.39 (G-G-02): el atajo pasa por la MISMA guarda
+    // del banco que el camino largo (como ya hace con el
+    // permiso, SL-4 · G10-1).
+    if (_sinPasesPorSesionBanco()) {
+      if (mounted) setState(() => _guardando = false);
+      return;
+    }
     // SL-4 · G10-1 🚩: el atajo pasa por la MISMA comprobación
     // de permiso que el camino largo (_guardar): sin ella, un
     // entrenador sin can_cobrar_pagos veía «1 pago guardado»

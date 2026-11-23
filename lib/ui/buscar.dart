@@ -19,6 +19,7 @@ import '../negocio.dart';
 import '../permisos_entrenador.dart';
 import '../tiempo.dart';
 import '../sync.dart';
+import '../cliente_banco.dart';
 import '../cliente_protegido.dart';
 import '../errores_sync.dart';
 import 'acciones_acceso.dart';
@@ -171,10 +172,18 @@ class _BuscarScreenState extends State<BuscarScreen>
       }
       if (!mounted) return;
       setState(() {
-        _recientes = [
-          for (final s in ids)
-            if (porId[int.tryParse(s)] != null) porId[int.tryParse(s)]!,
-        ];
+        // 1.39 (G-G-02): los recientes también son
+        // padrón ofrecido: con sesión del banco solo
+        // pasan los de prueba (filtro de pintura; el
+        // guardado en prefs no se toca).
+        _recientes = padronOfrecibleBanco(
+          [
+            for (final s in ids)
+              if (porId[int.tryParse(s)] != null)
+                porId[int.tryParse(s)]!,
+          ],
+          sesionBanco: AuthService().esSesionBanco,
+        );
       });
     } catch (_) {
       // Sin recientes legibles, el Directorio abre como
@@ -453,11 +462,20 @@ class _BuscarScreenState extends State<BuscarScreen>
         ? await listaClientes('')
         : await buscarClientes(qBusqueda);
     if (gen != _gen) return;
+    // 1.39 (G-G-02): con sesión del banco, el padrón
+    // ofrecido es solo el de prueba — el filtro va en la
+    // CARGA, antes de la fusión de notas, de los conteos
+    // y de los filtros de estado (no ocultando filas ya
+    // pintadas): un cliente real ni siquiera entra en la
+    // foto sobre la que esta pantalla cuenta y clasifica.
+    final sesionBanco = AuthService().esSesionBanco;
+    r = padronOfrecibleBanco(r, sesionBanco: sesionBanco);
     // D-09 (1.21): la lista completa se carga UNA vez por
     // búsqueda aunque la pidan dos rutas (notas e id exacto).
     List<Map<String, dynamic>>? todosCache;
     Future<List<Map<String, dynamic>>> todos() async =>
-        todosCache ??= await listaClientes('');
+        todosCache ??= padronOfrecibleBanco(await listaClientes(''),
+            sesionBanco: sesionBanco);
     // v1.0.15: búsqueda avanzada — también en notas.
     if (_enNotas && q.isNotEmpty) {
       // 1.37 (137-24): la vía de notas casa como la de

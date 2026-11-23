@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../cliente_banco.dart';
 import '../cliente_protegido.dart';
 import '../comprobantes.dart';
 import '../localdb.dart';
@@ -514,6 +515,22 @@ class _PagoScreenState extends State<PagoScreen> {
   }
 
   Future<void> _pagarFlujo(Map<String, dynamic> c) async {
+    // 1.39 (G-G-02): defensa en la propia pantalla de
+    // cobro — con sesión del banco, cobrar a un cliente
+    // que no sea «Prueba Banco …» no se confirma: aviso
+    // y no se abre el diálogo (la op rebotaría en el
+    // servidor y ensuciaría la corrida del banco). El
+    // cobro nace de la ficha o del selector de Buscar;
+    // esta es la red en el acto de confirmar.
+    if (_auth.esSesionBanco &&
+        !esNombreClienteBanco('${c['nombre'] ?? ''}')) {
+      mostrarSnack(
+          context,
+          'Cuenta de prueba: solo puedes cobrar a '
+          'clientes «Prueba Banco …».',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // 1.24 Bloque 3: permiso operativo al tocar (aviso, sin
     // abrir el diálogo para un cobro que el servidor rebotará).
     if (!await permisoOperativoOkConRefresco(

@@ -15,6 +15,7 @@ import '../permisos_entrenador.dart';
 import '../servicios.dart';
 import '../sync.dart';
 import '../tiempo.dart';
+import '../cliente_banco.dart';
 import '../cliente_protegido.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -3034,9 +3035,16 @@ class _DialogoClienteState extends State<_DialogoCliente> {
     // 1.14 (D14): buscar también por carnet (solo dígitos), para
     // distinguir homónimos por el documento y no solo por nombre.
     final qDigitos = q.replaceAll(_reNoDigitosServicios, '');
+    // 1.39 (G-G-02): el padrón que el selector OFRECE pasa
+    // el filtro del banco: con sesión de prueba solo se
+    // puede vender una dosis a un cliente «Prueba Banco
+    // …» (vender a uno real rebotaría en el servidor y
+    // ensuciaría la corrida con una op rechazada).
+    final ofrecidos = padronOfrecibleBanco(widget.clientes,
+        sesionBanco: AuthService().esSesionBanco);
     final filtrados = q.isEmpty
-        ? widget.clientes
-        : widget.clientes.where((c) {
+        ? ofrecidos
+        : ofrecidos.where((c) {
             if (textoBusquedaServicios('${c['nombre'] ?? ''}')
                 .contains(q)) {
               return true;
@@ -3088,9 +3096,17 @@ class _DialogoClienteState extends State<_DialogoCliente> {
                           // v1.8.1: distinguir «el teléfono aún no
                           // tiene clientes» de «la búsqueda no dio
                           // resultados» (confusión de campo 2026-10-23).
-                          widget.clientes.isEmpty
-                              ? 'No hay clientes cargados en este teléfono.\n'
-                                  'Sincroniza la app y vuelve a intentarlo.'
+                          ofrecidos.isEmpty
+                              ? (widget.clientes.isEmpty
+                                  ? 'No hay clientes cargados en este teléfono.\n'
+                                      'Sincroniza la app y vuelve a intentarlo.'
+                                  // 1.39 (G-G-02): hay padrón,
+                                  // pero ninguno ofrecible a
+                                  // esta sesión de prueba.
+                                  : 'Sin clientes de prueba en este '
+                                      'teléfono: esta cuenta solo '
+                                      'vende a clientes '
+                                      '«Prueba Banco …».')
                               : 'Sin resultados para «$q»',
                           textAlign: TextAlign.center,
                         ),

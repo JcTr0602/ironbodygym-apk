@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../cliente_banco.dart';
 import '../invitados.dart';
 import '../localdb.dart';
 import '../fotos_cola.dart';
@@ -549,6 +550,21 @@ class _InscribirScreenState extends State<InscribirScreen> {
     final nombre = _nombre.text.trim();
     if (nombre.isEmpty) {
       _fijarError('nombre', 'Escribe el nombre');
+      return;
+    }
+    // 1.39 (G-G-02): con sesión del banco, la inscripción
+    // solo puede crear clientes DEL banco: el nombre debe
+    // empezar por «Prueba Banco» o no se encola — una
+    // corrida no puede ni crear un cliente con nombre
+    // real. El aviso va al campo, como el de nombre vacío.
+    // Este es el único punto de encolado (también de la
+    // conversión de invitado), así que la guarda cubre
+    // todo alta nueva de esta pantalla.
+    if (AuthService().esSesionBanco &&
+        !esNombreClienteBanco(nombre)) {
+      _fijarError('nombre',
+          'Cuenta de prueba: el nombre debe empezar por '
+          '«Prueba Banco»');
       return;
     }
     // 1.29 (FB-07): lo tecleado o PEGADO se sanitiza a los 8
