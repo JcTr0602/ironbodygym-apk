@@ -13146,6 +13146,57 @@ class LocalDb {
     }
   }
 
+  /// 1.39 (Argón H-03, pata 1): clave meta del conjunto
+  /// DURABLE de clientes con refresco puntual pendiente por
+  /// un cierre sin-escritura (la red de seguridad de
+  /// H-BANCO-01). Hasta la 1.38 el conjunto vivía solo en la
+  /// RAM del motor y el drenado lo vaciaba ANTES de intentar
+  /// los refrescos: un corte de red, un timeout o la muerte
+  /// del proceso a mitad de ciclo perdía el cliente para
+  /// siempre con su op ya terminal. Persistido en meta (el
+  /// patrón de `forzar_redescarga_clientes`), el conjunto
+  /// sobrevive al proceso: se anota al nacer el cierre y cada
+  /// cliente sale SOLO cuando su refresco se consuma.
+  static const claveRefrescosSinEscrituraPendientes =
+      'refresco_sin_escritura_pendientes';
+
+  /// El conjunto durable de refrescos puntuales pendientes.
+  /// Lectura tolerante: meta ausente, dañada o con entradas
+  /// no numéricas devuelve lo rescatable (nunca lanza).
+  Future<Set<int>> refrescosSinEscrituraPendientes() async {
+    try {
+      final crudo = await getMeta(claveRefrescosSinEscrituraPendientes);
+      if (crudo == null || crudo.isEmpty) return <int>{};
+      final dec = jsonDecode(crudo);
+      if (dec is! List) return <int>{};
+      return <int>{
+        for (final e in dec)
+          if (int.tryParse('$e') != null) int.parse('$e'),
+      };
+    } catch (_) {
+      return <int>{};
+    }
+  }
+
+  /// Anota un cliente en el conjunto durable (idempotente).
+  Future<void> anotarRefrescoSinEscrituraPendiente(int cid) async {
+    final actuales = await refrescosSinEscrituraPendientes();
+    if (!actuales.add(cid)) return;
+    final ordenados = actuales.toList()..sort();
+    await setMeta(
+        claveRefrescosSinEscrituraPendientes, jsonEncode(ordenados));
+  }
+
+  /// Retira un cliente del conjunto durable (idempotente):
+  /// solo se llama cuando su refresco se consumó.
+  Future<void> quitarRefrescoSinEscrituraPendiente(int cid) async {
+    final actuales = await refrescosSinEscrituraPendientes();
+    if (!actuales.remove(cid)) return;
+    final ordenados = actuales.toList()..sort();
+    await setMeta(
+        claveRefrescosSinEscrituraPendientes, jsonEncode(ordenados));
+  }
+
   /// 1.38 (H-BANCO-01, c2′ de la adjudicación del 2026-11-21):
   /// reconcilia el `pagado_hasta` del espejo con el AUTORITATIVO
   /// que trae el resultado cuando una op cierra 'aplicada' SIN
@@ -13176,12 +13227,20 @@ class LocalDb {
   ///
   /// Devuelve el desenlace: 'reconciliado' (el espejo quedó
   /// con el autoritativo, o ya lo tenía), 'sin_dato' (el
-  /// resultado no trajo pagado_hasta: el llamador dispara la
-  /// red de seguridad del refresco puntual), 'ajeno' (la
-  /// procedencia es de otra op: re-descarga pedida) u
-  /// 'omitido' (nada que reconciliar, o el espejo ya se movió
-  /// por otra vía). Nunca lanza: cualquier fallo deja el
-  /// espejo como está.
+  /// resultado no trajo la clave pagado_hasta, o la trajo
+  /// vacía: el llamador dispara la red de seguridad del
+  /// refresco puntual), 'ajeno' (la procedencia es de otra
+  /// op: re-descarga pedida) u 'omitido' (nada que
+  /// reconciliar, o el espejo ya se movió por otra vía).
+  /// Nunca lanza: cualquier fallo deja el espejo como está.
+  ///
+  /// 1.39 (Argón H-03, pata 2): la clave presente con valor
+  /// null NO es 'sin_dato': es el autoritativo «sin
+  /// vencimiento» (el cliente Casa sin pagos previos, cuyo
+  /// `pagado_hasta` ES null en el servidor). Con las mismas
+  /// guardas de siempre, el optimista se revierte a null y
+  /// el sello se limpia: el vencimiento fantasma ya no
+  /// depende de que el refresco puntual llegue.
   Future<String> reconciliarPagadoHastaSinEscrituraDeOp(
       Map<String, dynamic> op, Map<String, dynamic> resultado) async {
     try {
@@ -13233,14 +13292,29 @@ class LocalDb {
         await setMetaEn(ex, 'forzar_redescarga_clientes', '1');
         return 'ajeno';
       }
-      final autoritativoRaw = '${resultado['pagado_hasta'] ?? ''}';
-      if (autoritativoRaw.isEmpty) return 'sin_dato';
-      final autoritativo = autoritativoRaw.length >= 10
-          ? autoritativoRaw.substring(0, 10)
-          : autoritativoRaw;
-      final actualRaw = '${filas.first['pagado_hasta'] ?? ''}';
-      final actual =
-          actualRaw.length >= 10 ? actualRaw.substring(0, 10) : actualRaw;
+      // 1.39 (Argón H-03, pata 2): distinguir «el resultado
+      // no dice nada del vencimiento» (clave ausente o vacía
+      // → 'sin_dato', lo resuelve el refresco puntual) de
+      // «el servidor dice autoritativamente que NO hay
+      // vencimiento» (clave presente con null → el destino
+      // de la reconciliación es null y el optimista se
+      // revierte aquí mismo, sin depender de la red).
+      if (!resultado.containsKey('pagado_hasta')) return 'sin_dato';
+      final valorAutoritativo = resultado['pagado_hasta'];
+      final String? autoritativo;
+      if (valorAutoritativo == null) {
+        autoritativo = null;
+      } else {
+        final s = '$valorAutoritativo';
+        if (s.isEmpty) return 'sin_dato';
+        autoritativo = s.length >= 10 ? s.substring(0, 10) : s;
+      }
+      final actualCrudo = filas.first['pagado_hasta'];
+      final String? actual = actualCrudo == null
+          ? null
+          : ('$actualCrudo'.length >= 10
+              ? '$actualCrudo'.substring(0, 10)
+              : '$actualCrudo');
       // Guarda de valor/identidad: solo se pisa la pintura de
       // ESTA op. Si el espejo ya muestra otra cosa (un pull u
       // otra op posterior ya pintaron), no es asunto de esta.
