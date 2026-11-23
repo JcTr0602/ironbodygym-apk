@@ -226,6 +226,13 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
 
   bool _telValido(String tel) => normalizarTelefonoWaMe(tel).isNotEmpty;
 
+  // G-A-54: fila de la RPC `clientes_sin_acceso` cuyo
+  // cliente_id parseado es una cuenta de prueba de la casa.
+  bool _esFilaPrueba(dynamic e) {
+    final id = int.tryParse('${(e as Map)['cliente_id'] ?? ''}');
+    return id != null && kIdsClientesPrueba.contains(id);
+  }
+
   List<Map<String, dynamic>> _audienciaDesdeCache() {
     final todos = AccesoAppCache.instance.todos ?? [];
     // Yunque R5-M1-1: el filtro es el ESTADO canónico
@@ -234,12 +241,18 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
     // `activo` aún en true recibía la campaña de activación,
     // invitando a entrar a quien el dueño acababa de sancionar.
     final sel = switch (_audiencia) {
+      // G-A-54: las cuentas de prueba de la casa nunca son
+      // audiencia de campaña (exclusión por id, predicado de
+      // negocio.dart).
       'sin_activar' => todos.where((a) =>
           a.estado == 'activo' &&
           a.ultimoAccesoEn == null &&
+          !kIdsClientesPrueba.contains(a.clienteId) &&
           _telValido(a.telefono)),
-      'activos' => todos
-          .where((a) => a.estado == 'activo' && _telValido(a.telefono)),
+      'activos' => todos.where((a) =>
+          a.estado == 'activo' &&
+          !kIdsClientesPrueba.contains(a.clienteId) &&
+          _telValido(a.telefono)),
       _ => const <AccesoCliente>[],
     };
     return [
@@ -262,7 +275,11 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
         .timeout(const Duration(seconds: 12));
     return [
       for (final e in (res as List? ?? []))
-        if (_telValido('${(e as Map)['telefono'] ?? ''}'))
+        // G-A-54: excluir las cuentas de prueba ANTES de
+        // construir la fila (parsear primero: una fila de
+        // prueba no debe ni emitir su id en la audiencia).
+        if (!_esFilaPrueba(e) &&
+            _telValido('${(e as Map)['telefono'] ?? ''}'))
           {
             'cliente_id': int.tryParse('${e['cliente_id'] ?? ''}') ?? 0,
             'nombre': '${e['nombre'] ?? ''}',

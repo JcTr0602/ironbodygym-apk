@@ -421,9 +421,18 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     _fotosExisten.clear();
     // Precargar nombres y fotos de clientes mencionados
     final clientes = await LocalDb.instance.allMirror('clientes');
-    _porId = <int, Map<String, dynamic>>{
-      for (final c in clientes) (c['id'] as int): c,
-    };
+    // G-A-64: parseo tolerante (patrón de
+    // panel_premios_clientes) — el cast duro `(c['id'] as
+    // int)` tumbaba TODA la carga si una fila del espejo
+    // traía el id como texto o ilegible; la fila mala se
+    // salta y el resto carga.
+    _porId = <int, Map<String, dynamic>>{};
+    for (final c in clientes) {
+      final id =
+          (c['id'] as num?)?.toInt() ?? int.tryParse('${c['id'] ?? ''}');
+      if (id == null) continue; // fila ilegible: se salta
+      _porId[id] = c;
+    }
     _protegidosIds.clear();
     _protegidosNombres.clear();
     // Argón Gmail_1-14 #1: el set de nombres protegidos se arma

@@ -250,7 +250,11 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
           opsPendientes: pendientes,
           ahora: ahoraHabana());
     } catch (_) {
-      return null;
+      // G-A-56: si la frescura no se puede comprobar, el
+      // diálogo lo dice — antes el fallo devolvía null y el
+      // envío salía sin aviso alguno.
+      return 'No se pudo comprobar la frescura de los datos; '
+          'pueden no estar al día.';
     }
   }
 
@@ -273,8 +277,13 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
     // cruzar el cambio de hora.
     final hastaD = fechaIsoEstricta(ph);
     final hoyD = fechaIsoEstricta(hoyHabanaIso());
+    // G-A-56: días de vencimiento del cliente (negativo =
+    // vencido hace esa cantidad). «dias_restantes» sale con
+    // suelo en 0 y el envío lo avisa (ver notas más abajo).
+    int? diasVenc;
     if (hastaD != null && hoyD != null) {
-      dias = '${hastaD.difference(hoyD).inDays}';
+      diasVenc = hastaD.difference(hoyD).inDays;
+      dias = diasVenc < 0 ? '0' : '$diasVenc';
     }
     final datos = {
       'nombre': '${cliente['nombre'] ?? ''}',
@@ -293,6 +302,18 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
     final textoEnvio = render.texto.contains('58191577')
         ? render.texto
         : '${render.texto}$lineaMensajeAutomatico';
+    // G-A-56: notas del envío — lo que la plantilla pide y
+    // este envío NO puede dar, dicho antes de enviar y no
+    // descubierto en el mensaje ya mandado.
+    final cuerpo = '${p['cuerpo']}';
+    final notas = <String>[
+      if (cuerpo.contains('{{folio_recibo}}'))
+        'Esta plantilla usa {{folio_recibo}}: ese dato no viaja en este envío y saldrá como «—».',
+      if (diasVenc != null &&
+          diasVenc < 0 &&
+          cuerpo.contains('{{dias_restantes}}'))
+        'Este cliente está vencido hace ${-diasVenc} día(s): «días restantes» saldrá como 0.',
+    ];
     final aviso = await _avisoReal();
     if (!mounted) return;
     final enviar = await showDialog<bool>(
@@ -305,6 +326,12 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(textoEnvio),
+            for (final nota in notas)
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.sm),
+                child: Text(nota,
+                    style: TextStyle(color: AppColores.alertaTexto(context))),
+              ),
             if (aviso != null)
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),

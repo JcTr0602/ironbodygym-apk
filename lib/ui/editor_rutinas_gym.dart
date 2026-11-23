@@ -965,16 +965,25 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
     // re-publica en silencio al re-editar la rutina: se
     // AVISA nombrándolas (no se bloquea: puede ser la
     // intención de Jc retirar la rutina entera después).
+    // G-A-59: el aviso pasa a CONFIRMACIÓN previa — antes
+    // era un snack que el propio snack de «Rutina
+    // publicada» sustituía al instante, sin pausa real
+    // para decidir.
     if (!_cargandoCatalogo && !_errorCatalogo) {
       final ausentes = [
         for (final id in _seleccion)
           if (_fichaDe(id) == null) id,
       ];
       if (ausentes.isNotEmpty) {
-        mostrarSnack(context,
-            'Ojo: estas fichas ya no están en la Guía y se '
-            'publicarán igual: ${ausentes.join(', ')}',
-            significado: SignificadoChip.alerta);
+        final sigue = await DialogoApp.confirmar(
+          context,
+          titulo: 'Fichas fuera de la Guía',
+          mensaje: 'Estas fichas ya no están en la Guía y se '
+              'publicarán igual: ${ausentes.join(', ')}',
+          aceptar: 'Publicar igual',
+          cancelar: 'Volver',
+        );
+        if (sigue != true || !mounted) return;
       }
     }
     setState(() => _guardando = true);

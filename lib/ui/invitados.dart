@@ -1979,6 +1979,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   String _claveVisitas = '';
   // 1.28 (M4-A1/R2M4-H8): registro de visita en curso.
   bool _registrandoVisita = false;
+  // G-A-60: ya hay visita registrada hoy (solo avisa; el
+  // conteo de dos el mismo día sigue siendo válido).
+  bool _yaVisitoHoy = false;
   // 1.32 (H-B5-1): guarda de generación de la carga (la lista
   // ya la tenía; el detalle solo miraba mounted y una carga
   // vieja podía pintar sobre la nueva).
@@ -3057,8 +3060,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         carnet: d.carnet, telefono: d.telefono, nombre: d.nombre);
     var conteo = 0;
     var umbral = umbralVisitasDefecto;
+    var yaHoy = false;
     try {
-      if (clave.isNotEmpty) conteo = await conteoVisitasInvitado(clave);
+      if (clave.isNotEmpty) {
+        conteo = await conteoVisitasInvitado(clave);
+        yaHoy = await yaVisitoHoyInvitado(clave);
+      }
       umbral = await umbralVisitasInvitado();
     } catch (_) {}
     if (!mounted) return;
@@ -3066,6 +3073,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       _claveVisitas = clave;
       _visitas30 = conteo;
       _umbralVisitas = umbral;
+      _yaVisitoHoy = yaHoy;
     });
   }
 
@@ -3077,6 +3085,21 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     // es un UUID; el int.tryParse anterior lo dejaba en null
     // y la visita quedaba sin ficha.
     if (_registrandoVisita) return;
+    // G-A-60: si ya visitó hoy, la segunda visita del día
+    // se confirma expresamente (contará como una más: la
+    // decisión de conteo no cambia, solo deja de ser un
+    // toque ciego).
+    if (_yaVisitoHoy) {
+      final otra = await DialogoApp.confirmar(
+        context,
+        titulo: 'Ya vino hoy',
+        mensaje: 'Ya registraste su visita hoy. ¿Registrar '
+            'otra visita el mismo día? Contará como una '
+            'visita más.',
+        aceptar: 'Registrar otra',
+      );
+      if (otra != true || !mounted) return;
+    }
     _registrandoVisita = true;
     int n;
     try {
@@ -3089,7 +3112,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       _registrandoVisita = false;
     }
     if (!mounted) return;
-    setState(() => _visitas30 = n);
+    setState(() {
+      _visitas30 = n;
+      _yaVisitoHoy = true;
+    });
     // 1.24 Bloque 5 (B-12): por el helper de la casa, no una
     // barra cruda que flotaba sobre la pantalla siguiente.
     mostrarSnack(
@@ -3144,6 +3170,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             style: AppTexto.cuerpo,
           ),
           if (_claveVisitas.isNotEmpty && !_offlineCache) ...[
+            // G-A-60: aviso visible de que hoy ya vino
+            // (antes solo se veía el total de 30 días).
+            if (_yaVisitoHoy) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                'Ya registraste su visita hoy.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.alertaTexto(context)),
+              ),
+            ],
             const SizedBox(height: AppEspacio.md),
             BotonSecundario(
               texto: 'Registrar visita',
