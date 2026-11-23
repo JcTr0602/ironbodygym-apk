@@ -494,7 +494,7 @@ void main() {
               sumaVentasCup: 0,
               sumaVentasUsd: 0,
               nMovimientos: 1),
-          '1 pago · 2000 CUP');
+          '1 pago · 2.000 CUP');
       expect(
           textoResumenMesFicha(
               nPagos: 0,
