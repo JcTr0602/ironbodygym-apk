@@ -49,10 +49,12 @@ class _PilarTiendaState extends State<PilarTienda> {
         Padding(
           padding: const EdgeInsets.fromLTRB(
               AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.sm),
-          // 1.36 H-B1 (136-341): con pista, como el pilar
-          // Negocio — el segmento fuera de pantalla se anuncia.
-          child: ScrollHorizontalConPista(
-            colorFondo: Theme.of(context).scaffoldBackgroundColor,
+          // 1.39 (GC-08): UNA sola regla para los segmentados
+          // de pilar — la de Servicios: ancho completo y
+          // segmentos expandidos (fuera el centrado a ras de
+          // contenido con pista de scroll).
+          child: SizedBox(
+            width: double.infinity,
             child: SegmentedButton<String>(
               segments: const [
                 ButtonSegment(
