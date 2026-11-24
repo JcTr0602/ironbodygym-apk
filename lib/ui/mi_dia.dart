@@ -177,6 +177,15 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
       // Para el dueño esVistaProtegida es false por diseño.
       final cli = clientePorId[(p['cliente_id'] as num?)?.toInt()];
       if (cli != null && esVistaProtegida(cli)) continue;
+      // 1.39 (G10-06, nº 86): la lista y el titular cuentan lo
+      // mismo — la mensualidad de una Cuenta a la Casa no es
+      // cobro (la vía canónica del total ya la excluye) y las
+      // cuentas de prueba no son cobros del negocio (fuera de
+      // «Por cobrar» vía vencenHoy). Las VENTAS a Casa no pasan
+      // por esta lista y sí suman, como manda la rectificación
+      // del 2026-11-23.
+      if (cli != null && esCuentaCasa(cli)) continue;
+      if (cli != null && esClienteDePrueba(cli)) continue;
       final monto = (p['monto'] as num?)?.toDouble() ?? 0;
       cobrados.add({
         // G-A-03 (1.39): el id viaja en el mapa para que la
@@ -215,7 +224,17 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
     // un no-dueño (esVistaProtegida ya es false para el dueño).
     final porCobrar =
         (await vencenHoy()).where((c) => !esVistaProtegida(c)).toList();
-    final porMetodo = await cobradoHoyPorMetodo(soloTelegramId: soloTid);
+    // 1.39 (G10-06, nº 86): el titular sale de la vía canónica
+    // pero excluyendo lo que las listas de esta pantalla ya
+    // excluyen: protegidos para el no-dueño (la lista los
+    // oculta y el total los sumaba, filtrando su importe) y
+    // cuentas de prueba (fuera de «Por cobrar» vía vencenHoy;
+    // el total las sumaba).
+    final porMetodo = await cobradoHoyPorMetodo(
+      soloTelegramId: soloTid,
+      excluirProtegidos: !AuthService().isOwner,
+      excluirPrueba: true,
+    );
     // v1.3.2: pagos diarios por turno y turnos sin reporte.
     final diariosPorTurno = await resumenDiarioPorTurno(hoy, soloTelegramId: soloTid);
     final sinReporte = await turnosSinReporte(hoy, soloTelegramId: soloTid);

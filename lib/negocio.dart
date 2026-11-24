@@ -9642,7 +9642,9 @@ Future<double> gastosDelMes(String pref) async {
 
 /// Cobrado hoy por método (cierre de caja): {efectivo, transferencia}.
 Future<Map<String, double>> cobradoHoyPorMetodo(
-    {int? soloTelegramId}) async {
+    {int? soloTelegramId,
+    bool excluirProtegidos = false,
+    bool excluirPrueba = false}) async {
   final hoy = _hoyIso();
   double ef = 0, tr = 0;
   // B-03: uuids ya espejados, para el cruce con la cola de abajo.
@@ -9659,12 +9661,33 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
   // hacía y el desglose por método se inflaba frente al
   // «Cobrado hoy» de la misma pantalla).
   final casasMetodo = await LocalDb.instance.idsCuentasCasa();
+  // 1.39 (G10-06, nº 86): exclusiones SOLO a petición del
+  // llamante (Mi Día): los totales de esa pantalla excluyen lo
+  // que sus listas ya excluyen — protegidos (para el no-dueño)
+  // y cuentas de prueba — para que el titular no sume cobros
+  // que la lista no enseña. Sin banderas (Caja, principal) el
+  // comportamiento es el de siempre: la caja NO se filtra.
+  var idsExcluidosTotales = const <int>{};
+  if (excluirProtegidos || excluirPrueba) {
+    final ids = <int>{};
+    for (final c in await LocalDb.instance.allMirror('clientes')) {
+      final id = (c['id'] as num?)?.toInt();
+      if (id == null) continue;
+      if (excluirProtegidos && clienteEstaProtegido(c)) ids.add(id);
+      if (excluirPrueba && esClienteDePrueba(c)) ids.add(id);
+    }
+    idsExcluidosTotales = ids;
+  }
   // v1.3.6: propagar el filtro por entrenador (usa columna indexada).
   for (final p
       in await LocalDb.instance.pagosDelDia(hoy, soloTelegramId: soloTelegramId)) {
     notaUuid(p);
     if (esPagoAnulado(p, anuladosCola)) continue;
     if (_esPagoCasa(p, casasMetodo)) continue;
+    final cidPago = (p['cliente_id'] as num?)?.toInt();
+    if (cidPago != null && idsExcluidosTotales.contains(cidPago)) {
+      continue;
+    }
     final m = (p['monto'] as num?)?.toDouble() ?? 0;
     if ('${p['metodo']}' == 'transferencia') {
       tr += m;
@@ -9767,6 +9790,15 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     try {
       final payload =
           jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      // 1.39 (nº 86): la misma exclusión sobre la op en cola
+      // cuando el payload trae el cliente a la vista.
+      final cidCrudo = payload['cliente_id'];
+      final cidOp = cidCrudo is num
+          ? cidCrudo.toInt()
+          : (cidCrudo is String ? int.tryParse(cidCrudo) : null);
+      if (cidOp != null && idsExcluidosTotales.contains(cidOp)) {
+        continue;
+      }
       var fechaOp = (payload['fecha'] as String?) ?? '';
       if (fechaOp.length < 10) {
         fechaOp = '${op['creada_ts'] ?? ''}';
