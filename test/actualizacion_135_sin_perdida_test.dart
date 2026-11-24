@@ -170,8 +170,39 @@ void main() {
     final d2 = await LocalDb.instance.db;
     final esquemaActualizado = await esquemaComoMapa(d2);
     final diffs = diffEsquemas(esquemaLimpio, esquemaActualizado);
-    expect(diffs, isEmpty,
-        reason: 'paridad de esquema limpia ≡ actualizada: $diffs');
+    // Exclusión declarada (suite 1.39): la FORMA (NOT NULL /
+    // DEFAULT) de las columnas YA CREADAS de la familia de
+    // incidencias en el disco de la 1.34. SQLite no puede
+    // reescribir esas restricciones sin reconstruir la tabla,
+    // y la propia fuente lo declara divergencia histórica no
+    // reparable (comentario de _crearTablaIncidenciasLocal en
+    // lib/localdb.dart; la forma canónica cambió con H-MIG-1
+    // y Argón M4B-15 en la 1.39). Se perdona SOLO eso: mismo
+    // tipo y misma pk, difieren nn/dflt. Columnas ausentes,
+    // tipos distintos e ÍNDICES siguen siendo diferencias
+    // reales (el índice idx_mirror_tipos_mirror que faltaba
+    // al actualizar se cerró en la migración v78, no aquí).
+    bool esFormaHistoricaIncidencias(String d) {
+      final m = RegExp(
+              r'^tabla (incidencias_local|incidencias_mirror|'
+              r'incidencias_tipos_mirror): columna (\w+) difiere')
+          .firstMatch(d);
+      if (m == null) return false;
+      final tabla = m.group(1)!, col = m.group(2)!;
+      final a = esquemaLimpio[tabla]?['columnas']?[col];
+      final b = esquemaActualizado[tabla]?['columnas']?[col];
+      if (a == null || b == null) return false;
+      String tipoPk(String s) =>
+          '${s.split('|')[0]}|${s.split('|')[3]}';
+      return tipoPk(a) == tipoPk(b);
+    }
+
+    final diffsReales =
+        diffs.where((d) => !esFormaHistoricaIncidencias(d)).toList();
+    expect(diffsReales, isEmpty,
+        reason: 'paridad de esquema limpia ≡ actualizada: '
+            '$diffsReales (perdonadas por históricas: '
+            '${diffs.length - diffsReales.length})');
 
     // ---- CONSERVACIÓN: conteos por tabla ----
     const excluidasConteoExacto = {'meta', 'app_log'};

@@ -66,7 +66,13 @@ void main() {
     expect(colsA['creada_por'], 'TEXT|nn=0|dflt=null|pk=0');
     expect(colsA['creada_en'], 'TEXT|nn=0|dflt=null|pk=0');
     expect(colsA['estado'], "TEXT|nn=1|dflt='pendiente'|pk=0");
-    expect(colsA['prioridad'], "TEXT|nn=0|dflt='media'|pk=0");
+    // Re-fijado (suite 1.39): la forma canónica de prioridad
+    // pasó a NOT NULL por Argón M4B-15 (la migración <19 la
+    // añade «TEXT NOT NULL DEFAULT 'media'» y onCreate
+    // converge a esa forma); el pin nn=0 era la forma v19
+    // anterior a esa convergencia. La igualdad de las dos
+    // vías (la aserción de abajo) no cambia.
+    expect(colsA['prioridad'], "TEXT|nn=1|dflt='media'|pk=0");
     expect(colsA['sync_estado'], "TEXT|nn=1|dflt='synced'|pk=0");
     expect(colsA['sync_error'], 'TEXT|nn=0|dflt=null|pk=0',
         reason: 'sync_error (YS-3) forma parte de la forma canónica');
