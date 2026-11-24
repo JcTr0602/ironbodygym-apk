@@ -130,10 +130,20 @@ Future<void> _sembrar(WidgetTester tester) async {
   expect(find.byType(FichaScreen), findsOneWidget);
 }
 
-/// El botón de foto de la cabecera (el único TextButton
-/// de CabeceraFicha).
-Finder get _botonFoto => find.descendant(
-    of: find.byType(CabeceraFicha), matching: find.byType(TextButton));
+/// El botón de foto de la cabecera. Re-fijado (suite
+/// 1.39): la cabecera ya no lo pinta como TextButton —
+/// es la pastilla Material/InkWell de ficha_secciones
+/// («Añadir foto» / «Cambiar foto»); la guarda G-1 y su
+/// señal viven en su onTap (null = deshabilitado, con el
+/// flujo en curso o sin permiso). El buscador ancla en
+/// el InkWell que envuelve la etiqueta de la pastilla.
+Finder get _botonFoto => find.ancestor(
+    of: find.descendant(
+        of: find.byType(CabeceraFicha),
+        matching: find.byWidgetPredicate((w) =>
+            w is Text &&
+            (w.data == 'Añadir foto' || w.data == 'Cambiar foto'))),
+    matching: find.byType(InkWell));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -226,9 +236,9 @@ void main() {
     // llega la segunda activación del botón — el doble
     // toque de campo, reproducido sin depender de la
     // geometría del toque: si el botón sigue vivo, su
-    // onPressed se invoca; con la guarda, esa segunda
+    // onTap se invoca; con la guarda, esa segunda
     // invocación muere en la puerta.
-    tester.widget<TextButton>(_botonFoto).onPressed?.call();
+    tester.widget<InkWell>(_botonFoto).onTap?.call();
     await _drenar(tester);
 
     expect(find.byType(DialogoApp), findsOneWidget,
@@ -249,11 +259,11 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await _sembrar(tester);
-    expect(tester.widget<TextButton>(_botonFoto).onPressed, isNotNull);
+    expect(tester.widget<InkWell>(_botonFoto).onTap, isNotNull);
 
     await tester.tap(_botonFoto);
     await tester.pump();
-    expect(tester.widget<TextButton>(_botonFoto).onPressed, isNull,
+    expect(tester.widget<InkWell>(_botonFoto).onTap, isNull,
         reason: 'G-1: durante la espera de apertura el '
             'botón se pinta deshabilitado — el usuario VE '
             'que su toque entró');
@@ -265,7 +275,7 @@ void main() {
     await tester.tapAt(const Offset(20, 20));
     await _drenar(tester, vueltas: 6, ms: 60);
     expect(find.byType(DialogoApp), findsNothing);
-    expect(tester.widget<TextButton>(_botonFoto).onPressed, isNotNull,
+    expect(tester.widget<InkWell>(_botonFoto).onTap, isNotNull,
         reason: 'al terminar el flujo la guarda se suelta');
     // Drenar temporizadores (bitácora/flush) antes de
     // cerrar: el arnés exige cero timers pendientes.
