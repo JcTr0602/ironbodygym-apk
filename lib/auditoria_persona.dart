@@ -293,6 +293,16 @@ bool _enPeriodo(Map<String, dynamic> fila, String desde, String hasta) {
 /// persona sumaba como cobrado un pago ya anulado en el
 /// teléfono (la superficie que Jc usa para juzgar a un
 /// entrenador contaba dinero que no existía).
+/// 1.39 (G11-09): ¿venta de suplemento al fiado SIN saldar?
+/// No es dinero cobrado: queda fuera de los totales de la
+/// Auditoría por Persona (misma regla que negocio.dart
+/// `esFiadoPendienteVenta`; esta librería no importa negocio
+/// y replica la forma tolerante con [_flagUno]).
+bool _esFiadoSinSaldarAuditoria(Map<String, dynamic> v) {
+  if (!_flagUno(v['es_fiado'])) return false;
+  return !_flagUno(v['fiado_saldado']);
+}
+
 bool _pagoAnuladoAuditoria(
     Map<String, dynamic> p, Set<int> anuladosEnCola) {
   if (p['anulado'] == 1 || p['anulado'] == true) return true;
@@ -356,6 +366,9 @@ DineroAuditado auditarDineroPersona({
     if (moneda.isNotEmpty && moneda != 'CUP') {
       continue;
     }
+    // 1.39 (G11-09): el fiado sin saldar no es cobro — no
+    // suma ni al conteo ni al total (descuadraba caja/arqueo).
+    if (_esFiadoSinSaldarAuditoria(v)) continue;
     d.ventasSuplementos++;
     d.suplementosTotal += _totalVentaSuplemento(v);
   }
@@ -364,7 +377,10 @@ DineroAuditado auditarDineroPersona({
     if (!filaEsDePersona(v, persona)) continue;
     if (_flagUno(v['casa'])) continue; // Casa no es dinero
     final cant = _numTolerante(v['cantidad']);
-    d.ventasDosis += cant >= 0 ? 1 : 0;
+    // 1.39 (G11-09, segunda pata): el reverso de dosis
+    // (cantidad negativa) también descuenta el CONTEO de
+    // ventas, no solo el importe.
+    d.ventasDosis += cant >= 0 ? 1 : -1;
     d.dosisTotal += _numTolerante(v['precio_unitario']) * cant;
     d.comisionDosis += _numTolerante(v['comision_unitaria']) * cant;
   }
@@ -524,6 +540,9 @@ List<Map<String, dynamic>> serieCobrosPorDia({
     if (moneda.isNotEmpty && moneda != 'CUP') {
       continue;
     }
+    // 1.39 (G11-09): el fiado sin saldar tampoco pinta el
+    // gráfico diario como cobrado.
+    if (_esFiadoSinSaldarAuditoria(v)) continue;
     suma(v, _totalVentaSuplemento(v));
   }
   for (final v in ventasServicios) {
