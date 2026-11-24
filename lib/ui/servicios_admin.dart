@@ -70,6 +70,11 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   // petición).
   List<SolicitudRelleno> _solicitudesRelleno = [];
   final Set<String> _rellenoAtendidasLocal = {};
+  // 1.39 (Argón M3A-10a): solicitudes ya atendidas por una
+  // op reponer_pomo viva en la cola, recalculado en cada
+  // carga — el ocultado ya no depende de la memoria de la
+  // sesión (tras un reinicio, la atendida resucitaba).
+  Set<String> _rellenoAtendidasCola = {};
   // 1.29 (Oleada 4, D-11): telegram_id → posición en la
   // lista canónica de entrenadores (color categórico).
   Map<int, int> _indiceEntrenador = {};
@@ -203,10 +208,19 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
     // entrenador para su color.
     final solicitudes =
         await SolicitudesRellenoService.instance.pendientesParaDueno();
+    // 1.39 (Argón M3A-10a): cruce con la cola viva de
+    // reponer_pomo (destino + suplemento + guarda
+    // temporal), para ocultar también tras un reinicio.
+    final atendidasCola = solicitudesRellenoAtendidasEnCola(
+      solicitudes: solicitudes,
+      ops: await opsPendientesServicios(),
+      pomos: pomos,
+    );
     final indices = await indicesEntrenadores();
     if (!mounted) return;
     setState(() {
       _solicitudesRelleno = solicitudes;
+      _rellenoAtendidasCola = atendidasCola;
       _indiceEntrenador = indices;
       _precios = precios;
       _agua = agua;
@@ -845,7 +859,9 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   Widget _seccionSolicitudesRelleno() {
     final visibles = [
       for (final s in _solicitudesRelleno)
-        if (!_rellenoAtendidasLocal.contains(s.id)) s,
+        if (!_rellenoAtendidasLocal.contains(s.id) &&
+            !_rellenoAtendidasCola.contains(s.id))
+          s,
     ];
     if (visibles.isEmpty) {
       // G06-3 (desbloqueo lote 141): la regla de cero de Jc

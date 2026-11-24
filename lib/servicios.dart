@@ -132,6 +132,15 @@ double precioServicioMetodo(
       if (v != null) return v;
     }
   }
+  // 1.39 (Argón M3A-03a): sin la estructura resuelta, la clave
+  // suelta por método que escribe el guardado optimista de la
+  // pantalla de Precios (servicio_precio_<stem>_<metodo>) manda
+  // sobre el legacy: sin esta lectura, un precio guardado sin
+  // conexión (la estructura aún no bajó) se perdía en local y
+  // la venta cobraba el precio viejo hasta el próximo pull.
+  final suelto = NominaCalc.montoTolerante(
+      ajustes['servicio_precio_${kStemServicio[tipo]}_$metodo']);
+  if (suelto != null) return suelto;
   double v(String k, double d) =>
       NominaCalc.montoTolerante(ajustes[k]) ?? d;
   return switch (tipo) {
@@ -158,6 +167,14 @@ bool metodoServicioActivo(
       if (n != null) return n != 0;
     }
   }
+  // 1.39 (Argón M3A-03a): la clave suelta del guardado
+  // optimista (servicio_activo_<stem>_<metodo>), como en
+  // precioServicioMetodo: un interruptor apagado sin conexión
+  // no puede volver a «activo» al releer los ajustes.
+  final suelto = ajustes['servicio_activo_${kStemServicio[tipo]}_$metodo'];
+  if (suelto is bool) return suelto;
+  final n = NominaCalc.montoTolerante(suelto);
+  if (n != null) return n != 0;
   return true;
 }
 
@@ -476,6 +493,74 @@ String? primerMetodoServicioActivo(
     if (metodoServicioActivo(ajustes, tipo, m)) return m;
   }
   return null;
+}
+
+/// 1.39 (Argón M3A-03c): precio que enseña el botón de venta
+/// de [tipo] — el del primer método ACTIVO con precio > 0
+/// (efectivo antes que transferencia); 0 si ningún método
+/// activo tiene precio. Antes se resolvía el primer método
+/// activo a secas: con efectivo activo en 0 y transferencia
+/// en 400 el botón moría en «Precio sin fijar» siendo
+/// vendible, y con ambos métodos apagados caía al legacy y
+/// el botón se habilitaba para rebotar al tocarlo. PURO.
+double precioBotonVentaServicio(
+    Map<String, dynamic> ajustes, String tipo) {
+  for (final m in const ['efectivo', 'transferencia']) {
+    if (!metodoServicioActivo(ajustes, tipo, m)) continue;
+    final precio = precioServicioMetodo(ajustes, tipo, m);
+    if (precio > 0) return precio;
+  }
+  return 0;
+}
+
+/// 1.39 (Argón M3A-08): ¿el payload [p] de una venta en cola
+/// «parece» la venta SIMPLE que se está registrando? (el
+/// predicado de confirmarSiPareceDuplicado, T16). Entre
+/// dosis avisa aunque cambie el subtipo; sin cliente
+/// identificado no avisa (comercio normal) — SALVO el
+/// Consumo Casa del dueño, que no lleva cliente: casa contra
+/// casa del dueño sí avisa (antes esa rama era inalcanzable
+/// y el doble registro del consumo propio nunca avisaba).
+/// Entre dosis con cantidad > 1 no se exige igualdad exacta
+/// de cantidad: una múltiple mixta previa deja ops parciales
+/// (M y N−M) que nunca igualan a N. PURO.
+bool pareceDuplicadaVentaSimple(
+  Map<String, dynamic> p, {
+  required String tipo,
+  required int cantidad,
+  required int? clienteId,
+  required bool casa,
+}) {
+  final tipoOk = tipo.startsWith('dosis')
+      ? '${p['tipo']}'.startsWith('dosis')
+      : '${p['tipo']}' == tipo;
+  if (!tipoOk) return false;
+  final cantidadOk = (tipo.startsWith('dosis') && cantidad > 1) ||
+      (p['cantidad'] as num?)?.toInt() == cantidad;
+  if (!cantidadOk) return false;
+  if (casa) {
+    return p['casa'] == true && p['beneficiario'] == 'dueno';
+  }
+  if (clienteId == null) return false;
+  return (p['cliente_id'] as num?)?.toInt() == clienteId &&
+      (p['casa'] == true) == casa;
+}
+
+/// 1.39 (Argón M3A-08): la gemela de la venta MÚLTIPLE —
+/// mismo trato al Consumo Casa del dueño sin cliente (la
+/// múltiple nunca exigió igualdad de cantidad). PURO.
+bool pareceDuplicadaVentaMultiple(
+  Map<String, dynamic> p, {
+  required int? clienteId,
+  required bool casa,
+}) {
+  if (!'${p['tipo']}'.startsWith('dosis')) return false;
+  if (casa) {
+    return p['casa'] == true && p['beneficiario'] == 'dueno';
+  }
+  if (clienteId == null) return false;
+  return (p['cliente_id'] as num?)?.toInt() == clienteId &&
+      (p['casa'] == true) == casa;
 }
 
 // ------------------------------------------------------------------
@@ -1048,6 +1133,14 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
   required String fechaIso,
   required Map<int, String> nombresCliente,
   required Map<int, String> personas,
+  // 1.39 (Argón M3A-07b): paridad con la regla S-4 del
+  // cuadre (filasNominaDesdeCola): la op sin telegram_id
+  // sellado (legada o sin sesión al encolar) se atribuye al
+  // usuario de ESTE dispositivo; sin el respaldo, una venta
+  // offline de agua del entrenador (sin vendedor_id en el
+  // payload) no satisfacía visibleParaMi y desaparecía de
+  // «Ventas de hoy» hasta sincronizar.
+  int? tidSesion,
 }) {
   final out = <Map<String, dynamic>>[];
   for (final op in ops) {
@@ -1057,7 +1150,8 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
     final p = _payloadDeOp(op);
     final fechaP = fechaNegocioHabana(p['fecha']);
     if (fechaP.isNotEmpty && fechaP != fechaIso) continue;
-    final autor = (op['telegram_id'] as num?)?.toInt();
+    final autor =
+        LocalDb.normalizarTelegramId(op['telegram_id']) ?? tidSesion;
     final clienteId = (p['cliente_id'] as num?)?.toInt();
     out.add({
       'id': null,
@@ -1442,7 +1536,11 @@ Future<int> saldoPomoLocal(int pomoId, {DatabaseExecutor? txn}) async {
   // una cifra parcial. El único consumo que bloquea con
   // este valor es el del dueño (registrarVentaServicio),
   // y la fila del dueño siempre trae los contadores.
-  if (!pomo.first.containsKey('dosis_asignadas')) return 0;
+  // 1.39 (Argón M3A-05): la discriminación es por VALOR, no
+  // por presencia de la clave: si una serialización trae
+  // 'dosis_asignadas': null, containsKey daba «con
+  // contadores» y el saldo salía −(ventas+salidas).
+  if (pomo.first['dosis_asignadas'] == null) return 0;
   // 1.28 (M3-A11): ventas/salidas del pomo vía mirrorPorCampo
   // (filtradas en SQLite, con el mismo ejecutor) en vez de
   // decodificar los espejos enteros: esta lectura corre dentro
@@ -1498,7 +1596,10 @@ Future<List<Map<String, dynamic>>> pomosActivosLocal(
     // cifra derivada de sumandos parciales (antes salía
     // −(ventas+salidas), un número falso). El dueño
     // siempre recibe los contadores: su saldo no cambia.
-    final saldo = l.containsKey('dosis_asignadas')
+    // 1.39 (Argón M3A-05): por VALOR, no por containsKey —
+    // la clave presente en null también es «sin
+    // contadores».
+    final saldo = l['dosis_asignadas'] != null
         ? saldoPomoDesde(
             pomo: l,
             ventasEspejo: ventas
@@ -2075,12 +2176,21 @@ Future<({Map<String, dynamic> payload, String? retener})>
     if (pomo.isEmpty || (pomo.first['activo'] as num?)?.toInt() != 1) {
       throw ServicioError('validacion', 'El pomo no está activo');
     }
-    final saldo = await saldoPomoLocal(pomoId, txn: txn);
+    // 1.39 (Argón M3A-02): el saldo solo se lee si el ACTOR
+    // es el dueño (el único que puede bloquear con él); para
+    // el entrenador ni se consulta su cifra.
+    final saldo =
+        actorEsDueno ? await saldoPomoLocal(pomoId, txn: txn) : 0;
     // Ítem 6 (pomo ciego): el bloqueo por saldo local solo aplica
-    // cuando vende el DUEÑO (él sí conoce la cantidad de su pomo).
-    // Al entrenador no se le bloquea ni se le revela el saldo: el
-    // servidor nunca rechaza la venta por stock teórico (A3).
-    if (saldo <= 0 && vendedorEsDueno) {
+    // cuando opera el DUEÑO (él sí conoce la cantidad de todos
+    // los pomos). Al entrenador no se le bloquea ni se le revela
+    // el saldo: el servidor nunca rechaza la venta por stock
+    // teórico (A3). Las guardas miran al ACTOR, no al vendedor
+    // atribuido (misma clase que el fix X-3 de la Casa): con el
+    // vendedor, el dueño vendiendo «a nombre de» un entrenador
+    // — o marcando su Consumo Casa — desde el pomo ajeno
+    // quedaba SIN guarda y podía dejar ese pomo en negativo.
+    if (saldo <= 0 && actorEsDueno) {
       throw ServicioError('validacion', 'El pomo no tiene dosis disponibles');
     }
     // Autoauditoría 1.22 #2 (D2-02): el dueño tampoco puede
@@ -2093,7 +2203,7 @@ Future<({Map<String, dynamic> payload, String? retener})>
     // encima del saldo real y el pomo quedaba negativo. Dentro
     // de la transacción, el saldo ya descuenta las subventas
     // hermanas encoladas antes en el mismo grupo.
-    if (vendedorEsDueno && cantidad > saldo) {
+    if (actorEsDueno && cantidad > saldo) {
       throw ServicioError('validacion', 'Solo quedan $saldo dosis en el pomo');
     }
   }
@@ -2123,10 +2233,15 @@ Future<({Map<String, dynamic> payload, String? retener})>
   // A5: comisión 0 en agua suelta y cuando el VENDEDOR es el dueño.
   // Ítem 8: la UI del dueño puede fijar otra comisión para esta
   // venta «a nombre de» (comisionUnitaria ya la trae calculada).
-  final comision = comisionUnitaria ??
-      ((casa || tipo == 'agua_suelta' || vendedorEsDueno)
-          ? 0.0
-          : pr.comision);
+  // 1.39 (Argón M3A-01): en Casa, agua suelta y venta del
+  // propio dueño la comisión es 0 SIEMPRE, aunque llegue un
+  // override: el diálogo precargaba el campo con la comisión
+  // estándar también para el agua «a nombre de» un entrenador
+  // y la venta nacía con 50 por pomo sumando a su nómina,
+  // contra la regla A5 (el agua es stock común, sin comisión).
+  final comision = (casa || tipo == 'agua_suelta' || vendedorEsDueno)
+      ? 0.0
+      : (comisionUnitaria ?? pr.comision);
   // 1.23 S-3 (Argón H-02): la comisión que viaja en el payload
   // se valida SIEMPRE aquí, venga del campo editable o del
   // default: finita y entre 0 y el precio de la venta (en Casa

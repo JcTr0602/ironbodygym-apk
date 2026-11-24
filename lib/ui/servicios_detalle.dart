@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../estadisticas_servicios.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtMonto, fmtFecha;
 import '../servicios.dart';
@@ -346,7 +347,11 @@ Future<void> mostrarDetalleVentaServicio(
 }) async {
   final v = venta;
   final esReverso = (v['reverso_de'] as num?) != null;
-  final esCasa = (v['casa'] as num?)?.toInt() == 1;
+  // 1.39 (Argón M3A-06): 'casa' puede venir bool/texto
+  // según la serialización de la fila — el punto tolerante
+  // único es esCasaTolerante (un cast duro reventaba el
+  // detalle entero con TypeError).
+  final esCasa = esCasaTolerante(v['casa']);
   final enCola = v['en_cola'] == true;
   final precio = (v['precio_unitario'] as num?)?.toDouble() ?? 0;
   final cant = (v['cantidad'] as num?)?.toInt() ?? 0;
