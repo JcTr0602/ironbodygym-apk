@@ -256,11 +256,21 @@ class FotosColaService {
   }
 
   /// v1.3.4 Ítem 5 (QoS, Argón): reloj de holgura de ops_queue.
-  /// Instante (hora Habana) en que ops_queue se observó vacía por última
+  /// Instante en que ops_queue se observó vacía por última
   /// vez. Se resetea a null cuando vuelve a haber pendientes. En memoria
   /// por actor (el isolate principal y el foreground service tienen cada
   /// uno el suyo): tras un reinicio se exige de nuevo la holgura completa,
   /// conservador por diseño.
+  /// 1.39 (Argón G12-01, residuo de GS-12/M4B-10): el reloj
+  /// vive en INSTANTE REAL (ahoraUtcReal) de punta a punta —
+  /// fijación, persistencia y comparación de la puerta. Con
+  /// hora de pared Habana, el valor restaurado tras un
+  /// reinicio (un ISO con offset, que tryParse lee como
+  /// instante real) se comparaba contra un wall-clock en la
+  /// zona del teléfono: fuera de La Habana la holgura salía
+  /// corrida por horas y la 'original' se liberaba antes de
+  /// tiempo o quedaba atrapada. La fusión M4B aplicó este
+  /// arreglo al consumo de vigilancia y no a este.
   static DateTime? _opsVaciaDesde;
 
   /// v1.3.4 Ítem 5: ¿el último chunk de 'display' medido en este actor
@@ -277,8 +287,14 @@ class FotosColaService {
   static Future<void> _guardarOpsVaciaDesde(DateTime? v) async {
     _opsVaciaDesde = v;
     try {
-      await LocalDb.instance.setMeta(
-          'qos_ops_vacia_desde', v == null ? '' : isoHabana(v));
+      // 1.39 (G12-01): se persiste el INSTANTE REAL en UTC
+      // (termina en 'Z'), no la hora de pared Habana: al
+      // restaurar, tryParse devuelve ese mismo instante y
+      // la puerta compara instantes con instantes. Los
+      // valores viejos (ISO con offset habanero) también
+      // parsean a su instante real: no hace falta migrar.
+      await LocalDb.instance.setMeta('qos_ops_vacia_desde',
+          v == null ? '' : v.toUtc().toIso8601String());
     } catch (_) {}
   }
 
@@ -743,9 +759,9 @@ class FotosColaService {
         break;
       }
       // ops_queue (sin foto) vacía: arrancar o mantener el reloj de
-      // holgura (hora Habana, estándar v1.3.4).
+      // holgura (instante real desde 1.39, G12-01).
       if (_opsVaciaDesde == null) {
-        await _guardarOpsVaciaDesde(ahoraHabana());
+        await _guardarOpsVaciaDesde(ahoraUtcReal());
       }
 
       // v1.2.9+43 (Gemini R3): limpieza continua de leases expirados.
@@ -796,7 +812,8 @@ class FotosColaService {
       final puedeOriginal = originalPermitidoFallback(
         opsVaciaDesde: _opsVaciaDesde,
         ultimoDisplayRapido: _ultimoDisplayRapido,
-        ahora: ahoraHabana(),
+        // 1.39 (G12-01): instante real, como el reloj.
+        ahora: ahoraUtcReal(),
       );
       // v1.3.4 (Argón): hora Habana, estándar obligatorio.
       // SA-04: el corte de proximo_intento_en se compara por
@@ -2367,7 +2384,10 @@ class FotosColaService {
   /// 15 min del fallback).
   Future<int> contarPendientesReclamables() async {
     final db = await LocalDb.instance.db;
-    final ahora = ahoraHabana();
+    // 1.39 (G12-01): la QoS de 'original' también razona en
+    // INSTANTE REAL (ver _opsVaciaDesde): la nota anterior,
+    // que la conservaba en hora de pared, queda derogada.
+    final ahora = ahoraUtcReal();
     final puedeOriginal = originalPermitidoFallback(
       opsVaciaDesde: _opsVaciaDesde,
       ultimoDisplayRapido: _ultimoDisplayRapido,
@@ -2380,8 +2400,7 @@ class FotosColaService {
     // de la hora de pared Habana reinterpretada en la zona del
     // teléfono se desplaza horas si la zona no es America/Havana
     // (doctrina AA2 H-1; así lo hacen contarPendientes y las
-    // selecciones de procesarCola). [ahora] se conserva solo para
-    // la QoS de 'original', que sí razona en hora de pared.
+    // selecciones de procesarCola).
     final ahoraEpoch = ahoraUtcReal().millisecondsSinceEpoch ~/ 1000;
     // Corte B de Argón (B-3c): la 'original' PEQUEÑA
     // (0 < tamano_bytes <= 512 KB) con la cola de ops vacía
