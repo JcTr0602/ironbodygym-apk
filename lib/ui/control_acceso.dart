@@ -64,6 +64,42 @@ Set<int> idsGeneradosMasivos(List<Map<String, dynamic>> resultados) =>
         .whereType<int>()
         .toSet();
 
+/// 1.39 (corr139-g6 nº42): el resumen VERDAD de un lote
+/// masivo — generados con PIN, omitidos deliberados y con
+/// error — para que el diálogo de resultados diga lo que
+/// pasó y no un «listo» genérico: con la lista de
+/// resultados VACÍA (la RPC no devolvió a nadie) no hay
+/// nada que celebrar ni PIN alguno que entregar. Puro.
+({int generados, int omitidos, int errores}) resumenResultadosMasivos(
+    List<Map<String, dynamic>> resultados) {
+  var generados = 0, omitidos = 0, errores = 0;
+  for (final r in resultados) {
+    if (resultadoMasivoEsGenerado(r)) {
+      generados++;
+    } else if (resultadoMasivoEsOmitido(r)) {
+      omitidos++;
+    } else {
+      errores++;
+    }
+  }
+  return (generados: generados, omitidos: omitidos, errores: errores);
+}
+
+/// 1.39 (nº42): la frase del resumen del lote, en llano.
+String textoResumenMasivo(List<Map<String, dynamic>> resultados) {
+  final r = resumenResultadosMasivos(resultados);
+  final partes = <String>[
+    r.generados == 1
+        ? '1 PIN generado'
+        : '${r.generados} PINs generados',
+    if (r.omitidos > 0)
+      r.omitidos == 1 ? '1 omitido' : '${r.omitidos} omitidos',
+    if (r.errores > 0)
+      r.errores == 1 ? '1 con error' : '${r.errores} con error',
+  ];
+  return partes.join(' · ');
+}
+
 class ControlAccesoScreen extends StatelessWidget {
   const ControlAccesoScreen({super.key});
 
@@ -1259,6 +1295,21 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       final resultados = ((data['resultados'] as List?) ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      // 1.39 (nº42): con la lista de resultados VACÍA no hay
+      // diálogo de «PINs generados» que valga: se dice la
+      // verdad (el servidor no devolvió a nadie) y la
+      // selección queda intacta para reintentar.
+      if (resultados.isEmpty) {
+        if (mounted) {
+          mostrarSnack(context,
+              'El servidor no devolvió ningún resultado: no se '
+              'generó ningún PIN. La selección sigue marcada '
+              'para reintentarlo.',
+              significado: SignificadoChip.alerta,
+              duracion: const Duration(seconds: 6));
+        }
+        return;
+      }
       await AccesoAppCache.instance.cargar();
       if (mounted) {
         // Auditoría OpenCode 2026-10-20: solo salen de la lista los
@@ -1291,15 +1342,29 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('PINs generados'),
+        // 1.39 (nº42): ni el título celebra lo que no pasó.
+        title: Text(
+            resumenResultadosMasivos(resultados).generados > 0
+                ? 'PINs generados'
+                : 'Resultado de la generación'),
         content: SizedBox(
           width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Envía cada PIN a su cliente. Por seguridad no se '
-                'volverán a mostrar.',
+              // 1.39 (nº42): el encabezado dice el resultado
+              // real del lote (generados/omitidos/errores),
+              // no un éxito genérico: si no se generó ningún
+              // PIN, el texto lo dice y no invita a enviar
+              // nada.
+              Text(
+                resumenResultadosMasivos(resultados).generados > 0
+                    ? '${textoResumenMasivo(resultados)}. '
+                        'Envía cada PIN a su cliente. Por seguridad '
+                        'no se volverán a mostrar.'
+                    : '${textoResumenMasivo(resultados)}. '
+                        'No se generó ningún PIN en este lote: '
+                        'revisa cada caso en la lista.',
                 style: AppTexto.secundario,
               ),
               const SizedBox(height: AppEspacio.md),
