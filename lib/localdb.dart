@@ -9006,7 +9006,16 @@ class LocalDb {
             }
           } catch (_) {}
         }
-      } catch (_) {}
+      } catch (_) {
+        // 1.39 (Argón M4B-05): si la lectura de protegidas
+        // FALLA (disco lleno, E/S, corrupción), el conjunto
+        // vacío convertía la purga en destructora de TODAS
+        // las privadas, incluidas las no sincronizadas y
+        // sus ops vivas. Fallar en dirección SEGURA: ante
+        // error de lectura se protegen todas las privadas
+        // conocidas y la purga sigue con el resto de tablas.
+        idsProtegidas.addAll(idsPrivadas);
+      }
     }
     final idsPurgables = idsPrivadas.difference(idsProtegidas);
     if (idsPurgables.isNotEmpty) {
@@ -9118,9 +9127,13 @@ class LocalDb {
     if (idsPurgables.isNotEmpty) {
       final marcas =
           List.filled(idsPurgables.length, '?').join(',');
+      // 1.39 (Argón M4B-05): como su hermano de crear/
+      // editar (H-CB-3), este DELETE solo toca ops
+      // TERMINALES: una op hija viva de una purgable no
+      // puede desaparecer sin dejar rastro en la cola.
       n += await d.delete('ops_queue',
           where:
-              "tipo IN ('cambiar_estado_incidencia','agregar_comentario_incidencia','registrar_foto_incidencia') AND (json_extract(payload,'\$.id') IN ($marcas) OR json_extract(payload,'\$.incidencia_id') IN ($marcas))",
+              "tipo IN ('cambiar_estado_incidencia','agregar_comentario_incidencia','registrar_foto_incidencia') AND estado IN ($estadosOpsTerminalesSql) AND (json_extract(payload,'\$.id') IN ($marcas) OR json_extract(payload,'\$.incidencia_id') IN ($marcas))",
           whereArgs: [...idsPurgables, ...idsPurgables]);
     }
     // v1.3.2 (Argón #19): al cerrar sesión, limpiar también gastos,
