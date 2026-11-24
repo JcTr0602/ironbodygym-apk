@@ -897,7 +897,11 @@ class _FichaScreenState extends State<FichaScreen> {
   // tarjeta de medidas (antes la tarjeta reescaneaba el
   // espejo entero por su cuenta: dos escaneos completos
   // por apertura de ficha, R3M4-H6).
-  List<Map<String, dynamic>> _medicionesFicha = const [];
+  // 1.39 (Argón M2-08): anulable a propósito — null = la
+  // lectura de mediciones FALLÓ y la tarjeta de medidas
+  // debe cargar por sí misma (y enseñar su propio estado);
+  // una lista vacía afirmaría «Sin medidas» sin saberlo.
+  List<Map<String, dynamic>>? _medicionesFicha;
   // 1.28 (M4-B4): fecha de la medición más reciente (de
   // cualquier métrica) para el pendiente «sin medición».
   DateTime? _ultimaMedicionFecha;
@@ -925,6 +929,10 @@ class _FichaScreenState extends State<FichaScreen> {
   // enviado a la papelera desde otro equipo dejaba la
   // ficha girando para siempre, como si la app se trabara.
   bool _cargaLocalTerminada = false;
+  // 1.39 (Argón M2-08): la carga local FALLÓ (BD ilegible):
+  // la ficha pinta error + «Reintentar», no el esqueleto
+  // eterno ni vacíos falsos.
+  bool _errorCargaFicha = false;
   // v1.3.3 (Argón spec 2): regalo de cumpleaños del año en curso, si ya
   // se otorgó. Candado anual + botón "Reenviar WhatsApp".
   Map<String, dynamic>? _regaloAnio;
@@ -1132,7 +1140,25 @@ class _FichaScreenState extends State<FichaScreen> {
     }
   }
 
+  /// 1.39 (Argón M2-08): la carga de la ficha ya no puede
+  /// morir en silencio: cualquier fallo de la cadena local
+  /// (BD bloqueada o corrupta) dejaba el esqueleto girando
+  /// para siempre. La envoltura registra y levanta el
+  /// estado de error; el build pinta EstadoError con
+  /// «Reintentar».
   Future<void> _cargar() async {
+    try {
+      await _cargarInterno();
+      if (mounted && _errorCargaFicha) {
+        setState(() => _errorCargaFicha = false);
+      }
+    } catch (e) {
+      AppLog.error('ficha', 'cargar_fallo', d: '$e');
+      if (mounted) setState(() => _errorCargaFicha = true);
+    }
+  }
+
+  Future<void> _cargarInterno() async {
     final gen = ++_cargaGen;
     final c = await clientePorId(widget.clienteId);
     // G#16 (Hy4): UNA sola lectura de pagos, sin recorte:
@@ -1217,13 +1243,17 @@ class _FichaScreenState extends State<FichaScreen> {
     // reescanea el espejo) y de ella sale la fecha de la
     // medición más reciente para «qué le falta».
     ({double peso, double? delta, String fecha})? ultimaMedida;
-    var medicionesFicha = <Map<String, dynamic>>[];
+    // 1.39 (Argón M2-08): si la lectura falla, queda null
+    // (no []): la tarjeta de medidas recibe null y carga
+    // por sí misma en vez de afirmar «Sin medidas».
+    List<Map<String, dynamic>>? medicionesFicha;
     DateTime? ultimaMedicionFecha;
     try {
-      medicionesFicha =
+      final lista =
           await medicionesClienteLocal(widget.clienteId);
-      ultimaMedida = resumenUltimaMedida(medicionesFicha);
-      for (final m in medicionesFicha) {
+      medicionesFicha = lista;
+      ultimaMedida = resumenUltimaMedida(lista);
+      for (final m in lista) {
         final f =
             DateTime.tryParse('${m['fecha_medicion'] ?? ''}');
         if (f != null &&
@@ -3982,14 +4012,26 @@ class _FichaScreenState extends State<FichaScreen> {
           // sola voz de sync fuera de la zona de identidad.
           const SizedBox.shrink(),
           Expanded(
-            child: c == null && !_cargaLocalTerminada
-                // 1.30 (Oleada D6, UI130-22): la primera
-                // carga de la ficha enseña su esqueleto
-                // (cabecera + tarjetas), no un spinner.
-                ? const SkeletonFicha()
-                : c == null
-                    ? _clienteNoEncontrado()
-                    : Column(
+            child: _errorCargaFicha
+                // 1.39 (Argón M2-08): la carga falló — ni
+                // esqueleto eterno ni «no encontrado» falso:
+                // error con reintento.
+                ? EstadoError(
+                    titulo: 'No se pudo cargar la ficha',
+                    detalle:
+                        'La base de datos local no respondió. '
+                        'Tus datos no se han perdido: vuelve a '
+                        'intentarlo.',
+                    onReintentar: _cargar,
+                  )
+                : c == null && !_cargaLocalTerminada
+                    // 1.30 (Oleada D6, UI130-22): la primera
+                    // carga de la ficha enseña su esqueleto
+                    // (cabecera + tarjetas), no un spinner.
+                    ? const SkeletonFicha()
+                    : c == null
+                        ? _clienteNoEncontrado()
+                        : Column(
                         children: [
                           // Cabecera de la ficha (foto, nombre,
                           // estado y la fila Editar/Vender): no
