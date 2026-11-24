@@ -3711,6 +3711,17 @@ class _HomeScreenState extends State<HomeScreen>
   /// botón de cabecera `marco-actividad`).
   Widget _zonaPulso() {
     final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
+    // 1.39 (Hydrogen H-02, adjudicado): la zona se parte
+    // POR FILA con la gramática de cero del resto de la
+    // principal — una métrica leída en cero no pinta su
+    // fila como fila de datos solo porque la otra traiga
+    // cifra. La fila sin leer SÍ se pinta: un fallo de
+    // lectura no es un cero (M1-03a) y su detalle lo dice.
+    // La compuerta de la zona (informe) ya exige que al
+    // menos una de las dos filas exista.
+    final mostrarPagaron = _pagaronMes > 0 || _pagaronMesSinLeer;
+    final mostrarNeto =
+        _pagoEntrenadoresNeto > 0 || _pagoEntrenadoresNetoSinLeer;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -3725,6 +3736,7 @@ class _HomeScreenState extends State<HomeScreen>
           padding: EdgeInsets.zero,
           child: Column(
             children: [
+              if (mostrarPagaron)
               _filaPulso(
                 titulo: 'Pagaron el mes',
                 // 1.39 (Argón M1-03a): si el conteo no se
@@ -3746,7 +3758,9 @@ class _HomeScreenState extends State<HomeScreen>
                     ? () => _cargar(forceRefresh: true)
                     : null,
               ),
-              const Divider(height: 1, indent: AppEspacio.lg),
+              if (mostrarPagaron && mostrarNeto)
+                const Divider(height: 1, indent: AppEspacio.lg),
+              if (mostrarNeto)
               _filaPulso(
                 titulo: 'Pago de entrenadores',
                 // 1.39 (Hydrogen H-07, adjudicado): si el
