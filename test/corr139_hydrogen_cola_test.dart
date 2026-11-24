@@ -11,10 +11,21 @@
 /// dejaban constancia en descartes_dinero_cola (G15-01).
 library;
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/ui/cola.dart';
 
+import 'jornada_ayudas.dart';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await jornadaSetUpAll();
+    await jornadaCargarRoboto();
+  });
+
   group('H2-03 · tipos de dinero de la Cola', () {
     test('venta de servicio y saldo de fiado SON dinero', () {
       expect(esOpDineroCola('venta_servicio'), isTrue);
@@ -47,6 +58,62 @@ void main() {
       // Y los de dinero de siempre siguen dentro.
       expect(esOpDineroCola('venta_suplemento'), isTrue);
       expect(esOpDineroCola('pago_mensual'), isTrue);
+    });
+  });
+
+  group('H1-02 · el registro de descartes es SOLO del dueño', () {
+    Future<void> sembrarRegistro(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await LocalDb.instance.setMeta(
+            'descartes_dinero_cola',
+            descartesDineroAMeta([
+              {
+                'uuid': 'hyd-desc-1',
+                'tipo': 'pago_mensual',
+                'etiqueta': 'Pago mensual',
+                'nota': 'nota interna del dueño',
+                'fecha': '2026-11-24T09:00:00-05:00',
+              },
+            ]));
+      });
+    }
+
+    testWidgets('el entrenador no ve la tarjeta ni la nota; '
+        'el dueño sí, y su «Entendido» limpia el registro',
+        (tester) async {
+      await jornadaPreparar(tester);
+      await sembrarRegistro(tester);
+      await jornadaSesionEntrenador(tester);
+      jornadaViewport(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await jornadaDrenar(tester, vueltas: 12);
+      expect(find.textContaining('Se descartó'), findsNothing,
+          reason: 'el registro vive hasta que el DUEÑO lo '
+              'reconoce: el entrenador ni lo ve');
+      expect(find.textContaining('nota interna del dueño'),
+          findsNothing,
+          reason: 'la nota del dueño no se filtra en el '
+              'teléfono compartido');
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await jornadaDrenar(tester, vueltas: 4);
+      await jornadaSesionDueno(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await jornadaDrenar(tester, vueltas: 12);
+      expect(find.textContaining('Se descartó 1 operación de dinero'),
+          findsOneWidget);
+      expect(find.textContaining('nota interna del dueño'),
+          findsOneWidget);
+      await tester.tap(find.text('Entendido'));
+      await jornadaDrenar(tester, vueltas: 8);
+      expect(find.textContaining('Se descartó'), findsNothing,
+          reason: 'el dueño reconoció el registro y la '
+              'tarjeta se retira');
+      final meta = await tester.runAsync(() => LocalDb.instance
+          .getMeta('descartes_dinero_cola'));
+      expect(meta, '[]');
+      expect(tester.takeException(), isNull);
     });
   });
 }

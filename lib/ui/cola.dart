@@ -1730,12 +1730,19 @@ class _ColaScreenState extends State<ColaScreen> {
     final fotosGrupos = agruparFotosCola(fotosVisibles);
     final nombresFotos = await _nombresDeFotos(fotosGrupos);
     // 1.39 (G15-01): el registro de descartes de dinero.
-    var descartesDinero = _descartesDinero;
-    try {
-      descartesDinero = descartesDineroDesdeMeta(
-          await LocalDb.instance.getMeta('descartes_dinero_cola'));
-    } catch (_) {
-      lecturasFallidas++;
+    // 1.39 (Hydrogen H1-02, confirmado en adjudicación): el
+    // registro es SOLO del dueño — vive hasta que ÉL lo
+    // reconoce y su nota es interna: un no-dueño ni lo lee
+    // (la lista queda vacía para su sesión).
+    var descartesDinero =
+        _esDueno ? _descartesDinero : <Map<String, dynamic>>[];
+    if (_esDueno) {
+      try {
+        descartesDinero = descartesDineroDesdeMeta(
+            await LocalDb.instance.getMeta('descartes_dinero_cola'));
+      } catch (_) {
+        lecturasFallidas++;
+      }
     }
     if (mounted) {
       setState(() {
@@ -2824,6 +2831,10 @@ class _ColaScreenState extends State<ColaScreen> {
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: () async {
+                // 1.39 (Hydrogen H1-02): reconocer el registro
+                // es del dueño; la tarjeta ni se pinta para
+                // los demás, y el botón se protege igual.
+                if (!_esDueno) return;
                 try {
                   await LocalDb.instance
                       .setMeta('descartes_dinero_cola', '[]');
@@ -4257,7 +4268,10 @@ class _ColaScreenState extends State<ColaScreen> {
           children: [
             // 1.39 (G15-01): el registro de descartes de
             // dinero va primero: es dinero no aplicado.
-            if (_descartesDinero.isNotEmpty) ...[
+            // 1.39 (Hydrogen H1-02): solo en la vista del
+            // dueño (su carga ya viene vacía para los demás;
+            // la guarda aquí es la segunda llave).
+            if (_esDueno && _descartesDinero.isNotEmpty) ...[
               _tarjetaDescartesDinero(),
               const SizedBox(height: AppEspacio.lg),
             ],
