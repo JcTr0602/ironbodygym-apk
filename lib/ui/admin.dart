@@ -1230,7 +1230,11 @@ class _AdminScreenState extends State<AdminScreen> {
   /// para el destino 'liquidar'. (ArqueoEntregaScreen quedó
   /// sin llamadores y se retiró.)
   void _irACajaPilar() {
-    Navigator.of(context).pop();
+    // 1.39 G8-04 (consolidado nº52): popUntil a la RAÍZ antes
+    // de saltar — un solo pop dejaba a Jc en la portada del
+    // Panel con la pestaña Caja cambiada por detrás, sin ver
+    // la liquidación que fue a buscar.
+    Navigator.of(context).popUntil((r) => r.isFirst);
     MarcoNav.irANegocio('caja');
   }
 
