@@ -373,21 +373,26 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('un solo grupo roto: datos parciales, sin '
-        'banner', (tester) async {
+    testWidgets('un solo grupo roto: el banner aparece '
+        '(nº 84)', (tester) async {
       // Solo muere el grupo de clientes: gastosDelMes vive en
       // ese grupo (Future.wait) y la foto de ingresos no lee
       // la tabla gastos. (Romper «clientes» no sirve como
       // palanca parcial: la foto también la lee vía
       // idsCuentasCasa y morirían los dos grupos.)
+      // 1.39 (G10-05, nº 84 — adjudicación de la oleada, que
+      // sustituye la lectura original de G-A-01): basta que
+      // caiga CUALQUIER grupo para declarar el fallo: con solo
+      // el grupo de clientes caído, el panel pintaba 0 activos
+      // y 0 gastos (inflando la utilidad) como si fuera verdad.
+      // Los datos del grupo sano se siguen enseñando, pero con
+      // el banner y su Reintentar encima.
       // Zona vigilada: la lectura rota también escapa por una
-      // vía asíncrona sin red del panel (preexistente a
-      // G-A-01; las redes por grupo de _cargar sí la
-      // contienen) y el marco de tests la daría por fallo del
-      // caso. La sonda del carril (logs/sonda_ga01.log)
-      // probó el hecho que manda aquí: banner=0 y
-      // takeException=null. El test recoge ese escape y
-      // exige que sea exactamente el fallo inyectado.
+      // vía asíncrona sin red del panel (preexistente; las
+      // redes por grupo de _cargar sí la contienen) y el marco
+      // de tests la daría por fallo del caso. El test recoge
+      // ese escape y exige que sea exactamente el fallo
+      // inyectado.
       final fugados = <Object>[];
       await runZonedGuarded(() async {
         await jornadaPreparar(tester);
@@ -400,9 +405,10 @@ void main() {
       }, (e, _) => fugados.add(e));
       await jornadaDrenar(tester, vueltas: 4);
       expect(find.textContaining('No se pudo actualizar el panel'),
-          findsNothing,
-          reason: 'con un solo grupo caído el panel enseña '
-              'los datos parciales, no declara fallo total');
+          findsOneWidget,
+          reason: 'nº 84: un solo grupo caído ya es fallo '
+              'declarado, no ceros silenciosos');
+      expect(find.text('Reintentar'), findsOneWidget);
       expect(tester.takeException(), isNull);
       for (final e in fugados) {
         expect('$e', contains('gastos'),
