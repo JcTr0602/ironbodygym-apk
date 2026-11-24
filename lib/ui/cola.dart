@@ -3946,8 +3946,12 @@ class _ColaScreenState extends State<ColaScreen> {
             subtitle: Text(
               motivo.isEmpty
                   ? 'Se creó $cuando y su subida quedó en error.'
+                  // 1.39 (GD-09): el sync_error crudo no se
+                  // pinta tal cual: pasa por el traductor
+                  // de la casa, cuyo fallback nunca
+                  // devuelve texto técnico.
                   : 'Se creó $cuando y su subida quedó en error: '
-                      '$motivo',
+                      '${errorSyncLegible(motivo)}',
               style: AppTexto.secundario,
             ),
             trailing: TextButton(
@@ -4799,8 +4803,11 @@ class _ColaScreenState extends State<ColaScreen> {
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.block_rounded, size: 20),
-                        title: Text(
-                            '${b['tipo'] ?? ''}',
+                        // 1.39 (GD-09): el título de la
+                        // bloqueada es el de su op
+                        // (tituloDeOp, con su payload), no
+                        // el tipo crudo («pago_mensual»).
+                        title: Text(tituloDeOp(b),
                             style: AppTexto.cuerpo),
                         // 1.28 (M1-C5): antes el subtítulo era el
                         // código y el error CRUDOS; ahora motivo y

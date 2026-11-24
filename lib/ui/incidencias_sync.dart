@@ -142,7 +142,11 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
         title: const Text('Aprobar incidencia'),
         content: Text(
           'Se aplicará la operación "${descripcionOp('${inc['tipo'] ?? ''}')}" rechazada '
-          '(${inc['error'] ?? 'sin detalle'}). ¿Continuar?',
+          // 1.39 (GD-09): el error de la incidencia se
+          // dice traducido, como ya lo dice el «Motivo:»
+          // de la propia fila de esta pantalla — el
+          // diálogo lo pintaba crudo.
+          '(${('${inc['error'] ?? ''}').isEmpty ? 'sin detalle' : errorSyncLegible('${inc['error']}')}). ¿Continuar?',
         ),
         actions: [
           TextButton(
