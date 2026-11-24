@@ -82,6 +82,12 @@ class ThemeController {
   }
 
   static Future<void> setTema(String tema) async {
+    // 1.39 (G14-07): cambiar el tema APAGA el Modo Sol. Con
+    // el Sol encendido, `themeMode` de la raíz ignora el
+    // modo elegido (main.dart: solActivo ? light : mode) y
+    // la acción «Tema claro/oscuro» era una puerta muerta:
+    // se tocaba y nada visible cambiaba.
+    if (modoSol.value) await setModoSol(false);
     await PerfilService.instance.setTema(tema);
     mode.value = _aMode(tema);
   }
