@@ -422,27 +422,31 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
     mostrarSnack(context, msg);
   }
 
-  Future<void> _guardarBorrador() async {
+  /// G13-03 (1.39): devuelve si el borrador PERSISTIÓ.
+  /// Antes devolvía void en todos los caminos y quien
+  /// llamaba cerraba el editor aunque no se hubiera
+  /// guardado nada: el artículo escrito se perdía.
+  Future<bool> _guardarBorrador() async {
     // Ronda 17 M3-H1.
-    if (!AuthService().isOwner) return;
+    if (!AuthService().isOwner) return false;
     // (136-954) guardar también es «operación en curso»: sin
     // esta guarda, un doble toque guardaba dos veces y el
     // botón quedaba vivo durante el guardado de otra op.
-    if (_ocupado) return;
+    if (_ocupado) return false;
     setState(() => _ocupado = true);
     try {
-      await _guardarBorradorFlujo();
+      return await _guardarBorradorFlujo();
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
   }
 
-  Future<void> _guardarBorradorFlujo() async {
+  Future<bool> _guardarBorradorFlujo() async {
     if (_slug.text.trim().isEmpty) {
       final s = _slugDesdeTitulo(_titulo.text);
       if (s.isEmpty) {
         _aviso('Escribe un título o un identificador primero.');
-        return;
+        return false;
       }
       _slug.text = s;
     }
@@ -458,9 +462,11 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
       _huella = _huellaActual();
       _aviso('Borrador guardado en este teléfono.');
       setState(() {});
+      return true;
     } catch (e) {
       AppLog.error('ui', 'gympedia_borrador_fallo', d: '$e');
       _aviso('No se pudo guardar el borrador: ${mensajeErrorAmable(e)}');
+      return false;
     }
   }
 
@@ -961,8 +967,10 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
         );
         if (!mounted) return;
         if (accion == 'guardar') {
-          await _guardarBorrador();
-          if (mounted) Navigator.of(context).pop();
+          // G13-03: solo se sale si el borrador persistió;
+          // si falló, el editor sigue abierto con el texto.
+          final persistio = await _guardarBorrador();
+          if (persistio && mounted) Navigator.of(context).pop();
         } else if (accion == 'descartar') {
           Navigator.of(context).pop();
         }
