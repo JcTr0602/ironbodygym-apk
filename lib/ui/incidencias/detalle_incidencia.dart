@@ -837,8 +837,13 @@ class _DetalleIncidenciaScreenState
     // (El diálogo de resolver y su foto gestionada llevan su
     // propio aviso dentro de _cambiarEstadoDatos.)
     try {
-      await _cambiarEstadoDatos(nuevo);
-      if (mounted) {
+      // 1.39 (G11-05): «Estado actualizado» SOLO si el estado
+      // cambió de verdad — _cambiarEstadoDatos devuelve false
+      // cuando el diálogo de resolver se canceló o la foto de
+      // resolución no se pudo guardar (en ambos casos avisa
+      // ella misma o no hay nada que anunciar).
+      final cambiado = await _cambiarEstadoDatos(nuevo);
+      if (cambiado && mounted) {
         mostrarSnack(context, 'Estado actualizado');
       }
     } catch (e) {
@@ -855,7 +860,8 @@ class _DetalleIncidenciaScreenState
     }
   }
 
-  Future<void> _cambiarEstadoDatos(String nuevo) async {
+  /// Devuelve true SOLO si el estado cambió (G11-05).
+  Future<bool> _cambiarEstadoDatos(String nuevo) async {
     final d = await LocalDb.instance.db;
     final ahora =
         isoHabana(ahoraHabana());
@@ -867,7 +873,7 @@ class _DetalleIncidenciaScreenState
       final res =
           await mostrarDialogoResolver(
               context, _inc!);
-      if (res == null || !mounted) return;
+      if (res == null || !mounted) return false;
 
       final nota = res['nota'] as String;
       final fotoPath =
@@ -899,7 +905,7 @@ class _DetalleIncidenciaScreenState
                 'Inténtalo de nuevo.',
                 significado: SignificadoChip.error);
           }
-          return;
+          return false;
         }
       }
 
@@ -977,7 +983,7 @@ class _DetalleIncidenciaScreenState
         });
       });
       _cargar();
-      return;
+      return true;
     }
 
     // Transición directa (en_proceso, bloqueada, etc.)
@@ -1029,5 +1035,6 @@ class _DetalleIncidenciaScreenState
       });
     });
     _cargar();
+    return true;
   }
 }

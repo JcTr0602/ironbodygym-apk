@@ -66,6 +66,11 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
   }
 
   Future<void> _cargar() async {
+    // 1.39 (G11-07): _cargar es alcanzable tras esperas
+    // (_sincronizar → await → _cargar): sin esta guarda, salir
+    // de la pantalla durante la espera lanzaba setState tras
+    // dispose justo en este setState inicial.
+    if (!mounted) return;
     setState(() => _cargando = true);
     try {
       final p = await incidenciasSyncPendientes();
@@ -136,7 +141,16 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
   }
 
   Future<void> _aprobar(Map<String, dynamic> inc) async {
-    final ok = await showDialog<bool>(
+    // 1.39 (G11-04): el candado se toma ANTES del diálogo —
+    // antes se añadía tras confirmarlo y un doble toque
+    // apilaba dos diálogos (y dos decisiones) para la misma
+    // incidencia.
+    final idInc = '${inc['id']}';
+    if (_procesandoIds.contains(idInc)) return;
+    setState(() => _procesandoIds.add(idInc));
+    bool? ok;
+    try {
+      ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Aprobar incidencia'),
@@ -156,10 +170,15 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    setState(() => _procesandoIds.add('${inc['id']}'));
+    } catch (_) {
+      ok = null;
+    }
+    if (ok != true || !mounted) {
+      if (mounted) setState(() => _procesandoIds.remove(idInc));
+      return;
+    }
     try {
-      await aprobarIncidenciaSync('${inc['id']}');
+      await aprobarIncidenciaSync(idInc);
       if (mounted) {
         mostrarSnack(context, 'Aprobación enviada. Se aplicará al sincronizar.', significado: SignificadoChip.exito);
         await _cargar();
@@ -168,11 +187,16 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       AppLog.error('incidencias_sync', 'aprobar_fallo', d: '$e');
       _aviso('No se pudo aprobar: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _procesandoIds.remove('${inc['id']}'));
+      if (mounted) setState(() => _procesandoIds.remove(idInc));
     }
   }
 
   Future<void> _descartar(Map<String, dynamic> inc) async {
+    // 1.39 (G11-04): candado ANTES del diálogo, como en
+    // _aprobar — doble toque no apila dos descartes.
+    final idIncD = '${inc['id']}';
+    if (_procesandoIds.contains(idIncD)) return;
+    setState(() => _procesandoIds.add(idIncD));
     // 1.29 (Oleada 4, barrido): el diálogo vive en un
     // StatefulWidget dueño de su controlador
     // (_DialogoDescartarIncidencia). Antes se creaba aquí y
@@ -186,10 +210,12 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       builder: (_) => _DialogoDescartarIncidencia(
           descripcion: descripcionOp('${inc['tipo'] ?? ''}')),
     );
-    if (nota == null || !mounted) return;
-    setState(() => _procesandoIds.add('${inc['id']}'));
+    if (nota == null || !mounted) {
+      if (mounted) setState(() => _procesandoIds.remove(idIncD));
+      return;
+    }
     try {
-      await descartarIncidenciaSync('${inc['id']}',
+      await descartarIncidenciaSync(idIncD,
           nota: nota.isEmpty ? null : nota);
       if (mounted) {
         // 1.39 (G-A-44): simétrico al de aprobar —
@@ -203,7 +229,7 @@ class _IncidenciasSyncScreenState extends State<IncidenciasSyncScreen> {
       AppLog.error('incidencias_sync', 'descartar_fallo', d: '$e');
       _aviso('No se pudo descartar: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _procesandoIds.remove('${inc['id']}'));
+      if (mounted) setState(() => _procesandoIds.remove(idIncD));
     }
   }
 

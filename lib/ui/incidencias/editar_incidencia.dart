@@ -40,6 +40,22 @@ String? asignadoAAlGuardar({
   return tipoResponsable == 'cliente' ? responsableElegido : null;
 }
 
+/// 1.39 (G11-06): fecha inicial del selector de fecha límite,
+/// ACOTADA al rango [hoy, ultimo]: una incidencia vencida trae
+/// su fecha límite ANTES de hoy y pasarla tal cual hacía
+/// lanzar a showDatePicker. Sin fecha guardada, hoy + 3 días
+/// (el comportamiento anterior). PURO.
+DateTime fechaInicialSelectorIncidencia({
+  DateTime? fechaLimite,
+  required DateTime hoy,
+  required DateTime ultimo,
+}) {
+  final candidata = fechaLimite ?? hoy.add(const Duration(days: 3));
+  if (candidata.isBefore(hoy)) return hoy;
+  if (candidata.isAfter(ultimo)) return ultimo;
+  return candidata;
+}
+
 class EditarIncidenciaScreen extends StatefulWidget {
   final Incidencia? existente;
   const EditarIncidenciaScreen(
@@ -642,15 +658,21 @@ class _EditarIncidenciaScreenState
     // con la zona del teléfono fuera de La Habana, el primer
     // día válido podía ser mañana-Habana o permitir «ayer».
     final hoy = ahoraHabana();
+    final ultimo = hoy.add(const Duration(days: 365));
     final f = await showDatePicker(
       context: context,
-      initialDate: _fechaLimite ??
-          hoy.add(const Duration(days: 3)),
+      // 1.39 (G11-06): la fecha inicial se ACOTA al rango —
+      // editar una incidencia VENCIDA pasaba su fecha límite
+      // (anterior a hoy) como initialDate y el selector
+      // lanzaba en vez de abrirse, justo al posponerla.
+      initialDate: fechaInicialSelectorIncidencia(
+          fechaLimite: _fechaLimite, hoy: hoy, ultimo: ultimo),
       firstDate: hoy,
-      lastDate:
-          hoy.add(const Duration(days: 365)),
+      lastDate: ultimo,
     );
-    if (f != null) {
+    // G11-06: guarda mounted tras la espera (la hacía falta
+    // también aquí, misma familia que G11-07).
+    if (f != null && mounted) {
       setState(() => _fechaLimite = f);
     }
   }
