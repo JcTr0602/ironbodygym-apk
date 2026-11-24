@@ -134,6 +134,20 @@ int? actorIdNumericoDeOp(Map<String, dynamic> op) {
   return null;
 }
 
+/// 1.39 (G11-02): la firma NUMÉRICA que la op trae en su COLUMNA
+/// `telegram_id` de ops_queue (la estampa queueOp con la sesión
+/// que creó la op). Es la identidad persistida más fiable: los
+/// tipos que no firman el payload (anular pago, liquidar,
+/// administrar usuarios…) SÍ llevan esta columna. Devuelve null
+/// si la fila no trae columna o no es legible.
+int? actorIdColumnaDeOp(Map<String, dynamic> op) {
+  final v = op['telegram_id'];
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  if (v is String) return int.tryParse(v.trim());
+  return null;
+}
+
 /// ¿La op es «mía»? La cola local (ops_queue) SOLO contiene ops
 /// nacidas en este teléfono, así que «de otro dispositivo» no se
 /// puede inferir: la distinción real es por ACTOR.
@@ -155,7 +169,20 @@ int? actorIdNumericoDeOp(Map<String, dynamic> op) {
 ///   de otro (conservador: visible en «Otros y alertas», nunca
 ///   oculta).
 /// - Sin firma alguna: la op nació sin actor en este teléfono → mía.
-bool esOpMia(Map<String, dynamic> op, {String? miActor, int? miTelegramId}) {
+///   SOLO con el comportamiento por defecto: los contextos de
+///   Auditoría y de autoría (G11-02/G15-05) pasan
+///   [sinFirmaEsMia] = false y fallan CERRADO (sin firma = de
+///   nadie: no se ve, no suma, no se cancela).
+bool esOpMia(Map<String, dynamic> op,
+    {String? miActor, int? miTelegramId, bool sinFirmaEsMia = true}) {
+  // 1.39 (G11-02): la COLUMNA telegram_id manda sobre el payload:
+  // es la identidad que queueOp estampó al crear la op y la
+  // traen también los tipos que no firman el payload.
+  final idCol = actorIdColumnaDeOp(op);
+  if (idCol != null) {
+    if (miTelegramId == null) return false;
+    return idCol == miTelegramId;
+  }
   // Ronda 17 M1-H3: la firma numérica manda. Si la op trae
   // telegram_id, decide él solo: un texto con mi nombre no
   // convierte en mía una op firmada por otro id.
@@ -169,8 +196,17 @@ bool esOpMia(Map<String, dynamic> op, {String? miActor, int? miTelegramId}) {
     if (miActor == null || miActor.trim().isEmpty) return false;
     return normalizarActor(firma) == normalizarActor(miActor);
   }
-  return true;
+  return sinFirmaEsMia;
 }
+
+/// 1.39 (G11-02, raíz compartida con G15-05): «es mía» para los
+/// contextos de Auditoría y de autoría — lee la columna
+/// `telegram_id` (vía [esOpMia]) y falla CERRADO sin firma:
+/// una op sin identidad acreditada no es de nadie.
+bool esOpMiaAuditoria(Map<String, dynamic> op,
+        {String? miActor, int? miTelegramId}) =>
+    esOpMia(op,
+        miActor: miActor, miTelegramId: miTelegramId, sinFirmaEsMia: false);
 
 /// ¿La op es de OTRO actor? (trae una firma distinta de la mía).
 bool esOpDeOtro(Map<String, dynamic> op,
@@ -269,9 +305,12 @@ bool opVisibleEnAuditoria(Map<String, dynamic> op, FiltroAuditoria filtro,
     case FiltroAuditoria.todo:
       return true;
     case FiltroAuditoria.soloMias:
-      return esOpMia(op, miActor: miActor, miTelegramId: miTelegramId);
+      // G11-02: en Auditoría, sin firma = de nadie (fail-closed).
+      return esOpMiaAuditoria(op,
+          miActor: miActor, miTelegramId: miTelegramId);
     case FiltroAuditoria.otrosYAlertas:
-      return esOpDeOtro(op, miActor: miActor, miTelegramId: miTelegramId) ||
+      return !esOpMiaAuditoria(op,
+              miActor: miActor, miTelegramId: miTelegramId) ||
           esOpAlerta(op);
   }
 }
@@ -377,17 +416,27 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
+    // 1.39 (G11-08): el fallo se asigna/limpia DENTRO del
+    // setState final que repinta — antes se limpiaba fuera de
+    // setState DESPUÉS de que _cargarDatos ya había bajado
+    // _cargando, y el finally no repintaba: tras un Reintentar
+    // exitoso la pantalla seguía mostrando el error viejo.
+    var exito = false;
+    Object? fallo;
     try {
       await _cargarDatos();
-      _falloCarga = null;
+      exito = true;
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      _falloCarga = mensajeErrorAmable(e);
+      fallo = e;
     } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _falloCarga = exito ? null : mensajeErrorAmable(fallo!);
+        });
       }
     }
   }
@@ -453,7 +502,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     } else {
       final delDia = await LocalDb.instance.opsDelDia(hoy);
       _totalHoy = delDia
-          .where((o) => esOpMia(o,
+          .where((o) => esOpMiaAuditoria(o,
               miActor: _miActor, miTelegramId: _miTelegramId))
           .length;
     }
@@ -490,7 +539,7 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
     final visibles = _esDueno
         ? crudas
         : crudas
-            .where((o) => esOpMia(o,
+            .where((o) => esOpMiaAuditoria(o,
                 miActor: _miActor, miTelegramId: _miTelegramId))
             .toList();
     _precargarNombres(visibles);
@@ -501,8 +550,28 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
   Future<void> _verMas() async {
     if (_cargandoMas || !_hayMas) return;
     setState(() => _cargandoMas = true);
-    await _cargarBloque();
-    if (mounted) setState(() => _cargandoMas = false);
+    // 1.39 (G11-08): red de error — si la lectura del bloque
+    // lanza, el spinner de «ver más» se cierra SIEMPRE y el
+    // fallo queda visible en _falloCarga (que la UI pinta
+    // también cuando ya hay datos), no girando para siempre.
+    try {
+      await _cargarBloque();
+      if (mounted) setState(() => _falloCarga = null);
+    } catch (e) {
+      AppLog.error('ui', 'auditoria_ver_mas_fallo', d: '$e');
+      if (mounted) {
+        setState(() => _falloCarga = mensajeErrorAmable(e));
+        // El banner de _falloCarga solo se pinta en el estado
+        // vacío: con datos, el aviso sale como snack para que
+        // el fallo se vea igual (G11-08).
+        mostrarSnack(context,
+            'No se pudieron cargar más operaciones: '
+            '${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      if (mounted) setState(() => _cargandoMas = false);
+    }
   }
 
   /// (1.36 H-B4 136-1019) verifica en disco (async) las

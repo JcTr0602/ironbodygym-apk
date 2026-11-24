@@ -23,7 +23,7 @@ import '../tiempo.dart';
 import '../turnos_resolucion.dart';
 import 'app_bar.dart';
 import 'auditoria.dart'
-    show descripcionOp, esOpMia, tiposOpSensibles;
+    show descripcionOp, esOpMia, esOpMiaAuditoria, tiposOpSensibles;
 import 'componentes.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
@@ -354,7 +354,11 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
         // normalizada con normalizarActor, sin firma = del
         // teléfono). El filtro anterior reconocía menos
         // firmas y SUBCONTABA las sensibles de la persona.
-        if (esOpMia(op,
+        // 1.39 (G11-02): variante de Auditoría — la columna
+        // telegram_id manda y sin firma NO suma a nadie (antes
+        // una op sensible sin firma se sumaba a TODAS las
+        // personas del KPI).
+        if (esOpMiaAuditoria(op,
             miActor: persona.nombre,
             miTelegramId: persona.telegramId)) {
           sensibles.add(op);

@@ -14355,16 +14355,29 @@ class LocalDb {
   /// Devuelve cuántas liberó. El toque «Subir ahora» llama a esto y
   /// luego al push: nunca se anuncia «Subida completada» dejando
   /// cobros retenidos en el teléfono.
-  Future<int> liberarOpsRetenidas() async {
+  /// 1.39 (G15-05): con [soloTelegramId], solo se liberan las
+  /// retenidas de ESE autor (la columna telegram_id de la op):
+  /// «Subir ahora» de un entrenador no libera las retenidas de
+  /// otra cuenta del mismo teléfono.
+  Future<int> liberarOpsRetenidas({int? soloTelegramId}) async {
     final d = await db;
     final ahoraEpoch =
         DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (soloTelegramId == null) {
+      return d.rawUpdate(
+          "UPDATE ops_queue SET proximo_reintento=NULL "
+          "WHERE estado IN ('pendiente','error') "
+          'AND proximo_reintento IS NOT NULL AND '
+          "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ?",
+          [ahoraEpoch]);
+    }
     return d.rawUpdate(
         "UPDATE ops_queue SET proximo_reintento=NULL "
         "WHERE estado IN ('pendiente','error') "
         'AND proximo_reintento IS NOT NULL AND '
-        "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ?",
-        [ahoraEpoch]);
+        "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ? "
+        'AND telegram_id = ?',
+        [ahoraEpoch, soloTelegramId]);
   }
 
   /// ISO (Habana) de la op pendiente más antigua, o null si la cola

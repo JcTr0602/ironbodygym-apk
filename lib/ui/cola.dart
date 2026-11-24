@@ -2247,7 +2247,16 @@ class _ColaScreenState extends State<ColaScreen> {
       aceptar: 'Subir todo ya',
     );
     if (ok != true || !mounted) return;
-    await LocalDb.instance.liberarOpsRetenidas();
+    // 1.39 (G15-05): un no-dueño solo libera SUS retenidas
+    // (columna telegram_id); sin identidad numérica de sesión
+    // no se libera ninguna (fail-closed) — el push normal
+    // sigue su curso con lo ya elegible.
+    if (_esDueno) {
+      await LocalDb.instance.liberarOpsRetenidas();
+    } else if (_miTelegramId != null) {
+      await LocalDb.instance
+          .liberarOpsRetenidas(soloTelegramId: _miTelegramId);
+    }
     await _cargar();
     if (mounted) _sincronizar();
   }
@@ -2474,15 +2483,24 @@ class _ColaScreenState extends State<ColaScreen> {
 
   Future<void> _cancelar(String uuid, String tipo) async {
     // Ronda 17 M6-H1: un no-dueño no cancela ops ajenas.
+    // 1.39 (G15-05, raíz G11-02): la guarda lee también la
+    // COLUMNA telegram_id de la op y juzga con la variante de
+    // autoría (esOpMiaAuditoria): sin firma = NO es mía, y si
+    // la lectura de la guarda LANZA se falla CERRADO (no se
+    // cancela) — antes el catch continuaba hacia el diálogo
+    // y el borrado (fail-open).
     if (!_esDueno) {
       try {
         final db = await LocalDb.instance.db;
         final rows = await db.query('ops_queue',
-            columns: ['payload'],
+            columns: ['payload', 'telegram_id'],
             where: 'op_uuid=?', whereArgs: [uuid], limit: 1);
         if (rows.isNotEmpty) {
-          final op = {'payload': rows.first['payload']};
-          if (!esOpMia(op,
+          final op = {
+            'payload': rows.first['payload'],
+            'telegram_id': rows.first['telegram_id'],
+          };
+          if (!esOpMiaAuditoria(op,
               miActor: _miActor, miTelegramId: _miTelegramId)) {
             if (mounted) {
               mostrarSnack(context, 'Solo puedes cancelar tus propias operaciones', significado: SignificadoChip.alerta);
@@ -2490,28 +2508,19 @@ class _ColaScreenState extends State<ColaScreen> {
             return;
           }
         } else {
-          // Yunque de cambios 1.31 (M3): la op no está en la
-          // cola (ya salió o se descartó): no hay nada que
-          // cancelar. Arropar «no encontrada» con la guarda
-          // de autoría sería fail-closed sobre el caso MÁS
-          // común tras navegar un rato — cancelOp devuelve
-          // false y el texto lo declara, igual que antes.
-          // Distinto de una op sin firma: esas SÍ son mías
-          // por definición de esOpMia (Ronda 17: «sin firma =
-          // nació en este teléfono») y SÍ se pueden cancelar.
+          // La op no está en la cola (ya salió o se descartó):
+          // no hay nada que cancelar.
           return;
         }
       } catch (e) {
-        // Yunque de cambios 1.31 (M3): el catch ERA mudo y
-        // fail-open en apariencia; el hueco real es que el
-        // fallo de la guarda no quedaba en ningún registro.
-        // Se registra sin cambiar el comportamiento: si la
-        // lectura falló por un parpadeo transitorio, el DELETE
-        // con guarda de estado sigue siendo la barrera que
-        // decide; cerrar el paso por defecto dejaría al
-        // entrenador sin poder descartar NI sus ops sin firma
-        // cuando la BD parpadea.
         AppLog.error('sync', 'cancelar_autoria_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo comprobar de quién es la operación; '
+              'no se canceló.',
+              significado: SignificadoChip.alerta);
+        }
+        return;
       }
     }
     // Ronda 17 M6-H2: la consulta anterior es un hueco async;
