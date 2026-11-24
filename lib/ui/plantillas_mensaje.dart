@@ -312,7 +312,8 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
       if (diasVenc != null &&
           diasVenc < 0 &&
           cuerpo.contains('{{dias_restantes}}'))
-        'Este cliente está vencido hace ${-diasVenc} día(s): «días restantes» saldrá como 0.',
+        'Este cliente está vencido hace ${-diasVenc} '
+            '${-diasVenc == 1 ? 'día' : 'días'}: «días restantes» saldrá como 0.',
     ];
     final aviso = await _avisoReal();
     if (!mounted) return;
