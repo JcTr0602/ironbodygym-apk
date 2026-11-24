@@ -6615,8 +6615,11 @@ class LocalDb {
   /// en forma de conjunto, para la guarda del commit por
   /// página del pull: mientras la op viva, la bajada no
   /// pisa las llaves optimistas de ese cliente.
-  Future<Set<int>> clientesConOpViva() async {
-    final d = await db;
+  Future<Set<int>> clientesConOpViva({DatabaseExecutor? txn}) async {
+    // 1.39 (Argón M4B-13): ejecutor inyectable — el motor
+    // puede leer las ops vivas DENTRO de su transacción de
+    // página del pull, sin la ventana de carrera previa.
+    final DatabaseExecutor d = txn ?? await db;
     final rows = await d.query('ops_queue',
         columns: ['payload'],
         where: "estado NOT IN ($estadosOpsTerminalesSql)");
@@ -6635,8 +6638,10 @@ class LocalDb {
   /// 1.32 (O2F2S, F-18): ids de pagos referenciados por
   /// alguna op VIVA (el payload trae pago_id: anular_pago,
   /// editar_pago y afines).
-  Future<Set<int>> pagosConOpViva() async {
-    final d = await db;
+  Future<Set<int>> pagosConOpViva({DatabaseExecutor? txn}) async {
+    // 1.39 (Argón M4B-13): ejecutor inyectable, como
+    // clientesConOpViva.
+    final DatabaseExecutor d = txn ?? await db;
     final rows = await d.query('ops_queue',
         columns: ['payload'],
         where: "estado NOT IN ($estadosOpsTerminalesSql)");
@@ -6659,8 +6664,10 @@ class LocalDb {
   /// protege lo mismo una cambiar_estado viva que una
   /// editar_cliente viva). Mismo filtro de no terminales
   /// y mismo parseo tolerante del id que el conjunto.
-  Future<Map<int, Set<String>>> clientesOpsVivasPorTipo() async {
-    final d = await db;
+  Future<Map<int, Set<String>>> clientesOpsVivasPorTipo(
+      {DatabaseExecutor? txn}) async {
+    // 1.39 (Argón M4B-13): ejecutor inyectable.
+    final DatabaseExecutor d = txn ?? await db;
     final rows = await d.query('ops_queue',
         columns: ['tipo', 'payload'],
         where: "estado NOT IN ($estadosOpsTerminalesSql)");
@@ -6682,8 +6689,10 @@ class LocalDb {
   /// 1.39 (caza G-B, G-B-06): gemelo de
   /// [clientesOpsVivasPorTipo] para pagos (el payload
   /// trae pago_id).
-  Future<Map<int, Set<String>>> pagosOpsVivasPorTipo() async {
-    final d = await db;
+  Future<Map<int, Set<String>>> pagosOpsVivasPorTipo(
+      {DatabaseExecutor? txn}) async {
+    // 1.39 (Argón M4B-13): ejecutor inyectable.
+    final DatabaseExecutor d = txn ?? await db;
     final rows = await d.query('ops_queue',
         columns: ['tipo', 'payload'],
         where: "estado NOT IN ($estadosOpsTerminalesSql)");
@@ -14298,7 +14307,11 @@ class LocalDb {
           'creada_ts'
         ],
         where: "estado IN ('pendiente','enviada','error')",
-        orderBy: 'creada_ts ASC');
+        // 1.39 (Argón M4B-16): orden por ÉPOCA como su gemela
+        // isoOpPendienteMasAntigua (G-B-09): el orden por
+        // texto elegía una op más joven en la hora repetida.
+        orderBy:
+            "CAST(strftime('%s', creada_ts) AS INTEGER) ASC, rowid ASC");
     for (final f in filas) {
       if (esMia(f)) return f['creada_ts'] as String?;
     }
