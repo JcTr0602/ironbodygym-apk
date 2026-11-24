@@ -28,6 +28,7 @@ import 'centro_sync.dart';
 import '../vigilancia_sync.dart';
 import 'componentes.dart';
 import 'incidencias/detalle_incidencia.dart';
+import 'incidencias_sync.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
 
@@ -3185,6 +3186,17 @@ class _ColaScreenState extends State<ColaScreen> {
     }
   }
 
+  /// 1.39 (GD-04): puente de la Cola a la pantalla donde
+  /// el dueño resuelve las incidencias (aprobar o
+  /// descartar). Al volver, la Cola recarga: la op cuya
+  /// incidencia se resolvió se cierra sola (GS-01) y la
+  /// fila desaparece sin gesto extra.
+  Future<void> _irAIncidencias() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => const IncidenciasSyncScreen()));
+    if (mounted) _cargar();
+  }
+
   void _verDetalle(Map<String, dynamic> op) async {
     final tipo = tituloDeOp(op);
     final estado = '${op['estado']}';
@@ -3331,6 +3343,23 @@ class _ColaScreenState extends State<ColaScreen> {
                       TextStyle(color: AppColores.naranja)),
             ),
           ],
+          // 1.39 (GD-04): en el detalle, la salida
+          // primaria de una op en revisión (solo dueño)
+          // es «Revisar»: navega a la pantalla de
+          // incidencias y la Cola recarga al volver (la
+          // op resuelta se cierra sola por GS-01).
+          // «Cancelar» queda como acción secundaria.
+          if (estado == 'necesita_revision' && _esDueno)
+            TextButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await _irAIncidencias();
+              },
+              child: const Text('Revisar',
+                  style: TextStyle(
+                      color: AppColores.naranja,
+                      fontWeight: FontWeight.bold)),
+            ),
           // ARGON-RESTO-C (C1): el detalle ofrece la
           // misma salida de descarte que la fila para los
           // estados cancelables — en particular
@@ -3503,12 +3532,43 @@ class _ColaScreenState extends State<ColaScreen> {
               // la fila es descartarla en local (la misma
               // _cancelar de siempre, con su guarda de
               // autoría); el toque abre el detalle.
-              'necesita_revision' => TextButton(
-                  onPressed: () => _cancelar(
-                      '${op['op_uuid']}', '${op['tipo']}'),
-                  child: const Text('Cancelar',
-                      style: TextStyle(color: AppColores.error)),
-                ),
+              // 1.39 (GD-04): para el DUEÑO, la salida
+              // primaria de la fila en revisión es
+              // «Revisar»: la op se resuelve aprobando o
+              // descartando su incidencia, y esa pantalla
+              // existía solo desde Administración — la
+              // propia explicación de la fila manda allí
+              // sin decir dónde estaba. «Cancelar» (el
+              // descarte local) queda como salida
+              // secundaria. El entrenador no resuelve
+              // incidencias: su fila conserva solo
+              // «Cancelar», como hasta hoy.
+              'necesita_revision' => _esDueno
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => _irAIncidencias(),
+                          child: const Text('Revisar',
+                              style: TextStyle(
+                                  color: AppColores.naranja,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                        TextButton(
+                          onPressed: () => _cancelar(
+                              '${op['op_uuid']}', '${op['tipo']}'),
+                          child: const Text('Cancelar',
+                              style:
+                                  TextStyle(color: AppColores.error)),
+                        ),
+                      ],
+                    )
+                  : TextButton(
+                      onPressed: () => _cancelar(
+                          '${op['op_uuid']}', '${op['tipo']}'),
+                      child: const Text('Cancelar',
+                          style: TextStyle(color: AppColores.error)),
+                    ),
               // 1.37 (ASYNC-05): rechazada CON motivo →
               // «Reconocer» (archiva el rechazo explicado);
               // SIN motivo → «Reconocer» no aplica (siempre
