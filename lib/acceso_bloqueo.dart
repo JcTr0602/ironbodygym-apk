@@ -462,10 +462,20 @@ class AccesoBloqueoService {
       // quedar abierto hasta que llegue otro evento de
       // sync/auth. Fallar cerrado: ante la duda, se vuelve
       // a mirar enseguida, no se espera.
-      final authFallo = AuthService();
+      // La sonda de sesión de este catch NO puede lanzar:
+      // leer AuthService toca Supabase.instance, que sin
+      // inicializar lanza — y un catch que lanza deja el
+      // fallo sin registrar y el error sin control (lo cazó
+      // el test A-09 de la suite 1.39). Si la capa de auth
+      // no se puede leer, se asume sesión no-dueño: el
+      // reintento está acotado a 2 y fallar cerrado manda.
+      var sesionNoDueno = true;
+      try {
+        final authFallo = AuthService();
+        sesionNoDueno = authFallo.loggedIn && !authFallo.isOwner;
+      } catch (_) {}
       if (vigente.value == null &&
-          authFallo.loggedIn &&
-          !authFallo.isOwner &&
+          sesionNoDueno &&
           _reintentosFallo < 2) {
         _reintentosFallo++;
         _timerReintento?.cancel();
