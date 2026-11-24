@@ -389,6 +389,11 @@ class _HomeScreenState extends State<HomeScreen>
   bool _pagaronMesSinLeer = false;
   bool _incidenciasSinVerificar = false;
   bool _turnoSinLeer = false;
+  // 1.39 (Hydrogen H-07, adjudicado): el neto de nómina
+  // (res[18]) era la única lectura del lote cuyo null se
+  // conservaba EN SILENCIO, sin bandera: su fila enseñaba
+  // la cifra vieja (o el 0 inicial) como si fuera fresca.
+  bool _pagoEntrenadoresNetoSinLeer = false;
 
   // 1.39 (Argón M1-08): generación del aviso de fallo de
   // sync — un resultado tardío de getAvisoFalloSync no
@@ -1657,8 +1662,18 @@ class _HomeScreenState extends State<HomeScreen>
           // el hueco del lote trae un valor vacío y su
           // resultado no se guarda ni se pinta.
           _tarifaMes = res[17] as int;
+          // 1.39 (Hydrogen H-07, adjudicado): ídem con el
+          // neto de nómina (res[18]): null conserva la
+          // cifra anterior y MARCA la fuente sin leer —
+          // antes era la única lectura que fallaba en
+          // silencio, sin bandera alguna.
           final neto = res[18] as double?;
-          if (neto != null) _pagoEntrenadoresNeto = neto;
+          if (neto != null) {
+            _pagoEntrenadoresNeto = neto;
+            _pagoEntrenadoresNetoSinLeer = false;
+          } else {
+            _pagoEntrenadoresNetoSinLeer = true;
+          }
           _avisoSync = aviso;
           _nombreVisible = nombreVisible;
           _turnosSinReporte = turnosSinRep;
@@ -2855,7 +2870,8 @@ class _HomeScreenState extends State<HomeScreen>
         // se construye y dice que no se pudo leer.
         informe: _pagaronMes == 0 &&
                 _pagoEntrenadoresNeto <= 0 &&
-                !_pagaronMesSinLeer
+                !_pagaronMesSinLeer &&
+                !_pagoEntrenadoresNetoSinLeer
             ? null
             : _zonaPulso(),
         onPersonalizar: _personalizarEstacion,
@@ -3733,7 +3749,13 @@ class _HomeScreenState extends State<HomeScreen>
               const Divider(height: 1, indent: AppEspacio.lg),
               _filaPulso(
                 titulo: 'Pago de entrenadores',
-                detalle: 'Estimado del mes · toca para la nómina',
+                // 1.39 (Hydrogen H-07, adjudicado): si el
+                // neto no se pudo leer, el detalle lo dice
+                // — la cifra asentada es la última buena,
+                // como la fila del conteo (M1-03a).
+                detalle: _pagoEntrenadoresNetoSinLeer
+                    ? 'No se pudo leer el neto del mes'
+                    : 'Estimado del mes · toca para la nómina',
                 cifra: _pagoEntrenadoresNeto <= 0
                     ? '—'
                     : fmtMonto(_pagoEntrenadoresNeto),
@@ -4634,6 +4656,7 @@ class _HomeScreenState extends State<HomeScreen>
       _pagaronMes == 0 &&
       !_pagaronMesSinLeer &&
       _pagoEntrenadoresNeto <= 0 &&
+      !_pagoEntrenadoresNetoSinLeer &&
       _turnosSinReporteVisibles.isEmpty;
 
   /// 1.39 (Argón M1-08): ¿la Zona 2 pinta algo visible?
