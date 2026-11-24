@@ -10069,6 +10069,16 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
             soloTelegramId) {
       continue;
     }
+    // 1.39 (Hydrogen H1-03, confirmado en adjudicación): la
+    // exclusión del nº 86 también manda en el espejo — sin
+    // banderas el conjunto está vacío y nada cambia (la caja
+    // no se filtra); con banderas, la venta ya espejada de
+    // un protegido/prueba salía del total igual que salía
+    // en la cola y en pagos.
+    if (idsExcluidosTotales
+        .contains((v['cliente_id'] as num?)?.toInt())) {
+      continue;
+    }
     // (M2-A A9) «hoy» único (ver el bucle de diarios).
     if (fechaNegocioHabana(v['fecha']) == hoy) {
       ef += totalVentaCup(v);
@@ -10098,6 +10108,13 @@ Future<Map<String, double>> cobradoHoyPorMetodo(
     }
     if (fechaNegocioHabana(v['fecha']) != hoy) continue;
     if ((v['casa'] as num?)?.toInt() == 1) continue;
+    // 1.39 (Hydrogen H1-03): la misma exclusión del nº 86
+    // en el espejo de servicios (la fila siempre trae su
+    // cliente); sin banderas el conjunto está vacío.
+    if (idsExcluidosTotales
+        .contains((v['cliente_id'] as num?)?.toInt())) {
+      continue;
+    }
     final monto = ((v['precio_unitario'] as num?)?.toDouble() ?? 0) *
         ((v['cantidad'] as num?)?.toDouble() ?? 0);
     if ('${v['metodo']}' == 'transferencia') {

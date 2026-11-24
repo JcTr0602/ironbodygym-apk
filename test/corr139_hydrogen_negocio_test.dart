@@ -10,6 +10,13 @@
 /// marcas alternativas (`anulado`, estado 'anulada') que
 /// su chequeo en línea no veía — el desglose no cuadraba
 /// con su propio encabezado (pendienteEntrega).
+///
+/// H1-03 (CONFIRMADO): cobradoHoyPorMetodo aplicaba las
+/// exclusiones del nº 86 (protegidos/prueba, solo con
+/// banderas) en pagos y en la cola, pero NO en los bucles
+/// de espejo de ventas de suplementos ni de servicios:
+/// al sincronizar, el cobro excluido «reaparecía» en el
+/// total «Cobrado hoy» de Mi Día.
 library;
 
 import 'dart:convert';
@@ -82,5 +89,77 @@ void main() {
             'que venga (anulada/anulado/estado)');
     // Y el encabezado manda lo mismo: cuadran.
     expect(await pendienteEntrega(tid), 1000);
+  });
+
+  test('H1-03: cobradoHoyPorMetodo excluye protegidos y '
+      'prueba también en las ventas y servicios del ESPEJO '
+      '(no solo en pagos y en la cola)', () async {
+    final db = await _abrirDbVacia();
+    await _espejo(db, 'clientes', 900, {
+      'id': 900,
+      'nombre': 'Protegido',
+      'estado': 'activo',
+      'protegido': 1,
+    });
+    await _espejo(db, 'clientes', 901, {
+      'id': 901,
+      'nombre': 'Normal',
+      'estado': 'activo',
+    });
+    await _espejo(db, 'clientes', 239, {
+      'id': 239,
+      'nombre': 'Banco de Pruebas',
+      'estado': 'activo',
+      'telefono': '50000000',
+    });
+    Future<void> ventaSup(int id, int clienteId, double total) =>
+        _espejo(db, 'ventas_suplementos', id, {
+          'id': id,
+          'cliente_id': clienteId,
+          'registrado_por': tid,
+          'precio': total,
+          'cantidad': 1,
+          'total': total,
+          'moneda': 'CUP',
+          'metodo': 'efectivo',
+          'entregado': 1,
+          'fecha': _hoy,
+        });
+    await ventaSup(1, 900, 1000); // protegido
+    await ventaSup(2, 901, 500); // normal
+    await ventaSup(3, 239, 700); // prueba
+    Future<void> ventaServ(int id, int clienteId, double precio,
+            String metodo) =>
+        _espejo(db, 'servicio_ventas', id, {
+          'id': id,
+          'cliente_id': clienteId,
+          'registrado_por': tid,
+          'precio_unitario': precio,
+          'cantidad': 1,
+          'metodo': metodo,
+          'fecha': _hoy,
+        });
+    await ventaServ(1, 900, 600, 'efectivo'); // protegido
+    await ventaServ(2, 901, 300, 'transferencia'); // normal
+
+    final sinBanderas = await cobradoHoyPorMetodo();
+    expect(sinBanderas['efectivo'], 1000 + 500 + 700 + 600,
+        reason: 'sin banderas la caja no se filtra (nº 86)');
+    expect(sinBanderas['transferencia'], 300);
+
+    final sinProtegidos =
+        await cobradoHoyPorMetodo(excluirProtegidos: true);
+    expect(sinProtegidos['efectivo'], 500 + 700,
+        reason: 'la venta y el servicio del protegido ya '
+            'espejados salen del total, como salían en cola');
+    expect(sinProtegidos['transferencia'], 300);
+
+    final sinAmbos = await cobradoHoyPorMetodo(
+        excluirProtegidos: true, excluirPrueba: true);
+    expect(sinAmbos['efectivo'], 500,
+        reason: 'con ambas banderas solo queda lo del '
+            'cliente normal: el titular no suma cobros que '
+            'su lista no enseña');
+    expect(sinAmbos['transferencia'], 300);
   });
 }
