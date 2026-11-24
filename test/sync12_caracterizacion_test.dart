@@ -80,7 +80,16 @@ void main() {
       // Sin línea verificada no se dice «sincronizado».
       expect(const SyncStatus().frase,
           'Todo guardado en este teléfono');
+      // 1.39 (GS-10, adjudicación posterior y específica
+      // de esta frase): con hayNovedades SIN LEER (null),
+      // ni siquiera con línea, la frase plena miente —
+      // puede haber novedades sin bajar. La afirmación
+      // plena exige novedades leídas y en falso.
       expect(const SyncStatus(enLinea: true).frase,
+          'Todo guardado en este teléfono');
+      expect(
+          const SyncStatus(enLinea: true, hayNovedades: false)
+              .frase,
           'Todo guardado y sincronizado');
     });
 
