@@ -78,6 +78,19 @@ String rotuloTipoAvisoLote(String tipo) => switch (tipo) {
       _ => tipo,
     };
 
+/// 1.39 G3-04: ¿la tarjeta de aviso compartida marca el aviso
+/// como atendido? Solo si la imagen se compartió de verdad Y
+/// el usuario confirma el envío — el mismo patrón de
+/// Cumpleaños (compartir tampoco prueba que se envió). Antes
+/// el bool de compartir se descartaba y el aviso nunca se
+/// marcaba: el mismo cliente podía recibirlo dos veces
+/// (tarjeta + lote).
+bool debeMarcarAtendidoTrasTarjeta({
+  required bool compartio,
+  required bool confirmado,
+}) =>
+    compartio && confirmado;
+
 class BandejaWhatsappScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = pestaña «Avisos
   /// WhatsApp» del Pilar 2 (sin su AppBar).
@@ -509,7 +522,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           significado: SignificadoChip.alerta);
       return;
     }
-    await mostrarCompartirTarjetaWa(
+    final compartio = await mostrarCompartirTarjetaWa(
       context,
       tarjeta: TarjetaWaAviso(
         nombre: '${a['nombre'] ?? 'Cliente'}',
@@ -519,6 +532,52 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
       texto: '${a['mensaje'] ?? ''}',
       nombreArchivo: 'tarjeta_aviso',
     );
+    // 1.39 G3-04: si la tarjeta se compartió, se pide la
+    // confirmación del envío (patrón de Cumpleaños) y se
+    // marca el aviso como atendido: sin esto el aviso seguía
+    // pendiente y el cliente podía recibirlo dos veces
+    // (tarjeta + lote).
+    if (!mounted || !compartio) return;
+    final confirmado = await _confirmarEnvioTarjeta(
+        '${a['nombre'] ?? 'este cliente'}');
+    if (!mounted) return;
+    if (debeMarcarAtendidoTrasTarjeta(
+        compartio: compartio, confirmado: confirmado)) {
+      await _setAtendido(a, true);
+      if (mounted) {
+        mostrarSnack(
+          context,
+          'Marcado como contactado.',
+          accion: 'Deshacer',
+          alAccion: () => _setAtendido(a, false),
+        );
+      }
+    }
+  }
+
+  /// 1.39 G3-04: confirmación del envío de la tarjeta de
+  /// aviso, espejo del _confirmarEnvioWhatsApp de Cumpleaños:
+  /// compartir la imagen no prueba que se envió.
+  Future<bool> _confirmarEnvioTarjeta(String nombre) async {
+    if (!mounted) return false;
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Se envió el aviso?'),
+        content: Text('La tarjeta de aviso para $nombre se '
+            'compartió desde la hoja del sistema. Solo se '
+            'marca «Atendido» si confirmas que la enviaste.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('No lo envié')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Sí, enviado')),
+        ],
+      ),
+    );
+    return r == true;
   }
 
   /// W9: muestra el editor del mensaje y devuelve el texto
