@@ -40,6 +40,13 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
   List<Map<String, dynamic>> _res = [];
   // (136-802) triestado de carga con EstadoError y reintento.
   String? _errorCarga;
+  // 1.39 (G7-04/G7-07, nº 47): carga en curso y contador de
+  // generación — antes la primera carga pintaba «Papelera
+  // vacía» antes de leer, un fallo con lista pintada no se
+  // veía en ningún sitio y una respuesta vieja podía pintar
+  // sobre la nueva.
+  bool _cargando = true;
+  int _genCarga = 0;
   final Set<int> _seleccionados = {};
   // Argón menos auditados MEDIO: candados de exclusión. Sin ellos,
   // un doble toque abría dos flujos solapados y encolaba dos ops
@@ -71,16 +78,27 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
   }
 
   Future<void> _cargar() async {
+    // 1.39 (nº 47): cada carga nace con generación nueva; la
+    // respuesta de una generación vieja no pinta sobre la
+    // nueva, y el fallo de lectura se pinta (EstadoError o
+    // banda sobre la lista), nunca como «vacía».
+    final gen = ++_genCarga;
+    if (mounted) setState(() => _cargando = true);
     // (136-802) el fallo de lectura se captura y se pinta.
     try {
-      await _cargarDatos();
+      await _cargarDatos(gen);
     } catch (e) {
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
+      if (mounted && gen == _genCarga) {
+        setState(() {
+          _errorCarga = mensajeErrorAmable(e);
+          _cargando = false;
+        });
+      }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<void> _cargarDatos(int gen) async {
     final r = await clientesInactivos();
     // v1.3.5 (fix 2026-10-16): filtro anti-zombie. Si un pull intermedio
     // re-inserta un cliente con op eliminar_cliente en vuelo ('pendiente'
@@ -100,10 +118,11 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
         .map((c) => (c['id'] as int?) ?? 0)
         .where((id) => id > 0)
         .toSet();
-    if (mounted) {
+    if (mounted && gen == _genCarga) {
       setState(() {
         _res = filtrados;
         _errorCarga = null;
+        _cargando = false;
         _seleccionados.retainWhere(idsValidos.contains);
       });
     }
@@ -172,30 +191,54 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
           significado: SignificadoChip.alerta);
       return;
     }
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: 'Recuperar cliente',
-      mensaje:
-          '¿Reactivar a ${c['nombre']}? Volverá a aparecer en las listas.',
-      aceptar: 'Recuperar',
-      icono: Icons.restore_from_trash_rounded,
-    );
-    if (ok != true || !mounted) return;
-    final id = await _idRecuperable(c);
-    if (id == null || !mounted) return;
-    if (!_enCurso.add(id)) return;
+    // 1.39 (G7-04, nº 47): el candado se toma AL ENTRAR, antes
+    // del primer diálogo — antes se tomaba tras confirmar y
+    // dos toques rápidos apilaban dos flujos completos (en
+    // renovar: doble pago). Al tomarlo/liberarlo se repinta
+    // para que la fila muestre «Trabajando…» desde el inicio.
+    final idPre = (c['id'] as num?)?.toInt();
+    var candado = false;
+    if (idPre != null && idPre > 0) {
+      if (!_enCurso.add(idPre)) return;
+      candado = true;
+      if (mounted) setState(() {});
+    }
     try {
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'cambiar_estado',
-        payload: {'cliente_id': id, 'estado': 'activo'},
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Recuperar cliente',
+        mensaje:
+            '¿Reactivar a ${c['nombre']}? Volverá a aparecer en las listas.',
+        aceptar: 'Recuperar',
+        icono: Icons.restore_from_trash_rounded,
       );
+      if (ok != true || !mounted) return;
+      final id = await _idRecuperable(c);
+      if (id == null || !mounted) return;
+      // 1.39 (nº 47): un fallo al encolar se AVISA — antes el
+      // try/finally sin catch lo dejaba escapar en silencio.
+      try {
+        await LocalDb.instance.queueOp(
+          opUuid: const Uuid().v4(),
+          tipo: 'cambiar_estado',
+          payload: {'cliente_id': id, 'estado': 'activo'},
+        );
+      } catch (e) {
+        AppLog.error('ui', 'papelera_recuperar_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context, 'No se pudo recuperar a ${c['nombre']}: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        }
+        return;
+      }
       if (!mounted) return;
       mostrarSnack(context, '${c['nombre']} recuperado', significado: SignificadoChip.exito);
       _cargar();
       SyncEngine.instance.push();
     } finally {
-      _enCurso.remove(id);
+      if (candado) {
+        _enCurso.remove(idPre);
+        if (mounted) setState(() {});
+      }
     }
   }
 
@@ -210,109 +253,131 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
           significado: SignificadoChip.alerta);
       return;
     }
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: 'Recuperar y renovar',
-      mensaje:
-          '¿Reactivar a ${c['nombre']} y registrar su pago ahora?',
-      aceptar: 'Continuar',
-      icono: Icons.autorenew_rounded,
-    );
-    if (ok != true || !mounted) return;
-    // P2#3-parte: Casa nunca paga: bloquear ANTES de pagoDialogo
-    // (pagoDialogo también lo defiende, pero el bloqueo aquí evita
-    // abrir el diálogo a una Casa recuperada).
-    if (await mostrarBloqueoCasa(context, c)) return;
-    if (!mounted) return;
-    // Lote 1 Argón: ANTES se encolaba cambiar_estado y después se
-    // abría el pago; al cancelar, el cliente quedaba activo sin pago
-    // (y el siguiente _cargar lo seguía mostrando en la papelera,
-    // invitando a un segundo cambiar_estado duplicado). Ahora el pago
-    // va primero y sin payload NO se encola nada.
-    final payload =
-        await pagoDialogo(context, {...c, 'estado': 'activo'});
-    if (payload == null || !mounted) {
-      _cargar();
-      return;
+    // 1.39 (G7-04, nº 47): candado AL ENTRAR, antes del primer
+    // diálogo (ver _recuperar): dos toques rápidos ya no pueden
+    // apilar dos flujos de renovación con doble pago.
+    final idPre = (c['id'] as num?)?.toInt();
+    var candado = false;
+    if (idPre != null && idPre > 0) {
+      if (!_enCurso.add(idPre)) return;
+      candado = true;
+      if (mounted) setState(() {});
     }
-    // P2#3-parte: un cobro del dueño en efectivo ya está entregado
-    // (no suma al pendiente a entregar); el entrenador lo deja en
-    // pendiente como siempre. 1.23 (Delta Argón 5ª#1): la marca
-    // ya nace dentro de pagoDialogo; no se repite aquí.
-    // DECISIÓN Jc 2026-10-30 (delega «decide lo mejor»): se
-    // queda el DialogoApp.confirmar previo y NO se cablea
-    // cobrarConPreviewYRecibo aquí. El preview es UI y no
-    // puede correr dentro de la transacción única de abajo;
-    // partir el helper obligaría a ordenar la actualización
-    // optimista del espejo dentro/fuera del txn (riesgo de
-    // bloqueo sqflite: nunca leer por LocalDb.instance.db
-    // dentro de un callback transaction) y abriría un
-    // estado nuevo: deshacer el pago tras recuperar
-    // dejaría al cliente activo sin pago. Ganancia
-    // cosmética en un flujo de admin ocasional; la
-    // atomicidad Lote 1 (cambiar_estado + pago_mensual
-    // juntos o ninguno) no se toca.
-    // Revalidar tras el diálogo (mismo criterio que _recuperar).
-    final id = await _idRecuperable(c);
-    if (id == null || !mounted) return;
-    if (!_enCurso.add(id)) return;
     try {
-      // Lote 1 Argón: ambas ops en UNA transacción local (queueOp
-      // acepta txn y su actualización optimista corre sobre el mismo
-      // executor): si el proceso muere entre ambas, no queda ninguna.
-      final db = await LocalDb.instance.db;
-      // YS-5: el uuid del pago nace en variable para poder
-      // firmar la procedencia del vencimiento optimista.
-      final opUuidPago = const Uuid().v4();
-      await db.transaction((txn) async {
-        await LocalDb.instance.queueOp(
-          opUuid: const Uuid().v4(),
-          tipo: 'cambiar_estado',
-          payload: {'cliente_id': id, 'estado': 'activo'},
-          txn: txn,
-        );
-        // H13 (revisión de Argón al Yunque de Sync): el
-        // contrato de reversión exige 'pagado_hasta_anterior'
-        // en el payload del pago — la inyecta el preview en
-        // su flujo, pero este NO pasa por el preview y
-        // pagoDialogo no la trae: sin ella, si este
-        // pago_mensual se rechaza, la reversión sale por su
-        // guarda sin tocar nada y el vencimiento falso queda
-        // pegado, con el sello de procedencia huérfano. Se
-        // lee el valor previo DENTRO de esta transacción,
-        // antes de pintar el nuevo.
-        final pagadoHastaAnterior =
-            await LocalDb.instance.pagadoHastaEspejoEn(txn, id);
-        final payloadPago = Map<String, dynamic>.from(payload)
-          ..['pagado_hasta_anterior'] = pagadoHastaAnterior;
-        await LocalDb.instance.queueOp(
-          opUuid: opUuidPago,
-          tipo: 'pago_mensual',
-          payload: payloadPago,
-          txn: txn,
-        );
-        // 1.23 (Delta Argón 3ª#2): reflejo optimista del nuevo
-        // vencimiento en el espejo, sobre el MISMO executor. Sin
-        // esto, el cliente renovado desde la papelera seguía
-        // figurando vencido en Buscar/ficha (y en la bandeja de
-        // avisos) hasta que bajara el pull, porque este flujo no
-        // pasa por el preview que sí actualiza el espejo.
-        final nuevoHasta = payload['pagado_hasta'] as String?;
-        if (nuevoHasta != null && nuevoHasta.isNotEmpty) {
-          await LocalDb.instance
-              .updateMirrorPagadoHasta(id, nuevoHasta, txn: txn);
-          // YS-5: procedencia del pintado, en la misma
-          // transacción que la op y el espejo.
-          await LocalDb.instance
-              .registrarProcedenciaPagoEn(txn, id, opUuidPago);
-        }
-      });
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Recuperar y renovar',
+        mensaje:
+            '¿Reactivar a ${c['nombre']} y registrar su pago ahora?',
+        aceptar: 'Continuar',
+        icono: Icons.autorenew_rounded,
+      );
+      if (ok != true || !mounted) return;
+      // P2#3-parte: Casa nunca paga: bloquear ANTES de pagoDialogo
+      // (pagoDialogo también lo defiende, pero el bloqueo aquí evita
+      // abrir el diálogo a una Casa recuperada).
+      if (await mostrarBloqueoCasa(context, c)) return;
       if (!mounted) return;
-      mostrarSnack(context, '${c['nombre']} renovado', significado: SignificadoChip.exito);
-      _cargar();
-      SyncEngine.instance.push();
+      // Lote 1 Argón: ANTES se encolaba cambiar_estado y después se
+      // abría el pago; al cancelar, el cliente quedaba activo sin pago
+      // (y el siguiente _cargar lo seguía mostrando en la papelera,
+      // invitando a un segundo cambiar_estado duplicado). Ahora el pago
+      // va primero y sin payload NO se encola nada.
+      final payload =
+          await pagoDialogo(context, {...c, 'estado': 'activo'});
+      if (payload == null || !mounted) {
+        _cargar();
+        return;
+      }
+      // P2#3-parte: un cobro del dueño en efectivo ya está entregado
+      // (no suma al pendiente a entregar); el entrenador lo deja en
+      // pendiente como siempre. 1.23 (Delta Argón 5ª#1): la marca
+      // ya nace dentro de pagoDialogo; no se repite aquí.
+      // DECISIÓN Jc 2026-10-30 (delega «decide lo mejor»): se
+      // queda el DialogoApp.confirmar previo y NO se cablea
+      // cobrarConPreviewYRecibo aquí. El preview es UI y no
+      // puede correr dentro de la transacción única de abajo;
+      // partir el helper obligaría a ordenar la actualización
+      // optimista del espejo dentro/fuera del txn (riesgo de
+      // bloqueo sqflite: nunca leer por LocalDb.instance.db
+      // dentro de un callback transaction) y abriría un
+      // estado nuevo: deshacer el pago tras recuperar
+      // dejaría al cliente activo sin pago. Ganancia
+      // cosmética en un flujo de admin ocasional; la
+      // atomicidad Lote 1 (cambiar_estado + pago_mensual
+      // juntos o ninguno) no se toca.
+      // Revalidar tras el diálogo (mismo criterio que _recuperar).
+      final id = await _idRecuperable(c);
+      if (id == null || !mounted) return;
+      // 1.39 (nº 47): un fallo al encolar la transacción se
+      // AVISA — antes el try/finally sin catch lo dejaba escapar
+      // en silencio y el pago parecía hecho sin estarlo.
+      try {
+        // Lote 1 Argón: ambas ops en UNA transacción local (queueOp
+        // acepta txn y su actualización optimista corre sobre el mismo
+        // executor): si el proceso muere entre ambas, no queda ninguna.
+        final db = await LocalDb.instance.db;
+        // YS-5: el uuid del pago nace en variable para poder
+        // firmar la procedencia del vencimiento optimista.
+        final opUuidPago = const Uuid().v4();
+        await db.transaction((txn) async {
+          await LocalDb.instance.queueOp(
+            opUuid: const Uuid().v4(),
+            tipo: 'cambiar_estado',
+            payload: {'cliente_id': id, 'estado': 'activo'},
+            txn: txn,
+          );
+          // H13 (revisión de Argón al Yunque de Sync): el
+          // contrato de reversión exige 'pagado_hasta_anterior'
+          // en el payload del pago — la inyecta el preview en
+          // su flujo, pero este NO pasa por el preview y
+          // pagoDialogo no la trae: sin ella, si este
+          // pago_mensual se rechaza, la reversión sale por su
+          // guarda sin tocar nada y el vencimiento falso queda
+          // pegado, con el sello de procedencia huérfano. Se
+          // lee el valor previo DENTRO de esta transacción,
+          // antes de pintar el nuevo.
+          final pagadoHastaAnterior =
+              await LocalDb.instance.pagadoHastaEspejoEn(txn, id);
+          final payloadPago = Map<String, dynamic>.from(payload)
+            ..['pagado_hasta_anterior'] = pagadoHastaAnterior;
+          await LocalDb.instance.queueOp(
+            opUuid: opUuidPago,
+            tipo: 'pago_mensual',
+            payload: payloadPago,
+            txn: txn,
+          );
+          // 1.23 (Delta Argón 3ª#2): reflejo optimista del nuevo
+          // vencimiento en el espejo, sobre el MISMO executor. Sin
+          // esto, el cliente renovado desde la papelera seguía
+          // figurando vencido en Buscar/ficha (y en la bandeja de
+          // avisos) hasta que bajara el pull, porque este flujo no
+          // pasa por el preview que sí actualiza el espejo.
+          final nuevoHasta = payload['pagado_hasta'] as String?;
+          if (nuevoHasta != null && nuevoHasta.isNotEmpty) {
+            await LocalDb.instance
+                .updateMirrorPagadoHasta(id, nuevoHasta, txn: txn);
+            // YS-5: procedencia del pintado, en la misma
+            // transacción que la op y el espejo.
+            await LocalDb.instance
+                .registrarProcedenciaPagoEn(txn, id, opUuidPago);
+          }
+        });
+        if (!mounted) return;
+        mostrarSnack(context, '${c['nombre']} renovado', significado: SignificadoChip.exito);
+        _cargar();
+        SyncEngine.instance.push();
+      } catch (e) {
+        AppLog.error('ui', 'papelera_renovar_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context, 'No se pudo renovar a ${c['nombre']}: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        }
+      }
     } finally {
-      _enCurso.remove(id);
+      if (candado) {
+        _enCurso.remove(idPre);
+        if (mounted) setState(() {});
+      }
     }
   }
 
@@ -588,8 +653,46 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                 ],
               ),
             ),
+          // 1.39 (nº 47): el fallo de una RECARGA con lista ya
+          // pintada se ve y se puede reintentar — antes
+          // _errorCarga se asignaba y no se pintaba en ningún
+          // sitio, y la lista vieja parecía la verdad.
+          if (_errorCarga != null && _res.isNotEmpty)
+            Container(
+              color: AppColores.error.withValues(alpha: 0.12),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'No se pudo actualizar la lista: $_errorCarga',
+                      style: AppTexto.metadato,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _errorCarga = null);
+                      _cargar();
+                    },
+                    child: const Text('Reintentar'),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
-            child: _errorCarga != null && _res.isEmpty
+            child: _cargando && _res.isEmpty
+                // 1.39 (nº 47): estado de carga SIN animación
+                // infinita (un spinner perpetuo además rompe
+                // los pumpAndSettle de la suite): texto honesto
+                // de «cargando» en vez de «vacía».
+                ? const EstadoVacio(
+                    icono: Icons.hourglass_empty_rounded,
+                    titulo: 'Cargando la papelera…',
+                  )
+                : _errorCarga != null && _res.isEmpty
                 ? EstadoError(
                     titulo: 'No se pudo cargar la papelera',
                     detalle: _errorCarga,
@@ -693,14 +796,22 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                                       mainAxisSize:
                                           MainAxisSize.min,
                                       children: [
-                                        SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child:
-                                              CircularProgressIndicator(
-                                                  strokeWidth:
-                                                      2),
-                                        ),
+                                        // 1.39 (nº 47): icono
+                                        // ESTÁTICO en vez del
+                                        // spinner infinito —
+                                        // con el candado al
+                                        // entrar, la fila pasa
+                                        // a «Trabajando…» con
+                                        // el diálogo abierto y
+                                        // una animación perpetua
+                                        // detrás del modal no
+                                        // aporta y rompe los
+                                        // asentamientos de la
+                                        // suite (pumpAndSettle).
+                                        Icon(
+                                            Icons
+                                                .hourglass_top_rounded,
+                                            size: 16),
                                         SizedBox(width: 8),
                                         Text('Trabajando…'),
                                       ],
