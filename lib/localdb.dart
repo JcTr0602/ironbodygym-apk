@@ -5343,42 +5343,42 @@ class LocalDb {
     final fallos = <String>[];
     await d.transaction((txn) async {
       for (final t in tablas) {
-        try {
-          // 1.32 (O2F2S, adjudicación F-19): subconjunto
-          // exceptuado por tabla — las filas tocadas por
-          // ops VIVAS no se borran ni en el resync por
-          // cambio de huella (la re-bajada las fusiona con
-          // la guarda F-18 en vez de destruirlas).
-          final excl = excluirIds[t];
-          final clausula = (excl != null && excl.isNotEmpty)
-              ? ' AND id NOT IN (${excl.join(',')})'
-              : '';
-          borradas += await txn.rawDelete(
-              'DELETE FROM "$t" WHERE sync_seq > 0$clausula');
-        } catch (e) {
-          if (!'$e'.contains('no such table')) fallos.add(t);
-        }
-        // 1.32 (O2F2S, F-19 ampliación de la síntesis total,
-        // Conflicto 2): el reseteo del watermark va DENTRO
-        // de esta misma transacción, no en los llamadores.
-        // Hasta hoy cada llamador compensaba por disciplina
-        // (resync por huella y transición H-08), pero la
-        // primitiva sola dejaba el espejo vacío con el
-        // cursor alto — un llamador futuro que lo olvide
-        // rompe la bajada para siempre y sin error. Con el
-        // reseteo aquí, borrar confirmado ⇒ cursor en 0,
-        // atómico. (Las filas exceptuadas por ops vivas
-        // conservan su fila; su cursor también vuelve a 0 y
-        // la re-bajada las fusiona con la guarda F-18.)
+        // 1.39 (Argón M4B-17): el reseteo del watermark va
+        // AHORA ANTES del DELETE (antes iba después, en su
+        // propio try): si el reseteo falla por algo que no
+        // sea «no such table», el DELETE de esa tabla NO se
+        // ejecuta — el estado malo (espejo vacío con cursor
+        // alto) ya no puede comitear ni dependiendo de que
+        // el llamador reaccione a `fallos`. Si el DELETE es
+        // el que falla, el cursor ya quedó en 0 y la
+        // re-bajada lo repone todo: dirección segura.
+        var resetOk = true;
         try {
           await setWatermarkTablaEn(txn, t, 0);
         } catch (e) {
-          // 1.37 (137-22, ADJ-13): el reseteo también reporta
-          // su fallo, como el DELETE de arriba — antes el
-          // catch mudo podía dejar el espejo borrado con el
-          // cursor alto y la función devolvía «sin fallos»:
-          // la re-bajada no traía nada y nadie se enteraba.
-          if (!'$e'.contains('no such table')) fallos.add(t);
+          if (!'$e'.contains('no such table')) {
+            fallos.add(t);
+            resetOk = false;
+          }
+        }
+        if (resetOk) {
+          try {
+            // 1.32 (O2F2S, adjudicación F-19): subconjunto
+            // exceptuado por tabla — las filas tocadas por
+            // ops VIVAS no se borran ni en el resync por
+            // cambio de huella (la re-bajada las fusiona con
+            // la guarda F-18 en vez de destruirlas).
+            final excl = excluirIds[t];
+            final clausula = (excl != null && excl.isNotEmpty)
+                ? ' AND id NOT IN (${excl.join(',')})'
+                : '';
+            borradas += await txn.rawDelete(
+                'DELETE FROM "$t" WHERE sync_seq > 0$clausula');
+            // 1.39 (Argón M4B-04): borrado de espejo.
+            _invalidarMemoConteoLegible(t);
+          } catch (e) {
+            if (!'$e'.contains('no such table')) fallos.add(t);
+          }
         }
       }
     });
