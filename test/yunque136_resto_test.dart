@@ -44,7 +44,13 @@ void main() {
       expect(i, greaterThanOrEqualTo(0));
       final j = s.indexOf('on SessionExpired', i);
       expect(j, greaterThan(i));
-      final rama = s.substring(j, j + 400);
+      // Re-fijado (suite 1.39): la ventana pasa de 400 a
+      // 900 — GS-03 (pata 4, carril de sync adjudicado)
+      // documentó la rama con el estado propio
+      // «sesionExpirada» y el comentario empujó la llamada
+      // a _sesionVencida() fuera de los 400 caracteres; la
+      // llamada y su invariante siguen intactos.
+      final rama = s.substring(j, j + 900);
       expect(rama, contains('_sesionVencida();'),
           reason: 'sin la llamada, la foto quema intento '
               'como un fallo de red con la sesión muerta');

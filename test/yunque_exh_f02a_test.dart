@@ -428,25 +428,30 @@ void main() {
       final j = src.indexOf('SyncProgress? _progresoSync', i);
       expect(j, greaterThan(i));
       final segmento = src.substring(i, j);
-      expect(segmento, isNot(contains('necesitan revisión')),
-          reason: 'SP-06: la cifra de error se dice una sola '
-              'vez — en el bloque de bloqueadas, no en el '
-              'subtítulo del pliegue');
+      // Re-fijado (suite 1.39): GD-03 (carril de sync,
+      // adjudicado y resuelto en la costura de la fusión
+      // contra «Qué falló») sucedió a la forma SP-06: la
+      // sección «Qué falló» nombra las bloqueadas fila a
+      // fila y el subtítulo del pliegue cuenta SOLO las que
+      // se quedan dentro sin ser nombradas (bloqueadasDentro)
+      // — plegar no oculta lo que hay que atender. El
+      // encabezado agregado viejo desapareció: ninguna
+      // superficie repite la cifra total.
+      expect(segmento, contains('bloqueadasDentro > 0'),
+          reason: 'GD-03: el subtítulo cuenta solo las '
+              'bloqueadas que quedan dentro del pliegue');
+      expect(segmento, contains('necesitan revisión'),
+          reason: 'la cuenta del resto dentro va en el '
+              'subtítulo, una sola vez');
       expect(segmento, contains('por subir'),
           reason: 'el resto del subtítulo queda igual');
-      // El bloque de bloqueadas dentro del pliegue conserva
-      // su encabezado con la cifra.
-      expect(src, contains(r"'${_bloqueadas.length} necesitan revisión'"),
-          reason: 'el encabezado del bloque sigue diciendo '
-              'la cifra (una sola vez en pantalla)');
       final apariciones = r"'${_bloqueadas.length} necesitan revisión'"
           .allMatches(src)
           .length;
-      expect(apariciones, 1,
-          reason: 'la línea con la cifra aparece una sola vez '
-              'en todo el archivo: la del encabezado del bloque '
-              '(los comentarios «necesitan revisión manual» de '
-              'D15 no cuentan: no llevan la cifra)');
+      expect(apariciones, 0,
+          reason: 'el encabezado agregado de SP-06 ya no '
+              'existe: «Qué falló» nombra fila a fila y el '
+              'subtítulo cuenta el resto (GD-03)');
     });
   });
 

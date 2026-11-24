@@ -47,9 +47,16 @@ void main() {
     });
     test('guardar y retirar corren como operación (_ocupado)', () {
       final s = src('lib/ui/gympedia_editor.dart');
-      expect(s.contains('Future<void> _guardarBorradorFlujo()'), isTrue);
-      final i = s.indexOf('Future<void> _guardarBorrador() async {');
-      expect(s.substring(i, i + 500).contains('if (_ocupado) return;'),
+      // Re-fijado (suite 1.39): G13-03 (oleada) hizo que
+      // _guardarBorrador devuelva si el borrador PERSISTIÓ
+      // (Future<bool>: antes quien llamaba cerraba el editor
+      // aunque no se hubiera guardado nada y el artículo se
+      // perdía); la guarda de ocupado devuelve false en vez
+      // de return seco. El invariante 136-954 no cambia:
+      // guardar y retirar corren como operación única.
+      expect(s.contains('Future<bool> _guardarBorradorFlujo()'), isTrue);
+      final i = s.indexOf('Future<bool> _guardarBorrador() async {');
+      expect(s.substring(i, i + 500).contains('if (_ocupado) return false;'),
           isTrue);
       final j = s.indexOf('Future<void> _retirar() async {');
       expect(s.substring(j, j + 400).contains('if (_ocupado) return;'),

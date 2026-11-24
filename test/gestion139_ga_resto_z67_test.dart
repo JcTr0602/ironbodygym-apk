@@ -122,13 +122,23 @@ void main() {
 
     test('ambas vías de audiencia excluyen por id (fuente)', () {
       final f = _fuente('lib/ui/campana_wa.dart');
-      // Vía caché: el filtro va en las dos ramas del switch.
-      expect(f.split('!kIdsClientesPrueba.contains(a.clienteId)').length - 1,
-          2);
+      // Re-fijado (suite 1.39): G3-08 (oleada) reforzó la
+      // exclusión — las dos ramas del switch ya no filtran
+      // solo por id con kIdsClientesPrueba.contains, sino
+      // por el predicado COMPLETO esClienteDePrueba (ids +
+      // rangos de teléfono de banco 500000xx/510000xx), que
+      // es también el que usa la vía RPC vía _esFilaPrueba.
+      // El invariante G-A-54 se conserva y se amplía: las
+      // cuentas de prueba nunca son audiencia, por ninguna
+      // de las dos vías.
+      expect(f.split('!esClienteDePrueba(').length - 1, 2);
       // Vía RPC: guarda previa a construir la fila.
       expect(f, contains('bool _esFilaPrueba'));
       expect(f, contains('!_esFilaPrueba(e)'));
-      expect(f, contains('kIdsClientesPrueba.contains(id)'));
+      // El predicado completo vive en negocio.dart y sí
+      // contiene el conjunto de ids de la casa.
+      final n = _fuente('lib/negocio.dart');
+      expect(n, contains('kIdsClientesPrueba.contains(id)'));
     });
   });
 

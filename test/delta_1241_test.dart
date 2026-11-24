@@ -173,12 +173,22 @@ void main() {
 
     test('G-10a: el rechazo 4xx de _uploadUnaPorUna limpia el '
         'optimista y revierte el vencimiento', () {
-      final i = sync.indexOf("markOp(uuid, 'rechazada'");
+      // Re-fijado (suite 1.39): GS-11a (carril de sync,
+      // adjudicado) movió las limpiezas ANTES del marcado
+      // terminal — morir entre el markOp y una limpieza la
+      // perdía para siempre — así que la ventana ya no puede
+      // anclar en el markOp: ancla en el motivo del rechazo
+      // 4xx, que precede a las tres limpiezas y al marcado.
+      // El invariante G-10a se conserva y se refuerza: la
+      // rama limpia el optimista, revierte el vencimiento,
+      // deshace la entrega y marca 'rechazada'.
+      final i = sync.indexOf("'El servidor la rechazó (HTTP");
       expect(i, isNonNegative, reason: 'rama 4xx no encontrada');
-      final rama = sync.substring(i, i + 1600);
+      final rama = sync.substring(i, i + 2000);
       expect(rama, contains('_limpiarOptimistaDeOp(op)'));
       expect(rama, contains('_revertirVencimientoOptimista(op)'));
       expect(rama, contains('eliminarEntregaEfectivoPorOp(uuid)'));
+      expect(rama, contains("markOp(uuid, 'rechazada'"));
     });
   });
 }

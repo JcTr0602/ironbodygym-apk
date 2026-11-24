@@ -182,8 +182,20 @@ void main() {
             reason: '${e.key}: falta la marca de la red R2-X1');
         expect(src.contains('} finally {'), isTrue,
             reason: '${e.key}: la carga no cierra en finally');
+        // Re-fijado (suite 1.39): el finally puede bajar la
+        // bandera en la forma de una línea o dentro de un
+        // setState con cuerpo que además pinta el estado de
+        // error (patrón B-15/H-B4: auditoria, actividad y
+        // gympedia — esta última con G13-02 — bajan así la
+        // suya junto a _falloCarga). El invariante R2-X1 es
+        // que el finally baja la bandera, no la forma.
+        final i = src.indexOf('} finally {');
+        final ventanaFinally =
+            src.substring(i, i + 400 > src.length ? src.length : i + 400);
         expect(
-            src.contains('setState(() => ${e.value} = false)'), isTrue,
+            src.contains('setState(() => ${e.value} = false)') ||
+                ventanaFinally.contains('${e.value} = false'),
+            isTrue,
             reason: '${e.key}: el finally no baja ${e.value}');
       }
     });

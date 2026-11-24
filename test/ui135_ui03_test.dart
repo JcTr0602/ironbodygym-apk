@@ -44,7 +44,14 @@ void main() {
         ),
       ),
     ));
-    await t.pump();
+    // Re-fijado (suite 1.39): G14-01 fijó el suelo de la
+    // casa para «reducir movimiento» en 1 ms, NUNCA cero
+    // (AppMovimiento.resueltaPor; la duración cero rompía
+    // otros caminos de animación). Con 1 ms la barra nace
+    // puesta al primer cuadro real; el arnés avanza esos
+    // 2 ms para dejarla aterrizar. El invariante UI-03 no
+    // cambia: sin animación perceptible, barra completa.
+    await t.pump(const Duration(milliseconds: 2));
     final f = t
         .widget<FractionallySizedBox>(
             find.byType(FractionallySizedBox))

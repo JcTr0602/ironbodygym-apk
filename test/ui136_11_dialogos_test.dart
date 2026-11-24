@@ -39,7 +39,12 @@ void main() {
 
   test('UI136-11 · PINs masivos: altura acotada, sin shrinkWrap', () {
     final s = _src('lib/ui/control_acceso.dart');
-    final t = _tramo(s, 'void _mostrarResultadosMasivos(', 1200);
+    // Re-fijado (suite 1.39): G6-09 (oleada) extrajo el
+    // contenido del diálogo a su propio widget con estado
+    // (DialogoResultadosMasivos: ventana segura y limpieza
+    // del portapapeles al cerrar); la cota de altura y el
+    // scroll real de UI136-11 viven ahora ahí, intactos.
+    final t = _tramo(s, 'class DialogoResultadosMasivos', 4000);
     expect(t.contains('ConstrainedBox'), isTrue);
     expect(t.contains('maxHeight: 320'), isTrue);
     expect(t.contains('shrinkWrap: true'), isFalse);

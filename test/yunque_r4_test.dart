@@ -77,7 +77,12 @@ void main() {
     test('la pantalla no declara orden con la foto parcial',
         () {
       final s = _fuente('lib/ui/reparar_sync_screen.dart');
-      expect(s, contains('hallazgos.isEmpty && foto.fotoCompleta'));
+      // Re-fijado (suite 1.39): la condición de «todo en
+      // orden» se partió en líneas y CRECIÓ (exige además
+      // errSync == null); el invariante R4-M3-1 — sin foto
+      // completa no hay declaración de orden — se conserva.
+      expect(s, contains('hallazgos.isEmpty &&'));
+      expect(s, contains('foto.fotoCompleta &&'));
       expect(
           s, contains('r.antes.fotoCompleta && r.despues.fotoCompleta'));
       expect(s, contains('!r.despues.fotoCompleta'));
