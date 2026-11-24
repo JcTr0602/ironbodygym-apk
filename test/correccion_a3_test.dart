@@ -82,6 +82,11 @@ void main() {
     // y ambos marcar() rebotaban contra ella).
     setUp(() async {
       await (await LocalDb.instance.db).delete('ops_queue');
+      // 1.39 (Argón M6-04): marcar() valida dueño en el
+      // servicio; este arnés va sin sesión (dummy), así
+      // que declara la costura de test — el D1 sigue
+      // cazando el anti-duplicado, no la guarda nueva.
+      ConciliacionService.duenoParaTest = () => true;
     });
 
     Future<int> opsConciliacion() async {

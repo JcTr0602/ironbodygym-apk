@@ -1372,11 +1372,21 @@ class ConversionInvitadoStore {
 class AccionLoteInvitados {
   String _opId = const Uuid().v4();
   String _huella = '';
+  bool _enVuelo = false;
 
   /// El op_id (UUID de idempotencia) usado por la última llamada a
   /// [ejecutar]. E4 lo persiste como lote_id junto al resultado
   /// ANTES de pintar el resumen.
   String get opIdActual => _opId;
+
+  /// 1.39 (Argón M6-08): ¿hay una ejecución en curso? El
+  /// ejecutor es un singleton COMPARTIDO por la lista y el
+  /// detalle y su huella/op_id son mutables sin lock: dos
+  /// ejecuciones concurrentes se pisaban (una cambiaba el
+  /// op_id a mitad de la otra). [ejecutar] rechaza la
+  /// segunda mientras una vive; las pantallas consultan
+  /// esto para no ofrecer el gesto.
+  bool get enVuelo => _enVuelo;
 
   /// (1.36 H-A2 136-709) la huella se calcula sobre los ids
   /// ORDENADOS y ÚNICOS: el mismo conjunto elegido en otro
@@ -1396,30 +1406,42 @@ class AccionLoteInvitados {
     int? dias,
     String? motivo,
   }) async {
-    final huella = _huellaDe(ids, accion, dias, motivo);
-    if (huella != _huella) {
-      _opId = const Uuid().v4();
-      _huella = huella;
+    // 1.39 (Argón M6-08): una sola ejecución a la vez —
+    // ver [enVuelo].
+    if (_enVuelo) {
+      throw StateError(
+          'Ya hay una acción de lote en curso: espera a que '
+          'termine.');
     }
+    _enVuelo = true;
     try {
-      final r = await svc.accionLote(
-        ids: ids,
-        accion: accion,
-        dias: dias,
-        motivo: motivo,
-        opId: _opId,
-      );
-      _huella = ''; // respuesta válida: la intención se consumió
-      return r;
-    } catch (e) {
-      // (136-709) el op_id SOLO se reutiliza si el fallo fue de
-      // TRANSPORTE (el servidor nunca respondió). Un error de
-      // servidor — PostgrestException, InvitadoError de dominio
-      // o una respuesta inesperada — consume la intención:
-      // reusar el op_id devolvería el resultado cacheado del
-      // lote original y los fallidos jamás se ejecutarían.
-      if (!esErrorTransporteInvitado(e)) _huella = '';
-      rethrow;
+      final huella = _huellaDe(ids, accion, dias, motivo);
+      if (huella != _huella) {
+        _opId = const Uuid().v4();
+        _huella = huella;
+      }
+      try {
+        final r = await svc.accionLote(
+          ids: ids,
+          accion: accion,
+          dias: dias,
+          motivo: motivo,
+          opId: _opId,
+        );
+        _huella = ''; // respuesta válida: la intención se consumió
+        return r;
+      } catch (e) {
+        // (136-709) el op_id SOLO se reutiliza si el fallo fue de
+        // TRANSPORTE (el servidor nunca respondió). Un error de
+        // servidor — PostgrestException, InvitadoError de dominio
+        // o una respuesta inesperada — consume la intención:
+        // reusar el op_id devolvería el resultado cacheado del
+        // lote original y los fallidos jamás se ejecutarían.
+        if (!esErrorTransporteInvitado(e)) _huella = '';
+        rethrow;
+      }
+    } finally {
+      _enVuelo = false;
     }
   }
 }

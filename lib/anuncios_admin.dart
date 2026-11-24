@@ -112,18 +112,81 @@ int _enteroPos(Object? v) {
 String _texto(Object? v) => v == null ? '' : '$v';
 
 /// Corrección A2-D3 (auditorías 1.28): la ventana del
-/// anuncio entra SANEADA al modelo. Un desde/hasta vacío
-/// o no-ISO (un anuncio viejo, editado por SQL o con el
-/// reloj cambiado) dejaba al panel con un DateTime.parse
-/// duro que lanzaba en el PRIMER frame: la pantalla de
-/// anuncios quedaba inabrible y el anuncio ni siquiera
-/// se podía borrar desde la app. Ventana ilegible =
-/// sin ventana (null); al editar y guardar, el dueño la
-/// repone con los selectores.
+/// anuncio entra al modelo SIN parseos duros. Un
+/// desde/hasta vacío o no-ISO (un anuncio viejo, editado
+/// por SQL o con el reloj cambiado) dejaba al panel con
+/// un DateTime.parse duro que lanzaba en el PRIMER frame:
+/// la pantalla de anuncios quedaba inabrible y el anuncio
+/// ni siquiera se podía borrar desde la app.
+/// 1.39 (Argón M6-07): la cadena NO vacía se CONSERVA tal
+/// cual aunque no se entienda. Convertirla a null (la
+/// forma A2-D3) hacía la ventana corrupta indistinguible
+/// de «sin ventana»: la tarjeta no podía avisar, la
+/// guarda del editor que bloquea guardar sobre una
+/// ventana inválida quedaba inalcanzable y al guardar se
+/// sobrescribía la ventana con null EN SILENCIO. Con la
+/// cadena cruda conservada, todo consumidor parsea con
+/// tryParse (nadie lanza) y la corrupción se VE y se
+/// puede corregir; vacío sigue siendo null (sin ventana).
 String? _isoVentana(Object? v) {
   final s = v?.toString().trim() ?? '';
   if (s.isEmpty) return null;
-  return DateTime.tryParse(s) == null ? null : s;
+  return s;
+}
+
+/// 1.39 (Argón M6-05): ¿la fila [actual] (recién bajada
+/// del servidor) refleja EXACTAMENTE el guardado
+/// [enviado]? La comprobación tras un fallo de transporte
+/// comparaba solo cuerpo+activo en edición (y ni los
+/// destinatarios ni la ventana en creación): un cambio
+/// de audiencia, título, destinatarios, descartable o
+/// ventana que NO aterrizó se declaraba «guardado» y el
+/// dueño no reintentaba nunca. Ahora se comparan TODOS
+/// los campos que el formulario puede tocar; la ventana
+/// se compara como INSTANTE (el servidor la devuelve en
+/// UTC y el formulario la envía con el offset de La
+/// Habana: la misma hora, otra escritura). Una ventana
+/// corrupta en la fila (cadena no vacía que no parsea)
+/// NUNCA cuenta como reflejo de una ventana válida.
+/// [desdeIsoEnviado]/[hastaIsoEnviado] son los ISO que
+/// la RPC recibió (o null si ese lado va sin ventana).
+bool anuncioReflejaGuardado({
+  required AnuncioAdmin actual,
+  required DatosAnuncio enviado,
+  required String? desdeIsoEnviado,
+  required String? hastaIsoEnviado,
+}) {
+  String? normTitulo(String? t) {
+    final s = (t ?? '').trim();
+    return s.isEmpty ? null : s;
+  }
+
+  if (normTitulo(actual.titulo) != normTitulo(enviado.titulo)) {
+    return false;
+  }
+  if (actual.cuerpoMd != enviado.cuerpoMd) return false;
+  if (actual.audiencia != enviado.audiencia) return false;
+  final idsActual = actual.clienteIds.toSet();
+  final idsEnviado = enviado.clienteIds.toSet();
+  if (idsActual.length != idsEnviado.length ||
+      !idsActual.containsAll(idsEnviado)) {
+    return false;
+  }
+  if (actual.descartable != enviado.descartable) return false;
+  if (actual.activo != enviado.activo) return false;
+  return _mismaVentana(actual.desde, desdeIsoEnviado) &&
+      _mismaVentana(actual.hasta, hastaIsoEnviado);
+}
+
+bool _mismaVentana(String? fila, String? enviadoIso) {
+  final a = (fila ?? '').trim();
+  final b = (enviadoIso ?? '').trim();
+  if (a.isEmpty && b.isEmpty) return true;
+  if (a.isEmpty != b.isEmpty) return false;
+  final da = DateTime.tryParse(a);
+  final db = DateTime.tryParse(b);
+  if (da == null || db == null) return false;
+  return da.toUtc().isAtSameMomentAs(db.toUtc());
 }
 
 /// Interpreta el jsonb de admin_anuncios_listar

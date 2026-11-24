@@ -24,6 +24,7 @@ import '../fotos_cola.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../sync.dart';
+import '../tiempo.dart';
 import '../tipos_pago.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -116,9 +117,11 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       // sin él, la insignia del entrenador contaba también
       // las solicitudes de clientes protegidos que su
       // bandeja oculta — el número revelaba su existencia.
+      // 1.39 (Argón M6-09): tampoco cuenta las ya vencidas
+      // (la bandeja las separa; la insignia las sumaba).
       _reservasSolicitadas = contarSolicitadasVisibles(
           reservas, clientes,
-          esDueno: _esDueno);
+          esDueno: _esDueno, ahora: ahoraUtcReal());
     });
   }
 

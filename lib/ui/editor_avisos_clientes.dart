@@ -314,7 +314,13 @@ class _EditorAvisosClientesScreenState
   @override
   void initState() {
     super.initState();
-    _arrancar();
+    // 1.39 (Argón M6-10): la misma guarda de arranque que
+    // el Panel de Anuncios — sin sesión de dueño no se
+    // arranca la carga (la pantalla ya bloquea a no-dueños
+    // en el build vía PublicadorScreen; esto es defensa en
+    // profundidad para que ningún montaje futuro del
+    // editor dispare las RPC sin la guarda).
+    if (AuthService().isOwner) _arrancar();
   }
 
   /// Arranque en dos tiempos (Compuertas 3 y 4): la
@@ -838,8 +844,12 @@ class _FormularioAvisoScreenState extends State<_FormularioAvisoScreen> {
           ),
           const SizedBox(height: AppEspacio.sm),
           Text(
-            'Lo verán todos los clientes en el centro de avisos '
-            'de su app, en su próxima sincronización.',
+            // 1.39 (Argón M6-10): los invitados también
+            // reciben los avisos del editor (sync_avisos):
+            // el texto ya no los omite.
+            'Lo verán todos los clientes e invitados en el '
+            'centro de avisos de su app, en su próxima '
+            'sincronización.',
             style: AppTexto.metadato,
           ),
           const SizedBox(height: AppEspacio.md),

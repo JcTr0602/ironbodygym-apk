@@ -14,9 +14,11 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
+import 'auth.dart';
 import 'localdb.dart';
 import 'negocio.dart';
 import 'sync.dart';
@@ -90,6 +92,23 @@ class ConciliacionService {
       ConciliacionService._();
   final LocalDb _db = LocalDb.instance;
 
+  /// 1.39 (Argón M6-04): costura de test para la guarda de
+  /// dueño de [marcar] (patrón de la casa: cf.
+  /// servicioInvitadosParaTest). En producción vale null y
+  /// manda la sesión real.
+  @visibleForTesting
+  static bool Function()? duenoParaTest;
+
+  static bool get _esDueno {
+    final t = duenoParaTest;
+    if (t != null) return t();
+    try {
+      return AuthService().isOwner;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// (M2-A A10) marca de conciliación AÚN EN COLA para un
   /// pago: pagoId → estado destino de la ÚLTIMA op encolada.
   /// La bandeja la pinta sobre el espejo para que lo ya
@@ -110,12 +129,74 @@ class ConciliacionService {
     return out;
   }
 
+  /// 1.39 (Argón M6-04): marcas de conciliación con el
+  /// ESTADO DE LA OP incluido — el mapa viejo perdía si la
+  /// op seguía viva, estaba en error o el servidor ya la
+  /// había RECHAZADO, y la bandeja pintaba el destino como
+  /// estado final en los tres casos (una marca en error
+  /// salía en «Resueltas recientes» con chip verde).
+  /// pagoId → (destino, estadoOp, motivo del servidor).
+  /// Manda la ÚLTIMA op por creada_ts.
+  Future<Map<int, ({String destino, String estadoOp, String? motivo})>>
+      _marcasDetalladas() async {
+    final out =
+        <int, ({String destino, String estadoOp, String? motivo})>{};
+    final ops = await _db.opsDeTipo('marcar_conciliacion',
+        estados: const ['pendiente', 'enviada', 'error', 'rechazada']);
+    for (final op in ops) {
+      try {
+        final p = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        final id = (p['pago_id'] as num?)?.toInt();
+        final est = '${p['estado'] ?? ''}';
+        if (id == null || est.isEmpty) continue;
+        final estadoOp = '${op['estado'] ?? ''}';
+        out[id] = (
+          destino: est,
+          estadoOp: estadoOp,
+          motivo: (estadoOp == 'error' || estadoOp == 'rechazada')
+              ? LocalDb.motivoServidorDeOp(op)
+              : null,
+        );
+      } catch (_) {}
+    }
+    return out;
+  }
+
   Future<void> marcar({
     required int pagoId,
     required String estado,
     required String estadoEsperado,
     String? nota,
   }) async {
+    // 1.39 (Argón M6-04): validaciones EN EL SERVICIO (la
+    // raíz), no solo en el diálogo — la ficha ofrece el
+    // mismo diálogo y cualquier llamador futuro hereda las
+    // reglas: solo el dueño concilia; 'pendiente' NO es un
+    // destino (desmarcaría el pago y lo sacaría de la
+    // bandeja sin dejar rastro); y de una 'comprobada' no
+    // se sale desde aquí (el servidor la protege con su
+    // CAS: el intento nacería muerto).
+    if (!_esDueno) {
+      throw StateError(
+          'Solo el dueño puede conciliar transferencias.');
+    }
+    if (estado == 'pendiente') {
+      throw ArgumentError(
+          'El destino no puede ser «pendiente»: elige '
+          'comprobada, problema o rechazada.');
+    }
+    if (estado != 'comprobada' &&
+        estado != 'problema' &&
+        estado != 'rechazada') {
+      throw ArgumentError('Destino de conciliación no válido: '
+          '$estado.');
+    }
+    if (estadoEsperado == 'comprobada') {
+      throw StateError(
+          'Ese pago ya está comprobado: no se puede volver '
+          'a marcar.');
+    }
     // (M2-A A10) anti-duplicado: el doble toque encolaba dos
     // marcas para el mismo pago; la segunda rebotaba en el
     // servidor (su CAS espera el estado crudo del espejo, que
@@ -195,6 +276,14 @@ class ConciliacionService {
   /// estado CRUDO del espejo sigue disponible con
   /// [estadoConciliacion] sobre la fila: es el que el CAS del
   /// servidor espera como `estado_esperado`.
+  /// 1.39 (Argón M6-04): el overlay SOLO viste el destino
+  /// cuando la op sigue VIVA ('pendiente'/'enviada'). Si la
+  /// op está en 'error' o el servidor la RECHAZÓ, el destino
+  /// NO se pinta como estado: la fila conserva su estado
+  /// real y expone `_conciliacionEstadoOp`,
+  /// `_conciliacionDestinoEnCola` y `_conciliacionErrorOp`
+  /// para que la bandeja la enseñe como lo que es (pendiente
+  /// de sincronizar / con error / rechazada), no resuelta.
   Future<List<Map<String, dynamic>>> transferencias() async {
     final rows = await _db.mirrorFiltrado(
         'pagos', {'metodo': 'transferencia'});
@@ -208,17 +297,36 @@ class ConciliacionService {
       for (final r in rows)
         if (!esPagoAnulado(r, anuladosCola)) r,
     ];
-    final enCola = await _marcasEnCola();
-    final res = [
-      for (final r in vigentes)
-        {
-          ...r,
-          '_conciliacion': enCola[(r['id'] as num?)?.toInt()] ??
-              estadoConciliacion(r),
-          if (enCola.containsKey((r['id'] as num?)?.toInt()))
-            '_conciliacionEnCola': true,
-        },
-    ];
+    final marcas = await _marcasDetalladas();
+    final res = <Map<String, dynamic>>[];
+    for (final r in vigentes) {
+      final id = (r['id'] as num?)?.toInt();
+      final marca = id == null ? null : marcas[id];
+      final fila = <String, dynamic>{...r};
+      if (marca == null) {
+        fila['_conciliacion'] = estadoConciliacion(r);
+      } else {
+        final viva =
+            marca.estadoOp == 'pendiente' || marca.estadoOp == 'enviada';
+        fila['_conciliacion'] =
+            viva ? marca.destino : estadoConciliacion(r);
+        fila['_conciliacionEstadoOp'] = marca.estadoOp;
+        fila['_conciliacionDestinoEnCola'] = marca.destino;
+        if (marca.estadoOp == 'error' ||
+            marca.estadoOp == 'rechazada') {
+          if (marca.motivo != null) {
+            fila['_conciliacionErrorOp'] = marca.motivo;
+          }
+        }
+        // En cola = la marca aún puede llegar (viva o en
+        // error reintentable); una rechazada ya tuvo su
+        // respuesta y no bloquea una marca nueva.
+        if (marca.estadoOp != 'rechazada') {
+          fila['_conciliacionEnCola'] = true;
+        }
+      }
+      res.add(fila);
+    }
     res.sort((a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));
     return res;
   }

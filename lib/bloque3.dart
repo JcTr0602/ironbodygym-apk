@@ -712,6 +712,29 @@ class SolicitudAdelanto {
   /// el fallback de [solicitudesConPendientes].
   final String? opUuid;
 
+  /// 1.39 (Argón M6-02): estado de la op de RESOLUCIÓN que
+  /// este teléfono encoló para esta solicitud, leído de la
+  /// cola (overlay NO destructivo, patrón de Reservas): el
+  /// espejo NUNCA se sobrescribe con el estado final, así
+  /// que si el servidor rechaza la op, la fila vuelve sola
+  /// a su estado real en el siguiente ciclo. Valores:
+  /// 'encolada' (pendiente/enviada), 'error' (la subida
+  /// falló y el motor reintenta) o 'rechazada' (el servidor
+  /// la rechazó: la decisión NO se aplicó). Null = este
+  /// teléfono no tiene ninguna op de resolución para ella.
+  final String? estadoOpResolucion;
+
+  /// 1.39 (Argón M6-02): la decisión que la op de resolución
+  /// lleva ('aprobado' | 'rechazado'), para enseñarla junto
+  /// al estado de la op sin fingir que ya es el estado de
+  /// la solicitud.
+  final String? decisionOpResolucion;
+
+  /// 1.39 (Argón M6-02): motivo que el servidor devolvió al
+  /// rechazar la op de resolución (de su resultado). Solo
+  /// con [estadoOpResolucion] == 'rechazada' o 'error'.
+  final String? motivoOpResolucion;
+
   const SolicitudAdelanto({
     required this.id,
     required this.monto,
@@ -727,7 +750,38 @@ class SolicitudAdelanto {
     this.motivoResolucion,
     this.destinoResolucion,
     this.opUuid,
+    this.estadoOpResolucion,
+    this.decisionOpResolucion,
+    this.motivoOpResolucion,
   });
+
+  /// 1.39 (Argón M6-02): copia con el overlay de la op de
+  /// resolución puesto (el resto de campos, intactos).
+  SolicitudAdelanto conOverlayResolucion({
+    required String? estadoOp,
+    required String? decisionOp,
+    required String? motivoOp,
+  }) {
+    return SolicitudAdelanto(
+      id: id,
+      monto: monto,
+      motivo: motivo,
+      estado: estado,
+      entrenadorTelegramId: entrenadorTelegramId,
+      entrenadorNombre: entrenadorNombre,
+      entrenador: entrenador,
+      creadoEn: creadoEn,
+      resueltoEn: resueltoEn,
+      resueltoPor: resueltoPor,
+      resueltoPorNombre: resueltoPorNombre,
+      motivoResolucion: motivoResolucion,
+      destinoResolucion: destinoResolucion,
+      opUuid: opUuid,
+      estadoOpResolucion: estadoOp,
+      decisionOpResolucion: decisionOp,
+      motivoOpResolucion: motivoOp,
+    );
+  }
 
   factory SolicitudAdelanto.fromMirror(Map<String, dynamic> m) {
     return SolicitudAdelanto(
@@ -818,6 +872,22 @@ List<SolicitudAdelanto> solicitudesConPendientes({
   required List<SolicitudAdelanto> espejo,
   required List<Map<String, dynamic>> opsPendientes,
   void Function(String mensaje)? registrarDiagnostico,
+
+  /// 1.39 (Argón M6-02): ops `solicitar_adelanto` que el
+  /// servidor RECHAZÓ. Antes la fusión solo admitía los
+  /// estados vivos y un pedido rechazado DESAPARECÍA en
+  /// silencio de «mías» (el entrenador creía que seguía en
+  /// curso). Ahora cada rechazada reciente se pinta como
+  /// fila con estado 'rechazada' y el motivo del servidor,
+  /// para que el entrenador sepa que no prosperó y por qué.
+  List<Map<String, dynamic>> opsRechazadas = const [],
+
+  /// 1.39 (Argón M6-02): instante de referencia de la
+  /// ventana de recencia de las rechazadas (30 días: el
+  /// ciclo de nómina y un margen; una rechazada vieja ya
+  /// tuvo su momento de ser vista). Sin [ahora] no se
+  /// aplica ventana (los tests puros mandan).
+  DateTime? ahora,
 }) {
   final out = [...espejo];
   final uuidsEspejo = <String>{
@@ -880,8 +950,102 @@ List<SolicitudAdelanto> solicitudesConPendientes({
       ));
     } catch (_) {}
   }
+  // 1.39 (Argón M6-02): las rechazadas por el servidor se
+  // enseñan, no se tragan. Una op cuyo op_uuid ya aterrizó
+  // en el espejo NO fue rechazada de verdad (el servidor
+  // la aceptó): se salta. Las vivas ya salieron arriba como
+  // 'por_enviar' y no pueden estar también rechazadas.
+  for (final op in opsRechazadas) {
+    if (op['tipo'] != kTipoOpSolicitarAdelanto) continue;
+    if ('${op['estado'] ?? ''}' != 'rechazada') continue;
+    final opUuid = '${op['op_uuid'] ?? ''}';
+    if (opUuid.isNotEmpty && uuidsEspejo.contains(opUuid)) continue;
+    final creadaOp = DateTime.tryParse('${op['creada_ts'] ?? ''}');
+    if (ahora != null &&
+        creadaOp != null &&
+        ahora.difference(creadaOp) > const Duration(days: 30)) {
+      continue;
+    }
+    try {
+      final p =
+          jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      final monto = (p['monto'] as num?)?.toDouble();
+      final motivo = '${p['motivo'] ?? ''}'.trim();
+      if (monto == null || monto <= 0 || motivo.isEmpty) continue;
+      out.add(SolicitudAdelanto(
+        id: 'op-rechazada:$opUuid',
+        entrenadorTelegramId:
+            LocalDb.normalizarTelegramId(op['telegram_id']),
+        monto: monto,
+        motivo: motivo,
+        estado: 'rechazada',
+        creadoEn: '${op['creada_ts'] ?? ''}',
+        motivoResolucion: LocalDb.motivoServidorDeOp(op),
+        opUuid: opUuid.isEmpty ? null : opUuid,
+      ));
+    } catch (_) {}
+  }
   out.sort((a, b) => (b.creadoEn ?? '').compareTo(a.creadoEn ?? ''));
   return out;
+}
+
+/// PURO (testeable sin BD): 1.39 (Argón M6-02) — overlay NO
+/// destructivo de las ops `resolver_solicitud_adelanto` de
+/// ESTE teléfono sobre las filas del espejo (patrón de
+/// Reservas: la verdad viaja en la cola, el espejo no se
+/// toca). Antes [SolicitudesAdelantoService.resolver]
+/// sobrescribía el espejo con el estado final conservando
+/// el sync_seq viejo: si el servidor rechazaba la op, el
+/// pull nunca corregía la fila y el dueño veía para
+/// siempre una decisión que nunca se aplicó.
+///
+/// - op 'pendiente'/'enviada' → overlay 'encolada'.
+/// - op 'error' → overlay 'error' (el motor la reintenta;
+///   la decisión aún no es un hecho).
+/// - op 'rechazada' → overlay 'rechazada' con el motivo
+///   del servidor: la solicitud sigue en su estado real
+///   del espejo y vuelve a ser accionable.
+/// - op 'aplicada' → sin overlay: el espejo la reflejará
+///   (o ya la refleja) por el pull normal.
+/// Si hubiera varias ops para la misma solicitud manda la
+/// ÚLTIMA por creada_ts (la lectura llega ordenada ASC).
+/// Las ops de solicitudes que no están en el espejo se
+/// ignoran: su fila llegará por el pull.
+List<SolicitudAdelanto> solicitudesConResoluciones({
+  required List<SolicitudAdelanto> espejo,
+  required List<Map<String, dynamic>> opsResolucion,
+}) {
+  final overlayPorId = <String, SolicitudAdelanto>{};
+  final porId = {for (final s in espejo) s.id: s};
+  for (final op in opsResolucion) {
+    if (op['tipo'] != kTipoOpResolverSolicitudAdelanto) continue;
+    final estadoOp = '${op['estado'] ?? ''}';
+    final estadoOverlay = switch (estadoOp) {
+      'pendiente' || 'enviada' => 'encolada',
+      'error' => 'error',
+      'rechazada' => 'rechazada',
+      _ => null,
+    };
+    if (estadoOverlay == null) continue;
+    try {
+      final p =
+          jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      final solicitudId = '${p['solicitud_id'] ?? ''}';
+      final base = porId[solicitudId];
+      if (base == null) continue;
+      overlayPorId[solicitudId] = base.conOverlayResolucion(
+        estadoOp: estadoOverlay,
+        decisionOp: _textoTolB3(p['decision']),
+        motivoOp: estadoOverlay == 'encolada'
+            ? null
+            : LocalDb.motivoServidorDeOp(op),
+      );
+    } catch (_) {}
+  }
+  if (overlayPorId.isEmpty) return espejo;
+  return [
+    for (final s in espejo) overlayPorId[s.id] ?? s,
+  ];
 }
 
 /// PURO (testeable sin BD): destino efectivo de una solicitud
@@ -919,9 +1083,30 @@ class SolicitudesAdelantoService {
     // SERVICIO al pedir: si ya hay una op idéntica viva en
     // la cola (doble toque), no se encola otra — la
     // deduplicación previa de la UI no era atómica.
+    // 1.39 (Argón M6-02): la deduplicación solo mira ops
+    // VIVAS ('pendiente'/'enviada') y DE LA SESIÓN ACTUAL.
+    // Antes incluía las ops en 'error' — que el motor
+    // puede no reintentar jamás si el fallo es permanente
+    // — y el pedido nuevo se tragaba en silencio sin
+    // encolar nada; y no filtraba por telegram_id, así
+    // que en un teléfono compartido el pedido idéntico de
+    // OTRO entrenador bloqueaba el propio.
+    int? tidSesion;
+    try {
+      tidSesion = AuthService().telegramId;
+    } catch (_) {}
     try {
       for (final op in await LocalDb.instance.pendingOpsLectura()) {
         if ('${op['tipo']}' != kTipoOpSolicitarAdelanto) continue;
+        final estadoOp = '${op['estado'] ?? ''}';
+        if (estadoOp != 'pendiente' && estadoOp != 'enviada') {
+          continue;
+        }
+        if (tidSesion != null &&
+            LocalDb.normalizarTelegramId(op['telegram_id']) !=
+                tidSesion) {
+          continue;
+        }
         try {
           final pl = jsonDecode(op['payload'] as String)
               as Map<String, dynamic>;
@@ -981,6 +1166,15 @@ class SolicitudesAdelantoService {
       // H-03 corrigió en rellenos en la 1.29).
       ops = await LocalDb.instance.pendingOpsLectura();
     } catch (_) {}
+    // 1.39 (Argón M6-02): también las ops que el servidor
+    // RECHAZÓ — atribuidas a la sesión, como las vivas —:
+    // un pedido rechazado no puede desaparecer en silencio.
+    List<Map<String, dynamic>> opsRechazadas = [];
+    try {
+      opsRechazadas = await LocalDb.instance.opsDeTipo(
+          kTipoOpSolicitarAdelanto,
+          estados: const ['rechazada']);
+    } catch (_) {}
     return solicitudesConPendientes(
       espejo: miasEspejo,
       registrarDiagnostico: (mensaje) {
@@ -1000,6 +1194,12 @@ class SolicitudesAdelantoService {
           if (LocalDb.normalizarTelegramId(op['telegram_id']) == tid)
             op,
       ],
+      opsRechazadas: [
+        for (final op in opsRechazadas)
+          if (LocalDb.normalizarTelegramId(op['telegram_id']) == tid)
+            op,
+      ],
+      ahora: DateTime.now(),
     );
   }
 
@@ -1025,7 +1225,22 @@ class SolicitudesAdelantoService {
   }
 
   /// Todas (dueño, para resolver).
-  Future<List<SolicitudAdelanto>> todasParaDueno() => _todas();
+  /// 1.39 (Argón M6-02): con el overlay de las ops de
+  /// resolución de ESTE teléfono ([solicitudesConResoluciones]):
+  /// el espejo manda y la cola solo ANOTA — una decisión
+  /// encolada se ve como encolada, no como hecho.
+  Future<List<SolicitudAdelanto>> todasParaDueno() async {
+    final espejo = await _todas();
+    List<Map<String, dynamic>> ops = [];
+    try {
+      ops = await LocalDb.instance.opsDeTipo(
+          kTipoOpResolverSolicitudAdelanto,
+          estados: const ['pendiente', 'enviada', 'error', 'rechazada']);
+    } catch (_) {}
+    if (ops.isEmpty) return espejo;
+    return solicitudesConResoluciones(
+        espejo: espejo, opsResolucion: ops);
+  }
 
   /// Resolver (SOLO dueño). Al aprobar, el adelanto nace en el
   /// servidor dentro de la misma transacción (solicitud_id como
@@ -1066,12 +1281,46 @@ class SolicitudesAdelantoService {
     if (aprobar && metodo != 'efectivo' && metodo != 'transferencia') {
       throw Exception('Método no válido');
     }
-    // B1: el destino efectivo (forzado) es el que viaja y el que
-    // se refleja en la fila optimista, no el elegido en crudo.
+    // 1.39 (Argón M6-02, BLOQUEANTE): guardas de estado
+    // ANTES de encolar. Solo se resuelve lo que el espejo
+    // dice 'pendiente' — resolver sobre una fila ya
+    // resuelta (o fantasma) encolaba una decisión contra
+    // un estado que no existe — y no puede vivir ya otra
+    // op de resolución para la misma solicitud (la UI
+    // tiene su guarda `_actuando`, pero el servicio es la
+    // raíz: dos decisiones vivas para una solicitud se
+    // pisarían en el servidor).
+    if (!solicitud.pendiente) {
+      throw Exception('Esa solicitud ya no está pendiente');
+    }
+    var yaViva = false;
+    try {
+      final vivas = await LocalDb.instance.opsDeTipo(
+          kTipoOpResolverSolicitudAdelanto,
+          estados: const ['pendiente', 'enviada', 'error']);
+      for (final op in vivas) {
+        Map<String, dynamic>? pl;
+        try {
+          final d = jsonDecode(op['payload'] as String);
+          if (d is Map<String, dynamic>) pl = d;
+        } catch (_) {}
+        if (pl != null &&
+            '${pl['solicitud_id'] ?? ''}' == solicitud.id) {
+          yaViva = true;
+          break;
+        }
+      }
+    } catch (_) {}
+    if (yaViva) {
+      throw Exception(
+          'Ya hay una decisión de esta solicitud esperando '
+          'sincronización');
+    }
+    // B1: el destino efectivo (forzado) es el que viaja en
+    // la op, no el elegido en crudo.
     final destinoEfectivo = aprobar
         ? destinoEfectivoF3(metodo: metodo, destino: destino)
         : destino;
-    final ahora = isoHabana(ahoraHabana());
     await LocalDb.instance.queueOp(
       opUuid: const Uuid().v4(),
       tipo: kTipoOpResolverSolicitudAdelanto,
@@ -1083,16 +1332,16 @@ class SolicitudesAdelantoService {
         if (aprobar) 'metodo': metodo,
       },
     );
-    // Optimista local: la solicitud deja de ofrecerse como pendiente
-    // sin esperar al pull (el pull confirma o corrige después).
-    final fila = solicitud.toJson()
-      ..['estado'] = aprobar ? 'aprobado' : 'rechazado'
-      ..['resuelto_en'] = ahora
-      ..['resuelto_por'] = AuthService().telegramId;
-    if (!aprobar) fila['motivo_resolucion'] = motivo!.trim();
-    if (aprobar) fila['destino_resolucion'] = destinoEfectivo;
-    await LocalDb.instance.actualizarMirrorTextoOptimista(
-        'solicitudes_adelanto', solicitud.id, fila);
+    // 1.39 (Argón M6-02): NADA de escritura optimista al
+    // espejo. Antes se sobrescribía la fila con el estado
+    // final conservando el sync_seq viejo: si el servidor
+    // rechazaba la op, el pull nunca la corregía (solo
+    // pisa filas con seq MAYOR) y el dueño veía para
+    // siempre una decisión que nunca se aplicó. Ahora la
+    // decisión vive SOLO en la cola y la bandeja la pinta
+    // como overlay ([solicitudesConResoluciones]): si el
+    // servidor la rechaza, la fila vuelve sola a su estado
+    // real, accionable, con el motivo a la vista.
     // 1.36 H-C3 (136-1080, GF-120): push inmediato tras
     // encolar la resolución.
     unawaited(SyncEngine.instance.push().then((_) {},

@@ -200,6 +200,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     final out = <({int id, String nombre})>[];
     for (final m in filas) {
       if (esClienteEliminado(m)) continue;
+      // 1.39 (Argón M6, nota menor): las cuentas de prueba
+      // de Jc tampoco son audiencia de un anuncio real —
+      // el selector usa el mismo criterio de las bandejas.
+      if (esClienteDePrueba(m)) continue;
       final id = (m['id'] as num?)?.toInt() ??
           int.tryParse('${m['id'] ?? ''}');
       if (id == null) continue;
@@ -293,27 +297,36 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   }
 
   /// ¿La lista recién cargada ya refleja el guardado
-  /// [d]? En una edición: la fila con su id trae el
-  /// cuerpo y el estado nuevos. En una creación: hay un
-  /// anuncio con el mismo cuerpo/título/audiencia cuyo
-  /// id NO estaba en la lista que la pantalla tenía
-  /// (un duplicado idéntico preexistente no cuenta como
-  /// prueba: la prueba es que apareció uno nuevo).
+  /// [d]? En una edición: la fila con su id trae TODOS
+  /// los campos nuevos. En una creación: hay un anuncio
+  /// con TODOS los campos iguales cuyo id NO estaba en
+  /// la lista que la pantalla tenía (un duplicado
+  /// idéntico preexistente no cuenta como prueba: la
+  /// prueba es que apareció uno nuevo).
+  /// 1.39 (Argón M6-05): la comparación campo a campo
+  /// vive en [anuncioReflejaGuardado] — antes la edición
+  /// solo miraba cuerpo+activo y un cambio de audiencia,
+  /// destinatarios o ventana que no aterrizó se
+  /// declaraba «guardado» en falso.
   bool _guardadoReflejado(List<AnuncioAdmin> lista, DatosAnuncio d) {
+    final desdeIso =
+        d.desdeHabana == null ? null : isoHabana(d.desdeHabana!);
+    final hastaIso =
+        d.hastaHabana == null ? null : isoHabana(d.hastaHabana!);
+    bool refleja(AnuncioAdmin a) => anuncioReflejaGuardado(
+          actual: a,
+          enviado: d,
+          desdeIsoEnviado: desdeIso,
+          hastaIsoEnviado: hastaIso,
+        );
     if (d.id != null) {
       for (final a in lista) {
-        if (a.id == d.id) {
-          return a.cuerpoMd == d.cuerpoMd && a.activo == d.activo;
-        }
+        if (a.id == d.id) return refleja(a);
       }
       return false;
     }
     final previos = {for (final a in _anuncios) a.id};
-    return lista.any((a) =>
-        !previos.contains(a.id) &&
-        a.cuerpoMd == d.cuerpoMd &&
-        a.titulo == d.titulo &&
-        a.audiencia == d.audiencia);
+    return lista.any((a) => !previos.contains(a.id) && refleja(a));
   }
 
   Future<void> _editar(AnuncioAdmin? inicial) async {
