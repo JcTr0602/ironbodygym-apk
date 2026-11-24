@@ -3403,6 +3403,15 @@ class _HomeScreenState extends State<HomeScreen>
                       // el mes» a ancho completo — ni la
                       // puerta muerta ni el hueco de su
                       // mitad.
+                      // 1.39 (Hydrogen H-08, adjudicado): y
+                      // abre la MISMA pantalla que el pie —
+                      // la celda iba a NominaScreen (la del
+                      // dueño) y el botón «Mi nómina» a
+                      // MiNominaScreen (la suya): dos
+                      // pantallas casi homónimas para el
+                      // mismo dato y el mismo permiso. La
+                      // puerta única del entrenador es la
+                      // suya.
                       if (puedeNomina) ...[
                         Container(
                             width: 1,
@@ -3412,7 +3421,8 @@ class _HomeScreenState extends State<HomeScreen>
                                 'Mi base del mes (×$_tarifaMes)',
                                 fmtMonto(_pagaronMes * _tarifaMes),
                                 AppColores.exitoTexto(context),
-                                () => _ir(const NominaScreen()))),
+                                () =>
+                                    _ir(const MiNominaScreen()))),
                       ],
                     ],
                   ),
