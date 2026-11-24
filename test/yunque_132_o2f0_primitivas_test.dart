@@ -90,7 +90,13 @@ void main() {
       await tester.drag(
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(600, 0));
-      await tester.pump();
+      // Re-fijado (suite 1.39): la confirmación llega al
+      // COMPLETAR la animación de llegada (token corto de
+      // la casa, H-B1 136-359) — un pump seco de un cuadro
+      // no la deja aterrizar y el test juzgaba «no
+      // confirma» lo que solo era «aún no llegó». Se deja
+      // asentar la animación, como en la mano real.
+      await tester.pumpAndSettle();
       expect(confirmaciones, 1);
     });
 
@@ -109,7 +115,13 @@ void main() {
       await tester.drag(
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(600, 0));
-      await tester.pump();
+      // Re-fijado (suite 1.39): la confirmación llega al
+      // COMPLETAR la animación de llegada (token corto de
+      // la casa, H-B1 136-359) — un pump seco de un cuadro
+      // no la deja aterrizar y el test juzgaba «no
+      // confirma» lo que solo era «aún no llegó». Se deja
+      // asentar la animación, como en la mano real.
+      await tester.pumpAndSettle();
       expect(confirmaciones, 0);
     });
 
@@ -133,7 +145,13 @@ void main() {
       await tester.drag(
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(600, 0));
-      await tester.pump();
+      // Re-fijado (suite 1.39): la confirmación llega al
+      // COMPLETAR la animación de llegada (token corto de
+      // la casa, H-B1 136-359) — un pump seco de un cuadro
+      // no la deja aterrizar y el test juzgaba «no
+      // confirma» lo que solo era «aún no llegó». Se deja
+      // asentar la animación, como en la mano real.
+      await tester.pumpAndSettle();
       expect(confirmaciones, 1);
       expect(find.text('Liquidando…'), findsOneWidget);
       // La hoja aborta (la guarda D2-04 pide revisar la
@@ -152,7 +170,13 @@ void main() {
       await tester.drag(
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(600, 0));
-      await tester.pump();
+      // Re-fijado (suite 1.39): la confirmación llega al
+      // COMPLETAR la animación de llegada (token corto de
+      // la casa, H-B1 136-359) — un pump seco de un cuadro
+      // no la deja aterrizar y el test juzgaba «no
+      // confirma» lo que solo era «aún no llegó». Se deja
+      // asentar la animación, como en la mano real.
+      await tester.pumpAndSettle();
       expect(confirmaciones, 2);
     });
 
@@ -176,7 +200,13 @@ void main() {
       await tester.drag(
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(600, 0));
-      await tester.pump();
+      // Re-fijado (suite 1.39): la confirmación llega al
+      // COMPLETAR la animación de llegada (token corto de
+      // la casa, H-B1 136-359) — un pump seco de un cuadro
+      // no la deja aterrizar y el test juzgaba «no
+      // confirma» lo que solo era «aún no llegó». Se deja
+      // asentar la animación, como en la mano real.
+      await tester.pumpAndSettle();
       expect(confirmaciones, 1);
       // La hoja cambia de modo (cierre → entrega C1): el
       // rótulo es otro y la confirmación anterior no vale.
@@ -188,7 +218,13 @@ void main() {
       await tester.drag(
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(600, 0));
-      await tester.pump();
+      // Re-fijado (suite 1.39): la confirmación llega al
+      // COMPLETAR la animación de llegada (token corto de
+      // la casa, H-B1 136-359) — un pump seco de un cuadro
+      // no la deja aterrizar y el test juzgaba «no
+      // confirma» lo que solo era «aún no llegó». Se deja
+      // asentar la animación, como en la mano real.
+      await tester.pumpAndSettle();
       expect(confirmaciones, 2);
     });
   });
