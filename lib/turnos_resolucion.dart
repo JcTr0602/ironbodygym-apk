@@ -143,7 +143,22 @@ bool turnoSinCerrarPasadaSuHora(
     return false;
   }
   final franjaCruda = '${turno['turno'] ?? ''}'.toLowerCase();
-  final franja = franjaCruda.contains('tard') ? 'tarde' : 'manana';
+  // 1.39 (Argón M1-09): la franja se reconoce EXPLÍCITA.
+  // Antes, todo lo que no contuviera «tard» caía en
+  // 'manana' y se juzgaba contra el cierre de las 12:00 —
+  // también una franja 'noche' (que _nombreTurno contempla
+  // y cuyas filas viejas existen en campo) o una cadena
+  // vacía. Una franja sin ventana propia no tiene cierre
+  // programado que juzgar por esta vía: false.
+  final String franja;
+  if (franjaCruda.contains('tard')) {
+    franja = 'tarde';
+  } else if (franjaCruda.contains('mañ') ||
+      franjaCruda.contains('manana')) {
+    franja = 'manana';
+  } else {
+    return false;
+  }
   final fecha = DateTime.tryParse('${turno['fecha_turno'] ?? ''}') ??
       DateTime(ahora.year, ahora.month, ahora.day);
   final v = ventanaFranja(fecha, franja);
