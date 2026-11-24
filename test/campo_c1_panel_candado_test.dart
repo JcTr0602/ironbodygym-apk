@@ -145,7 +145,12 @@ void main() {
         'app': 'ambas',
         'mensaje': 'Cerrado por inventario',
         'activo': 1,
-        'expira_ts': '2026-11-18T15:30:00-05:00',
+        // corr139-g6 nº40 (G6-02): la caducidad sembrada es
+        // FUTURA — con una pasada, el panel ya no cuenta la
+        // fila como activa (ese era el defecto adjudicado;
+        // la versión anterior de este test solo pasaba
+        // gracias a él).
+        'expira_ts': '2026-12-18T15:30:00-05:00',
         'creada_ts': '2026-11-17T10:00:00-05:00',
       }, 3);
       await LocalDb.instance.upsertMirrorTexto('acceso_bloqueos', 'c-2', {
@@ -179,7 +184,7 @@ void main() {
     // Mensaje y caducidad de la primera tarjeta (se afirman
     // antes de desplazar: la lista retira lo que sale).
     expect(find.text('«Cerrado por inventario»'), findsOneWidget);
-    expect(find.textContaining('Caduca el 18/11'), findsOneWidget);
+    expect(find.textContaining('Caduca el 18/12'), findsOneWidget);
     // Levantar a un toque: un «Quitar» por candado activo.
     expect(find.text('Quitar'), findsNWidgets(2));
     await tester.dragUntilVisible(find.text('App: Clientes'),

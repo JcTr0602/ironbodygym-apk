@@ -196,6 +196,18 @@ class AccesoBloqueoService {
   // vigente publicado; al vencer, reevalúa (y si el bloqueo
   // cayó, _evaluarUnaVez despierta las ops por CD-01).
   Timer? _timerExpiracion;
+  // 1.39 (corr139-g6 nº41 · G6-07): el Future de la carga
+  // del ancla persistida. iniciar() lo guarda y
+  // _evaluarUnaVez() lo ESPERA antes de juzgar caducidades:
+  // en arranque en frío, la primera evaluación ya no estima
+  // la hora sin el ancla (un adelanto de reloj podía
+  // levantar un candado vigente o alargar uno caducado).
+  Future<void>? _anclaPersistida;
+  // 1.39 (nº41): reintento corto acotado de la evaluación
+  // si la primera falla (p. ej. allMirror al arrancar):
+  // máximo 2 reintentos a los 2 s; un éxito lo reinicia.
+  int _reintentosFallo = 0;
+  Timer? _timerReintento;
   DateTime? _anclaServer;
   DateTime? _anclaPared;
   Stopwatch? _reloj;
@@ -293,7 +305,11 @@ class AccesoBloqueoService {
   void iniciar() {
     if (_iniciado) return;
     _iniciado = true;
-    unawaited(_cargarAnclaPersistida());
+    // 1.39 (nº41): el Future del ancla se GUARDA para que
+    // la evaluación lo espere (antes corría en paralelo y
+    // la primera evaluación podía perderla).
+    _anclaPersistida = _cargarAnclaPersistida();
+    unawaited(_anclaPersistida!);
     _subSync =
         SyncEngine.instance.statusStream.listen((_) => unawaited(reevaluar()));
     try {
@@ -310,6 +326,9 @@ class AccesoBloqueoService {
   Future<void> detener() async {
     _timerExpiracion?.cancel();
     _timerExpiracion = null;
+    _timerReintento?.cancel();
+    _timerReintento = null;
+    _reintentosFallo = 0;
     await _subSync?.cancel();
     await _subAuth?.cancel();
     _subSync = null;
@@ -392,6 +411,14 @@ class AccesoBloqueoService {
       final sesionAlInicio = auth.loggedIn;
       BloqueoVigente? nuevo;
       if (sesionAlInicio && !duenoAlInicio) {
+        // 1.39 (nº41): la hora estimada no se usa hasta que
+        // el ancla persistida aterrizó (arranque en frío).
+        final ancla = _anclaPersistida;
+        if (ancla != null) {
+          try {
+            await ancla;
+          } catch (_) {}
+        }
         final filas = await LocalDb.instance.allMirror('acceso_bloqueos');
         _refrescarAncla(filas);
         nuevo = evaluarBloqueoLocal(
@@ -412,6 +439,9 @@ class AccesoBloqueoService {
         _otraPedida = true;
         return;
       }
+      // 1.39 (nº41): la evaluación aterrizó: el contador de
+      // reintentos por fallo vuelve a cero.
+      _reintentosFallo = 0;
       final anterior = vigente.value;
       if (anterior != null || nuevo != null) {
         vigente.value = nuevo;
@@ -426,6 +456,22 @@ class AccesoBloqueoService {
       }
     } catch (e) {
       AppLog.error('candado', 'reevaluar_fallo', d: '$e');
+      // 1.39 (nº41 · G6-07): si la evaluación falló sin
+      // publicar candado y la sesión no es del dueño, un
+      // reintento corto y ACOTADO (2 a los 2 s) en vez de
+      // quedar abierto hasta que llegue otro evento de
+      // sync/auth. Fallar cerrado: ante la duda, se vuelve
+      // a mirar enseguida, no se espera.
+      final authFallo = AuthService();
+      if (vigente.value == null &&
+          authFallo.loggedIn &&
+          !authFallo.isOwner &&
+          _reintentosFallo < 2) {
+        _reintentosFallo++;
+        _timerReintento?.cancel();
+        _timerReintento = Timer(const Duration(seconds: 2),
+            () => unawaited(reevaluar()));
+      }
     }
   }
 

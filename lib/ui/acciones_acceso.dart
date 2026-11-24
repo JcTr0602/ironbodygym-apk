@@ -69,16 +69,25 @@ Future<void> _conGuardaAcceso(
         'Ya hay una acción en curso para este cliente; espera a que termine.');
     return;
   }
-  // 1.36 H-C1 (136-453): señal de procesamiento — tras
-  // cerrar la hoja, la RPC puede tardar hasta 12 s y el
-  // primer aviso ya no es el final: se dice que corre.
-  // El aviso final la reemplaza (el helper no encola).
-  _snack(ctx, 'Procesando…');
+  // 1.39 (corr139-g6 nº44 · G6-06): el «Procesando…» ya NO
+  // se dispara aquí: salía ANTES de la confirmación y se
+  // veía mientras el dueño escribía el motivo, ausente
+  // como señal nueva durante la RPC real. Ahora lo dice
+  // _snackProcesando, pegado a cada RPC (tras confirmar).
   try {
     await accion();
   } finally {
     _accesoEnCurso.remove(clienteId);
   }
+}
+
+/// 1.39 (nº44): señal de procesamiento PEGADA a la RPC —
+/// se llama tras la confirmación/diálogo, justo antes de
+/// enviar: lo que tarda hasta 12 s es la RPC, y es ahí
+/// donde el aviso informa. El aviso final la reemplaza
+/// (el helper no encola).
+void _snackProcesando(BuildContext ctx) {
+  _snack(ctx, 'Procesando…');
 }
 
 /// Autoauditoría 1.22 #2 (P-3): guarda de dueño COMPARTIDA.
@@ -210,6 +219,12 @@ Future<void> _accionSimpleAccesoInterna(
     // con la confirmación abierta, no ejecutar la RPC.
     if (!ctx.mounted) return;
   }
+  // 1.39 (corr139-g6 nº39 · G6-04 pata a): toda mutación de
+  // acceso invalida la caché ANTES de su RPC (el alTerminar
+  // recarga y no puede aplicar la foto previa a la mutación).
+  AccesoAppCache.instance.invalidar();
+  // 1.39 (nº44): la señal va pegada a la RPC, tras confirmar.
+  _snackProcesando(ctx);
   try {
     await Supabase.instance.client
         .rpc(rpc, params: {'p_cliente_id': clienteId})
@@ -308,6 +323,10 @@ Future<void> _resetearPinAccesoInterna(
   // Guarda de ciclo de vida (panel R2): con el anfitrión desmontado,
   // la RPC invalidaría el PIN viejo sin poder mostrar el nuevo.
   if (!ctx.mounted) return;
+  // 1.39 (nº39): invalidar antes de la RPC, como en el resto
+  // de mutaciones de acceso.
+  AccesoAppCache.instance.invalidar();
+  _snackProcesando(ctx);
   try {
     final res = await Supabase.instance.client
         .rpc(
@@ -366,6 +385,9 @@ Future<void> _bloquearAccesoInterna(
   final dias = datos.dias;
   final motivo =
       datos.motivo.trim().isEmpty ? null : datos.motivo.trim();
+  // 1.39 (nº39): invalidar antes de la RPC.
+  AccesoAppCache.instance.invalidar();
+  _snackProcesando(ctx);
   try {
     await Supabase.instance.client
         .rpc(
@@ -440,6 +462,9 @@ Future<void> _cambiarTelefonoAccesoInterna(
         'Teléfono inválido: 8 dígitos empezando con 5 o 6.');
     return;
   }
+  // 1.39 (nº39): invalidar antes de la RPC.
+  AccesoAppCache.instance.invalidar();
+  _snackProcesando(ctx);
   try {
     await Supabase.instance.client
         .rpc(
@@ -482,17 +507,20 @@ Future<void> abrirMenuAccesoDesdeLista(
     await AccesoAppCache.instance.cargar();
     if (!ctx.mounted) return;
   }
-  final a = AccesoAppCache.instance.obtener(clienteId);
-  // 1.36 H-B1 (136-449): con la foto PERSISTIDA (guardada,
-  // sin verificar en esta sesión) no se ofrecen acciones
-  // de acceso sobre datos sin confirmar — se avisa «sin
-  // conexión» y la vía es la ficha, como en la rama sin
-  // dato de abajo.
-  if (a != null && AccesoAppCache.instance.esPersistido) {
+  // 1.39 (nº44 · G6-06): la decisión se toma con la VERDAD
+  // PERSISTIDA primero: si lo que hay es la foto guardada
+  // sin verificar en esta sesión, NO se decide nada con
+  // ella — ni ofrecer el menú ni crear acceso. Antes la
+  // guarda solo miraba a los clientes que SÍ estaban en la
+  // foto: si el cliente no aparecía, se caía a «dar acceso»
+  // como si su ausencia estuviera verificada, y se podía
+  // crear un acceso duplicado sobre datos viejos.
+  if (AccesoAppCache.instance.esPersistido) {
     _snack(ctx,
         'Sin conexión: el acceso guardado no está verificado; abre su ficha.');
     return;
   }
+  final a = AccesoAppCache.instance.obtener(clienteId);
   if (a != null) {
     await mostrarMenuAccionesAcceso(
       ctx,

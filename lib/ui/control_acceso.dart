@@ -7,6 +7,8 @@
 // v1.6.0 (pedido de Jc): la zona pasa a llamarse «Usuarios» e integra
 // la bandeja de Invitados como tercera pestaña: Entrenadores,
 // Clientes e Invitados se gestionan en un mismo sitio.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -16,6 +18,7 @@ import '../acceso_app_cache.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../perfil.dart';
 import '../tiempo.dart';
 import '../negocio.dart'
     show tiempoRelativo, normalizarTelefonoWaMe, mensajePinAcceso;
@@ -63,6 +66,73 @@ Set<int> idsGeneradosMasivos(List<Map<String, dynamic>> resultados) =>
         .map((r) => int.tryParse('${r['cliente_id']}'))
         .whereType<int>()
         .toSet();
+
+/// 1.39 (corr139-g6 nº42): el resumen VERDAD de un lote
+/// masivo — generados con PIN, omitidos deliberados y con
+/// error — para que el diálogo de resultados diga lo que
+/// pasó y no un «listo» genérico: con la lista de
+/// resultados VACÍA (la RPC no devolvió a nadie) no hay
+/// nada que celebrar ni PIN alguno que entregar. Puro.
+({int generados, int omitidos, int errores}) resumenResultadosMasivos(
+    List<Map<String, dynamic>> resultados) {
+  var generados = 0, omitidos = 0, errores = 0;
+  for (final r in resultados) {
+    if (resultadoMasivoEsGenerado(r)) {
+      generados++;
+    } else if (resultadoMasivoEsOmitido(r)) {
+      omitidos++;
+    } else {
+      errores++;
+    }
+  }
+  return (generados: generados, omitidos: omitidos, errores: errores);
+}
+
+/// 1.39 (corr139-g6b · G6-09): los PINs EN CLARO de un lote
+/// masivo — solo los generados con PIN real (los omitidos y
+/// los errores no traen ninguno). Es el conjunto que el
+/// diálogo de resultados protege: ventana segura mientras
+/// se enseña y limpieza del portapapeles al cerrar si aún
+/// contiene uno de ellos. Puro.
+Set<String> pinsGeneradosMasivos(
+        List<Map<String, dynamic>> resultados) =>
+    resultados
+        .where(resultadoMasivoEsGenerado)
+        .map((r) => '${r['pin_temporal']}'.trim())
+        .where((p) => p.isNotEmpty)
+        .toSet();
+
+/// 1.39 (corr139-g6b · G6-09): al cerrar el diálogo de
+/// resultados masivos, ningún PIN del lote queda en el
+/// portapapeles del sistema (pegable en cualquier app) —
+/// la misma regla del modal individual (R5-M2-6), ampliada
+/// al lote: solo se limpia si lo que hay ES uno de estos
+/// PINs; lo que el usuario haya copiado después no se toca.
+/// Falla en silencio: cerrar nunca se bloquea por esto.
+Future<void> limpiarPinsDelPortapapeles(Set<String> pins) async {
+  if (pins.isEmpty) return;
+  try {
+    final datos = await Clipboard.getData('text/plain');
+    if (datos?.text != null && pins.contains(datos!.text)) {
+      await Clipboard.setData(const ClipboardData(text: ''));
+    }
+  } catch (_) {}
+}
+
+/// 1.39 (nº42): la frase del resumen del lote, en llano.
+String textoResumenMasivo(List<Map<String, dynamic>> resultados) {
+  final r = resumenResultadosMasivos(resultados);
+  final partes = <String>[
+    r.generados == 1
+        ? '1 PIN generado'
+        : '${r.generados} PINs generados',
+    if (r.omitidos > 0)
+      r.omitidos == 1 ? '1 omitido' : '${r.omitidos} omitidos',
+    if (r.errores > 0)
+      r.errores == 1 ? '1 con error' : '${r.errores} con error',
+  ];
+  return partes.join(' · ');
+}
 
 class ControlAccesoScreen extends StatelessWidget {
   const ControlAccesoScreen({super.key});
@@ -242,6 +312,15 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // 1.36 H-C2 (136-881): una carga superada no sigue
     // escribiendo estado tras sus awaits.
     if (!mounted || gen != _genCarga) return;
+    // 1.39 (corr139-g6 nº43 · G6-05 pata a): los resultados
+    // de cada await se guardan en LOCALES y solo se asignan
+    // a los campos tras comprobar la generación DESPUÉS de
+    // ese await: antes _sinAcceso/_sinAccesoFallo/_casaIds
+    // se escribían aunque la carga ya estuviera superada, y
+    // la siguiente pintura usaba los datos de la recarga
+    // vieja (la guarda solo protegía el setState final).
+    List<_SinAcceso>? nuevosSinAcceso;
+    var falloSinAcceso = false;
     try {
       // Autoauditoría 1.22 #2: lectura con timeout (12 s). La
       // caché de accesos ya trae el suyo (10 s), pero esta RPC
@@ -251,7 +330,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       final res = await Supabase.instance.client
           .rpc('clientes_sin_acceso')
           .timeout(const Duration(seconds: 12));
-      _sinAcceso = ((res as List?) ?? []).map((e) {
+      nuevosSinAcceso = ((res as List?) ?? []).map((e) {
         final m = Map<String, dynamic>.from(e as Map);
         return _SinAcceso(
           int.tryParse('${m['cliente_id'] ?? ''}') ?? 0,
@@ -259,17 +338,26 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           '${m['telefono'] ?? ''}',
         );
       }).where((c) => c.clienteId > 0).toList();
-      _sinAccesoFallo = false;
     } catch (_) {
       // Sin conexión: la lista queda como estaba y se marca el fallo
       // para NO mostrar "todos tienen acceso" como si fuera un hecho.
+      falloSinAcceso = true;
+    }
+    if (!mounted || gen != _genCarga) return;
+    if (nuevosSinAcceso != null) {
+      _sinAcceso = nuevosSinAcceso;
+      _sinAccesoFallo = false;
+    } else if (falloSinAcceso) {
       _sinAccesoFallo = true;
     }
+    Set<int>? nuevosCasaIds;
     try {
-      _casaIds = await LocalDb.instance.idsCuentasCasa();
+      nuevosCasaIds = await LocalDb.instance.idsCuentasCasa();
     } catch (_) {
       // Sin espejo local disponible: nadie se marca (fail-safe).
     }
+    if (!mounted || gen != _genCarga) return;
+    if (nuevosCasaIds != null) _casaIds = nuevosCasaIds;
     // 136-881: el setState final también exige ser la
     // generación vigente, no solo estar montado.
     if (mounted && gen == _genCarga) {
@@ -1022,6 +1110,16 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           ),
         );
       }
+      // 1.39 (nº43 · G6-05 pata b): con búsqueda activa, la
+      // lista vacía es «sin coincidencias», no «todos tienen
+      // acceso»: el vacío falso felicitaba con clientes sin
+      // acceso escondidos por el propio filtro.
+      if (_busqueda.isNotEmpty) {
+        return const Center(
+          child: Text('Sin resultados con estos filtros.',
+              style: AppTexto.secundario),
+        );
+      }
       return const Center(
         child: Text('Todos los clientes tienen acceso. ¡Buen trabajo!',
             style: AppTexto.secundario),
@@ -1146,6 +1244,11 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // segundo PIN invalidaba el primero.
     if (!AuthService().isOwner || _generandoAcceso) return;
     setState(() => _generandoAcceso = true);
+    // 1.39 (corr139-g6 nº39 · G6-04 pata a): la mutación
+    // invalida la caché ANTES de la RPC: el cargar() posterior
+    // no puede unirse a un vuelo anterior a la mutación ni
+    // aplicar su foto vieja.
+    AccesoAppCache.instance.invalidar();
     try {
       final res = await Supabase.instance.client
           .rpc(
@@ -1239,6 +1342,9 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // _generarPin: dos masivas solapadas duplicaban PINs).
     if (!AuthService().isOwner || _generandoAcceso) return;
     setState(() => _generandoAcceso = true);
+    // 1.39 (nº39 · G6-04 pata a): invalidar antes de la RPC,
+    // como en _generarPin.
+    AccesoAppCache.instance.invalidar();
     try {
       final res = await Supabase.instance.client
           .rpc(
@@ -1251,6 +1357,19 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       final resultados = ((data['resultados'] as List?) ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+      // 1.39 (nº42): con la lista de resultados VACÍA no hay
+      // diálogo de «PINs generados» que valga: se dice la
+      // verdad (el servidor no devolvió a nadie) y la
+      // selección queda intacta para reintentar.
+      if (resultados.isEmpty) {
+        if (mounted) {
+          mostrarSnack(context,
+              'El servidor no devolvió ningún resultado y no se generó ningún PIN. La selección sigue marcada para reintentarlo.',
+              significado: SignificadoChip.alerta,
+              duracion: const Duration(seconds: 6));
+        }
+        return;
+      }
       await AccesoAppCache.instance.cargar();
       if (mounted) {
         // Auditoría OpenCode 2026-10-20: solo salen de la lista los
@@ -1282,16 +1401,92 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('PINs generados'),
+      // 1.39 (corr139-g6b · G6-09): el contenido vive en un
+      // widget con estado para ganar el ciclo de vida del
+      // modal individual: ventana segura mientras los PINs
+      // están en claro y limpieza del portapapeles al
+      // cerrar por CUALQUIER vía (dispose).
+      builder: (ctx) => DialogoResultadosMasivos(
+        resultados: resultados,
+        alCerrar: () {
+          // Confirmación explícita de entrega: los PINs salen de
+          // memoria y ya no se pueden reabrir desde el aviso.
+          if (mounted) setState(() => _ultimosResultados = null);
+        },
+      ),
+    );
+  }
+}
+
+/// 1.39 (corr139-g6b · G6-09): diálogo de resultados de la
+/// generación masiva con la misma protección que el modal
+/// individual de PIN (`modal_pin_acceso.dart`): ventana
+/// segura (FLAG_SECURE) mientras hasta 40 PINs están en
+/// claro, snack «PIN copiado» al copiar, aviso si WhatsApp
+/// no abre y limpieza del portapapeles al cerrar. Antes era
+/// un AlertDialog pelado con MENOS protección para 40 PINs
+/// que el modal para uno solo.
+class DialogoResultadosMasivos extends StatefulWidget {
+  final List<Map<String, dynamic>> resultados;
+  final VoidCallback alCerrar;
+
+  const DialogoResultadosMasivos({
+    super.key,
+    required this.resultados,
+    required this.alCerrar,
+  });
+
+  @override
+  State<DialogoResultadosMasivos> createState() =>
+      _DialogoResultadosMasivosState();
+}
+
+class _DialogoResultadosMasivosState
+    extends State<DialogoResultadosMasivos> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(PerfilService.ventanaSegura(true));
+  }
+
+  @override
+  void dispose() {
+    // El dispose corre por TODAS las vías de cierre: la
+    // ventana vuelve a ser normal y ningún PIN del lote
+    // queda en el portapapeles.
+    unawaited(PerfilService.ventanaSegura(false));
+    unawaited(
+        limpiarPinsDelPortapapeles(pinsGeneradosMasivos(widget.resultados)));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resultados = widget.resultados;
+    return AlertDialog(
+        // 1.39 (nº42): ni el título celebra lo que no pasó.
+        title: Text(
+            resumenResultadosMasivos(resultados).generados > 0
+                ? 'PINs generados'
+                : 'Resultado de la generación'),
         content: SizedBox(
           width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Envía cada PIN a su cliente. Por seguridad no se '
-                'volverán a mostrar.',
+              // 1.39 (nº42): el encabezado dice el resultado
+              // real del lote (generados/omitidos/errores),
+              // no un éxito genérico: si no se generó ningún
+              // PIN, el texto lo dice y no invita a enviar
+              // nada.
+              Text(
+                resumenResultadosMasivos(resultados).generados > 0
+                    ? '${textoResumenMasivo(resultados)}. '
+                        'Envía cada PIN a su cliente. Por seguridad '
+                        'no se volverán a mostrar.'
+                    : '${textoResumenMasivo(resultados)}. '
+                        'No se generó ningún PIN en este lote: '
+                        'revisa cada caso en la lista.',
                 style: AppTexto.secundario,
               ),
               const SizedBox(height: AppEspacio.md),
@@ -1347,29 +1542,46 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           // (1.36 H-B4 136-884) copiar el PIN.
+                          // 1.39 (corr139-g6b · G6-09): con el
+                          // mismo aviso que el modal individual.
                           IconButton(
                             icon: const Icon(Icons.copy_rounded,
                                 size: 20),
                             tooltip: 'Copiar PIN',
-                            onPressed: () => Clipboard.setData(
-                                ClipboardData(
-                                    text: '${r['pin_temporal']}')),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(
+                                  text: '${r['pin_temporal']}'));
+                              mostrarSnack(ctx, 'PIN copiado');
+                            },
                           ),
                           IconButton(
                         icon: const Icon(Icons.chat_rounded, size: 20),
                         tooltip: 'Enviar por WhatsApp',
                         onPressed: telWa.isEmpty
                             ? null
-                            : () {
+                            : () async {
                                 final mensaje = mensajePinAcceso(
                                     nombre: '${r['nombre']}',
                                     telefono8: tel8,
                                     pin: '${r['pin_temporal']}');
-                                launchUrl(
+                                // 1.39 (corr139-g6b · G6-09):
+                                // el bool de launchUrl se
+                                // comprueba, como en el modal
+                                // individual: si WhatsApp no
+                                // abre, se dice y se ofrece la
+                                // alternativa (Copiar PIN).
+                                final ok = await launchUrl(
                                   Uri.parse(
                                       'https://wa.me/$telWa?text=${Uri.encodeComponent(mensaje)}'),
                                   mode: LaunchMode.externalApplication,
                                 );
+                                if (!ok && ctx.mounted) {
+                                  mostrarSnack(ctx,
+                                      'No se pudo abrir WhatsApp. '
+                                      'Usa Copiar PIN.',
+                                      significado:
+                                          SignificadoChip.alerta);
+                                }
                               },
                           ),
                         ],
@@ -1384,15 +1596,12 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         actions: [
           FilledButton(
             onPressed: () {
-              Navigator.of(ctx).pop();
-              // Confirmación explícita de entrega: los PINs salen de
-              // memoria y ya no se pueden reabrir desde el aviso.
-              setState(() => _ultimosResultados = null);
+              Navigator.of(context).pop();
+              widget.alCerrar();
             },
             child: const Text('Ya los envié (Cerrar)'),
           ),
         ],
-      ),
     );
   }
 }

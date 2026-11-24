@@ -1997,8 +1997,21 @@ class _HomeScreenState extends State<HomeScreen>
     );
     if (ok != true) return;
     // v1.2.5: purga de datos sensibles antes de cerrar sesión.
-    await LocalDb.purgaAlCerrarSesion();
-    await _auth.signOut();
+    // 1.39 (corr139-g6 nº38): si la purga o el cierre lanzan,
+    // el fallo se DICE y la pantalla queda viva para
+    // reintentar — antes la excepción moría en silencio y el
+    // usuario creía haber salido (o no) sin saberlo.
+    try {
+      await LocalDb.purgaAlCerrarSesion();
+      await _auth.signOut();
+    } catch (e) {
+      if (!mounted) return;
+      mostrarSnack(context,
+          'No se pudo cerrar la sesión. Revisa la conexión '
+          'e inténtalo de nuevo.',
+          significado: SignificadoChip.error);
+      return;
+    }
     // v1.4.4: sin navegación manual: la raíz (RaizSesion) detecta
     // la sesión cerrada y muestra Login. El pushReplacement
     // anterior reemplazaba la ruta raíz y la dejaba sin reaccionar

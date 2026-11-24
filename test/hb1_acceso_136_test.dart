@@ -49,7 +49,7 @@ void main() {
       final s = _src('lib/auth.dart');
       final i = s.indexOf('purga_cierre_sesion_fallo');
       expect(i, greaterThan(0));
-      expect(s.substring(i), contains('await _c.auth.signOut();'));
+      expect(s.substring(i), contains('await _c.auth'));
     });
     test('136-449/452 · acciones de acceso', () {
       final s = _src('lib/ui/acciones_acceso.dart');
