@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:uuid/uuid.dart';
 
 import 'localdb.dart';
+import 'nomina_calc.dart';
 import 'sync.dart';
 import 'tiempo.dart';
 
@@ -106,7 +107,9 @@ List<MesLibroAdelantos> libroAdelantos({
             ((e['anulacion_pendiente'] == 1 ||
                     e['anulacion_pendiente'] == true)
                 ? 0.0
-                : ((e['monto'] as num?)?.toDouble() ?? 0)));
+                // 1.39 (Argón M5-14): monto tolerante de la
+                // casa (un monto en texto valía 0 con el cast).
+                : (NominaCalc.montoTolerante(e['monto']) ?? 0)));
     final bruto = brutoPorMes[mes] ?? 0;
     final comisiones = comisionesPorMes[mes] ?? 0;
     final bonos = bonosPorMes[mes] ?? 0;
@@ -212,12 +215,12 @@ List<({int id, double monto})> adelantosEspejoQueDescuentan({
       if (nuevoOrigen == 'caja_turno' &&
           '${a['metodo'] ?? 'efectivo'}' == 'efectivo' &&
           gaveta == telegramId) {
-        out.add((id: id, monto: (a['monto'] as num?)?.toDouble() ?? 0));
+        out.add((id: id, monto: NominaCalc.montoTolerante(a['monto']) ?? 0));
       }
       continue;
     }
     if (normalizarTid(a['descuenta_a']) == telegramId) {
-      out.add((id: id, monto: (a['monto'] as num?)?.toDouble() ?? 0));
+      out.add((id: id, monto: NominaCalc.montoTolerante(a['monto']) ?? 0));
     }
   }
   return out;
@@ -267,7 +270,7 @@ double sumaAdelantosPendientes({
     if ('${payload['origen'] ?? 'caja_turno'}' == 'caja_turno' &&
         '${payload['metodo'] ?? 'efectivo'}' == 'efectivo' &&
         normalizarTid(payload['descuenta_a']) == telegramId) {
-      total += (payload['monto'] as num?)?.toDouble() ?? 0;
+      total += NominaCalc.montoTolerante(payload['monto']) ?? 0;
     }
   }
   return total;

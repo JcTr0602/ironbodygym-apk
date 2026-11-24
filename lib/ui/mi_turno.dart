@@ -602,8 +602,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
-  String _ayerIso() =>
-      _iso(ahoraHabana().subtract(const Duration(days: 1)));
+  // 1.39 (Argón M5-14): ayer por CALENDARIO, no por
+  // Duration (el día del cambio de horario tiene 23/25 h).
+  String _ayerIso() {
+    final h = ahoraHabana();
+    return _iso(DateTime(h.year, h.month, h.day - 1));
+  }
 
   /// Turno actual según la hora.
   /// 1.22 T-07: franja CANÓNICA de turnos_resolucion (mañana
@@ -1017,14 +1021,15 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                   if (turnoAbierto != null) {
                     // 1.25 T84: la ejecución del cierre es
                     // LA compartida (cierre_turno.dart); esta
-                    // hoja solo aporta su forzado y sus
-                    // avisos. T-08: si la ejecución falla, se
-                    // muestra el motivo y NO se cae al camino
-                    // legado (antes se «cerraba de mentira»).
-                    final r = await ejecutarCierreTurno(
-                      forzado: pendientes.isNotEmpty ||
-                          bloqueadas.isNotEmpty,
-                    );
+                    // hoja solo aporta sus avisos. T-08: si la
+                    // ejecución falla, se muestra el motivo y
+                    // NO se cae al camino legado (antes se
+                    // «cerraba de mentira»).
+                    // 1.39 (Argón M5-14): SIN forzado propio:
+                    // la vía compartida lo deriva de SU
+                    // preparación fresca (limpio); el medido
+                    // por este diálogo podía ir viejo.
+                    final r = await ejecutarCierreTurno();
                     if (!r.ok) {
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       if (mounted) {
@@ -1205,8 +1210,10 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       if (f.length < 10) continue;
       final dt = DateTime.tryParse(f.substring(0, 10));
       if (dt == null) continue;
+      // 1.39 (Argón M5-14): lunes por calendario, no por
+      // Duration (semana del cambio de horario).
       final lunes =
-          dt.subtract(Duration(days: dt.weekday - 1));
+          DateTime(dt.year, dt.month, dt.day - (dt.weekday - 1));
       final clave = _iso(lunes);
       porSemana.putIfAbsent(clave, () => []).add(h);
     }

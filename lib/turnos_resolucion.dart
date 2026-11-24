@@ -396,23 +396,56 @@ List<AperturaTurno> aperturasHoyConViva({
 /// - 'distinto': abrió otro (cubriendo o fuera del plan).
 /// - 'no_abrio': había programado y nadie abrió.
 /// - null: sin programado ese día (nada que auditar).
+/// 1.39 (Argón M5-14): la cuenta es POR FRANJA
+/// ([programadosPorFranja]): el mismo entrenador
+/// programado en mañana y tarde que abre solo una salía
+/// 'abrio' con el conteo por nombre. Las aperturas sin
+/// campo 'turno' (filas legadas) casan por nombre contra
+/// cualquier franja programada a ese nombre.
 String? marcaRealDiaCalendario({
-  required Set<String> programados,
+  required Map<String, String> programadosPorFranja,
   required List<Map<String, dynamic>> aperturasDia,
 }) {
-  if (programados.isEmpty) return null;
-  final abrieron = <String>{};
-  for (final a in aperturasDia) {
-    final n = normalizarNombreTurno('${a['entrenador_nombre'] ?? ''}');
-    if (n.isNotEmpty) abrieron.add(n);
-  }
-  if (abrieron.isEmpty) return 'no_abrio';
-  final normProg = {
-    for (final n in programados) normalizarNombreTurno(n),
+  if (programadosPorFranja.isEmpty) return null;
+  final progPorFranja = <String, String>{
+    for (final e in programadosPorFranja.entries)
+      e.key: normalizarNombreTurno(e.value),
   };
-  if (!abrieron.every(normProg.contains)) return 'distinto';
-  if (!normProg.every(abrieron.contains)) return 'parcial';
-  return 'abrio';
+  final franjasCubiertas = <String>{};
+  var huboApertura = false;
+  var huboDistinto = false;
+  for (final a in aperturasDia) {
+    final nombre =
+        normalizarNombreTurno('${a['entrenador_nombre'] ?? ''}');
+    if (nombre.isEmpty) continue;
+    huboApertura = true;
+    final turnoTxt = '${a['turno'] ?? ''}'.trim();
+    if (turnoTxt.isNotEmpty) {
+      final franja = _franjaDeFilaTurno(a);
+      if (progPorFranja[franja] == nombre) {
+        franjasCubiertas.add(franja);
+      } else {
+        huboDistinto = true;
+      }
+    } else {
+      final franjas = progPorFranja.entries
+          .where((e) => e.value == nombre)
+          .map((e) => e.key)
+          .toList();
+      if (franjas.isNotEmpty) {
+        franjasCubiertas.addAll(franjas);
+      } else {
+        huboDistinto = true;
+      }
+    }
+  }
+  if (!huboApertura) return 'no_abrio';
+  if (huboDistinto) return 'distinto';
+  if (franjasCubiertas.length >= progPorFranja.length) {
+    return 'abrio';
+  }
+  if (franjasCubiertas.isEmpty) return 'no_abrio';
+  return 'parcial';
 }
 
 /// 24/25, PURO: estado de una franja para el hub.
