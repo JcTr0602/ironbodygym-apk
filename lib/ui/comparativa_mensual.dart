@@ -144,6 +144,9 @@ class _ComparativaMensualState
     final casas = await LocalDb.instance.idsCuentasCasa();
     final anuladosCola =
         await LocalDb.instance.pagosAnuladosEnCola();
+    // 1.39 (G10-08, nº 87): un pago de cuenta de prueba no hace
+    // «activo» a nadie en esta comparativa.
+    final prueba = await idsClientesDePrueba();
     final vistos = <String>{};
     for (final p in await LocalDb.instance
         .mirrorPorFecha('pagos', 'fecha', desde, hasta)) {
@@ -154,6 +157,7 @@ class _ComparativaMensualState
           ? cidCrudo.toInt()
           : (cidCrudo is String ? int.tryParse(cidCrudo) : null);
       if (cidInt != null && casas.contains(cidInt)) continue;
+      if (cidInt != null && prueba.contains(cidInt)) continue;
       if (esPagoAnulado(p, anuladosCola)) continue;
       final cid = '${p['cliente_id'] ?? ''}';
       if (cid.isNotEmpty) vistos.add(cid);

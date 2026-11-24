@@ -3902,6 +3902,20 @@ bool esClienteDePrueba(Map<String, dynamic> c) {
   return false;
 }
 
+/// 1.39 (G10-08, nº 87): ids del espejo que son cuentas de
+/// prueba (mismo predicado esClienteDePrueba), para los
+/// contadores y desgloses que cruzan pagos/ventas por
+/// cliente_id sin tener la fila del cliente a mano.
+Future<Set<int>> idsClientesDePrueba() async {
+  final ids = <int>{};
+  for (final c in await LocalDb.instance.allMirror('clientes')) {
+    if (!esClienteDePrueba(c)) continue;
+    final id = (c['id'] as num?)?.toInt();
+    if (id != null) ids.add(id);
+  }
+  return ids;
+}
+
 /// Arma la bandeja de avisos de WhatsApp del día: cumpleañeros, vencen hoy,
 /// por vencer (3 días) y recibos de pagos de hoy. Cada mapa trae:
 /// tipo, cliente_id, nombre, telefono, detalle y mensaje (texto pre-rellenado
@@ -8410,6 +8424,8 @@ Future<int> nuevosEsteMes() async {
   int c = 0;
   for (final cl in await LocalDb.instance.allMirror('clientes')) {
     if (esClienteEliminado(cl)) continue; // v1.8.0: no es persona
+    // 1.39 (nº 87): un alta de prueba no es un cliente nuevo.
+    if (esClienteDePrueba(cl)) continue;
     // 1.36 H-C3 (136-1065, GF-104): fuente canónica única.
     if (fechaAltaCliente(cl).startsWith(pref)) c++;
   }
@@ -8529,6 +8545,10 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
   // 1.23 (2ª auditoría): el ranking tampoco suma anulados.
   final anuladosColaRank =
       await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.39 (G10-08, nº 87): las operaciones de cuentas de prueba
+  // no acreditan a ningún entrenador (los diarios no llevan
+  // cliente y no son atribuibles: quedan como están).
+  final pruebaRank = await idsClientesDePrueba();
   // Ajuste A3 (Argón delta 3-9): id -> nombre del entrenador,
   // para acreditar los servicios al responsable efectivo con la
   // misma clave (nombre) que el resto de bucles.
@@ -8563,6 +8583,9 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
     anotaNombre(p['registrado_por'], p['registrado_por_nombre']);
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosColaRank)) continue;
+    if (pruebaRank.contains((p['cliente_id'] as num?)?.toInt())) {
+      continue;
+    }
     final ent =
         '${p['registrado_por_nombre'] ?? p['registrado_por'] ?? '?'}';
     porEntrenador[ent] =
@@ -8579,6 +8602,11 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
   }
   for (final v in await ventasSuplementosCup()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
+      // Nº 87: venta a cuenta de prueba (si la fila trae el
+      // cliente) no acredita.
+      if (pruebaRank.contains((v['cliente_id'] as num?)?.toInt())) {
+        continue;
+      }
       anotaNombre(v['registrado_por'], v['registrado_por_nombre']);
       final ent =
           '${v['registrado_por_nombre'] ?? v['registrado_por'] ?? '?'}';
@@ -8587,6 +8615,10 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
   }
   for (final v in await _servicioVentasNetas()) {
     if (fechaNegocioHabana(v['fecha']).startsWith(pref)) {
+      // Nº 87: servicio a cuenta de prueba no acredita.
+      if (pruebaRank.contains((v['cliente_id'] as num?)?.toInt())) {
+        continue;
+      }
       // Ajuste A3: mismo criterio que las funciones PorEntrenador
       // (responsable efectivo, no quien registró); la clave sigue
       // siendo el nombre para no partir el ranking en dos filas.
@@ -8833,6 +8865,15 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
       '$pref-${ultimoDiaMes.toString().padLeft(2, '0')}';
   final casas = await LocalDb.instance.idsCuentasCasa();
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.39 (G10-08, nº 87): las cuentas de prueba no son negocio:
+  // sus pagos no entran en los bucles de espejo de esta foto
+  // (ni sus ventas/servicios con cliente). Cota conocida: el
+  // «hoy» de la foto ES el canónico de EE-7 (cobradoHoyPorMetodo
+  // sin banderas, pinchado por su test de patrón), así que un
+  // pago de prueba hecho HOY entra en el total del día — igual
+  // que entra en la Caja — y desde mañana ya no entra en nada.
+  // Los pagos diarios no llevan cliente y no son atribuibles.
+  final pruebaFoto = await idsClientesDePrueba();
   final porDia = <String, double>{};
   void sumaDia(String dia, double monto) {
     if (dia.isEmpty) return;
@@ -8855,6 +8896,9 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
     notaUuid(p);
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (pruebaFoto.contains((p['cliente_id'] as num?)?.toInt())) {
+      continue;
+    }
     final monto = (p['monto'] as num?)?.toDouble() ?? 0;
     final dia = fechaNegocioHabana(p['fecha']);
     sumaDia(dia, monto);
@@ -8884,6 +8928,11 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
   }
   for (final v in await ventasSuplementosCup()) {
     notaUuid(v);
+    // Nº 87: venta a cuenta de prueba (la fila la trae solo si
+    // el comprador es cliente) no es ingreso del negocio.
+    if (pruebaFoto.contains((v['cliente_id'] as num?)?.toInt())) {
+      continue;
+    }
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isEmpty ||
         dia.compareTo(desdeIso) < 0 ||
@@ -8896,6 +8945,11 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
   }
   for (final v in await _servicioVentasNetas()) {
     notaUuid(v);
+    // Nº 87: servicio a cuenta de prueba, fuera (la fila de
+    // servicio_ventas siempre lleva su cliente).
+    if (pruebaFoto.contains((v['cliente_id'] as num?)?.toInt())) {
+      continue;
+    }
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isEmpty ||
         dia.compareTo(desdeIso) < 0 ||
@@ -9302,7 +9356,12 @@ Future<List<Map<String, dynamic>>> ingresosUltimos7Dias() async {
 }
 
 /// Nº de clientes activos. v1.0.8.
-Future<int> activosCount() async => (await _activos()).length;
+/// 1.39 (G10-08, nº 87): las cuentas de prueba no cuentan (la
+/// lista _activos NO se filtra: la comparten Directorio,
+/// ficha, caja y nómina, que no se tocan; la exclusión va en
+/// cada contador de exhibición).
+Future<int> activosCount() async =>
+    (await _activos()).where((c) => !esClienteDePrueba(c)).length;
 
 /// Inscripciones del mes calendario actual.
 Future<int> inscripcionesMes() async {
@@ -9358,6 +9417,8 @@ Future<int> morosos() async {
   var c = 0;
   for (final cl in await _activos()) {
     if (esCuentaCasa(cl)) continue;
+    // 1.39 (nº 87): una cuenta de prueba vencida no es un moroso.
+    if (esClienteDePrueba(cl)) continue;
     // Yunque B (YB-FLU-01): en pausa no es moroso.
     if (_enPausa(cl, congelados)) continue;
     final ph = cl['pagado_hasta'] as String?;
@@ -9377,6 +9438,10 @@ Future<({int activos, int morosos})> resumenActivosMorosos() async {
   var mor = 0;
   for (final cl in lista) {
     if (esCuentaCasa(cl)) continue;
+    // 1.39 (nº 87): la cuenta de prueba tampoco es morosa aquí
+    // (gemela de morosos(): los predicados deben seguir siendo
+    // exactos entre ambas).
+    if (esClienteDePrueba(cl)) continue;
     // Yunque B (YB-FLU-01): en pausa no es moroso (sí sigue
     // contando como activo: la pausa no lo da de baja).
     if (_enPausa(cl, congelados)) continue;
@@ -9385,7 +9450,12 @@ Future<({int activos, int morosos})> resumenActivosMorosos() async {
     // nunca-pagado (pagado_hasta NULL) también es moroso.
     if (ph == null || ph.compareTo(hoy) < 0) mor++;
   }
-  return (activos: lista.length, morosos: mor);
+  // 1.39 (nº 87): activos con el predicado exacto de
+  // activosCount() — sin cuentas de prueba.
+  return (
+    activos: lista.where((c) => !esClienteDePrueba(c)).length,
+    morosos: mor
+  );
 }
 
 /// Gastos del espejo, ordenados por fecha descendente.
