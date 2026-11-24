@@ -3894,6 +3894,10 @@ class SyncEngine {
     // la bajada limpia sellaba «Sincronizado» y disparaba el
     // gancho de éxito sobre una premisa falsa.
     var pushLimpioScope = true;
+    // 1.39 (Argón M4A-01): la bajada del alcance confirmó el
+    // cursor del servidor en esta corrida (se calcula dentro
+    // del candado, del valor de retorno de _download).
+    var seqScopeOk = true;
     final noCorrioScope = await _conLock(() async {
       try {
         // Push global primero (nunca filtrado por scope).
@@ -3930,16 +3934,33 @@ class SyncEngine {
         // (El desglose por tabla de la corrida vive en el
         // diario desde M1: resScope.porTabla ya no alimenta
         // ninguna meta.)
+        // 1.39 (Argón M4A-01): el server_seq confirmado de
+        // la bajada del alcance, del VALOR DE RETORNO de
+        // _download (null si la lectura de sync_estado
+        // falló). Solo hay confirmación que exigir cuando el
+        // alcance bajó tablas normales: un alcance de solo
+        // incidencias no pasa por _download en su bajada.
+        int? seqScope;
         if (tablasNormales.isNotEmpty) {
           final resScope = await _download(tablasFiltro: tablasNormales);
           n += resScope.aplicadas;
           fallidasScope = resScope.fallidas;
+          seqScope = resScope.serverSeqConfirmado;
         }
+        seqScopeOk = tablasNormales.isEmpty ||
+            (seqScope != null && seqScope > 0);
+        // 1.39 (Argón M4A-01): con la sesión muerta la bajada
+        // no ocurrió (_download vuelve con 0/0 y seq null):
+        // el alcance corta como _doPull — sin sellos, sin
+        // resumen de éxito y con el error de sesión.
+        final sesionMuertaScope = _sinSesionEnCorrida;
         // 1.28 (M1-A7/R1M1-H5): los sellos del alcance siguen
         // la MISMA regla que _doPull (M3-H03): solo con la
         // bajada limpia (fallidas == 0). Antes se escribían
         // sin mirar las filas fallidas del alcance.
-        if (fallidasScope == 0) {
+        // 1.39 (M4A-01): y con sesión viva y cursor
+        // confirmado, como el sello de _doPull.
+        if (fallidasScope == 0 && !sesionMuertaScope && seqScopeOk) {
           await _db.setMeta('last_pull_scope_ok', isoHabana(ahoraHabana()));
         }
         bajadosScope = n;
@@ -3956,7 +3977,10 @@ class SyncEngine {
         // CLIENTES — el sello global significa «el
         // Directorio bajó completo»; un alcance de
         // papelera o servicios no puede prometer eso.
-        if (fallidasScope == 0 && tablas.contains('clientes')) {
+        if (fallidasScope == 0 &&
+            !sesionMuertaScope &&
+            seqScopeOk &&
+            tablas.contains('clientes')) {
           await _db.setMeta('ultimo_pull_ts', tsPullScope);
         }
         // v1.3.5: resumen con nombre amigable del alcance (no claves técnicas).
@@ -3974,15 +3998,20 @@ class SyncEngine {
         // TAMBIÉN el push limpio; con la subida golpeada el
         // resumen lo dice, aunque la bajada viniera limpia.
         _emit(SyncPhase.idle,
-            resumen: fallidasScope > 0
-                ? 'Bajada parcial de $nombreScope: '
-                    '$fallidasScope filas no bajaron'
-                : !pushLimpioScope
-                    ? 'La subida dejó operaciones sin subir '
-                        'en $nombreScope'
-                    : n == 0
-                        ? 'Sin cambios en $nombreScope'
-                        : 'Sincronizado: $nombreScope ($n)');
+            resumen: sesionMuertaScope
+                ? mensajeSesionInvalida
+                : fallidasScope > 0
+                    ? 'Bajada parcial de $nombreScope: '
+                        '$fallidasScope filas no bajaron'
+                    : !pushLimpioScope
+                        ? 'La subida dejó operaciones sin subir '
+                            'en $nombreScope'
+                        : !seqScopeOk
+                            ? 'La bajada no confirmó el cursor '
+                                'del servidor en $nombreScope'
+                            : n == 0
+                                ? 'Sin cambios en $nombreScope'
+                                : 'Sincronizado: $nombreScope ($n)');
         // Cliente protegido (2026-10-26, A4): el alcance no trae
         // todas las tablas; el pull extra garantiza que el espejo
         // del cliente quede pisado aunque el alcance no lo cubra.
@@ -3997,7 +4026,15 @@ class SyncEngine {
         // corre y la limpieza es la condicionada al alcance
         // (un alcance parcial no limpia a ciegas el registro
         // global).
-        if (fallidasScope > 0) {
+        if (sesionMuertaScope) {
+          // 1.39 (Argón M4A-01): con la sesión muerta el
+          // alcance corta como _doPull/pull: el error de
+          // sesión se persiste, el resultado declara error
+          // y ni la limpieza ni el gancho corren.
+          errorEnCiclo = true;
+          await _persistirErrorCorrida(
+              codigo: 'sesion_invalida', pierna: 'sesion');
+        } else if (fallidasScope > 0) {
           await _persistirErrorCorrida(
               codigo: 'bajada_incompleta',
               pierna: 'bajada',
@@ -4010,6 +4047,15 @@ class SyncEngine {
           // éxito NO suena.
           await _persistirErrorCorrida(
               codigo: 'subida_incompleta', pierna: 'subida');
+        } else if (!seqScopeOk) {
+          // 1.39 (Argón M4A-01): bajada limpia pero sin el
+          // cursor confirmado (sync_estado falló): tampoco
+          // es éxito — error persistido, sin limpieza y sin
+          // gancho, como en pull().
+          await _persistirErrorCorrida(
+              codigo: 'bajada_incompleta',
+              pierna: 'bajada',
+              tablasClaves: tablasNormales);
         } else {
           await _limpiarErrorCorridaSiTablasDentroDe(tablas);
           // v1.5.0 (Bloque G): el push del alcance es global → el
@@ -4019,18 +4065,33 @@ class SyncEngine {
         // 1.32 (O2F2S, M1): veredicto del alcance en el diario.
         // 1.37 (ASYNC-03): «completa» exige también el push
         // limpio, como en run() y push().
-        final alcanceCompleto = alcanceSellableComoExito(
-            fallidasScope: fallidasScope, pushLimpio: pushLimpioScope);
-        _diarioVeredicto(
-            alcanceCompleto
-                ? EstadoCorrida.completa
-                : EstadoCorrida.parcial,
-            bajados: bajadosScope,
-            motivo: alcanceCompleto
-                ? null
-                : fallidasScope > 0
-                    ? 'Alcance con $fallidasScope filas fallidas'
-                    : 'Alcance con la subida incompleta');
+        // 1.39 (M4A-01): con la sesión muerta la corrida del
+        // alcance es fallida, y «completa» exige además el
+        // cursor confirmado de la bajada.
+        if (sesionMuertaScope) {
+          _diarioVeredicto(EstadoCorrida.fallida,
+              bajados: bajadosScope,
+              motivo: mensajeSesionInvalida,
+              error: mensajeSesionInvalida);
+        } else {
+          final alcanceCompleto = alcanceSellableComoExito(
+                  fallidasScope: fallidasScope,
+                  pushLimpio: pushLimpioScope) &&
+              seqScopeOk;
+          _diarioVeredicto(
+              alcanceCompleto
+                  ? EstadoCorrida.completa
+                  : EstadoCorrida.parcial,
+              bajados: bajadosScope,
+              motivo: alcanceCompleto
+                  ? null
+                  : fallidasScope > 0
+                      ? 'Alcance con $fallidasScope filas fallidas'
+                      : !pushLimpioScope
+                          ? 'Alcance con la subida incompleta'
+                          : 'La bajada no confirmó el cursor '
+                              'del servidor');
+        }
       } on _CicloSinLock {
         // 1.28 (M1-A1): mismo cierre silencioso que push/pull.
         // Perder el candado a mitad del alcance NO es un error
@@ -4073,7 +4134,8 @@ class SyncEngine {
       // 1.37 (ASYNC-03): parcial también si el push del
       // alcance dejó ops golpeadas (sincronizarScope, el
       // llamador booleano, ya no anuncia éxito en ese caso).
-      parcial: fallidasScope > 0 || !pushLimpioScope,
+      // 1.39 (M4A-01): y si la bajada no confirmó el cursor.
+      parcial: fallidasScope > 0 || !pushLimpioScope || !seqScopeOk,
       fallidas: fallidasScope,
     );
   }
@@ -4763,6 +4825,26 @@ class SyncEngine {
                 bajados: bajados,
                 motivo: msgAtasco,
                 error: msgAtasco);
+          } else if (_serverSeqConfirmadoEnCorrida == null ||
+              _serverSeqConfirmadoEnCorrida! <= 0) {
+            // 1.39 (Argón M4A-01): la bajada corrió pero NO
+            // confirmó el cursor del servidor (la lectura de
+            // sync_estado falló): no es un pull exitoso —
+            // sin gancho de éxito, sin limpieza del error
+            // persistido y con la corrida parcial, el mismo
+            // juicio que push() aplica desde G#39.
+            const msgSeqPull = 'La descarga no confirmó el '
+                'cursor del servidor; se reintentará en el '
+                'próximo ciclo.';
+            errorPull = msgSeqPull;
+            await _persistirErrorCorrida(
+                codigo: 'bajada_incompleta',
+                pierna: 'bajada',
+                tablasClaves: await _clavesTablasBajadaEnRojo());
+            _diarioVeredicto(EstadoCorrida.parcial,
+                bajados: bajados,
+                motivo: msgSeqPull,
+                error: msgSeqPull);
           } else {
             // v1.5.0 (Bloque G): pull exitoso (trae los
             // resultados de las ops) → gancho de fin de sync.
@@ -5327,7 +5409,14 @@ class SyncEngine {
 
       // Fix #11: solo marcar OK si todo (incl. incidencias) funcionó.
       // 1.24.2: y sin filas fallidas en la bajada principal.
-      if (incidenciasOk && resDownload.fallidas == 0) {
+      // 1.39 (Argón M4A-01): y con el server_seq CONFIRMADO en
+      // esta corrida — el mismo estándar positivo de
+      // run()/push() (G#39). Si la lectura de sync_estado
+      // falló, la bajada pudo traer filas, pero la frescura
+      // NO se sella sobre una confirmación ausente.
+      final seqConfirmadaPull = _serverSeqConfirmadoEnCorrida != null &&
+          _serverSeqConfirmadoEnCorrida! > 0;
+      if (incidenciasOk && resDownload.fallidas == 0 && seqConfirmadaPull) {
         await _db.setMeta(
             'last_pull_ok', isoHabana(ahoraHabana()));
         // E3 (C1-02): el sello estricto de frescura vive
