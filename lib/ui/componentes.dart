@@ -1844,15 +1844,16 @@ class _CampoMonedaState extends State<CampoMoneda> {
 /// solo el prefijo visual del campo.
 String limpiarDigitosTelefono(String crudo) {
   var d = crudo.replaceAll(RegExp(r'[^0-9]'), '');
-  if (d.length > 8) {
-    // 1.36 H-B1 (136-422): el hueco de los 9 dígitos —
-    // con 9 empezando en 53 el código viejo no trataba el
-    // prefijo (solo actuaba con 10 o >10) y devolvía 9.
-    // Ahora el prefijo se quita siempre y el resultado se
-    // acota a 8 pase lo que pase.
-    if (d.startsWith('53')) d = d.substring(2);
-    if (d.length > 8) d = d.substring(0, 8);
-  }
+  // 1.39 (G14-02): el prefijo 53 solo se recorta con la
+  // longitud INTERNACIONAL exacta (10 = 53 + 8 locales).
+  // La forma anterior lo quitaba con cualquier longitud
+  // >8: un número LOCAL válido de 8 dígitos que empieza
+  // por 53 (53xxxxxx) con un noveno dígito tecleado por
+  // error perdía su 53 inicial y el campo quedaba con los
+  // dígitos de OTRO número. En lo demás, se trunca a los
+  // 8 primeros: el local conserva sus dígitos.
+  if (d.length == 10 && d.startsWith('53')) d = d.substring(2);
+  if (d.length > 8) d = d.substring(0, 8);
   return d;
 }
 
@@ -3752,12 +3753,14 @@ class MontoAnimado extends StatelessWidget {
     );
     // 1.30 D1 (UI130-32): la duración sale del token
     // (AppMovimiento.larga = los 300 ms de siempre) y con
-    // «reducir movimiento» la cifra nace puesta (duración
-    // cero), como manda la fundación de movimiento.
+    // «reducir movimiento» la cifra nace puesta, como manda
+    // la fundación de movimiento.
     final reducir = MediaQuery.of(context).disableAnimations;
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: valor),
-      duration: reducir ? Duration.zero : AppMovimiento.larga,
+      // 1.39 (G14-01): con «reducir movimiento» la cifra
+      // nace puesta con el suelo de 1 ms, nunca en cero.
+      duration: AppMovimiento.resueltaPor(reducir, AppMovimiento.larga),
       curve: AppMovimiento.curvaSuave,
       builder: (_, v, __) => Text(formato(v), style: base),
     );
@@ -4945,7 +4948,9 @@ class GraficoBarrasDiarias extends StatelessWidget {
         // los datos llegan ya calculados.
         TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0, end: 1),
-          duration: reducir ? Duration.zero : AppMovimiento.larga,
+          // 1.39 (G14-01): suelo de 1 ms, nunca cero.
+          duration:
+              AppMovimiento.resueltaPor(reducir, AppMovimiento.larga),
           curve: AppMovimiento.curvaSuave,
           builder: (context, t, _) => SizedBox(
             height: altura,
