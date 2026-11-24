@@ -3133,6 +3133,17 @@ class SyncEngine {
       // esta protección la app quedaba en una sesión zombi
       // hasta cerrarla a mano (2ª auditoría 1.23).
     }
+    // 1.39 (Argón M4A-02): las anotaciones de refresco sin
+    // escritura (H-03) pertenecían a la sesión que acaba de
+    // vencer: se vacían en RAM y en la meta durable. Sin
+    // esto, el primer drenado de la sesión NUEVA disparaba
+    // la RPC de estado contra clientes anotados bajo otro
+    // rol — para el entrenador entrante pueden venir
+    // enmascarados y el refresco no es remedio suyo.
+    _refrescoSinEscrituraPendientes.clear();
+    try {
+      await _db.vaciarRefrescosSinEscrituraPendientes();
+    } catch (_) {}
     onSessionExpired?.call();
   }
 
@@ -5268,6 +5279,14 @@ class SyncEngine {
       if (!_esAdminSeguro) {
         await _limpiarMetasEstadoNoAdmin();
       }
+      // 1.39 (Argón M4A-02): el resync por huella también
+      // vacía las anotaciones de refresco sin escritura
+      // (RAM y durable): eran del rol anterior y el espejo
+      // acaba de re-bajarse por las vías normales.
+      _refrescoSinEscrituraPendientes.clear();
+      try {
+        await _db.vaciarRefrescosSinEscrituraPendientes();
+      } catch (_) {}
       await _db.setMeta('espejo_owner_fingerprint', huellaActual);
       AppLog.info('sync', 'h08_resync_ok', d: 'borradas=${r.borradas}');
       return (resyncHecho: true, pospuesto: false);
@@ -6622,6 +6641,11 @@ class SyncEngine {
   /// vencimiento fantasma, y el de quedarse es un viaje por
   /// ciclo hasta que el espejo se resuelva por otra vía.
   Future<void> _refrescarClientesSinEscrituraPendientes() async {
+    // 1.39 (Argón M4A-02): con la sesión ya muerta en esta
+    // corrida el drenado NO dispara — la RPC iría contra
+    // una sesión vencida y las anotaciones se vacían con
+    // ella (ver _sesionVencidaEncadenada).
+    if (_sinSesionEnCorrida) return;
     Set<int> ids;
     try {
       ids = <int>{
@@ -6634,6 +6658,14 @@ class SyncEngine {
     if (ids.isEmpty) return;
     _refrescoSinEscrituraPendientes.addAll(ids);
     for (final cid in ids) {
+      // 1.39 (Argón M4A-02): si el ciclo perdió el lock a
+      // mitad del drenado, el bucle se corta aquí en
+      // silencio — el relevo drena en su propio ciclo y
+      // los clientes restantes SIGUEN anotados (nadie sale
+      // sin refresco consumado). No se lanza _CicloSinLock:
+      // no todos los llamadores del drenado envuelven su
+      // cierre en esa captura.
+      if (_lockPerdido) return;
       var resuelto = false;
       try {
         final r = await _postAuth(
@@ -6652,10 +6684,13 @@ class SyncEngine {
                 res is Map ? Map<String, dynamic>.from(res) : null;
             if (data != null) {
               final dataJson = jsonEncode(data['data'] ?? data);
+              // 1.39 (Argón M4A-02): lectura tolerante del
+              // seq — el cast duro `(as num?)` reventaba si
+              // el seq llegaba como texto y el catch genérico
+              // dejaba al cliente anotado para siempre, sin
+              // rastro.
               final refrescado = await _db.refrescarMirrorCliente(
-                  cid,
-                  dataJson,
-                  (data['sync_seq'] as num?)?.toInt() ?? 0);
+                  cid, dataJson, enteroTolerante(data['sync_seq']) ?? 0);
               if (refrescado) {
                 resuelto = true;
                 try {
@@ -6665,6 +6700,19 @@ class SyncEngine {
             }
           }
         }
+      } on SessionExpired {
+        // 1.39 (Argón M4A-02): la sesión venció a mitad del
+        // drenado — NO se traga como un fallo más: se marca
+        // la corrida, se procesa el vencimiento (retira la
+        // sesión, avisa a la UI y vacía las anotaciones) y
+        // el bucle se corta. Seguir disparando contra la
+        // sesión muerta solo quemaba un viaje por cliente
+        // y dejaba el atasco invisible.
+        _sinSesionEnCorrida = true;
+        _sesionVencida();
+        AppLog.error('sync', 'refresco_sin_escritura_sesion_expirada',
+            d: 'drenado cortado: la sesión venció a mitad');
+        return;
       } catch (_) {}
       if (resuelto) {
         _refrescoSinEscrituraPendientes.remove(cid);

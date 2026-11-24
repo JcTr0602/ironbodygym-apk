@@ -13353,6 +13353,17 @@ class LocalDb {
         claveRefrescosSinEscrituraPendientes, jsonEncode(ordenados));
   }
 
+  /// 1.39 (Argón M4A-02): vacía el conjunto durable
+  /// COMPLETO. Lo invocan el vencimiento de la sesión y el
+  /// resync por huella: las anotaciones pertenecían a la
+  /// sesión/rol anterior (para el rol entrante esos
+  /// clientes pueden venir enmascarados y el refresco no
+  /// es remedio suyo) y el espejo se re-baja por las vías
+  /// normales.
+  Future<void> vaciarRefrescosSinEscrituraPendientes() async {
+    await setMeta(claveRefrescosSinEscrituraPendientes, '');
+  }
+
   /// 1.38 (H-BANCO-01, c2′ de la adjudicación del 2026-11-21):
   /// reconcilia el `pagado_hasta` del espejo con el AUTORITATIVO
   /// que trae el resultado cuando una op cierra 'aplicada' SIN
