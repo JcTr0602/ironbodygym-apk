@@ -1958,6 +1958,24 @@ class LocalDb {
           // de sellar una v78 incompleta.
           await _backfillEntregadoDiaPagos(db, relanzarErrores: true);
           await _crearIndicesPagosSiExiste(db, relanzarErrores: true);
+          // Suite 1.39 (paridad de esquema cazada por
+          // actualizacion_135_sin_perdida): el índice
+          // idx_mirror_tipos_seq nace en instalación limpia
+          // dentro de _crearEsquemaIncidencias, pero ese
+          // método solo corre en upgrades <20 — un teléfono
+          // que sube desde v75+ jamás lo recibía y su
+          // esquema quedaba distinto del de una instalación
+          // limpia para siempre. CREATE INDEX IF NOT EXISTS
+          // es idempotente; la guarda de existencia cubre
+          // las cohortes sin la tabla.
+          final hayTiposMirror = await db.rawQuery(
+              "SELECT name FROM sqlite_master WHERE type='table' "
+              "AND name='incidencias_tipos_mirror'");
+          if (hayTiposMirror.isNotEmpty) {
+            await db.execute('CREATE INDEX IF NOT EXISTS '
+                'idx_mirror_tipos_seq '
+                'ON incidencias_tipos_mirror(sync_seq)');
+          }
         }
       },
     );
