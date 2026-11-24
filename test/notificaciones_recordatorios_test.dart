@@ -32,12 +32,12 @@ void main() {
     // bloqueo del teléfono, fuera del PIN: sin nombres.
     expect(
         textoAvisoRecordatorio(debido(cliente: 'Ana')),
-        (titulo: 'Cumpleaños', texto: 'Un cliente cumple años hoy'));
+        (titulo: 'Cumpleaños hoy', texto: 'Un cliente cumple años hoy'));
     expect(
         textoAvisoRecordatorio(
             debido(tipo: 'vencimiento', cliente: 'Luis')),
         (
-          titulo: 'Cumpleaños',
+          titulo: 'Vencimiento próximo',
           texto: 'Una mensualidad vence pronto',
         ));
     expect(

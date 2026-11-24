@@ -36,6 +36,14 @@ import 'componentes.dart';
 /// producción.
 Future<void> Function()? cargarAccesosCampanaParaTest;
 
+/// 1.39 G3-05: estado del ítem de la tanda tras intentar
+/// abrir WhatsApp. Solo queda «abierto» si WhatsApp abrió de
+/// verdad; si launchUrl devuelve false o lanza, el ítem
+/// vuelve a «pendiente» (antes quedaba «abierto» igual y la
+/// tanda afirmaba un avance que nunca ocurrió).
+String estadoItemTrasAbrirWa({required bool abrio}) =>
+    abrio ? 'abierto' : 'pendiente';
+
 class CampanaWaScreen extends StatefulWidget {
   const CampanaWaScreen({super.key});
 
@@ -228,9 +236,18 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
 
   // G-A-54: fila de la RPC `clientes_sin_acceso` cuyo
   // cliente_id parseado es una cuenta de prueba de la casa.
+  // 1.39 G3-08: criterio COMPLETO de esClienteDePrueba (id +
+  // rangos de teléfono de banco 500000xx/510000xx), no solo
+  // los ids 238/239/241: una cuenta de prueba con teléfono de
+  // banco e id distinto entraba en la audiencia y consumía
+  // cupo del tope.
   bool _esFilaPrueba(dynamic e) {
-    final id = int.tryParse('${(e as Map)['cliente_id'] ?? ''}');
-    return id != null && kIdsClientesPrueba.contains(id);
+    final m = e as Map;
+    return esClienteDePrueba({
+      'id': int.tryParse('${m['cliente_id'] ?? ''}'),
+      'telefono': '${m['telefono'] ?? ''}',
+      'movil': '${m['movil'] ?? ''}',
+    });
   }
 
   List<Map<String, dynamic>> _audienciaDesdeCache() {
@@ -247,11 +264,15 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       'sin_activar' => todos.where((a) =>
           a.estado == 'activo' &&
           a.ultimoAccesoEn == null &&
-          !kIdsClientesPrueba.contains(a.clienteId) &&
+          // 1.39 G3-08: esClienteDePrueba completo (también
+          // excluye los teléfonos de banco), no solo los ids.
+          !esClienteDePrueba(
+              {'id': a.clienteId, 'telefono': a.telefono}) &&
           _telValido(a.telefono)),
       'activos' => todos.where((a) =>
           a.estado == 'activo' &&
-          !kIdsClientesPrueba.contains(a.clienteId) &&
+          !esClienteDePrueba(
+              {'id': a.clienteId, 'telefono': a.telefono}) &&
           _telValido(a.telefono)),
       _ => const <AccesoCliente>[],
     };
@@ -492,12 +513,24 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       final wa = normalizarTelefonoWaMe('${item['telefono'] ?? ''}');
       final url = Uri.parse(
           'https://wa.me/$wa?text=${Uri.encodeComponent(_mensajePara(item))}');
+      // 1.39 G3-05: launchUrl false (o excepción) = WhatsApp
+      // NO abrió: el ítem revierte a «pendiente» y se persiste
+      // así, en vez de quedar «abierto» como si hubiera salido.
+      bool abrio;
       try {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
+        abrio = await launchUrl(url,
+            mode: LaunchMode.externalApplication);
       } catch (_) {
+        abrio = false;
+      }
+      if (!abrio) {
+        item['estado'] = estadoItemTrasAbrirWa(abrio: false);
+        await _persistir();
         if (mounted) {
+          setState(() {});
           mostrarSnack(context, 'No se pudo abrir WhatsApp', significado: SignificadoChip.error);
         }
+        return;
       }
     } finally {
       _abriendoWa = false;

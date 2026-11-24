@@ -360,9 +360,17 @@ class _PlantillasScreenState extends State<PlantillasScreen> {
     }
     final url = Uri.parse(
         'https://wa.me/$tel?text=${Uri.encodeComponent(textoEnvio)}');
+    // 1.39 G3-05: launchUrl puede devolver false SIN lanzar:
+    // WhatsApp no abrió y hay que decirlo (antes el false se
+    // ignoraba y el envío parecía hecho). Esta vía no registra
+    // estado, así que no hay marca que revertir: solo el aviso.
+    bool abrio;
     try {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
+      abrio = await launchUrl(url, mode: LaunchMode.externalApplication);
     } catch (_) {
+      abrio = false;
+    }
+    if (!abrio) {
       if (!mounted) return;
       mostrarSnack(context, 'No se pudo abrir WhatsApp.', significado: SignificadoChip.error);
     }

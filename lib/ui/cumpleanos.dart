@@ -30,6 +30,21 @@ import 'componentes.dart';
 import 'skeleton.dart';
 import 'dialogo_telefono.dart';
 
+/// 1.39 G3-02 (pata fail-open): decisión del candado anual
+/// del regalo a partir de sus dos lecturas (meta anual y
+/// pagos de cortesía). SIN red de seguridad: si una lectura
+/// falla, la excepción SUBE — quien aplica el regalo debe
+/// bloquearse, nunca interpretar el error como «no regalado»
+/// (antes los catch devolvían false y un error de SQLite
+/// permitía un segundo mes gratis el mismo año).
+Future<bool> regaloAplicadoDesdeLecturas({
+  required Future<bool> Function() leerMeta,
+  required Future<bool> Function() leerCortesias,
+}) async {
+  if (await leerMeta()) return true;
+  return leerCortesias();
+}
+
 class CumpleanosScreen extends StatefulWidget {
   const CumpleanosScreen({super.key});
   @override
@@ -203,18 +218,24 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   /// ¿Ya se regaló el mes este año? Verifica la operación real en BD:
   /// meta local + pagos de cortesía (igual que FichaScreen).
   /// NUNCA usa el check "Felicitado" (Argón).
-  Future<bool> _regaloAplicado(int clienteId) async {
+  /// 1.39 G3-02: devuelve null si la LECTURA del candado falla —
+  /// el llamador bloquea la aplicación con error visible en vez
+  /// de aplicar sobre un «no regalado» inventado (fail-open).
+  Future<bool?> _regaloAplicado(int clienteId) async {
     try {
-      final meta = await LocalDb.instance
-          .getMeta('regalo_cumple_${clienteId}_$_anio');
-      if (meta != null) return true;
-    } catch (_) {}
-    try {
-      final pagos = await LocalDb.instance
-          .pagosCortesiaClienteAnio(clienteId, _anio);
-      if (pagos.isNotEmpty) return true;
-    } catch (_) {}
-    return false;
+      return await regaloAplicadoDesdeLecturas(
+        leerMeta: () async =>
+            await LocalDb.instance
+                .getMeta('regalo_cumple_${clienteId}_$_anio') !=
+            null,
+        leerCortesias: () async =>
+            (await LocalDb.instance
+                    .pagosCortesiaClienteAnio(clienteId, _anio))
+                .isNotEmpty,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _setFelicitado(int id, bool valor) async {
@@ -405,7 +426,17 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // el año actual, no el de cuando se abrió la pantalla.
     _anio = '${ahoraHabana().year}';
     // Bloqueo anti-duplicado: operación real en BD (Argón).
-    if (await _regaloAplicado(id)) {
+    // 1.39 G3-02: lectura del candado fallida (null) = NO se
+    // aplica; se avisa y se sale, igual que si ya estuviera
+    // regalado pero con su propio mensaje de error.
+    final aplicado1 = await _regaloAplicado(id);
+    if (aplicado1 == null) {
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo comprobar el regalo de este año. No se aplicó nada; inténtalo de nuevo.', significado: SignificadoChip.error);
+      }
+      return;
+    }
+    if (aplicado1) {
       if (mounted) {
         mostrarSnack(context, 'Ya se regaló el mes este año.', significado: SignificadoChip.alerta);
       }
@@ -446,7 +477,16 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // #4 (Argón cumpleaños): re-chequeo tras confirmar. Otro
     // diálogo del mismo cliente pudo aplicar mientras este
     // esperaba: sin esto, el segundo regalo extendía 30 días más.
-    if (await _regaloAplicado(id)) {
+    // 1.39 G3-02: el re-chequeo también es fail-closed (null =
+    // lectura fallida = no se aplica).
+    final aplicado2 = await _regaloAplicado(id);
+    if (aplicado2 == null) {
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo comprobar el regalo de este año. No se aplicó nada; inténtalo de nuevo.', significado: SignificadoChip.error);
+      }
+      return;
+    }
+    if (aplicado2) {
       if (mounted) {
         mostrarSnack(context, 'Ya se regaló el mes este año.', significado: SignificadoChip.alerta);
       }
