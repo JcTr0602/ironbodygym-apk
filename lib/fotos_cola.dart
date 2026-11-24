@@ -2289,7 +2289,30 @@ class FotosColaService {
         "WHERE suplemento_id = ? "
         "AND estado IN ('pendiente', 'subiendo', 'error')",
         [suplementoId]);
-    return ((r.first['n'] as num?)?.toInt() ?? 0) > 0;
+    if (((r.first['n'] as num?)?.toInt() ?? 0) > 0) return true;
+    // 1.39 (Argón GSYNC-TOTAL GS-04, pata 2): la fila de la
+    // cola pasa a 'completada' con la VINCULACIÓN local, antes
+    // de que el servidor confirme la op foto_suplemento: los
+    // bytes están en Storage pero el enlace no. Si la op muere
+    // sin aplicarse, este teléfono enseña la foto como subida
+    // y ningún otro la verá nunca. La op viva (no aplicada ni
+    // archivada) también cuenta como pendiente de confirmar.
+    try {
+      final ops = await db.query('ops_queue',
+          columns: ['payload'],
+          where: "tipo = 'foto_suplemento' AND estado NOT IN "
+              "('aplicada', 'archivada')");
+      for (final o in ops) {
+        try {
+          final p = jsonDecode(o['payload'] as String)
+              as Map<String, dynamic>;
+          if ((p['suplemento_id'] as num?)?.toInt() == suplementoId) {
+            return true;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return false;
   }
 
   /// v1.3.4 (veredicto de Argón, Bug A1.4): pendientes que la QoS
@@ -2426,6 +2449,58 @@ class FotosColaService {
     }
   }
 
+  /// 1.39 (Argón GSYNC-TOTAL GS-04, pata 1): ¿esta foto ya no
+  /// es rescatable porque su historia ya se decidió? Dos
+  /// desenlaces cierran la puerta a la autocura:
+  /// (a) la op de vinculación determinista (v5 de
+  /// 'foto:<op_uuid>:<tipo>') ya quedó 'aplicada' o va
+  /// 'enviada': el enlace SÍ se confirmó en el servidor y si
+  /// hoy el espejo no enlaza es porque la foto se borró o se
+  /// sustituyó DESPUÉS — resucitarla era el defecto (el
+  /// borrado remoto es localmente indistinguible del enlace
+  /// perdido que SP-01 nació para curar).
+  /// (b) existe un 'eliminar_foto' del mismo cliente creado
+  /// DESPUÉS de la op de vinculación (o sin op a la vista):
+  /// el borrado manda sobre el rescate.
+  /// Sin ninguna de las dos, la foto sigue siendo candidata
+  /// legítima de la red de autocura.
+  Future<bool> _fotoConfirmadaOBorrada(
+      dynamic db, int clienteId, String opUuid, String tipo) async {
+    try {
+      final opUuidDeterminista = const Uuid().v5(
+          '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
+          'foto:$opUuid:$tipo');
+      final ops = await db.query('ops_queue',
+          columns: ['estado', 'creada_ts'],
+          where: 'op_uuid = ?',
+          whereArgs: [opUuidDeterminista],
+          limit: 1);
+      String? creadaOpFoto;
+      if (ops.isNotEmpty) {
+        final est = '${ops.first['estado'] ?? ''}';
+        if (est == 'aplicada' || est == 'enviada') return true;
+        creadaOpFoto = ops.first['creada_ts'] as String?;
+      }
+      final borrados = await db.query('ops_queue',
+          columns: ['payload', 'creada_ts'],
+          where: "tipo = 'eliminar_foto'");
+      for (final b in borrados) {
+        try {
+          final p = jsonDecode(b['payload'] as String)
+              as Map<String, dynamic>;
+          if ((p['cliente_id'] as num?)?.toInt() != clienteId) {
+            continue;
+          }
+          final tsB = '${b['creada_ts'] ?? ''}';
+          if (creadaOpFoto == null || tsB.compareTo(creadaOpFoto) >= 0) {
+            return true;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return false;
+  }
+
   /// 1.35 (SP-01): red de autocura de vinculaciones perdidas.
   /// Cruza las fotos 'completada' de cliente cuyo espejo YA tiene
   /// al cliente pero no enlaza NINGUNA foto: la subida fue real
@@ -2458,6 +2533,14 @@ class FotosColaService {
         final tipo = fila['tipo'] as String;
         final enlaza = await _espejoEnlazaFoto(db, clienteId, opUuid);
         if (enlaza != false) continue;
+        // 1.39 (GS-04 pata 1): si la vinculación ya se
+        // confirmó en el servidor o la foto se borró
+        // después, el espejo sin enlace es la VERDAD, no
+        // una pérdida: rescatarla resucitaba fotos borradas
+        // en un bucle impurgable.
+        if (await _fotoConfirmadaOBorrada(db, clienteId, opUuid, tipo)) {
+          continue;
+        }
         if (tipo == 'original') {
           // La 'display' de la misma foto manda: si existe y no
           // está en 'error', ella porta (o portará) el enlace —
@@ -2547,7 +2630,16 @@ class FotosColaService {
             (v['tipo'] == 'display' || v['tipo'] == 'original')) {
           final enlazaPre = await _espejoEnlazaFoto(
               db, cliIdPre, v['op_uuid'] as String);
-          if (enlazaPre == false) continue;
+          // 1.39 (GS-04 pata 1): la impurgabilidad solo
+          // protege fotos rescatables; una confirmada o
+          // borrada después ya no se rescata y su fila
+          // puede purgarse como cualquier completada vieja.
+          final confirmadaOBorrada = enlazaPre == false &&
+              await _fotoConfirmadaOBorrada(db, cliIdPre,
+                  v['op_uuid'] as String, v['tipo'] as String);
+          if (enlazaPre == false && !confirmadaOBorrada) {
+            continue;
+          }
         }
         try {
           final f = File(v['ruta_local'] as String);
