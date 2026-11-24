@@ -207,9 +207,13 @@ Future<File?> elegirFotoEditada(
     return null;
   }
   _elegirFotoEnCurso = true;
-  if (flujoFoto != null) {
-    await registrarContextoFoto(flujo: flujoFoto, entidadId: entidadIdFoto);
-  }
+  // 1.39 (Argón M2-02): el contexto NUEVO ya NO se registra
+  // aquí: registrarlo antes de retrieveLostData sobrescribía
+  // el de la petición interrumpida y la guarda
+  // fotoRecuperadaEsDeEsteFlujo leía lo recién escrito
+  // (siempre «es de este flujo»: código muerto, y la foto
+  // del cliente A podía caer en el B). El registro va
+  // dentro de _elegirFotoFlujo, justo antes del selector.
   try {
     return await _elegirFotoFlujo(
       context,
@@ -271,9 +275,10 @@ Future<XFile?> elegirFotoSegura(
     return null;
   }
   _elegirFotoEnCurso = true;
-  if (flujoFoto != null) {
-    await registrarContextoFoto(flujo: flujoFoto, entidadId: entidadIdFoto);
-  }
+  // 1.39 (Argón M2-02): sin registro temprano del contexto
+  // (ver elegirFotoEditada): la guarda valida contra el
+  // contexto GUARDADO de la petición interrumpida, y el
+  // contexto nuevo se registra justo antes del selector.
   try {
     try {
       // Datos perdidos primero: recupera la foto de una
@@ -301,6 +306,19 @@ Future<XFile?> elegirFotoSegura(
           );
         }
         return perdida.file;
+      }
+      if (perdida.file != null) {
+        // 1.39 (Argón M2-02): la recuperada era de OTRO
+        // flujo/entidad: se descarta con registro (como en
+        // _elegirFotoFlujo) y se sigue con petición nueva.
+        AppLog.aviso('foto_elegir', 'foto_recuperada_otro_flujo',
+            d: 'flujo=$flujoFoto entidad=$entidadIdFoto');
+      }
+      // El contexto de ESTA petición se persiste solo
+      // ahora, justo antes de abrir el selector.
+      if (flujoFoto != null) {
+        await registrarContextoFoto(
+            flujo: flujoFoto, entidadId: entidadIdFoto);
       }
       return await (selector ??
           (o) => ImagePicker().pickImage(
@@ -405,7 +423,15 @@ Future<File?> _elegirFotoFlujo(
         AppLog.aviso('foto_elegir', 'foto_recuperada_otro_flujo',
             d: 'flujo=$flujoFoto entidad=$entidadIdFoto');
       }
-      // 2) Petición nueva al selector.
+      // 2) Petición nueva al selector. 1.39 (Argón M2-02):
+      // el contexto de ESTA petición se persiste SOLO
+      // ahora, justo antes de abrir el selector — la
+      // validación de la recuperada ya leyó el contexto
+      // guardado de la petición interrumpida.
+      if (flujoFoto != null) {
+        await registrarContextoFoto(
+            flujo: flujoFoto, entidadId: entidadIdFoto);
+      }
       elegida = await (selector ?? _selectorReal)(origen);
     }
     if (elegida == null) return null; // cancelación: sin cambios

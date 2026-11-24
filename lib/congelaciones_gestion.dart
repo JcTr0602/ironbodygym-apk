@@ -225,12 +225,33 @@ class CongelacionesService {
     return [for (final f in r.datos) if (f.clienteId == clienteId) f];
   }
 
+  /// 1.39 (Argón M2-05): deCliente con el triestado de la
+  /// casa PROPAGADO: ok=false es FALLO de lectura del
+  /// espejo, jamás «este cliente no tiene congelaciones».
+  /// La sección de la ficha decide con esto entre pintar
+  /// error + «Reintentar» o pintar el vacío real.
+  Future<({bool ok, List<CongelacionGestion> datos})> deClienteTri(
+      int clienteId) async {
+    final r = await leerEspejo();
+    if (!r.ok) {
+      return (ok: false, datos: const <CongelacionGestion>[]);
+    }
+    return (
+      ok: true,
+      datos: [for (final f in r.datos) if (f.clienteId == clienteId) f],
+    );
+  }
+
   /// (1.39 G-A-57) Las congelaciones APROBADAS de un cliente
   /// según el espejo, con el triestado de la casa: ok=false
   /// es FALLO de lectura, jamás «no tiene ninguna». Quien
   /// descongela por la vía legada (cambiar_estado) decide
   /// con esto si primero hay que cerrar la pausa: sin poder
   /// comprobarlo no se puede afirmar «descongelado».
+  /// (1.39 Argón M2-05) Las MATERIALIZADAS quedan FUERA:
+  /// sus días ya están aplicados al pagado_hasta — no hay
+  /// nada que cerrar en ellas y «cerrarlas» prometería
+  /// devolver días ya entregados.
   Future<({bool ok, List<CongelacionGestion> datos})>
       aprobadasDeCliente(int clienteId) async {
     final r = await leerEspejo();
@@ -239,7 +260,8 @@ class CongelacionesService {
       ok: true,
       datos: [
         for (final f in r.datos)
-          if (f.clienteId == clienteId && f.esAprobada) f,
+          if (f.clienteId == clienteId && f.esAprobada && !f.materializada)
+            f,
       ],
     );
   }
@@ -358,17 +380,34 @@ class CongelacionesService {
   /// y cerrarla, jamás el porqué. null = sin aprobada o sin
   /// conexión (la sección simplemente no se pinta).
   Future<Map<String, dynamic>?> vigenteStaff(int clienteId) async {
+    final r = await vigenteStaffTri(clienteId);
+    return r.ok ? r.datos : null;
+  }
+
+  /// 1.39 (Argón M2-05): vigenteStaff con el fallo
+  /// PROPAGADO: ok=false es que la RPC no respondió
+  /// (red/timeout) — la sección de la ficha pinta error +
+  /// «Reintentar» en vez de desaparecer en silencio, que
+  /// era indistinguible de «no hay pausa». El servidor SÍ
+  /// respondió ⇒ ok=true y datos null dice «sin aprobada».
+  Future<({bool ok, Map<String, dynamic>? datos})> vigenteStaffTri(
+      int clienteId) async {
     try {
       final res = await Supabase.instance.client.rpc(
         'congelacion_vigente_staff',
         params: {'p_cliente_id': clienteId},
       ).timeout(_timeout);
-      if (res is Map && res['ok'] == true) {
-        final a = res['aprobada'];
-        if (a is Map) return Map<String, dynamic>.from(a);
+      if (res is Map) {
+        final a = res['ok'] == true ? res['aprobada'] : null;
+        return (
+          ok: true,
+          datos: a is Map ? Map<String, dynamic>.from(a) : null,
+        );
       }
-    } catch (_) {}
-    return null;
+      return (ok: true, datos: null);
+    } catch (_) {
+      return (ok: false, datos: null);
+    }
   }
 
   /// Aprueba o rechaza. El servidor revalida TODO en

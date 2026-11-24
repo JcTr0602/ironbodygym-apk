@@ -17,15 +17,19 @@
 /// un fallo la deja invisible, nunca bloquea la ficha.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../congelaciones_gestion.dart';
 import '../errores_sync.dart';
+import '../sync.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'congelaciones.dart';
+import 'congelados.dart';
 
 /// SL-2 G03-11: mensaje del snack cuando el cierre de la
 /// congelación falla. El error del servidor (res['error'])
@@ -95,7 +99,15 @@ DateTime? _f(Object? v) {
 
 class SeccionCongelacionFicha extends StatefulWidget {
   final int clienteId;
-  const SeccionCongelacionFicha({super.key, required this.clienteId});
+
+  /// 1.39 (Argón M2-05): tras cerrar una pausa, la ficha
+  /// entera debe enterarse (insignia y badge se calculan
+  /// fuera de esta sección): quien la monta pasa aquí su
+  /// recarga.
+  final VoidCallback? alCambiar;
+
+  const SeccionCongelacionFicha(
+      {super.key, required this.clienteId, this.alCambiar});
   @override
   State<SeccionCongelacionFicha> createState() =>
       _SeccionCongelacionFichaState();
@@ -122,7 +134,19 @@ class _SeccionCongelacionFichaState
   bool _cargandoCongelacion = true;
   CongelacionGestion? _pendiente;
   CongelacionGestion? _aprobada;
+
+  /// 1.39 (Argón M2-05): la pausa MATERIALIZADA más
+  /// reciente se enseña SOLO como información (sus días ya
+  /// están aplicados): sin «Cerrar ahora» y sin prometer
+  /// devoluciones en ningún texto.
+  CongelacionGestion? _materializada;
   Map<String, dynamic>? _vigenteStaff;
+
+  /// 1.39 (Argón M2-05): el fallo de lectura se PROPAGA
+  /// (triestado): antes un fallo del espejo o de la RPC
+  /// pintaba «sin congelación» (SizedBox.shrink), un vacío
+  /// falso; ahora pinta error + «Reintentar».
+  bool _errorCarga = false;
   bool _actuando = false;
 
   @override
@@ -142,22 +166,48 @@ class _SeccionCongelacionFichaState
 
   Future<void> _cargarInterno() async {
     if (AuthService().isOwner) {
-      final filas = await CongelacionesService.instance
-          .deCliente(widget.clienteId);
+      final r = await CongelacionesService.instance
+          .deClienteTri(widget.clienteId);
       if (!mounted) return;
+      if (!r.ok) {
+        setState(() => _errorCarga = true);
+        return;
+      }
+      final filas = r.datos;
       setState(() {
+        _errorCarga = false;
         _pendiente = null;
-        _aprobada = null;
+        _materializada = null;
         for (final f in filas) {
           if (f.esPendiente && _pendiente == null) _pendiente = f;
-          if (f.esAprobada && _aprobada == null) _aprobada = f;
+          // filas viene en creadoEn DESC: la primera
+          // materializada es la más reciente.
+          if (f.esAprobada && f.materializada && _materializada == null) {
+            _materializada = f;
+          }
         }
+        // 1.39 (Argón M2-05): la aprobada que se enseña la
+        // elige el selector de G-A-61 (en curso primero;
+        // si no, fin efectivo más próximo) sobre las NO
+        // materializadas — antes mandaba «la primera por
+        // creadoEn DESC» y una pausa vieja en curso podía
+        // quedar tapada por una programada recién creada.
+        _aprobada = pausasPorClienteCongelados(
+          [
+            for (final f in filas)
+              if (!f.materializada) f,
+          ],
+          ahoraHabana(),
+        )[widget.clienteId];
       });
     } else {
-      final v = await CongelacionesService.instance
-          .vigenteStaff(widget.clienteId);
+      final r = await CongelacionesService.instance
+          .vigenteStaffTri(widget.clienteId);
       if (!mounted) return;
-      setState(() => _vigenteStaff = v);
+      setState(() {
+        _errorCarga = !r.ok;
+        _vigenteStaff = r.datos;
+      });
     }
   }
 
@@ -207,6 +257,16 @@ class _SeccionCongelacionFichaState
                 : 'Congelación cerrada.',
             significado: SignificadoChip.exito);
         await _cargar();
+        // 1.39 (Argón M2-05): el cierre mueve el
+        // pagado_hasta EN EL SERVIDOR; sin avisar fuera, la
+        // insignia de la ficha seguía pintando el
+        // vencimiento viejo hasta salir y volver. Se
+        // notifica a la ficha y se dispara el pull para
+        // que espejo e insignia converjan ya.
+        widget.alCambiar?.call();
+        unawaited(SyncEngine.instance
+            .pull()
+            .then((_) {}, onError: (_) {}));
       } else {
         // SL-2 G03-11: antes esta rama pintaba res['error']
         // crudo en el snack; ahora pasa por la rama amable,
@@ -245,6 +305,17 @@ class _SeccionCongelacionFichaState
 
   Widget _contenido(BuildContext context) {
     final hoy = ahoraHabana();
+    // 1.39 (Argón M2-05): fallo de lectura ≠ «sin
+    // congelación»: error con reintento, nunca el vacío.
+    if (_errorCarga && !_cargandoCongelacion) {
+      return Tarjeta(
+        child: EstadoError(
+          titulo: 'No se pudo verificar la congelación',
+          detalle: 'Revisa la conexión y vuelve a intentarlo.',
+          onReintentar: _cargar,
+        ),
+      );
+    }
     if (_cargandoCongelacion &&
         _pendiente == null &&
         _aprobada == null &&
@@ -266,7 +337,9 @@ class _SeccionCongelacionFichaState
     }
     // Vista del dueño (espejo completo).
     if (AuthService().isOwner) {
-      if (_pendiente == null && _aprobada == null) {
+      if (_pendiente == null &&
+          _aprobada == null &&
+          _materializada == null) {
         return const SizedBox.shrink();
       }
       // 1.36 FICHA (136-227): la primitiva Tarjeta de la
@@ -310,7 +383,12 @@ class _SeccionCongelacionFichaState
                 Text(
                   '${_fmtF(_aprobada!.inicioEfectivo ?? _aprobada!.desde)}'
                   ' → ${_fmtF(_aprobada!.finEfectivo)}'
-                  '${_aprobada!.materializada ? ' · +${_aprobada!.diasMaterializados} días ya aplicados' : ' · su vigencia se extiende al terminar'}',
+                  // 1.39 (Argón M2-05): _aprobada NUNCA es
+                  // materializada (el selector las excluye):
+                  // sus días aún no están aplicados y se
+                  // extienden al terminar — sin promesas
+                  // cruzadas.
+                  ' · su vigencia se extiende al terminar',
                 ),
                 const SizedBox(height: AppEspacio.sm),
                 Align(
@@ -323,12 +401,7 @@ class _SeccionCongelacionFichaState
                         : () => _cerrar(_aprobada!.id,
                             inicio: _aprobada!.inicioEfectivo ??
                                 _aprobada!.desde,
-                            diasYaAplicados:
-                                _aprobada!.materializada
-                                    ? (_aprobada!
-                                            .diasMaterializados ??
-                                        0)
-                                    : 0),
+                            diasYaAplicados: 0),
                     // 136-533: mientras actúa, el botón
                     // enseña el progreso.
                     child: _actuando
@@ -347,6 +420,23 @@ class _SeccionCongelacionFichaState
                           )
                         : const Text('Cerrar ahora'),
                   ),
+                ),
+              ],
+              // 1.39 (Argón M2-05): la pausa materializada
+              // se enseña SOLO como información cuando no
+              // hay otra accionable: sus días YA están en
+              // el pagado_hasta — sin botón de cierre y sin
+              // promesa de devolución.
+              if (_aprobada == null && _materializada != null) ...[
+                if (_pendiente != null) const Divider(),
+                _cabeceraCongelacion('Congelación terminada · '
+                    'días aplicados'),
+                const SizedBox(height: AppEspacio.xs),
+                Text(
+                  '${_fmtF(_materializada!.inicioEfectivo ?? _materializada!.desde)}'
+                  ' → ${_fmtF(_materializada!.finEfectivo)}'
+                  ' · +${_materializada!.diasMaterializados} días '
+                  'ya aplicados a su vigencia',
                 ),
               ],
             ],
@@ -374,34 +464,40 @@ class _SeccionCongelacionFichaState
               // vista del dueño por su flag materializada.
               '${mat != null && mat > 0 ? ' · +$mat días ya aplicados' : ' · su vigencia se extiende al terminar'}',
             ),
-            const SizedBox(height: AppEspacio.sm),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.tonal(
-                // 1.37 (HOME-D2): tonal de verdad.
-                style: AppTema.estiloBotonTonal(context),
-                onPressed: _actuando
-                    ? null
-                    : () => _cerrar('${v['id']}',
-                        inicio: inicio, diasYaAplicados: mat ?? 0),
-                // 136-533: progreso mientras actúa.
-                child: _actuando
-                    ? const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2),
-                          ),
-                          SizedBox(width: AppEspacio.sm),
-                          Text('Cerrando…'),
-                        ],
-                      )
-                    : const Text('Cerrar ahora'),
+            // 1.39 (Argón M2-05): si la RPC devuelve una
+            // pausa ya materializada (días aplicados), no
+            // hay nada que cerrar: sin botón, como en la
+            // vista del dueño.
+            if (mat == null) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.tonal(
+                  // 1.37 (HOME-D2): tonal de verdad.
+                  style: AppTema.estiloBotonTonal(context),
+                  onPressed: _actuando
+                      ? null
+                      : () => _cerrar('${v['id']}',
+                          inicio: inicio, diasYaAplicados: 0),
+                  // 136-533: progreso mientras actúa.
+                  child: _actuando
+                      ? const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2),
+                            ),
+                            SizedBox(width: AppEspacio.sm),
+                            Text('Cerrando…'),
+                          ],
+                        )
+                      : const Text('Cerrar ahora'),
+                ),
               ),
-            ),
+            ],
           ],
       ),
     );

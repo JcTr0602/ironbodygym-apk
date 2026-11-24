@@ -986,6 +986,185 @@ String fmtMonto(dynamic m) {
   return '$signo$enteroFmt,$decS';
 }
 
+/// 1.39 (Argón M2-01): el monto CRUDO para precargar un
+/// campo EDITABLE: mismos centavos que [fmtMonto] pero SIN
+/// agrupar miles — el texto resultante siempre se puede
+/// volver a parsear con [parseMontoEditable]. Precargar
+/// con fmtMonto («2.000») y re-parsear como decimal
+/// convertía 2.000 CUP en 2.0 al editar un pago sin tocar
+/// el monto: corrupción de dinero cazada por Argón.
+String fmtMontoEditable(dynamic m) {
+  final num? entrada =
+      m is num ? m : (m is String ? num.tryParse(m.trim()) : null);
+  if (entrada == null) return '';
+  final v = entrada.toDouble();
+  if (v.isNaN || v.isInfinite) return '';
+  final centavos = (v * 100).round();
+  final signo = centavos < 0 ? '-' : '';
+  final absC = centavos.abs();
+  final entero = absC ~/ 100;
+  final dec = absC % 100;
+  if (dec == 0) return '$signo$entero';
+  var decS = dec.toString().padLeft(2, '0');
+  while (decS.endsWith('0')) {
+    decS = decS.substring(0, decS.length - 1);
+  }
+  return '$signo$entero,$decS';
+}
+
+/// 1.39 (Argón M2-10): los pagos de un cliente con la
+/// COLA fusionada. Un pago recién cobrado sin conexión
+/// vive solo en ops_queue (su fila de espejo nace con el
+/// pull): quien lee solo el espejo — como hacía el estado
+/// de cuenta con mirrorFiltrado — omite el pago que el
+/// pagado_hasta optimista ya refleja. La fusión sigue el
+/// patrón del lector de recibos: ops pago_mensual
+/// pendientes del cliente cuyo op_uuid aún no bajó al
+/// espejo, marcadas es_optimista.
+Future<List<Map<String, dynamic>>> pagosDeConCola(
+    int clienteId) async {
+  final espejo = await pagosDe(clienteId, limit: 100000);
+  final uuidsEspejo = <String>{
+    for (final p in espejo)
+      if (p['op_uuid'] != null) '${p['op_uuid']}',
+  };
+  final out = [...espejo];
+  for (final op in await LocalDb.instance.pendingOpsLectura()) {
+    if ('${op['tipo']}' != 'pago_mensual') continue;
+    if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+    try {
+      final payload =
+          jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      if (LocalDb.normalizarTelegramId(payload['cliente_id']) !=
+          clienteId) {
+        continue;
+      }
+      out.add({
+        ...payload,
+        'op_uuid': op['op_uuid'],
+        'es_optimista': true,
+        if ((payload['fecha'] as String? ?? '').length < 10 &&
+            '${op['creada_ts'] ?? ''}'.length >= 10)
+          'fecha': '${op['creada_ts']}'.substring(0, 10),
+      });
+    } catch (_) {}
+  }
+  // El mismo orden que pagosDe: día de negocio Habana
+  // descendente, desempate por id descendente.
+  out.sort((a, b) {
+    final da = fechaNegocioHabana('${a['fecha'] ?? ''}');
+    final db2 = fechaNegocioHabana('${b['fecha'] ?? ''}');
+    final c = db2.compareTo(da);
+    if (c != 0) return c;
+    return ((b['id'] as num?) ?? 0).compareTo((a['id'] as num?) ?? 0);
+  });
+  return out;
+}
+
+/// 1.39 (Argón M2-04): días que compra un pago según su
+/// período — espejo de `_dias_periodo` del servidor
+/// (mensual 30×meses, semanal 7, quincenal 15, diario 1,
+/// personalizado sus días). Tolerante: un período
+/// desconocido o unos días inválidos caen a la mensualidad
+/// en vez de reventar la ficha (el servidor levanta error;
+/// aquí el cálculo es un reflejo optimista local).
+int diasQueCompraPago(Map<String, dynamic> p) {
+  final mesesCrudo = (p['meses'] as num?)?.toInt() ?? 1;
+  final meses = mesesCrudo < 1 ? 1 : mesesCrudo;
+  switch ('${p['periodo'] ?? 'mensual'}') {
+    case 'semanal':
+      return 7;
+    case 'quincenal':
+      return 15;
+    case 'diario':
+      return 1;
+    case 'personalizado':
+      final d = (p['dias'] as num?)?.toInt();
+      return (d != null && d >= 1) ? d : 30 * meses;
+    default:
+      return 30 * meses;
+  }
+}
+
+/// 1.39 (Argón M2-04): la cadena canónica de pagado_hasta
+/// (la del servidor, `cadena_pagado_hasta`) replayada sobre
+/// filas de pagos LOCALES: orden (fecha, id); por pago,
+/// base explícita de la fila si la trae y si no
+/// max(cobertura acumulada, fecha); más los días de su
+/// período. La fecha de inscripción NO siembra (opción A
+/// de Jc, 2026-11-13). Los anulados no cuentan (el
+/// servidor los borra; aquí se excluyen por su marca).
+/// Null si no queda ningún pago vivo con fecha legible.
+String? cadenaPagadoHastaLocal(List<Map<String, dynamic>> pagos) {
+  String fechaDe(Map<String, dynamic> p) {
+    final f = '${p['fecha'] ?? ''}';
+    return f.length >= 10 ? f.substring(0, 10) : f;
+  }
+
+  final vivos = pagos
+      .where((p) => p['anulado'] != 1 && p['anulado'] != true)
+      .toList()
+    ..sort((a, b) {
+      final c = fechaDe(a).compareTo(fechaDe(b));
+      if (c != 0) return c;
+      return ((a['id'] as num?)?.toInt() ?? 0)
+          .compareTo((b['id'] as num?)?.toInt() ?? 0);
+    });
+  String? hasta;
+  for (final p in vivos) {
+    final f = fechaDe(p);
+    if (fechaIsoEstricta(f) == null) continue;
+    final baseCruda = '${p['base'] ?? ''}';
+    final baseExplicita =
+        baseCruda.length >= 10 ? baseCruda.substring(0, 10) : '';
+    final base = (baseExplicita.isNotEmpty &&
+            fechaIsoEstricta(baseExplicita) != null)
+        ? baseExplicita
+        : (hasta != null && hasta.compareTo(f) > 0 ? hasta : f);
+    hasta = sumarDiasIso(base, diasQueCompraPago(p));
+  }
+  return hasta;
+}
+
+/// 1.39 (Argón M2-04): tras encolar anular_pago /
+/// editar_pago, el espejo del pago ya refleja el cambio
+/// (reflejo atómico de queueOp) pero clientes.pagado_hasta
+/// quedaba FANTASMA hasta el pull: la ficha seguía «AL
+/// DÍA» y un cobro inmediato apilaba sobre el pago
+/// anulado. Esto recomputa el vencimiento local con la
+/// cadena canónica y lo escribe en el espejo del cliente;
+/// el pull posterior lo confirma o lo corrige. Devuelve
+/// el nuevo pagado_hasta (null = sin pagos vivos).
+Future<String?> recomputarPagadoHastaLocal(int clienteId) async {
+  final pagos = await pagosDe(clienteId, limit: 100000);
+  final hasta = cadenaPagadoHastaLocal(pagos);
+  if (hasta == null) {
+    await LocalDb.instance
+        .updateMirrorBasico(clienteId, {'pagado_hasta': null});
+  } else {
+    await LocalDb.instance.updateMirrorPagadoHasta(clienteId, hasta);
+  }
+  return hasta;
+}
+
+/// 1.39 (Argón M2-01): parseo inverso de [fmtMonto] /
+/// [fmtMontoEditable]. En el formato de la casa '.' agrupa
+/// miles y ',' es el decimal: «2.000» vale 2000 y
+/// «1.133,33» vale 1133.33. Un punto que NO agrupa en
+/// grupos de 3 se lee como decimal tecleado («2.5»).
+double? parseMontoEditable(String texto) {
+  var t = texto.trim();
+  if (t.isEmpty) return null;
+  if (t.contains(',')) {
+    t = t.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'^-?\d{1,3}(\.\d{3})+$').hasMatch(t)) {
+    t = t.replaceAll('.', '');
+  }
+  final v = double.tryParse(t);
+  if (v == null || !v.isFinite) return null;
+  return v;
+}
+
 /// v1.4.6: línea «Cobró: …» del historial de pagos de la ficha
 /// del cliente. `registrado_por` ya viaja en el espejo de pagos
 /// (también en las filas optimistas locales aún sin sincronizar).

@@ -493,6 +493,18 @@ class _TarjetaPlegableFichaState
 bool estadoSyncSinErrorHoja(SyncStatus s) =>
     s.lastError == null && s.avisoSyncCorto == null;
 
+/// 1.39 (Argón M2-11): el juicio de éxito de la hoja de
+/// error, UNIFICADO con el criterio que pinta el icono
+/// que la abre: sin error vivo, sin aviso persistido y
+/// sin variante de error del banner. Con solo
+/// [estadoSyncSinErrorHoja], una fase de error sin
+/// lastError (emisión ligera de progreso) hacía que la
+/// hoja declarara éxito mientras el banner seguía en
+/// error: dos superficies, dos verdades.
+bool estadoSyncSinErrorParaHoja(SyncStatus s) =>
+    estadoSyncSinErrorHoja(s) &&
+    varianteBannerDe(s) != VarianteBanner.error;
+
 /// ARGON-RESTO-A (A3): el cuerpo de la hoja «Error de
 /// sincronización» de la barra compacta. Enseña el
 /// DETALLE del error vigente — el mensaje y el «Qué
@@ -525,13 +537,23 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
   Future<void> _reintentar() async {
     if (_reintentando) return;
     setState(() => _reintentando = true);
-    await SyncEngine.instance.run();
-    if (!mounted) return;
-    if (estadoSyncSinErrorHoja(SyncEngine.instance.currentStatus)) {
-      Navigator.of(context).pop();
-      return;
+    // 1.39 (Argón M2-11): try/finally — si run() lanzara,
+    // el botón quedaba trabado en «Reintentando…» para
+    // siempre.
+    try {
+      await SyncEngine.instance.run();
+    } catch (_) {
+      // El motor ya publica su fallo en el estado vivo;
+      // la hoja lo pinta al salir del finally.
+    } finally {
+      if (mounted) {
+        if (estadoSyncSinErrorParaHoja(SyncEngine.instance.currentStatus)) {
+          Navigator.of(context).pop();
+        } else {
+          setState(() => _reintentando = false);
+        }
+      }
     }
-    setState(() => _reintentando = false);
   }
 
   @override
@@ -545,7 +567,10 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
         // H-09: estado limpio sin reintento en curso —
         // la hoja enseña el éxito, no el error que ya no
         // existe.
-        if (!_reintentando && estadoSyncSinErrorHoja(s)) {
+        // 1.39 (Argón M2-11): el juicio de éxito es el
+        // unificado (_sinErrorParaHoja), el mismo criterio
+        // del icono que abre la hoja.
+        if (!_reintentando && estadoSyncSinErrorParaHoja(s)) {
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -574,9 +599,17 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              err?.mensaje ??
-                  s.avisoSyncCorto ??
-                  'No se pudo sincronizar',
+              // 1.39 (Argón M2-11): durante el reintento, el
+              // cuerpo dice «Sincronizando…» — antes una
+              // emisión ligera del motor (sin error vivo ni
+              // aviso) lo dejaba caer al literal «No se pudo
+              // sincronizar» mientras el botón decía
+              // «Reintentando…»: la hoja se contradecía.
+              _reintentando
+                  ? 'Sincronizando…'
+                  : err?.mensaje ??
+                      s.avisoSyncCorto ??
+                      'No se pudo sincronizar',
               style: AppTexto.cuerpo,
             ),
             if (err != null && err.accionTexto.isNotEmpty) ...[
@@ -696,6 +729,99 @@ bool _subarbolDice(Widget w, String texto, [int profundidad = 0]) {
   return false;
 }
 
+/// v1.2.5: etiqueta legible del estado de incidencia.
+String _estadoIncidencia(Object? estado) {
+  return switch (estado) {
+    'pendiente' => 'Pendiente',
+    'en_revision' => 'En revisión',
+    'resuelta' => 'Resuelta',
+    // 1.36 H-C1 (136-477): un estado futuro no mapeado
+    // se lee legible (guiones a espacios y mayúscula
+    // inicial), no crudo con guion bajo.
+    _ => _estadoIncidenciaLegible(estado),
+  };
+}
+
+/// 1.36 H-C1 (136-477): fallback legible de un estado
+/// de incidencia no mapeado.
+String _estadoIncidenciaLegible(Object? estado) {
+  final s = '${estado ?? ''}'
+      .replaceAll('_', ' ')
+      .replaceAll('-', ' ')
+      .trim();
+  if (s.isEmpty) return 'Sin estado';
+  return s[0].toUpperCase() + s.substring(1);
+}
+
+/// 1.39 (Argón M2-07): la tarjeta de Incidencias de la
+/// ficha, con su estado de expansión PROPIO. Antes era una
+/// Tarjeta inline cuyo «expandir» mutaba un Set del State
+/// de la ficha sin entrar en la versión de
+/// CacheSeccionesFicha: la caché servía siempre la
+/// instancia colapsada y la fila no se expandía jamás.
+class TarjetaIncidenciasFicha extends StatefulWidget {
+  final List<Map<String, dynamic>> incidencias;
+  const TarjetaIncidenciasFicha({super.key, required this.incidencias});
+
+  @override
+  State<TarjetaIncidenciasFicha> createState() =>
+      _TarjetaIncidenciasFichaState();
+}
+
+class _TarjetaIncidenciasFichaState
+    extends State<TarjetaIncidenciasFicha> {
+  /// 1.36 H-B1 (136-476): filas de incidencia expandidas.
+  final Set<int> _expandidas = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final incidencias = widget.incidencias;
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Incidencias', style: AppTexto.titulo),
+          const SizedBox(height: AppEspacio.sm),
+          for (var k = 0; k < incidencias.length; k++)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              // 1.36 H-B1 (136-476): la fila se toca y
+              // EXPANDE — el texto completo se lee, no
+              // queda cortado a 2 líneas.
+              onTap: () => setState(() {
+                if (!_expandidas.remove(k)) {
+                  _expandidas.add(k);
+                }
+              }),
+              leading: Icon(
+                incidencias[k]['visibilidad'] == 'privada'
+                    ? Icons.lock_rounded
+                    : Icons.report_problem_rounded,
+                size: 20,
+                color: AppColores.textoSecundario(context),
+              ),
+              title: Text(
+                  '${incidencias[k]['descripcion'] ?? ''}',
+                  style: AppTexto.cuerpo,
+                  maxLines: _expandidas.contains(k) ? null : 2,
+                  overflow: _expandidas.contains(k)
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis),
+              subtitle: Text(
+                  // 1.25 T117 (F1-43): sin trocear antes de
+                  // fmtFecha (que ya tolera cortos): un
+                  // creada_en raro lanzaba RangeError en
+                  // pleno build.
+                  '${_estadoIncidencia(incidencias[k]['estado'])} · ${fmtFecha(incidencias[k]['creada_en'] as String?)}',
+                  style: AppTexto.secundario),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class FichaScreen extends StatefulWidget {
   final int clienteId;
 
@@ -804,7 +930,11 @@ class _FichaScreenState extends State<FichaScreen> {
   // tarjeta de medidas (antes la tarjeta reescaneaba el
   // espejo entero por su cuenta: dos escaneos completos
   // por apertura de ficha, R3M4-H6).
-  List<Map<String, dynamic>> _medicionesFicha = const [];
+  // 1.39 (Argón M2-08): anulable a propósito — null = la
+  // lectura de mediciones FALLÓ y la tarjeta de medidas
+  // debe cargar por sí misma (y enseñar su propio estado);
+  // una lista vacía afirmaría «Sin medidas» sin saberlo.
+  List<Map<String, dynamic>>? _medicionesFicha;
   // 1.28 (M4-B4): fecha de la medición más reciente (de
   // cualquier métrica) para el pendiente «sin medición».
   DateTime? _ultimaMedicionFecha;
@@ -812,9 +942,6 @@ class _FichaScreenState extends State<FichaScreen> {
   List<Map<String, dynamic>> _suplementos = [];
   // v1.2.5 (#10): incidencias relacionadas con el cliente.
   List<Map<String, dynamic>> _incidencias = [];
-
-  /// 1.36 H-B1 (136-476): filas de incidencia expandidas.
-  final Set<int> _incidenciasExpandidas = {};
   File? _foto;
 
   /// Etapa 4 · F2: generación de la foto mostrada. La carga en
@@ -835,6 +962,10 @@ class _FichaScreenState extends State<FichaScreen> {
   // enviado a la papelera desde otro equipo dejaba la
   // ficha girando para siempre, como si la app se trabara.
   bool _cargaLocalTerminada = false;
+  // 1.39 (Argón M2-08): la carga local FALLÓ (BD ilegible):
+  // la ficha pinta error + «Reintentar», no el esqueleto
+  // eterno ni vacíos falsos.
+  bool _errorCargaFicha = false;
   // v1.3.3 (Argón spec 2): regalo de cumpleaños del año en curso, si ya
   // se otorgó. Candado anual + botón "Reenviar WhatsApp".
   Map<String, dynamic>? _regaloAnio;
@@ -978,8 +1109,42 @@ class _FichaScreenState extends State<FichaScreen> {
       _pestanasVisitadasFicha.add(i);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _alMoverScrollFicha();
+      if (!mounted) return;
+      // 1.39 (Argón M2-06, residual): si la lista de la
+      // pestaña nueva aún no tiene clientes en este frame
+      // (primera visita: nace perezosa), la reevaluación
+      // se reintenta un frame más — sin el reintento, la
+      // compacta heredada sobrevivía sobre una pestaña
+      // que estaba arriba del todo.
+      if (!_scrollActivo.hasClients) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _alMoverScrollFicha();
+        });
+        return;
+      }
+      _alMoverScrollFicha();
     });
+  }
+
+  /// 1.39 (Argón M2-06, residual): tocar la barra compacta
+  /// DESPLIEGA la cabecera completa. La regla de scroll
+  /// (CAMPO 1.39) la mantiene plegada en pestañas cortas
+  /// para no caer en la cinta sin fin, pero el usuario no
+  /// tenía ninguna puerta manual para recuperar Editar /
+  /// Vender sin cambiar de pestaña: el toque sube la
+  /// lista arriba del todo — donde la propia regla
+  /// sostiene la cabecera desplegada — y la despliega.
+  void _desplegarCabeceraFicha() {
+    if (!_cabeceraCompacta) return;
+    setState(() => _cabeceraCompacta = false);
+    final activo = _scrollActivo;
+    if (activo.hasClients && activo.offset > 0.5) {
+      activo.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   /// 1.28 (M4-B1/B4/C3): desplaza la ficha hasta la sección
@@ -1042,7 +1207,25 @@ class _FichaScreenState extends State<FichaScreen> {
     }
   }
 
+  /// 1.39 (Argón M2-08): la carga de la ficha ya no puede
+  /// morir en silencio: cualquier fallo de la cadena local
+  /// (BD bloqueada o corrupta) dejaba el esqueleto girando
+  /// para siempre. La envoltura registra y levanta el
+  /// estado de error; el build pinta EstadoError con
+  /// «Reintentar».
   Future<void> _cargar() async {
+    try {
+      await _cargarInterno();
+      if (mounted && _errorCargaFicha) {
+        setState(() => _errorCargaFicha = false);
+      }
+    } catch (e) {
+      AppLog.error('ficha', 'cargar_fallo', d: '$e');
+      if (mounted) setState(() => _errorCargaFicha = true);
+    }
+  }
+
+  Future<void> _cargarInterno() async {
     final gen = ++_cargaGen;
     final c = await clientePorId(widget.clienteId);
     // G#16 (Hy4): UNA sola lectura de pagos, sin recorte:
@@ -1127,13 +1310,17 @@ class _FichaScreenState extends State<FichaScreen> {
     // reescanea el espejo) y de ella sale la fecha de la
     // medición más reciente para «qué le falta».
     ({double peso, double? delta, String fecha})? ultimaMedida;
-    var medicionesFicha = <Map<String, dynamic>>[];
+    // 1.39 (Argón M2-08): si la lectura falla, queda null
+    // (no []): la tarjeta de medidas recibe null y carga
+    // por sí misma en vez de afirmar «Sin medidas».
+    List<Map<String, dynamic>>? medicionesFicha;
     DateTime? ultimaMedicionFecha;
     try {
-      medicionesFicha =
+      final lista =
           await medicionesClienteLocal(widget.clienteId);
-      ultimaMedida = resumenUltimaMedida(medicionesFicha);
-      for (final m in medicionesFicha) {
+      medicionesFicha = lista;
+      ultimaMedida = resumenUltimaMedida(lista);
+      for (final m in lista) {
         final f =
             DateTime.tryParse('${m['fecha_medicion'] ?? ''}');
         if (f != null &&
@@ -3420,6 +3607,10 @@ class _FichaScreenState extends State<FichaScreen> {
         tipo: 'anular_pago',
         payload: {'pago_id': pagoId, 'motivo': motivo},
       );
+      // 1.39 (Argón M2-04): sin esto, el pagado_hasta del
+      // espejo quedaba fantasma hasta el pull y la ficha
+      // seguía «AL DÍA» por el pago anulado.
+      await recomputarPagadoHastaLocal(widget.clienteId);
       if (!mounted) return;
       mostrarSnack(context, 'Pago anulado', significado: SignificadoChip.exito);
       _cargar();
@@ -3434,7 +3625,11 @@ class _FichaScreenState extends State<FichaScreen> {
     final datos = await showDialog<Map<String, String>>(
       context: context,
       builder: (ctx) => _DialogoEditarPagoFicha(
-        montoInicial: fmtMonto(p['monto']),
+        // 1.39 (Argón M2-01): el monto inicial viaja CRUDO,
+        // sin agrupar miles — precargar «2.000» (fmtMonto)
+        // y re-parsearlo como decimal dejaba el pago en
+        // 2.0 CUP al editar sin tocar el monto.
+        montoInicial: fmtMontoEditable(p['monto']),
         fechaInicial: fechaCrudaP.length >= 10
             ? fechaCrudaP.substring(0, 10)
             : fechaCrudaP,
@@ -3442,8 +3637,9 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (datos == null || !mounted) return;
-    final monto =
-        double.tryParse(datos['monto']!.replaceAll(',', '.'));
+    // 1.39 (Argón M2-01): parseo de la casa — '.' agrupa
+    // miles y ',' es el decimal (parseMontoEditable).
+    final monto = parseMontoEditable(datos['monto']!);
     final fecha = datos['fecha']!.trim();
     final motivo = (datos['motivo'] ?? '').trim();
     // SL-2 G03-9: la validación es la del selector (fecha
@@ -3492,6 +3688,9 @@ class _FichaScreenState extends State<FichaScreen> {
         'motivo': motivo,
       },
     );
+    // 1.39 (Argón M2-04): la fecha editada también mueve
+    // la cadena: recomputo local del vencimiento.
+    await recomputarPagadoHastaLocal(widget.clienteId);
     if (!mounted) return;
     mostrarSnack(context, 'Corrección guardada', significado: SignificadoChip.exito);
     _cargar();
@@ -3749,23 +3948,27 @@ class _FichaScreenState extends State<FichaScreen> {
                               ),
                             ),
                           // 1.37 (CAMPO-G5): la barra fija
-                          // reparte la acción del momento:
-                          // «Conciliar» sigue mandando SOLA
-                          // cuando toca (dinero cobrado y sin
-                          // verificar — su prioridad no se
-                          // toca); en el resto, el primario es
-                          // «Cobrar» SIEMPRE, también con el
-                          // cliente vencido, y la renovación
-                          // rápida queda como secundaria junto
-                          // a él en ese estado. Hasta la 1.36
+                          // reparte la acción del momento y
+                          // la renovación rápida queda como
+                          // secundaria junto a «Cobrar» con el
+                          // cliente vencido. Hasta la 1.36
                           // el vencido SOLO tenía «Renovar»
                           // (atajo de mensual en efectivo) y
                           // el cobro completo — transferencia,
                           // semana, quincena, otro monto — no
                           // tenía botón en su ficha.
+                          // 1.39 (Argón M2-03): con una
+                          // transferencia por conciliar, la
+                          // barra pintaba SOLO «Conciliar» y
+                          // «Cobrar» desaparecía de la ficha
+                          // entera — contra la Decisión 1 de
+                          // la casa («Cobrar» es el primario
+                          // de la ficha SIEMPRE). Hoy
+                          // «Conciliar» va de SECUNDARIO junto
+                          // a «Cobrar», como «Renovar»;
                           // accionDelMomentoFicha se conserva
-                          // intacta y sigue decidiendo la
-                          // prioridad de conciliar.
+                          // intacta y sigue decidiendo cuándo
+                          // toca conciliar.
                           if (accionDelMomentoFicha(
                                 esCasa: esCasa,
                                 vencido: vencido,
@@ -3776,14 +3979,30 @@ class _FichaScreenState extends State<FichaScreen> {
                                 sinAcceso: false,
                               ) ==
                               'conciliar')
-                            SizedBox(
-                              width: double.infinity,
-                              child: BotonPrimario(
-                                  texto: 'Conciliar',
-                                  icono: Icons.fact_check_rounded,
-                                  onPressed: () =>
-                                      _conciliarDesdeHistorial(
-                                          _ultimaTransferenciaPorConciliar!)),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: BotonPrimario(
+                                      texto: 'Cobrar',
+                                      icono: Icons.payments_rounded,
+                                      onPressed: _pagar),
+                                ),
+                                const SizedBox(width: AppEspacio.sm),
+                                IntrinsicWidth(
+                                  child: ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(
+                                            minWidth: 136),
+                                    child: BotonSecundario(
+                                        texto: 'Conciliar',
+                                        icono:
+                                            Icons.fact_check_rounded,
+                                        onPressed: () =>
+                                            _conciliarDesdeHistorial(
+                                                _ultimaTransferenciaPorConciliar!)),
+                                  ),
+                                ),
+                              ],
                             )
                           else
                             Row(
@@ -3860,14 +4079,26 @@ class _FichaScreenState extends State<FichaScreen> {
           // sola voz de sync fuera de la zona de identidad.
           const SizedBox.shrink(),
           Expanded(
-            child: c == null && !_cargaLocalTerminada
-                // 1.30 (Oleada D6, UI130-22): la primera
-                // carga de la ficha enseña su esqueleto
-                // (cabecera + tarjetas), no un spinner.
-                ? const SkeletonFicha()
-                : c == null
-                    ? _clienteNoEncontrado()
-                    : Column(
+            child: _errorCargaFicha
+                // 1.39 (Argón M2-08): la carga falló — ni
+                // esqueleto eterno ni «no encontrado» falso:
+                // error con reintento.
+                ? EstadoError(
+                    titulo: 'No se pudo cargar la ficha',
+                    detalle:
+                        'La base de datos local no respondió. '
+                        'Tus datos no se han perdido: vuelve a '
+                        'intentarlo.',
+                    onReintentar: _cargar,
+                  )
+                : c == null && !_cargaLocalTerminada
+                    // 1.30 (Oleada D6, UI130-22): la primera
+                    // carga de la ficha enseña su esqueleto
+                    // (cabecera + tarjetas), no un spinner.
+                    ? const SkeletonFicha()
+                    : c == null
+                        ? _clienteNoEncontrado()
+                        : Column(
                         children: [
                           // Cabecera de la ficha (foto, nombre,
                           // estado y la fila Editar/Vender): no
@@ -4175,10 +4406,15 @@ class _FichaScreenState extends State<FichaScreen> {
       color: Theme.of(context).cardColor,
       borderRadius: BorderRadius.circular(AppRadio.lg),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-        child: Row(
+      // 1.39 (Argón M2-06, residual): la barra entera es
+      // tocable y despliega la cabecera (el icono de sync
+      // conserva su toque propio, que gana en su zona).
+      child: InkWell(
+        onTap: _desplegarCabeceraFicha,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+          child: Row(
                 children: [
                   AvatarCliente(
                     nombre: nombre,
@@ -4336,6 +4572,7 @@ class _FichaScreenState extends State<FichaScreen> {
                   // 136-195: sin segunda acción primaria
                   // (vive en la barra fija inferior).
                 ],
+          ),
         ),
       ),
     );
@@ -5052,6 +5289,13 @@ class _FichaScreenState extends State<FichaScreen> {
                         key: _claveSeccionMedidas,
                         clienteId: widget.clienteId,
                         medidasIniciales: _medicionesFicha,
+                        // 1.39 (Argón M2-14): al registrar
+                        // una medida, la ficha recarga (su
+                        // «Última medida» y el chip de «Qué
+                        // le falta» son estado suyo).
+                        onMedidaRegistrada: () {
+                          if (mounted) _cargar();
+                        },
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
@@ -5073,66 +5317,18 @@ class _FichaScreenState extends State<FichaScreen> {
                         SeccionFotosProgresoNube(
                             clienteId: widget.clienteId),
                       // v1.2.5 (#10): incidencias relacionadas con el cliente.
+                      // 1.39 (Argón M2-07): tarjeta con estado
+                      // PROPIO — la expansión vivía en el State
+                      // de la ficha pero NO en la versión de
+                      // CacheSeccionesFicha: la caché servía
+                      // siempre la instancia colapsada y tocar
+                      // una fila no expandía nada (puerta
+                      // muerta). Con estado propio, su setState
+                      // reconstruye la tarjeta sin pasar por la
+                      // caché de secciones.
                       if (_incidencias.isNotEmpty) ...[
-                        Tarjeta(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                  'Incidencias',
-                                  style: AppTexto.titulo),
-                              const SizedBox(
-                                  height: AppEspacio.sm),
-                              for (var k = 0;
-                                  k < _incidencias.length;
-                                  k++)
-                                ListTile(
-                                  dense: true,
-                                  contentPadding:
-                                      EdgeInsets.zero,
-                                  // 1.36 H-B1 (136-476): la
-                                  // fila se toca y EXPANDE —
-                                  // el texto completo se lee,
-                                  // no queda cortado a 2 líneas.
-                                  onTap: () => setState(() {
-                                    if (!_incidenciasExpandidas
-                                        .remove(k)) {
-                                      _incidenciasExpandidas.add(k);
-                                    }
-                                  }),
-                                  leading: Icon(
-                                    _incidencias[k]['visibilidad'] == 'privada'
-                                        ? Icons.lock_rounded
-                                        : Icons.report_problem_rounded,
-                                    size: 20,
-                                    color: AppColores.textoSecundario(context),
-                                  ),
-                                  title: Text(
-                                      '${_incidencias[k]['descripcion'] ?? ''}',
-                                      style:
-                                          AppTexto.cuerpo,
-                                      maxLines: _incidenciasExpandidas
-                                              .contains(k)
-                                          ? null
-                                          : 2,
-                                      overflow: _incidenciasExpandidas
-                                              .contains(k)
-                                          ? TextOverflow.visible
-                                          : TextOverflow.ellipsis),
-                                  subtitle: Text(
-                                      // 1.25 T117 (F1-43): sin
-                                      // trocear antes de fmtFecha
-                                      // (que ya tolera cortos):
-                                      // un creada_en raro lanzaba
-                                      // RangeError en pleno build.
-                                      '${_estadoIncidencia(_incidencias[k]['estado'])} · ${fmtFecha(_incidencias[k]['creada_en'] as String?)}',
-                                      style: AppTexto
-                                          .secundario),
-                                ),
-                            ],
-                          ),
-                        ),
+                        TarjetaIncidenciasFicha(
+                            incidencias: _incidencias),
                         const SizedBox(
                             height: AppEspacio.md),
                       ],
@@ -5158,6 +5354,13 @@ class _FichaScreenState extends State<FichaScreen> {
                       // solo ve la ventana, nunca el motivo).
                       SeccionCongelacionFicha(
                         clienteId: widget.clienteId,
+                        // 1.39 (Argón M2-05): al cerrar una
+                        // pausa, la ficha recarga (la
+                        // insignia y el badge dependen del
+                        // pagado_hasta que el cierre mueve).
+                        alCambiar: () {
+                          if (mounted) _cargar();
+                        },
                       ),
                       const SizedBox(height: AppEspacio.md),
                       // 1.30 (§14): las marcas que el
@@ -5629,32 +5832,9 @@ class _FichaScreenState extends State<FichaScreen> {
   }
 
   /// Iniciales para el placeholder de foto.
-  /// v1.2.5: etiqueta legible del estado de incidencia.
-  String _estadoIncidencia(Object? estado) {
-    return switch (estado) {
-      'pendiente' => 'Pendiente',
-      'en_revision' => 'En revisión',
-      'resuelta' => 'Resuelta',
-      // 1.36 H-C1 (136-477): un estado futuro no mapeado
-      // se lee legible (guiones a espacios y mayúscula
-      // inicial), no crudo con guion bajo.
-      _ => _estadoIncidenciaLegible(estado),
-    };
-  }
 
   /// Bloque 1: barra del mes pagado (del último pago al
   /// vencimiento). Si no hay fechas válidas, no ocupa espacio.
-
-  /// 1.36 H-C1 (136-477): fallback legible de un estado
-  /// de incidencia no mapeado.
-  static String _estadoIncidenciaLegible(Object? estado) {
-    final s = '${estado ?? ''}'
-        .replaceAll('_', ' ')
-        .replaceAll('-', ' ')
-        .trim();
-    if (s.isEmpty) return 'Sin estado';
-    return s[0].toUpperCase() + s.substring(1);
-  }
 
 
   /// Fila de información con icono.
@@ -6060,7 +6240,11 @@ class _DialogoEditarClienteState extends State<_DialogoEditarCliente> {
                     color: AppColores.textoSecundario(context)),
                 onPressed: () async {
                   final tel = await widget.alElegirDeContactos(context);
-                  if (tel != null && tel.isNotEmpty) {
+                  // 1.39 (Argón M2-15): sin la guarda de
+                  // mounted, cerrar el diálogo con el
+                  // selector de contactos abierto lanzaba
+                  // setState() tras dispose al volver.
+                  if (mounted && tel != null && tel.isNotEmpty) {
                     setState(() => _telefonoCtrl.text = tel);
                   }
                 },

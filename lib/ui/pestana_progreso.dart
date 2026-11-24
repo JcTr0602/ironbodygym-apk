@@ -211,7 +211,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         'brazo_cm': m['brazo_cm'],
         'muslo_cm': m['muslo_cm'],
         'notas': null,
-        'registrado_por': '',
+        // 1.39 (Argón M2-16b): la fila del espejo SÍ trae
+        // quién registró; fijarlo a '' borraba el autor
+        // en la vía local (la vía RPC sí lo conservaba).
+        'registrado_por': '${r['registrado_por'] ?? ''}',
         // 1.23 AT-03: created_at = el instante real de
         // creación (creada_ts de la op / created_at del
         // espejo) si viene; la fecha plana solo como
@@ -822,9 +825,12 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     } catch (e) {
       AppLog.error('progreso', 'guardar_medicion_fallo', d: '$e');
       if (mounted) {
+        // 1.39 (Argón M2-16b): el error amable de la casa,
+        // como en la vía de ops — antes TODO fallo de la
+        // RPC (también un 400 de permiso/validación) se
+        // atribuía a «la conexión».
         mostrarSnack(context,
-            'No se pudo guardar la medición. Revisa la '
-            'conexión e inténtalo de nuevo.',
+            'No se pudo guardar la medición: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
     }
@@ -908,9 +914,10 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
     } catch (e) {
       AppLog.error('progreso', 'eliminar_medicion_fallo', d: '$e');
       if (mounted) {
+        // 1.39 (Argón M2-16b): idem guardar — error
+        // amable, no «la conexión» para todo.
         mostrarSnack(context,
-            'No se pudo eliminar la medición. Revisa la '
-            'conexión e inténtalo de nuevo.',
+            'No se pudo eliminar la medición: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
     }

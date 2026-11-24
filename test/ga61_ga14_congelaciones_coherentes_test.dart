@@ -211,10 +211,17 @@ void main() {
 
     test('dueño: la línea de aplicados sigue decidiendo por '
         'el flag materializada (sin tocar)', () {
-      expect(
-          ficha,
-          contains(
-              r"_aprobada!.materializada ? ' · +${_aprobada!.diasMaterializados} días ya aplicados'"));
+      // ACTUALIZADO por Argón M2-05 (1.39, con constancia):
+      // la adjudicación M2-05 movió la decisión — la
+      // aprobada ACCIONABLE nunca es materializada (el
+      // selector las excluye) y su línea es fija de
+      // extensión; la pausa materializada se pinta en su
+      // propio bloque informativo con sus días aplicados.
+      // El contrato viejo fijaba la forma sustituida.
+      expect(ficha,
+          contains("' · su vigencia se extiende al terminar'"));
+      expect(ficha, contains('_materializada!.diasMaterializados'));
+      expect(ficha, contains('ya aplicados a su vigencia'));
     });
 
     test('Congelados: el mapa se llena con el selector '

@@ -411,16 +411,21 @@ void main() {
             'arrastrar sobre su superficie desplazable');
   });
 
+  // 1.39 (Argón M2-16a): el rótulo buscado es
+  // «Mensualidad» — la tarjeta pinta esa palabra (Decisión
+  // de vocabulario de la casa); el test buscaba
+  // «Membresía» y fallaba contra código correcto. Era un
+  // fallo del TEST, no de la UI.
   testWidgets(
       'CAMPO 15:07 · «Pagos y Notas» abre con su información '
-      'principal: el Historial primero y la Membresía '
+      'principal: el Historial primero y la Mensualidad '
       'después de las notas, sin repetir la cabecera',
       (tester) async {
     await montarFicha(tester);
     // Al abrir, la Membresía NO está: ya no abre la
     // pestaña (en la base era el primer bloque y se
     // construía de inmediato).
-    expect(find.text('Membresía'), findsNothing,
+    expect(find.text('Mensualidad'), findsNothing,
         reason: 'la Membresía ya no abre la pestaña: '
             'vive más abajo, tras las notas');
     // Lo que la cabecera ya afirma no se repite: al
@@ -460,7 +465,7 @@ void main() {
           find.text('Información personal').evaluate().isNotEmpty) {
         saltoInfo = s;
       }
-      if (find.text('Membresía').evaluate().isNotEmpty) {
+      if (find.text('Mensualidad').evaluate().isNotEmpty) {
         saltoMembresia = s;
         break;
       }

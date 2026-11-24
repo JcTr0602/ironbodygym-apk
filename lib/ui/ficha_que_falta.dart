@@ -116,6 +116,15 @@ class SeccionQueFaltaFicha extends StatefulWidget {
 }
 
 class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
+  /// 1.39 (Argón M2-09): «verificando» es un estado LOCAL
+  /// con fin garantizado: se apaga al COMPLETAR la carga
+  /// (whenComplete), salga bien o mal. Antes se derivaba
+  /// de `!cache.cargado`: si la carga fallaba (instalación
+  /// nueva sin foto persistida + sin conexión), cargado
+  /// quedaba en false y el spinner «Verificando acceso…»
+  /// se quedaba fijo para siempre.
+  bool _verificandoAccesoLocal = false;
+
   @override
   void initState() {
     super.initState();
@@ -127,8 +136,11 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
     if (widget.puedeGestionarAcceso &&
         AuthService().isOwner &&
         !AccesoAppCache.instance.cargado) {
-      AccesoAppCache.instance.cargar().then((_) {
-        if (mounted) setState(() {});
+      _verificandoAccesoLocal = true;
+      AccesoAppCache.instance.cargar().whenComplete(() {
+        if (mounted) {
+          setState(() => _verificandoAccesoLocal = false);
+        }
       });
     }
   }
@@ -153,9 +165,12 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
     // verificación de acceso, un chip NO accionable lo dice
     // («Verificando acceso…»); la aparición de los chips se
     // anima con AnimatedSize (el Column va envuelto abajo).
+    // 1.39 (Argón M2-09): manda la bandera local (con fin
+    // garantizado), no el `cargado` de la caché, que un
+    // fallo deja en false para siempre.
     final verificandoAcceso = widget.puedeGestionarAcceso &&
         AuthService().isOwner &&
-        !AccesoAppCache.instance.cargado;
+        _verificandoAccesoLocal;
     if (pendientes.isEmpty && !verificandoAcceso) {
       return const SizedBox.shrink();
     }
