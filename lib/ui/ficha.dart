@@ -5190,6 +5190,13 @@ class _FichaScreenState extends State<FichaScreen> {
                       // solo ve la ventana, nunca el motivo).
                       SeccionCongelacionFicha(
                         clienteId: widget.clienteId,
+                        // 1.39 (Argón M2-05): al cerrar una
+                        // pausa, la ficha recarga (la
+                        // insignia y el badge dependen del
+                        // pagado_hasta que el cierre mueve).
+                        alCambiar: () {
+                          if (mounted) _cargar();
+                        },
                       ),
                       const SizedBox(height: AppEspacio.md),
                       // 1.30 (§14): las marcas que el
