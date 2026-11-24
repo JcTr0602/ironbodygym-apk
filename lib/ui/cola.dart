@@ -1317,6 +1317,9 @@ class _ColaScreenState extends State<ColaScreen> {
   }
 
   Future<void> _cargarInterno() async {
+    // 1.39 (G15-04): contador de subconsultas de lectura
+    // fallidas de ESTA carga; >0 => «Sin verificar».
+    var lecturasFallidas = 0;
     // Corrección A4-D2: la foto de internet se refresca en
     // segundo plano (nunca se espera antes de pintar: la
     // cola es 100 % local); cuando aterriza, las filas se
@@ -1350,9 +1353,6 @@ class _ColaScreenState extends State<ColaScreen> {
     } catch (_) {
       lecturasFallidas++;
     }
-    // 1.39 (G15-04): contador de subconsultas de lectura
-    // fallidas de ESTA carga; >0 => «Sin verificar».
-    var lecturasFallidas = 0;
     final det = await SyncEngine.instance.detalle();
     // Yunque B (YB-SYNC-01/02): el estado de la BAJADA de
     // este teléfono (tabla atascada sin verificar y tabla
