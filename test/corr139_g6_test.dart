@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/auth.dart';
 import 'package:ironbody_gym/perfil.dart';
 import 'package:ironbody_gym/ui/pin_lock.dart';
 
@@ -41,5 +42,22 @@ void main() {
             'diálogos de confirmación');
     expect(find.textContaining('necesitarás tu contraseña'),
         findsOneWidget);
+  });
+
+  testWidgets(
+      'nº38 · signOut sin servidor: termina acotado y la '
+      'sesión local queda cerrada', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    expect(AuthService().session, isNotNull);
+    final reloj = Stopwatch()..start();
+    await tester.runAsync(() => AuthService().signOut());
+    reloj.stop();
+    expect(AuthService().session, isNull,
+        reason: 'aunque el servidor no responda (127.0.0.1:9), '
+            'el cierre local se completa por el respaldo');
+    expect(reloj.elapsed, lessThan(const Duration(seconds: 30)),
+        reason: 'reintento acotado con timeout: el cierre no '
+            'queda esperando al servidor para siempre');
   });
 }

@@ -915,10 +915,27 @@ class AuthService {
     // borró y la purga ya corrió; sin esto, la excepción
     // dejaba al usuario atrapado en la pantalla de bloqueo
     // con un PIN que ya no existe.
-    try {
-      await _c.auth.signOut();
-    } catch (e) {
-      AppLog.error('auth', 'signout_remoto_fallo', d: '$e');
+    //
+    // 1.39 (corr139-g6 nº38): el cierre ya NO depende de que
+    // el servidor responda. El signOut remoto no tenía
+    // timeout: con la red COLGADA (sin error, sin respuesta)
+    // el catch de abajo nunca corría y «Cerrar sesión»
+    // esperaba para siempre. Ahora cada intento remoto va
+    // acotado a 12 s con UN reintento acotado; si la red
+    // sigue sin responder, manda el respaldo local.
+    var remotoOk = false;
+    for (var intento = 1; intento <= 2 && !remotoOk; intento++) {
+      try {
+        await _c.auth
+            .signOut()
+            .timeout(const Duration(seconds: 12));
+        remotoOk = true;
+      } catch (e) {
+        AppLog.error('auth', 'signout_remoto_fallo',
+            d: 'intento $intento: $e');
+      }
+    }
+    if (!remotoOk) {
       // 1.38 (ARGON-137 B9): el signOut global revoca en
       // el servidor ANTES de limpiar lo local; si la red
       // lo tumba, gotrue aborta y la sesión PERSISTIDA
@@ -928,7 +945,9 @@ class AuthService {
       // sale de memoria y del almacenamiento aunque la
       // revocación remota no haya podido completarse.
       try {
-        await _c.auth.signOut(scope: SignOutScope.local);
+        await _c.auth
+            .signOut(scope: SignOutScope.local)
+            .timeout(const Duration(seconds: 12));
       } catch (e2) {
         AppLog.error('auth', 'signout_local_fallo', d: '$e2');
       }
