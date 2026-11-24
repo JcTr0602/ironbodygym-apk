@@ -94,8 +94,23 @@ class CentroSyncScreen extends StatefulWidget {
   State<CentroSyncScreen> createState() => _CentroSyncScreenState();
 }
 
+/// 1.39 (G15-07, pata de puertas): las puertas de
+/// herramientas del Centro que un no-dueño puede ver.
+/// «Salud» y «Taller del espejo» son pantallas solo del
+/// dueño (ellas mismas se autoprotegen con «Solo el
+/// dueño»): enseñarlas a un entrenador era crear puertas
+/// muertas. PURA.
+List<String> puertasHerramientasSync({required bool esDueno}) => [
+      if (esDueno) 'Salud',
+      if (esDueno) 'Taller del espejo',
+      'Bajada completa',
+      'Cola',
+    ];
+
 class _CentroSyncScreenState extends State<CentroSyncScreen> {
   bool _cargando = true;
+  // 1.39 (G15-07): rol de la sesión para las puertas.
+  bool _esDueno = false;
   // 1.36 H-C2 (136-894): una corrida manual en curso —
   // el botón se apaga mientras corre.
   bool _sincronizando = false;
@@ -126,6 +141,11 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
 
   Future<void> _cargar() async {
     final esAdmin = AuthService().isAdmin;
+    try {
+      _esDueno = AuthService().isOwner;
+    } catch (_) {
+      _esDueno = false;
+    }
     final tablas = SyncEngine.tablasEspejoActivasParaRol(esAdmin);
     var corridas = <CorridaSync>[];
     var locales = <String, int?>{};
@@ -603,16 +623,21 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
       children: [
         const Text('Herramientas', style: AppTexto.subtitulo),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            puerta(Icons.health_and_safety_rounded, 'Salud',
-                () => _ir(const SaludSyncScreen())),
-            const SizedBox(width: 8),
-            puerta(Icons.build_rounded, 'Taller del espejo',
-                () => _ir(const SeccionDiagnosticoScreen())),
-          ],
-        ),
-        const SizedBox(height: 8),
+        // 1.39 (G15-07): «Salud»/«Taller» solo existen para
+        // el dueño; sin la fila, su espacio se colapsa.
+        if (puertasHerramientasSync(esDueno: _esDueno)
+            .contains('Salud')) ...[
+          Row(
+            children: [
+              puerta(Icons.health_and_safety_rounded, 'Salud',
+                  () => _ir(const SaludSyncScreen())),
+              const SizedBox(width: 8),
+              puerta(Icons.build_rounded, 'Taller del espejo',
+                  () => _ir(const SeccionDiagnosticoScreen())),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
         Row(
           children: [
             puerta(Icons.download_rounded, 'Bajada completa',
