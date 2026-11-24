@@ -68,6 +68,16 @@ String tituloDeOp(Map<String, dynamic> op) {
 /// FotosColaService procesa la cola completa sin mirar
 /// el sello — ocultar una foto a una cuenta nunca
 /// detiene su subida.
+/// 1.39 (G15-04, pura): ¿la carga de la Cola quedó «sin
+/// verificar»? Basta UNA subconsulta de lectura fallida
+/// (o el fallo del filtro de protegidos) para que los
+/// ceros pintados no sean hechos y la pantalla lo diga.
+bool colaLecturaSinVerificar({
+  required int lecturasFallidas,
+  required bool filtroProtegidosFallo,
+}) =>
+    lecturasFallidas > 0 || filtroProtegidosFallo;
+
 bool fotoVisibleParaActor(Map<String, dynamic> foto,
     {required bool esDueno, required int? miTelegramId}) {
   if (esDueno) return true;
@@ -1044,6 +1054,11 @@ class _ColaScreenState extends State<ColaScreen> {
   // carga. Se repone en cada _cargar: si la consulta
   // vuelve, la pastilla vuelve a decir la verdad.
   bool _fotosSinVerificar = false;
+  // 1.39 (G15-04): alguna subconsulta de lectura de la
+  // última carga falló: los ceros que deja no son hechos.
+  // El héroe pinta «Sin verificar» en vez de la calma de
+  // «Todo al día» (ver colaLecturaSinVerificar).
+  bool _lecturaSinVerificar = false;
   // 1.29 (Oleada 6, FA-06): desglose por autor de las
   // pendientes globales en la vista del DUEÑO (la cifra
   // de cabecera sigue siendo el total global) y el
@@ -1272,7 +1287,12 @@ class _ColaScreenState extends State<ColaScreen> {
     var fallidas = _fallidas;
     try {
       fallidas = await LocalDb.instance.opsFallidas();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
+    // 1.39 (G15-04): contador de subconsultas de lectura
+    // fallidas de ESTA carga; >0 => «Sin verificar».
+    var lecturasFallidas = 0;
     final det = await SyncEngine.instance.detalle();
     // Yunque B (YB-SYNC-01/02): el estado de la BAJADA de
     // este teléfono (tabla atascada sin verificar y tabla
@@ -1291,7 +1311,9 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       fotosIncError =
           await LocalDb.instance.fotosIncidenciasEnError();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.37 (ASYNC-04): incidencias locales en error de
     // subida. Tolerante como las demás: si la lectura falla
     // se conserva la lista de la carga anterior (nunca un
@@ -1300,13 +1322,17 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       incLocalesError =
           await LocalDb.instance.incidenciasLocalesEnError();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // A-03 (1.21): comprobantes de pago en error.
     var compError = <Map<String, dynamic>>[];
     try {
       compError =
           await ComprobantesService.instance.comprobantesEnError();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.37 (ASYNC-06, SYNC-05d): filtro de autor para el
     // no-dueño sobre comprobantes y fotos de incidencias,
     // con el mismo criterio que las ops (esOpMia) y las
@@ -1333,7 +1359,9 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       compPendientes =
           await LocalDb.instance.contarComprobantesPendientes();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.29 (Oleada 6, D-A3): las filas vivas de la cola se
     // leen UNA vez, con el sello de autor (v68), y de ahí
     // salen contadores y detalle. Antes los contadores eran
@@ -1405,7 +1433,9 @@ class _ColaScreenState extends State<ColaScreen> {
         );
         filasFotos = [...filasFotos, ...hermanas];
       }
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     if (_esDueno) {
       // El dueño ve el total global, como siempre.
       // 1.35 (SP-05): conteos POR FOTO (estado conjunto del
@@ -1430,7 +1460,9 @@ class _ColaScreenState extends State<ColaScreen> {
           await LocalDb.instance.conteoPendientesPorTipo();
       masAntiguaIso =
           await LocalDb.instance.isoOpPendienteMasAntigua();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.29 (Oleada 6, FA-06): en la vista del DUEÑO, el
     // desglose por autor de las pendientes GLOBALES (la
     // cifra de cabecera NO cambia: sigue siendo el total
@@ -1472,7 +1504,9 @@ class _ColaScreenState extends State<ColaScreen> {
             }
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        lecturasFallidas++;
+      }
     }
     // Ronda 17 M6-H1: un no-dueño solo ve sus ops (y el banner
     // cuenta solo lo suyo: exacto si la lista no se truncó en 30).
@@ -1579,7 +1613,9 @@ class _ColaScreenState extends State<ColaScreen> {
         );
         totalPendientesFinal = propias.total;
         desgloseFinal = propias.porTipo;
-      } catch (_) {}
+      } catch (_) {
+        lecturasFallidas++;
+      }
       // Yunque 4 (L7-3): la antigüedad de la más antigua y
       // las retenidas que alimentan la tarjeta, el aviso de
       // 6 h y el botón «Subir ahora» también son DEL AUTOR:
@@ -1597,7 +1633,9 @@ class _ColaScreenState extends State<ColaScreen> {
           esMia: (o) => esOpMia(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
-      } catch (_) {}
+      } catch (_) {
+        lecturasFallidas++;
+      }
     }
     // Yunque 3 (K7-1): los conteos del héroe (error/enviada)
     // salen de la BD, no de _ops truncada. Para el dueño son
@@ -1615,7 +1653,9 @@ class _ColaScreenState extends State<ColaScreen> {
       );
       heroErrorOps = hero.error;
       heroEnLimbo = hero.enviada;
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.35 (CAMPO-9): el detalle se agrupa por foto y cada
     // foto se identifica por el nombre de su entidad.
     final fotosGrupos = agruparFotosCola(fotosVisibles);
@@ -1630,6 +1670,9 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosSubiendo = fSub;
         _fotosError = fErr;
         _fotosSinVerificar = filtroProtegidosFallo;
+        _lecturaSinVerificar = colaLecturaSinVerificar(
+            lecturasFallidas: lecturasFallidas,
+            filtroProtegidosFallo: filtroProtegidosFallo);
         _fotosGrupos = fotosGrupos;
         _nombresFotos = nombresFotos;
         _fotosIncError = fotosIncError;
@@ -3917,7 +3960,7 @@ class _ColaScreenState extends State<ColaScreen> {
       iconoEstado = Icons.help_outline_rounded;
       titulo = 'Sin confirmar';
       subtitulo = 'Aún no se ha sincronizado en este teléfono';
-    } else if (_fotosSinVerificar) {
+    } else if (_fotosSinVerificar || _lecturaSinVerificar) {
       // 1.38 (ARGON-137 B1): la tarjeta de Fotos dice «Sin
       // verificar» (la consulta de clientes protegidos
       // falló y las fotos no se pudieron filtrar): el
@@ -3931,8 +3974,10 @@ class _ColaScreenState extends State<ColaScreen> {
       cifraHeroe = null;
       iconoEstado = Icons.visibility_off_outlined;
       titulo = 'Sin verificar';
-      subtitulo =
-          'Las fotos no se pudieron verificar en esta carga';
+      subtitulo = _fotosSinVerificar
+          ? 'Las fotos no se pudieron verificar en esta carga'
+          : 'Alguna lectura de la cola falló en esta carga: '
+              'toca la tarjeta de fotos o desliza para reintentar';
     } else {
       estadoSync = 'ok';
       colorEstado = AppColores.exito;
