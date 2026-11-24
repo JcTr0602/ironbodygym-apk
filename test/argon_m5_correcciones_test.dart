@@ -12,6 +12,7 @@ import 'package:ironbody_gym/adelantos.dart';
 import 'package:ironbody_gym/cierre_automatico.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/nomina_calc.dart';
+import 'package:ironbody_gym/nomina_bonos.dart';
 import 'package:ironbody_gym/nomina_foto.dart';
 import 'package:ironbody_gym/nomina_precalc.dart';
 import 'package:ironbody_gym/tiempo.dart';
@@ -366,6 +367,94 @@ void main() {
       // 23:30Z = 19:30 habaneras (UTC-4 en octubre).
       expect(lista.single.aperturaEn.hour, 19);
       expect(lista.single.aperturaEn.minute, 30);
+    });
+  });
+
+  group('M5-13 bonos: descartar rechazados y personas '
+      'bloqueadas', () {
+    test('puro: una op eliminar RECHAZADA también oculta la '
+        'fila del espejo', () {
+      final fusion = fusionarBonosNomina(
+        espejo: [
+          {
+            'bono_uuid': 'b1',
+            'mes': '2026-10',
+            'entrenador': 'duany',
+            'monto': 500,
+            'nota': 'x',
+            'creado_en': '2026-10-05T10:00:00-05:00',
+          },
+        ],
+        opsPendientes: const [],
+        opsRechazadas: [
+          {
+            'tipo': kTipoOpEliminarBonoNomina,
+            'payload': jsonEncode({'bono_uuid': 'b1'}),
+          },
+        ],
+      );
+      // Sin la corrección, la rama de rechazadas solo
+      // procesaba registrar y el bono «borrado» resucitaba.
+      expect(fusion, isEmpty);
+    });
+
+    test('descartarRechazado hace desaparecer la fila '
+        'rechazada de la lectura', () async {
+      await _abrirDbVacia();
+      final d = await LocalDb.instance.db;
+      await d.insert('ops_queue', {
+        'op_uuid': 'op-bono-rechazado',
+        'tipo': kTipoOpRegistrarBonoNomina,
+        'payload': jsonEncode({
+          'bono_uuid': 'bx',
+          'mes': '2026-10',
+          'entrenador': 'duany',
+          'monto': 500,
+          'nota': 'x',
+          'creado_en': '2026-10-05T10:00:00-05:00',
+        }),
+        'estado': 'rechazada',
+        'creada_ts': 1,
+      });
+      var bonos =
+          await BonosNominaService.instance.leerBonos('2026-10');
+      expect(bonos, hasLength(1));
+      expect(bonos.single['rechazado'], isTrue);
+      await BonosNominaService.instance.descartarRechazado('bx');
+      bonos =
+          await BonosNominaService.instance.leerBonos('2026-10');
+      // Sin la corrección no existía forma de quitarla: el
+      // eliminar encolaba contra un uuid sin espejo.
+      expect(bonos, isEmpty);
+    });
+
+    test('la foto de nómina excluye a la persona bloqueada',
+        () async {
+      await _abrirDbVacia();
+      final d = await LocalDb.instance.db;
+      await d.insert('meta', {
+        'k': 'usuarios_apk',
+        'v': jsonEncode([
+          {
+            'id': 'u1',
+            'username': 'duany@ironbody.gym',
+            'nombre': 'Duany',
+            'telegram_id': 111,
+            'bloqueado': true,
+          },
+          {
+            'id': 'u2',
+            'username': 'gabriel@ironbody.gym',
+            'nombre': 'Gabriel',
+            'telegram_id': 222,
+          },
+        ]),
+      });
+      final foto = await fotoNominaMes('2026-10');
+      // Sin la corrección, el bloqueado seguía en el mapa
+      // de personas de la foto (y en su neto del dueño).
+      expect(foto.personas.keys, isNot(contains('duany')));
+      expect(foto.personas.keys, contains('gabriel'));
     });
   });
 }

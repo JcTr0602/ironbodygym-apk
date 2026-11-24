@@ -585,9 +585,16 @@ class _NominaScreenState extends State<NominaScreen> {
     _operando = true;
     // Panel Zen pieza 1 (MEDIO): guarda liberada en finally.
     try {
-      // Fase A 2026-10-25 (A4): encola la eliminación; la
-      // lectura fusionada lo oculta al instante.
-      await BonosNominaService.instance.eliminar(id);
+      // 1.39 (Argón M5-13a): una fila RECHAZADA no tiene
+      // espejo que borrar: se descarta su op muerta en vez
+      // de encolar un eliminar contra un uuid inexistente.
+      if (fila?['rechazado'] == true) {
+        await BonosNominaService.instance.descartarRechazado(id);
+      } else {
+        // Fase A 2026-10-25 (A4): encola la eliminación; la
+        // lectura fusionada lo oculta al instante.
+        await BonosNominaService.instance.eliminar(id);
+      }
       final pref = hoyHabanaIso().substring(0, 7);
       final actualizados =
           await BonosNominaService.instance.leerBonos(pref);

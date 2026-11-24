@@ -327,6 +327,14 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
   try {
     // 4ª#4: se consume la precarga única de usuarios_apk.
     for (final m in usuariosApk) {
+      // 1.39 (Argón M5-13c): una fila BLOQUEADA no entra en
+      // el mapa de personas: un entrenador bloqueado seguía
+      // contando para el neto del dueño (y un reemplazo con
+      // el mismo nombre heredaba su cadena de deuda). Los
+      // demás listados de personas ya filtran bloqueado.
+      if (m['bloqueado'] == true || m['bloqueado'] == 1) {
+        continue;
+      }
       // #6 (Argón nómina): llave única (antes filtro
       // estricto aquí y contains en comisiones).
       // Argón Dinero #8: respaldo por NOMBRE si el
