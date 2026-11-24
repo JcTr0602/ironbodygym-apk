@@ -349,6 +349,9 @@ class _NominaScreenState extends State<NominaScreen> {
         deuda: deuda,
         neto: neto,
         liquidada: liquidada,
+        // 1.39 (Argón M5-10): el sello de la imagen honra
+        // el estado de sync ya calculado para el mes.
+        pendienteSync: _nominaPendienteSyncMes[ent] ?? false,
       );
     }
     // 1.36 CAMPO C-2: la individual se queda con la fila

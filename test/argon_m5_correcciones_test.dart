@@ -12,8 +12,10 @@ import 'package:ironbody_gym/adelantos.dart';
 import 'package:ironbody_gym/cierre_automatico.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/nomina_calc.dart';
+import 'package:flutter/material.dart';
 import 'package:ironbody_gym/nomina_bonos.dart';
 import 'package:ironbody_gym/nomina_foto.dart';
+import 'package:ironbody_gym/ui/cierre_nomina_imagen.dart';
 import 'package:ironbody_gym/nomina_precalc.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/turnos_resolucion.dart';
@@ -455,6 +457,40 @@ void main() {
       // de personas de la foto (y en su neto del dueño).
       expect(foto.personas.keys, isNot(contains('duany')));
       expect(foto.personas.keys, contains('gabriel'));
+    });
+  });
+
+  group('M5-10 sello de la imagen según sync', () {
+    testWidgets(
+        'liquidada con la op aún en cola: «Pendiente de '
+        'sincronizar», no el verde consumado', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ImagenCierreNomina(
+            mesEtiqueta: 'Octubre de 2026',
+            generadoEtiqueta: 'hoy',
+            filas: [
+              FilaCierreNomina(
+                nombre: 'Duany',
+                base: 30000,
+                bono: 0,
+                comision: 0,
+                adelantos: 0,
+                deuda: 0,
+                neto: 30000,
+                liquidada: true,
+                pendienteSync: true,
+              ),
+            ],
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Pendiente de sincronizar'),
+          findsOneWidget);
+      expect(find.text('✓ Liquidada'), findsNothing);
     });
   });
 }

@@ -61,6 +61,21 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   String _pref = '';
   int _clientesPagados = 0;
   int _tarifa = 150;
+
+  /// 1.39 (Argón M5-10): los importes de la FOTO de
+  /// liquidación del mes en curso, si el mes ya se liquidó.
+  /// Con foto, la vista previa se compone de sus cifras
+  /// congeladas — no del conteo vivo, que puede moverse
+  /// tras la liquidación y contradecir el recibo ya pagado.
+  ({
+    double? base,
+    double? tarifa,
+    double bonos,
+    double comisiones,
+    double adelantos,
+    double deudaEntrante,
+    double? neto
+  })? _impFotoMes;
   int _dosis = 0;
   double _comision = 0;
   // #1 (Argón nómina + decisión Jc): el entrenador SÍ ve sus
@@ -462,10 +477,29 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         }
       }
     } catch (_) {}
+    // 1.39 (Argón M5-10): la foto de liquidación del mes en
+    // curso, si existe: sus importes mandan en la vista
+    // previa (ver _impFotoMes).
+    ({
+      double? base,
+      double? tarifa,
+      double bonos,
+      double comisiones,
+      double adelantos,
+      double deudaEntrante,
+      double? neto
+    })? impFotoMes;
+    try {
+      final snapMes = await AdelantosService.instance
+          .snapshotNomina(pref, entrenadorId: miId, telegramId: tid);
+      impFotoMes =
+          AdelantosService.importesDeFotoLiquidacion(snapMes);
+    } catch (_) {}
     // 1.36 H-B3 (136-798): una carga superada no pinta.
     if (!mounted || gen != _genCarga) return;
     setState(() {
       _miId = miId;
+      _impFotoMes = impFotoMes;
       _porConfirmar = porConfirmar;
       _ultimaConfirmada = ultimaConfirmada;
       _pref = pref;
@@ -489,10 +523,24 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     });
   }
 
-  double get _base => _clientesPagados * _tarifa.toDouble();
+  // 1.39 (Argón M5-10): con foto de liquidación del mes,
+  // base/comisión/neto salen de la foto, no del conteo vivo.
+  double get _base =>
+      _impFotoMes?.base ?? _clientesPagados * _tarifa.toDouble();
+  double get _comisionVista => _impFotoMes?.comisiones ?? _comision;
   double get _adelantosMes => _libro?.adelantos ?? 0;
   double get _deudaEntrante => _libro?.deudaEntrante ?? 0;
   double get _neto {
+    final imp = _impFotoMes;
+    if (imp != null) {
+      if (imp.neto != null) return imp.neto! < 0 ? 0 : imp.neto!;
+      final n = (imp.base ?? _base) +
+          imp.comisiones +
+          imp.bonos -
+          imp.adelantos -
+          imp.deudaEntrante;
+      return n < 0 ? 0 : n;
+    }
     final n =
         _base + _comision + _bonosMes - _adelantosMes - _deudaEntrante;
     return n < 0 ? 0 : n;
@@ -509,7 +557,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         clientesPagados: _clientesPagados,
         tarifa: _tarifa,
         dosis: _dosis,
-        comision: _comision,
+        comision: _comisionVista,
         bonos: _bonosMes,
         adelantosMes: _adelantosMes,
         deudaEntrante: _deudaEntrante,
@@ -870,6 +918,20 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                 children: [
                   Text('Vista previa — mes $_pref',
                       style: AppTexto.subtitulo),
+                  // 1.39 (Argón M5-10): con el mes liquidado,
+                  // la tarjeta lo dice: las cifras son las de
+                  // la foto de la liquidación, no un conteo
+                  // vivo que pueda moverse después.
+                  if (_impFotoMes != null)
+                    Padding(
+                      padding:
+                          const EdgeInsets.only(top: AppEspacio.xs),
+                      child: Text(
+                        'Mes liquidado: las cifras son las de la liquidación.',
+                        style: AppTexto.cuerpo
+                            .copyWith(color: AppColores.exito),
+                      ),
+                    ),
                   const SizedBox(height: AppEspacio.sm),
                   // 1.36 H-B3 (136-803): la vista previa
                   // lleva el sufijo CUP en sus importes,
@@ -893,10 +955,15 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // cuatro siempre, también en «0 CUP». Con el
                   // libro en fallo la línea NO es un cero: es
                   // un «—» que avisa, y se queda.
-                  if (_comision != 0)
-                    _linea('Comisión dosis',
-                        '$_dosis dosis · ${fmtMonto(_comision)} CUP',
-                        color: colorCifraNomina(_comision)),
+                  if (_comisionVista != 0)
+                    _linea(
+                        'Comisión dosis',
+                        // Con foto no hay conteo de dosis
+                        // congelado: solo el importe.
+                        _impFotoMes != null
+                            ? '${fmtMonto(_comisionVista)} CUP'
+                            : '$_dosis dosis · ${fmtMonto(_comisionVista)} CUP',
+                        color: colorCifraNomina(_comisionVista)),
                   // 1.36 H-B3 (136-799): Bonos con el
                   // formato CON SIGNO de la cara del dueño
                   // — el '+' fijo pintaba «+-500» con un
@@ -976,7 +1043,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                   // compartida con la Nómina del dueño
                   // (BarraComposicionNomina).
                   BarraComposicionNomina(
-                    bruto: _base + _comision + _bonosMes,
+                    bruto: _base + _comisionVista + _bonosMes,
                     neto: _neto,
                     descuentos: _adelantosMes + _deudaEntrante,
                   ),

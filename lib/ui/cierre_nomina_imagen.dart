@@ -40,6 +40,7 @@ class FilaCierreNomina {
     required this.deuda,
     required this.neto,
     required this.liquidada,
+    this.pendienteSync = false,
   });
 
   final String nombre;
@@ -50,6 +51,12 @@ class FilaCierreNomina {
   final double deuda;
   final double neto;
   final bool liquidada;
+
+  /// 1.39 (Argón M5-10): la liquidación existe SOLO en este
+  /// teléfono (su op sigue en cola): el sello no puede decir
+  /// «✓ Liquidada» como un hecho consumado — dice
+  /// «Pendiente de sincronizar».
+  final bool pendienteSync;
 }
 
 /// Yunque R5-M8-2: el total «A PAGAR» de la imagen excluye
@@ -291,7 +298,9 @@ class ImagenCierreNomina extends StatelessWidget {
         ('Adelantos', '−${fmtMonto(f.adelantos)} CUP'),
       if (f.deuda != 0) ('Deuda', '−${fmtMonto(f.deuda)} CUP'),
     ];
-    final colorEstado = f.liquidada
+    // 1.39 (Argón M5-10): liquidada pero aún en cola = ámbar
+    // y «Pendiente de sincronizar», no el verde consumado.
+    final colorEstado = f.liquidada && !f.pendienteSync
         ? const Color(0xFF4ADE80)
         : const Color(0xFFFBBF24);
     return Column(
@@ -319,7 +328,11 @@ class ImagenCierreNomina extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadio.circular),
               ),
               child: Text(
-                f.liquidada ? '✓ Liquidada' : 'Sin liquidar',
+                f.liquidada
+                    ? (f.pendienteSync
+                        ? 'Pendiente de sincronizar'
+                        : '✓ Liquidada')
+                    : 'Sin liquidar',
                 style: TextStyle(
                   color: colorEstado,
                   fontSize: 11.5,
