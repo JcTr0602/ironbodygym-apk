@@ -15,6 +15,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
+import 'package:workmanager/workmanager.dart';
 import 'localdb.dart';
 import 'app_log.dart';
 import 'auth.dart';
@@ -223,6 +224,14 @@ enum ResultadoVinculacion { vinculada, superada, espejoSinEntidad }
 class FotosColaService {
   FotosColaService._();
   static final FotosColaService instance = FotosColaService._();
+
+  /// 1.39 (fotos-inscripción, T3): gancho del despertador de
+  /// diferidas — en producción es null y
+  /// [_programarDespertadorDiferidas] registra el one-off
+  /// real de WorkManager; los tests lo sustituyen para
+  /// observar la programación sin canal de plataforma.
+  @visibleForTesting
+  static Future<void> Function(Duration espera)? despertadorParaTest;
 
   /// v1.3.3 (Argón): lee user_id/telegram_id sin romper si procesarCola()
   /// corre en el isolate del Foreground Service o en un test donde
@@ -1428,7 +1437,77 @@ class FotosColaService {
         [workerId],
       );
     }
+    // 1.39 (fotos-inscripción, T3): si el ciclo deja filas
+    // diferidas (candado, backoff de red, gracia B-17), se
+    // deja puesto su despertador — ver el método.
+    await _programarDespertadorDiferidas(db);
     return subidas;
+  }
+
+  /// 1.39 (fotos-inscripción, T3): DESPERTADOR propio de
+  /// las diferidas. Hasta la 1.38, una fila diferida
+  /// (candado +2 min, backoff de red, gracia de huérfana
+  /// +2 h) solo volvía a intentarse si OTRO ciclo corría
+  /// tras su vencimiento — y los ciclos son escasos: el
+  /// Foreground Service se detiene en cuanto nada es
+  /// «reclamable» (una fila en backoff no lo es) y nadie
+  /// lo despertaba al vencer; quedaban el timer de UI de
+  /// 60 min y la periódica de 1 h, que en horario de gym
+  /// la Regla de Hierro cerraba casi siempre (informe
+  /// 139_fotos_lentas §3-T3: drenajes en ráfaga de
+  /// madrugada, esperas de 8-55 h). Ahora, al cerrar cada
+  /// ciclo que tuvo el lease, se registra un one-off de
+  /// WorkManager para el vencimiento MÁS TEMPRANO entre
+  /// las filas 'pendiente' con diferimiento futuro: al
+  /// vencer, el dispatcher de fondo corre el push y la
+  /// fila se reclama en su hora, sin depender de que la
+  /// cola de ops esté vacía en el instante exacto de un
+  /// ciclo ajeno. ExistingWorkPolicy.update: reprogramar
+  /// en cada ciclo no duplica despertadores. La Regla de
+  /// Hierro no se toca: el ciclo despertado la reaplica
+  /// por iteración como cualquier otro.
+  Future<void> _programarDespertadorDiferidas(Database db) async {
+    try {
+      // SA-04: el vencimiento se compara por epoch
+      // (instante), no como texto ISO (doctrina del
+      // archivo).
+      final r = await db.rawQuery(
+          "SELECT MIN(CAST(strftime('%s', proximo_intento_en) "
+          "AS INTEGER)) AS prox FROM fotos_cola "
+          "WHERE estado = 'pendiente' AND intentos < 5 "
+          "AND proximo_intento_en IS NOT NULL");
+      final prox = (r.first['prox'] as num?)?.toInt();
+      if (prox == null) return; // nada diferido: sin despertador
+      final ahoraEpoch =
+          ahoraUtcReal().millisecondsSinceEpoch ~/ 1000;
+      final esperaSeg = prox - ahoraEpoch;
+      if (esperaSeg <= 0) {
+        // Ya venció: es reclamable y la reclaman los
+        // ciclos normales (FGS/timer); un despertador en
+        // el pasado no aporta.
+        return;
+      }
+      final espera = Duration(seconds: esperaSeg);
+      final gancho = despertadorParaTest;
+      if (gancho != null) {
+        await gancho(espera);
+        return;
+      }
+      await Workmanager().registerOneOffTask(
+        'ironbody-fotos-despertador',
+        'subirPendientes',
+        initialDelay: espera,
+        constraints: Constraints(networkType: NetworkType.connected),
+        existingWorkPolicy: ExistingWorkPolicy.update,
+      );
+      AppLog.info('fotos', 'despertador_diferidas',
+          d: 'one-off en ${espera.inMinutes} min para el '
+              'vencimiento más temprano');
+    } catch (_) {
+      // Sin segundo plano no se rompe nada: quedan el
+      // timer de 60 min, la periódica de 1 h y el próximo
+      // uso de la app, como hasta ahora.
+    }
   }
 
   /// v1.2.9: sube una foto real vía TUS/PUT. Correcciones Gemini:
