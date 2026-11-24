@@ -40,6 +40,17 @@ import 'reparar_sync_screen.dart';
     hayTablasEnRojo:
         d.tablas.any((t) => t.estado == SemaforoTabla.rojo),
     trabajoFueraCola: d.trabajoFueraCola,
+    // 1.39 (G15-02 + GS-07 nº 6): divergentes, atrasadas
+    // y sin leer también vetan el «Todo subió». Con el
+    // manifiesto sin leer, su conteo de divergentes no
+    // es un hecho: manda el «sin verificar».
+    divergentes: d.manifiestoSinLeer ? 0 : d.divergentes,
+    hayTablasAtrasadas:
+        d.tablas.any((t) => t.estado == SemaforoTabla.ambar),
+    hayTablasSinLeer: d.tablas.any(
+            (t) => t.estado == SemaforoTabla.sinLeer) ||
+        d.sinVerificar.isNotEmpty,
+    manifiestoSinLeer: d.manifiestoSinLeer,
   );
   switch (estado) {
     case EstadoSaludSync.todoSubio:
@@ -64,6 +75,13 @@ import 'reparar_sync_screen.dart';
             'sincronización de este teléfono. Revisa el '
             'semáforo de abajo.',
       );
+    case EstadoSaludSync.atrasado:
+      return (
+        tipo: TipoAviso.aviso,
+        texto: 'Hay tablas atrasadas: este teléfono aún no '
+            'bajó todo lo del servidor. Revisa el semáforo '
+            'de abajo.',
+      );
     case EstadoSaludSync.fallo:
       final partes = <String>[
         if ((d.fallidas ?? 0) > 0)
@@ -74,6 +92,10 @@ import 'reparar_sync_screen.dart';
           'quedan ${d.trabajoFueraCola} '
               '${d.trabajoFueraCola == 1 ? 'elemento' : 'elementos'} '
               'por atender fuera de la cola de subida',
+        if (!d.manifiestoSinLeer && d.divergentes > 0)
+          '${d.divergentes} '
+              '${d.divergentes == 1 ? 'tabla no coincide' : 'tablas no coinciden'} '
+              'con el servidor',
         if (d.tablas.any((t) => t.estado == SemaforoTabla.rojo))
           'hay tablas en rojo en el semáforo',
       ];
