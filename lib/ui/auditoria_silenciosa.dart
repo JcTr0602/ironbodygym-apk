@@ -8,6 +8,7 @@ import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import '../turno_service.dart';
+import '../turnos_resolucion.dart' show cierreCorrespondeApertura;
 import 'app_bar.dart';
 import 'auditoria.dart' show descripcionOp;
 import 'auditoria_persona.dart';
@@ -74,6 +75,55 @@ String huellaCasoAnomalia(String tipo, String idFuente) =>
 /// había podido revisar: «limpio» y «no pude revisar»
 /// eran indistinguibles.
 enum EstadoDetector { ok, fallo, parcial }
+
+/// 1.39 (G11-03): alcance REAL de la revisión, rotulado en la
+/// pantalla: los turnos cortos se cruzan con los espejos de
+/// apertura/cierre de TODOS los teléfonos; las ediciones de
+/// pagos solo se pueden ver en la cola de ESTE teléfono (las
+/// ops ajenas nunca bajan aquí). Sin este rótulo, el verde
+/// «Sin anomalías» declaraba una cobertura que no existía.
+const alcanceAuditoriaSilenciosa =
+    'Alcance de la revisión: turnos cortos de este teléfono '
+    'y de los demás (espejos de apertura y cierre); ediciones '
+    'de pagos solo de este teléfono.';
+
+/// 1.39 (G11-03): turnos cortos detectados cruzando los
+/// ESPEJOS de apertura y cierre (todos los teléfonos): pares
+/// apertura↔cierre que se corresponden y cuya duración es
+/// menor que [umbralMin]. Las filas sin hora legible en
+/// alguno de los dos extremos se saltan (no se inventa una
+/// duración). PURO.
+List<Map<String, dynamic>> turnosCortosDeEspejos({
+  required List<Map<String, dynamic>> aperturas,
+  required List<Map<String, dynamic>> cierres,
+  required int umbralMin,
+}) {
+  final out = <Map<String, dynamic>>[];
+  for (final a in aperturas) {
+    final ap = parseParedHabana('${a['hora_apertura'] ?? ''}');
+    if (ap == null) continue;
+    for (final c in cierres) {
+      if (!cierreCorrespondeApertura(c, a)) continue;
+      final ci = parseParedHabana('${c['hora_cierre'] ?? ''}');
+      if (ci == null) continue;
+      final min = ci.difference(ap).inMinutes;
+      if (min >= 0 && min < umbralMin) {
+        out.add({
+          'minutos': min,
+          'turno': '${a['turno'] ?? c['turno'] ?? '?'}',
+          'fecha': '${a['fecha_turno'] ?? c['fecha'] ?? ''}',
+          'turno_id': '${a['turno_id'] ?? c['turno_id'] ?? ''}',
+          'telegram_id': a['telegram_id'] ?? c['telegram_id'],
+          'nombre': '${a['entrenador_nombre'] ?? ''}',
+          'hora_apertura': '${a['hora_apertura'] ?? ''}',
+          'hora_cierre': '${c['hora_cierre'] ?? ''}',
+        });
+      }
+      break; // un cierre por apertura
+    }
+  }
+  return out;
+}
 
 /// Nombre legible de cada detector para el aviso de
 /// «No se pudo revisar X».
@@ -288,6 +338,43 @@ class _AuditoriaSilenciosaScreenState
         ));
       }
     }
+    // 1.39 (G11-03): cruce con los espejos de apertura y
+    // cierre de los DEMÁS teléfonos (antes el detector solo
+    // veía la tabla local `turnos` de este aparato y declaraba
+    // «Sin anomalías» a ciegas del resto del staff).
+    var espejosOk = true;
+    try {
+      final aperturas =
+          await LocalDb.instance.allMirror('turnos_apertura');
+      final cierres = await LocalDb.instance.allMirror('turnos_cierre');
+      final yaVistos = <String>{
+        for (final caso in _casos)
+          if (caso.tipo == 'turno_corto') caso.idFuente,
+      };
+      for (final t in turnosCortosDeEspejos(
+          aperturas: aperturas,
+          cierres: cierres,
+          umbralMin: _Umbrales.turnoCortoMin)) {
+        final idFuente = '${t['turno_id'] ?? ''}';
+        if (idFuente.isNotEmpty && yaVistos.contains(idFuente)) {
+          continue; // el mismo turno ya salió de la tabla local
+        }
+        _casos.add(_Caso(
+          'turno_corto',
+          'Turno de ${t['minutos']} min (${t['turno']})',
+          '${(t['nombre'] as String).isNotEmpty ? t['nombre'] : _nombreEntrenador(t['telegram_id'])} · '
+              'apertura ${horaCorta('${t['hora_apertura']}')} · '
+              'cierre ${horaCorta('${t['hora_cierre']}')}',
+          '${t['fecha'] ?? ''}',
+          idFuente: idFuente,
+          telegramId: (t['telegram_id'] as num?)?.toInt() ??
+              int.tryParse('${t['telegram_id'] ?? ''}'),
+        ));
+      }
+    } catch (_) {
+      espejosOk = false;
+    }
+    if (!espejosOk) return EstadoDetector.parcial;
     return turnos.length >= 100
         ? EstadoDetector.parcial
         : EstadoDetector.ok;
@@ -483,8 +570,10 @@ class _AuditoriaSilenciosaScreenState
               ? const EstadoVacio(
                   icono: Icons.verified_rounded,
                   titulo: 'Sin anomalías',
-                  subtitulo:
-                      'No se detectaron patrones sospechosos.',
+                  // G11-03: el verde declara su ALCANCE —
+                  // qué se miró y qué no se puede ver aquí.
+                  subtitulo: 'No se detectaron patrones '
+                      'sospechosos. $alcanceAuditoriaSilenciosa',
                 )
               : _casos.isEmpty
                   // D-B3-04: sin casos pero con detectores
