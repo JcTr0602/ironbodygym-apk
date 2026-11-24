@@ -119,6 +119,18 @@ List<Map<String, dynamic>> fusionarBonosNomina({
       if (uuid.isNotEmpty) eliminados.add(uuid);
     } catch (_) {}
   }
+  // 1.39 (Argón M5-13b): una op eliminar RECHAZADA también
+  // alimenta `eliminados` — la intención del dueño quedó
+  // registrada y la fila no debe resucitar en la lista solo
+  // porque su eliminación salió de pendientes sin aplicarse.
+  for (final op in opsRechazadas) {
+    if (op['tipo'] != kTipoOpEliminarBonoNomina) continue;
+    try {
+      final p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      final uuid = '${p['bono_uuid'] ?? ''}';
+      if (uuid.isNotEmpty) eliminados.add(uuid);
+    } catch (_) {}
+  }
   for (final op in opsPendientes) {
     if (op['tipo'] != kTipoOpRegistrarBonoNomina) continue;
     try {
@@ -305,6 +317,27 @@ class BonosNominaService {
         tipo: kTipoOpEliminarBonoNomina,
         payload: {'bono_uuid': bonoUuid},
       );
+
+  /// 1.39 (Argón M5-13a): descarta la op registrar RECHAZADA
+  /// de un bono. La fila marcada 'rechazado' no tiene espejo
+  /// que borrar (nunca existió en el servidor): «Eliminar»
+  /// sobre ella encolaba un eliminar contra un uuid
+  /// inexistente y la fila seguía en la lista para siempre.
+  /// Descartar la op muerta (cancelOp) la hace desaparecer
+  /// de la fusión.
+  Future<void> descartarRechazado(String bonoUuid) async {
+    final r = await _opsBonos();
+    for (final op in r.rechazadas) {
+      if (op['tipo'] != kTipoOpRegistrarBonoNomina) continue;
+      try {
+        final p =
+            jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+        if ('${p['bono_uuid'] ?? ''}' != bonoUuid) continue;
+        final opUuid = '${op['op_uuid'] ?? ''}';
+        if (opUuid.isNotEmpty) await _db.cancelOp(opUuid);
+      } catch (_) {}
+    }
+  }
 
   /// Clave del sello de migración en meta (misma BD que la cola).
   static String claveSelloMigracionPrefs(String mes) =>

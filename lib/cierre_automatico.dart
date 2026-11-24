@@ -84,8 +84,11 @@ bool debeAutoCerrarTurno({
   if (turnoNombre.contains('mañana') || turnoNombre.contains('manana')) {
     horaCierreStr = horarioDia['cierre_1']?.toString();
   } else if (turnoNombre.contains('tarde')) {
-    horaCierreStr =
-        horarioDia['cierre_2']?.toString() ?? horarioDia['cierre_1']?.toString();
+    // 1.39 (Argón M5-06): 'tarde' sin cierre_2 = fail-closed.
+    // El fallback a cierre_1 cerraba la tarde a la hora de la
+    // mañana + 30 min: un día sin segunda franja configurada
+    // no tiene cierre de tarde que juzgar.
+    horaCierreStr = horarioDia['cierre_2']?.toString();
   } else {
     // 1.36 H-B3 (136-816): turno desconocido = fail-closed
     // (antes TODO lo no-mañana caía a cierre_2 y un turno
@@ -163,6 +166,12 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
     }
 
     final cerrados = <String>[];
+    // 1.39 (Argón M5-06): el barrido NUNCA cierra un turno de
+    // HOY (fail-closed): turnosSinResolver incluye la franja
+    // anterior de hoy y su «olvido» aún puede ser un cierre
+    // manual en curso; el auto-cierre es solo para turnos
+    // olvidados de días pasados (decisión 1.28, intacta).
+    final hoyIso = hoyHabanaIso();
     for (final turno in turnos) {
       final turnoId = '${turno['turno_id'] ?? ''}';
       final fechaTurnoStr =
@@ -170,6 +179,7 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
       if (turnoId.isEmpty || fechaTurnoStr.isEmpty) {
         continue;
       }
+      if (fechaTurnoStr == hoyIso) continue;
       // 1.36 H-B3 (136-816): turno desconocido = fail-closed
       // CON log (no cae a la hora de la tarde).
       if (!esTurnoConocidoAutoCierre('${turno['turno'] ?? ''}')) {
@@ -189,7 +199,7 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
         continue;
       }
       try {
-        await TurnoService.instance.confirmarCierre(
+        final conf = await TurnoService.instance.confirmarCierre(
           turnoId: turnoId,
           forzado: true,
           // 1.28 (M3-B6): el snapshot nace rotulado como
@@ -197,7 +207,15 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
           // entrenador («tu turno se cerró automáticamente»).
           automatico: true,
         );
-        cerrados.add(turnoId);
+        // 1.39 (Argón M5-06): el turno solo cuenta como
+        // cerrado si la confirmación dice ok Y no era un
+        // duplicado (ya cerrado por otro camino): antes el
+        // barrido sumaba también los ok:false y los
+        // duplicados, y su resultado mentía sobre lo que
+        // de verdad cerró.
+        if (conf['ok'] == true && conf['duplicado'] != true) {
+          cerrados.add(turnoId);
+        }
       } catch (e) {
         // Continuar con el siguiente turno, pero con señal
         // (auditoría 1.21 A-06): un fallo permanente aquí era

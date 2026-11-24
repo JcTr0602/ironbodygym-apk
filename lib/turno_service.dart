@@ -278,6 +278,33 @@ class TurnoService {
     return canonico;
   }
 
+  /// 1.39 (Argón M5-11): actualiza SOLO la marca de suplente
+  /// del turno [turnoId] YA abierto (admite null = quitar la
+  /// marca). Antes, remarcar llamaba a abrirTurno() con el
+  /// reloj de AHORA: remarcar a las 12:50 abría un turno de
+  /// TARDE nuevo en vez de tocar el de la mañana, y quitar
+  /// la marca era imposible (abrirTurno ignora cubreA null).
+  /// Aquí la fila se lee por su id, se actualiza su columna
+  /// y la apertura se re-encola con los datos DE LA FILA.
+  /// Límite conocido: registrarAperturaTurno omite cubre_a
+  /// del payload cuando es null — la limpieza es local y el
+  /// servidor conserva su semántica de re-registro.
+  Future<void> actualizarCubreA(String turnoId, String? cubreA) async {
+    final fila = await _db.getTurno(turnoId);
+    if (fila == null) return;
+    if (!'${fila['estado']}'.startsWith('abierto')) return;
+    final d = await _db.db;
+    await d.update('turnos', {'cubre_a': cubreA},
+        where: 'turno_id = ?', whereArgs: [turnoId]);
+    await SyncEngine.instance.registrarAperturaTurno(
+      turnoId: turnoId,
+      fechaTurno: '${fila['fecha_turno']}',
+      turno: '${fila['turno']}',
+      horaApertura: '${fila['hora_apertura']}',
+      cubreA: cubreA,
+    );
+  }
+
   /// Reconciliación al iniciar / al cargar el Home (auditoría #2/#3):
   /// - Ya NO marca no_cerrado automáticamente (eso solo ocurre al abrir
   ///   un turno nuevo o por acción explícita).
@@ -961,7 +988,16 @@ class TurnoService {
     final d = await desglosePendientes();
 
     final ahora = ahoraHabana();
-    final horaCierre = isoHabana(ahora);
+    // 1.39 (Argón M5-06, residual c): un cierre automático
+    // TARDÍO (el turno es de un día pasado) NO fabrica
+    // hora_cierre: la hora real se desconoce y la
+    // reconciliación con el servidor la deja NULL; tampoco
+    // mete el desglose de HOY (pendientes_*) en el snapshot
+    // de ayer. Los totales del día del turno (cobrado,
+    // pagos_count) sí son suyos y se conservan.
+    final esAutoTardio = automatico && fechaTurno != hoyHabanaIso();
+    final String? horaCierre =
+        esAutoTardio ? null : isoHabana(ahora);
     // Total del día del turno (auditoría #7 + fix medianoche): si no es
     // calculable → null, nunca 0.
     double? cobrado;
@@ -1017,12 +1053,12 @@ class TurnoService {
         'total_cobrado': cobrado,
         'total_incierto': totalIncierto,
         'pagos_count': pagosCount,
-        'pendientes_count': d['count'],
-        'pendientes_cup': d['cup'],
-        'pendientes_usd': d['usd'],
-        'revision_count': d['revisionCount'],
-        'incompleto': d['incompleto'],
-        'no_calculados': d['noCalculados'],
+        'pendientes_count': esAutoTardio ? null : d['count'],
+        'pendientes_cup': esAutoTardio ? null : d['cup'],
+        'pendientes_usd': esAutoTardio ? null : d['usd'],
+        'revision_count': esAutoTardio ? null : d['revisionCount'],
+        'incompleto': esAutoTardio ? null : d['incompleto'],
+        'no_calculados': esAutoTardio ? null : d['noCalculados'],
         'cierre_op_uuid': cierreOpUuid,
       });
       final n = await _db.marcarEstadoTurnoSi(
@@ -1050,10 +1086,13 @@ class TurnoService {
         turnoId: idEfectivo,
         horaApertura: horaApertura,
         horaCierre: horaCierre,
-        pendientesCount: d['count'] as int,
-        pendientesCup: (d['cup'] as num).toDouble(),
-        pendientesUsd: (d['usd'] as num).toDouble(),
-        revisionCount: d['revisionCount'] as int,
+        pendientesCount: esAutoTardio ? null : d['count'] as int,
+        pendientesCup:
+            esAutoTardio ? null : (d['cup'] as num).toDouble(),
+        pendientesUsd:
+            esAutoTardio ? null : (d['usd'] as num).toDouble(),
+        revisionCount:
+            esAutoTardio ? null : d['revisionCount'] as int,
         txn: txn,
       );
     });
@@ -1068,8 +1107,12 @@ class TurnoService {
       return {'ok': false, 'error': 'cierre_en_curso'};
     }
     try {
-      await _db.setMeta(
-          'cierre_turno_${fechaTurno}_${turno}_$tid', horaCierre);
+      // M5-06 (c): el cierre tardío no sella la meta de
+      // «cerrado a las…» con una hora fabricada.
+      if (horaCierre != null) {
+        await _db.setMeta(
+            'cierre_turno_${fechaTurno}_${turno}_$tid', horaCierre);
+      }
     } catch (_) {}
     // 3) Segundo sync para enviar el propio cierre, con tiempo límite
     // corto para no colgar sin conexión (ver prepararCierre).

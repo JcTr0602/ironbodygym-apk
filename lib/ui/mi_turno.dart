@@ -602,8 +602,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
-  String _ayerIso() =>
-      _iso(ahoraHabana().subtract(const Duration(days: 1)));
+  // 1.39 (Argón M5-14): ayer por CALENDARIO, no por
+  // Duration (el día del cambio de horario tiene 23/25 h).
+  String _ayerIso() {
+    final h = ahoraHabana();
+    return _iso(DateTime(h.year, h.month, h.day - 1));
+  }
 
   /// Turno actual según la hora.
   /// 1.22 T-07: franja CANÓNICA de turnos_resolucion (mañana
@@ -667,7 +671,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     if (v != null && _cerrado) {
       return '$nombreV · cerrado';
     }
+    // 1.39 (Argón M5-09): el estado no_cerrado y el abierto
+    // con su hora de cierre ya pasada se DICEN «sin
+    // cerrar» en el chip — antes el chip callaba el estado
+    // no_cerrado y el abierto vencido se leía «abierto»
+    // como si nada.
+    if (v != null && estadoV == 'no_cerrado') {
+      return '$nombreV · sin cerrar';
+    }
     if (v != null && estadoV.startsWith('abierto')) {
+      if (turnoSinCerrarPasadaSuHora(v, ahoraHabana())) {
+        return '$nombreV · sin cerrar';
+      }
       return '$nombreV · abierto';
     }
     final base = _turnoActual();
@@ -1006,14 +1021,15 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                   if (turnoAbierto != null) {
                     // 1.25 T84: la ejecución del cierre es
                     // LA compartida (cierre_turno.dart); esta
-                    // hoja solo aporta su forzado y sus
-                    // avisos. T-08: si la ejecución falla, se
-                    // muestra el motivo y NO se cae al camino
-                    // legado (antes se «cerraba de mentira»).
-                    final r = await ejecutarCierreTurno(
-                      forzado: pendientes.isNotEmpty ||
-                          bloqueadas.isNotEmpty,
-                    );
+                    // hoja solo aporta sus avisos. T-08: si la
+                    // ejecución falla, se muestra el motivo y
+                    // NO se cae al camino legado (antes se
+                    // «cerraba de mentira»).
+                    // 1.39 (Argón M5-14): SIN forzado propio:
+                    // la vía compartida lo deriva de SU
+                    // preparación fresca (limpio); el medido
+                    // por este diálogo podía ir viejo.
+                    final r = await ejecutarCierreTurno();
                     if (!r.ok) {
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       if (mounted) {
@@ -1036,6 +1052,42 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                       // solo se ponía _cerrado y el chip
                       // seguía diciendo «abierto» del
                       // _turnoVisible viejo.
+                      await _cargar();
+                    }
+                    return;
+                  }
+                  // 1.39 (Argón M5-05): sin turno de hoy
+                  // pero con un turno SIN RESOLVER (ayer u
+                  // otra franja): se cierra ESE turno por su
+                  // id con el camino compartido — el legado
+                  // de abajo queda solo para cuando no
+                  // existe ningún turno.
+                  final sinResolver = await TurnoService
+                      .instance
+                      .turnosSinResolver();
+                  if (sinResolver.isNotEmpty) {
+                    final objetivo = sinResolver.first;
+                    final r = await ejecutarCierreTurnoPorId(
+                      '${objetivo['turno_id']}',
+                      forzado: pendientes.isNotEmpty ||
+                          bloqueadas.isNotEmpty,
+                    );
+                    if (!r.ok) {
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (mounted) {
+                        mostrarSnack(
+                            context, motivoErrorCierre(r.error),
+                            significado: SignificadoChip.error);
+                      }
+                      return;
+                    }
+                    await vibrarConfirmacion();
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    if (mounted) {
+                      setState(() => _cerrado = true);
+                      mostrarSnack(context,
+                          'Turno cerrado. ¡Buen trabajo!',
+                          significado: SignificadoChip.exito);
                       await _cargar();
                     }
                     return;
@@ -1158,8 +1210,10 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       if (f.length < 10) continue;
       final dt = DateTime.tryParse(f.substring(0, 10));
       if (dt == null) continue;
+      // 1.39 (Argón M5-14): lunes por calendario, no por
+      // Duration (semana del cambio de horario).
       final lunes =
-          dt.subtract(Duration(days: dt.weekday - 1));
+          DateTime(dt.year, dt.month, dt.day - (dt.weekday - 1));
       final clave = _iso(lunes);
       porSemana.putIfAbsent(clave, () => []).add(h);
     }
@@ -1186,6 +1240,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
   /// elemento de la lista: la acción de salida del
   /// entrenador quedaba tras todo el scroll).
   /// v1.1.1: cierre real por turno, sin requerir pagos diarios.
+  /// Franja en minúsculas para el botón de cerrado: la del
+  /// turno visible si la trae (mismo switch que el chip);
+  /// si no, la del reloj.
+  String _franjaBotonCierre() {
+    final t = '${_turnoVisible?['turno'] ?? ''}';
+    return switch (t) {
+      'manana' => 'turno de mañana',
+      'tarde' => 'turno de tarde',
+      _ => _turnoActual().toLowerCase(),
+    };
+  }
+
   Widget _botonCierreTurno() {
     return SizedBox(
       width: double.infinity,
@@ -1193,8 +1259,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
           ? OutlinedButton.icon(
               icon: const Icon(Icons.check_circle_rounded,
                   color: AppColores.exito),
+              // 1.39 (Argón M5-09): la franja del botón sale
+              // del turno VISIBLE (el que se cerró), no del
+              // reloj: cruzada la franja, el botón nombraba
+              // la franja siguiente.
               label: Text(
-                  'Turno cerrado (${_turnoActual().toLowerCase()})'),
+                  'Turno cerrado (${_franjaBotonCierre()})'),
               // 1.15-turnos (#3): un turno cerrado no se
               // vuelve a cerrar (botón deshabilitado).
               onPressed: null,

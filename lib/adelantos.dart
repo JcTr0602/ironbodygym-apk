@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:uuid/uuid.dart';
 
 import 'localdb.dart';
+import 'nomina_calc.dart';
 import 'sync.dart';
 import 'tiempo.dart';
 
@@ -88,8 +89,27 @@ List<MesLibroAdelantos> libroAdelantos({
   var mes = meses.first;
   while (mes.compareTo(hastaMes) <= 0) {
     final items = porMes[mes] ?? const <Map<String, dynamic>>[];
+    // 1.39 (Argón M5-01, BLOQUEANTE): un adelanto con la
+    // anulación AÚN EN COLA en este teléfono (la marca
+    // `anulacion_pendiente` que eventosDe pone sobre la fila)
+    // ya NO entra en el sumatorio del mes: la gaveta lo
+    // excluye al instante (overlay.anuladosEnCola) y el
+    // servidor lo anulará al aplicar la op; contarlo aquí
+    // dejaba el neto de nómina por debajo de lo debido y, al
+    // liquidar en esa ventana, el snapshot nacía congelando
+    // el descuento fantasma. La FILA sigue en `items` (la UI
+    // la muestra con su marca «anulación en curso…»): solo
+    // sale del sumatorio.
     final adelantos = items.fold<double>(
-        0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0));
+        0,
+        (s, e) =>
+            s +
+            ((e['anulacion_pendiente'] == 1 ||
+                    e['anulacion_pendiente'] == true)
+                ? 0.0
+                // 1.39 (Argón M5-14): monto tolerante de la
+                // casa (un monto en texto valía 0 con el cast).
+                : (NominaCalc.montoTolerante(e['monto']) ?? 0)));
     final bruto = brutoPorMes[mes] ?? 0;
     final comisiones = comisionesPorMes[mes] ?? 0;
     final bonos = bonosPorMes[mes] ?? 0;
@@ -195,12 +215,12 @@ List<({int id, double monto})> adelantosEspejoQueDescuentan({
       if (nuevoOrigen == 'caja_turno' &&
           '${a['metodo'] ?? 'efectivo'}' == 'efectivo' &&
           gaveta == telegramId) {
-        out.add((id: id, monto: (a['monto'] as num?)?.toDouble() ?? 0));
+        out.add((id: id, monto: NominaCalc.montoTolerante(a['monto']) ?? 0));
       }
       continue;
     }
     if (normalizarTid(a['descuenta_a']) == telegramId) {
-      out.add((id: id, monto: (a['monto'] as num?)?.toDouble() ?? 0));
+      out.add((id: id, monto: NominaCalc.montoTolerante(a['monto']) ?? 0));
     }
   }
   return out;
@@ -250,7 +270,7 @@ double sumaAdelantosPendientes({
     if ('${payload['origen'] ?? 'caja_turno'}' == 'caja_turno' &&
         '${payload['metodo'] ?? 'efectivo'}' == 'efectivo' &&
         normalizarTid(payload['descuenta_a']) == telegramId) {
-      total += (payload['monto'] as num?)?.toDouble() ?? 0;
+      total += NominaCalc.montoTolerante(payload['monto']) ?? 0;
     }
   }
   return total;

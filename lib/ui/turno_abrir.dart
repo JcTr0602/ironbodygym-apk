@@ -160,6 +160,9 @@ Future<void> marcarCubreA(BuildContext context) async {
     }
     return;
   }
+  // 1.39 (Argón M5-11): tras este await también hay guarda
+  // de contexto (la había solo tras el diálogo).
+  if (!context.mounted) return;
   if (nombres.isEmpty) {
     if (context.mounted) {
       mostrarSnack(
@@ -171,5 +174,14 @@ Future<void> marcarCubreA(BuildContext context) async {
   // 136-786: tras el diálogo, el contexto sigue vivo o
   // no se actúa.
   if (cancelado || !context.mounted) return;
-  await TurnoService.instance.abrirTurno(cubreA: cubreA);
+  // 1.39 (Argón M5-11): remarcar toca el turno ABIERTO por
+  // su id — abrirTurno() con el reloj de ahora abría la
+  // franja siguiente (remarcar a las 12:50 creaba un turno
+  // de tarde) y con cubreA null no hacía nada (la marca no
+  // se podía quitar). Sin turno abierto no hay nada que
+  // remarcar: no se crea ninguno.
+  final actual = await TurnoService.instance.turnoActual();
+  if (actual == null) return;
+  await TurnoService.instance
+      .actualizarCubreA('${actual['turno_id']}', cubreA);
 }

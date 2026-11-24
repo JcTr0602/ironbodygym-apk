@@ -107,6 +107,18 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
         if (raw != null && raw.isNotEmpty) {
           for (final u in jsonDecode(raw) as List) {
             final m = Map<String, dynamic>.from(u as Map);
+            // 1.39 (Argón M5-14): el selector de entrenadores
+            // no ofrece al dueño/admin ni a cuentas
+            // bloqueadas (como nombresOtrosEntrenadores).
+            final rol = '${m['rol'] ?? ''}'.toLowerCase();
+            if (rol == 'owner' ||
+                rol == 'dueno' ||
+                rol == 'dueño' ||
+                rol == 'admin' ||
+                m['bloqueado'] == true ||
+                m['bloqueado'] == 1) {
+              continue;
+            }
             final nom = (m['nombre'] as String?)?.trim();
             final base = (nom != null && nom.isNotEmpty)
                 ? nom
@@ -641,9 +653,10 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                       if (pasado && !domingo)
                         Builder(builder: (context) {
                           final marca = marcaRealDiaCalendario(
-                            programados: {
-                              if (manana != null) manana,
-                              if (tarde != null) tarde,
+                            // 1.39 (Argón M5-14): por franja.
+                            programadosPorFranja: {
+                              if (manana != null) 'manana': manana,
+                              if (tarde != null) 'tarde': tarde,
                             },
                             aperturasDia:
                                 _aperturasPorDia[iso] ?? const [],

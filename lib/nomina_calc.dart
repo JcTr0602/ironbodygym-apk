@@ -645,7 +645,12 @@ String textoResumenNominaWhatsApp({
         '${fmtMonto(tarifa)} CUP = ${fmtMonto(base)} CUP')
     ..writeln('• Bono: ${fmtMonto(bono)} CUP')
     ..writeln('• Comisión por dosis: ${fmtMonto(comision)} CUP')
-    ..writeln('• Adelantos descontados: −${fmtMonto(adelantos)} CUP');
+    // 1.39 (Argón M5-08): adelantos negativo = devolución
+    // que SUMA; la línea fija lo pintaba como descuento
+    // de un importe negativo.
+    ..writeln(adelantos < 0
+        ? '• Devolución de adelanto: +${fmtMonto(-adelantos)} CUP'
+        : '• Adelantos descontados: −${fmtMonto(adelantos)} CUP');
   if (deudaEntrante > 0) {
     b.writeln(
         '• Deuda que venía del mes anterior: '

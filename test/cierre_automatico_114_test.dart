@@ -56,9 +56,13 @@ void main() {
         isTrue);
   });
 
-  test('tarde sin cierre_2 cae a cierre_1; mañana sin tilde vale', () {
+  test('tarde sin cierre_2 NO cierra (M5-06); mañana sin tilde vale',
+      () {
+    // 1.39 (Argón M5-06): el fallback a cierre_1 cerraba la
+    // tarde a la hora de la mañana + 30 min; sin cierre_2 no
+    // hay cierre de tarde que juzgar (fail-closed).
     expect(cierra('2026-10-24', 'Tarde', DateTime(2026, 10, 24, 13, 31)),
-        isTrue);
+        isFalse);
     expect(cierra('2026-10-26', 'manana', DateTime(2026, 10, 26, 12, 31)),
         isTrue);
   });

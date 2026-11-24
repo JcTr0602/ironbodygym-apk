@@ -167,13 +167,46 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
           'telegram_id': AuthService().telegramId,
         });
       }
+      // 1.39 (Argón M5-14): el sintético de arriba cubre solo
+      // el turno VISIBLE: si cerré la mañana y abrí la tarde,
+      // la apertura de la mañana seguía «viva» en el espejo.
+      // Se añade un cierre sintético por CADA turno mío de
+      // hoy ya cerrado en la tabla local.
+      if (!_soyDueno && AuthService().telegramId != null) {
+        try {
+          final d = await db.db;
+          final mios = await d.query('turnos',
+              where: 'fecha_turno = ? AND telegram_id = ?',
+              whereArgs: [hoyIso, AuthService().telegramId]);
+          for (final t in mios) {
+            if (!'${t['estado']}'.startsWith('cerrado')) {
+              continue;
+            }
+            final franja = '${t['turno']}';
+            final yaEsta = cierres.any((c) =>
+                '${c['fecha']}' == hoyIso &&
+                '${c['turno']}' == franja &&
+                '${c['telegram_id']}' ==
+                    '${AuthService().telegramId}');
+            if (yaEsta) continue;
+            cierres.add({
+              'fecha': hoyIso,
+              'turno': franja,
+              'entrenador_nombre': AuthService().displayName,
+              'telegram_id': AuthService().telegramId,
+            });
+          }
+        } catch (_) {}
+      }
       var aperturas = aperturasHoyConViva(
           aperturas: apMirror, cierres: cierres, fechaIso: hoyIso);
       if (!_soyDueno) {
         final abierto =
             await TurnoService.instance.turnoActual();
         if (abierto != null) {
-          final en = DateTime.tryParse(
+          // 1.39 (Argón M5-04): pared habanera, no tryParse
+          // crudo (la ventana ±45 se juzgaba en otro reloj).
+          final en = parseParedHabana(
               '${abierto['hora_apertura'] ?? ''}');
           if (en != null) {
             final nombre = AuthService().displayName;
@@ -355,8 +388,11 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   }
 
   String _hora(String? iso) {
+    // 1.39 (Argón M5-04): horaCorta de la casa (convierte
+    // con aHabana si el ISO trae zona); el substring crudo
+    // pintaba la hora UTC como si fuera habanera.
     if (iso == null || iso.length < 16) return '—';
-    return iso.substring(11, 16);
+    return horaCorta(iso);
   }
 
   Widget _filaFranja(String franja, String titulo) {
@@ -539,7 +575,12 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   /// (la misma semántica de A7). 1.28 (M3-B5): tocar la
   /// celda abre el detalle real del día.
   Widget _semanaCalor() {
-    final lunes = _hoy.subtract(Duration(days: _hoy.weekday - 1));
+    // 1.39 (Argón M5-14): aritmética de CALENDARIO, no de
+    // Duration: restar 24 h × n a un instante con hora cruza
+    // el cambio de horario de Cuba y la celda cae en el día
+    // anterior a las 23:xx.
+    final lunes =
+        DateTime(_hoy.year, _hoy.month, _hoy.day - (_hoy.weekday - 1));
     const letras = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
     return Tarjeta(
       child: Column(
@@ -551,7 +592,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (var i = 0; i < 7; i++)
-                _celdaDia(lunes.add(Duration(days: i)), letras[i]),
+                _celdaDia(
+                    DateTime(lunes.year, lunes.month, lunes.day + i),
+                    letras[i]),
             ],
           ),
           const SizedBox(height: 10),
@@ -804,7 +847,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       ),
     );
     if (r == null || !mounted) return;
-    final copia = <String, Map<String, String?>>{
+    var copia = <String, Map<String, String?>>{
       for (final e in _excepciones.entries)
         e.key: Map<String, String?>.from(e.value),
     };
@@ -812,7 +855,10 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         Map<String, String?>.from(copia[isoFechaTurno(dia)] ?? {});
     delDia[r.franja] = r.nombre;
     copia[isoFechaTurno(dia)] = delDia;
-    podarExcepciones(copia,
+    // 1.39 (Argón M5-14): podarExcepciones es PURA y
+    // devuelve el mapa podado: el retorno se descartaba y
+    // las excepciones viejas viajaban en cada ajuste.
+    copia = podarExcepciones(copia,
         hoy: DateTime(_hoy.year, _hoy.month, _hoy.day));
     try {
       // La misma escritura que el calendario de excepciones:
@@ -1088,6 +1134,21 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                                     '(${v['turno'] ?? ''}).',
                                     style: AppTexto.cuerpo,
                                   ),
+                                  // 1.39 (Argón M5-09): abierto
+                                  // con su hora de cierre ya
+                                  // pasada = sin cerrar, y la
+                                  // tarjeta lo AVISA (el botón
+                                  // de cerrar ya vive aquí).
+                                  if (turnoSinCerrarPasadaSuHora(
+                                      v, ahoraHabana()))
+                                    Text(
+                                      'Sin cerrar: ya pasó la hora '
+                                      'de cierre de su franja.',
+                                      style: AppTexto.cuerpo.copyWith(
+                                          color:
+                                              AppColores.alertaTexto(
+                                                  context)),
+                                    ),
                                   if (cubre.isNotEmpty)
                                     Text(
                                       'Cubres a $cubre.',
@@ -1329,8 +1390,10 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                               // configuración.
                               'Arriba ves quién está de turno hoy en '
                               'cada franja. Abrir y Cerrar son tu '
-                              'turno del día; al cerrar se liquida el '
-                              'pendiente. «Pendiente a entregar» es el '
+                              'turno del día; al cerrar solo se '
+                              'registra el cierre: el pendiente se '
+                              'liquida en Caja, al entregarlo. '
+                              '«Pendiente a entregar» es el '
                               'efectivo que falta por entregar de la '
                               'caja. El patrón semanal y el calendario '
                               'de excepciones se configuran abajo, en '

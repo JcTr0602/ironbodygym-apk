@@ -147,6 +147,25 @@ DateTime aHabana(DateTime dt) {
   );
 }
 
+/// 1.39 (Argón M5-04): parsea un ISO a PARED habanera con UNA
+/// sola regla para todo el módulo de turnos. Si el texto trae
+/// zona (Z u offset ±HH:MM), el instante se convierte a pared
+/// habanera con [aHabana]; si viene ingenuo, sus dígitos YA
+/// son pared y se conservan tal cual. El tryParse crudo
+/// anterior mezclaba ambos mundos: un ISO con Z se leía en
+/// hora del DISPOSITIVO (que puede no ser La Habana) y el
+/// mismo dato se pintaba y se juzgaba con relojes distintos.
+DateTime? parseParedHabana(String? iso) {
+  if (iso == null) return null;
+  final s = iso.trim();
+  if (s.isEmpty) return null;
+  final d = DateTime.tryParse(s);
+  if (d == null) return null;
+  final conZona = RegExp(r'(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false)
+      .hasMatch(s.replaceAll(' ', ''));
+  return conZona ? aHabana(d) : d;
+}
+
 /// Instante REAL actual en UTC (1.22 R-1).
 ///
 /// Para programar alarmas y comparar contra instantes UTC.

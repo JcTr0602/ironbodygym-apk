@@ -386,7 +386,9 @@ List<AperturaTurno> aperturasHoyConViva({
     if ('${a['fecha_turno'] ?? ''}' != fechaIso) continue;
     final nombre = '${a['entrenador_nombre'] ?? ''}'.trim();
     if (nombre.isEmpty) continue;
-    final en = DateTime.tryParse('${a['hora_apertura'] ?? ''}');
+    // 1.39 (Argón M5-04): pared habanera, no tryParse crudo
+    // (un ISO con Z se leía en hora del dispositivo).
+    final en = parseParedHabana('${a['hora_apertura'] ?? ''}');
     if (en == null) continue;
     final viva = !cierres.any((c) => cierreCorrespondeApertura(c, a));
     final cubre = '${a['cubre_a'] ?? ''}'.trim();
@@ -409,23 +411,56 @@ List<AperturaTurno> aperturasHoyConViva({
 /// - 'distinto': abrió otro (cubriendo o fuera del plan).
 /// - 'no_abrio': había programado y nadie abrió.
 /// - null: sin programado ese día (nada que auditar).
+/// 1.39 (Argón M5-14): la cuenta es POR FRANJA
+/// ([programadosPorFranja]): el mismo entrenador
+/// programado en mañana y tarde que abre solo una salía
+/// 'abrio' con el conteo por nombre. Las aperturas sin
+/// campo 'turno' (filas legadas) casan por nombre contra
+/// cualquier franja programada a ese nombre.
 String? marcaRealDiaCalendario({
-  required Set<String> programados,
+  required Map<String, String> programadosPorFranja,
   required List<Map<String, dynamic>> aperturasDia,
 }) {
-  if (programados.isEmpty) return null;
-  final abrieron = <String>{};
-  for (final a in aperturasDia) {
-    final n = normalizarNombreTurno('${a['entrenador_nombre'] ?? ''}');
-    if (n.isNotEmpty) abrieron.add(n);
-  }
-  if (abrieron.isEmpty) return 'no_abrio';
-  final normProg = {
-    for (final n in programados) normalizarNombreTurno(n),
+  if (programadosPorFranja.isEmpty) return null;
+  final progPorFranja = <String, String>{
+    for (final e in programadosPorFranja.entries)
+      e.key: normalizarNombreTurno(e.value),
   };
-  if (!abrieron.every(normProg.contains)) return 'distinto';
-  if (!normProg.every(abrieron.contains)) return 'parcial';
-  return 'abrio';
+  final franjasCubiertas = <String>{};
+  var huboApertura = false;
+  var huboDistinto = false;
+  for (final a in aperturasDia) {
+    final nombre =
+        normalizarNombreTurno('${a['entrenador_nombre'] ?? ''}');
+    if (nombre.isEmpty) continue;
+    huboApertura = true;
+    final turnoTxt = '${a['turno'] ?? ''}'.trim();
+    if (turnoTxt.isNotEmpty) {
+      final franja = _franjaDeFilaTurno(a);
+      if (progPorFranja[franja] == nombre) {
+        franjasCubiertas.add(franja);
+      } else {
+        huboDistinto = true;
+      }
+    } else {
+      final franjas = progPorFranja.entries
+          .where((e) => e.value == nombre)
+          .map((e) => e.key)
+          .toList();
+      if (franjas.isNotEmpty) {
+        franjasCubiertas.addAll(franjas);
+      } else {
+        huboDistinto = true;
+      }
+    }
+  }
+  if (!huboApertura) return 'no_abrio';
+  if (huboDistinto) return 'distinto';
+  if (franjasCubiertas.length >= progPorFranja.length) {
+    return 'abrio';
+  }
+  if (franjasCubiertas.isEmpty) return 'no_abrio';
+  return 'parcial';
 }
 
 /// 24/25, PURO: estado de una franja para el hub.
@@ -559,14 +594,17 @@ String textoComprobacionCierres({
 /// 'HH:mm' de un ISO o de un 'HH:mm' ya corto; '' si no se
 /// puede. Local a este archivo puro (horaCorta vive en
 /// turno_service, que importa este archivo: no al revés).
+/// 1.39 (Argón M5-04): el ISO se interpreta con
+/// parseParedHabana — el substring anterior pintaba la hora
+/// UTC de un ISO con Z como si fuera habanera.
 String _hhmmTurno(String? iso) {
   if (iso == null) return '';
   final s = iso.trim();
-  if (s.length >= 16 && (s[10] == 'T' || s[10] == ' ')) {
-    return s.substring(11, 16);
-  }
   if (s.length >= 5 && s[2] == ':') return s.substring(0, 5);
-  return '';
+  final d = parseParedHabana(s);
+  if (d == null) return '';
+  return '${d.hour.toString().padLeft(2, '0')}:'
+      '${d.minute.toString().padLeft(2, '0')}';
 }
 
 /// Franja normalizada de una fila de apertura/cierre del

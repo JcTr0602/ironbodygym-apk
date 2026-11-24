@@ -25,7 +25,7 @@ void main() {
     test('sin programado no hay marca', () {
       expect(
         marcaRealDiaCalendario(
-          programados: const {},
+          programadosPorFranja: const {},
           aperturasDia: const [
             {'entrenador_nombre': 'Gabriel'},
           ],
@@ -37,7 +37,7 @@ void main() {
     test('nadie abrió', () {
       expect(
         marcaRealDiaCalendario(
-          programados: const {'Gabriel'},
+          programadosPorFranja: const {'manana': 'Gabriel'},
           aperturasDia: const [],
         ),
         'no_abrio',
@@ -47,7 +47,7 @@ void main() {
     test('abrió el programado (normalizando el nombre)', () {
       expect(
         marcaRealDiaCalendario(
-          programados: const {'Gabriel'},
+          programadosPorFranja: const {'manana': 'Gabriel'},
           aperturasDia: const [
             {'entrenador_nombre': ' gabriel '},
           ],
@@ -61,7 +61,7 @@ void main() {
       // y la ausencia de la otra franja era invisible.
       expect(
         marcaRealDiaCalendario(
-          programados: const {'Gabriel', 'Duany'},
+          programadosPorFranja: const {'manana': 'Gabriel', 'tarde': 'Duany'},
           aperturasDia: const [
             {'entrenador_nombre': 'Gabriel'},
           ],
@@ -73,7 +73,7 @@ void main() {
     test('dos programados y abren los dos: abrio', () {
       expect(
         marcaRealDiaCalendario(
-          programados: const {'Gabriel', 'Duany'},
+          programadosPorFranja: const {'manana': 'Gabriel', 'tarde': 'Duany'},
           aperturasDia: const [
             {'entrenador_nombre': 'Gabriel'},
             {'entrenador_nombre': 'Duany'},
@@ -86,7 +86,7 @@ void main() {
     test('abrió otro', () {
       expect(
         marcaRealDiaCalendario(
-          programados: const {'Gabriel'},
+          programadosPorFranja: const {'manana': 'Gabriel'},
           aperturasDia: const [
             {'entrenador_nombre': 'Duany'},
           ],
@@ -98,13 +98,46 @@ void main() {
     test('abrieron el programado y otro: distinto', () {
       expect(
         marcaRealDiaCalendario(
-          programados: const {'Gabriel'},
+          programadosPorFranja: const {'manana': 'Gabriel'},
           aperturasDia: const [
             {'entrenador_nombre': 'Gabriel'},
             {'entrenador_nombre': 'Duany'},
           ],
         ),
         'distinto',
+      );
+    });
+
+    test('el mismo en las dos franjas que abre solo una: '
+        'parcial (M5-14)', () {
+      // Con el conteo por NOMBRE salía 'abrio': Gabriel
+      // abrió y Gabriel era el único programado. Por
+      // franja, la tarde quedó sin abrir.
+      expect(
+        marcaRealDiaCalendario(
+          programadosPorFranja: const {
+            'manana': 'Gabriel',
+            'tarde': 'Gabriel',
+          },
+          aperturasDia: const [
+            {'entrenador_nombre': 'Gabriel', 'turno': 'manana'},
+          ],
+        ),
+        'parcial',
+      );
+      // Y abriendo las dos franjas, sí es 'abrio'.
+      expect(
+        marcaRealDiaCalendario(
+          programadosPorFranja: const {
+            'manana': 'Gabriel',
+            'tarde': 'Gabriel',
+          },
+          aperturasDia: const [
+            {'entrenador_nombre': 'Gabriel', 'turno': 'manana'},
+            {'entrenador_nombre': 'Gabriel', 'turno': 'tarde'},
+          ],
+        ),
+        'abrio',
       );
     });
   });

@@ -68,6 +68,15 @@ class _NominaScreenState extends State<NominaScreen> {
   // medianoche del cambio de mes rotulaba los datos del
   // mes saliente con el nombre del entrante).
   String _prefCargado = '';
+
+  /// 1.39 (Argón M5-12): el mes VIGENTE de la pantalla: el
+  /// CARGADO, no el del reloj. Varias acciones releían
+  /// hoyHabanaIso() y, con la pantalla abierta cruzando el
+  /// fin de mes, operaban sobre el mes nuevo contra los
+  /// datos del viejo.
+  String get _prefVigente => _prefCargado.isNotEmpty
+      ? _prefCargado
+      : hoyHabanaIso().substring(0, 7);
   // v1.3.9: lista de bonos por entrenador [{id, entrenador, monto, nota}]
   List<Map<String, dynamic>> _bonos = [];
   final _tarifaCtrl = TextEditingController();
@@ -173,7 +182,17 @@ class _NominaScreenState extends State<NominaScreen> {
     // sigue siendo instantánea, que es el objetivo del pre-cálculo.
     final clientesPagados = desdeCache
         ? cache.clientes
-        : await NominaPrecalc.instance.asegurar(pref);
+        : await NominaPrecalc.instance.asegurarSeguro(pref);
+    // 1.39 (Argón M5-02, BLOQUEANTE): null = la lectura del
+    // conteo FALLÓ (no es «nadie pagó»): no se compone
+    // ninguna cifra — el error sube a _cargar, que pinta
+    // EstadoError con reintento, en vez del «0 clientes ·
+    // NETO: 0» mudo de antes.
+    if (clientesPagados == null) {
+      throw StateError(
+          'No se pudo leer el conteo de clientes que pagaron '
+          'el mes.');
+    }
     if (mounted) {
       // La pantalla pudo cerrarse durante los awaits que
       // siguen: la guarda previa al setState está más abajo
@@ -339,6 +358,9 @@ class _NominaScreenState extends State<NominaScreen> {
         deuda: deuda,
         neto: neto,
         liquidada: liquidada,
+        // 1.39 (Argón M5-10): el sello de la imagen honra
+        // el estado de sync ya calculado para el mes.
+        pendienteSync: _nominaPendienteSyncMes[ent] ?? false,
       );
     }
     // 1.36 CAMPO C-2: la individual se queda con la fila
@@ -499,7 +521,8 @@ class _NominaScreenState extends State<NominaScreen> {
     try {
       // Fase A 2026-10-25 (A4): el bono se guarda sincronizado
       // (espejo + op), no en SharedPreferences.
-      final pref = hoyHabanaIso().substring(0, 7);
+      // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
+      final pref = _prefVigente;
       // N-6 (1.22): un mes ya liquidado no admite bonos: el bono
       // descuadraría la foto de liquidación y el Dashboard.
       final objetivosBono = entrenador == 'ambos'
@@ -575,10 +598,17 @@ class _NominaScreenState extends State<NominaScreen> {
     _operando = true;
     // Panel Zen pieza 1 (MEDIO): guarda liberada en finally.
     try {
-      // Fase A 2026-10-25 (A4): encola la eliminación; la
-      // lectura fusionada lo oculta al instante.
-      await BonosNominaService.instance.eliminar(id);
-      final pref = hoyHabanaIso().substring(0, 7);
+      // 1.39 (Argón M5-13a): una fila RECHAZADA no tiene
+      // espejo que borrar: se descarta su op muerta en vez
+      // de encolar un eliminar contra un uuid inexistente.
+      if (fila?['rechazado'] == true) {
+        await BonosNominaService.instance.descartarRechazado(id);
+      } else {
+        // Fase A 2026-10-25 (A4): encola la eliminación; la
+        // lectura fusionada lo oculta al instante.
+        await BonosNominaService.instance.eliminar(id);
+      }
+      final pref = _prefVigente;
       final actualizados =
           await BonosNominaService.instance.leerBonos(pref);
       if (!mounted) return;
@@ -625,13 +655,18 @@ class _NominaScreenState extends State<NominaScreen> {
   /// antes la vista 'mi' sumaba los bonos de ambos y
   /// duplicaba los bonos marcados 'ambos'.)
   List<String> _clavesEntrenadoresNomina() {
-    final esDueno = AuthService().isOwner;
-    final yo = AuthService().username;
-    return esDueno
-        ? ['duany', 'gabriel']
-        : [
-            if (yo == 'duany' || yo == 'gabriel') yo else 'mi',
-          ];
+    if (AuthService().isOwner) return const ['duany', 'gabriel'];
+    // 1.39 (Argón M5-07): la clave sale de la llave ÚNICA
+    // (NominaCalc.claveEntrenador: contains en minúsculas),
+    // probada contra el username y, si no resuelve, contra
+    // el nombre visible. La comparación literal anterior
+    // ('duany'/'gabriel' exactos) dejaba a un entrenador con
+    // username con apellido en la vista genérica 'mi', sin
+    // sus bonos ni comisiones propios.
+    final clave =
+        NominaCalc.claveEntrenador(AuthService().username) ??
+            NominaCalc.claveEntrenador(AuthService().displayName);
+    return [clave ?? 'mi'];
   }
 
   /// (1.30 D4 · UI130-12) Tarjeta breve de resumen de la
@@ -867,10 +902,20 @@ class _NominaScreenState extends State<NominaScreen> {
                 colorMonto: colorCifraNomina(comisionF),
               ),
             if (adelantosF != 0)
+              // 1.39 (Argón M5-08): adelantos NEGATIVO es una
+              // DEVOLUCIÓN (suma), no un descuento: la fila lo
+              // nombra y lo pinta a favor; con el «−» fijo se
+              // leía «−−500» y en rojo.
               FilaLibro(
-                concepto: 'Adelantos del mes',
-                monto: '−${fmtMonto(adelantosF)} CUP',
-                colorMonto: AppColores.error,
+                concepto: adelantosF < 0
+                    ? 'Devolución de adelanto'
+                    : 'Adelantos del mes',
+                monto: adelantosF < 0
+                    ? '+${fmtMonto(-adelantosF)} CUP'
+                    : '−${fmtMonto(adelantosF)} CUP',
+                colorMonto: adelantosF < 0
+                    ? AppColores.exito
+                    : AppColores.error,
               ),
             if (deudaF > 0)
               FilaLibro(
@@ -1032,7 +1077,15 @@ class _NominaScreenState extends State<NominaScreen> {
       // Argón Acceso #9: que el cambio viaje ya, no en el próximo
       // evento de sync.
       SyncEngine.instance.push();
-      setState(() => _tarifa = tarifa);
+      // 1.39 (Argón M5-12): el estado y el campo conservan
+      // el ENTERO guardado (setPagoEntrenador ya guardó
+      // toInt()): con 150.5 escrito, la pantalla seguía
+      // calculando con 150.5 mientras el servidor y el
+      // próximo arranque usaban 150.
+      setState(() {
+        _tarifa = tarifa.toInt().toDouble();
+        _tarifaCtrl.text = '${tarifa.toInt()}';
+      });
       if (mounted) {
         mostrarSnack(context, 'Tarifa actualizada', significado: SignificadoChip.exito);
       }
@@ -1044,6 +1097,21 @@ class _NominaScreenState extends State<NominaScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 1.39 (Argón M5-07): el candado de can_view_payroll
+    // vive TAMBIÉN aquí, como en MiNominaScreen — la
+    // pantalla es alcanzable por un entrenador desde el
+    // Home («Mi base del mes») y enseñaba la nómina
+    // completa de ambos sin tener el permiso.
+    if (!AuthService().isOwner &&
+        !PermisosEntrenador().canViewPayroll) {
+      return Scaffold(
+        appBar: widget.embebida
+            ? null
+            : appBarIron(context, 'Nómina del mes'),
+        body: const Center(
+            child: Text('No tienes permiso para ver la nómina.')),
+      );
+    }
     // v1.3.9: el entrenador también puede ver su nómina.
     // El dueño ve el desglose completo + bonos por entrenador.
     final pagoPorCliente = _tarifa;
@@ -1323,7 +1391,8 @@ class _NominaScreenState extends State<NominaScreen> {
   Widget _seccionAdelantos(BuildContext context, String ent) {
     final persona = _personasAdelantos[ent]!;
     final libro = _libroMes[ent];
-    final pref = AdelantosService.mesActual();
+    // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
+    final pref = _prefVigente;
     final items = (libro?.items ?? const [])
         .where((e) => '${e['mes_nomina']}' == pref)
         .toList();
@@ -1546,7 +1615,26 @@ class _NominaScreenState extends State<NominaScreen> {
                     // el camino con migración. Si la persona ya
                     // no está en la foto fresca, no se liquida
                     // nada y se avisa: jamás liquidar a ciegas.
-                    final fotoF = await fotoNominaMes(pref);
+                    // 1.39 (Argón M5-02): si la foto fresca no
+                    // se puede armar (fallo de lectura
+                    // señalado por fotoNominaMes), no se
+                    // liquida a ciegas: el mismo aviso que
+                    // cuando la persona ya no está en la foto.
+                    final FotoNominaMes fotoF;
+                    try {
+                      fotoF = await fotoNominaMes(pref);
+                    } catch (e) {
+                      AppLog.error('nomina',
+                          'liquidar_foto_fallo',
+                          d: '$e');
+                      if (mounted) {
+                        mostrarSnack(context,
+                            'No se pudo recalcular la nómina '
+                            'de ${persona.nombre}: inténtalo de nuevo',
+                            significado: SignificadoChip.error);
+                      }
+                      return;
+                    }
                     final personaF = fotoF.personas[ent];
                     final libroF = fotoF.libroMes[ent];
                     if (personaF == null) {
