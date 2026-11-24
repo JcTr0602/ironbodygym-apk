@@ -7201,10 +7201,21 @@ class LocalDb {
       int clienteId, String anio) async {
     final d = await db;
     final res = <Map<String, dynamic>>[];
+    // 1.39 (Argón M4B-09i): precorte por ventana del año
+    // ±1 día en los bordes y filtro fino fechaNegocioHabana
+    // en AMBAS ramas (antes: LIKE crudo en la principal y
+    // startsWith crudo en el fallback — un regalo de la
+    // noche del 31 podía caer en el año equivocado).
+    final anioInt = int.tryParse(anio) ?? 0;
     final rows = await d.rawQuery(
         'SELECT id, data FROM pagos WHERE cliente_id = ? AND metodo = ? '
-        'AND fecha LIKE ?',
-        [clienteId, 'cortesia', '$anio%']);
+        'AND fecha >= ? AND fecha <= ?',
+        [
+          clienteId,
+          'cortesia',
+          _desplazarDiaTxt('$anio-01-01', -1),
+          _desplazarDiaTxt('${anioInt + 1}-01-01', 0),
+        ]);
     for (final r in rows) {
       try {
         final p = jsonDecode(r['data'] as String) as Map<String, dynamic>;
@@ -7213,6 +7224,7 @@ class LocalDb {
         // no son el regalo de cumpleaños y no cuentan
         // para su candado anual.
         if (p['periodo'] == 'personalizado') continue;
+        if (!fechaNegocioHabana(p['fecha']).startsWith(anio)) continue;
         res.add({...p, 'id': r['id']});
       } catch (_) {}
     }
@@ -7224,7 +7236,7 @@ class LocalDb {
         if (normalizarTelegramId(p['cliente_id']) == clienteId &&
             p['metodo'] == 'cortesia' &&
             p['periodo'] != 'personalizado' &&
-            '${p['fecha'] ?? ''}'.startsWith(anio)) {
+            fechaNegocioHabana(p['fecha']).startsWith(anio)) {
           res.add({...p, 'id': r['id']});
         }
       } catch (_) {}
@@ -7292,10 +7304,26 @@ class LocalDb {
       ));
     }
     if (fechaPrefijo != null) {
+      // 1.39 (Argón M4B-09i): la rama principal era LIKE
+      // crudo sobre la columna, sin ventana ni filtro fino
+      // (el comentario ARG136-11 afirmaba lo contrario):
+      // una fila con la columna un día por delante de su
+      // día de negocio quedaba fuera de su mes. Precorte
+      // ±1 día sobre el mes y el fino decide, como fecha:.
+      final primeroMes = '$fechaPrefijo-01';
+      final fpm = DateTime.tryParse(primeroMes);
+      final primeroSiguiente = fpm == null
+          ? primeroMes
+          : DateTime(fpm.year, fpm.month + 1, 1)
+              .toIso8601String()
+              .substring(0, 10);
       conds.add(_CondicionPago(
         'fecha',
-        'fecha LIKE ?',
-        ['$fechaPrefijo%'],
+        'fecha >= ? AND fecha <= ?',
+        [
+          _desplazarDiaTxt(primeroMes, -1),
+          _desplazarDiaTxt(primeroSiguiente, 1),
+        ],
         (p) => fechaNegocioHabana(p['fecha']).startsWith(fechaPrefijo),
       ));
     }
@@ -7303,7 +7331,9 @@ class LocalDb {
       conds.add(_CondicionPago(
         'fecha',
         'fecha >= ?',
-        [fechaDesde],
+        // 1.39 (Argón M4B-09i): precorte ensanchado −1 día;
+        // el fino fechaNegocioHabana decide en ambas ramas.
+        [_desplazarDiaTxt(fechaDesde, -1)],
         (p) =>
             fechaNegocioHabana(p['fecha']).compareTo(fechaDesde) >= 0,
       ));
@@ -7322,12 +7352,13 @@ class LocalDb {
       try {
         final p =
             jsonDecode(r['data'] as String) as Map<String, dynamic>;
-        // ARG136-11: con `fecha:` el SQL es solo el
-        // precorte ±1 día — el día exacto lo decide aquí
-        // el mismo predicado fino del fallback.
-        if (fecha != null && fechaNegocioHabana(p['fecha']) != fecha) {
-          continue;
-        }
+        // ARG136-11 + 1.39 (Argón M4B-09i): el SQL es solo
+        // el precorte (ventana ±1 en fecha/fechaPrefijo/
+        // fechaDesde); TODOS los predicados finos se
+        // aplican también a la rama principal, no solo al
+        // fallback — antes fechaPrefijo/fechaDesde mandaban
+        // por la columna cruda en esta rama.
+        if (!conds.every((c) => c.dart(p))) continue;
         res.add({...p, 'id': r['id']});
       } catch (_) {}
     }
