@@ -85,6 +85,15 @@ const tiposOpDineroCola = <String>{
   'venta_suplemento',
   'anular_venta_suplemento',
   'inscripcion_venta_suplemento',
+  // 1.39 (Hydrogen H2-03, confirmado en adjudicación): la
+  // venta de servicio y el saldo de un fiado también son
+  // dinero que el entrenador crea sin conexión, y el
+  // reverso de la venta deshace dinero: sin estar aquí, un
+  // entrenador podía descartarlos sin permiso del dueño y
+  // el descarte del dueño no dejaba constancia (G15-01).
+  'venta_servicio',
+  'revertir_venta_servicio',
+  'saldar_fiado_suplemento',
   'confirmar_entrega',
   'liquidar_caja',
   'liquidar_entrega_efectivo',
