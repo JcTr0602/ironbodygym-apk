@@ -35,6 +35,19 @@ import 'widgets.dart';
 import '../errores_sync.dart';
 import '../app_log.dart';
 
+/// 1.39 (G2-02, PURO): ¿un período «tipo:» (tipo de pago
+/// personalizado, ej. «Oferta 50%») puede guardarse? Solo con
+/// un tipo ELEGIDO y con días y monto positivos: sin selección
+/// el alta salía de 30 días a 0 CUP. Lo usan el guardado
+/// (_guardarAhora) y la barra de completitud
+/// (_membresiaOkSegunGuardado), para que digan lo mismo.
+bool tipoCustomListoParaGuardar({
+  required bool haySeleccion,
+  required int dias,
+  required double monto,
+}) =>
+    haySeleccion && dias > 0 && monto > 0;
+
 class InscribirScreen extends StatefulWidget {
   /// v1.5.0 (Bloque G): conversión de un invitado — la pantalla se
   /// abre pre-llenada desde la bandeja de Invitados y la op
@@ -263,7 +276,20 @@ class _InscribirScreenState extends State<InscribirScreen> {
   }
 
   /// v1.3.9: cargar tipos de pago personalizados (ej. "Oferta 50%").
+  /// 1.39 (G2-02): los tipos personalizados los asigna Jc a
+  /// mano (regla de la «Oferta 50%»): solo el DUEÑO los ve al
+  /// inscribir. Un entrenador ni los carga — el selector solo
+  /// le ofrece los períodos estándar.
   Future<void> _cargarTiposCustom() async {
+    if (!AuthService().isOwner) {
+      if (mounted) {
+        setState(() {
+          _tiposCustom = [];
+          _errorTipos = false;
+        });
+      }
+      return;
+    }
     try {
       final tipos = await getTiposPago();
       // Filtrar los que no son los estándar (semanal, quincenal, mensual, menores)
@@ -632,6 +658,23 @@ class _InscribirScreenState extends State<InscribirScreen> {
       mostrarSnack(context, 'Indica días y monto válidos', significado: SignificadoChip.alerta);
       return;
     }
+    // 1.39 (G2-02): un período «tipo:» sin tipo elegido (o con
+    // monto/días en cero) NO se guarda: sin esta guarda el alta
+    // salía de 30 días a 0 CUP (el monto de un tipo sin
+    // selección es 0 por defecto). Es la red del guardado; la
+    // visibilidad por rol vive en _cargarTiposCustom.
+    if (!_cuentaCasa &&
+        _periodo.startsWith('tipo:') &&
+        !tipoCustomListoParaGuardar(
+          haySeleccion: _tipoCustomSel != null,
+          dias: _diasPeriodo(),
+          monto: _montoPeriodo(precios0),
+        )) {
+      mostrarSnack(context,
+          'Elige el tipo de pago personalizado antes de guardar',
+          significado: SignificadoChip.alerta);
+      return;
+    }
 
     // Anti-duplicado: el carnet no se repite (bloqueo) — Yunque
     // 1.37 (E-02): sobre el valor COMPLETO, 6 u 11 dígitos,
@@ -987,9 +1030,21 @@ class _InscribirScreenState extends State<InscribirScreen> {
   /// rechazaba.
   bool get _membresiaOkSegunGuardado {
     if (_cuentaCasa) return true;
+    // 1.39 (G2-02): un tipo personalizado sin selección (o con
+    // monto/días en cero) tampoco pasa el guardado — la barra
+    // copia la MISMA regla, como manda SL-3.
+    if (_periodo.startsWith('tipo:')) {
+      final t = _tipoCustomSel;
+      return tipoCustomListoParaGuardar(
+        haySeleccion: t != null,
+        dias: t?.dias ?? 0,
+        monto: t?.monto ?? 0,
+      );
+    }
     if (_periodo != 'personalizado') return true;
-    final v = double.tryParse(_monto.text.trim().replaceAll(',', '.'));
-    return _diasPeriodo() > 0 && v != null && v.isFinite && v > 0;
+    // 1.39 (G2-04): mismo parseo de la casa que _montoPeriodo.
+    final v = parseMontoEditable(_monto.text);
+    return _diasPeriodo() > 0 && v != null && v > 0;
   }
 
   /// DES-FL-03 (aprobada por Jc el 2026-11-21): la barra
