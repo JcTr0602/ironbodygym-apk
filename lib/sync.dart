@@ -5751,10 +5751,33 @@ class SyncEngine {
         enVuelo: enVuelo
       );
     }
+    // 1.39 (Argón GSYNC-TOTAL GS-01, bloqueante): las ops en
+    // 'necesita_revision' cuya incidencia YA resolvió el dueño
+    // se cierran desde el espejo local ANTES de preguntar al
+    // servidor — su respuesta para esas ops es estructuralmente
+    // invariable ('necesita_revision' para siempre, porque el
+    // RPC deriva el estado de sync_ops.resultado y nadie lo
+    // reescribe al resolver). Las cerradas salen de la consulta
+    // en lote: ya son terminales.
+    final cierreEspejo = await _cerrarOpsRevisionDesdeEspejo(sinConfirmar);
+    confirmadas += cierreEspejo.confirmadas;
+    uuids.addAll(cierreEspejo.uuids);
+    final restantes = [
+      for (final o in sinConfirmar)
+        if (!cierreEspejo.cerradas.contains(o['op_uuid'] as String)) o
+    ];
+    if (restantes.isEmpty) {
+      return (
+        confirmadas: confirmadas,
+        uuids: uuids,
+        verificada: verificada,
+        enVuelo: enVuelo
+      );
+    }
     Map<String, ResultadoOpServidor> confirmados = {};
     try {
       confirmados = await (verificar ?? _resultadosOpsBatch)(
-          [for (final o in sinConfirmar) o['op_uuid'] as String]);
+          [for (final o in restantes) o['op_uuid'] as String]);
     } catch (e) {
       verificada = false;
       debugPrint('WARN confirmación batch falló, se reintenta luego: $e');
@@ -5768,7 +5791,7 @@ class SyncEngine {
             '${isoHabana(ahoraHabana())}|$e');
       } catch (_) {}
     }
-    for (final op in sinConfirmar) {
+    for (final op in restantes) {
       final uuid = op['op_uuid'] as String;
       final rec = confirmados[uuid];
       // SA-01 (auditoría sync 1.21): una op PAUSADA por el
@@ -5808,6 +5831,111 @@ class SyncEngine {
       verificada: verificada,
       enVuelo: enVuelo
     );
+  }
+
+  /// 1.39 (Argón GSYNC-TOTAL GS-01, BLOQUEANTE): cierra en local
+  /// las ops en 'necesita_revision' cuya incidencia ya resolvió
+  /// el dueño. El mecanismo del defecto: el RPC vivo
+  /// `op_aplicada_con_resultado_batch` deriva el estado SOLO de
+  /// `sync_ops.resultado`, y nadie reescribe esa fila cuando la
+  /// incidencia se aprueba o se descarta — el barrido preguntaba
+  /// cada ciclo y el servidor respondía «necesita_revision» para
+  /// siempre, así que el teléfono de origen nunca volvía a
+  /// «Al día» sin que el entrenador descartara a mano una op que
+  /// el dueño ya había decidido. El espejo `incidencias_sync`
+  /// SÍ baja la resolución (el puente re-secuencia la fila al
+  /// resolverla): este cruce aplica el desenlace reutilizando
+  /// [_aplicarEstadoServidor] con un resultado sintético fiel —
+  /// aprobada → 'aplicada'; descartada → 'rechazada' con el
+  /// motivo definitivo HB01R-01 que el propio servidor sella
+  /// (sync.py, apply_operations), para que la Cola lo explique
+  /// como descarte del dueño y no como rechazo corregible.
+  /// Nunca lanza: un espejo ilegible deja las ops como están y
+  /// el barrido sigue su curso normal contra el servidor.
+  Future<
+      ({
+        int confirmadas,
+        List<String> uuids,
+        Set<String> cerradas
+      })> _cerrarOpsRevisionDesdeEspejo(
+      List<Map<String, dynamic>> ops) async {
+    var confirmadas = 0;
+    final uuids = <String>[];
+    final cerradas = <String>{};
+    final enRevision = [
+      for (final o in ops)
+        if (o['estado'] == 'necesita_revision') o
+    ];
+    if (enRevision.isEmpty) {
+      return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
+    }
+    List<Map<String, dynamic>> espejo;
+    try {
+      espejo = await _db.allMirror('incidencias_sync');
+    } catch (_) {
+      return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
+    }
+    // Resolución vigente por op_uuid: una op engendra UNA
+    // incidencia; si hubiera más de una fila resuelta, manda
+    // la de mayor sync_seq (la re-secuenciada al resolver).
+    final resueltas = <String, Map<String, dynamic>>{};
+    final seqDe = <String, int>{};
+    for (final fila in espejo) {
+      final estado = '${fila['estado'] ?? ''}';
+      if (estado != 'aprobada' && estado != 'descartada') continue;
+      final opUuid = '${fila['op_uuid'] ?? ''}';
+      if (opUuid.isEmpty) continue;
+      final seq = (fila['sync_seq'] as num?)?.toInt() ?? 0;
+      if (seq >= (seqDe[opUuid] ?? -1)) {
+        resueltas[opUuid] = fila;
+        seqDe[opUuid] = seq;
+      }
+    }
+    if (resueltas.isEmpty) {
+      return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
+    }
+    for (final op in enRevision) {
+      final uuid = op['op_uuid'] as String;
+      final fila = resueltas[uuid];
+      if (fila == null) continue;
+      final ResultadoOpServidor rec;
+      if (fila['estado'] == 'aprobada') {
+        rec = (
+          estado: 'aplicada',
+          resultado: {
+            'ok': true,
+            'resultado': {
+              'cierre_por_incidencia': 'aprobada',
+              'incidencia_id': '${fila['id'] ?? ''}',
+            },
+          },
+          error: null,
+        );
+      } else {
+        // El texto exacto que el servidor sella al descartar
+        // (HB01R-01): esDescarteDefinitivoDueno lo reconoce.
+        const motivo = 'operación descartada por el dueño: el '
+            'descarte es definitivo y no se puede re-aplicar';
+        rec = (
+          estado: 'rechazada',
+          resultado: {
+            'ok': false,
+            'error': motivo,
+            'cierre_por_incidencia': 'descartada',
+            'incidencia_id': '${fila['id'] ?? ''}',
+          },
+          error: motivo,
+        );
+      }
+      if (await _aplicarEstadoServidor(op, rec)) {
+        confirmadas++;
+        uuids.add(uuid);
+      } else if (esTerminalParaDetalle(rec)) {
+        uuids.add(uuid);
+      }
+      cerradas.add(uuid);
+    }
+    return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
   }
 
   // -- subida ----------------------------------------------------------
