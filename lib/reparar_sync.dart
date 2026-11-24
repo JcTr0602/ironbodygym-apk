@@ -280,8 +280,21 @@ Future<FotoAtascos> capturarAtascos() async {
   try {
     // metasConPrefijo devuelve las CLAVES con valor no vacío:
     // justo las banderas activas (la consumida queda en '').
-    banderas =
-        (await db.metasConPrefijo('forzar_redescarga_')).length;
+    // 1.39 (GS-07, pieza i): solo cuentan las banderas de
+    // las tablas DEL ROL — una bandera heredada de una tabla
+    // prohibida para el entrenador nunca se consume (su
+    // tabla no se descarga) y contarla en crudo pintaba
+    // «tablas desfasadas» eternas en Reparar.
+    var esAdmin = false;
+    try {
+      esAdmin = AuthService().isAdmin;
+    } catch (_) {}
+    final activas =
+        SyncEngine.tablasEspejoActivasParaRol(esAdmin).toSet();
+    banderas = (await db.metasConPrefijo('forzar_redescarga_'))
+        .where((k) =>
+            activas.contains(k.substring('forzar_redescarga_'.length)))
+        .length;
     final sv = await db.getMeta('manifiesto_sin_verificar');
     if (sv != null && sv.isNotEmpty) {
       sinVerificar = sv.split(',').where((s) => s.isNotEmpty).toList();

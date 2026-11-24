@@ -5006,8 +5006,18 @@ class SyncEngine {
             // la sesión resuelta; un error de subida o de
             // ciclo general sobrevive a un pull limpio (no
             // es suyo).
-            await _limpiarErrorCorridaSiPierna(
-                const {'bajada', 'incidencias', 'sesion'});
+            // 1.39 (GS-07, pieza ii): con una tabla del rol
+            // en caída persistente (≥3 pasadas 404/403 con
+            // sustancia local), la pierna 'bajada' NO se
+            // limpia: run() sí consultaba la caída antes de
+            // sellar, pero este pull limpio de los 2 min
+            // borraba el error persistido que la señalaba y
+            // la tabla caída quedaba invisible.
+            final caidaPersistente =
+                await _hayTablaCaidaPersistente();
+            await _limpiarErrorCorridaSiPierna(caidaPersistente
+                ? const {'incidencias', 'sesion'}
+                : const {'bajada', 'incidencias', 'sesion'});
             _diarioVeredicto(EstadoCorrida.completa,
                 bajados: bajados);
           }
@@ -5038,8 +5048,10 @@ class SyncEngine {
 
   /// 21/25: PRIMITIVA SEGURA de bajada completa. Reconstruye los
   /// espejos desde cero SIN borrar nada antes y SIN tocar la cola:
-  /// 1. Marca `forzar_redescarga_<tabla>` en TODOS los espejos
-  ///    (la lista canónica `tablasEspejo`, no una copia a mano).
+  /// 1. Marca `forzar_redescarga_<tabla>` en los espejos DEL
+  ///    ROL (la lista canónica filtrada por
+  ///    `tablasEspejoActivasParaRol`, no una copia a mano;
+  ///    1.39 GS-07 i: las prohibidas del rol no se marcan).
   /// 2. Corre el pull completo: cada tabla se re-descarga desde
   ///    0 y se aplica por upsert. Si el pull cae a mitad, los
   ///    datos viejos quedan intactos (nunca se borra primero) y
@@ -5054,7 +5066,13 @@ class SyncEngine {
   /// excepción se propaga y las banderas quedan para reintentar.
   Future<BajadaCompletaResultado> bajadaCompleta() async {
     final pendientesAntes = await _db.countPendingOps();
-    for (final t in tablasEspejo) {
+    // 1.39 (Argón GSYNC-TOTAL GS-07, pieza i): solo las
+    // tablas DEL ROL — en un teléfono de entrenador, las
+    // prohibidas nunca se descargan ni consumen la bandera:
+    // marcarlas las dejaba «desfasadas» para siempre en
+    // Reparar (capturarAtascos contaba las metas en crudo).
+    final activas = tablasEspejoActivasParaRol(_esAdminSeguro);
+    for (final t in activas) {
       await _db.setMeta('forzar_redescarga_$t', '1');
     }
     // 1.32 (O2F2S, M1): la corrida se registra con su tipo
@@ -5066,7 +5084,7 @@ class SyncEngine {
     final conBandera =
         await _db.metasConPrefijo('forzar_redescarga_');
     final restantes = [
-      for (final t in tablasEspejo)
+      for (final t in activas)
         if (conBandera.contains('forzar_redescarga_$t')) t,
     ];
     return BajadaCompletaResultado(
