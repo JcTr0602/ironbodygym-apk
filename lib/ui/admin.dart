@@ -1341,13 +1341,19 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _cargarConfiguracion() async {
     if (!AuthService().isOwner) return;
     final aj = await LocalDb.instance.getAjustes();
-    final preciosSinFijar = clavesPrecioSinFijar(aj).length;
+    // 1.39 G8-06 (consolidado nº51): la LISTA de claves sin
+    // fijar se recalcula aquí también — antes solo el
+    // contador, y la franja «Por revisar» (que pinta la
+    // lista) seguía mostrando el precio ya fijado como
+    // pendiente hasta una recarga completa.
+    final clavesSinFijar = clavesPrecioSinFijar(aj);
     final tipos = await getTiposPago(soloActivos: false);
     final pagoEnt = await PerfilService.instance.getPagoEntrenador();
     if (!mounted) return;
     setState(() {
       _aplicarConfig(aj, tipos, pagoEnt);
-      _preciosSinFijar = preciosSinFijar;
+      _clavesSinFijar = clavesSinFijar;
+      _preciosSinFijar = clavesSinFijar.length;
     });
   }
 
