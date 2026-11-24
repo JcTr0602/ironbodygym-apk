@@ -1606,15 +1606,39 @@ class _AdminScreenState extends State<AdminScreen> {
   bool _esTipoFijo(String id) => _tiposFijos.contains(id);
 
   // Ronda 17 M2: guarda de dueño + candado anti-doble-toque.
-  Future<void> _persistirTipos() async {
-    if (!AuthService().isOwner) return;
-    if (_operacionEnCurso) return;
+  // 1.39 G8-05 (consolidado nº50): devuelve si la
+  // persistencia OCURRIÓ de verdad — antes devolvía en
+  // silencio sin ser dueño o con otra operación en curso y
+  // los mutadores anunciaban éxito igual: el cambio se
+  // perdía al volver y se cobraba el precio anterior.
+  Future<bool> _persistirTipos() async {
+    if (!AuthService().isOwner) return false;
+    if (_operacionEnCurso) return false;
     _operacionEnCurso = true;
     try {
       await _persistirTiposImpl();
+      return true;
+    } catch (e) {
+      AppLog.error('ui', 'persistir_tipos_fallo', d: '$e');
+      return false;
     } finally {
       _operacionEnCurso = false;
     }
+  }
+
+  /// 1.39 G8-05: tras un mutador de tipos, el éxito SOLO se
+  /// anuncia con la persistencia confirmada; si no ocurrió,
+  /// se revierte el estado en memoria y se dice la verdad.
+  Future<bool> _confirmarPersistenciaTipos(
+      List<TipoPago> anteriores) async {
+    final ok = await _persistirTipos();
+    if (!ok && mounted) {
+      setState(() => _tipos = anteriores);
+      mostrarSnack(context,
+          'No se pudo guardar el cambio de tipos de pago; quedó como estaba.',
+          significado: SignificadoChip.error);
+    }
+    return ok;
   }
 
   Future<void> _persistirTiposImpl() async {
@@ -1646,6 +1670,9 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   Future<void> _toggleTipo(TipoPago t, bool v) async {
+    // 1.39 G8-05: guarda de dueño en el mutador.
+    if (!AuthService().isOwner) return;
+    final anteriores = _tipos;
     setState(() {
       _tipos = [
         for (final x in _tipos)
@@ -1661,7 +1688,7 @@ class _AdminScreenState extends State<AdminScreen> {
             x,
       ];
     });
-    await _persistirTipos();
+    await _confirmarPersistenciaTipos(anteriores);
   }
 
   Future<void> _editarTipo(TipoPago t) async {
@@ -1709,14 +1736,18 @@ class _AdminScreenState extends State<AdminScreen> {
       icono: Icons.price_change_rounded,
     );
     if (okCambio != true || !mounted) return;
+    // 1.39 G8-05: guarda de dueño en el mutador y éxito solo
+    // con la persistencia confirmada.
+    if (!AuthService().isOwner) return;
+    final anteriores = _tipos;
     setState(() {
       _tipos = [
         for (final x in _tipos)
           if (x.id == t.id) nuevo else x,
       ];
     });
-    await _persistirTipos();
-    if (!mounted) return;
+    final okPersist = await _confirmarPersistenciaTipos(anteriores);
+    if (!mounted || !okPersist) return;
     mostrarSnack(context, 'Tipo de pago actualizado (se sincronizará)', significado: SignificadoChip.exito);
   }
 
@@ -1752,6 +1783,9 @@ class _AdminScreenState extends State<AdminScreen> {
       mostrarSnack(context, 'Ya existe un tipo con ese nombre', significado: SignificadoChip.alerta);
       return;
     }
+    // 1.39 G8-05: guarda de dueño y éxito solo confirmado.
+    if (!AuthService().isOwner) return;
+    final anteriores = _tipos;
     setState(() {
       _tipos = [
         ..._tipos,
@@ -1759,8 +1793,8 @@ class _AdminScreenState extends State<AdminScreen> {
             id: id, nombre: nombre, monto: monto, dias: dias),
       ];
     });
-    await _persistirTipos();
-    if (!mounted) return;
+    final okPersist = await _confirmarPersistenciaTipos(anteriores);
+    if (!mounted || !okPersist) return;
     mostrarSnack(context, 'Tipo de pago agregado (se sincronizará)', significado: SignificadoChip.exito);
   }
 
@@ -1774,11 +1808,14 @@ class _AdminScreenState extends State<AdminScreen> {
       icono: Icons.delete_outline_rounded,
     );
     if (ok != true || !mounted) return;
+    // 1.39 G8-05: guarda de dueño y éxito solo confirmado.
+    if (!AuthService().isOwner) return;
+    final anteriores = _tipos;
     setState(() {
       _tipos = [for (final x in _tipos) if (x.id != t.id) x];
     });
-    await _persistirTipos();
-    if (!mounted) return;
+    final okPersist = await _confirmarPersistenciaTipos(anteriores);
+    if (!mounted || !okPersist) return;
     mostrarSnack(context, 'Tipo de pago eliminado (se sincronizará)', significado: SignificadoChip.exito);
   }
 
