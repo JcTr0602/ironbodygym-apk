@@ -202,13 +202,20 @@ Future<bool> exportarExcel() async {
   try {
     // Cliente protegido (2026-10-26, Protegido 2 H8): exportar es
     // solo del dueño, y ningún protegido viaja en los CSV.
+    // 1.39 (G7-02, nº 25): la exclusión usa clienteEstaProtegido
+    // (independiente del rol), NO esVistaProtegida: esta función
+    // solo la llama el dueño, y para el dueño esVistaProtegida es
+    // siempre false — el conjunto salía vacío y los protegidos
+    // viajaban en clientes, pagos y ventas. Regla dura: los
+    // protegidos NO salen en exportaciones, las haga quien las
+    // haga.
     if (!AuthService().isOwner) return false;
     // --- Clientes: nombre, carnet, teléfono, estado, pagado_hasta ---
     final clientes = await LocalDb.instance.allMirror('clientes');
     final protegidos = <int>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
-      if (id != null && esVistaProtegida(c)) protegidos.add(id);
+      if (id != null && clienteEstaProtegido(c)) protegidos.add(id);
     }
     final csvClientes = csvDeExportacion(
       ['nombre', 'carnet', 'telefono', 'estado', 'pagado_hasta'],
@@ -217,7 +224,7 @@ Future<bool> exportarExcel() async {
         // no es una persona exportable (sin datos y fuera de toda
         // lista); sus pagos sí viajan en la hoja de pagos.
         for (final c in clientes)
-          if (!LocalDb.esEliminadoDe(c) && !esVistaProtegida(c))
+          if (!LocalDb.esEliminadoDe(c) && !clienteEstaProtegido(c))
           [
             '${c['nombre'] ?? ''}',
             '${c['carnet'] ?? ''}',
