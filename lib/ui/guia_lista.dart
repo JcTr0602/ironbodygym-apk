@@ -33,6 +33,22 @@ import '../app_log.dart';
 /// contaban dos veces y la regla D7 se evaluaba mal), y el
 /// flag esencial se lee del DOCUMENTO del borrador
 /// (_docBorrador), no de la fila cruda.
+/// G13-05 (1.39, PURO): el lote de publicación encola las
+/// fichas ESENCIALES primero. En el primer lote, una no
+/// esencial que llegaba antes que la esencial que la
+/// sostiene rebotaba en el servidor por la regla D7 con
+/// el espejo local ya marcado. Orden estable: dentro de
+/// cada grupo se conserva el orden original.
+List<T> ordenarEsencialesPrimero<T>(
+    List<T> items, bool Function(T) esEsencial) {
+  return [
+    for (final e in items)
+      if (esEsencial(e)) e,
+    for (final e in items)
+      if (!esEsencial(e)) e,
+  ];
+}
+
 int esencialesTrasPublicar({
   required List<Map<String, dynamic>> publicadas,
   required List<Map<String, dynamic>> candidatosDoc,
@@ -117,19 +133,28 @@ class _GuiaScreenState extends State<GuiaScreen> {
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
+    // G13-02 (1.39): el resultado (fallo o éxito) entra en
+    // setState SIEMPRE, no solo en la primera carga: antes
+    // «Reintentar» tras un fallo inicial cargaba bien pero
+    // la pantalla seguía en «No se pudo cargar» porque
+    // _falloCarga se limpiaba fuera de setState y el
+    // finally solo repintaba si _cargando seguía en pie.
+    var fallo = false;
     try {
       await _cargarDatos();
-      _falloCarga = false;
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // (1.36 H-B4 136-948) y se VE: error con reintento,
       // no una lista vacía que parece «sin fichas».
-      _falloCarga = true;
+      fallo = true;
     } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
+      if (mounted) {
+        setState(() {
+          _falloCarga = fallo;
+          _cargando = false;
+        });
       }
     }
   }
@@ -188,9 +213,14 @@ class _GuiaScreenState extends State<GuiaScreen> {
     await _cargar();
     if (!mounted) return;
     setState(() => _sincronizando = false);
-    if (corrio) {
+    // G13-02: «actualizada» solo si el ciclo corrió Y la
+    // recarga posterior también salió bien.
+    if (corrio && !_falloCarga) {
       mostrarSnack(context, 'Guía actualizada',
           significado: SignificadoChip.exito);
+    } else if (corrio) {
+      mostrarSnack(context,
+          'Se sincronizó, pero no se pudo recargar la lista: se muestra lo que había.');
     } else {
       mostrarSnack(context, 'Sin conexión: catálogo local');
     }
@@ -483,7 +513,11 @@ class _GuiaScreenState extends State<GuiaScreen> {
     var ok = 0;
     final fallos = <String>[];
     try {
-      for (final b in List.of(_borradores)) {
+      // G13-05: esenciales primero al encolar (ver
+      // ordenarEsencialesPrimero).
+      for (final b in ordenarEsencialesPrimero(
+          List.of(_borradores),
+          (b) => _esEsencial(_docBorrador(b)['esencial']))) {
         try {
         // 1.22 GY-04: en cola de publicación no se re-encola.
         if (_enCola.contains('${b['slug']}')) {
