@@ -128,6 +128,11 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
         AppMovimiento.resuelta(context, AppMovimiento.corta);
     _animReset
       ..reset()
+      // 1.39 (Argón M2-16d): fuera antes de dentro — un
+      // doble toque dentro de la animación duplicaba el
+      // listener (la aplicación es idempotente, pero el
+      // registro no debe crecer).
+      ..removeListener(_aplicarReset)
       ..addListener(_aplicarReset)
       ..forward();
   }

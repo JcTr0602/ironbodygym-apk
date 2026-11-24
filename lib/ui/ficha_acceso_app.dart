@@ -530,8 +530,15 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
                 child: contenido,
               ),
               const SizedBox(height: AppEspacio.md),
-              const Divider(height: 1),
-              const SizedBox(height: AppEspacio.xs),
+              // 1.39 (Argón M2-16c): el pie es SOLO del
+              // dueño (los tres botones del Wrap lo son):
+              // para el entrenador con canGeneratePin, el
+              // Divider y su aire quedaban como espacio
+              // muerto sobre un Wrap vacío.
+              if (AuthService().isOwner) ...[
+                const Divider(height: 1),
+                const SizedBox(height: AppEspacio.xs),
+              ],
               // SL-2 G03-3: las tres salidas secundarias
               // (Vista previa · Comunidad · Actividad) ya NO
               // son botones a ancho completo que empujan lo
@@ -583,25 +590,45 @@ class _SeccionAccesoAppFichaState extends State<SeccionAccesoAppFicha> {
   /// anterior, si lo hubiera, dejaría de funcionar.
   Future<void> _generarPinSinAcceso({required bool verificado}) async {
     if (!verificado) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Generar PIN'),
-          content: const Text(
-              'No se pudo verificar si este cliente ya tenía '
-              'acceso. Si ya tenía un PIN, dejará de funcionar '
-              'y su sesión se cerrará. ¿Continuar?'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancelar')),
-            FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Generar PIN')),
-          ],
-        ),
-      );
-      if (ok != true || !mounted) return;
+      // 1.39 (Argón M2-16c): la bandera se levanta ANTES
+      // del diálogo, como en _confirmarYGenerar (patrón
+      // D-B1-09): un doble toque apilaba dos diálogos de
+      // confirmación (la RPC no se duplicaba porque
+      // _generarPin se autoprotege, pero la pila de
+      // diálogos sí).
+      if (_generandoPin || _revocando) return;
+      setState(() => _generandoPin = true);
+      var confirmado = false;
+      try {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Generar PIN'),
+            content: const Text(
+                'No se pudo verificar si este cliente ya tenía '
+                'acceso. Si ya tenía un PIN, dejará de funcionar '
+                'y su sesión se cerrará. ¿Continuar?'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancelar')),
+              FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Generar PIN')),
+            ],
+          ),
+        );
+        confirmado = ok == true;
+      } finally {
+        // Sin confirmación, la bandera cae aquí; con ella,
+        // la baja el finally de _generarPinCuerpo.
+        if (!confirmado && mounted) {
+          setState(() => _generandoPin = false);
+        }
+      }
+      if (!confirmado || !mounted) return;
+      await _generarPinCuerpo();
+      return;
     }
     await _generarPin();
   }
