@@ -135,7 +135,10 @@ void main() {
     });
     test('136-440/441/424 · pin_lock', () {
       final s = _src('lib/ui/pin_lock.dart');
-      expect(s, contains('onPressed: _verificando ? null : _olvidePin'));
+      expect(
+          s,
+          contains(
+              'onPressed:\n                    _verificando || _cerrandoSesion ? null : _olvidePin'));
       expect(s, contains("label: 'Borrar'"));
       expect(s, contains('color: AppColores.naranja)'));
     });

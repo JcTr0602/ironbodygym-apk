@@ -45,6 +45,16 @@ class _PinLockScreenState extends State<PinLockScreen>
   String? _error;
   bool _verificando = false;
 
+  /// 1.39 (corr139-g6 nº37 · G6-01 residuo): guarda
+  /// anti-doble-toque de «Olvidé mi PIN». Desde el primer
+  /// toque, el botón y el teclado quedan bloqueados hasta
+  /// que el cierre de sesión termina (o el usuario cancela
+  /// el diálogo): dos toques ya no apilan dos diálogos de
+  /// confirmación ni dos cierres. El ORDEN del cierre
+  /// (purga → borrar hash → signOut) NO se toca: es
+  /// deliberado y seguro (R5-M2-1).
+  bool _cerrandoSesion = false;
+
   /// 1.36 H-C1 (136-439): hasta que la comprobación de
   /// bloqueo vigente resuelve, la pantalla se pinta
   /// «comprobando» y el teclado no acepta dígitos (antes
@@ -152,6 +162,7 @@ class _PinLockScreenState extends State<PinLockScreen>
 
   Future<void> _tecla(String d) async {
     if (_verificando ||
+        _cerrandoSesion ||
         _comprobandoBloqueo ||
         _bloqueado ||
         _pin.length >= 4) {
@@ -226,7 +237,7 @@ class _PinLockScreenState extends State<PinLockScreen>
   }
 
   void _borrar() {
-    if (_pin.isEmpty || _verificando) return;
+    if (_pin.isEmpty || _verificando || _cerrandoSesion) return;
     setState(() => _pin = _pin.substring(0, _pin.length - 1));
   }
 
@@ -234,6 +245,23 @@ class _PinLockScreenState extends State<PinLockScreen>
   /// No es un bypass: para volver a entrar necesita la contraseña
   /// de su cuenta, y el PIN se puede reconfigurar en Ajustes.
   Future<void> _olvidePin() async {
+    // 1.39 (nº37): la guarda se toma ANTES del primer await:
+    // el aviso previo tarda (lee la BD local) y en esa ventana
+    // un segundo toque volvía a entrar y apilaba otro diálogo.
+    if (_cerrandoSesion) return;
+    setState(() => _cerrandoSesion = true);
+    try {
+      await _olvidePinInterno();
+    } finally {
+      // Si el cierre llegó al signOut, la pantalla se repliega
+      // a la raíz y este setState ya no aplica (mounted manda);
+      // si el usuario canceló el diálogo, la guarda se libera
+      // y el botón vuelve a responder.
+      if (mounted) setState(() => _cerrandoSesion = false);
+    }
+  }
+
+  Future<void> _olvidePinInterno() async {
     // 1.23 (auditoría extra #3): mismo aviso previo a la purga
     // que en Home: si hay material sin subir que la purga
     // destruiría, el mensaje de confirmación lo advierte.
@@ -444,7 +472,8 @@ class _PinLockScreenState extends State<PinLockScreen>
               TextButton(
                 // 1.36 H-B1 (136-440): mientras se verifica,
                 // la recuperación no compite con el intento.
-                onPressed: _verificando ? null : _olvidePin,
+                onPressed:
+                    _verificando || _cerrandoSesion ? null : _olvidePin,
                 child: const Text('Olvidé mi PIN'),
               ),
             ],
