@@ -1794,6 +1794,13 @@ class _HomeScreenState extends State<HomeScreen>
                 style: AppTexto.secundario,
               ),
             ),
+            // 1.39 (Hydrogen H-11, adjudicado): el aviso
+            // ofrece su propio reintento, como el banner
+            // de base — antes informaba sin salida.
+            TextButton(
+              onPressed: () => _cargarAtencionDueno(),
+              child: const Text('Reintentar'),
+            ),
           ],
         ),
       ),
@@ -1933,6 +1940,12 @@ class _HomeScreenState extends State<HomeScreen>
                 'pendientes que esta pantalla no está viendo.',
                 style: AppTexto.secundario,
               ),
+            ),
+            // 1.39 (Hydrogen H-11, adjudicado): su propio
+            // reintento, como el banner de atención.
+            TextButton(
+              onPressed: () => _cargarBuzonDueno(),
+              child: const Text('Reintentar'),
             ),
           ],
         ),
@@ -3262,9 +3275,30 @@ class _HomeScreenState extends State<HomeScreen>
                 // _botonAccionTurno).
                 if (_turnoSinLeer && _turnoActual == null) ...[
                   const SizedBox(height: AppEspacio.xs),
-                  const Text(
-                    'No se pudo leer el turno de hoy.',
-                    style: AppTexto.metadato,
+                  // 1.39 (Hydrogen H-11, adjudicado): la
+                  // línea ofrece su reintento — antes solo
+                  // informaba y el chip de acción se
+                  // suprimía en este estado.
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'No se pudo leer el turno de hoy.',
+                          style: AppTexto.metadato,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            _cargar(forceRefresh: true),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size.zero,
+                          tapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: AppEspacio.sm),
@@ -3688,6 +3722,13 @@ class _HomeScreenState extends State<HomeScreen>
                         : 'sin activos cargados',
                 cifra: '$_pagaronMes',
                 alTocar: () => _ir(const PagaronMesScreen()),
+                // 1.39 (Hydrogen H-11, adjudicado): sin
+                // leer, la fila ofrece reintentar la carga
+                // en su propia superficie — antes su toque
+                // solo navegaba a la pantalla del mes.
+                alReintentar: _pagaronMesSinLeer
+                    ? () => _cargar(forceRefresh: true)
+                    : null,
               ),
               const Divider(height: 1, indent: AppEspacio.lg),
               _filaPulso(
@@ -3713,6 +3754,11 @@ class _HomeScreenState extends State<HomeScreen>
     required String detalle,
     required String cifra,
     required VoidCallback alTocar,
+    // 1.39 (Hydrogen H-11, adjudicado): reintento en la
+    // propia fila cuando su dato no se pudo leer; null
+    // en el estado normal (la fila no crece por un botón
+    // que no hace falta).
+    VoidCallback? alReintentar,
   }) {
     return InkWell(
       onTap: alTocar,
@@ -3729,6 +3775,20 @@ class _HomeScreenState extends State<HomeScreen>
                       style: AppTexto.cuerpo
                           .copyWith(fontWeight: FontWeight.w600)),
                   Text(detalle, style: AppTexto.metadato),
+                  if (alReintentar != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: alReintentar,
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size.zero,
+                          tapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Reintentar'),
+                      ),
+                    ),
                 ],
               ),
             ),
