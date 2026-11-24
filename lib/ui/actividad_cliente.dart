@@ -130,6 +130,12 @@ class _SeccionActividadAppClientesState
   /// (PostgrestException) no es «sin conexión»: la banda
   /// lo dice neutro, sin atribuir la causa a la red.
   bool _errorServidor = false;
+
+  /// 1.39 (G1-06, nº76 del consolidado): la CARGA DE LA LISTA
+  /// de personas falló (lectura del espejo) — sin esta bandera
+  /// el fallo se pintaba como «Sin clientes en este teléfono
+  /// todavía», un vacío falso.
+  bool _errorLista = false;
   bool _cargandoLista = true;
   bool _consultando = false;
   int _generacion = 0;
@@ -161,6 +167,9 @@ class _SeccionActividadAppClientesState
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.39 (G1-06): y se DECLARA en pantalla con Reintentar
+      // (bandera _errorLista), no como «sin clientes».
+      if (mounted) setState(() => _errorLista = true);
     } finally {
       if (mounted && _cargandoLista) {
         setState(() => _cargandoLista = false);
@@ -173,6 +182,7 @@ class _SeccionActividadAppClientesState
     if (!mounted) return;
     setState(() {
       _clientes = clientesElegiblesFb23(espejo);
+      _errorLista = false;
       _cargandoLista = false;
     });
   }
@@ -187,6 +197,9 @@ class _SeccionActividadAppClientesState
       _descargadoEn = null;
       _desdeCache = false;
       _sinConexion = false;
+      // 1.39 (G1-06): el error de servidor de la persona
+      // ANTERIOR no se hereda a la nueva.
+      _errorServidor = false;
     });
     if (id == null) return;
     final cache =
@@ -259,6 +272,8 @@ class _SeccionActividadAppClientesState
       _descargadoEn = null;
       _desdeCache = false;
       _sinConexion = false;
+      // 1.39 (G1-06): tampoco se hereda al cambiar de rango.
+      _errorServidor = false;
     });
     final id = _clienteId;
     if (id == null) return;
@@ -352,6 +367,20 @@ class _SeccionActividadAppClientesState
             _botonRango()
           else if (_cargandoLista)
             const SkeletonLista(items: 1)
+          else if (_errorLista)
+            // 1.39 (G1-06): la lista no se pudo leer — se dice
+            // y se ofrece reintentar; no es «sin clientes».
+            AvisoEstado(
+              tipo: TipoAviso.error,
+              texto: 'No se pudo cargar la lista de clientes '
+                  'de este teléfono. Inténtalo de nuevo.',
+              acciones: [
+                TextButton(
+                  onPressed: _cargarClientes,
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            )
           else if (_clientes.isEmpty)
             const Text(
               'Sin clientes en este teléfono todavía: '
@@ -395,13 +424,35 @@ class _SeccionActividadAppClientesState
               AvisoEstado(
                 tipo: TipoAviso.aviso,
                 texto: textoSinConexionFb23(_descargadoEn!),
+                // 1.39 (G1-06): los estados sin conexión también
+                // ofrecen Reintentar (antes solo el de servidor).
+                acciones: [
+                  TextButton(
+                    onPressed: () {
+                      if (_clienteId != null) {
+                        _consultar(++_generacion);
+                      }
+                    },
+                    child: const Text('Reintentar'),
+                  ),
+                ],
               )
             else if (_sinConexion)
-              const AvisoEstado(
+              AvisoEstado(
                 tipo: TipoAviso.aviso,
                 texto: 'Sin conexión y sin nada descargado '
                     'todavía de esta persona: no hay actividad '
                     'que mostrar.',
+                acciones: [
+                  TextButton(
+                    onPressed: () {
+                      if (_clienteId != null) {
+                        _consultar(++_generacion);
+                      }
+                    },
+                    child: const Text('Reintentar'),
+                  ),
+                ],
               )
             else if (_consultando && _filas.isEmpty)
               const SkeletonLista(items: 2)
@@ -428,7 +479,14 @@ class _SeccionActividadAppClientesState
                 ),
               ),
             const SizedBox(height: AppEspacio.sm),
-            if (!_consultando && !_sinConexion && _filas.isEmpty)
+            // 1.39 (G1-06): el vacío solo se afirma SIN error
+            // de servidor — con _errorServidor, bajo el aviso de
+            // fallo se pintaba además «Sin actividad registrada»,
+            // un vacío falso sobre datos que no llegaron.
+            if (!_consultando &&
+                !_sinConexion &&
+                !_errorServidor &&
+                _filas.isEmpty)
               Text(
                 _desdeCache
                     ? 'La última descarga de esta persona no '
