@@ -176,12 +176,16 @@ class ComprobantesService {
     // final. Con el nombre viejo (`<uuid>.webp.<rand>.tmp`) el
     // destino no terminaba en `.webp` y el validador del plugin
     // lanzaba antes de comprimir: el WebP jamás nació (ver el
-    // helper _comprimirComprobanteWebp). El staging JPG conserva
-    // su nombre: lo escribe File.copy, no pasa por el plugin.
+    // helper _comprimirComprobanteWebp).
+    // corr139-dinero nº66 (G5-09): el staging JPG sigue la MISMA
+    // regla — `.tmp` en el medio y `.jpg` AL FINAL. Con el nombre
+    // viejo (`<uuid>.jpg.<rand>.tmp`) el plugin rechazaba el
+    // fallback JPEG y el flujo acababa copiando la foto original
+    // sin comprimir con extensión .jpg.
     final stagingWebp =
         File('${dir.path}/$comprobanteUuid.$sufijoStaging.tmp.webp');
     final stagingJpg =
-        File('${dir.path}/$comprobanteUuid.jpg.$sufijoStaging.tmp');
+        File('${dir.path}/$comprobanteUuid.$sufijoStaging.tmp.jpg');
     File? staging;
     final res = await _comprimirComprobanteWebp(
       comprobanteUuid: comprobanteUuid,

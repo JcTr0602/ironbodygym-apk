@@ -234,8 +234,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
     // 1.38: la foto USD se lee igual, en cada build.
     final sinAplicarUsd = widget.getSinAplicarUsd?.call() ??
         const <({int telegramId, String nombre, double monto})>[];
-    final totalPend =
-        pend.fold<double>(0, (s, e) => s + (e['total'] as double));
+    // corr139-dinero nº9 (G10-07): solo saldos positivos, como
+    // en la principal tras M1-01 (sección de caja del Panel).
+    final totalPend = pend.fold<double>(
+        0,
+        (s, e) =>
+            s + ((e['total'] as double) > 0 ? (e['total'] as double) : 0));
     final cobradoHoy =
         (caja['efectivo'] ?? 0) + (caja['transferencia'] ?? 0);
     final neto = cobradoHoy - gastosHoy;

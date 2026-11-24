@@ -49,6 +49,11 @@ class _Cobro {
   // 'pagado_hasta_anterior', al deshacerla se restaura el espejo
   // a ese valor. [tienePagadoHastaAnterior] distingue "campo
   // ausente" (otro agente aún no lo escribe) de "anterior null".
+  // corr139-dinero nº14 (G5-05): tipo de la op local que originó
+  // el cobro ('pago_mensual' | 'inscribir' |
+  // 'inscripcion_venta_suplemento'); null en filas del espejo.
+  // El «Deshacer último» solo puede deshacer pago_mensual.
+  final String? tipoOp;
   final bool tienePagadoHastaAnterior;
   final String? pagadoHastaAnterior;
   // (M2-A A12) comprobante enlazado al cobro local: al
@@ -66,6 +71,7 @@ class _Cobro {
     this.pagoId,
     this.telegramUserId,
     this.clienteId,
+    this.tipoOp,
     this.tienePagadoHastaAnterior = false,
     this.pagadoHastaAnterior,
     this.comprobanteUuid,
@@ -179,6 +185,16 @@ class _PagoScreenState extends State<PagoScreen> {
       soloTelegramId: soloTid,
     );
 
+    // corr139-dinero nº13 (G5-04): el cruce con el espejo se
+    // construye ANTES de la sección de cobros del día — un
+    // pago_mensual en estado 'enviada' cuyo pago ya bajó al
+    // espejo se contaba dos veces en «Cobrado hoy».
+    final uuidsEspejo = <String>{
+      for (final p in pagosHoy)
+        if ('${p['op_uuid'] ?? ''}'.trim().isNotEmpty)
+          '${p['op_uuid']}'.trim(),
+    };
+
     // 2) Cola local: pago_mensual de hoy en pendiente/error/enviada.
     //    Una op aplicada ya está en el espejo (sin duplicados).
     final opsHoy = <Map<String, dynamic>>[];
@@ -188,6 +204,7 @@ class _PagoScreenState extends State<PagoScreen> {
       ...await LocalDb.instance.opsByEstado('enviada'),
     ]) {
       if ('${op['tipo']}' != 'pago_mensual') continue;
+      if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
       // 1.38 (ARGON-137 A3): la cola es multiusuario (las
       // ops de otro usuario esperan en el mismo teléfono):
       // el entrenador solo suma LAS SUYAS, como ya hace
@@ -307,6 +324,7 @@ class _PagoScreenState extends State<PagoScreen> {
         opUuid: '${op['op_uuid']}',
         estadoOp: '${op['estado']}',
         clienteId: cid,
+        tipoOp: 'pago_mensual',
         tienePagadoHastaAnterior:
             payload.containsKey('pagado_hasta_anterior'),
         pagadoHastaAnterior: anteriorRaw == null
@@ -328,11 +346,8 @@ class _PagoScreenState extends State<PagoScreen> {
     //    disciplina espejo+cola B-03: si el op_uuid ya bajó
     //    en un pago del espejo, la cola NO lo suma otra vez.
     //    La Casa no suma: montoCobradoCupOp la valora 0.
-    final uuidsEspejo = <String>{
-      for (final p in pagosHoy)
-        if ('${p['op_uuid'] ?? ''}'.trim().isNotEmpty)
-          '${p['op_uuid']}'.trim(),
-    };
+    // (uuidsEspejo ya se construyó arriba, antes de la sección
+    // de pago_mensual — corr139-dinero nº13.)
     for (final op in [
       ...await LocalDb.instance.pendingOps(),
       ...await LocalDb.instance.opsByEstado('enviada'),
@@ -406,6 +421,7 @@ class _PagoScreenState extends State<PagoScreen> {
             ts: ts,
             opUuid: uuidOp,
             estadoOp: '${op['estado']}',
+            tipoOp: tipo,
           ));
         }
         if (sup > 0) {
@@ -416,6 +432,7 @@ class _PagoScreenState extends State<PagoScreen> {
             ts: ts,
             opUuid: uuidOp,
             estadoOp: '${op['estado']}',
+            tipoOp: tipo,
           ));
         }
         continue;
@@ -428,6 +445,7 @@ class _PagoScreenState extends State<PagoScreen> {
         ts: ts,
         opUuid: uuidOp,
         estadoOp: '${op['estado']}',
+        tipoOp: tipo,
       ));
     }
 
@@ -453,6 +471,13 @@ class _PagoScreenState extends State<PagoScreen> {
     final miTid = _auth.telegramId;
     for (final c in _cobros) {
       if (!c.esMio(miTid)) continue;
+      // corr139-dinero nº14 (G5-05): las inscripciones locales
+      // quedan FUERA del «Deshacer último» — deshacer una
+      // inscripción borraba la op sin revertir el cliente ni
+      // la venta optimistas y dejaba un cliente fantasma.
+      // Solo se deshacen pagos mensuales locales y pagos del
+      // espejo (tipoOp null, vía anular_pago).
+      if (c.esLocal && c.tipoOp != 'pago_mensual') continue;
       // Con anulación ya en cola no se ofrece de nuevo.
       if (c.pagoId != null && _anulacionesVivas.contains(c.pagoId)) {
         continue;

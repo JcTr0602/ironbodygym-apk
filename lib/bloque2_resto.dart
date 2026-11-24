@@ -64,6 +64,8 @@ import 'negocio.dart'
         fechaNacDeCarnet,
         ventasSuplementosCup,
         ventasSuplementosUsd,
+        esVentaSuplementoAnulada,
+        esVentaSuplementoTransferencia,
         esFiadoPendienteVenta,
         totalVentaCup,
         totalVentaUsd;
@@ -544,6 +546,12 @@ Future<String> _registrarEntregaEfectivoImpl({
         liquidados.contains('ventas_suplementos:$id')) {
       continue;
     }
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): una venta por
+    // transferencia no es efectivo que el entrenador tenga que
+    // entregar, y una anulada ya no es dinero: ninguna es
+    // candidata del libro C1.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) ==
             entrenadorTelegramId &&
         esPendiente(v['entregado'])) {

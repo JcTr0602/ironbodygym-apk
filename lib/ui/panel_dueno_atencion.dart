@@ -305,14 +305,31 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
   }
 
   // Efectivo por liquidar (pendiente a entregar, por entrenador).
-  final pendTotal = f.pendienteEntrenadores
-      .fold<double>(0, (s, e) => s + (e['total'] as double? ?? 0));
-  if (pendTotal > 0) {
+  // corr139-dinero nº9 (G10-07): acumular SOLO saldos positivos
+  // POR MONEDA, como ya hace la principal tras M1-01 — con el
+  // fold con signo, el adelanto de un entrenador (−500) ocultaba
+  // el efectivo de otro (+400) y la alerta desaparecía; y un
+  // entrenador que solo debe USD nunca disparaba la fila.
+  double positivos(String clave) => f.pendienteEntrenadores.fold<double>(
+      0,
+      (s, e) =>
+          s + (((e[clave] as num?)?.toDouble() ?? 0) > 0
+              ? (e[clave] as num).toDouble()
+              : 0));
+  final pendTotal = positivos('total');
+  final pendTotalUsd = positivos('total_usd');
+  if (pendTotal > 0 || pendTotalUsd > 0) {
+    final conPendiente = [
+      for (final t in f.pendienteEntrenadores)
+        if (((t['total'] as num?)?.toDouble() ?? 0) > 0 ||
+            ((t['total_usd'] as num?)?.toDouble() ?? 0) > 0)
+          t,
+    ];
     final detalle = [
-          for (final t in f.pendienteEntrenadores.take(2))
+          for (final t in conPendiente.take(2))
             '${t['nombre']} \$${fmtMonto(t['total'])}',
         ].join(' · ') +
-        (f.pendienteEntrenadores.length > 2 ? ' · …' : '');
+        (conPendiente.length > 2 ? ' · …' : '');
     pendientes.add(PendienteAtencionDato(
       destino: DestinoAtencion.arqueo,
       icono: Icons.payments_rounded,
