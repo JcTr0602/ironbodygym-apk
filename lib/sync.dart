@@ -1161,7 +1161,20 @@ ResultadoOpServidor normalizarFilaResultado(Map<String, dynamic> fila) {
   // reintentar un cobro que el dueño está revisando. La
   // bandera del sobre es la palabra del servidor: si pide
   // revisión, es revisión, venga por el RPC o por el fallback.
-  if (esNecesitaRevisionServidor(fila['resultado'])) {
+  if (esNecesitaRevisionServidor(fila['resultado']) &&
+      estadoFinal != 'rechazada') {
+    // 1.39 (Argón M4A-12): precedencia del estado
+    // explícito sobre el sobre. La condición de arriba
+    // era incondicional y sobrescribía incluso un
+    // 'rechazada' EXPLÍCITO del RPC con el
+    // 'necesita_revision' derivado del sobre — la regla
+    // HB01-04 nació para el GET de fallback, donde la
+    // fila no trae `estado` y el sobre es la única
+    // palabra. Un rechazo explícito manda: no se
+    // degrada a revisión. (El resto de precedencias —
+    // HB01-04 sobre filas en forma 'aplicada' y la
+    // degradación P-1 de abajo — queda como estaba
+    // adjudicado.)
     estadoFinal = 'necesita_revision';
   } else if (estadoFinal == 'aplicada' &&
       esRechazoServidor(fila['resultado']) &&
@@ -4612,8 +4625,20 @@ class SyncEngine {
       // 401 y cada op quemaba dos intentos por ciclo camino
       // a la reversión automática de sus efectos.
       final abortadoPorAuth = resPush1.abortadoPorAuth;
+      // 1.39 (Argón M4A-12): el aborto por TRANSPORTE se
+      // separa del de AUTH. Las puertas de abajo (fotos,
+      // comprobantes, segundo intento) se cierran ante
+      // cualquiera de los dos — con la red caída repetirían
+      // el mismo fallo — pero la bitácora dice la causa
+      // verdadera: antes, todo corte del una-por-una (F-13)
+      // se logueaba como aborto por auth.
+      final abortadoPush =
+          abortadoPorAuth || resPush1.abortadoPorTransporte;
       if (abortadoPorAuth) {
         AppLog.aviso('sync', 'push_abortado_auth_salta_fotos');
+      } else if (resPush1.abortadoPorTransporte) {
+        AppLog.aviso(
+            'sync', 'push_abortado_transporte_salta_fotos');
       }
       // v1.2.9+46: las fotos SIEMPRE se suben en cada sincronización,
       // como en v1.2.3. La puerta de ahorro de datos se eliminó por
@@ -4649,7 +4674,8 @@ class SyncEngine {
         // — saltarlo dejaba al servicio girando sin hacer su
         // trabajo principal.
         // 1.32 (F-9): con el push abortado por auth, tampoco.
-        if (!abortadoPorAuth && (!fgCorriendo || desdeForeground)) {
+        // 1.39 (M4A-12): ni abortado por transporte.
+        if (!abortadoPush && (!fgCorriendo || desdeForeground)) {
           try {
             // 1.32 (F-25): la cola recibe el punto de
             // control del ciclo (lock vivo) por iteración.
@@ -4676,8 +4702,9 @@ class SyncEngine {
       // pendientes de subida (servicio propio, tras las fotos).
       try {
         // 1.32 (F-9): abortado por auth ⇒ ni se intentan.
+        // 1.39 (M4A-12): ni abortado por transporte.
         // 1.32 (F-25): con el punto de control del ciclo.
-        final compSubidos = abortadoPorAuth
+        final compSubidos = abortadoPush
             ? 0
             : await ComprobantesService.instance
                 .procesar(lockVivo: () => !_lockPerdido);
@@ -4710,7 +4737,8 @@ class SyncEngine {
       _exigirLockVivo();
       // 1.32 (F-9): abortado por auth ⇒ NO hay segundo
       // intento en este ciclo (era el doble golpe de R2#1).
-      if (!abortadoPorAuth &&
+      // 1.39 (M4A-12): tampoco abortado por transporte.
+      if (!abortadoPush &&
           (fotosSubidas > 0 || pendientesTrasFotos > 0)) {
         // v1.2.9+46 (Gemini): sumar al total para last_uploaded.
         final resPush2 = await _uploadOps(forzar: forzar, corte: corte);
@@ -5814,8 +5842,14 @@ class SyncEngine {
   /// Envío en lote (punto 19): varias ops por petición PostgREST
   /// (bulk + on_conflict para idempotencia), menos viajes de ida y vuelta
   /// con conexiones de alta latencia.
-  Future<({int aplicadas, List<String> uuids, bool abortadoPorAuth})>
-      _uploadOps({bool forzar = false, CorteManifiesto? corte}) async {
+  Future<
+      ({
+        int aplicadas,
+        List<String> uuids,
+        bool abortadoPorAuth,
+        bool abortadoPorTransporte
+      })>
+  _uploadOps({bool forzar = false, CorteManifiesto? corte}) async {
     var aplicadas = 0;
     // v1.3.5 (detalle Subidos): UUIDs confirmados en esta corrida, para
     // que el detalle liste exactamente lo que cuenta last_uploaded.
@@ -6003,6 +6037,15 @@ class SyncEngine {
     // (las ops ya salieron con su bump auth; seguir lotando solo
     // repetiría el mismo fallo de sesión contra cada lote).
     var abortarPush = false;
+    // 1.39 (Argón M4A-12): la CAUSA del aborto se registra
+    // aparte. F-13 levanta abortarPush ante CUALQUIER corte
+    // del una-por-una (auth o transporte) y el retorno
+    // histórico lo traducía todo a abortadoPorAuth: el
+    // llamador saltaba fotos/segundo intento y logueaba
+    // «aborto por auth» también cuando lo que cayó fue la
+    // red. Esta bandera marca solo el bump auth DEL LOTE;
+    // la causa del una-por-una viaja en _corteUnaPorUna.
+    var abortoAuthLote = false;
     while (i < porEnviar.length) {
       // 1.34 Campo 2 (P-9): presupuesto global de la corrida
       // — agotado, no se abre un lote nuevo; las ops que
@@ -6071,6 +6114,7 @@ class SyncEngine {
               Decision4xxPush.bumpAuth) {
             falloInequivoco = true;
             abortarPush = true;
+            abortoAuthLote = true; // M4A-12: causa auth
             for (final op in lote) {
               await _bumpConReversion(op, 'HTTP ${r.statusCode}',
                   httpStatus: r.statusCode);
@@ -6158,10 +6202,17 @@ class SyncEngine {
     // rechazada, _doPush no debe seguir a fotos/
     // comprobantes ni disparar el segundo intento (cada
     // ciclo quemaba DOS veces los intentos de las ops).
+    // 1.39 (Argón M4A-12): las causas van SEPARADAS.
+    // abortarPush a secas mezclaba el bump auth del lote
+    // con el corte de transporte de F-13, y todo salía
+    // etiquetado «auth». Ahora: auth = bump del lote o
+    // corte 'auth' del una-por-una; transporte = corte
+    // 'transporte' del una-por-una.
     return (
       aplicadas: aplicadas,
       uuids: uuids,
-      abortadoPorAuth: abortarPush || _corteUnaPorUna == 'auth'
+      abortadoPorAuth: abortoAuthLote || _corteUnaPorUna == 'auth',
+      abortadoPorTransporte: _corteUnaPorUna == 'transporte'
     );
   }
 
@@ -12319,7 +12370,14 @@ class SyncEngine {
             AppLog.error('sync', 'pull_hijo_sin_fecha',
                 d: 'tabla=incidencias_comentarios '
                     'id=${m['id']} creado_en=${m['creado_en']}');
-            ret.anotarRetencion('${m['id']}', seq, 'sin_fecha');
+            // 1.39 (Argón M4A-12): este descarte es POR
+            // CURSOR (el watermark avanza y la fila no
+            // vuelve), NO una retención: anotarlo robaba
+            // el hueco único de anotarRetencion a una
+            // retención real posterior de la misma
+            // pasada, que perdía su reloj de
+            // caducidad/cuarentena. La visibilidad del
+            // descarte queda en la bitácora de arriba.
             if (!huboHuerfanoCorrida && seq > maxSeq) maxSeq = seq;
             continue;
           }
@@ -12479,7 +12537,10 @@ class SyncEngine {
             AppLog.error('sync', 'pull_hijo_sin_fecha',
                 d: 'tabla=incidencias_fotos '
                     'id=${m['id']} creado_en=${m['creado_en']}');
-            ret.anotarRetencion('${m['id']}', seq, 'sin_fecha');
+            // 1.39 (Argón M4A-12): descarte POR CURSOR,
+            // no retención — sin anotarRetencion (ver el
+            // gemelo de comentarios): el hueco único de
+            // la pasada es para retenciones reales.
             if (!huboHuerfanoCorrida && seq > maxSeq) maxSeq = seq;
             continue;
           }
