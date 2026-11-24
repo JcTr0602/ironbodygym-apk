@@ -526,8 +526,13 @@ void main() {
       ingresos: 3119.9999999999995,
       comisiones: 0.1 + 0.2,
     );
-    expect(t, contains('Ingresos: 3120 CUP'));
-    expect(t, contains('Comisiones: 0.3 CUP'));
+    // 1.39 (Argón M3B-09): el resumen semanal adopta el
+    // formato de la casa (miles con punto, decimales con
+    // coma) — las expectativas de formato anteriores a
+    // M3B-09 quedan superseded por la adjudicación.
+    expect(t, contains('Ingresos: 3.120 CUP'));
+    expect(t, contains('Comisiones: 0,3 CUP'));
     expect(t, isNot(contains('3120.00')));
+    expect(t, isNot(contains('3.120,00')));
   });
 }

@@ -2850,6 +2850,38 @@ Future<Map<int, ({double total, String nombre})>>
   return res;
 }
 
+/// 1.39 (Argón M3B-02): espejo de [arrastresVivosCup] en
+/// USD — todos los entrenadores con arrastre USD vivo.
+/// Sin él, quien debía SOLO arrastre USD no recibía
+/// tarjeta en «Pendiente a recoger» (el barrido de
+/// sintéticas solo miraba el CUP) y su saldo quedaba
+/// invisible aunque el héroe de la pantalla sí lo sumaba.
+Future<Map<int, ({double total, String nombre})>>
+    arrastresVivosUsd() async {
+  final res = <int, ({double total, String nombre})>{};
+  for (final l
+      in await LocalDb.instance.allMirror('liquidaciones_caja')) {
+    final tid =
+        LocalDb.normalizarTelegramId(l['entrenador_telegram_id']);
+    if (tid == null) continue;
+    // CAMPO-15: el arrastre del dueño no crea entrada.
+    if (AuthService.esDelDueno(tid)) continue;
+    if ((l['estado'] as String?) != 'parcial') continue;
+    // (M2-A A9) moneda por el normalizador canónico.
+    if (LocalDb.monedaDe(l) != 'USD') continue;
+    final saldo = (l['saldo_arrastre'] as num?)?.toDouble() ?? 0;
+    if (saldo <= 0) continue;
+    final prev = res[tid];
+    final nombre = (l['entrenador_nombre'] as String?) ?? '';
+    res[tid] = (
+      total: (prev?.total ?? 0) + saldo,
+      nombre: nombre.isNotEmpty ? nombre : (prev?.nombre ?? ''),
+    );
+  }
+  res.removeWhere((_, v) => v.total <= 0.01);
+  return res;
+}
+
 /// 1.26.1 (Cobrar Parcial): filas del pendiente CUP en
 /// efectivo de un entrenador en orden FIFO (fecha, luego
 /// id), con los MISMOS filtros que idsPendienteArqueo:

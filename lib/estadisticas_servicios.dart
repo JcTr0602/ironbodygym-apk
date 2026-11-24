@@ -201,18 +201,29 @@ String textoResumenSemanal({
   // regla que fmtMonto (negocio.dart, B-15): componer desde
   // los centavos enteros, sin ceros de más. (Este archivo es
   // puro y no importa negocio.dart; la regla se replica.)
+  // 1.39 (Argón M3B-09): la réplica ahora es COMPLETA —
+  // miles con '.' y decimales con ',', como fmtMonto desde
+  // G-E-01; el resumen semanal salía con el punto decimal
+  // y sin agrupar, distinto de toda la app.
   String cup(double v) {
     final centavos = (v * 100).round();
     final signo = centavos < 0 ? '-' : '';
     final absC = centavos.abs();
     final entero = absC ~/ 100;
     final dec = absC % 100;
-    if (dec == 0) return '$signo$entero';
+    final enteroTxt = entero.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < enteroTxt.length; i++) {
+      if (i > 0 && (enteroTxt.length - i) % 3 == 0) buf.write('.');
+      buf.write(enteroTxt[i]);
+    }
+    final enteroFmt = buf.toString();
+    if (dec == 0) return '$signo$enteroFmt';
     var decS = dec.toString().padLeft(2, '0');
     while (decS.endsWith('0')) {
       decS = decS.substring(0, decS.length - 1);
     }
-    return '$signo$entero.$decS';
+    return '$signo$enteroFmt,$decS';
   }
   return 'Iron Body Gym — Semana $lunes al $domingo\n'
       'Dosis vendidas: $dosis\n'

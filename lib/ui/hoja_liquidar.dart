@@ -13,6 +13,8 @@
 /// es «mientras la op no haya sincronizado»).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app_log.dart';
@@ -22,6 +24,7 @@ import '../tiempo.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'hoja_accion.dart';
+import 'recogida.dart';
 import 'skeleton.dart';
 import 'primitivas.dart';
 
@@ -90,6 +93,11 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
   bool _liquidando = false;
   double _cup = 0;
   double _usd = 0;
+  // 1.39 (Argón M3B-03): «Recogido sin aplicar» de este
+  // entrenador, por moneda — la hoja no lo enseñaba en
+  // ninguna parte. Llega en carga aparte (_cargarSinAplicar).
+  double _sinAplicarCup = 0;
+  double _sinAplicarUsd = 0;
   String _moneda = 'CUP';
   final _entregadoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
@@ -139,6 +147,27 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
         });
       }
     }
+    // 1.39 (Argón M3B-03): la cifra de «Recogido sin
+    // aplicar» llega en su propia carga, sin bloquear.
+    unawaited(_cargarSinAplicar());
+  }
+
+  /// 1.39 (Argón M3B-03): lee los mapas de «Recogido sin
+  /// aplicar» y deja la cifra de ESTE entrenador en el
+  /// estado. Un fallo aquí no tumba la hoja: la línea
+  /// simplemente no nace.
+  Future<void> _cargarSinAplicar() async {
+    try {
+      final cupMap = await recogidoSinAplicarPorEntrenador();
+      final usdMap =
+          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      if (mounted) {
+        setState(() {
+          _sinAplicarCup = cupMap[widget.telegramId] ?? 0;
+          _sinAplicarUsd = usdMap[widget.telegramId] ?? 0;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _liquidar() async {
@@ -323,6 +352,26 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                   style: AppTexto.metadato.copyWith(
                       color: AppColores.textoSecundario(context)),
                 ),
+                // 1.39 (Argón M3B-03): lo ya recogido en
+                // mano que aún no se aplica, en la moneda
+                // elegida — esta hoja no lo enseñaba.
+                if ((_moneda == 'USD'
+                        ? _sinAplicarUsd
+                        : _sinAplicarCup) >
+                    0.01)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Text(
+                      'Recogido sin aplicar: '
+                      '${fmtMonto(_moneda == 'USD' ? _sinAplicarUsd : _sinAplicarCup)} '
+                      '$_moneda. Ya está en tu mano: no entra '
+                      'en esta liquidación.',
+                      style: AppTexto.metadato.copyWith(
+                          color:
+                              AppColores.textoSecundario(context)),
+                    ),
+                  ),
                 const SizedBox(height: AppEspacio.sm),
                 // 1.36 H-B2 (136-646): atajos del importe.
                 if (_esperado > 0)
@@ -396,7 +445,10 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
       // el control va habilitado (salvo liquidando) para
       // que deslizar con el monto vacío/erróneo avise,
       // como avisaba el toque.
-      pie: _cargando
+      // 1.39 (Argón M3B-06): con error de carga el pie
+      // tampoco nace — deslizar sobre una hoja que no
+      // pudo leer el pendiente no puede ni pintarse.
+      pie: (_cargando || _errorCarga)
           ? null
           : DeslizarConfirmar(
               texto: 'Desliza para liquidar →',

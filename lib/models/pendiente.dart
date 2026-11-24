@@ -263,17 +263,37 @@ List<EntrenadorPendiente> reconstruirEntrenadores(
   List<Map<String, dynamic>> crudos,
   Map<String, double> arrastres, {
   Map<String, String> nombresPrevios = const {},
+  // 1.39 (Argón M3B-02): arrastres USD y claves a
+  // conservar — la reconstrucción optimista solo miraba
+  // el arrastre CUP: una tarjeta sintética USD o una de
+  // solo-exceso/solo-historial desaparecía de la lista
+  // tras cualquier cobro optimista aunque su saldo o su
+  // historial siguieran vivos.
+  Map<String, double> arrastresUsd = const {},
+  Set<String> conservar = const {},
 }) {
   final lista = procesarPendientes(crudos);
   final presentes = {for (final e in lista) e.trainerTelegramId};
-  for (final entry in arrastres.entries) {
-    if (entry.value <= 0.01) continue;
-    if (presentes.contains(entry.key)) continue;
+  void sintetizar(String clave) {
+    if (presentes.contains(clave)) return;
+    presentes.add(clave);
     lista.add(EntrenadorPendiente(
-      nombre: nombresPrevios[entry.key] ?? 'Entrenador',
-      trainerTelegramId: entry.key,
+      nombre: nombresPrevios[clave] ?? 'Entrenador',
+      trainerTelegramId: clave,
       dias: const [],
     ));
+  }
+
+  for (final entry in arrastres.entries) {
+    if (entry.value <= 0.01) continue;
+    sintetizar(entry.key);
+  }
+  for (final entry in arrastresUsd.entries) {
+    if (entry.value <= 0.01) continue;
+    sintetizar(entry.key);
+  }
+  for (final clave in conservar) {
+    sintetizar(clave);
   }
   return lista;
 }

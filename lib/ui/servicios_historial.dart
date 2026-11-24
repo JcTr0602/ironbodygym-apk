@@ -97,6 +97,10 @@ class _ServiciosHistorialCuerpoState
   // Resaltado (4/25): id + llave por fila para desplazar a la venta.
   int? _resaltado;
   final _llaves = <int, GlobalKey>{};
+  // 1.39 (Argón M3B-10): controlador propio para saltar
+  // por índice cuando la fila resaltada aún no está
+  // construida (ListView.builder solo crea lo visible).
+  final _scrollCtrl = ScrollController();
 
   // 11/25: buscador por cliente, vendedor o tipo.
   final _busquedaCtrl = TextEditingController();
@@ -105,6 +109,7 @@ class _ServiciosHistorialCuerpoState
   @override
   void dispose() {
     _busquedaCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -302,15 +307,44 @@ class _ServiciosHistorialCuerpoState
 
   /// Desplaza a la venta resaltada y la tiñe (4/25). Si no está en la
   /// lista visible, no hace nada.
+  /// 1.39 (Argón M3B-10): el resaltado se FIJA siempre — antes,
+  /// si la fila aún no estaba construida (fuera del viewport:
+  /// el builder no la crea), la función volvía sin fijarlo y
+  /// la venta quedaba sin teñir y sin desplazar. Ahora, sin
+  /// contexto, se salta por el índice calculado sobre los
+  /// ítems pintados y el ensureVisible afina al construirla.
   void _irAResaltado() {
     final id = widget.resaltarId;
     if (id == null || !mounted) return;
+    if (_resaltado != id) setState(() => _resaltado = id);
     final ctx = _llaves[id]?.currentContext;
-    if (ctx == null) return;
-    setState(() => _resaltado = id);
-    Scrollable.ensureVisible(ctx,
-        // 1.35 (UI-13): duración por el token.
-        duration: AppMovimiento.larga, alignment: 0.5);
+    if (ctx != null) {
+      Scrollable.ensureVisible(ctx,
+          // 1.35 (UI-13): duración por el token.
+          duration: AppMovimiento.larga, alignment: 0.5);
+      return;
+    }
+    final items = _itemsPorDia(_visibles);
+    final idx = items.indexWhere((it) =>
+        it is Map<String, dynamic> &&
+        it['encabezado'] != true &&
+        it['kind'] == 'venta' &&
+        ((it['id'] as num?)?.toInt() ?? 0) == id);
+    if (idx < 0 || !_scrollCtrl.hasClients) return;
+    // Alto medio estimado por ítem (cabeceras y filas):
+    // basta para dejar la fila dentro del área construida;
+    // el ensureVisible del frame siguiente pone el resto.
+    final maxExt = _scrollCtrl.position.maxScrollExtent;
+    final destino = (idx * 96.0).clamp(0.0, maxExt);
+    _scrollCtrl.jumpTo(destino);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx2 = _llaves[id]?.currentContext;
+      if (ctx2 != null) {
+        Scrollable.ensureVisible(ctx2,
+            duration: AppMovimiento.larga, alignment: 0.5);
+      }
+    });
   }
 
   // 1.34 (C-48 · G-03): resumen del botón de filtros —
@@ -689,6 +723,10 @@ class _ServiciosHistorialCuerpoState
                   : RefrescoIron(
                     onRefresh: _actualizarHistorial,
                     child: ListView.builder(
+                    // 1.39 (Argón M3B-10): controlador
+                    // propio para el salto por índice del
+                    // resaltado.
+                    controller: _scrollCtrl,
                     padding: const EdgeInsets.all(AppEspacio.lg),
                     // DES-TI-06: sin el ítem-pie permanente;
                     // su explicación vive en el estado vacío.

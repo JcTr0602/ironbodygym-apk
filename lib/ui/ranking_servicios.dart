@@ -43,6 +43,11 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
   // quien mira NO es el dueño (el dueño no lo puebla: ve
   // todo, como en el historial X4-04).
   Set<int> _protegidosIds = const {};
+  // 1.39 (Argón M3B-08): ventas con reverso aún en cola
+  // (reversosPendientesVentaIds): salen del cálculo vía
+  // ventasServicioSinReversos, como en Estadísticas e
+  // Historial.
+  Set<int> _reversosPendientes = const {};
 
   @override
   void initState() {
@@ -80,6 +85,11 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
   Future<void> _cargarDatos() async {
     final ventas =
         await LocalDb.instance.allMirror('servicio_ventas');
+    // 1.39 (Argón M3B-08): las ventas con reverso aún en
+    // cola (sin espejar) también salen del ranking — era
+    // la única superficie de Servicios que alimentaba su
+    // cálculo con las ventas en crudo.
+    final reversosPend = await reversosPendientesVentaIds();
     final clientes = await LocalDb.instance.allMirror('clientes');
     final nombres = <int, String>{};
     for (final c in clientes) {
@@ -107,6 +117,7 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
         _todas = ventas;
         _nombresPorId = nombres;
         _protegidosIds = protegidosIds;
+        _reversosPendientes = reversosPend;
         _cargando = false;
         _errorCarga = false;
         _recalcular();
@@ -121,7 +132,11 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
       desde = '${n.year.toString().padLeft(4, '0')}-'
           '${n.month.toString().padLeft(2, '0')}-01';
     }
-    _filas = rankingServicios(_todas,
+    // 1.39 (Argón M3B-08): sin reversos (espejados y en
+    // cola), como las demás superficies de Servicios.
+    _filas = rankingServicios(
+        ventasServicioSinReversos(_todas,
+            reversadasExtra: _reversosPendientes),
         desde: desde,
         nombresPorId: _nombresPorId,
         clientesProtegidosIds: _protegidosIds);

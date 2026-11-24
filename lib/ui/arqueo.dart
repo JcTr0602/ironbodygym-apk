@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
 import '../diferencias_caja.dart';
+import '../entrenador_identidad.dart';
 import '../localdb.dart';
 import '../models/pendiente.dart';
 import '../negocio.dart';
@@ -26,9 +27,26 @@ import 'diseno.dart';
 import 'primitivas.dart';
 import 'hoja_liquidar.dart';
 import 'liquidaciones_historial.dart';
+import 'recogida.dart';
 import 'skeleton.dart';
 import '../errores_sync.dart';
 import '../app_log.dart';
+
+/// 1.39 (Argón M3B-07): la porción de la barra del arqueo
+/// POR MONEDA — antes numerador y denominador sumaban
+/// CUP+USD 1:1 y un entrenador con solo USD «pesaba» como
+/// si fueran CUP. La barra refleja su peso en la moneda
+/// donde más pesa. PURA.
+double porcionArqueo({
+  required double cup,
+  required double usd,
+  required double totalCup,
+  required double totalUsd,
+}) {
+  final pCup = totalCup > 0 ? cup / totalCup : 0.0;
+  final pUsd = totalUsd > 0 ? usd / totalUsd : 0.0;
+  return pCup > pUsd ? pCup : pUsd;
+}
 
 class ArqueoScreen extends StatefulWidget {
   const ArqueoScreen({super.key});
@@ -55,6 +73,12 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   // (telegram_id en texto → días/nivel), de la foto canónica
   // agrupada que ya usa Pendiente.
   Map<String, EntrenadorPendiente> _antiguedad = {};
+  // 1.39 (Argón M3B-03): «Recogido sin aplicar» por
+  // entrenador — lo recogido en mano que aún no tiene
+  // pagos que lo cubran. No es pendiente, pero debe VERSE
+  // también cuando la lista de pendientes está vacía.
+  List<({String nombre, double cup, double usd})> _sinAplicar =
+      const [];
 
   @override
   void initState() {
@@ -86,11 +110,37 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
           for (final e in agrupados) e.trainerTelegramId: e,
         };
       } catch (_) {}
+      // 1.39 (Argón M3B-03): el «Recogido sin aplicar» es
+      // otra lectura secundaria (mismo criterio: si falla,
+      // nace vacío, no conserva la foto anterior).
+      var sinAplicar =
+          const <({String nombre, double cup, double usd})>[];
+      try {
+        final cupMap = await recogidoSinAplicarPorEntrenador();
+        final usdMap =
+            await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+        if (cupMap.isNotEmpty || usdMap.isNotEmpty) {
+          final nombres = await nombresCanonEntrenadores();
+          final tids = {...cupMap.keys, ...usdMap.keys}.toList()
+            ..sort();
+          sinAplicar = [
+            for (final t in tids)
+              (
+                nombre: (nombres[t] ?? '').isNotEmpty
+                    ? nombres[t]!
+                    : 'Entrenador',
+                cup: cupMap[t] ?? 0,
+                usd: usdMap[t] ?? 0,
+              ),
+          ];
+        }
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _entrenadores = lista;
           _difAbiertas = difAbiertas;
           _antiguedad = antiguedad;
+          _sinAplicar = sinAplicar;
           _cargando = false;
         });
       }
@@ -115,6 +165,58 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
       await SyncEngine.instance.sincronizarScope('arqueo');
     }
     await _cargar();
+  }
+
+  /// 1.39 (Argón M3B-03): la sección «Recogido sin
+  /// aplicar» — dinero que el dueño YA tiene en mano y
+  /// que aún no tiene pagos que lo cubran. Sin ella, con
+  /// la lista de pendientes vacía la pantalla afirmaba
+  /// «Todo cuadrado» y el exceso quedaba invisible.
+  Widget _bloqueSinAplicar() {
+    if (_sinAplicar.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+      child: Tarjeta(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Recogido sin aplicar',
+                style: AppTexto.subtitulo),
+            const SizedBox(height: AppEspacio.xs),
+            Text(
+              'Ya está en tu mano: se descuenta solo cuando '
+              'cada entrenador sincronice sus pagos.',
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
+            ),
+            const SizedBox(height: AppEspacio.sm),
+            for (final s in _sinAplicar)
+              Padding(
+                padding:
+                    const EdgeInsets.only(bottom: AppEspacio.xs),
+                child: Row(
+                  children: [
+                    Expanded(
+                        child: Text(s.nombre,
+                            style: AppTexto.cuerpo)),
+                    if (s.cup > 0.01)
+                      Text('${fmtMonto(s.cup)} CUP',
+                          style: AppTexto.cuerpo.copyWith(
+                              fontWeight: FontWeight.w600)),
+                    if (s.cup > 0.01 && s.usd > 0.01)
+                      const Text(' + '),
+                    if (s.usd > 0.01)
+                      Text('${fmtMonto(s.usd)} USD',
+                          style: AppTexto.cuerpo.copyWith(
+                              fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// DES-NE-08: enlace-puerta compacto (icono, texto,
@@ -259,22 +361,29 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                         )
                       : _entrenadores.isEmpty
                       ? ListView(
-                          children: const [
+                          children: [
                             // 1.36 H-B2 (136-642): el vacío con
                             // el componente de la casa.
-                            EstadoVacio(
+                            const EstadoVacio(
                               icono: Icons.check_circle_outline_rounded,
                               titulo: 'Nada pendiente. Todo cuadrado.',
                               subtitulo: 'El esperado se calcula '
                                   'solo sobre datos confirmados '
                                   'por el servidor.',
                             ),
+                            // 1.39 (Argón M3B-03): el exceso
+                            // se ve TAMBIÉN sin pendientes.
+                            _bloqueSinAplicar(),
                           ],
                         )
                       : ListView.builder(
                           padding: const EdgeInsets.all(AppEspacio.lg),
-                          itemCount: _entrenadores.length,
+                          itemCount: _entrenadores.length +
+                              (_sinAplicar.isNotEmpty ? 1 : 0),
                           itemBuilder: (_, i) {
+                            if (i == _entrenadores.length) {
+                              return _bloqueSinAplicar();
+                            }
                             final e = _entrenadores[i];
                             final cup = (e['cup'] as num).toDouble();
                             final usd = (e['usd'] as num).toDouble();
@@ -282,15 +391,22 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                             // recoger que le toca a este
                             // entrenador y color por antigüedad
                             // de su día más viejo sin entregar.
-                            final totalGeneral = _entrenadores.fold<double>(
+                            // 1.39 (Argón M3B-07): por moneda
+                            // (porcionArqueo), sin sumar
+                            // CUP+USD 1:1.
+                            final totalCup = _entrenadores.fold<double>(
                                 0,
                                 (s, x) =>
-                                    s +
-                                    (x['cup'] as num).toDouble() +
-                                    (x['usd'] as num).toDouble());
-                            final porcion = totalGeneral > 0
-                                ? (cup + usd) / totalGeneral
-                                : 0.0;
+                                    s + (x['cup'] as num).toDouble());
+                            final totalUsd = _entrenadores.fold<double>(
+                                0,
+                                (s, x) =>
+                                    s + (x['usd'] as num).toDouble());
+                            final porcion = porcionArqueo(
+                                cup: cup,
+                                usd: usd,
+                                totalCup: totalCup,
+                                totalUsd: totalUsd);
                             final ant =
                                 _antiguedad['${e['telegram_id']}'];
                             final nivel = ant?.nivelAlertaMax ?? 0;
@@ -451,6 +567,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   // reconciliado; _cup/_usd son el confirmado (espejo).
   double _cupTotal = 0;
   double _usdTotal = 0;
+  // 1.39 (Argón M3B-03): «Recogido sin aplicar» de ESTE
+  // entrenador, por moneda — el detalle era una de las
+  // superficies que no lo enseñaba en ninguna parte.
+  double _sinAplicarCup = 0;
+  double _sinAplicarUsd = 0;
   String _moneda = 'CUP';
   List<Map<String, dynamic>> _historial = [];
   // T5 (1.20): expedientes por liquidación (chip o botón
@@ -550,6 +671,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
           _historial = hist;
           _expedientes = exps;
           _cargando = false;
+          // 1.39 (Argón M3B-07): la corrección de moneda
+          // era de un solo sentido — con pendiente SOLO
+          // en USD la pantalla nacía en CUP enseñando 0.
+          if (_moneda == 'CUP' && _cup <= 0 && _usd > 0) {
+            _moneda = 'USD';
+          }
           if (_moneda == 'USD' && _usd <= 0) _moneda = 'CUP';
           _entregadoCtrl.text = _esperado > 0
               ? _esperado.toStringAsFixed(
@@ -567,6 +694,20 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
         });
       }
     }
+    // 1.39 (Argón M3B-03): el «Recogido sin aplicar» de
+    // este entrenador — lectura secundaria: si falla, la
+    // línea simplemente no nace; no tumba el detalle.
+    try {
+      final cupMap = await recogidoSinAplicarPorEntrenador();
+      final usdMap =
+          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      if (mounted) {
+        setState(() {
+          _sinAplicarCup = cupMap[widget.telegramId] ?? 0;
+          _sinAplicarUsd = usdMap[widget.telegramId] ?? 0;
+        });
+      }
+    } catch (_) {}
     unawaited(_refrescarEnCola());
   }
 
@@ -967,6 +1108,28 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                         context)),
                               ),
                             ],
+                            // 1.39 (Argón M3B-03): lo ya
+                            // recogido en mano que aún no se
+                            // aplica a ningún pago, con su
+                            // moneda — en el detalle tampoco
+                            // se veía en ninguna parte.
+                            if (_sinAplicarCup > 0.01 ||
+                                _sinAplicarUsd > 0.01) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Recogido sin aplicar: '
+                                '${[
+                                  if (_sinAplicarCup > 0.01)
+                                    '${fmtMonto(_sinAplicarCup)} CUP',
+                                  if (_sinAplicarUsd > 0.01)
+                                    '${fmtMonto(_sinAplicarUsd)} USD',
+                                ].join(' + ')}. '
+                                'Ya está en tu mano: se descuenta '
+                                'cuando sincronice sus pagos.',
+                                style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(
+                                        context)),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -1147,6 +1310,22 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                   0,
                                   (a, h) =>
                                       a + diferenciaDeLiquidacion(h));
+                          // 1.39 (Argón M3B-07): las
+                          // diferencias USD también se suman
+                          // (antes el resumen las ignoraba) y
+                          // la cláusula solo se pinta cuando
+                          // hay diferencia en alguna moneda
+                          // (filas en cero no aparecen).
+                          final diferenciasUsd = delMes
+                              .where((h) =>
+                                  (h['moneda'] ?? 'CUP') == 'USD')
+                              .fold<double>(
+                                  0,
+                                  (a, h) =>
+                                      a + diferenciaDeLiquidacion(h));
+                          final hayDiferencias =
+                              diferenciasCup > 0.01 ||
+                                  diferenciasUsd > 0.01;
                           // 1.36 H-B2 (136-644): el resumen
                           // del mes en su propia tarjeta.
                           return Padding(
@@ -1157,8 +1336,13 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                 'Este mes: ${delMes.length} '
                                 'liquidaci${delMes.length == 1 ? 'ón' : 'ones'} · '
                                 '${fmtMonto(entregadoCup)} CUP entregados'
-                                '${entregadoUsd > 0 ? ' + ${fmtMonto(entregadoUsd)} USD' : ''} · '
-                                'diferencias: ${fmtMonto(diferenciasCup)} CUP',
+                                '${entregadoUsd > 0 ? ' + ${fmtMonto(entregadoUsd)} USD' : ''}'
+                                '${hayDiferencias ? ' · diferencias: ${[
+                                    if (diferenciasCup > 0.01)
+                                      '${fmtMonto(diferenciasCup)} CUP',
+                                    if (diferenciasUsd > 0.01)
+                                      '${fmtMonto(diferenciasUsd)} USD',
+                                  ].join(' + ')}' : ''}',
                                 style: AppTexto.secundario,
                               ),
                             ),
@@ -1224,8 +1408,14 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Esperado: ${fmtMonto(h['monto_esperado'])}'
-                                  '${(h['saldo_arrastre'] as num? ?? 0) > 0 ? ' · Arrastre: ${fmtMonto(h['saldo_arrastre'])}' : ''}',
+                                  // 1.39 (Argón M3B-09): el
+                                  // esperado y el arrastre
+                                  // llevan SU moneda (una
+                                  // liquidación USD enseñaba
+                                  // las cifras sin moneda y se
+                                  // leían como CUP).
+                                  'Esperado: ${fmtMonto(h['monto_esperado'])} ${h['moneda'] ?? 'CUP'}'
+                                  '${(h['saldo_arrastre'] as num? ?? 0) > 0 ? ' · Arrastre: ${fmtMonto(h['saldo_arrastre'])} ${h['moneda'] ?? 'CUP'}' : ''}',
                                   style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(
                                           context)),
                                 ),
@@ -1256,11 +1446,30 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                         size: 18),
                                     label: const Text('Repetir'),
                                     onPressed: () {
+                                      final monedaH =
+                                          '${h['moneda'] ?? 'CUP'}';
+                                      // 1.39 (Argón M3B-07): no
+                                      // cambiar a USD sin
+                                      // pendiente USD — el
+                                      // selector de moneda solo
+                                      // se pinta con _usd > 0 y
+                                      // la pantalla quedaba en
+                                      // una moneda sin selector
+                                      // ni salida.
+                                      if (monedaH == 'USD' &&
+                                          _usd <= 0) {
+                                        mostrarSnack(context,
+                                            'Esa liquidación fue en '
+                                            'USD y ya no hay '
+                                            'pendiente en USD: no '
+                                            'se cargó.',
+                                            significado:
+                                                SignificadoChip.alerta);
+                                        return;
+                                      }
                                       setState(() {
-                                        if ((h['moneda'] ?? 'CUP') !=
-                                            _moneda) {
-                                          _moneda =
-                                              '${h['moneda'] ?? 'CUP'}';
+                                        if (monedaH != _moneda) {
+                                          _moneda = monedaH;
                                         }
                                         _entregadoCtrl.text =
                                             _fmtEntregado(
@@ -1269,6 +1478,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                                         ?.toDouble() ??
                                                     0);
                                       });
+                                      // 1.39 (Argón M3B-07): al
+                                      // cambiar de moneda por
+                                      // esta vía, el sello «EN
+                                      // COLA» se re-verifica
+                                      // (como en el selector).
+                                      unawaited(_refrescarEnCola());
                                       mostrarSnack(context,
                                           'Importe cargado en el '
                                           'formulario de liquidación',
