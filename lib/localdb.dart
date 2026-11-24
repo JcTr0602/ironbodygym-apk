@@ -7646,24 +7646,26 @@ class LocalDb {
     final d = await db;
     try {
       // 1.39 (Argón M4B-01, residuo de rendimiento): la rama
-      // NULL se acota por la fecha UTC del entregado_ts ±1
-      // día: sin entregado_ts el llamador jamás cuenta la
-      // fila (su día de entrega es ''), así que traer TODAS
-      // las filas sin columna era decodificar medio espejo
-      // por llamada. El filtro fino sigue siendo del
-      // llamador (día habanero exacto).
+      // NULL se acota ±1 día — por la fecha UTC del
+      // entregado_ts cuando la fila lo trae, y por su
+      // columna fecha cuando no lo trae (el lector es un
+      // precorte: las filas sin marca viajan y el llamador
+      // las descarta con su filtro exacto, como prueba el
+      // test G-F-01). Sin la acotación, cada llamada
+      // decodificaba TODAS las filas sin columna (medio
+      // espejo: transferencias, cortesías, cobros viejos).
+      final desde = _desplazarDiaTxt(diaIso, -1);
+      final hasta = _desplazarDiaTxt(diaIso, 1);
       final rows = await d.rawQuery(
           'SELECT id, data FROM pagos '
           'WHERE entregado_dia = ? '
           'OR (entregado_dia IS NULL '
-          "AND json_extract(data, '\$.entregado_ts') IS NOT NULL "
+          "AND ((json_extract(data, '\$.entregado_ts') IS NOT NULL "
           "AND substr(json_extract(data, '\$.entregado_ts'), 1, 10) "
-          'BETWEEN ? AND ?)',
-          [
-            diaIso,
-            _desplazarDiaTxt(diaIso, -1),
-            _desplazarDiaTxt(diaIso, 1),
-          ]);
+          'BETWEEN ? AND ?) '
+          "OR (json_extract(data, '\$.entregado_ts') IS NULL "
+          'AND fecha BETWEEN ? AND ?)))',
+          [diaIso, desde, hasta, desde, hasta]);
       final res = <Map<String, dynamic>>[];
       for (final r in rows) {
         final m = _decodificarDataGuardada(r['data']);
