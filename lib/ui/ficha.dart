@@ -3420,6 +3420,10 @@ class _FichaScreenState extends State<FichaScreen> {
         tipo: 'anular_pago',
         payload: {'pago_id': pagoId, 'motivo': motivo},
       );
+      // 1.39 (Argón M2-04): sin esto, el pagado_hasta del
+      // espejo quedaba fantasma hasta el pull y la ficha
+      // seguía «AL DÍA» por el pago anulado.
+      await recomputarPagadoHastaLocal(widget.clienteId);
       if (!mounted) return;
       mostrarSnack(context, 'Pago anulado', significado: SignificadoChip.exito);
       _cargar();
@@ -3497,6 +3501,9 @@ class _FichaScreenState extends State<FichaScreen> {
         'motivo': motivo,
       },
     );
+    // 1.39 (Argón M2-04): la fecha editada también mueve
+    // la cadena: recomputo local del vencimiento.
+    await recomputarPagadoHastaLocal(widget.clienteId);
     if (!mounted) return;
     mostrarSnack(context, 'Corrección guardada', significado: SignificadoChip.exito);
     _cargar();
