@@ -6358,7 +6358,16 @@ Future<
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
     // 1.39 G8-03: una venta anulada/reversada no es pendiente
     // (overlay equivalente al neteo de servicios).
-    if (v['anulada'] == 1 || v['anulada'] == true) continue;
+    // 1.39 (Hydrogen H2-02, confirmado en adjudicación): esta
+    // era la ÚNICA lectora de pendiente sin los predicados
+    // canónicos — el chequeo en línea solo veía `anulada` y
+    // dejaba pasar la marca `anulado`, el estado 'anulada' y
+    // TODAS las ventas por transferencia, que nunca son
+    // «pendiente a entregar» (ese dinero va a la cuenta del
+    // dueño): el desglose listaba cobros que su propio
+    // encabezado (pendienteEntrega) ya excluía.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) !=
         telegramId) {
       continue;
