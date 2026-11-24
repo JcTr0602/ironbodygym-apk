@@ -4112,12 +4112,23 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           ),
           const SizedBox(height: 8),
-          for (final t in pend)
+          // 1.39 (Hydrogen H-14, adjudicado): tope de 3
+          // líneas + «… y N más» — la lista crecía sin
+          // límite dentro de la tarjeta del entrenador y
+          // podía empujar fuera todo lo demás; la
+          // cabecera ya lleva el conteo total.
+          for (final t in pend.take(3))
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.xs),
               child: Text(
                   '• ${t['fecha_turno']} · ${_nombreTurno('${t['turno']}')} '
                   '· abierto ${horaCorta('${t['hora_apertura']}')}',
+                  style: AppTexto.secundario),
+            ),
+          if (pend.length > 3)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.xs),
+              child: Text('… y ${pend.length - 3} más',
                   style: AppTexto.secundario),
             ),
           const SizedBox(height: 4),
