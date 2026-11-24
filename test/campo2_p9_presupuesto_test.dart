@@ -59,7 +59,14 @@ void main() {
 
     test('el push recibe el corte y _uploadOps no abre lote '
         'con el presupuesto agotado', () {
-      expect(sync, contains('corte: corteManual'));
+      // Re-fijado (suite 1.39): GS-06 (carril de sync,
+      // adjudicado) unificó el presupuesto de la corrida —
+      // el push recibe cortePull (en manual ES corteManual;
+      // en arranque es el de 60 s, que antes dejaba el push
+      // de arranque sin presupuesto). El invariante del
+      // contrato no cambia: el push recibe el corte de la
+      // corrida y _uploadOps no abre lote con él agotado.
+      expect(sync, contains('corte: cortePull'));
       expect(sync,
           contains("_uploadOps({bool forzar = false, CorteManifiesto? corte})"));
       expect(sync, contains('push_corte_presupuesto'));
