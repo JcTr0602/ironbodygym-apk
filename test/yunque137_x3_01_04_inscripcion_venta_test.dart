@@ -49,14 +49,18 @@ void _mockAppLinks() {
 }
 
 /// BD vacía con el suplemento (stock 10) y la foto de
-/// permisos con `can_vender_suplementos` (la guarda de
-/// entrada del flujo la exige; sin sesión, la caché por
-/// usuario usa el sufijo '@').
+/// permisos con `can_vender_suplementos` Y
+/// `can_inscribir_clientes` (las dos guardas de entrada del
+/// flujo las exigen desde la 1.39 G4-04; sin sesión, la
+/// caché por usuario usa el sufijo '@').
 Future<void> _preparar(WidgetTester tester, {bool promo = false}) async {
   _mockAppLinks();
   SharedPreferences.setMockInitialValues({
     'cache_permisos_entrenador_json@':
-        jsonEncode({'can_vender_suplementos': true}),
+        jsonEncode({
+          'can_vender_suplementos': true,
+          'can_inscribir_clientes': true,
+        }),
     'cache_entrenador_activo@': true,
     'cache_entrenador_habilitado@': true,
   });
