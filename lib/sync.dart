@@ -3367,7 +3367,14 @@ class SyncEngine {
                   fase: SyncFase.subiendo,
                   mensaje: 'Subiendo operaciones...'));
           subidos = await _doPush(
-              forzar: forzar, onProgreso: onProgreso, corte: corteManual);
+              forzar: forzar, onProgreso: onProgreso, corte: cortePull);
+          // (1.39, GS-06 sub-pieza i: en arranque cortePull
+          // ES el corte de 60 s — antes el push de arranque
+          // recibía corteManual, null por construcción en
+          // arranque, y subía SIN presupuesto contra una red
+          // en negro; en manual cortePull == corteManual y
+          // nada cambia. Push y pull comparten el MISMO
+          // presupuesto de la corrida, como en la manual.)
           // Auditoría Definitiva (A-2): «no lanzó» ya no basta
           // para dar el push por bueno: _uploadOps traga los
           // fallos del POST con bumps y _doPush retorna normal
@@ -4691,8 +4698,13 @@ class SyncEngine {
           try {
             // 1.32 (F-25): la cola recibe el punto de
             // control del ciclo (lock vivo) por iteración.
+            // 1.39 (GS-06 sub-pieza ii): y el presupuesto
+            // de la corrida — sin él, el drenado de fotos
+            // sostenía el ciclo más allá del corte de
+            // push/pull contra una red en negro.
             fotosSubidas = await FotosColaService.instance
-                .procesarCola(lockVivo: () => !_lockPerdido);
+                .procesarCola(
+                    lockVivo: () => !_lockPerdido, corte: corte);
           } catch (e) {
             debugPrint('ERROR procesarCola falló: $e');
             AppLog.error('sync', 'cola_fotos_fallo', d: '$e');
@@ -4718,8 +4730,10 @@ class SyncEngine {
         // 1.32 (F-25): con el punto de control del ciclo.
         final compSubidos = abortadoPush
             ? 0
-            : await ComprobantesService.instance
-                .procesar(lockVivo: () => !_lockPerdido);
+            : await ComprobantesService.instance.procesar(
+                lockVivo: () => !_lockPerdido, corte: corte);
+        // (1.39, GS-06 sub-pieza ii: la tanda de
+        // comprobantes honra el mismo presupuesto.)
         // 1.32 (O2F2S, M1): conteo para la corrida del diario.
         _diarioComprobantes = compSubidos;
         if (compSubidos > 0) {
@@ -6539,7 +6553,11 @@ class SyncEngine {
               'Content-Type': 'application/json',
               'Prefer': 'resolution=ignore-duplicates,return=minimal',
             },
-            body: body);
+            body: body,
+            // 1.39 (GS-06 sub-pieza iv): el camino op a op
+            // heredaba el timeout genérico de 60 s; el de
+            // lote ya escala con el tamaño (_timeoutPara).
+            timeout: _timeoutPara(utf8.encode(body).length));
         if (r.statusCode == 200 ||
             r.statusCode == 201 ||
             r.statusCode == 204 ||
@@ -11729,9 +11747,12 @@ class SyncEngine {
 
   /// Método simple (un solo PUT): respaldo si tus no está disponible.
   /// 1.28 (M4-A16/R1M4-M7): la guarda QoS se consulta antes
-  /// de CADA intento — este PUT monolítico (hasta 120 s × 3)
-  /// era la única vía de subida que no cedía ante un cobro
-  /// pendiente. Yunque R3-M3-2/3: si la guarda manda parar,
+  /// de CADA intento — este PUT monolítico era la única vía
+  /// de subida que no cedía ante un cobro pendiente.
+  /// 1.39 (GS-06 sub-pieza iii): el peor caso baja de
+  /// 120 s × 3 a 45 s × 2 — es el RESPALDO de TUS, no la vía
+  /// principal, y contra una red en negro sostenía el ciclo
+  /// hasta 6 minutos por foto. Yunque R3-M3-2/3: si la guarda manda parar,
   /// LANZA _PausaQosSimple en vez de devolver false: con el
   /// bool, la pausa era indistinguible del fallo y cada
   /// pausa quemaba un intento en los llamadores (a los 5,
@@ -11744,7 +11765,7 @@ class SyncEngine {
     if (bytes.isEmpty) return false;
     // Fix Gemini: MIME correcto según extensión del path.
     final mime = path.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
-    for (var intento = 0; intento < 3; intento++) {
+    for (var intento = 0; intento < 2; intento++) {
       // 1.37 (A-02): la misma guarda fail-closed de 137-18
       // que envuelve la sonda en el bucle TUS. Sin ella, un
       // fallo de la propia sonda subía por el catch genérico
@@ -11772,7 +11793,8 @@ class SyncEngine {
               'x-upsert': 'true',
             },
             body: bytes,
-            timeout: const Duration(seconds: 120));
+            // 1.39 (GS-06 iii): 45 s (eran 120 s).
+            timeout: const Duration(seconds: 45));
         if (r.statusCode == 200 || r.statusCode == 201) return true;
         // v1.2.9+46: loguear el código real para diagnóstico.
         AppLog.aviso('fotos', 'put_rechazado',

@@ -22,7 +22,7 @@ import 'auth.dart';
 import 'config.dart';
 import 'fotos_qos.dart';
 import 'tiempo.dart';
-import 'sync.dart' show SyncEngine, EstadoSubida;
+import 'sync.dart' show SyncEngine, EstadoSubida, CorteManifiesto;
 
 /// 1.36 H-C2 (136-934, pura): ¿es un archivo TEMPORAL de
 /// foto? Los temporales reales de variantes llevan el
@@ -576,7 +576,8 @@ class FotosColaService {
   /// - worker_id para reclamo exclusivo (verifica filas afectadas).
   /// - Crash recovery con lease (no reset incondicional).
   /// - Backoff exponencial con proximo_intento_en.
-  Future<int> procesarCola({bool Function()? lockVivo}) async {
+  Future<int> procesarCola(
+      {bool Function()? lockVivo, CorteManifiesto? corte}) async {
     int subidas = 0;
     final db = await LocalDb.instance.db;
     // YS-2 (H1-residual de la revisión de Argón): la
@@ -692,6 +693,16 @@ class FotosColaService {
         // cola se detiene en vez de seguir subiendo como
         // zombi. Sin llamador del motor (UI/FGS), sin control.
         if (lockVivo != null && !lockVivo()) break;
+        // 1.39 (GS-06 sub-pieza ii): el presupuesto de la
+        // corrida también manda aquí — agotado, el drenado
+        // se detiene y las fotos restantes esperan al
+        // próximo ciclo, sin tocar sus filas.
+        if (corte != null && corte.agotado) {
+          AppLog.aviso('fotos', 'ciclo_cortado_presupuesto',
+              d: 'presupuesto de la corrida agotado; el '
+                  'drenado se detiene');
+          break;
+        }
         // Refrescar el lease global cada iteración; si ya no somos
         // dueños, salir (el finally libera solo si aún lo somos).
         // 1.24.2 (auditoría sync M5-A1): la propiedad se comprueba

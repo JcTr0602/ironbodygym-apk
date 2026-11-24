@@ -25,7 +25,7 @@ import 'package:uuid/uuid.dart';
 
 import 'app_log.dart';
 import 'localdb.dart';
-import 'sync.dart' show SyncEngine, EstadoSubida;
+import 'sync.dart' show SyncEngine, EstadoSubida, CorteManifiesto;
 import 'tiempo.dart';
 
 /// 1.24.2 (auditoría sync M5-A3): backoff entre reintentos de
@@ -596,11 +596,12 @@ class ComprobantesService {
   /// Reutiliza la subida TUS de las fotos (con su pausa QoS:
   /// si entra un cobro, el comprobante espera al próximo
   /// ciclo). Devuelve cuántos quedaron subidos.
-  Future<int> procesar({bool Function()? lockVivo}) async {
+  Future<int> procesar(
+      {bool Function()? lockVivo, CorteManifiesto? corte}) async {
     if (_procesando) return 0;
     _procesando = true;
     try {
-      return await _procesarInterno(lockVivo: lockVivo);
+      return await _procesarInterno(lockVivo: lockVivo, corte: corte);
     } finally {
       // Auditoría Definitiva (A-4): la bandera se libera en TODA
       // salida, sin excepción. Antes solo la soltaban el catch
@@ -616,7 +617,8 @@ class ComprobantesService {
     }
   }
 
-  Future<int> _procesarInterno({bool Function()? lockVivo}) async {
+  Future<int> _procesarInterno(
+      {bool Function()? lockVivo, CorteManifiesto? corte}) async {
     var subidos = 0;
     // Caza Fotos L4-CRÍTICA (Argón): el booleano en RAM solo
     // protege DENTRO de un isolate, pero procesar() corre en tres
@@ -689,6 +691,15 @@ class ComprobantesService {
         // por iteración — si el ciclo del motor perdió el
         // lock (o arrancó una purga), la cola se detiene.
         if (lockVivo != null && !lockVivo()) break;
+        // 1.39 (GS-06 sub-pieza ii): el presupuesto de la
+        // corrida también manda en la tanda — agotado, los
+        // comprobantes restantes esperan al próximo ciclo.
+        if (corte != null && corte.agotado) {
+          AppLog.aviso('comprobantes', 'tanda_cortada_presupuesto',
+              d: 'presupuesto de la corrida agotado; la '
+                  'tanda se detiene');
+          break;
+        }
         // Refrescar el lease en cada iteración (una subida larga
         // no debe dejarlo caducar a mitad del ciclo).
         final leaseNuevo =
