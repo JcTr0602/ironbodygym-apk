@@ -892,10 +892,20 @@ class _NominaScreenState extends State<NominaScreen> {
                 colorMonto: colorCifraNomina(comisionF),
               ),
             if (adelantosF != 0)
+              // 1.39 (Argón M5-08): adelantos NEGATIVO es una
+              // DEVOLUCIÓN (suma), no un descuento: la fila lo
+              // nombra y lo pinta a favor; con el «−» fijo se
+              // leía «−−500» y en rojo.
               FilaLibro(
-                concepto: 'Adelantos del mes',
-                monto: '−${fmtMonto(adelantosF)} CUP',
-                colorMonto: AppColores.error,
+                concepto: adelantosF < 0
+                    ? 'Devolución de adelanto'
+                    : 'Adelantos del mes',
+                monto: adelantosF < 0
+                    ? '+${fmtMonto(-adelantosF)} CUP'
+                    : '−${fmtMonto(adelantosF)} CUP',
+                colorMonto: adelantosF < 0
+                    ? AppColores.exito
+                    : AppColores.error,
               ),
             if (deudaF > 0)
               FilaLibro(

@@ -727,6 +727,13 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
               if (adelantos != null && adelantos > 0)
                 Text('Adelantos: −${fmtMonto(adelantos)} CUP',
                     style: AppTexto.conTabulares(AppTexto.cuerpo)),
+              // 1.39 (Argón M5-08): la foto con adelantos
+              // NEGATIVOS (devolución) también se detalla.
+              if (adelantos != null && adelantos < 0)
+                Text(
+                    'Devolución de adelanto: '
+                    '+${fmtMonto(-adelantos)} CUP',
+                    style: AppTexto.conTabulares(AppTexto.cuerpo)),
               if (deuda != null && deuda > 0)
                 Text('Deuda del mes anterior: '
                     '−${fmtMonto(deuda)} CUP',
@@ -981,16 +988,27 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                         color: _bonosMes != 0
                             ? colorCifraNomina(_bonosMes)
                             : null),
-                  if (_libroFallo || _adelantosMes > 0)
+                  if (_libroFallo || _adelantosMes != 0)
                     _linea(
-                        'Adelantos del mes',
+                        // 1.39 (Argón M5-08): adelantos
+                        // NEGATIVO = devolución que suma: la
+                        // línea lo nombra y lo pinta a favor
+                        // (antes ni siquiera nacía).
+                        _adelantosMes < 0
+                            ? 'Devolución de adelanto'
+                            : 'Adelantos del mes',
                         // 1.37 (137-11): sin lectura del libro
                         // no hay cero que enseñar: «—».
                         _libroFallo
                             ? '—'
-                            : '-${fmtMonto(_adelantosMes)} CUP',
-                        color:
-                            _adelantosMes > 0 ? AppColores.error : null),
+                            : _adelantosMes < 0
+                                ? '+${fmtMonto(-_adelantosMes)} CUP'
+                                : '-${fmtMonto(_adelantosMes)} CUP',
+                        color: _adelantosMes > 0
+                            ? AppColores.error
+                            : _adelantosMes < 0
+                                ? AppColores.exito
+                                : null),
                   if (_libroFallo || _deudaEntrante > 0)
                     _linea(
                         'Deuda arrastrada',
@@ -1536,7 +1554,10 @@ String textoReciboNomina({
     // fmtBonoConSigno, como en la pantalla — el '+' fijo
     // imprimía «Bonos: +-500 CUP» con un bono negativo.
     b.writeln('Bonos: ${fmtBonoConSigno(bonos)} CUP');
-    b.writeln('Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
+    // 1.39 (Argón M5-08): adelantos negativo = devolución.
+    b.writeln(adelantosMes < 0
+        ? 'Devolución de adelanto: +${fmtMonto(-adelantosMes)} CUP'
+        : 'Adelantos del mes: -${fmtMonto(adelantosMes)} CUP');
     b.writeln('Deuda arrastrada: -${fmtMonto(deudaEntrante)} CUP');
     b.writeln('NETO ESTIMADO: ${fmtMonto(neto)} CUP');
   }

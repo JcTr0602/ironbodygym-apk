@@ -14,7 +14,9 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/nomina_calc.dart';
 import 'package:flutter/material.dart';
 import 'package:ironbody_gym/nomina_bonos.dart';
+import 'package:ironbody_gym/nomina_calc.dart';
 import 'package:ironbody_gym/nomina_foto.dart';
+import 'package:ironbody_gym/ui/mi_nomina.dart';
 import 'package:ironbody_gym/ui/cierre_nomina_imagen.dart';
 import 'package:ironbody_gym/nomina_precalc.dart';
 import 'package:ironbody_gym/tiempo.dart';
@@ -491,6 +493,77 @@ void main() {
       expect(find.text('Pendiente de sincronizar'),
           findsOneWidget);
       expect(find.text('✓ Liquidada'), findsNothing);
+    });
+  });
+
+  group('M5-08 signos de adelantos y comisión', () {
+    test('WhatsApp: adelantos negativo es devolución que '
+        'suma', () {
+      final t = textoResumenNominaWhatsApp(
+        nombre: 'Duany',
+        mesEtiqueta: 'Octubre de 2026',
+        clientesPagados: 200,
+        tarifa: 150,
+        base: 30000,
+        bono: 0,
+        comision: 0,
+        adelantos: -500,
+        deudaEntrante: 0,
+        deudaSaliente: 0,
+        neto: 30500,
+      );
+      expect(t, contains('Devolución de adelanto: +500 CUP'));
+      expect(t, isNot(contains('Adelantos descontados')));
+    });
+
+    test('recibo de Mi Nómina: adelantos negativo es '
+        'devolución', () {
+      final t = textoReciboNomina(
+        pref: '2026-10',
+        clientesPagados: 200,
+        tarifa: 150,
+        dosis: 0,
+        comision: 0,
+        adelantosMes: -500,
+        deudaEntrante: 0,
+        sello: 'sello',
+        syncTexto: 'sync',
+      );
+      expect(t, contains('Devolución de adelanto: +500 CUP'));
+      expect(t, isNot(contains('Adelantos del mes: -')));
+    });
+
+    testWidgets(
+        'imagen: comisión negativa sin «+-» y adelantos '
+        'negativos como devolución', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ImagenCierreNomina(
+              mesEtiqueta: 'Octubre de 2026',
+              generadoEtiqueta: 'hoy',
+              filas: [
+                FilaCierreNomina(
+                  nombre: 'Duany',
+                  base: 30000,
+                  bono: 0,
+                  comision: -100,
+                  adelantos: -500,
+                  deuda: 0,
+                  neto: 30600,
+                  liquidada: false,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Devolución de adelanto'),
+          findsOneWidget);
+      expect(find.text('+500 CUP'), findsOneWidget);
+      expect(find.text('−100 CUP'), findsOneWidget);
+      expect(find.textContaining('+-'), findsNothing);
     });
   });
 }

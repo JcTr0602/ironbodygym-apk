@@ -292,10 +292,20 @@ class ImagenCierreNomina extends StatelessWidget {
       if (f.base != 0) ('Base', '${fmtMonto(f.base)} CUP'),
       if (f.bono > 0) ('Bono', '+${fmtMonto(f.bono)} CUP'),
       if (f.bono < 0) ('Descuento', '−${fmtMonto(-f.bono)} CUP'),
+      // 1.39 (Argón M5-08): la comisión negativa no pinta
+      // «+-100» y los adelantos negativos son una
+      // DEVOLUCIÓN que suma, no un descuento.
       if (f.comision != 0)
-        ('Comisión', '+${fmtMonto(f.comision)} CUP'),
+        (
+          'Comisión',
+          f.comision > 0
+              ? '+${fmtMonto(f.comision)} CUP'
+              : '−${fmtMonto(-f.comision)} CUP'
+        ),
       if (f.adelantos != 0)
-        ('Adelantos', '−${fmtMonto(f.adelantos)} CUP'),
+        f.adelantos < 0
+            ? ('Devolución de adelanto', '+${fmtMonto(-f.adelantos)} CUP')
+            : ('Adelantos', '−${fmtMonto(f.adelantos)} CUP'),
       if (f.deuda != 0) ('Deuda', '−${fmtMonto(f.deuda)} CUP'),
     ];
     // 1.39 (Argón M5-10): liquidada pero aún en cola = ámbar
