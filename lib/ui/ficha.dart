@@ -3434,7 +3434,11 @@ class _FichaScreenState extends State<FichaScreen> {
     final datos = await showDialog<Map<String, String>>(
       context: context,
       builder: (ctx) => _DialogoEditarPagoFicha(
-        montoInicial: fmtMonto(p['monto']),
+        // 1.39 (Argón M2-01): el monto inicial viaja CRUDO,
+        // sin agrupar miles — precargar «2.000» (fmtMonto)
+        // y re-parsearlo como decimal dejaba el pago en
+        // 2.0 CUP al editar sin tocar el monto.
+        montoInicial: fmtMontoEditable(p['monto']),
         fechaInicial: fechaCrudaP.length >= 10
             ? fechaCrudaP.substring(0, 10)
             : fechaCrudaP,
@@ -3442,8 +3446,9 @@ class _FichaScreenState extends State<FichaScreen> {
       ),
     );
     if (datos == null || !mounted) return;
-    final monto =
-        double.tryParse(datos['monto']!.replaceAll(',', '.'));
+    // 1.39 (Argón M2-01): parseo de la casa — '.' agrupa
+    // miles y ',' es el decimal (parseMontoEditable).
+    final monto = parseMontoEditable(datos['monto']!);
     final fecha = datos['fecha']!.trim();
     final motivo = (datos['motivo'] ?? '').trim();
     // SL-2 G03-9: la validación es la del selector (fecha

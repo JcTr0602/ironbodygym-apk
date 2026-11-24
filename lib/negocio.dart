@@ -972,6 +972,50 @@ String fmtMonto(dynamic m) {
   return '$signo$enteroFmt,$decS';
 }
 
+/// 1.39 (Argón M2-01): el monto CRUDO para precargar un
+/// campo EDITABLE: mismos centavos que [fmtMonto] pero SIN
+/// agrupar miles — el texto resultante siempre se puede
+/// volver a parsear con [parseMontoEditable]. Precargar
+/// con fmtMonto («2.000») y re-parsear como decimal
+/// convertía 2.000 CUP en 2.0 al editar un pago sin tocar
+/// el monto: corrupción de dinero cazada por Argón.
+String fmtMontoEditable(dynamic m) {
+  final num? entrada =
+      m is num ? m : (m is String ? num.tryParse(m.trim()) : null);
+  if (entrada == null) return '';
+  final v = entrada.toDouble();
+  if (v.isNaN || v.isInfinite) return '';
+  final centavos = (v * 100).round();
+  final signo = centavos < 0 ? '-' : '';
+  final absC = centavos.abs();
+  final entero = absC ~/ 100;
+  final dec = absC % 100;
+  if (dec == 0) return '$signo$entero';
+  var decS = dec.toString().padLeft(2, '0');
+  while (decS.endsWith('0')) {
+    decS = decS.substring(0, decS.length - 1);
+  }
+  return '$signo$entero,$decS';
+}
+
+/// 1.39 (Argón M2-01): parseo inverso de [fmtMonto] /
+/// [fmtMontoEditable]. En el formato de la casa '.' agrupa
+/// miles y ',' es el decimal: «2.000» vale 2000 y
+/// «1.133,33» vale 1133.33. Un punto que NO agrupa en
+/// grupos de 3 se lee como decimal tecleado («2.5»).
+double? parseMontoEditable(String texto) {
+  var t = texto.trim();
+  if (t.isEmpty) return null;
+  if (t.contains(',')) {
+    t = t.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'^-?\d{1,3}(\.\d{3})+$').hasMatch(t)) {
+    t = t.replaceAll('.', '');
+  }
+  final v = double.tryParse(t);
+  if (v == null || !v.isFinite) return null;
+  return v;
+}
+
 /// v1.4.6: línea «Cobró: …» del historial de pagos de la ficha
 /// del cliente. `registrado_por` ya viaja en el espejo de pagos
 /// (también en las filas optimistas locales aún sin sincronizar).
