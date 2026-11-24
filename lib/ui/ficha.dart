@@ -696,6 +696,99 @@ bool _subarbolDice(Widget w, String texto, [int profundidad = 0]) {
   return false;
 }
 
+/// v1.2.5: etiqueta legible del estado de incidencia.
+String _estadoIncidencia(Object? estado) {
+  return switch (estado) {
+    'pendiente' => 'Pendiente',
+    'en_revision' => 'En revisión',
+    'resuelta' => 'Resuelta',
+    // 1.36 H-C1 (136-477): un estado futuro no mapeado
+    // se lee legible (guiones a espacios y mayúscula
+    // inicial), no crudo con guion bajo.
+    _ => _estadoIncidenciaLegible(estado),
+  };
+}
+
+/// 1.36 H-C1 (136-477): fallback legible de un estado
+/// de incidencia no mapeado.
+String _estadoIncidenciaLegible(Object? estado) {
+  final s = '${estado ?? ''}'
+      .replaceAll('_', ' ')
+      .replaceAll('-', ' ')
+      .trim();
+  if (s.isEmpty) return 'Sin estado';
+  return s[0].toUpperCase() + s.substring(1);
+}
+
+/// 1.39 (Argón M2-07): la tarjeta de Incidencias de la
+/// ficha, con su estado de expansión PROPIO. Antes era una
+/// Tarjeta inline cuyo «expandir» mutaba un Set del State
+/// de la ficha sin entrar en la versión de
+/// CacheSeccionesFicha: la caché servía siempre la
+/// instancia colapsada y la fila no se expandía jamás.
+class TarjetaIncidenciasFicha extends StatefulWidget {
+  final List<Map<String, dynamic>> incidencias;
+  const TarjetaIncidenciasFicha({super.key, required this.incidencias});
+
+  @override
+  State<TarjetaIncidenciasFicha> createState() =>
+      _TarjetaIncidenciasFichaState();
+}
+
+class _TarjetaIncidenciasFichaState
+    extends State<TarjetaIncidenciasFicha> {
+  /// 1.36 H-B1 (136-476): filas de incidencia expandidas.
+  final Set<int> _expandidas = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final incidencias = widget.incidencias;
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Incidencias', style: AppTexto.titulo),
+          const SizedBox(height: AppEspacio.sm),
+          for (var k = 0; k < incidencias.length; k++)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              // 1.36 H-B1 (136-476): la fila se toca y
+              // EXPANDE — el texto completo se lee, no
+              // queda cortado a 2 líneas.
+              onTap: () => setState(() {
+                if (!_expandidas.remove(k)) {
+                  _expandidas.add(k);
+                }
+              }),
+              leading: Icon(
+                incidencias[k]['visibilidad'] == 'privada'
+                    ? Icons.lock_rounded
+                    : Icons.report_problem_rounded,
+                size: 20,
+                color: AppColores.textoSecundario(context),
+              ),
+              title: Text(
+                  '${incidencias[k]['descripcion'] ?? ''}',
+                  style: AppTexto.cuerpo,
+                  maxLines: _expandidas.contains(k) ? null : 2,
+                  overflow: _expandidas.contains(k)
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis),
+              subtitle: Text(
+                  // 1.25 T117 (F1-43): sin trocear antes de
+                  // fmtFecha (que ya tolera cortos): un
+                  // creada_en raro lanzaba RangeError en
+                  // pleno build.
+                  '${_estadoIncidencia(incidencias[k]['estado'])} · ${fmtFecha(incidencias[k]['creada_en'] as String?)}',
+                  style: AppTexto.secundario),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class FichaScreen extends StatefulWidget {
   final int clienteId;
 
@@ -812,9 +905,6 @@ class _FichaScreenState extends State<FichaScreen> {
   List<Map<String, dynamic>> _suplementos = [];
   // v1.2.5 (#10): incidencias relacionadas con el cliente.
   List<Map<String, dynamic>> _incidencias = [];
-
-  /// 1.36 H-B1 (136-476): filas de incidencia expandidas.
-  final Set<int> _incidenciasExpandidas = {};
   File? _foto;
 
   /// Etapa 4 · F2: generación de la foto mostrada. La carga en
@@ -5105,66 +5195,18 @@ class _FichaScreenState extends State<FichaScreen> {
                         SeccionFotosProgresoNube(
                             clienteId: widget.clienteId),
                       // v1.2.5 (#10): incidencias relacionadas con el cliente.
+                      // 1.39 (Argón M2-07): tarjeta con estado
+                      // PROPIO — la expansión vivía en el State
+                      // de la ficha pero NO en la versión de
+                      // CacheSeccionesFicha: la caché servía
+                      // siempre la instancia colapsada y tocar
+                      // una fila no expandía nada (puerta
+                      // muerta). Con estado propio, su setState
+                      // reconstruye la tarjeta sin pasar por la
+                      // caché de secciones.
                       if (_incidencias.isNotEmpty) ...[
-                        Tarjeta(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                  'Incidencias',
-                                  style: AppTexto.titulo),
-                              const SizedBox(
-                                  height: AppEspacio.sm),
-                              for (var k = 0;
-                                  k < _incidencias.length;
-                                  k++)
-                                ListTile(
-                                  dense: true,
-                                  contentPadding:
-                                      EdgeInsets.zero,
-                                  // 1.36 H-B1 (136-476): la
-                                  // fila se toca y EXPANDE —
-                                  // el texto completo se lee,
-                                  // no queda cortado a 2 líneas.
-                                  onTap: () => setState(() {
-                                    if (!_incidenciasExpandidas
-                                        .remove(k)) {
-                                      _incidenciasExpandidas.add(k);
-                                    }
-                                  }),
-                                  leading: Icon(
-                                    _incidencias[k]['visibilidad'] == 'privada'
-                                        ? Icons.lock_rounded
-                                        : Icons.report_problem_rounded,
-                                    size: 20,
-                                    color: AppColores.textoSecundario(context),
-                                  ),
-                                  title: Text(
-                                      '${_incidencias[k]['descripcion'] ?? ''}',
-                                      style:
-                                          AppTexto.cuerpo,
-                                      maxLines: _incidenciasExpandidas
-                                              .contains(k)
-                                          ? null
-                                          : 2,
-                                      overflow: _incidenciasExpandidas
-                                              .contains(k)
-                                          ? TextOverflow.visible
-                                          : TextOverflow.ellipsis),
-                                  subtitle: Text(
-                                      // 1.25 T117 (F1-43): sin
-                                      // trocear antes de fmtFecha
-                                      // (que ya tolera cortos):
-                                      // un creada_en raro lanzaba
-                                      // RangeError en pleno build.
-                                      '${_estadoIncidencia(_incidencias[k]['estado'])} · ${fmtFecha(_incidencias[k]['creada_en'] as String?)}',
-                                      style: AppTexto
-                                          .secundario),
-                                ),
-                            ],
-                          ),
-                        ),
+                        TarjetaIncidenciasFicha(
+                            incidencias: _incidencias),
                         const SizedBox(
                             height: AppEspacio.md),
                       ],
@@ -5668,32 +5710,9 @@ class _FichaScreenState extends State<FichaScreen> {
   }
 
   /// Iniciales para el placeholder de foto.
-  /// v1.2.5: etiqueta legible del estado de incidencia.
-  String _estadoIncidencia(Object? estado) {
-    return switch (estado) {
-      'pendiente' => 'Pendiente',
-      'en_revision' => 'En revisión',
-      'resuelta' => 'Resuelta',
-      // 1.36 H-C1 (136-477): un estado futuro no mapeado
-      // se lee legible (guiones a espacios y mayúscula
-      // inicial), no crudo con guion bajo.
-      _ => _estadoIncidenciaLegible(estado),
-    };
-  }
 
   /// Bloque 1: barra del mes pagado (del último pago al
   /// vencimiento). Si no hay fechas válidas, no ocupa espacio.
-
-  /// 1.36 H-C1 (136-477): fallback legible de un estado
-  /// de incidencia no mapeado.
-  static String _estadoIncidenciaLegible(Object? estado) {
-    final s = '${estado ?? ''}'
-        .replaceAll('_', ' ')
-        .replaceAll('-', ' ')
-        .trim();
-    if (s.isEmpty) return 'Sin estado';
-    return s[0].toUpperCase() + s.substring(1);
-  }
 
 
   /// Fila de información con icono.
