@@ -3754,23 +3754,27 @@ class _FichaScreenState extends State<FichaScreen> {
                               ),
                             ),
                           // 1.37 (CAMPO-G5): la barra fija
-                          // reparte la acción del momento:
-                          // «Conciliar» sigue mandando SOLA
-                          // cuando toca (dinero cobrado y sin
-                          // verificar — su prioridad no se
-                          // toca); en el resto, el primario es
-                          // «Cobrar» SIEMPRE, también con el
-                          // cliente vencido, y la renovación
-                          // rápida queda como secundaria junto
-                          // a él en ese estado. Hasta la 1.36
+                          // reparte la acción del momento y
+                          // la renovación rápida queda como
+                          // secundaria junto a «Cobrar» con el
+                          // cliente vencido. Hasta la 1.36
                           // el vencido SOLO tenía «Renovar»
                           // (atajo de mensual en efectivo) y
                           // el cobro completo — transferencia,
                           // semana, quincena, otro monto — no
                           // tenía botón en su ficha.
+                          // 1.39 (Argón M2-03): con una
+                          // transferencia por conciliar, la
+                          // barra pintaba SOLO «Conciliar» y
+                          // «Cobrar» desaparecía de la ficha
+                          // entera — contra la Decisión 1 de
+                          // la casa («Cobrar» es el primario
+                          // de la ficha SIEMPRE). Hoy
+                          // «Conciliar» va de SECUNDARIO junto
+                          // a «Cobrar», como «Renovar»;
                           // accionDelMomentoFicha se conserva
-                          // intacta y sigue decidiendo la
-                          // prioridad de conciliar.
+                          // intacta y sigue decidiendo cuándo
+                          // toca conciliar.
                           if (accionDelMomentoFicha(
                                 esCasa: esCasa,
                                 vencido: vencido,
@@ -3781,14 +3785,30 @@ class _FichaScreenState extends State<FichaScreen> {
                                 sinAcceso: false,
                               ) ==
                               'conciliar')
-                            SizedBox(
-                              width: double.infinity,
-                              child: BotonPrimario(
-                                  texto: 'Conciliar',
-                                  icono: Icons.fact_check_rounded,
-                                  onPressed: () =>
-                                      _conciliarDesdeHistorial(
-                                          _ultimaTransferenciaPorConciliar!)),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: BotonPrimario(
+                                      texto: 'Cobrar',
+                                      icono: Icons.payments_rounded,
+                                      onPressed: _pagar),
+                                ),
+                                const SizedBox(width: AppEspacio.sm),
+                                IntrinsicWidth(
+                                  child: ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(
+                                            minWidth: 136),
+                                    child: BotonSecundario(
+                                        texto: 'Conciliar',
+                                        icono:
+                                            Icons.fact_check_rounded,
+                                        onPressed: () =>
+                                            _conciliarDesdeHistorial(
+                                                _ultimaTransferenciaPorConciliar!)),
+                                  ),
+                                ),
+                              ],
                             )
                           else
                             Row(
