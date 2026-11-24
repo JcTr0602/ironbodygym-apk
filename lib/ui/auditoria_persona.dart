@@ -23,7 +23,7 @@ import '../tiempo.dart';
 import '../turnos_resolucion.dart';
 import 'app_bar.dart';
 import 'auditoria.dart'
-    show descripcionOp, esOpMia, esOpMiaAuditoria, tiposOpSensibles;
+    show descripcionOp, esOpMiaAuditoria, tiposOpSensibles;
 import 'componentes.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
