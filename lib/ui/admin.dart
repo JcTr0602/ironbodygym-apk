@@ -1213,8 +1213,15 @@ class _AdminScreenState extends State<AdminScreen> {
           {Map<ModuloPanel, List<ItemPorRevisar>>? items}) =>
       modulosPanel(
         items: items ?? _itemsPorRevisar(),
+        // corr139-dinero nº9 (G10-07): mismo agregado que el
+        // subtítulo de arqueo — solo saldos positivos.
         pendCajaTotal: _pend.fold<double>(
-            0, (s, e) => s + ((e['total'] as num?)?.toDouble() ?? 0)),
+            0,
+            (s, e) =>
+                s +
+                (((e['total'] as num?)?.toDouble() ?? 0) > 0
+                    ? (e['total'] as num).toDouble()
+                    : 0)),
         cajaHoyTotal:
             (_caja['efectivo'] ?? 0) + (_caja['transferencia'] ?? 0),
         clientesActivos: _clientesActivos,
@@ -3022,8 +3029,17 @@ class _AdminScreenState extends State<AdminScreen> {
   List<Widget> _tarjetasModuloCaja() {
     final cajaTotal = (_caja['efectivo'] ?? 0) + (_caja['transferencia'] ?? 0);
     final netoHoy = cajaTotal - _gastosHoy;
-    final pendTotal =
-        _pend.fold<double>(0, (s, e) => s + (e['total'] as double? ?? 0));
+    // corr139-dinero nº9 (G10-07): solo saldos positivos — el
+    // neteo con signo ocultaba efectivo por liquidar de otro
+    // entrenador tras el adelanto de uno (M1-01 ya lo cerró en
+    // la principal; aquí es el subtítulo de «Arqueo del día»).
+    final pendTotal = _pend.fold<double>(
+        0,
+        (s, e) =>
+            s +
+            (((e['total'] as num?)?.toDouble() ?? 0) > 0
+                ? (e['total'] as num).toDouble()
+                : 0));
     return [
       _subModulo('COBROS Y CAJA'),
       _tarjetaFlujo(

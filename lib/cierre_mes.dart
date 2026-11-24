@@ -341,14 +341,18 @@ Future<EstadoCierreMes> evaluarCierreMes(String pref) async {
       bloqueos: [
         for (final n in faltanLiquidar) 'Falta liquidar a $n',
       ],
-      destinoId: 'liquidaciones',
+      // corr139-dinero nº67 (G5-03): el paso lleva a Nómina,
+      // donde SÍ se liquida — 'liquidaciones' resolvía a un
+      // historial de solo lectura (puerta muerta del cierre).
+      destinoId: 'nomina',
     );
   } catch (e) {
     fotoOk = false;
     AppLog.error('cierre_mes', 'paso_foto_fallo', d: '$e');
     pasoLiquidaciones = pasoNoComprobadoCierre(
         'liquidaciones', 'Nóminas liquidadas',
-        destinoId: 'liquidaciones');
+        // corr139-dinero nº67 (G5-03): también a Nómina.
+        destinoId: 'nomina');
   }
 
   late PasoCierreMes pasoArqueo;
