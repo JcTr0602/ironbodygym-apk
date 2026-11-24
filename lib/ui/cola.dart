@@ -678,7 +678,10 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     final n = await nombreCliente(payload['cliente_id']);
     if (n != null) detalles.add('Cliente: $n');
     if (payload['monto'] != null) {
-      detalles.add('Monto: ${payload['monto']} CUP');
+      // 1.39 (GD-10): todo monto de estos detalles va
+      // con fmtMonto, como ya iban liquidar_nomina,
+      // venta_suplemento y cierre_turno.
+      detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
     if (payload['metodo'] != null) {
       final m = payload['metodo'] == 'efectivo'
@@ -708,7 +711,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('${payload['concepto']}');
     }
     if (payload['monto'] != null) {
-      detalles.add('Monto: ${payload['monto']} CUP');
+      detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
   } else if (tipo == 'confirmar_entrega') {
     // Campo 2026-11-02 (1.22): el payload de confirmar_entrega
@@ -719,7 +722,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('Entrenador: ${payload['trainer_nombre']}');
     }
     if (payload['monto'] != null) {
-      detalles.add('Monto: ${payload['monto']} CUP');
+      detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
     int nDe(String clave) => (payload[clave] as List?)?.length ?? 0;
     final partes = <String>[
@@ -771,7 +774,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('Suplemento: ${payload['nombre']}');
     }
     final p = payload['precio_oficial'] ?? payload['precio'];
-    if (p != null) detalles.add('Precio: $p USD');
+    if (p != null) detalles.add('Precio: ${fmtMonto(p)} USD');
   } else if (tipo == 'eliminar_suplemento') {
     // G08-6: por su nombre del espejo (o sin la fila).
     final n = await nombreSuplemento(payload['suplemento_id']);
