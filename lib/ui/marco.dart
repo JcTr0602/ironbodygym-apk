@@ -311,9 +311,10 @@ class CabeceraMarco extends StatelessWidget {
             // entrenador de la matriz 1.32).
             Flexible(
               child: AnimatedSize(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : AppMovimiento.media,
+                // 1.39 (G14-01): nunca cero con «Reducir
+                // movimiento» — el suelo de 1 ms del helper.
+                duration: AppMovimiento.resuelta(
+                    context, AppMovimiento.media),
                 curve: AppMovimiento.curvaSuave,
                 alignment: Alignment.centerLeft,
                 child: plegada
@@ -615,8 +616,9 @@ class _DestinoGrafito extends StatelessWidget {
           padding: const EdgeInsets.symmetric(
               horizontal: AppEspacio.xs, vertical: AppEspacio.sm),
           child: AnimatedContainer(
-            duration:
-                reducido ? Duration.zero : AppMovimiento.corta,
+            // 1.39 (G14-01): nunca cero — suelo de 1 ms.
+            duration: AppMovimiento.resueltaPor(
+                reducido, AppMovimiento.corta),
             curve: AppMovimiento.curvaSuave,
             decoration: BoxDecoration(
               color: activo

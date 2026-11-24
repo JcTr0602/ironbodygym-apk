@@ -937,12 +937,30 @@ class AppMovimiento {
   static const curvaSuaveInOut = Curves.easeInOut;
   static const curvaElastica = Curves.elasticOut;
 
+  /// 1.39 (G14-01, ANIM-C1): el suelo de «Reducir
+  /// movimiento» — NUNCA cero. Una duración cero en un
+  /// widget animado no es «sin animar»: es animar en 0 ms,
+  /// y hay transiciones de tamaño que se rompen con ello.
+  /// El salto sin animar se hace no construyendo el widget
+  /// animado (patrón de FadeEntrada y de la ruta); donde el
+  /// widget animado se queda, la duración resuelta es este
+  /// suelo de 1 ms.
+  static const sueloSinMovimiento = Duration(milliseconds: 1);
+
   /// 1.36 (136-274): la guarda de «Reducir movimiento»
   /// vive AQUÍ, no en cada llamador: con la bandera activa
   /// (sistema o ajuste de la app, ya sumadas en la raíz)
-  /// toda duración resuelta es cero.
+  /// toda duración resuelta cae al suelo (1.39 G14-01:
+  /// antes cero, contra ANIM-C1).
   static Duration resuelta(BuildContext context, Duration duracion) =>
-      MediaQuery.of(context).disableAnimations ? Duration.zero : duracion;
+      MediaQuery.of(context).disableAnimations
+          ? sueloSinMovimiento
+          : duracion;
+
+  /// La misma guarda cuando el llamador ya trae la bandera
+  /// resuelta como bool (p. ej. _DestinoGrafito de marco).
+  static Duration resueltaPor(bool reducido, Duration duracion) =>
+      reducido ? sueloSinMovimiento : duracion;
 
   /// Curva con rebote para celebraciones breves (el sello
   /// de un cobro, la confirmación de una inscripción).
