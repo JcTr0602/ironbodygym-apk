@@ -7568,10 +7568,25 @@ class LocalDb {
       String diaIso) async {
     final d = await db;
     try {
+      // 1.39 (Argón M4B-01, residuo de rendimiento): la rama
+      // NULL se acota por la fecha UTC del entregado_ts ±1
+      // día: sin entregado_ts el llamador jamás cuenta la
+      // fila (su día de entrega es ''), así que traer TODAS
+      // las filas sin columna era decodificar medio espejo
+      // por llamada. El filtro fino sigue siendo del
+      // llamador (día habanero exacto).
       final rows = await d.rawQuery(
           'SELECT id, data FROM pagos '
-          'WHERE entregado_dia = ? OR entregado_dia IS NULL',
-          [diaIso]);
+          'WHERE entregado_dia = ? '
+          'OR (entregado_dia IS NULL '
+          "AND json_extract(data, '\$.entregado_ts') IS NOT NULL "
+          "AND substr(json_extract(data, '\$.entregado_ts'), 1, 10) "
+          'BETWEEN ? AND ?)',
+          [
+            diaIso,
+            _desplazarDiaTxt(diaIso, -1),
+            _desplazarDiaTxt(diaIso, 1),
+          ]);
       final res = <Map<String, dynamic>>[];
       for (final r in rows) {
         final m = _decodificarDataGuardada(r['data']);
@@ -7598,16 +7613,21 @@ class LocalDb {
           "SELECT json_extract(data, '\$.reverso_de') AS r "
           "FROM servicio_ventas "
           "WHERE json_extract(data, '\$.reverso_de') IS NOT NULL");
+      // 1.39 (Argón M4B-08): reverso_de puede llegar como
+      // String ("42"): se normaliza como los ids de la casa
+      // en vez de descartarlo en silencio (la rama SQL) o
+      // reventar con TypeError fuera del catch (el fallback).
       return {
         for (final r in rows)
-          if (r['r'] is num) (r['r'] as num).toInt(),
+          if (normalizarTelegramId(r['r']) != null)
+            normalizarTelegramId(r['r'])!,
       };
     } catch (_) {
       final todos = await allMirror('servicio_ventas');
       return {
         for (final v in todos)
-          if ((v['reverso_de'] as num?) != null)
-            (v['reverso_de'] as num).toInt(),
+          if (normalizarTelegramId(v['reverso_de']) != null)
+            normalizarTelegramId(v['reverso_de'])!,
       };
     }
   }
@@ -8352,7 +8372,11 @@ class LocalDb {
   static String _desplazarDiaTxt(String diaTxt, int dias) {
     final f = DateTime.tryParse(diaTxt);
     if (f == null) return diaTxt;
-    final d = f.add(Duration(days: dias));
+    // 1.39 (Argón M4B-02): aritmética de CALENDARIO en UTC,
+    // no 24 h físicas sobre un DateTime local: el día del
+    // fin del horario de verano en Cuba tiene 25 h y
+    // '2026-11-01' + 24 h devolvía '2026-11-01'.
+    final d = DateTime.utc(f.year, f.month, f.day + dias);
     return '${d.year.toString().padLeft(4, '0')}-'
         '${d.month.toString().padLeft(2, '0')}-'
         '${d.day.toString().padLeft(2, '0')}';
