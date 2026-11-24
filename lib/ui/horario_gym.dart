@@ -448,6 +448,19 @@ class _HorarioGymState extends State<HorarioGym> {
 
   Future<void> _guardar() async {
     if (!AuthService().isOwner) return;
+    // 1.39 G8-07 (consolidado nº48): con la lista vacía o
+    // incompleta (carga fallida sin caché) NO se envía nada:
+    // el payload vacío borraba el horario del gym en el
+    // servidor y sobrescribía la caché con [].
+    if (_dias.length != 7) {
+      setState(() => _errorGuardado =
+          'El horario no está cargado completo (7 días); '
+          'no se guardó nada. Reintenta la carga.');
+      mostrarSnack(context,
+          'Horario incompleto: no se guardó nada.',
+          significado: SignificadoChip.error);
+      return;
+    }
     // F3-12: validar en local antes de molestar al servidor.
     final problema = _validarRangos();
     if (problema != null) {
@@ -684,7 +697,10 @@ class _HorarioGymState extends State<HorarioGym> {
         context,
         'Horario del Gym',
         acciones: [
-          if (!_cargando)
+          // 1.39 G8-07: Guardar solo existe con los 7 días
+          // cargados (antes, con la carga fallida, el botón
+          // ofrecía guardar la lista vacía).
+          if (!_cargando && _dias.length == 7)
             TextButton(
               onPressed:
                   _guardando ? null : _guardar,
