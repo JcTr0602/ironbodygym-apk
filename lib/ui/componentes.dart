@@ -1118,12 +1118,24 @@ class DialogoApp extends StatelessWidget {
   final Widget contenido;
   final List<Widget> acciones;
 
+  /// 1.39 (recorte de foto): el contenido NO se envuelve en el
+  /// scroll de la casa. Un contenido que captura gestos de
+  /// escala/arrastre (el InteractiveViewer del editor de foto)
+  /// no puede vivir dentro de un SingleChildScrollView: el
+  /// reconocedor de arrastre vertical del scroll compite en la
+  /// arena por el primer dedo y la pinza de dos dedos se forma
+  /// mal o no se forma (fallo de campo 2026-11-23). Quien pide
+  /// esta bandera garantiza un contenido de alto acotado que
+  /// cabe sin desplazar.
+  final bool contenidoSinScroll;
+
   const DialogoApp({
     super.key,
     required this.titulo,
     this.iconoTitulo,
     required this.contenido,
     this.acciones = const [],
+    this.contenidoSinScroll = false,
   });
 
   @override
@@ -1146,7 +1158,9 @@ class DialogoApp extends StatelessWidget {
       // primitiva, no en cada diálogo.
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
-        child: SingleChildScrollView(child: contenido),
+        child: contenidoSinScroll
+            ? contenido
+            : SingleChildScrollView(child: contenido),
       ),
       actions: acciones,
       actionsPadding: const EdgeInsets.fromLTRB(
