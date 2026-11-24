@@ -286,6 +286,13 @@ class _SeccionFotosProgresoNubeState
       if (r.statusCode != 200) return false;
       final j = jsonDecode(r.body);
       return j is Map && j['ok'] == true;
+    } on _ErrorSesionFotos {
+      // 1.39 (Argón M2-12): la sesión vencida NO se traga
+      // aquí: el catch genérico la convertía en «false» y
+      // quien llama enseñaba «El servidor no eliminó la
+      // foto» (mentira) o ningún aviso. Se propaga para
+      // que _eliminarFotoModeracion la diga como tal.
+      rethrow;
     } catch (_) {
       return false;
     }
@@ -469,12 +476,19 @@ class _SeccionFotosProgresoNubeState
     if (_eliminandoIds.contains(fotoId)) return false;
     setState(() => _eliminandoIds.add(fotoId));
     bool ok;
+    // 1.39 (Argón M2-12): si ESTA eliminación ya avisó, se
+    // recuerda aquí — no en _avisoSesionDado, que es la
+    // bandera de las MINIATURAS: un fallo de borrado con
+    // la bandera ya dada por una miniatura se quedaba SIN
+    // ningún aviso.
+    var avisoDadoAqui = false;
     try {
       ok = await (widget.eliminarFoto ?? _eliminarReal)(fotoId);
     } on _ErrorSesionFotos {
       // 1.36 H-C1 (136-541): sesión vencida al eliminar:
       // se dice como tal, no como «no se eliminó».
       ok = false;
+      avisoDadoAqui = true;
       _avisoSesionDado = true;
       if (mounted) {
         mostrarSnack(context,
@@ -492,7 +506,7 @@ class _SeccionFotosProgresoNubeState
     if (!mounted) return ok;
     if (ok) {
       _borrarFotoLocal(fotoId);
-    } else if (!_avisoSesionDado) {
+    } else if (!avisoDadoAqui) {
       mostrarSnack(
           context, 'El servidor no eliminó la foto. Inténtalo de nuevo.',
           significado: SignificadoChip.error);
