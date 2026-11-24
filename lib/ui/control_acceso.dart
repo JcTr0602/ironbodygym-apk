@@ -278,6 +278,15 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // 1.36 H-C2 (136-881): una carga superada no sigue
     // escribiendo estado tras sus awaits.
     if (!mounted || gen != _genCarga) return;
+    // 1.39 (corr139-g6 nº43 · G6-05 pata a): los resultados
+    // de cada await se guardan en LOCALES y solo se asignan
+    // a los campos tras comprobar la generación DESPUÉS de
+    // ese await: antes _sinAcceso/_sinAccesoFallo/_casaIds
+    // se escribían aunque la carga ya estuviera superada, y
+    // la siguiente pintura usaba los datos de la recarga
+    // vieja (la guarda solo protegía el setState final).
+    List<_SinAcceso>? nuevosSinAcceso;
+    var falloSinAcceso = false;
     try {
       // Autoauditoría 1.22 #2: lectura con timeout (12 s). La
       // caché de accesos ya trae el suyo (10 s), pero esta RPC
@@ -287,7 +296,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       final res = await Supabase.instance.client
           .rpc('clientes_sin_acceso')
           .timeout(const Duration(seconds: 12));
-      _sinAcceso = ((res as List?) ?? []).map((e) {
+      nuevosSinAcceso = ((res as List?) ?? []).map((e) {
         final m = Map<String, dynamic>.from(e as Map);
         return _SinAcceso(
           int.tryParse('${m['cliente_id'] ?? ''}') ?? 0,
@@ -295,17 +304,26 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           '${m['telefono'] ?? ''}',
         );
       }).where((c) => c.clienteId > 0).toList();
-      _sinAccesoFallo = false;
     } catch (_) {
       // Sin conexión: la lista queda como estaba y se marca el fallo
       // para NO mostrar "todos tienen acceso" como si fuera un hecho.
+      falloSinAcceso = true;
+    }
+    if (!mounted || gen != _genCarga) return;
+    if (nuevosSinAcceso != null) {
+      _sinAcceso = nuevosSinAcceso;
+      _sinAccesoFallo = false;
+    } else if (falloSinAcceso) {
       _sinAccesoFallo = true;
     }
+    Set<int>? nuevosCasaIds;
     try {
-      _casaIds = await LocalDb.instance.idsCuentasCasa();
+      nuevosCasaIds = await LocalDb.instance.idsCuentasCasa();
     } catch (_) {
       // Sin espejo local disponible: nadie se marca (fail-safe).
     }
+    if (!mounted || gen != _genCarga) return;
+    if (nuevosCasaIds != null) _casaIds = nuevosCasaIds;
     // 136-881: el setState final también exige ser la
     // generación vigente, no solo estar montado.
     if (mounted && gen == _genCarga) {
@@ -1056,6 +1074,16 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               ],
             ),
           ),
+        );
+      }
+      // 1.39 (nº43 · G6-05 pata b): con búsqueda activa, la
+      // lista vacía es «sin coincidencias», no «todos tienen
+      // acceso»: el vacío falso felicitaba con clientes sin
+      // acceso escondidos por el propio filtro.
+      if (_busqueda.isNotEmpty) {
+        return const Center(
+          child: Text('Sin resultados con estos filtros.',
+              style: AppTexto.secundario),
         );
       }
       return const Center(
