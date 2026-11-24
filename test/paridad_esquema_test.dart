@@ -27,9 +27,9 @@
 ///
 /// X2-01 (Yunque exhaustivo 1.37): el segundo test de este
 /// archivo cierra el tramo que faltaba — revierte la limpia a
-/// v62 con [revertirBDaV62] (deltas de esquema v64–v77; v63,
+/// v62 con [revertirBDaV62] (deltas de esquema v64–v78; v63,
 /// v67 y v74 son solo datos) y compara el esquema ENTERO tras
-/// la cadena 62→77 en una sola pasada, con el mismo mecanismo
+/// la cadena 62→78 en una sola pasada, con el mismo mecanismo
 /// de reversión/comparación del test original.
 ///
 /// Tolerancia FTS5: `clientes_fts` puede faltar si el módulo no cargó;
@@ -105,7 +105,7 @@ void main() {
   });
 
   test('paridad onCreate(actual) vs onUpgrade(62→actual): '
-      'cadena v63–v77 en una sola comparación (X2-01)', () async {
+      'cadena v63–v78 en una sola comparación (X2-01)', () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
@@ -178,9 +178,21 @@ void main() {
         {'idx_pagos_seq'},
         reason: 'la reversión debe eliminar los índices que '
             'el paso v75 garantiza');
+    // 1.39 (Argón M4B-14): la misma precondición para el
+    // delta v78 — sin ella, perder el DROP COLUMN de
+    // entregado_dia en revertirBDaV62 dejaría el test
+    // verde sin ejercitar el paso oldV < 78 (la paridad
+    // cubre la columna solo si la reversión la elimina).
+    final colsPagosRev =
+        await crudo.rawQuery('PRAGMA table_info(pagos)');
+    expect(
+        colsPagosRev.map((c) => '${c['name']}'),
+        isNot(contains('entregado_dia')),
+        reason: 'la reversión debe eliminar la columna '
+            'entregado_dia de pagos (v78)');
     await crudo.close();
 
-    // Reabrir con LocalDb dispara el onUpgrade 62→77 real.
+    // Reabrir con LocalDb dispara el onUpgrade 62→78 real.
     final dbB = await LocalDb.instance.db;
     expect(await dbB.getVersion(), LocalDb.versionActual);
     final mapaB = await esquemaComoMapa(dbB);
@@ -188,7 +200,7 @@ void main() {
     final diffs = diffEsquemas(mapaA, mapaB);
     expect(diffs, isEmpty,
         reason: 'paridad de esquema rota en la cadena '
-            'v63–v77:\n${diffs.join('\n')}');
+            'v63–v78:\n${diffs.join('\n')}');
 
     await dbB.close();
   });

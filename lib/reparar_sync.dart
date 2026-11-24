@@ -306,7 +306,11 @@ Future<FotoAtascos> capturarAtascos() async {
     opsPendientes: await ops('pendiente'),
     opsEnviadas: await ops('enviada'),
     opsError: await ops('error'),
-    opsRechazadas: await ops('rechazada'),
+    // 1.39 (Argón M4B-11): las rechazadas ya reconocidas
+    // por el gesto local no son un atasco (misma regla que
+    // countOpsFallidas y la A5 de Vigilancia).
+    opsRechazadas: await contarSeguro('ops_rechazadas_sin_reconocer',
+        () async => (await db.opsRechazadasSinReconocer()).length),
     opsRevision: await ops('necesita_revision'),
     // Auditoría Definitiva (B-27): la foto suma a las fotos
     // pendientes las 'subiendo' con el lease vencido
@@ -319,8 +323,13 @@ Future<FotoAtascos> capturarAtascos() async {
         await contarSeguro('fotos_subiendo_vencidas',
             db.contarFotosSubiendoLeaseVencido),
     fotosError: await contar('fotos_cola', "estado = 'error'"),
+    // 1.39 (Argón M4B-11): a las fotos pendientes se suma
+    // el trabajo de incidencias en 'error' (fotos e
+    // incidencias locales), invisible hasta hoy aquí.
     fotosIncidenciasPendientes: await contarSeguro(
-        'fotos_incidencias', db.contarFotosIncidenciasPendientes),
+            'fotos_incidencias', db.contarFotosIncidenciasPendientes) +
+        await contarSeguro('incidencias_error',
+            db.contarTrabajoIncidenciasEnError),
     comprobantesPendientes: await contarSeguro(
         'comprobantes', db.contarComprobantesSinSubir),
     tablasPorRedescargar: banderas,

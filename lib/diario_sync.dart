@@ -629,14 +629,26 @@ class DiarioSync {
       fotosFallidas: fotosFallidas,
       comprobantesSubidos: comprobantesSubidos,
     )) {
+      // 1.39 (Argón M4B-12): el DELETE de la corrida va
+      // DENTRO de la transacción y con la guarda de estado:
+      // la lectura de entrada iba fuera y, si el relevo
+      // sellaba la corrida como 'cortada' entre la lectura
+      // y el borrado, el rastro forense se destruía igual.
+      var selladaPorRelevo = false;
       await d.transaction((txn) async {
+        final n = await txn.delete('sync_corridas',
+            where: 'id = ? AND estado = ?',
+            whereArgs: [corridaId, EstadoCorrida.enCurso]);
+        if (n == 0) {
+          selladaPorRelevo = true;
+          return;
+        }
         await txn.delete('sync_corrida_tablas',
             where: 'corrida_id = ?', whereArgs: [corridaId]);
         await txn.delete('sync_corrida_ops',
             where: 'corrida_id = ?', whereArgs: [corridaId]);
-        await txn.delete('sync_corridas',
-            where: 'id = ?', whereArgs: [corridaId]);
       });
+      if (selladaPorRelevo) return true; // ya cerrada: rastro intacto
       final previos = int.tryParse(
               await _db.getMeta('chequeos_vacios_desde_ultima_corrida') ??
                   '0') ??
@@ -646,7 +658,7 @@ class DiarioSync {
       await _db.setMeta('ultimo_chequeo_vacio_ts', '$ahora');
       return false;
     }
-    await d.update(
+    final afectadas = await d.update(
       'sync_corridas',
       {
         'estado': estado,
@@ -666,6 +678,11 @@ class DiarioSync {
       where: 'id = ? AND estado = ?',
       whereArgs: [corridaId, EstadoCorrida.enCurso],
     );
+    // 1.39 (Argón M4B-12): si el update tocó 0 filas, el
+    // relevo selló la corrida entre la lectura y aquí: no
+    // se resetea el contador de vacíos ni se poda como si
+    // este cierre hubiera ocurrido.
+    if (afectadas == 0) return true; // ya cerrada por el relevo
     await _db.setMeta('chequeos_vacios_desde_ultima_corrida', '0');
     await podarRetencion(ahoraEpoch: ahora);
     return true;
