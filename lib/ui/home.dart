@@ -2875,6 +2875,9 @@ class _HomeScreenState extends State<HomeScreen>
             ? null
             : _zonaPulso(),
         onPersonalizar: _personalizarEstacion,
+        // 1.39 (H-04): la foto de la bandeja para que el
+        // texto de vacío no afirme una visibilidad falsa.
+        porDecidirTiene: _bandejaTiene,
       ).secciones();
     }
     return _VistaHoyEntrenador(
@@ -4690,7 +4693,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// slot solo reserve el aire superior cuando la zona
   /// existe de verdad.
   bool get _hayAlgoEnZonaAccion {
-    if (_bandejaTiene || _esDiaCeroDueno) return true;
+    // 1.39 (H-04): espejo de la condición de _zonaAccion
+    // — con todos los bloques ocultos el día en cero ya
+    // no pinta su tarjeta, así que tampoco reserva aire.
+    if (_bandejaTiene ||
+        (_esDiaCeroDueno && _bloquesHoy.isNotEmpty)) {
+      return true;
+    }
     if (_turnosSinReporteVisibles.isNotEmpty) return true;
     if (!_bloquesHoy.contains('alertas')) return false;
     return _datosFilasAtencion().isNotEmpty ||
@@ -4756,7 +4765,15 @@ class _HomeScreenState extends State<HomeScreen>
       },
     );
     final hayAccion = _bandejaTiene || filas.isNotEmpty || hayWhats;
-    final diaCero = _esDiaCeroDueno && !hayAccion;
+    // 1.39 (Hydrogen H-04, adjudicado): con TODOS los
+    // bloques ocultos, la tarjeta «Mostrador al día» no
+    // se pinta — la vista pinta en su lugar el texto de
+    // vacío de la estación («Ocultaste todos los
+    // bloques…») y ambos textos a la vez se contradecían
+    // (uno dice que el día está en cero; el otro, que no
+    // se ve nada por elección).
+    final diaCero =
+        _esDiaCeroDueno && !hayAccion && _bloquesHoy.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -4882,6 +4899,13 @@ class _VistaHoyDueno extends StatelessWidget {
   // celdas) — la Zona 3 no existe, como la Zona 1.
   final Widget? informe;
   final VoidCallback onPersonalizar;
+  // 1.39 (Hydrogen H-04, adjudicado): ¿la bandeja «Por
+  // Decidir» tiene contenido? El texto de vacío de la
+  // estación solo puede afirmar «sigue visible arriba»
+  // si de verdad está pintada; sin contenido, la bandeja
+  // va montada e invisible y lo honesto es «sigue
+  // activa».
+  final bool porDecidirTiene;
 
   const _VistaHoyDueno({
     required this.bloquesHoy,
@@ -4893,6 +4917,7 @@ class _VistaHoyDueno extends StatelessWidget {
     required this.parOperativo,
     required this.informe,
     required this.onPersonalizar,
+    required this.porDecidirTiene,
   });
 
   List<Widget> secciones() {
@@ -4992,20 +5017,30 @@ class _VistaHoyDueno extends StatelessWidget {
       // (mostrador-personalizar); el TextButton duplicado
       // de esta vista se retira.
       if (bloquesHoy.isEmpty)
-        const KeyedSubtree(
-          key: ValueKey('hoy-vacio'),
+        KeyedSubtree(
+          key: const ValueKey('hoy-vacio'),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(
+            padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.xxl, AppEspacio.lg, 0),
             child: Center(
               child: Column(
                 children: [
                   // 1.36 H-B1 (136-329): el texto del vacío
                   // dice lo que de verdad queda visible —
-                  // «Por Decidir» no es un bloque ocultable y
-                  // sigue arriba.
-                  Text('Ocultaste todos los bloques de tu día. '
-                      '«Por Decidir» sigue visible arriba.',
+                  // «Por Decidir» no es un bloque ocultable.
+                  // 1.39 (Hydrogen H-04, adjudicado): solo
+                  // «sigue visible arriba» si la bandeja
+                  // tiene contenido y está pintada; sin
+                  // contenido va montada e invisible y lo
+                  // que sigue es «activa», no visible.
+                  Text(
+                      porDecidirTiene
+                          ? 'Ocultaste todos los bloques de tu día. '
+                              '«Por Decidir» sigue visible arriba.'
+                          : 'Ocultaste todos los bloques de tu día. '
+                              '«Por Decidir» sigue activa: se '
+                              'mostrará en cuanto haya algo que '
+                              'decidir.',
                       textAlign: TextAlign.center,
                       style: AppTexto.secundario),
                 ],
