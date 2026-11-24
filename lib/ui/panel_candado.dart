@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../acceso_bloqueo.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../invitados.dart';
@@ -24,6 +25,20 @@ import 'diseno.dart';
 /// es una baja lógica (activo=0): el historial queda en el
 /// servidor. La sesión de nadie se cierra: al reactivar, cada
 /// quien continúa donde estaba y sus ops retenidas salen solas.
+/// 1.39 (corr139-g6 nº40 · G6-02): ¿la fila del candado está
+/// VIGENTE a la hora estimada del servidor? Una fila con
+/// `expira_ts` ya pasado NO cuenta como activa aunque el
+/// espejo la siga trayendo con activo=1 (la baja llega con
+/// la sync, tarde): es la misma regla de caducidad que
+/// `evaluarBloqueoLocal` aplica en el teléfono pausado.
+/// Sin caducidad legible, la fila cuenta vigente. Pura.
+bool candadoFilaVigente(
+    Map<String, dynamic> f, DateTime ahoraServidor) {
+  final expira = DateTime.tryParse('${f['expira_ts'] ?? ''}');
+  if (expira == null) return true;
+  return ahoraServidor.isBefore(expira);
+}
+
 class PanelCandadoScreen extends StatefulWidget {
   const PanelCandadoScreen({super.key});
 
@@ -88,8 +103,17 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
     if (mounted) setState(() => _cargando = true);
     try {
       final filas = await _db.allMirror('acceso_bloqueos');
+      // 1.39 (nº40 · G6-02): la foto del panel solo cuenta
+      // candados VIGENTES: la fila caducada para la hora
+      // estimada del servidor sale de la lista y del conteo
+      // de la tarjeta de estado, igual que ya no pausa a
+      // nadie en su teléfono.
+      final ahoraSrv =
+          AccesoBloqueoService.instance.ahoraServidorEstimada();
       final activos = filas
-          .where((f) => f['activo'] == 1 || f['activo'] == true)
+          .where((f) =>
+              (f['activo'] == 1 || f['activo'] == true) &&
+              candadoFilaVigente(f, ahoraSrv))
           .toList()
         ..sort((a, b) => '${b['creada_ts'] ?? ''}'
             .compareTo('${a['creada_ts'] ?? ''}'));
@@ -135,7 +159,13 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
           .toList();
       if (!mounted) return;
       setState(() {
-        _activos = [..._aplicadosPendientes, ...visibles];
+        // 1.39 (nº40): el reflejo local pendiente pasa por el
+        // mismo filtro de vigencia que el espejo.
+        _activos = [
+          ..._aplicadosPendientes
+              .where((f) => candadoFilaVigente(f, ahoraSrv)),
+          ...visibles,
+        ];
         _entrenadores = entrenadores;
         _cargando = false;
         _falloCarga = false;
