@@ -183,14 +183,31 @@ class GrupoFotoCola {
     return null;
   }
 
+  /// 1.39 (fotos-inscripción, C1): la variante que
+  /// ENLAZA la foto con su entidad es la 'display': al
+  /// completarse escribe el espejo y encola la op 'foto'
+  /// (SP-01) — desde ese instante la foto ESTÁ arriba y
+  /// se ve en el servidor, aunque la 'original' siga
+  /// esperando su puerta QoS.
+  bool get displayVinculada => variantes.any((v) =>
+      v['tipo'] == 'display' && v['estado'] == 'completada');
+
   /// Estado conjunto con prioridad: error > subiendo >
-  /// pendiente (el peor estado de una variante es el
-  /// estado que el usuario debe leer de la foto).
+  /// subida > pendiente. Hasta la 1.38 el estado era el
+  /// PEOR de las variantes: con thumb+display arriba y
+  /// vinculadas, la foto se leía «pendiente» mientras la
+  /// 'original' esperaba la puerta QoS — la app
+  /// declaraba no-subida una foto que ya se veía en el
+  /// servidor (informe 139_fotos_lentas §5-C1). Ahora,
+  /// con la display vinculada, el estado es 'subida' y
+  /// la espera de la original se muestra como NOTA
+  /// (originalEsperaQos), no como el estado de la foto.
   String get estadoConjunto {
     if (variantes.any((v) => v['estado'] == 'error')) return 'error';
     if (variantes.any((v) => v['estado'] == 'subiendo')) {
       return 'subiendo';
     }
+    if (displayVinculada) return 'subida';
     return 'pendiente';
   }
 
@@ -390,6 +407,11 @@ String textoLineaUltimaSync({
         e++;
       case 'subiendo':
         s++;
+      case 'subida':
+        // 1.39 (C1): la foto ya está arriba (display
+        // vinculada); lo que quede — la original en
+        // espera QoS — no la cuenta como pendiente.
+        break;
       default:
         p++;
     }
@@ -1330,6 +1352,43 @@ class _ColaScreenState extends State<ColaScreen> {
         where: "estado IN ('pendiente', 'subiendo', 'error')",
         orderBy: 'creado_en DESC',
       );
+      // 1.39 (fotos-inscripción, C1): las variantes
+      // 'completada' de ESTAS MISMAS fotos también se
+      // cargan: sin ellas el grupo no puede saber que su
+      // display ya subió y se vinculó, y la foto se leía
+      // «pendiente» por la original en espera QoS. Una
+      // foto sin ninguna variante viva no entra (está
+      // subida del todo: nada que enseñar), y las
+      // hermanas pasan por los mismos filtros de autor
+      // y de protegidos que las vivas, fila a fila.
+      final uuidsVivos = <String>{
+        for (final f in filasFotos) '${f['op_uuid'] ?? ''}',
+      }..remove('');
+      if (uuidsVivos.isNotEmpty) {
+        final hermanas = await db.query(
+          'fotos_cola',
+          columns: [
+            'id',
+            'op_uuid',
+            'tipo',
+            'cliente_id',
+            'suplemento_id',
+            'ruta_local',
+            'estado',
+            'intentos',
+            'ultimo_error',
+            'creado_en',
+            'proximo_intento_en',
+            'forzar_qos',
+            'tamano_bytes',
+            'telegram_id'
+          ],
+          where: "estado = 'completada' AND op_uuid IN "
+              "(${List.filled(uuidsVivos.length, '?').join(',')})",
+          whereArgs: uuidsVivos.toList(),
+        );
+        filasFotos = [...filasFotos, ...hermanas];
+      }
     } catch (_) {}
     if (_esDueno) {
       // El dueño ve el total global, como siempre.
@@ -2742,11 +2801,19 @@ class _ColaScreenState extends State<ColaScreen> {
     final soloEsperaLaOriginal = estado == 'pendiente' &&
         g.originalEsperaQos &&
         g.variantes.every((v) => v['tipo'] == 'original');
+    // 1.39 (C1): la foto ya está arriba (display
+    // vinculada) y solo la original espera su puerta
+    // QoS: el chip dice «Subida» y la espera de la
+    // grande va como nota, no como estado de la foto.
+    final subidaConOriginalEnEspera =
+        estado == 'subida' && g.originalEsperaQos;
     final colorEstado = estado == 'error'
         ? AppColores.error
         : estado == 'subiendo'
             ? AppColores.info
-            : AppColores.alerta;
+            : estado == 'subida'
+                ? AppColores.exito
+                : AppColores.alerta;
     // Pasada (Argón): el TEXTO del chip (metadato, ~11 px)
     // va en el token resuelto por tema — infoTexto y sus
     // pares — no en el color de relleno.
@@ -2754,7 +2821,9 @@ class _ColaScreenState extends State<ColaScreen> {
         ? AppColores.errorTexto(context)
         : estado == 'subiendo'
             ? AppColores.infoTexto(context)
-            : AppColores.alertaTexto(context);
+            : estado == 'subida'
+                ? AppColores.exitoTexto(context)
+                : AppColores.alertaTexto(context);
     // El error que se enseña es el de la primera variante
     // en error, TRADUCIDO por clase (SP-08): jamás el
     // texto crudo de la excepción.
@@ -2833,9 +2902,11 @@ class _ColaScreenState extends State<ColaScreen> {
                                   ? 'Falló'
                                   : estado == 'subiendo'
                                       ? 'Subiendo'
-                                      : soloEsperaLaOriginal
-                                          ? 'En espera'
-                                          : 'Pendiente',
+                                      : estado == 'subida'
+                                          ? 'Subida'
+                                          : soloEsperaLaOriginal
+                                              ? 'En espera'
+                                              : 'Pendiente',
                               style: AppTexto.metadato.copyWith(color: textoEstado, fontWeight: FontWeight.w600),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -2861,6 +2932,20 @@ class _ColaScreenState extends State<ColaScreen> {
                         'La foto grande espera a que la cola '
                         'esté tranquila; sale sola en unos '
                         'minutos, o súbela ahora.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                      ),
+                    ],
+                    if (subidaConOriginalEnEspera) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        // 1.39 (C1): la foto YA se ve en el
+                        // servidor (la display vinculó); lo
+                        // único pendiente es la copia grande
+                        // en su espera QoS — una nota, no el
+                        // estado de la foto.
+                        'La foto ya está arriba; la copia '
+                        'grande sube sola cuando la cola '
+                        'esté tranquila, o súbela ahora.',
                         style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
                       ),
                     ],
@@ -2891,8 +2976,10 @@ class _ColaScreenState extends State<ColaScreen> {
               else ...[
                 IconButton(
                   icon: const Icon(Icons.refresh_rounded, size: 20),
-                  tooltip:
-                      soloEsperaLaOriginal ? 'Subir ahora' : 'Reintentar',
+                  tooltip: (soloEsperaLaOriginal ||
+                          subidaConOriginalEnEspera)
+                      ? 'Subir ahora'
+                      : 'Reintentar',
                   onPressed: () => _reintentarFotoGrupo(g),
                 ),
                 IconButton(
@@ -2954,9 +3041,15 @@ class _ColaScreenState extends State<ColaScreen> {
         ? fraseErrorFoto(v['ultimo_error'] as String?)
         : estado == 'subiendo'
             ? 'Subiendo'
-            : esperaQos
-                ? 'Espera a que la cola esté tranquila'
-                : 'Pendiente';
+            : estado == 'completada'
+                // 1.39 (C1): la variante completada se
+                // dice subida — antes caía al «Pendiente»
+                // genérico y el detalle contradecía al
+                // servidor.
+                ? 'Subida'
+                : esperaQos
+                    ? 'Espera a que la cola esté tranquila'
+                    : 'Pendiente';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -2966,7 +3059,9 @@ class _ColaScreenState extends State<ColaScreen> {
                 ? Icons.error_outline_rounded
                 : estado == 'subiendo'
                     ? Icons.cloud_upload_rounded
-                    : Icons.schedule_rounded,
+                    : estado == 'completada'
+                        ? Icons.cloud_done_rounded
+                        : Icons.schedule_rounded,
             size: 16,
             color: estado == 'error'
                 ? AppColores.error
