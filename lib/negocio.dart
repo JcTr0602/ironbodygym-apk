@@ -1437,6 +1437,28 @@ bool _esFiadoSinSaldar(Map<String, dynamic> v) {
   return esFiado && !saldado;
 }
 
+/// corr139-dinero (G10-01/G5-02): venta de suplementos anulada en
+/// el espejo (misma marca que leen la comparativa y el resumen de
+/// compras: `anulada` 1/true, `anulado` o estado 'anulada').
+/// PURO. Aunque el comentario de ventasSuplementosCup diga que el
+/// servidor borra las anuladas, el espejo SÍ puede traer filas
+/// marcadas y los lectores de pendiente no deben contarlas.
+bool esVentaSuplementoAnulada(Map<String, dynamic> v) {
+  bool marca(dynamic x) => x == 1 || x == true;
+  return marca(v['anulada']) ||
+      marca(v['anulado']) ||
+      '${v['estado'] ?? ''}' == 'anulada';
+}
+
+/// corr139-dinero (G5-02): venta de suplementos cobrada por
+/// transferencia — ese dinero va a la cuenta del dueño, nunca es
+/// efectivo en gaveta ni «Pendiente a entregar». Sin método
+/// (filas legado) se asume efectivo, como en cobradoHoyPorMetodo.
+/// PURO.
+bool esVentaSuplementoTransferencia(Map<String, dynamic> v) =>
+    '${v['metodo'] ?? 'efectivo'}'.trim().toLowerCase() ==
+    'transferencia';
+
 /// Monto en USD de una venta de suplemento (0 si es en CUP u otra moneda).
 /// Las ventas en USD se reportan por separado y no entran a los totales CUP.
 double totalVentaUsd(Map<String, dynamic> v) {
@@ -2036,6 +2058,10 @@ Future<double> pendienteEntrega(int? telegramId,
   for (final v in await ventasSuplementosCup()) {
     notaUuid(v);
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): transferencia no es
+    // efectivo en gaveta; anulada ya no es dinero.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) == telegramId &&
         esPendiente(v['entregado'])) {
       total += totalVentaCup(v);
@@ -2169,6 +2195,9 @@ Future<double> pendienteEntregaUsd(int? telegramId,
     final u = v['op_uuid'];
     if (u != null) uuidsEspejo.add('$u');
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): misma regla que CUP.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) == telegramId &&
         esPendiente(v['entregado'])) {
       total += totalVentaUsd(v);
@@ -2699,6 +2728,10 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
       continue;
     }
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): transferencia y
+    // anuladas fuera del arqueo.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (esPendiente(v['entregado'])) cup += totalVentaCup(v);
   }
   for (final v in await ventasSuplementosUsd()) {
@@ -2706,6 +2739,8 @@ Future<({double cup, double usd})> pendienteArqueo(int? telegramId,
       continue;
     }
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (esPendiente(v['entregado'])) usd += totalVentaUsd(v);
   }
   // v1.8.0: ventas de servicios en efectivo (CUP) pendientes de
@@ -3063,9 +3098,16 @@ Future<Map<String, List<int>>> idsPendienteArqueo(int? telegramId,
   if (telegramId == null) return res;
   // CAMPO-15: al dueño no se le ofrecen ids para liquidar.
   if (AuthService.esDelDueno(telegramId)) return res;
+  // corr139-dinero nº5 (G5-01, BLOQUEANTE): normalizar la moneda
+  // a la entrada y PASARLA al libro C1 — sin esto, al liquidar
+  // en USD la lista de ids se filtraba contra el libro CUP, las
+  // ventas USD ya cubiertas viajaban y la liquidación rebotaba
+  // descuadrada en el servidor.
+  moneda = moneda.trim().toUpperCase() == 'USD' ? 'USD' : 'CUP';
   final cubiertos = cubiertosPre ?? await idsLiquidados(telegramId);
   // 1.15-turnos (#2): ids ya cubiertos por el libro C1.
-  final cubiertosLibro = await idsCubiertosLibroC1(telegramId);
+  final cubiertosLibro =
+      await idsCubiertosLibroC1(telegramId, moneda: moneda);
   // 1.23 (auditoría extra #6): un pago anulado no se ofrece
   // para liquidar (su dinero ya no está en la gaveta).
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
@@ -3096,6 +3138,11 @@ Future<Map<String, List<int>>> idsPendienteArqueo(int? telegramId,
   }
   final ventas = esUsd ? await ventasSuplementosUsd() : await ventasSuplementosCup();
   for (final v in ventas) {
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): una venta por
+    // transferencia no es efectivo a liquidar y una anulada
+    // ya no es dinero en gaveta: ninguna viaja en los ids.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) != telegramId) {
       continue;
     }
@@ -5565,6 +5612,34 @@ Future<Map<String, dynamic>> resumenMensualDiarios(
       }
       porDiaFilas.putIfAbsent(dia, () => []).add(d);
     }
+    // corr139-dinero nº24 (G5-07): sembrar TAMBIÉN los días del
+    // mes que solo tienen diarios en cola (sin ninguna fila del
+    // espejo): sin esta siembra el overlay de abajo nunca los
+    // visitaba y su total no entraba al resumen mensual.
+    try {
+      final dbCola = await LocalDb.instance.db;
+      final opsCola = await dbCola.query(
+        'ops_queue',
+        columns: ['payload'],
+        where:
+            "tipo = 'pago_diario' AND estado IN ('pendiente', 'enviada')",
+      );
+      for (final op in opsCola) {
+        try {
+          final payload =
+              jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+          final dia = fechaNegocioHabana(payload['fecha']);
+          if (dia.isEmpty) continue;
+          final partes = dia.split('-');
+          if (partes.length < 3) continue;
+          if (int.tryParse(partes[0]) != year ||
+              int.tryParse(partes[1]) != month) {
+            continue;
+          }
+          porDiaFilas.putIfAbsent(dia, () => []);
+        } catch (_) {}
+      }
+    } catch (_) {}
     for (final e in porDiaFilas.entries) {
       final antes = e.value.length;
       await _overlayDiariosPendientes(e.value, e.key,
@@ -6330,9 +6405,14 @@ Future<double> cobradoAyer() async {
   // Ronda 3-9 #7: servicios del día. Casa nunca suma (extensión
   // del #2: misma clase de bug que las 9 funciones ordenadas).
   final casas = await LocalDb.instance.idsCuentasCasa();
+  // corr139-dinero nº20 (G10-08): lo anulado no es cobrado ayer
+  // (sus hermanas ingresosHoy/resumenSemanal ya lo filtraban).
+  final anuladosColaAyer =
+      await LocalDb.instance.pagosAnuladosEnCola();
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', ayer, ayer)) {
     if (_esPagoCasa(p, casas)) continue;
+    if (esPagoAnulado(p, anuladosColaAyer)) continue;
     total += (p['monto'] as num?)?.toDouble() ?? 0;
   }
   for (final d in await LocalDb.instance
@@ -6340,6 +6420,7 @@ Future<double> cobradoAyer() async {
     total += (d['total'] as num?)?.toDouble() ?? 0;
   }
   for (final v in await ventasSuplementosCup()) {
+    if (esVentaSuplementoAnulada(v)) continue;
     if (fechaNegocioHabana(v['fecha']) == ayer) {
       total += totalVentaCup(v);
     }
@@ -6521,6 +6602,16 @@ Future<Map<String, dynamic>> resumenSemanal() async {
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (fechaNegocioHabana(d['fecha']).compareTo(inicio) >= 0) {
       cobrado += (d['total'] as num?)?.toDouble() ?? 0;
+    }
+  }
+  // corr139-dinero nº20 (G10-08): la semana también cobra
+  // suplementos (el Panel sí los cuenta; sin este bucle las dos
+  // cifras de «la semana» no cuadraban). ventasSuplementosCup
+  // ya excluye el fiado sin saldar; aquí se excluye la anulada.
+  for (final v in await ventasSuplementosCup()) {
+    if (esVentaSuplementoAnulada(v)) continue;
+    if (fechaNegocioHabana(v['fecha']).compareTo(inicio) >= 0) {
+      cobrado += totalVentaCup(v);
     }
   }
   for (final v in await _servicioVentasNetas()) {
@@ -7041,6 +7132,10 @@ Future<List<Map<String, dynamic>>> detallePendienteEntrenador(
     // Auditoría 1.21 B-05: un fiado sin saldar no es dinero por
     // entregar (misma regla que los totales en ventasSuplementosCup).
     if (_esFiadoSinSaldar(s)) continue;
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): el detalle sigue a
+    // los totales — transferencia y anuladas fuera.
+    if (esVentaSuplementoTransferencia(s)) continue;
+    if (esVentaSuplementoAnulada(s)) continue;
     if (LocalDb.normalizarTelegramId(s['registrado_por']) != tid) continue;
     // (M2-A A9) moneda por el normalizador canónico.
     final moneda = LocalDb.monedaDe(s);
@@ -7189,6 +7284,9 @@ Future<List<Map<String, dynamic>>> pagosPendientesDetalle(
   for (final s in await LocalDb.instance.allMirror('ventas_suplementos')) {
     if (!esPendiente(s['entregado'])) continue;
     if (_esFiadoSinSaldar(s)) continue; // B-05 (1.21): fiado ≠ entregable
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): como en los totales.
+    if (esVentaSuplementoTransferencia(s)) continue;
+    if (esVentaSuplementoAnulada(s)) continue;
     final tid = LocalDb.normalizarTelegramId(s['registrado_por']);
     if (tid == null) continue;
     if (excluido(tid)) continue;
@@ -7343,6 +7441,12 @@ Future<Map<String, List<int>>> confirmarEntregaPorIds({
               as Map<String, dynamic>;
           // (M2-A A9) moneda por el normalizador canónico.
           if (LocalDb.monedaDe(data) != 'CUP') {
+            noCup.add(id);
+          }
+          // corr139-dinero nº8 (G10-01): revalidar la anulación
+          // al confirmar — una venta anulada tras componer la
+          // lista no se marca entregada ni viaja en la op.
+          if (esVentaSuplementoAnulada(data)) {
             noCup.add(id);
           }
         } catch (_) {}
@@ -7563,6 +7667,10 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
   // Gemini: incluir ventas de suplementos en CUP pendientes.
   for (final v in await ventasSuplementosCup()) {
     if (!esPendiente(v['entregado'])) continue;
+    // corr139-dinero nº7/nº8 (G5-02/G10-01): el pendiente a
+    // recoger solo suma efectivo y ventas vivas.
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     final tid = LocalDb.normalizarTelegramId(v['registrado_por']);
     if (tid == null) continue;
     if (excluido(tid)) continue;
@@ -7579,6 +7687,8 @@ Future<List<Map<String, dynamic>>> pendientePorEntrenador(
   // el entrenador no tenga nada en CUP.
   for (final v in await ventasSuplementosUsd()) {
     if (!esPendiente(v['entregado'])) continue;
+    if (esVentaSuplementoTransferencia(v)) continue;
+    if (esVentaSuplementoAnulada(v)) continue;
     final tid = LocalDb.normalizarTelegramId(v['registrado_por']);
     if (tid == null) continue;
     if (excluido(tid)) continue;
