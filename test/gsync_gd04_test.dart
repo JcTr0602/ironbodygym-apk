@@ -85,7 +85,7 @@ Future<void> _pumps(WidgetTester tester, [int n = 16]) async {
   }
 }
 
-Future<void> _sembrarOpRevision() async {
+Future<void> _sembrarOpRevision({int? telegramId}) async {
   final db = await LocalDb.instance.db;
   await db.insert('ops_queue', {
     'op_uuid': 'op-gd04-rev',
@@ -94,6 +94,12 @@ Future<void> _sembrarOpRevision() async {
     'estado': 'necesita_revision',
     'error': 'El servidor pidió revisión manual de esta operación.',
     'creada_ts': '2026-11-20T09:38:00.000-04:00',
+    // Fusión 1.39 (costura con Hydrogen H1-05): la siembra
+    // del entrenador estampa SU telegram_id — con la
+    // autoría fallando CERRADO, una op sin firma no es
+    // suya y ni siquiera la ve; la fila que GD-04 juzga
+    // es la de SU op en revisión.
+    if (telegramId != null) 'telegram_id': telegramId,
   });
 }
 
@@ -172,7 +178,7 @@ void main() {
       'GD-04 (entrenador): la fila en revisión NO ofrece '
       '«Revisar» (no resuelve incidencias)', (tester) async {
     await _sesion(tester, 'duany@ironbody.local', 969869611);
-    await _sembrarOpRevision();
+    await _sembrarOpRevision(telegramId: 969869611);
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
     await _pumps(tester);
     await tester.scrollUntilVisible(find.text('Qué falló'), 120,
