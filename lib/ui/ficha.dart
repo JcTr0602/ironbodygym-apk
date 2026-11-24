@@ -493,6 +493,18 @@ class _TarjetaPlegableFichaState
 bool estadoSyncSinErrorHoja(SyncStatus s) =>
     s.lastError == null && s.avisoSyncCorto == null;
 
+/// 1.39 (Argón M2-11): el juicio de éxito de la hoja de
+/// error, UNIFICADO con el criterio que pinta el icono
+/// que la abre: sin error vivo, sin aviso persistido y
+/// sin variante de error del banner. Con solo
+/// [estadoSyncSinErrorHoja], una fase de error sin
+/// lastError (emisión ligera de progreso) hacía que la
+/// hoja declarara éxito mientras el banner seguía en
+/// error: dos superficies, dos verdades.
+bool estadoSyncSinErrorParaHoja(SyncStatus s) =>
+    estadoSyncSinErrorHoja(s) &&
+    varianteBannerDe(s) != VarianteBanner.error;
+
 /// ARGON-RESTO-A (A3): el cuerpo de la hoja «Error de
 /// sincronización» de la barra compacta. Enseña el
 /// DETALLE del error vigente — el mensaje y el «Qué
@@ -525,13 +537,23 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
   Future<void> _reintentar() async {
     if (_reintentando) return;
     setState(() => _reintentando = true);
-    await SyncEngine.instance.run();
-    if (!mounted) return;
-    if (estadoSyncSinErrorHoja(SyncEngine.instance.currentStatus)) {
-      Navigator.of(context).pop();
-      return;
+    // 1.39 (Argón M2-11): try/finally — si run() lanzara,
+    // el botón quedaba trabado en «Reintentando…» para
+    // siempre.
+    try {
+      await SyncEngine.instance.run();
+    } catch (_) {
+      // El motor ya publica su fallo en el estado vivo;
+      // la hoja lo pinta al salir del finally.
+    } finally {
+      if (mounted) {
+        if (estadoSyncSinErrorParaHoja(SyncEngine.instance.currentStatus)) {
+          Navigator.of(context).pop();
+        } else {
+          setState(() => _reintentando = false);
+        }
+      }
     }
-    setState(() => _reintentando = false);
   }
 
   @override
@@ -545,7 +567,10 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
         // H-09: estado limpio sin reintento en curso —
         // la hoja enseña el éxito, no el error que ya no
         // existe.
-        if (!_reintentando && estadoSyncSinErrorHoja(s)) {
+        // 1.39 (Argón M2-11): el juicio de éxito es el
+        // unificado (_sinErrorParaHoja), el mismo criterio
+        // del icono que abre la hoja.
+        if (!_reintentando && estadoSyncSinErrorParaHoja(s)) {
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -574,9 +599,17 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              err?.mensaje ??
-                  s.avisoSyncCorto ??
-                  'No se pudo sincronizar',
+              // 1.39 (Argón M2-11): durante el reintento, el
+              // cuerpo dice «Sincronizando…» — antes una
+              // emisión ligera del motor (sin error vivo ni
+              // aviso) lo dejaba caer al literal «No se pudo
+              // sincronizar» mientras el botón decía
+              // «Reintentando…»: la hoja se contradecía.
+              _reintentando
+                  ? 'Sincronizando…'
+                  : err?.mensaje ??
+                      s.avisoSyncCorto ??
+                      'No se pudo sincronizar',
               style: AppTexto.cuerpo,
             ),
             if (err != null && err.accionTexto.isNotEmpty) ...[
@@ -1076,8 +1109,42 @@ class _FichaScreenState extends State<FichaScreen> {
       _pestanasVisitadasFicha.add(i);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _alMoverScrollFicha();
+      if (!mounted) return;
+      // 1.39 (Argón M2-06, residual): si la lista de la
+      // pestaña nueva aún no tiene clientes en este frame
+      // (primera visita: nace perezosa), la reevaluación
+      // se reintenta un frame más — sin el reintento, la
+      // compacta heredada sobrevivía sobre una pestaña
+      // que estaba arriba del todo.
+      if (!_scrollActivo.hasClients) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _alMoverScrollFicha();
+        });
+        return;
+      }
+      _alMoverScrollFicha();
     });
+  }
+
+  /// 1.39 (Argón M2-06, residual): tocar la barra compacta
+  /// DESPLIEGA la cabecera completa. La regla de scroll
+  /// (CAMPO 1.39) la mantiene plegada en pestañas cortas
+  /// para no caer en la cinta sin fin, pero el usuario no
+  /// tenía ninguna puerta manual para recuperar Editar /
+  /// Vender sin cambiar de pestaña: el toque sube la
+  /// lista arriba del todo — donde la propia regla
+  /// sostiene la cabecera desplegada — y la despliega.
+  void _desplegarCabeceraFicha() {
+    if (!_cabeceraCompacta) return;
+    setState(() => _cabeceraCompacta = false);
+    final activo = _scrollActivo;
+    if (activo.hasClients && activo.offset > 0.5) {
+      activo.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   /// 1.28 (M4-B1/B4/C3): desplaza la ficha hasta la sección
@@ -4339,10 +4406,15 @@ class _FichaScreenState extends State<FichaScreen> {
       color: Theme.of(context).cardColor,
       borderRadius: BorderRadius.circular(AppRadio.lg),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-        child: Row(
+      // 1.39 (Argón M2-06, residual): la barra entera es
+      // tocable y despliega la cabecera (el icono de sync
+      // conserva su toque propio, que gana en su zona).
+      child: InkWell(
+        onTap: _desplegarCabeceraFicha,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+          child: Row(
                 children: [
                   AvatarCliente(
                     nombre: nombre,
@@ -4500,6 +4572,7 @@ class _FichaScreenState extends State<FichaScreen> {
                   // 136-195: sin segunda acción primaria
                   // (vive en la barra fija inferior).
                 ],
+          ),
         ),
       ),
     );
@@ -5216,6 +5289,13 @@ class _FichaScreenState extends State<FichaScreen> {
                         key: _claveSeccionMedidas,
                         clienteId: widget.clienteId,
                         medidasIniciales: _medicionesFicha,
+                        // 1.39 (Argón M2-14): al registrar
+                        // una medida, la ficha recarga (su
+                        // «Última medida» y el chip de «Qué
+                        // le falta» son estado suyo).
+                        onMedidaRegistrada: () {
+                          if (mounted) _cargar();
+                        },
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
@@ -6160,7 +6240,11 @@ class _DialogoEditarClienteState extends State<_DialogoEditarCliente> {
                     color: AppColores.textoSecundario(context)),
                 onPressed: () async {
                   final tel = await widget.alElegirDeContactos(context);
-                  if (tel != null && tel.isNotEmpty) {
+                  // 1.39 (Argón M2-15): sin la guarda de
+                  // mounted, cerrar el diálogo con el
+                  // selector de contactos abierto lanzaba
+                  // setState() tras dispose al volver.
+                  if (mounted && tel != null && tel.isNotEmpty) {
                     setState(() => _telefonoCtrl.text = tel);
                   }
                 },
