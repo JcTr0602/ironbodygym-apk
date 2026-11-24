@@ -126,8 +126,9 @@ Future<({int tocadas, bool autorizada})> reintentarFotoCola(
 /// solo marca SUS filas (las selladas con su telegram_id;
 /// sin identidad numérica no marca ninguna —
 /// fail-closed) y el dueño marca la cola completa.
-/// Devuelve cuántas filas se marcaron de verdad, para
-/// que el aviso no mienta. OJO: esto filtra el REINTENTO
+/// Devuelve cuántas FOTOS (op_uuid distintos) se marcaron
+/// de verdad según la base, para que el aviso no mienta.
+/// OJO: esto filtra el REINTENTO
 /// manual, no el procesamiento — el servicio sigue
 /// subiendo la cola completa (regla declarada en
 /// [fotoVisibleParaActor]).
@@ -137,7 +138,20 @@ Future<int> reintentarTodasFotosCola(
   required int? miTelegramId,
 }) async {
   if (!esDueno && miTelegramId == null) return 0;
-  return db.update(
+  final where = esDueno
+      ? "estado IN ('pendiente', 'error')"
+      : "estado IN ('pendiente', 'error') AND telegram_id = ?";
+  final whereArgs = esDueno ? null : [miTelegramId];
+  // 1.39 (G15-11): el conteo sale de la BASE en el momento
+  // de tocarla (fotos = op_uuid distintos entre las filas
+  // que el UPDATE va a marcar), no de la memoria de la
+  // pantalla, que puede estar vieja.
+  final filas = await db.query('fotos_cola',
+      columns: ['op_uuid'], where: where, whereArgs: whereArgs);
+  final fotos = <String>{
+    for (final f in filas) '${f['op_uuid'] ?? ''}',
+  }..remove('');
+  await db.update(
     'fotos_cola',
     {
       'estado': 'pendiente',
@@ -146,12 +160,14 @@ Future<int> reintentarTodasFotosCola(
       'proximo_intento_en': null,
       'worker_id': null,
       'lease_hasta': null,
+      // 1.39 (G15-11): como el reintento individual — el
+      // masivo también salta la espera QoS de 'original'.
+      'forzar_qos': 1,
     },
-    where: esDueno
-        ? "estado IN ('pendiente', 'error')"
-        : "estado IN ('pendiente', 'error') AND telegram_id = ?",
-    whereArgs: esDueno ? null : [miTelegramId],
+    where: where,
+    whereArgs: whereArgs,
   );
+  return fotos.length;
 }
 
 /// 1.35 (CAMPO-9): UNA foto de la cola = el grupo de sus
@@ -1772,13 +1788,9 @@ class _ColaScreenState extends State<ColaScreen> {
       // reintentarTodasFotosCola, con el filtro de autor:
       // el no-dueño solo marca las suyas; el dueño conserva
       // la cola completa (su reintento es el rescate).
-      // 1.35 (SP-05): el aviso cuenta FOTOS (grupos con
-      // alguna variante por reintentar), no filas: el
-      // helper devuelve filas tocadas y una foto son 3.
-      final fotos = _fotosGrupos
-          .where((g) => g.variantes.any((v) =>
-              v['estado'] == 'pendiente' || v['estado'] == 'error'))
-          .length;
+      // 1.39 (G15-11): el aviso anuncia el conteo REAL que
+      // devuelve la base (fotos marcadas), no el calculado
+      // antes desde la memoria de la pantalla.
       final n = await reintentarTodasFotosCola(db,
           esDueno: _esDueno, miTelegramId: _miTelegramId);
       AppLog.info('fotos', 'reintento_manual_todas', d: 'tocadas=$n');
@@ -1786,13 +1798,13 @@ class _ColaScreenState extends State<ColaScreen> {
       if (mounted) {
         mostrarSnack(
             context,
-            fotos == 0
+            n == 0
                 ? 'No había fotos por reintentar'
-                : fotos == 1
+                : n == 1
                     ? '1 foto marcada para reintento'
-                    : '$fotos fotos marcadas para reintento',
+                    : '$n fotos marcadas para reintento',
             significado:
-                fotos == 0 ? SignificadoChip.alerta : SignificadoChip.exito);
+                n == 0 ? SignificadoChip.alerta : SignificadoChip.exito);
       }
       if (n > 0) unawaited(SyncEngine.instance.push());
     } catch (e) {
@@ -1823,12 +1835,16 @@ class _ColaScreenState extends State<ColaScreen> {
           d: 'reactivadas=$n');
       await _cargar();
       if (mounted) {
+        // 1.39 (G15-11): un 0 no se celebra en verde.
         mostrarSnack(
             context,
-            n == 1
-                ? 'Foto de incidencia marcada para reintento'
-                : '$n fotos de incidencias marcadas para reintento',
-            significado: SignificadoChip.exito);
+            n == 0
+                ? 'Ninguna foto de incidencias se pudo reintentar'
+                : n == 1
+                    ? 'Foto de incidencia marcada para reintento'
+                    : '$n fotos de incidencias marcadas para reintento',
+            significado:
+                n == 0 ? SignificadoChip.alerta : SignificadoChip.exito);
       }
       SyncEngine.instance.reintentarFotosIncidencias();
     } catch (e) {
