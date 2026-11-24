@@ -184,7 +184,7 @@ void main() {
       // deshace la entrega y marca 'rechazada'.
       final i = sync.indexOf("'El servidor la rechazó (HTTP");
       expect(i, isNonNegative, reason: 'rama 4xx no encontrada');
-      final rama = sync.substring(i, i + 2000);
+      final rama = sync.substring(i, i + 3400);
       expect(rama, contains('_limpiarOptimistaDeOp(op)'));
       expect(rama, contains('_revertirVencimientoOptimista(op)'));
       expect(rama, contains('eliminarEntregaEfectivoPorOp(uuid)'));

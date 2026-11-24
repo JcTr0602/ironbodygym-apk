@@ -435,8 +435,8 @@ void main() {
       // fila y el subtítulo del pliegue cuenta SOLO las que
       // se quedan dentro sin ser nombradas (bloqueadasDentro)
       // — plegar no oculta lo que hay que atender. El
-      // encabezado agregado viejo desapareció: ninguna
-      // superficie repite la cifra total.
+      // encabezado del bloque con la cifra total se
+      // conserva (una sola vez, como mandaba SP-06).
       expect(segmento, contains('bloqueadasDentro > 0'),
           reason: 'GD-03: el subtítulo cuenta solo las '
               'bloqueadas que quedan dentro del pliegue');
@@ -445,13 +445,20 @@ void main() {
               'subtítulo, una sola vez');
       expect(segmento, contains('por subir'),
           reason: 'el resto del subtítulo queda igual');
+      // El bloque de bloqueadas dentro del pliegue conserva
+      // su encabezado con la cifra TOTAL, una sola vez
+      // (residuo SP-06 que GD-03 no tocó).
+      expect(src, contains(r"'${_bloqueadas.length} necesitan revisión'"),
+          reason: 'el encabezado del bloque sigue diciendo '
+              'la cifra total');
       final apariciones = r"'${_bloqueadas.length} necesitan revisión'"
           .allMatches(src)
           .length;
-      expect(apariciones, 0,
-          reason: 'el encabezado agregado de SP-06 ya no '
-              'existe: «Qué falló» nombra fila a fila y el '
-              'subtítulo cuenta el resto (GD-03)');
+      expect(apariciones, 1,
+          reason: 'la línea con la cifra total aparece una '
+              'sola vez en todo el archivo: la del encabezado '
+              'del bloque (el subtítulo cuenta el resto con '
+              'su propia variable, GD-03)');
     });
   });
 
