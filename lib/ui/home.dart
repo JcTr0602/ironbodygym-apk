@@ -3735,6 +3735,21 @@ class _HomeScreenState extends State<HomeScreen>
     final mostrarPagaron = _pagaronMes > 0 || _pagaronMesSinLeer;
     final mostrarNeto =
         _pagoEntrenadoresNeto > 0 || _pagoEntrenadoresNetoSinLeer;
+    // 1.39 (Hydrogen H-15, adjudicado): la onda de cada
+    // fila se recorta con el radio de SU posición en la
+    // tarjeta (la Tarjeta no recorta a sus descendientes
+    // y la onda rectangular se salía por las esquinas
+    // redondeadas): arriba, abajo, o todo el redondo si
+    // la fila va sola.
+    const esquina = Radius.circular(AppRadio.lg);
+    final radioPagaron = mostrarNeto
+        ? const BorderRadius.only(
+            topLeft: esquina, topRight: esquina)
+        : const BorderRadius.all(esquina);
+    final radioNeto = mostrarPagaron
+        ? const BorderRadius.only(
+            bottomLeft: esquina, bottomRight: esquina)
+        : const BorderRadius.all(esquina);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -3770,6 +3785,7 @@ class _HomeScreenState extends State<HomeScreen>
                 alReintentar: _pagaronMesSinLeer
                     ? () => _cargar(forceRefresh: true)
                     : null,
+                radio: radioPagaron,
               ),
               if (mostrarPagaron && mostrarNeto)
                 const Divider(height: 1, indent: AppEspacio.lg),
@@ -3787,6 +3803,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ? '—'
                     : fmtMonto(_pagoEntrenadoresNeto),
                 alTocar: () => _ir(const NominaScreen()),
+                radio: radioNeto,
               ),
             ],
           ),
@@ -3808,9 +3825,13 @@ class _HomeScreenState extends State<HomeScreen>
     // en el estado normal (la fila no crece por un botón
     // que no hace falta).
     VoidCallback? alReintentar,
+    // 1.39 (Hydrogen H-15, adjudicado): el radio de la
+    // onda según la posición de la fila en la tarjeta.
+    required BorderRadius radio,
   }) {
     return InkWell(
       onTap: alTocar,
+      borderRadius: radio,
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppEspacio.lg, vertical: AppEspacio.md),

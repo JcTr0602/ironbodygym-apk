@@ -1235,6 +1235,12 @@ class TuMesDemo extends StatelessWidget {
             titulo: 'Pagaron el mes',
             sub: '68 % de 124 activos',
             cifra: '84',
+            // 1.39 (Hydrogen H-15, adjudicado): la onda
+            // se recorta con el radio de su posición,
+            // como en la principal real.
+            radio: const BorderRadius.only(
+                topLeft: Radius.circular(AppRadio.lg),
+                topRight: Radius.circular(AppRadio.lg)),
           ),
           Divider(
               height: 1,
@@ -1245,6 +1251,9 @@ class TuMesDemo extends StatelessWidget {
             titulo: 'Pago de entrenadores',
             sub: 'Estimado del mes',
             cifra: '${miles(12600)} CUP',
+            radio: const BorderRadius.only(
+                bottomLeft: Radius.circular(AppRadio.lg),
+                bottomRight: Radius.circular(AppRadio.lg)),
           ),
         ],
       ),
@@ -1254,9 +1263,11 @@ class TuMesDemo extends StatelessWidget {
   Widget _fila(BuildContext context,
       {required String titulo,
       required String sub,
-      required String cifra}) {
+      required String cifra,
+      required BorderRadius radio}) {
     return InkWell(
       onTap: onTap,
+      borderRadius: radio,
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppEspacio.lg, vertical: AppEspacio.md),
