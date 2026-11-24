@@ -228,9 +228,18 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
 
   // G-A-54: fila de la RPC `clientes_sin_acceso` cuyo
   // cliente_id parseado es una cuenta de prueba de la casa.
+  // 1.39 G3-08: criterio COMPLETO de esClienteDePrueba (id +
+  // rangos de teléfono de banco 500000xx/510000xx), no solo
+  // los ids 238/239/241: una cuenta de prueba con teléfono de
+  // banco e id distinto entraba en la audiencia y consumía
+  // cupo del tope.
   bool _esFilaPrueba(dynamic e) {
-    final id = int.tryParse('${(e as Map)['cliente_id'] ?? ''}');
-    return id != null && kIdsClientesPrueba.contains(id);
+    final m = e as Map;
+    return esClienteDePrueba({
+      'id': int.tryParse('${m['cliente_id'] ?? ''}'),
+      'telefono': '${m['telefono'] ?? ''}',
+      'movil': '${m['movil'] ?? ''}',
+    });
   }
 
   List<Map<String, dynamic>> _audienciaDesdeCache() {
@@ -247,11 +256,15 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       'sin_activar' => todos.where((a) =>
           a.estado == 'activo' &&
           a.ultimoAccesoEn == null &&
-          !kIdsClientesPrueba.contains(a.clienteId) &&
+          // 1.39 G3-08: esClienteDePrueba completo (también
+          // excluye los teléfonos de banco), no solo los ids.
+          !esClienteDePrueba(
+              {'id': a.clienteId, 'telefono': a.telefono}) &&
           _telValido(a.telefono)),
       'activos' => todos.where((a) =>
           a.estado == 'activo' &&
-          !kIdsClientesPrueba.contains(a.clienteId) &&
+          !esClienteDePrueba(
+              {'id': a.clienteId, 'telefono': a.telefono}) &&
           _telValido(a.telefono)),
       _ => const <AccesoCliente>[],
     };
