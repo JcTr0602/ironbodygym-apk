@@ -224,8 +224,12 @@ void main() {
         'estado': 'eliminado',
       }, 2);
     });
-    await tester.pumpWidget(const MaterialApp(
-      home: Scaffold(body: PremiosClientesTab()),
+    await tester.pumpWidget(MaterialApp(
+      // Re-fijado (suite 1.39): la pestaña ganó la guarda de
+      // pantalla G13-06 (oleada 1.35: sin dueño enseña «Solo
+      // el dueño administra los premios.»); el test inyecta
+      // la sesión de dueño por la vía prevista del widget.
+      home: Scaffold(body: PremiosClientesTab(esDueno: () => true)),
     ));
     await _esperarTexto(tester, 'Ana Activa');
     expect(find.text('Ana Activa'), findsOneWidget);
@@ -381,6 +385,9 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: PremiosClientesTab(
+            // Re-fijado (suite 1.39): guarda G13-06 — ver
+            // la nota en el test H-04 de este mismo archivo.
+            esDueno: () => true,
             buscarClientes: () async => [
               (id: 7, nombre: 'Ana Prueba', telefono: '55551234'),
             ],

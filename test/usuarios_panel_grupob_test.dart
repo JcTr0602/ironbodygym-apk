@@ -227,8 +227,15 @@ void main() {
       expect(AccesoAppCache.instance.cargado, isTrue);
       _logoutFalla = true;
       try {
-        await expectLater(
-            AuthService().signOut(), throwsA(anything));
+        // Re-fijado (suite 1.39): signOut ya NO lanza cuando
+        // el logout remoto falla — es diseño adjudicado
+        // (Jornada 1.37 S-11: si lanzaba, el usuario quedaba
+        // atrapado en la pantalla de bloqueo; la purga H-B1
+        // tampoco bloquea, y corr139-g6 nº38 añadió timeouts
+        // con respaldo local). El invariante de P3 se
+        // conserva intacto: la caché queda limpia aunque el
+        // servidor responda 500.
+        await AuthService().signOut();
       } finally {
         _logoutFalla = false;
       }

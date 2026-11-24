@@ -182,9 +182,33 @@ void main() {
     expect(sup, hasLength(1));
     expect(sup.first['metodo'], 'transferencia',
         reason: 'antes salía etiquetado efectivo siempre');
+    // Re-fijado (suite 1.39): la segunda mitad de la
+    // expectativa original (la venta por TRANSFERENCIA dentro
+    // de detallePendiente) contradice la regla de la casa —
+    // el «pendiente a entregar» solo suma efectivo; la
+    // transferencia va directa a la cuenta del dueño — y la
+    // corrección Hydrogen H2-02 (adjudicada: detallePendiente
+    // era la única lectora de pendiente sin los predicados
+    // canónicos y listaba transferencias que su propio
+    // encabezado excluía). La pieza #12 se conserva con su
+    // venta en EFECTIVO: el desglose incluye los suplementos
+    // en efectivo y excluye los de transferencia.
+    await _espejo(db, 'ventas_suplementos', 21, {
+      'id': 21,
+      'fecha': _hoy,
+      'moneda': 'CUP',
+      'metodo': 'efectivo',
+      'cantidad': 1,
+      'precio': 3000,
+      'registrado_por': tid,
+      'entregado': 0,
+    });
     final (_, _, _, sups) = await detallePendiente(tid);
-    expect(sups.map((s) => s['id']), contains(20),
+    expect(sups.map((s) => s['id']), contains(21),
         reason: 'el desglose del pendiente omitía suplementos');
+    expect(sups.map((s) => s['id']), isNot(contains(20)),
+        reason: 'una venta por transferencia nunca es '
+            'pendiente a entregar (H2-02)');
     await db.close();
   });
 }

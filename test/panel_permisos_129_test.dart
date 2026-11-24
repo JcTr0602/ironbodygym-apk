@@ -223,7 +223,12 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: PanelPermisos()));
       await _pumps(tester);
-      expect(find.text('No hay entrenadores registrados.'),
+      // Re-fijado (suite 1.39): el vacío vivo es el componente
+      // EstadoVacio y su título no lleva punto final
+      // (lib/ui/panel_permisos.dart: «No hay entrenadores
+      // registrados»); la expectativa con punto era el literal
+      // anterior a ese componente (triaje G13).
+      expect(find.text('No hay entrenadores registrados'),
           findsOneWidget);
       expect(find.text('Reintentar'), findsNothing);
       expect(find.text('Sin conexión. No se pudo cargar la lista.'),

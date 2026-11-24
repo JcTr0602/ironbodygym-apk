@@ -82,7 +82,14 @@ void main() {
       // (coherencia de sync, §7.6) pasa por
       // resumenErrorDiagnostico, que para un texto sin
       // causa reconocible cae al resumen genérico seguro.
-      expect(fila.nota, contains('error de sincronización'));
+      // Re-fijado (suite 1.39): el genérico seguro cambió
+      // con la 1.36 H-B4 (136-900) — ya no dice «error de
+      // sincronización» sino la acción concreta («error no
+      // reconocido: reintenta y, si sigue, exporta la
+      // bitácora…»). El invariante de la pieza se conserva:
+      // la nota traduce y NUNCA vuelca el crudo (las dos
+      // expectativas negativas de abajo mandan).
+      expect(fila.nota, contains('error no reconocido'));
       expect(fila.nota, isNot(contains('HTTP 400')));
       expect(fila.nota, isNot(contains('fila ilegible')));
     });
