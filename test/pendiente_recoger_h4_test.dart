@@ -196,8 +196,15 @@ void main() {
     }, 3000);
     var detalle = await pendientePorEntrenador();
     expect(detalle.length, 1);
+    // El DETALLE conserva el negativo (información por
+    // persona: recogido sin aplicar).
     expect(detalle.first['total'], -3000);
-    expect(await pendienteRecoger(), -3000);
+    // 1.39 (Argón M1-01, BLOQUEANTE): el AGREGADO pone
+    // piso 0 por entrenador antes de sumar — antes esta
+    // expectativa consagraba el defecto (afirmaba -3000):
+    // el «Por recoger» no puede ser negativo ni descontar
+    // el pendiente real de otros entrenadores.
+    expect(await pendienteRecoger(), 0);
 
     // T2: el entrenador sincroniza un pago tardío de 3000: netea
     // exactamente a 0 (no queda resto fantasma ni doble resta).
