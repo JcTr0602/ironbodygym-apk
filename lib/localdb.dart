@@ -13329,13 +13329,19 @@ class LocalDb {
   static const claveRefrescosSinEscrituraPendientes =
       'refresco_sin_escritura_pendientes';
 
-  /// El conjunto durable de refrescos puntuales pendientes.
-  /// Lectura tolerante: meta ausente, dañada o con entradas
-  /// no numéricas devuelve lo rescatable (nunca lanza).
-  Future<Set<int>> refrescosSinEscrituraPendientes() async {
+  /// Lector interno del conjunto sobre un ejecutor dado.
+  /// 1.39 (Argón M4B-03): tolera SOLO el JSON corrupto; un
+  /// error de BD (SQLITE_BUSY entre isolates, E/S) PROPAGA.
+  /// El lector anterior envolvía getMeta en un catch mudo y
+  /// un fallo de lectura salía como «conjunto vacío»: en la
+  /// ruta de ESCRITURA eso vaciaba la red de seguridad de
+  /// H-BANCO-01 en silencio.
+  Future<Set<int>> _refrescosSinEscrituraPendientesEn(
+      DatabaseExecutor ex) async {
+    final crudo =
+        await getMeta(claveRefrescosSinEscrituraPendientes, txn: ex);
+    if (crudo == null || crudo.isEmpty) return <int>{};
     try {
-      final crudo = await getMeta(claveRefrescosSinEscrituraPendientes);
-      if (crudo == null || crudo.isEmpty) return <int>{};
       final dec = jsonDecode(crudo);
       if (dec is! List) return <int>{};
       return <int>{
@@ -13347,23 +13353,45 @@ class LocalDb {
     }
   }
 
+  /// El conjunto durable de refrescos puntuales pendientes.
+  /// Lectura tolerante: meta ausente, dañada o con entradas
+  /// no numéricas devuelve lo rescatable (nunca lanza).
+  Future<Set<int>> refrescosSinEscrituraPendientes() async {
+    try {
+      return await _refrescosSinEscrituraPendientesEn(await db);
+    } catch (_) {
+      return <int>{};
+    }
+  }
+
   /// Anota un cliente en el conjunto durable (idempotente).
+  /// 1.39 (Argón M4B-03): leer-modificar-escribir DENTRO de
+  /// una transacción y con el lector que no traga errores
+  /// de BD: si la lectura falla, la anotación aborta en vez
+  /// de sobrescribir el conjunto con un parcial.
   Future<void> anotarRefrescoSinEscrituraPendiente(int cid) async {
-    final actuales = await refrescosSinEscrituraPendientes();
-    if (!actuales.add(cid)) return;
-    final ordenados = actuales.toList()..sort();
-    await setMeta(
-        claveRefrescosSinEscrituraPendientes, jsonEncode(ordenados));
+    final d = await db;
+    await d.transaction((txn) async {
+      final actuales = await _refrescosSinEscrituraPendientesEn(txn);
+      if (!actuales.add(cid)) return;
+      final ordenados = actuales.toList()..sort();
+      await setMetaEn(txn, claveRefrescosSinEscrituraPendientes,
+          jsonEncode(ordenados));
+    });
   }
 
   /// Retira un cliente del conjunto durable (idempotente):
   /// solo se llama cuando su refresco se consumó.
+  /// 1.39 (Argón M4B-03): misma transacción que anotar.
   Future<void> quitarRefrescoSinEscrituraPendiente(int cid) async {
-    final actuales = await refrescosSinEscrituraPendientes();
-    if (!actuales.remove(cid)) return;
-    final ordenados = actuales.toList()..sort();
-    await setMeta(
-        claveRefrescosSinEscrituraPendientes, jsonEncode(ordenados));
+    final d = await db;
+    await d.transaction((txn) async {
+      final actuales = await _refrescosSinEscrituraPendientesEn(txn);
+      if (!actuales.remove(cid)) return;
+      final ordenados = actuales.toList()..sort();
+      await setMetaEn(txn, claveRefrescosSinEscrituraPendientes,
+          jsonEncode(ordenados));
+    });
   }
 
   /// 1.38 (H-BANCO-01, c2′ de la adjudicación del 2026-11-21):
