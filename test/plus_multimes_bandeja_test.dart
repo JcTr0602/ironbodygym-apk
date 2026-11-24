@@ -108,7 +108,7 @@ void main() {
     // …y el reporte sin meses (anterior al multimes) se
     // rotula como lo que es: el mes suelto.
     expect(find.text('Paquete: 1 mes · 30 días'), findsOneWidget);
-    expect(find.text('1000 CUP'), findsOneWidget);
+    expect(find.text('1.000 CUP'), findsOneWidget);
   });
 
   testWidgets(
