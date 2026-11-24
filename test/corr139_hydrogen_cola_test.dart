@@ -11,6 +11,8 @@
 /// dejaban constancia en descartes_dinero_cola (G15-01).
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
@@ -113,6 +115,52 @@ void main() {
       final meta = await tester.runAsync(() => LocalDb.instance
           .getMeta('descartes_dinero_cola'));
       expect(meta, '[]');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('H1-05 · la autoría en la Cola falla CERRADO', () {
+    Future<void> sembrarOps(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        final db = await LocalDb.instance.db;
+        await db.insert('ops_queue', {
+          'op_uuid': 'hyd-sin-firma',
+          'tipo': 'gasto',
+          'payload': jsonEncode(
+              {'concepto': 'CONCEPTO SIN FIRMA', 'monto': 100}),
+          'estado': 'pendiente',
+          'creada_ts': '2026-11-24T08:00:00-05:00',
+          'telegram_id': null,
+        });
+        await db.insert('ops_queue', {
+          'op_uuid': 'hyd-propia',
+          'tipo': 'gasto',
+          'payload': jsonEncode(
+              {'concepto': 'CONCEPTO PROPIO', 'monto': 200}),
+          'estado': 'pendiente',
+          'creada_ts': '2026-11-24T08:05:00-05:00',
+          'telegram_id': 1403501391,
+        });
+      });
+    }
+
+    testWidgets('el entrenador cuenta SOLO su op firmada: '
+        'la sin firma no entra ni en su contador del héroe '
+        '(el desglose ya la llamaba «sin autor conocido» y '
+        'cancelar ya la rechazaba)', (tester) async {
+      await jornadaPreparar(tester);
+      await sembrarOps(tester);
+      await jornadaSesionEntrenador(tester);
+      jornadaViewport(tester);
+      await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
+      await jornadaDrenar(tester, vueltas: 12);
+      expect(find.text('1 elemento esperando conexión'),
+          findsOneWidget,
+          reason: 'de las 2 ops sembradas solo la firmada '
+              'con SU telegram_id es suya: la sin firma no se '
+              'le atribuye (falla CERRADO, como G11-02)');
+      expect(find.text('2 elementos esperando conexión'),
+          findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

@@ -1579,22 +1579,32 @@ class _ColaScreenState extends State<ColaScreen> {
     }
     // Ronda 17 M6-H1: un no-dueño solo ve sus ops (y el banner
     // cuenta solo lo suyo: exacto si la lista no se truncó en 30).
+    // 1.39 (Hydrogen H1-05): la Cola juzga la autoría del
+    // no-dueño con la variante que falla CERRADO
+    // (esOpMiaAuditoria, la misma de _cancelar desde
+    // G15-05): una op SIN firma no se le atribuye en la
+    // lista, ni en los conteos (propias, retenidas,
+    // antigüedad, héroe), ni al reenviar. Antes la lista y
+    // los conteos usaban la variante que falla ABIERTO y
+    // la misma op sin firma era «suya» para verla y
+    // contarla, «sin autor conocido» para el desglose
+    // (SP-03) y «no tuya» para cancelarla.
     final opsVisibles = _esDueno
         ? ops
         : ops
-            .where((o) => esOpMia(o,
+            .where((o) => esOpMiaAuditoria(o,
                 miActor: _miActor, miTelegramId: _miTelegramId))
             .toList();
     final bloqueadasVisibles = _esDueno
         ? bloqueadas
         : bloqueadas
-            .where((o) => esOpMia(o,
+            .where((o) => esOpMiaAuditoria(o,
                 miActor: _miActor, miTelegramId: _miTelegramId))
             .toList();
     final fallidasVisibles = _esDueno
         ? fallidas
         : fallidas
-            .where((o) => esOpMia(o,
+            .where((o) => esOpMiaAuditoria(o,
                 miActor: _miActor, miTelegramId: _miTelegramId))
             .toList();
     // Ronda 17 M6-H1 (extensión) + 1.29 (Oleada 6, D-A3):
@@ -1677,7 +1687,7 @@ class _ColaScreenState extends State<ColaScreen> {
       try {
         final propias =
             await LocalDb.instance.conteoPendientesPropias(
-          esMia: (o) => esOpMia(o,
+          esMia: (o) => esOpMiaAuditoria(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
         totalPendientesFinal = propias.total;
@@ -1694,12 +1704,12 @@ class _ColaScreenState extends State<ColaScreen> {
       try {
         retenidas =
             await LocalDb.instance.countOpsRetenidasDe(
-          esMia: (o) => esOpMia(o,
+          esMia: (o) => esOpMiaAuditoria(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
         masAntiguaIso = await LocalDb.instance
             .isoOpPendienteMasAntiguaDe(
-          esMia: (o) => esOpMia(o,
+          esMia: (o) => esOpMiaAuditoria(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
       } catch (_) {
@@ -1717,7 +1727,7 @@ class _ColaScreenState extends State<ColaScreen> {
       final hero = await LocalDb.instance.conteosHeroeCola(
         esMia: _esDueno
             ? null
-            : (o) => esOpMia(o,
+            : (o) => esOpMiaAuditoria(o,
                 miActor: _miActor, miTelegramId: _miTelegramId),
       );
       heroErrorOps = hero.error;
@@ -3453,7 +3463,7 @@ class _ColaScreenState extends State<ColaScreen> {
     final uuid = op['op_uuid'] as String;
     // Ronda 17 M6-H1: un no-dueño no reenvía ops ajenas.
     if (!_esDueno &&
-        !esOpMia(op, miActor: _miActor, miTelegramId: _miTelegramId)) {
+        !esOpMiaAuditoria(op, miActor: _miActor, miTelegramId: _miTelegramId)) {
       if (mounted) {
         mostrarSnack(context, 'Solo puedes reenviar tus propias operaciones', significado: SignificadoChip.alerta);
       }
