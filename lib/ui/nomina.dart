@@ -68,6 +68,15 @@ class _NominaScreenState extends State<NominaScreen> {
   // medianoche del cambio de mes rotulaba los datos del
   // mes saliente con el nombre del entrante).
   String _prefCargado = '';
+
+  /// 1.39 (Argón M5-12): el mes VIGENTE de la pantalla: el
+  /// CARGADO, no el del reloj. Varias acciones releían
+  /// hoyHabanaIso() y, con la pantalla abierta cruzando el
+  /// fin de mes, operaban sobre el mes nuevo contra los
+  /// datos del viejo.
+  String get _prefVigente => _prefCargado.isNotEmpty
+      ? _prefCargado
+      : hoyHabanaIso().substring(0, 7);
   // v1.3.9: lista de bonos por entrenador [{id, entrenador, monto, nota}]
   List<Map<String, dynamic>> _bonos = [];
   final _tarifaCtrl = TextEditingController();
@@ -512,7 +521,8 @@ class _NominaScreenState extends State<NominaScreen> {
     try {
       // Fase A 2026-10-25 (A4): el bono se guarda sincronizado
       // (espejo + op), no en SharedPreferences.
-      final pref = hoyHabanaIso().substring(0, 7);
+      // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
+      final pref = _prefVigente;
       // N-6 (1.22): un mes ya liquidado no admite bonos: el bono
       // descuadraría la foto de liquidación y el Dashboard.
       final objetivosBono = entrenador == 'ambos'
@@ -598,7 +608,7 @@ class _NominaScreenState extends State<NominaScreen> {
         // lectura fusionada lo oculta al instante.
         await BonosNominaService.instance.eliminar(id);
       }
-      final pref = hoyHabanaIso().substring(0, 7);
+      final pref = _prefVigente;
       final actualizados =
           await BonosNominaService.instance.leerBonos(pref);
       if (!mounted) return;
@@ -1067,7 +1077,15 @@ class _NominaScreenState extends State<NominaScreen> {
       // Argón Acceso #9: que el cambio viaje ya, no en el próximo
       // evento de sync.
       SyncEngine.instance.push();
-      setState(() => _tarifa = tarifa);
+      // 1.39 (Argón M5-12): el estado y el campo conservan
+      // el ENTERO guardado (setPagoEntrenador ya guardó
+      // toInt()): con 150.5 escrito, la pantalla seguía
+      // calculando con 150.5 mientras el servidor y el
+      // próximo arranque usaban 150.
+      setState(() {
+        _tarifa = tarifa.toInt().toDouble();
+        _tarifaCtrl.text = '${tarifa.toInt()}';
+      });
       if (mounted) {
         mostrarSnack(context, 'Tarifa actualizada', significado: SignificadoChip.exito);
       }
@@ -1373,7 +1391,8 @@ class _NominaScreenState extends State<NominaScreen> {
   Widget _seccionAdelantos(BuildContext context, String ent) {
     final persona = _personasAdelantos[ent]!;
     final libro = _libroMes[ent];
-    final pref = AdelantosService.mesActual();
+    // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
+    final pref = _prefVigente;
     final items = (libro?.items ?? const [])
         .where((e) => '${e['mes_nomina']}' == pref)
         .toList();
