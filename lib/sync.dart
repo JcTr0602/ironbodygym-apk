@@ -4305,6 +4305,11 @@ class SyncEngine {
     String tipoCorrida = TipoCorrida.completa,
     String? origenCorrida,
     String? disparadorCorrida,
+    // 1.39 (GS-09a): un invitado que no es una corrida de
+    // sync (la comprobación de manifiesto de Reparar) toma
+    // el candado SIN abrir corrida en el Diario: el Diario
+    // es la historia de las corridas, no del candado.
+    bool registrarEnDiario = true,
   }) async {
     if (_running) return SyncMotivoNoCorrio.enCurso;
     if (!_haySesion) return SyncMotivoNoCorrio.sinSesion;
@@ -4371,18 +4376,22 @@ class SyncEngine {
       // 'en_curso' como 'cortada' (M1-A4) y el cierre vuelca
       // conteos y veredicto antes de soltar el candado, para
       // que el relevo jamás vea una corrida a medio cerrar.
-      await _diarioAbrirEnLock(
-        tipo: tipoCorrida,
-        origen: origenCorrida,
-        disparador: disparadorCorrida,
-      );
+      if (registrarEnDiario) {
+        await _diarioAbrirEnLock(
+          tipo: tipoCorrida,
+          origen: origenCorrida,
+          disparador: disparadorCorrida,
+        );
+      }
       await fn();
       return null;
     } catch (e) {
       errorFn = e;
       rethrow;
     } finally {
-      await _diarioCerrarEnLock(errorFn: errorFn);
+      if (registrarEnDiario) {
+        await _diarioCerrarEnLock(errorFn: errorFn);
+      }
       // 1.37 (137-20): invalidar el tick en vuelo antes de
       // cancelar — cancel() no detiene el que ya corre.
       _genLatido++;
@@ -10750,6 +10759,33 @@ class SyncEngine {
   /// trabajo del próximo pull (que las consume).
   Future<int> comprobarManifiestoAhora() =>
       verificarManifiesto(forzarCompleta: true);
+
+  /// 1.39 (Argón GSYNC-TOTAL GS-09a): la comprobación que
+  /// invoca Reparar, bajo el candado del ciclo. La de
+  /// [comprobarManifiestoAhora] corre a pelo: solapada con
+  /// un pull en vuelo, su foto (rid, sseq) puede salir a
+  /// mitad de página y declarar una divergencia falsa que
+  /// se «cura» re-descargando la tabla (coste de datos,
+  /// no corrupción — por eso la adjudicación la rebajó a
+  /// BAJA, pero la higiene es barata). Si el candado está
+  /// tomado (u no hay sesión), NO corre solapada: devuelve
+  /// -1, el «no concluyente» que Reparar ya entiende.
+  Future<int> comprobarManifiestoParaReparar() async {
+    var divergentes = -1;
+    final noCorrio = await _conLock(
+      () async {
+        divergentes = await verificarManifiesto(forzarCompleta: true);
+      },
+      registrarEnDiario: false,
+    );
+    if (noCorrio != null) {
+      AppLog.aviso('sync', 'reparar_manifiesto_difiere',
+          d: 'candado no disponible ($noCorrio): la '
+              'comprobación no corre solapada con un ciclo');
+      return -1;
+    }
+    return divergentes;
+  }
 
   /// 1.28 (M1-B2): la pasada ordinaria compara por
   /// DIFERENCIA (modo rápido por tabla: solo filas con

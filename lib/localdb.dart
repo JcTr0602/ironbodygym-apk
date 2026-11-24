@@ -5431,6 +5431,22 @@ class LocalDb {
                 'DELETE FROM "$t" WHERE sync_seq > 0$clausula');
             // 1.39 (Argón M4B-04): borrado de espejo.
             _invalidarMemoConteoLegible(t);
+            // 1.39 (Argón GSYNC-TOTAL GS-09b): el índice
+            // FTS de clientes sale en la MISMA transacción
+            // — deleteMirror y el commit por página lo
+            // mantienen por fila, pero esta primitiva no lo
+            // tocaba: tras un resync con el pull fallando,
+            // clientes quedaba vacío y el índice conservaba
+            // nombres y teléfonos de la sesión anterior.
+            // Se borra por diferencia: toda entrada cuyo
+            // cliente ya no existe (las filas optimistas
+            // sync_seq 0/NULL no se borran del espejo, así
+            // que su entrada FTS sobrevive, como debe).
+            if (t == 'clientes') {
+              await txn.rawDelete(
+                  'DELETE FROM clientes_fts WHERE id NOT IN '
+                  '(SELECT id FROM clientes)');
+            }
           } catch (e) {
             if (!'$e'.contains('no such table')) fallos.add(t);
           }

@@ -384,7 +384,12 @@ Future<
     // pendientes no crean divergencias falsas ni pisado. El
     // coste es una pasada completa con la cola sucia: se
     // acepta por ser manual y a demanda.
-    divergentes = await SyncEngine.instance.comprobarManifiestoAhora();
+    // 1.39 (GS-09a): bajo el candado del ciclo
+    // (comprobarManifiestoParaReparar): la decisión B-28
+    // cubre la compuerta de cola limpia, no el solape con
+    // un pull en vuelo.
+    divergentes =
+        await SyncEngine.instance.comprobarManifiestoParaReparar();
   } catch (e) {
     AppLog.error('sync', 'reparar_manifiesto_fallo', d: '$e');
   }
