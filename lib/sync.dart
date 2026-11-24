@@ -2513,7 +2513,14 @@ class SyncEngine {
   /// (ultimo_pull_ts, que también sellan los alcances
   /// sin filas fallidas).
   Future<bool> datosFrescos() async {
-    return syncEsFresca(await ultimaBajadaReal(), ahoraHabana());
+    // 1.39 (Argón M4A-06): ultimaBajadaReal devuelve los
+    // INSTANTES parseados de las metas (escritas con
+    // isoHabana, con su offset): la comparación va contra
+    // el instante UTC real, no contra la pared habanera
+    // naive — restar un naive contra un UTC interpreta el
+    // naive en la zona del DISPOSITIVO y la frescura salía
+    // corrida en cualquier teléfono fuera de La Habana.
+    return syncEsFresca(await ultimaBajadaReal(), ahoraUtcReal());
   }
 
   // ── 1.33: el error de corrida se persiste como CÓDIGO ──
@@ -3699,7 +3706,12 @@ class SyncEngine {
         _emit(SyncPhase.idle, resumen: resumen);
         // Cliente protegido (2026-10-26, A4): ídem que en pull().
         await _pullSiProtegidoPendiente();
-        await _refrescarClientesSinEscrituraPendientes();
+        // 1.39 (Argón M4A-05): con el corte de la corrida
+        // agotado, el drenado H-03 tampoco quema viajes
+        // (anotaciones durables: el próximo ciclo las retoma).
+        if (cortePull?.agotado != true) {
+          await _refrescarClientesSinEscrituraPendientes();
+        }
         // v1.5.0 (Bloque G): ciclo completo sin error de push →
         // avisar al gancho (confirmación de conversiones).
         // Auditoría Definitiva (A-2): el gancho de éxito solo
@@ -3937,6 +3949,13 @@ class SyncEngine {
     // del candado, del valor de retorno de _download).
     var seqScopeOk = true;
     final noCorrioScope = await _conLock(() async {
+      // 1.39 (Argón M4A-05): la bajada del alcance también
+      // lleva el corte global de la casa (4 min / 3 fallos
+      // de transporte): sus bloques de cola (borrados de
+      // GymPedia/Guía, estado de ops) paginaban sin tope.
+      final corteScope = CorteManifiesto(
+          presupuesto: const Duration(minutes: 4),
+          maxFallosTransporte: 3);
       try {
         // Push global primero (nunca filtrado por scope).
         await _doPush();
@@ -3980,7 +3999,8 @@ class SyncEngine {
         // incidencias no pasa por _download en su bajada.
         int? seqScope;
         if (tablasNormales.isNotEmpty) {
-          final resScope = await _download(tablasFiltro: tablasNormales);
+          final resScope = await _download(
+              tablasFiltro: tablasNormales, corte: corteScope);
           n += resScope.aplicadas;
           fallidasScope = resScope.fallidas;
           seqScope = resScope.serverSeqConfirmado;
@@ -4054,7 +4074,11 @@ class SyncEngine {
         // todas las tablas; el pull extra garantiza que el espejo
         // del cliente quede pisado aunque el alcance no lo cubra.
         await _pullSiProtegidoPendiente();
-        await _refrescarClientesSinEscrituraPendientes();
+        // 1.39 (Argón M4A-05): con el corte agotado, el
+        // drenado H-03 tampoco quema viajes.
+        if (!corteScope.agotado) {
+          await _refrescarClientesSinEscrituraPendientes();
+        }
         // Fase 1 (SYNC-07): el alcance entra en el registro
         // único, como los demás puntos de entrada. Con filas
         // fallidas persiste su bajada_incompleta y el gancho
@@ -4368,6 +4392,14 @@ class SyncEngine {
     // Auditoría Definitiva (B-6): marca de corte por lock.
     var cortadoPorLock = false;
     final noCorrio = await _conLock(() async {
+      // 1.39 (Argón M4A-05): el pull silencioso del push lleva
+      // el mismo corte global de la casa (4 min / 3 fallos de
+      // transporte, el de la corrida manual de run()): hasta
+      // hoy bajaba SIN corte y contra una red colgada quemaba
+      // timeouts tabla a tabla y en todos los bloques de cola.
+      final cortePushPull = CorteManifiesto(
+          presupuesto: const Duration(minutes: 4),
+          maxFallosTransporte: 3);
       // 1.28 (M1-A1): si el ciclo pierde el lock a mitad, se
       // detiene en silencio (sin limpiar errores ni gancho de
       // éxito): el dueño nuevo está trabajando.
@@ -4393,7 +4425,8 @@ class SyncEngine {
       // del mismo ciclo verificado.
       var pullVerificado = false;
       try {
-        bajados = await _doPull(silencioso: true);
+        bajados =
+            await _doPull(silencioso: true, corte: cortePushPull);
         // G#39 (Hy4): «verificado» exige el server_seq
         // confirmado EN ESTA corrida, el mismo estándar
         // positivo de run()/cicloCompleto — un pull que
@@ -4439,7 +4472,12 @@ class SyncEngine {
       }
       // Cliente protegido (2026-10-26, A4): ídem que en pull().
       await _pullSiProtegidoPendiente();
-      await _refrescarClientesSinEscrituraPendientes();
+      // 1.39 (Argón M4A-05): con el corte del ciclo agotado,
+      // el drenado H-03 tampoco quema viajes: las anotaciones
+      // son durables y el próximo ciclo las retoma.
+      if (!cortePushPull.agotado) {
+        await _refrescarClientesSinEscrituraPendientes();
+      }
       // 1.23: cierre de la tubería del drenado de fondo — las
       // fotos de incidencias, esperadas (ver el doc de arriba).
       if (esperarIncidencias) {
@@ -4759,7 +4797,8 @@ class SyncEngine {
   /// (o el «no corrió»); si el pull falla, la excepción se propaga
   /// como antes.
   Future<SyncResultado> pull(
-      {String tipoCorrida = TipoCorrida.soloPull}) async {
+      {String tipoCorrida = TipoCorrida.soloPull,
+      CorteManifiesto? corte}) async {
     var bajados = 0;
     // 1.32 (O2F2S): la marca de sesión muerta se captura
     // DENTRO del candado (fuera, la siguiente corrida del
@@ -4775,10 +4814,21 @@ class SyncEngine {
     final noCorrio = await _conLock(() async {
       // v1.0.12: cierre remoto de sesión (el dueño lo forzó)
       await _verificarCierreForzado();
+      // 1.39 (Argón M4A-05): pull() baja CON corte — sin uno
+      // del llamador, el global de la casa (4 min / 3 fallos
+      // de transporte, el de la corrida manual de run()),
+      // construido aquí para que su reloj arranque con el
+      // ciclo ya dueño del lock. Hasta hoy pull() no pasaba
+      // ninguno: contra una red colgada, la bajada quemaba
+      // timeouts tabla a tabla y en los bloques de cola.
+      final cortePull = corte ??
+          CorteManifiesto(
+              presupuesto: const Duration(minutes: 4),
+              maxFallosTransporte: 3);
       // 1.28 (M1-A1): pérdida del lock a mitad del pull →
       // cierre sin gancho de éxito (ver push()).
       try {
-        bajados = await _doPull();
+        bajados = await _doPull(corte: cortePull);
       } on _CicloSinLock {
         cortadoPorLock = true;
         _diarioVeredicto(EstadoCorrida.cortada, bajados: bajados);
@@ -4811,7 +4861,12 @@ class SyncEngine {
       // descartó una op por CLIENTE_PROTEGIDO, un pull silencioso
       // extra pisa el estado optimista local.
       await _pullSiProtegidoPendiente();
-      await _refrescarClientesSinEscrituraPendientes();
+      // 1.39 (Argón M4A-05): con el corte agotado, el drenado
+      // H-03 tampoco quema viajes (anotaciones durables: el
+      // próximo ciclo las retoma).
+      if (!cortePull.agotado) {
+        await _refrescarClientesSinEscrituraPendientes();
+      }
       // 1.32 (O2F2S, Pieza 4a): con la sesión muerta la
       // bajada no ocurrió — el resultado lo DECLARA (antes
       // este camino devolvía éxito vacío y el gancho de
@@ -5505,12 +5560,20 @@ class SyncEngine {
       // last_pull_ok: es informativo y la pantalla degrada a
       // «Sin registro de sync» si la tabla aún no existe (SQL_113
       // sin ejecutar → 404 tolerado dentro de _pullUltimoSync).
-      try {
-        await _pullUltimoSync();
-        await _db.setMeta('last_pull_ultimo_sync_error', '');
-      } catch (e) {
-        AppLog.error('sync', 'pull_ultimo_sync_fallo', d: '$e');
-        await _db.setMeta('last_pull_ultimo_sync_error', '$e');
+      // 1.39 (Argón M4A-05): con el corte de la corrida
+      // agotado, el espejo informativo de último sync no
+      // quema un viaje más (es informativo y no bloquea
+      // ningún sello: la pantalla degrada a «Sin registro»).
+      if (corte?.agotado == true) {
+        AppLog.aviso('sync', 'pull_ultimo_sync_omitido_corte');
+      } else {
+        try {
+          await _pullUltimoSync();
+          await _db.setMeta('last_pull_ultimo_sync_error', '');
+        } catch (e) {
+          AppLog.error('sync', 'pull_ultimo_sync_fallo', d: '$e');
+          await _db.setMeta('last_pull_ultimo_sync_error', '$e');
+        }
       }
       // v1.3.1 (E5): el pull silencioso del push no pisa el contador.
       if (!silencioso) {
@@ -9834,7 +9897,16 @@ class SyncEngine {
             int.tryParse(await _db.getMeta('wm_gympedia_borrados') ?? '0') ??
                 0;
         var gbMax = cursorGb;
+        // 1.39 (Argón M4A-05): como en sync_borrados, la
+        // primera página se intenta siempre (H-BANCO-138-1)
+        // y las siguientes honran el corte de la corrida —
+        // hasta hoy este bucle paginaba sin tope.
+        var primeraPaginaGb = true;
         while (true) {
+          if (!primeraPaginaGb && corte != null && corte.agotado) {
+            break;
+          }
+          primeraPaginaGb = false;
           final r = await _getAuth(Uri.parse(
               '$_base/rest/v1/sync_gympedia_borrados?select=id,sync_seq'
               '&sync_seq=gt.$gbMax&order=sync_seq.asc&limit=100'));
@@ -9917,7 +9989,17 @@ class SyncEngine {
             int.tryParse(await _db.getMeta('wm_guia_borrados') ?? '0') ??
                 0;
         var guiaMax = cursorGuia;
+        // 1.39 (Argón M4A-05): ídem GymPedia — primera
+        // página siempre (H-BANCO-138-1), el resto honra
+        // el corte de la corrida.
+        var primeraPaginaGuia = true;
         while (true) {
+          if (!primeraPaginaGuia &&
+              corte != null &&
+              corte.agotado) {
+            break;
+          }
+          primeraPaginaGuia = false;
           final r = await _getAuth(Uri.parse(
               '$_base/rest/v1/sync_guia_borrados?select=id,sync_seq'
               '&sync_seq=gt.$guiaMax&order=sync_seq.asc&limit=100'));
@@ -10036,7 +10118,13 @@ class SyncEngine {
       }
     } catch (_) {}
     // Sincronizar estado final de operaciones enviadas (aplicada/rechazada)
-    await _syncOpStatus();
+    // 1.39 (Argón M4A-05): con el corte agotado tampoco se
+    // quema este viaje — los estados de las ops se confirman
+    // en el próximo ciclo (el barrido de enviadas y el push
+    // conservan sus propias vías).
+    if (corte?.agotado != true) {
+      await _syncOpStatus();
+    }
     // 1.32 (O2F2S, M1-A6): las tumbas se vuelcan al diario —
     // se suman a la fila de su tabla destino (vistas no,
     // aplicadas SÍ: su fila ya contaba ahí vía aplicadas++)
@@ -10358,7 +10446,12 @@ class SyncEngine {
     final completaEn =
         completaEnTxt == null ? null : DateTime.tryParse(completaEnTxt);
     final completaVencida = completaEn == null ||
-        ahoraHabana().difference(completaEn) >=
+        // 1.39 (Argón M4A-06): completaEn es el INSTANTE
+        // parseado de la meta (escrita con isoHabana, con
+        // su offset): se compara contra el instante UTC
+        // real. Contra la pared naive, la resta dependía
+        // de la zona del dispositivo.
+        ahoraUtcReal().difference(completaEn) >=
             const Duration(days: diasEntreManifiestosCompletos);
     // La corrida es «completa por política» (sella
     // manifiesto_completa_en) solo si se forzó o venció la
