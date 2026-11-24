@@ -402,6 +402,34 @@ void main() {
     });
   });
 
+  group('M5-11 remarcar suplencia sobre el turno abierto', () {
+    test(
+        'actualizarCubreA marca y desmarca SIN crear turnos '
+        'nuevos', () async {
+      final hoy = hoyHabanaIso();
+      await LocalDb.instance.insertarTurno(
+        turnoId: 't-cubre',
+        fechaTurno: hoy,
+        turno: 'manana',
+        horaApertura: '${hoy}T06:05:00-05:00',
+        telegramId: _tid,
+      );
+      await TurnoService.instance
+          .actualizarCubreA('t-cubre', 'Gabriel');
+      var fila = await LocalDb.instance.getTurno('t-cubre');
+      expect(fila?['cubre_a'], 'Gabriel');
+      // Quitar la marca: con abrirTurno era imposible
+      // (ignora el null); aquí la columna queda limpia.
+      await TurnoService.instance.actualizarCubreA('t-cubre', null);
+      fila = await LocalDb.instance.getTurno('t-cubre');
+      expect(fila?['cubre_a'], isNull);
+      final d = await LocalDb.instance.db;
+      final filas = await d.query('turnos');
+      expect(filas, hasLength(1),
+          reason: 'remarcar no abre la franja siguiente');
+    });
+  });
+
   group('M5-07 NominaScreen exige can_view_payroll', () {
     testWidgets(
         'un entrenador sin el permiso ve el candado, no la '

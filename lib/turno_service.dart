@@ -278,6 +278,33 @@ class TurnoService {
     return canonico;
   }
 
+  /// 1.39 (Argón M5-11): actualiza SOLO la marca de suplente
+  /// del turno [turnoId] YA abierto (admite null = quitar la
+  /// marca). Antes, remarcar llamaba a abrirTurno() con el
+  /// reloj de AHORA: remarcar a las 12:50 abría un turno de
+  /// TARDE nuevo en vez de tocar el de la mañana, y quitar
+  /// la marca era imposible (abrirTurno ignora cubreA null).
+  /// Aquí la fila se lee por su id, se actualiza su columna
+  /// y la apertura se re-encola con los datos DE LA FILA.
+  /// Límite conocido: registrarAperturaTurno omite cubre_a
+  /// del payload cuando es null — la limpieza es local y el
+  /// servidor conserva su semántica de re-registro.
+  Future<void> actualizarCubreA(String turnoId, String? cubreA) async {
+    final fila = await _db.getTurno(turnoId);
+    if (fila == null) return;
+    if (!'${fila['estado']}'.startsWith('abierto')) return;
+    final d = await _db.db;
+    await d.update('turnos', {'cubre_a': cubreA},
+        where: 'turno_id = ?', whereArgs: [turnoId]);
+    await SyncEngine.instance.registrarAperturaTurno(
+      turnoId: turnoId,
+      fechaTurno: '${fila['fecha_turno']}',
+      turno: '${fila['turno']}',
+      horaApertura: '${fila['hora_apertura']}',
+      cubreA: cubreA,
+    );
+  }
+
   /// Reconciliación al iniciar / al cargar el Home (auditoría #2/#3):
   /// - Ya NO marca no_cerrado automáticamente (eso solo ocurre al abrir
   ///   un turno nuevo o por acción explícita).
