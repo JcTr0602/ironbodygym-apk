@@ -35,10 +35,14 @@ void main() {
         {3},
         {198},
       );
-      expect(agg.cobrado['Gabriel'], 2000);
-      expect(agg.numPagos['Gabriel'], 1);
-      expect(agg.cobrado['Duany'], 2000);
-      expect(agg.numPagos['Duany'], 1);
+      // 1.39 G8-02: las claves ya no son el nombre en texto
+      // sino la clave de identidad ('nom:<nombre>' en estas
+      // filas sin telegram_id); el nombre visible va aparte.
+      expect(agg.cobrado['nom:gabriel'], 2000);
+      expect(agg.numPagos['nom:gabriel'], 1);
+      expect(agg.nombres['nom:gabriel'], 'Gabriel');
+      expect(agg.cobrado['nom:duany'], 2000);
+      expect(agg.numPagos['nom:duany'], 1);
     });
   });
 
