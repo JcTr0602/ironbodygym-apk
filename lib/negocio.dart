@@ -469,8 +469,15 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
     for (final c in await porVencer(dias: 3, activosPre: rows))
       if (c['id'] != null) (c['id'] as num).toInt(),
   };
+  // 1.39 (G1-02, nº73 del consolidado): las cuentas de prueba
+  // quedan FUERA de esta pestaña con el mismo criterio de
+  // vencenHoy/atrasados (H-08) — la base venía de clientesAlDia
+  // sin el filtro y la cuenta de prueba vigente caía en
+  // «Al día». Aplica a la base Y a la rama de pausados.
   final base = alDia
-      .where((c) => !excluidos.contains((c['id'] as num?)?.toInt()))
+      .where((c) =>
+          !esClienteDePrueba(c) &&
+          !excluidos.contains((c['id'] as num?)?.toInt()))
       .toList();
   final congelados = await _congeladosEnCurso();
   if (congelados.isEmpty) return base;
@@ -479,6 +486,7 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
   };
   final pausados = rows
       .where((c) =>
+          !esClienteDePrueba(c) &&
           _enPausa(c, congelados) &&
           !idsBase.contains((c['id'] as num?)?.toInt()) &&
           !excluidos.contains((c['id'] as num?)?.toInt()))
