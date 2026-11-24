@@ -90,26 +90,21 @@ Future<List<Map<String, dynamic>>> ultimoSyncPorTelefono() async {
 /// null si el texto no parsea. PURO (recibe [ahora] Habana).
 String? haceX(String? ultimoSyncAt, DateTime ahora) {
   if (ultimoSyncAt == null || ultimoSyncAt.isEmpty) return null;
-  DateTime hab;
+  DateTime utc;
   try {
-    final utc = DateTime.parse(ultimoSyncAt).toUtc();
-    final desplazado = utc.add(offsetHabana(utc));
-    // OJO: desplazado es UTC (el 'Z' se conserva). Si se compara
-    // así con `ahora` (reloj Habana naive, como ahoraHabana()),
-    // difference() interpreta ambos en la zona local y el resultado
-    // sale 4 h de más. Se reconstruye NAIVE, igual que ahoraHabana.
-    hab = DateTime(
-      desplazado.year,
-      desplazado.month,
-      desplazado.day,
-      desplazado.hour,
-      desplazado.minute,
-      desplazado.second,
-    );
+    utc = DateTime.parse(ultimoSyncAt).toUtc();
   } catch (_) {
     return null;
   }
-  final diff = ahora.difference(hab);
+  // 1.39 (Argón M4A-06): la diferencia se calcula sobre
+  // INSTANTES — el del servidor (el texto trae su offset:
+  // el instante es exacto) contra el de [ahora] (hora de
+  // pared habanera convertida con instanteUtcDeHabana).
+  // Antes se reconstruía la pared del servidor y se
+  // restaban dos wall-clocks: el resultado saltaba ±1 h
+  // al cruzar un cambio de hora y dependía de la zona
+  // del dispositivo al reinterpretar los naive.
+  final diff = instanteUtcDeHabana(ahora).difference(utc);
   if (diff.isNegative) return 'hace un momento';
   if (diff.inSeconds < 60) return 'hace un momento';
   if (diff.inMinutes < 60) {

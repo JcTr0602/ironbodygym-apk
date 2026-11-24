@@ -15,9 +15,14 @@ import 'perfil.dart';
 /// teléfono no coinciden con La Habana.
 String hace(DateTime? fecha) {
   if (fecha == null) return 'nunca';
-  final ahora = ahoraHabana();
   final fHab = fecha.isUtc ? aHabana(fecha) : fecha;
-  final d = ahora.difference(fHab);
+  // 1.39 (Argón M4A-06): la diferencia se calcula sobre
+  // INSTANTES, no sobre horas de pared: restar dos
+  // wall-clocks salta ±1 h al cruzar un cambio de hora
+  // (un «hace 30 min» real se leía «hace 1 h» o negativo
+  // en la ventana del fall-back).
+  final d = instanteUtcDeHabana(ahoraHabana()).difference(
+      fecha.isUtc ? fecha : instanteUtcDeHabana(fecha));
   if (d.isNegative || d.inMinutes < 1) return 'ahora mismo';
   if (d.inMinutes < 60) return 'hace ${d.inMinutes} min';
   if (d.inHours < 24) return 'hace ${d.inHours} h';
@@ -219,21 +224,24 @@ String fmtFechaDeInstanteServidor(String? crudo) {
   return '${dos(h.day)}/${dos(h.month)}/${h.year}';
 }
 
-/// ISO-8601 con offset explícito (p. ej. 2026-10-15T14:30:00-04:00),
-/// coherente con la fecha/franja calculadas en hora de La Habana
-/// (auditoría ChatGPT #13).
+/// Instante UTC real de una hora de pared habanera (la
+/// inversa de [aHabana]).
 ///
-/// 1.15 (S1.3): el offset se evalúa sobre EL PROPIO INSTANTE, no sobre
-/// el ahora. La entrada es un wall-clock de La Habana (como devuelve
-/// [ahoraHabana()]). Convergencia en una iteración: se reinterpretan
-/// sus campos como UTC, se evalúa [offsetHabana], y se re-evalúa una
-/// vez restando ese offset (instante estimado = campos − offset).
-/// Una iteración converge salvo la hora ambigua 01:00–02:00 del
-/// fall-back (1-nov), donde la segunda evaluación prefiere la
-/// segunda ocurrencia (hora estándar, -05:00) y así se documenta.
-/// NO se cambia la norma DST de [offsetHabana] en este fix.
-/// Se mantienen split('.') / quitar 'Z' / formato.
-String isoHabana(DateTime habana) {
+/// Se reinterpretan los campos como UTC y se itera el
+/// offset hasta el punto fijo (instante = campos −
+/// offset, con el offset vigente EN ese instante). La
+/// hora ambigua del fall-back — 00:00–00:59 del primer
+/// domingo de noviembre, que ocurre DOS veces: 04:00–
+/// 04:59 UTC con −04:00 y 05:00–05:59 UTC con −05:00 —
+/// tiene dos puntos fijos: manda la SEGUNDA ocurrencia
+/// (hora estándar, −05:00), que es el offset vigente
+/// cuando el reloj real ya cruzó el cambio; los sellos
+/// de «ahora» nacen de [ahoraHabana] sobre el instante
+/// real, así que en esa ventana el instante destino es
+/// el de −05:00. (1.39, Argón M4A-06: la versión de una
+/// sola re-evaluación devolvía −04:00 en esa ventana y
+/// el sello denotaba un instante 1 h en el pasado.)
+DateTime instanteUtcDeHabana(DateTime habana) {
   final comoUtc = DateTime.utc(
     habana.year,
     habana.month,
@@ -244,7 +252,40 @@ String isoHabana(DateTime habana) {
     habana.millisecond,
     habana.microsecond,
   );
-  final off = offsetHabana(comoUtc.subtract(offsetHabana(comoUtc)));
+  var off = offsetHabana(comoUtc);
+  for (var i = 0; i < 3; i++) {
+    final candidato = offsetHabana(comoUtc.subtract(off));
+    if (candidato == off) break;
+    off = candidato;
+  }
+  const offVerano = Duration(hours: -4);
+  const offEstandar = Duration(hours: -5);
+  if (off == offVerano &&
+      offsetHabana(comoUtc.subtract(offEstandar)) == offEstandar) {
+    off = offEstandar;
+  }
+  return comoUtc.subtract(off);
+}
+
+/// ISO-8601 con offset explícito (p. ej. 2026-10-15T14:30:00-04:00),
+/// coherente con la fecha/franja calculadas en hora de La Habana
+/// (auditoría ChatGPT #13).
+///
+/// 1.15 (S1.3): el offset se evalúa sobre EL PROPIO INSTANTE, no sobre
+/// el ahora. La entrada es un wall-clock de La Habana (como devuelve
+/// [ahoraHabana()]).
+/// 1.39 (Argón M4A-06): el instante destino se calcula con
+/// [instanteUtcDeHabana] (punto fijo + preferencia por la
+/// segunda ocurrencia en la hora ambigua 00:00–00:59 del
+/// fall-back) y el offset emitido es el vigente EN ese
+/// instante. La versión anterior re-evaluaba una sola vez
+/// y en esa ventana emitía −04:00: el sello denotaba un
+/// instante 1 h en el pasado (p. ej. durante 05:00–05:59
+/// UTC del primer domingo de noviembre).
+/// NO se cambia la norma DST de [offsetHabana] en este fix.
+/// Se mantienen split('.') / quitar 'Z' / formato.
+String isoHabana(DateTime habana) {
+  final off = offsetHabana(instanteUtcDeHabana(habana));
   final sign = off.isNegative ? '-' : '+';
   final h = off.inHours.abs().toString().padLeft(2, '0');
   final m = (off.inMinutes.abs() % 60).toString().padLeft(2, '0');

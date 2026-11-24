@@ -62,6 +62,14 @@ const Map<String, TipoOperacionInfo> kTiposOperacion = {
   'admin_usuario': TipoOperacionInfo('Usuario APK', Icons.manage_accounts_rounded),
   'confirmar_entrega':
       TipoOperacionInfo('Confirmar entrega', Icons.check_circle_rounded),
+  // 1.39 (Argón M4A-09): la anulación de una entrega de
+  // efectivo (1.37, H4-B1) vive en el servidor y en su
+  // CHECK — verificado contra la doble fuente viva —
+  // pero faltaba en este registro: la cola y el historial
+  // la enseñaban como «Operación sin etiquetar». Solo se
+  // añade la etiqueta; el servidor no se toca.
+  'anular_entrega_efectivo': TipoOperacionInfo(
+      'Anulación de entrega de efectivo', Icons.undo_rounded),
   // Reservas v2.
   'confirmar_reserva':
       TipoOperacionInfo('Confirmar reserva', Icons.bookmark_added_rounded),
