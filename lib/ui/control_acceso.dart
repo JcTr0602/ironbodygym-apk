@@ -7,6 +7,8 @@
 // v1.6.0 (pedido de Jc): la zona pasa a llamarse «Usuarios» e integra
 // la bandeja de Invitados como tercera pestaña: Entrenadores,
 // Clientes e Invitados se gestionan en un mismo sitio.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -16,6 +18,7 @@ import '../acceso_app_cache.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../perfil.dart';
 import '../tiempo.dart';
 import '../negocio.dart'
     show tiempoRelativo, normalizarTelefonoWaMe, mensajePinAcceso;
@@ -83,6 +86,37 @@ Set<int> idsGeneradosMasivos(List<Map<String, dynamic>> resultados) =>
     }
   }
   return (generados: generados, omitidos: omitidos, errores: errores);
+}
+
+/// 1.39 (corr139-g6b · G6-09): los PINs EN CLARO de un lote
+/// masivo — solo los generados con PIN real (los omitidos y
+/// los errores no traen ninguno). Es el conjunto que el
+/// diálogo de resultados protege: ventana segura mientras
+/// se enseña y limpieza del portapapeles al cerrar si aún
+/// contiene uno de ellos. Puro.
+Set<String> pinsGeneradosMasivos(
+        List<Map<String, dynamic>> resultados) =>
+    resultados
+        .where(resultadoMasivoEsGenerado)
+        .map((r) => '${r['pin_temporal']}'.trim())
+        .where((p) => p.isNotEmpty)
+        .toSet();
+
+/// 1.39 (corr139-g6b · G6-09): al cerrar el diálogo de
+/// resultados masivos, ningún PIN del lote queda en el
+/// portapapeles del sistema (pegable en cualquier app) —
+/// la misma regla del modal individual (R5-M2-6), ampliada
+/// al lote: solo se limpia si lo que hay ES uno de estos
+/// PINs; lo que el usuario haya copiado después no se toca.
+/// Falla en silencio: cerrar nunca se bloquea por esto.
+Future<void> limpiarPinsDelPortapapeles(Set<String> pins) async {
+  if (pins.isEmpty) return;
+  try {
+    final datos = await Clipboard.getData('text/plain');
+    if (datos?.text != null && pins.contains(datos!.text)) {
+      await Clipboard.setData(const ClipboardData(text: ''));
+    }
+  } catch (_) {}
 }
 
 /// 1.39 (nº42): la frase del resumen del lote, en llano.
@@ -1367,7 +1401,69 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
+      // 1.39 (corr139-g6b · G6-09): el contenido vive en un
+      // widget con estado para ganar el ciclo de vida del
+      // modal individual: ventana segura mientras los PINs
+      // están en claro y limpieza del portapapeles al
+      // cerrar por CUALQUIER vía (dispose).
+      builder: (ctx) => DialogoResultadosMasivos(
+        resultados: resultados,
+        alCerrar: () {
+          // Confirmación explícita de entrega: los PINs salen de
+          // memoria y ya no se pueden reabrir desde el aviso.
+          if (mounted) setState(() => _ultimosResultados = null);
+        },
+      ),
+    );
+  }
+}
+
+/// 1.39 (corr139-g6b · G6-09): diálogo de resultados de la
+/// generación masiva con la misma protección que el modal
+/// individual de PIN (`modal_pin_acceso.dart`): ventana
+/// segura (FLAG_SECURE) mientras hasta 40 PINs están en
+/// claro, snack «PIN copiado» al copiar, aviso si WhatsApp
+/// no abre y limpieza del portapapeles al cerrar. Antes era
+/// un AlertDialog pelado con MENOS protección para 40 PINs
+/// que el modal para uno solo.
+class DialogoResultadosMasivos extends StatefulWidget {
+  final List<Map<String, dynamic>> resultados;
+  final VoidCallback alCerrar;
+
+  const DialogoResultadosMasivos({
+    super.key,
+    required this.resultados,
+    required this.alCerrar,
+  });
+
+  @override
+  State<DialogoResultadosMasivos> createState() =>
+      _DialogoResultadosMasivosState();
+}
+
+class _DialogoResultadosMasivosState
+    extends State<DialogoResultadosMasivos> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(PerfilService.ventanaSegura(true));
+  }
+
+  @override
+  void dispose() {
+    // El dispose corre por TODAS las vías de cierre: la
+    // ventana vuelve a ser normal y ningún PIN del lote
+    // queda en el portapapeles.
+    unawaited(PerfilService.ventanaSegura(false));
+    unawaited(
+        limpiarPinsDelPortapapeles(pinsGeneradosMasivos(widget.resultados)));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resultados = widget.resultados;
+    return AlertDialog(
         // 1.39 (nº42): ni el título celebra lo que no pasó.
         title: Text(
             resumenResultadosMasivos(resultados).generados > 0
@@ -1446,29 +1542,46 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           // (1.36 H-B4 136-884) copiar el PIN.
+                          // 1.39 (corr139-g6b · G6-09): con el
+                          // mismo aviso que el modal individual.
                           IconButton(
                             icon: const Icon(Icons.copy_rounded,
                                 size: 20),
                             tooltip: 'Copiar PIN',
-                            onPressed: () => Clipboard.setData(
-                                ClipboardData(
-                                    text: '${r['pin_temporal']}')),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(
+                                  text: '${r['pin_temporal']}'));
+                              mostrarSnack(ctx, 'PIN copiado');
+                            },
                           ),
                           IconButton(
                         icon: const Icon(Icons.chat_rounded, size: 20),
                         tooltip: 'Enviar por WhatsApp',
                         onPressed: telWa.isEmpty
                             ? null
-                            : () {
+                            : () async {
                                 final mensaje = mensajePinAcceso(
                                     nombre: '${r['nombre']}',
                                     telefono8: tel8,
                                     pin: '${r['pin_temporal']}');
-                                launchUrl(
+                                // 1.39 (corr139-g6b · G6-09):
+                                // el bool de launchUrl se
+                                // comprueba, como en el modal
+                                // individual: si WhatsApp no
+                                // abre, se dice y se ofrece la
+                                // alternativa (Copiar PIN).
+                                final ok = await launchUrl(
                                   Uri.parse(
                                       'https://wa.me/$telWa?text=${Uri.encodeComponent(mensaje)}'),
                                   mode: LaunchMode.externalApplication,
                                 );
+                                if (!ok && ctx.mounted) {
+                                  mostrarSnack(ctx,
+                                      'No se pudo abrir WhatsApp. '
+                                      'Usa Copiar PIN.',
+                                      significado:
+                                          SignificadoChip.alerta);
+                                }
                               },
                           ),
                         ],
@@ -1483,15 +1596,12 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         actions: [
           FilledButton(
             onPressed: () {
-              Navigator.of(ctx).pop();
-              // Confirmación explícita de entrega: los PINs salen de
-              // memoria y ya no se pueden reabrir desde el aviso.
-              setState(() => _ultimosResultados = null);
+              Navigator.of(context).pop();
+              widget.alCerrar();
             },
             child: const Text('Ya los envié (Cerrar)'),
           ),
         ],
-      ),
     );
   }
 }
