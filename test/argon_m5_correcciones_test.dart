@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/adelantos.dart';
+import 'package:ironbody_gym/cierre_automatico.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/nomina_calc.dart';
 import 'package:ironbody_gym/nomina_foto.dart';
@@ -191,6 +192,50 @@ void main() {
       // cero, en silencio.
       await expectLater(fotoNominaMes('2026-10'),
           throwsA(isA<StateError>()));
+    });
+  });
+
+  group('M5-06 auto-cierre fail-closed', () {
+    test('tarde sin cierre_2 no cierra ni con cierre_1 vencido',
+        () {
+      // Sábado: abierto, cierre_1 13:00, SIN cierre_2.
+      final horarios = <Map<String, dynamic>>[
+        {
+          'dia_semana': 6,
+          'abierto': true,
+          'cierre_1': '13:00',
+        },
+      ];
+      // Sin la corrección: el fallback a cierre_1 devolvía
+      // true a las 13:31 (cerraba la tarde con la hora de la
+      // mañana).
+      expect(
+        debeAutoCerrarTurno(
+          fechaTurno: '2026-10-24', // sábado
+          turno: 'Tarde',
+          horarios: horarios,
+          ahora: DateTime(2026, 10, 24, 13, 31),
+        ),
+        isFalse,
+      );
+      // Con cierre_2 configurado, la tarde sí cierra a su hora.
+      final conCierre2 = <Map<String, dynamic>>[
+        {
+          'dia_semana': 6,
+          'abierto': true,
+          'cierre_1': '13:00',
+          'cierre_2': '20:00',
+        },
+      ];
+      expect(
+        debeAutoCerrarTurno(
+          fechaTurno: '2026-10-24',
+          turno: 'Tarde',
+          horarios: conCierre2,
+          ahora: DateTime(2026, 10, 24, 20, 31),
+        ),
+        isTrue,
+      );
     });
   });
 }
