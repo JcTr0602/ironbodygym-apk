@@ -167,12 +167,14 @@ class _ComparativaMensualState
     for (final c in await LocalDb.instance
         .allMirror('clientes')) {
       if (esClienteEliminado(c)) continue; // v1.8.0: no es persona
-      // Yunque R4-M4-3: created_at puede venir con hora y
-      // zona: el día que cuenta es el de negocio Habana
-      // (con el substring crudo, un alta de madrugada caía
-      // en el mes equivocado de «Nuevos ingresos»).
-      final dia =
-          fechaNegocioHabana(c['created_at'] ?? c['fecha_ingreso']);
+      // 1.39 (G10-03, nº 83): la fecha de alta es la CANÓNICA
+      // (fechaAltaCliente: creado ?? fecha_inscripcion, día de
+      // negocio Habana) — antes se leían created_at/fecha_ingreso,
+      // campos que el espejo no trae, y «clientes nuevos» contaba
+      // SIEMPRE 0 en ambos meses. Y las cuentas de prueba no son
+      // clientes nuevos del negocio.
+      if (esClienteDePrueba(c)) continue;
+      final dia = fechaAltaCliente(c);
       if (dia.isNotEmpty &&
           dia.compareTo(desde) >= 0 &&
           dia.compareTo(hasta) <= 0) {
