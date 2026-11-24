@@ -864,6 +864,17 @@ class _VentaSuplementoScreenState
   /// Devuelve true solo si la inscripción+venta se completó
   /// (136-755: el selector restaura el radio si no se completó).
   Future<bool> _irAInscripcionVenta() async {
+    // 1.39 (G4-04): la ruta compuesta INSCRIBE y vende — exige
+    // también el permiso de inscribir ANTES de abrirla (la
+    // pantalla destino lo revalida al confirmar). Sin él, la
+    // op rebotaba al sincronizar con el stock ya descontado
+    // en local.
+    if (!await permisoOperativoOkConRefresco(context,
+        () => PermisosEntrenador().canInscribirClientes,
+        'inscribir clientes')) {
+      return false;
+    }
+    if (!mounted) return false;
     // Argón P1#2-parte: mismo pre-chequeo de stock que _confirmar.
     // 1.23 S-7: contra el espejo VIGENTE (ver _stockVigente).
     final stockActual = await _stockVigente();

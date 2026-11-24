@@ -2609,10 +2609,15 @@ class _EditarSuplementoScreenState
     // el stock real al editar). Misma doctrina estricta de la
     // presentación (v1.4.3): campo no vacío no interpretable =
     // error, nunca traducción silenciosa.
+    // 1.39 (G4-02): al editar, el stock no se valida ni viaja
+    // (campo de solo lectura; ver el payload): la validación
+    // estricta de abajo es solo del alta/duplicado, donde el
+    // stock tecleado es el inventario inicial.
     final stockTxt = _stock.text.trim();
     final stockParse = int.tryParse(stockTxt);
-    if ((stockTxt.isNotEmpty && stockParse == null) ||
-        (stockParse != null && stockParse < 0)) {
+    if (!_editando &&
+        ((stockTxt.isNotEmpty && stockParse == null) ||
+            (stockParse != null && stockParse < 0))) {
       await DialogoApp.confirmar(context,
           titulo: 'Revisa el stock',
           mensaje:
@@ -2746,8 +2751,10 @@ class _EditarSuplementoScreenState
         // op (crear y editar) para que el servidor la persista.
         'moneda': _moneda,
         // El stock VALIDADO arriba (136-768), no el parseo
-        // blando inicial.
-        'stock': stockParse ?? 0,
+        // blando inicial. 1.39 (G4-02): SOLO al crear — al
+        // editar la op NO lleva stock (el servidor conserva el
+        // real; los cambios van por ajustar_stock_suplemento).
+        if (!_editando) 'stock': stockParse ?? 0,
         'activo': _activo ? 1 : 0,
         // v1.2.1: categoría asignada.
         if (_categoriaId != null)
@@ -3164,7 +3171,17 @@ class _EditarSuplementoScreenState
                 CampoTexto(
                     controller: _stock,
                     focusNode: _focoStock,
-                    etiqueta: 'Stock',
+                    // 1.39 (G4-02): al EDITAR, el stock es de
+                    // SOLO LECTURA — cambiarlo aquí viajaba en
+                    // la op sin motivo ni rastro y pisaba las
+                    // ventas concurrentes. El inventario se
+                    // mueve por «Ajustar stock» (con motivo).
+                    // Al CREAR/duplicar sí se teclea: es el
+                    // inventario inicial.
+                    etiqueta: _editando
+                        ? 'Stock (solo lectura)'
+                        : 'Stock',
+                    soloLectura: _editando,
                     teclado: TextInputType.number),
                 const SizedBox(height: AppEspacio.sm),
                 CampoTexto(

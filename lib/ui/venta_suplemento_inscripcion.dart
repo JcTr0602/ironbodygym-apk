@@ -206,6 +206,16 @@ class _VentaSuplementoInscripcionScreenState
       return;
     }
     if (!mounted) return;
+    // 1.39 (G4-04): la op compuesta también INSCRIBE — sin el
+    // permiso de inscribir, el servidor la rebota entera. La
+    // ruta de entrada (venta_suplemento.dart) ya lo exige al
+    // abrir; esta es la revalidación al confirmar.
+    if (!await permisoOperativoOkConRefresco(context,
+        () => PermisosEntrenador().canInscribirClientes,
+        'inscribir clientes')) {
+      return;
+    }
+    if (!mounted) return;
     final nombre = _nombre.text.trim();
     if (nombre.isEmpty) {
       await DialogoApp.confirmar(context,

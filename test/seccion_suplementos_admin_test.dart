@@ -64,7 +64,7 @@ void main() {
       'Catálogo sin rol dueño: el menú ⋮ NO ofrece las opciones '
       'de administración del dueño', (tester) async {
     // La fuente de prueba mide cada carácter a 1 em (mucho más
-    // ancha que Roboto) y la fila «Servicios ⚡ por dosis» del
+    // ancha que Roboto) y la fila «Servicios por dosis» del
     // menú ⋮ desborda en el ancho del popup; en campo no pasa.
     // Se reduce la escala de texto SOLO en este test para poder
     // abrir el menú y verificar su contenido.
@@ -86,7 +86,7 @@ void main() {
 
     // Lo de siempre para cualquier rol.
     expect(find.text('Mis ventas'), findsOneWidget);
-    expect(find.text('Servicios ⚡ por dosis'), findsOneWidget);
+    expect(find.text('Servicios por dosis'), findsOneWidget);
     // Solo dueño: ni lo viejo (Categorías) ni lo nuevo.
     expect(find.text('Categorías'), findsNothing);
     expect(find.text('Administrar dosis y botes'), findsNothing);

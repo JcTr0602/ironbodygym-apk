@@ -249,12 +249,18 @@ class _TarifasScreenState extends State<TarifasScreen> {
                         isThreeLine: true,
                         onTap: AuthService().isOwner
                             ? () async {
+                                // 1.39 (G2-03): el formulario abre
+                                // en el periodo de ESTA tarjeta —
+                                // antes siempre abría en 'mensual'
+                                // y guardar sobrescribía la mensual.
                                 await mostrarModalTarifaEspecial(
                                   context,
                                   clienteId:
                                       (e['cliente_id'] as num?)?.toInt(),
                                   clienteNombre: _nombres[
                                       (e['cliente_id'] as num?)?.toInt()],
+                                  periodo:
+                                      '${e['periodo'] ?? 'mensual'}',
                                 );
                                 _cargar();
                               }
@@ -316,6 +322,9 @@ Future<bool> mostrarModalTarifaEspecial(
   BuildContext context, {
   int? clienteId,
   String? clienteNombre,
+  // 1.39 (G2-03): periodo en el que abre el formulario (el de
+  // la tarjeta tocada). Sin él, 'mensual' como siempre.
+  String periodo = 'mensual',
 }) async {
   if (!AuthService().isOwner) return false;
   if (clienteId == null) {
@@ -324,7 +333,9 @@ Future<bool> mostrarModalTarifaEspecial(
     return _formularioTarifa(context, clienteIds: ids);
   }
   return _formularioTarifa(context,
-      clienteIds: [clienteId], clienteNombre: clienteNombre);
+      clienteIds: [clienteId],
+      clienteNombre: clienteNombre,
+      periodoInicial: periodo);
 }
 
 Future<List<int>?> _elegirClientes(BuildContext context) async {
@@ -483,15 +494,18 @@ Future<bool> _formularioTarifa(
   BuildContext context, {
   required List<int> clienteIds,
   String? clienteNombre,
+  // 1.39 (G2-03): periodo inicial del formulario.
+  String periodoInicial = 'mensual',
 }) async {
   final esMulti = clienteIds.length > 1;
-  // Pre-carga inicial del periodo por defecto ('mensual'),
-  // ANTES de abrir, como siempre: el diálogo nace ya con los
-  // valores de la fila activa (o vacío si no hay).
+  // Pre-carga inicial del periodo de apertura (1.39 G2-03:
+  // el de la tarjeta tocada, no siempre 'mensual'), ANTES de
+  // abrir, como siempre: el diálogo nace ya con los valores
+  // de la fila activa de ESE periodo (o vacío si no hay).
   Map<String, dynamic>? activaPrevia;
   if (!esMulti) {
     activaPrevia =
-        await tarifaActivaPara(clienteIds.first, 'mensual');
+        await tarifaActivaPara(clienteIds.first, periodoInicial);
   }
   if (!context.mounted) return false;
 
@@ -501,6 +515,7 @@ Future<bool> _formularioTarifa(
       clienteIds: clienteIds,
       clienteNombre: clienteNombre,
       previaInicial: activaPrevia,
+      periodoInicial: periodoInicial,
     ),
   );
   if (datos == null || !context.mounted) return false;
@@ -615,6 +630,15 @@ String? errorValidacionTarifaEspecial({
   final tr = _parseMonto(transfer);
   if (nombre.trim().isEmpty) {
     return 'Falta el nombre de la tarifa.';
+  } else if (_montoIlegible(efectivo)) {
+    // 1.39 (G2-04): un monto escrito que no se entiende NO se
+    // guarda como «sin especial» en silencio (eso borraba la
+    // tarifa buena al editar): es error visible.
+    return 'El monto en efectivo no se entiende: escribe el '
+        'número (ej. 1.500) o déjalo vacío.';
+  } else if (_montoIlegible(transfer)) {
+    return 'El monto por transferencia no se entiende: '
+        'escribe el número (ej. 1.500) o déjalo vacío.';
   } else if (ef == null && tr == null) {
     return 'Pon al menos un monto (efectivo o transferencia).';
   } else if ((ef != null && ef <= 0) || (tr != null && tr <= 0)) {
@@ -650,6 +674,11 @@ String? campoErrorTarifaEspecial({
   final ef = _parseMonto(efectivo);
   final tr = _parseMonto(transfer);
   if (nombre.trim().isEmpty) return 'nombre';
+  // 1.39 (G2-04): monto ilegible = campo 'montos', como el
+  // resto de errores de monto.
+  if (_montoIlegible(efectivo) || _montoIlegible(transfer)) {
+    return 'montos';
+  }
   if (ef == null && tr == null) return 'montos';
   if ((ef != null && ef <= 0) || (tr != null && tr <= 0)) {
     return 'montos';
@@ -751,10 +780,13 @@ class _DialogoFormularioTarifa extends StatefulWidget {
   final List<int> clienteIds;
   final String? clienteNombre;
   final Map<String, dynamic>? previaInicial;
+  // 1.39 (G2-03): periodo en el que abre el formulario.
+  final String periodoInicial;
   const _DialogoFormularioTarifa({
     required this.clienteIds,
     required this.clienteNombre,
     required this.previaInicial,
+    this.periodoInicial = 'mensual',
   });
 
   @override
@@ -781,14 +813,29 @@ class _DialogoFormularioTarifaState
   // 1.36 H-B3 (136-845): mientras la previa del periodo
   // carga, los campos no se tocan (la previa sobrescribe).
   bool _cargandoPrevia = false;
+  // 1.39 (G2-05): la carga de la previa falló — los valores en
+  // pantalla pueden ser del periodo anterior: Guardar y
+  // Revocar quedan bloqueados hasta una carga buena.
+  bool _errorCargaPrevia = false;
+  // 1.39 (G2-05): guarda anti-doble-toque de Revocar.
+  bool _revocando = false;
   var _periodo = 'mensual';
   Map<String, dynamic>? _activaPrevia;
 
   bool get _esMulti => widget.clienteIds.length > 1;
 
+  /// 1.39 (G2-05): las acciones de dinero del diálogo están
+  /// bloqueadas mientras la previa carga, si su carga falló o
+  /// mientras una revocación está en curso.
+  bool get _accionesBloqueadas =>
+      _cargandoPrevia || _errorCargaPrevia || _revocando;
+
   @override
   void initState() {
     super.initState();
+    // 1.39 (G2-03): el formulario abre en el periodo pedido
+    // (el de la tarjeta tocada), no siempre en 'mensual'.
+    _periodo = widget.periodoInicial;
     _desde = DateTime.tryParse(hoyHabanaIso());
     _aplicarPrevia(widget.previaInicial);
   }
@@ -806,6 +853,9 @@ class _DialogoFormularioTarifaState
     _activaPrevia = previa;
     _error = null;
     _campoError = null;
+    // Una previa aplicada es una carga buena: se levanta el
+    // bloqueo por error de carga (G2-05).
+    _errorCargaPrevia = false;
     if (previa != null) {
       _nombreCtrl.text = '${previa['nombre'] ?? ''}';
       final ef = (previa['monto_efectivo'] as num?)?.toDouble();
@@ -843,6 +893,22 @@ class _DialogoFormularioTarifaState
           await tarifaActivaPara(widget.clienteIds.first, _periodo);
       if (!mounted) return;
       setState(() => _aplicarPrevia(previa));
+    } catch (e) {
+      // 1.39 (G2-05): antes este catch no existía y un fallo
+      // dejaba los valores del periodo ANTERIOR en pantalla,
+      // listos para guardar/revocar sobre el periodo nuevo.
+      // Ahora el fallo se anuncia y las acciones quedan
+      // bloqueadas (ver _accionesBloqueadas) hasta que un
+      // cambio de periodo cargue bien.
+      AppLog.error('tarifas', 'cargar_previa_fallo', d: '$e');
+      if (!mounted) return;
+      setState(() {
+        _errorCargaPrevia = true;
+        _error = 'No se pudo cargar la tarifa de este periodo. '
+            'Cambia el periodo para reintentar; mientras tanto '
+            'no se puede guardar ni revocar.';
+        _campoError = null;
+      });
     } finally {
       if (mounted) setState(() => _cargandoPrevia = false);
     }
@@ -960,40 +1026,74 @@ class _DialogoFormularioTarifaState
       acciones: [
         if (_activaPrevia != null && !_esMulti)
           TextButton(
-              onPressed: () async {
-                final motivo = await _pedirMotivo(context);
-                if (motivo == null || !mounted) return;
-                await revocarTarifaEspecial(
-                    id: '${_activaPrevia!['id']}', motivo: motivo);
-                // Corrección panel 1.10: subir la revocación en
-                // cuanto se confirma, no esperar al próximo push
-                // (antes la ventana en que el espejo viejo
-                // volvía a mostrarla activa duraba un turno).
-                SyncEngine.instance.push();
-                // Cerrar SIN guardar: el registro sale con
-                // revocada=true (136-479) — el código de
-                // arriba lo lee como «hubo cambio» y no
-                // otorga nada nuevo.
-                if (context.mounted) {
-                  Navigator.pop(context, (
-                    nombre: '',
-                    efectivo: '',
-                    transfer: '',
-                    desde: '',
-                    hasta: '',
-                    motivo: '',
-                    periodo: 'mensual',
-                    revocada: true,
-                  ));
-                }
-              },
+              // 1.39 (G2-05): Revocar nace bloqueado mientras la
+              // previa carga, si su carga falló o si ya hay una
+              // revocación en curso.
+              onPressed: _accionesBloqueadas
+                  ? null
+                  : () async {
+                      // 1.39 (G2-05): guarda anti-doble-toque y
+                      // try/catch — antes un doble toque revocaba
+                      // dos veces y un fallo lanzaba sin aviso.
+                      if (_revocando) return;
+                      setState(() => _revocando = true);
+                      try {
+                        final motivo = await _pedirMotivo(context);
+                        if (motivo == null || !mounted) return;
+                        await revocarTarifaEspecial(
+                            id: '${_activaPrevia!['id']}',
+                            motivo: motivo);
+                        // Corrección panel 1.10: subir la revocación en
+                        // cuanto se confirma, no esperar al próximo push
+                        // (antes la ventana en que el espejo viejo
+                        // volvía a mostrarla activa duraba un turno).
+                        SyncEngine.instance.push();
+                        // Cerrar SIN guardar: el registro sale con
+                        // revocada=true (136-479) — el código de
+                        // arriba lo lee como «hubo cambio» y no
+                        // otorga nada nuevo. 1.39 (G2-03): el
+                        // periodo devuelto es el del formulario,
+                        // no un 'mensual' fijo.
+                        if (context.mounted) {
+                          Navigator.pop(context, (
+                            nombre: '',
+                            efectivo: '',
+                            transfer: '',
+                            desde: '',
+                            hasta: '',
+                            motivo: '',
+                            periodo: _periodo,
+                            revocada: true,
+                          ));
+                        }
+                      } catch (e) {
+                        AppLog.error('tarifas', 'revocar_fallo',
+                            d: '$e');
+                        if (mounted) {
+                          mostrarSnack(context,
+                              'No se pudo revocar la tarifa: '
+                              '${mensajeErrorAmable(e)}',
+                              significado: SignificadoChip.error);
+                        }
+                      } finally {
+                        if (mounted) {
+                          setState(() => _revocando = false);
+                        }
+                      }
+                    },
               child: const Text('Revocar',
                   style: TextStyle(color: AppColores.error))),
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
         FilledButton(
-            onPressed: () {
+            // 1.39 (G2-05): Guardar bloqueado mientras la previa
+            // del periodo carga, si su carga falló o si hay una
+            // revocación en curso (antes se podía guardar con
+            // los valores del periodo anterior).
+            onPressed: _accionesBloqueadas
+                ? null
+                : () {
               // SL-9 (G09-1): validar ANTES de cerrar; si algo
               // falla, el error se pinta dentro y lo tecleado
               // se conserva (antes el pop salía primero y el
@@ -1040,14 +1140,26 @@ class _DialogoFormularioTarifaState
 }
 
 double? _parseMonto(String raw) {
-  final t = raw.trim().replaceAll(',', '.');
-  if (t.isEmpty) return null;
-  // Autoauditoría 1.22 #2 (clase N-2): un monto no finito no es
-  // un monto (NaN pasaba la validación <= 0 de la tarifa y
-  // viajaba en su payload).
-  final v = double.tryParse(t);
-  return (v != null && v.isFinite) ? v : null;
+  if (raw.trim().isEmpty) return null;
+  // 1.39 (G2-04): el parseo es el de la casa
+  // (parseMontoEditable, negocio.dart): el punto agrupa
+  // MILES y la coma es el decimal — «1.500» vale 1500, no
+  // 1,5 CUP como salía del reemplazo ciego de comas por
+  // puntos. Vacío = «sin especial» (legítimo); un texto no
+  // vacío que no parsea devuelve null aquí, pero la
+  // validación lo distingue y lo avisa (ver
+  // errorValidacionTarifaEspecial): nunca se guarda como
+  // «sin especial» en silencio.
+  // Autoauditoría 1.22 #2 (clase N-2): un monto no finito no
+  // es un monto (parseMontoEditable ya lo exige).
+  return parseMontoEditable(raw);
 }
+
+/// 1.39 (G2-04): ¿el texto de un monto trae algo escrito que
+/// no se puede interpretar? Vacío no es ilegible: es «sin
+/// especial», una decisión legítima del dueño.
+bool _montoIlegible(String raw) =>
+    raw.trim().isNotEmpty && _parseMonto(raw) == null;
 
 String _num(double v) =>
     v == v.roundToDouble() ? '${v.toInt()}' : '$v';

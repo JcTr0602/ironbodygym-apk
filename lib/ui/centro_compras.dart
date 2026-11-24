@@ -241,25 +241,19 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
           (p['id'] as num).toInt():
               (p['suplemento_id'] as num?)?.toInt() ?? -1,
     };
-    final casaIds = <int>{
-      for (final c in clientes)
-        if (c['cuenta_casa'] == 1 || c['cuenta_casa'] == true)
-          if ((c['id'] as num?) != null) (c['id'] as num).toInt(),
-    };
     bool esAnulada(Map<String, dynamic> v) =>
         (v['anulada'] as num?)?.toInt() == 1 ||
         v['anulada'] == true ||
         (v['anulado'] as num?)?.toInt() == 1 ||
         v['anulado'] == true ||
         '${v['estado'] ?? ''}' == 'anulada';
-    bool esCasa(Map<String, dynamic> v) {
-      if ((v['casa'] as num?)?.toInt() == 1 || v['casa'] == true) {
-        return true;
-      }
-      final cid = (v['cliente_id'] as num?)?.toInt() ??
-          (v['fiado_cliente_id'] as num?)?.toInt();
-      return cid != null && casaIds.contains(cid);
-    }
+    // 1.39 (G4-01, BLOQUEANTE): las ventas a cuentas Casa SÍ
+    // entran en el Extracto — rectificación de Jc del
+    // 2026-11-23: la exención de Casa es SOLO la mensualidad
+    // y el acceso; sus ventas se cobran y suman en caja e
+    // ingresos como cualquier venta. Antes este archivo las
+    // descartaba con un predicado propio (casaIds/esCasa) y
+    // el Extracto descuadraba frente a la caja real.
     final boteDeLote = <int, int>{
       for (final l in lotes)
         if ((l['id'] as num?) != null)
@@ -286,14 +280,15 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
 
     final filas = <Map<String, dynamic>>[];
     for (final v in ventas) {
-      // P2#6: fuera anuladas y Casa (antes se fijaba 'anulada': 0
+      // P2#6: fuera anuladas (antes se fijaba 'anulada': 0
       // ignorando el origen y se sumaban).
       // ARG136-01: fuera también el fiado PENDIENTE — una
       // venta fiada sin saldar no es dinero cobrado y el
       // Extracto la sumaba al total como si lo fuera (el
       // predicado canónico esFiadoPendienteVenta, el mismo
       // que C5 aplica en filaIngresoDesdeEspejo).
-      if (esAnulada(v) || esCasa(v) || esFiadoPendienteVenta(v)) {
+      // G4-01: las ventas a Casa NO se excluyen (ver arriba).
+      if (esAnulada(v) || esFiadoPendienteVenta(v)) {
         continue;
       }
       final precio = (v['precio'] as num?)?.toDouble() ?? 0;
@@ -328,10 +323,10 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
     // ventas reversadas (ver ventasServicioSinReversos). La pista
     // de auditoría completa sigue en ServiciosScreen.
     for (final v in ventasServicioSinReversos(servicios)) {
-      // P2#6: fuera anuladas y Casa, igual que en suplementos.
+      // P2#6: fuera anuladas, igual que en suplementos.
       // ARG136-01: y fuera el fiado pendiente, igual que en
-      // suplementos.
-      if (esAnulada(v) || esCasa(v) || esFiadoPendienteVenta(v)) {
+      // suplementos. G4-01: Casa tampoco se excluye aquí.
+      if (esAnulada(v) || esFiadoPendienteVenta(v)) {
         continue;
       }
       final precio = (v['precio_unitario'] as num?)?.toDouble() ?? 0;

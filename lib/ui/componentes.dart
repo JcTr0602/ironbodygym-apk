@@ -2728,6 +2728,10 @@ class CampoTexto extends StatefulWidget {
   // PIN de Ajustes lo necesita para migrar a CampoTexto
   // sin perder su tope de 4 dígitos).
   final int? maxLength;
+  // 1.39 (G4-02): campo de solo lectura (el stock al editar
+  // un suplemento se MUESTRA pero no se toca: los cambios de
+  // inventario van por «Ajustar stock», con motivo).
+  final bool soloLectura;
 
   const CampoTexto({
     super.key,
@@ -2746,6 +2750,7 @@ class CampoTexto extends StatefulWidget {
     this.accionTexto,
     this.onSubmitted,
     this.maxLength,
+    this.soloLectura = false,
   });
 
   @override
@@ -2768,6 +2773,7 @@ class _CampoTextoState extends State<CampoTexto> {
     return TextFormField(
       controller: widget.controller,
       focusNode: widget.focusNode,
+      readOnly: widget.soloLectura,
       obscureText: widget.obscure && _oculto,
       keyboardType: widget.teclado,
       inputFormatters: widget.formateadores,
