@@ -11248,6 +11248,24 @@ class SyncEngine {
       offset = 0;
     }
 
+    // 1.39 (Argón M4A-10): la sonda QoS va ANTES de crear
+    // o medir la sesión TUS. _tusCrear/_tusOffset ya
+    // gastan red, y si un cobro está esperando, la subida
+    // pausaría en el primer chunk de todos modos — la
+    // sesión creada quedaba huérfana hasta el próximo
+    // ciclo. Misma semántica fail-closed de 137-18 que el
+    // chequeo por chunk: si la sonda falla, se pausa.
+    if (debePausarPorCobro != null) {
+      bool pausar = false;
+      try {
+        pausar = await debePausarPorCobro();
+      } catch (e) {
+        AppLog.error('sync', 'sonda_qos_fallo', d: '$e');
+        pausar = true;
+      }
+      if (pausar) throw _PausaQos();
+    }
+
     if (location == null) {
       location = await _tusCrear(objectPath, bytes.length);
       if (location == null) return null; // TUS no disponible
@@ -12839,16 +12857,28 @@ class SyncEngine {
                   await _db.countPendingOpsNoFoto() > 0);
         } on _PausaQosSimple {
           // Yunque R3-M3-2: la pausa NO es un fallo: la foto
-          // vuelve a 'retry' SIN quemar otro intento (el del
-          // claim ya contó como el intento de este ciclo) y
-          // el lote cede la red, como hace la guarda previa
-          // por archivo al inicio del bucle.
+          // vuelve a 'retry' y el lote cede la red, como hace
+          // la guarda previa por archivo al inicio del bucle.
+          // 1.39 (Argón M4A-10): además se REVIERTE el +1
+          // del claim al pausar — R3-M3-2 lo dejaba contar
+          // como «el intento de este ciclo» y la aritmética
+          // cerraba mal: 4 pausas QoS + 1 fallo real =
+          // intentos >= 5 = 'error' definitivo sin haber
+          // fallado 5 subidas.
           pausadaQos = true;
         }
         if (pausadaQos) {
           await d.update(
               'incidencias_fotos',
-              {'sync_estado': 'retry', 'reclamada_en': null},
+              {
+                'sync_estado': 'retry',
+                'reclamada_en': null,
+                // M4A-10: la pausa no consume cupo — la
+                // fila vuelve al contador que traía antes
+                // del claim de este ciclo.
+                'intentos':
+                    (f['intentos'] as num?)?.toInt() ?? 0,
+              },
               where: 'id = ?',
               whereArgs: [fid]);
           AppLog.aviso('sync', 'foto_inc_pausa_qos',
@@ -12902,6 +12932,14 @@ class SyncEngine {
               'foto_inc_http', d: 'fallo subida');
         }
       } catch (e) {
+        // 1.39 (Argón M4A-10): la sesión expirada NO se
+        // traga en este catch — _subirFotoSimple la relanza
+        // a propósito (136-07) para que la guarda
+        // (_subirFotosIncidenciasConGuarda) dispare el
+        // cierre de sesión; sin este rethrow, su handler
+        // era código muerto para esta vía y el bucle seguía
+        // marcando fotos contra la sesión muerta.
+        if (e is SessionExpired) rethrow;
         // Terra #13: respetar límite de intentos también en catch.
         final intentosCatch =
             ((f['intentos'] as num?)?.toInt() ?? 0) + 1;
