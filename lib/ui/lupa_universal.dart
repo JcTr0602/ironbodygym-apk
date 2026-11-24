@@ -126,7 +126,13 @@ List<String> recientesClientesVisiblesLupa(List<String> recientes,
   return recientes.where((r) {
     if (!r.startsWith('cliente:')) return false;
     final c = porId[r.substring(8)];
-    return c != null && !esVistaProtegida(c, esDueno: esDueno);
+    // 1.39 (G1-11, nº78 del consolidado): el ELIMINADO tampoco
+    // se pinta — su fila del espejo sobrevive (sostiene pagos
+    // anónimos) y el reciente lo resucitaba en la Lupa para
+    // cualquier rol, dueño incluido.
+    return c != null &&
+        !LocalDb.esEliminadoDe(c) &&
+        !esVistaProtegida(c, esDueno: esDueno);
   }).toList();
 }
 
@@ -255,8 +261,21 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
     case 'permisos':
       ir(const PanelPermisos());
     case 'permisos_explicados':
-      Navigator.of(context).pop();
-      mostrarPermisosExplicados(context);
+      // 1.39 (G1-05, nº75 del consolidado): la puerta estaba
+      // rota — se hacía pop() y DESPUÉS se usaba el context de
+      // la pantalla ya salida para abrir el diálogo. Se captura
+      // el Navigator ANTES del pop y el diálogo se abre con el
+      // context del propio Navigator (que sobrevive al pop:
+      // es el de la cáscara, no el de la Lupa). Con
+      // cerrarActual=false (Panel) no hay pop y se usa el
+      // context tal cual, como en admin.dart.
+      if (cerrarActual) {
+        final nav = Navigator.of(context);
+        nav.pop();
+        mostrarPermisosExplicados(nav.context);
+      } else {
+        mostrarPermisosExplicados(context);
+      }
     case 'suplementos':
       ir(const SuplementosScreen());
     case 'categorias':

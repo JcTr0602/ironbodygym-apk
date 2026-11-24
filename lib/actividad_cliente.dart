@@ -386,9 +386,14 @@ class ActividadClienteService {
   /// LocalDb al cerrar sesión.
   Future<void> purgarTodo() async {
     final claves = await _db.metasConPrefijo(_prefijo);
-    if (claves.isEmpty) return;
     final repo = _RepositorioCacheActividad(_db);
-    await repo.borrarClaves(claves);
+    // 1.39 (G1-13, nº34 del consolidado): el índice de personas
+    // retenidas (fb23_indice, con los ids de los últimos 20
+    // clientes auditados — incluidos protegidos) también se
+    // borra, y la purga ya no sale temprano cuando no hay
+    // fotos en caché: el índice puede existir sin ninguna.
+    await repo.borrarClaves(
+        [...claves, _RepositorioCacheActividad._claveIndice]);
   }
 }
 

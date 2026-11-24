@@ -305,18 +305,17 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
       vistos.add(id);
     }
   }
-  // Yunque Exhaustivo 1.35 (C-1, puerta trasera): en una consulta
-  // NUMÉRICA, el MATCH FTS de la vía por nombre no filtra por
-  // columna y un token de dígitos puede casar la columna
-  // `telefonos`: el protegido se filtra también del resultado de
-  // esta vía. (El fallback LIKE de nombre solo mira palabras del
-  // nombre y no puede casar teléfonos; el filtro es inofensivo
-  // sobre él y mantiene una sola regla.) En consultas NO
-  // numéricas el comportamiento no cambia: la fila protegida por
-  // nombre es el diseño del Directorio.
-  if (esNumerica) {
-    resultado.removeWhere((c) => esVistaProtegida(c));
-  }
+  // Yunque Exhaustivo 1.35 (C-1, puerta trasera): el MATCH FTS
+  // de la vía por nombre no filtra por columna y un token de
+  // dígitos puede casar la columna `telefonos`: el protegido se
+  // filtra también del resultado de esta vía.
+  // 1.39 (G1-01, nº30 del consolidado): la puerta deja de ser
+  // «solo si la consulta parece numérica» — una consulta MIXTA
+  // («ana 1577») o un fijo con espacios no activaba esNumerica
+  // y el FTS devolvía al protegido a un no-dueño. Regla única:
+  // el protegido se filtra SIEMPRE de esta vía (esVistaProtegida
+  // es falso para el dueño: su búsqueda no cambia).
+  resultado.removeWhere((c) => esVistaProtegida(c));
   if (resultado.length >= 5) {
     resultado.sort(compararPorNombre);
     return resultado;
@@ -348,9 +347,17 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
   ]
       .whereType<Map<String, dynamic>>()
       .where((c) => c['estado'] == 'activo')
-      // C-1: la tolerancia a typos también es vía por nombre: en
-      // consulta numérica el protegido no entra por ella.
-      .where((c) => !esNumerica || !esVistaProtegida(c))
+      // C-1 + 1.39 (G1-01): la tolerancia a typos también es vía
+      // por nombre: el protegido no entra por ella NUNCA para un
+      // no-dueño, sea la consulta numérica, mixta o de nombre.
+      .where((c) => !esVistaProtegida(c))
+      // 1.39 (G1-04, nº74 del consolidado): el fallback
+      // tipográfico MARCA sus filas como aproximadas — copia
+      // con la marca, sin tocar la fila del padrón compartida.
+      // El Directorio las pinta tras los exactos y bajo el
+      // rótulo «Coincidencias aproximadas»: un aproximado junto
+      // al cobro rápido de fila era cobrar al equivocado.
+      .map((c) => Map<String, dynamic>.of(c)..['aproximado'] = true)
       .toList();
   return [...resultado, ...resto];
 }
@@ -469,8 +476,15 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
     for (final c in await porVencer(dias: 3, activosPre: rows))
       if (c['id'] != null) (c['id'] as num).toInt(),
   };
+  // 1.39 (G1-02, nº73 del consolidado): las cuentas de prueba
+  // quedan FUERA de esta pestaña con el mismo criterio de
+  // vencenHoy/atrasados (H-08) — la base venía de clientesAlDia
+  // sin el filtro y la cuenta de prueba vigente caía en
+  // «Al día». Aplica a la base Y a la rama de pausados.
   final base = alDia
-      .where((c) => !excluidos.contains((c['id'] as num?)?.toInt()))
+      .where((c) =>
+          !esClienteDePrueba(c) &&
+          !excluidos.contains((c['id'] as num?)?.toInt()))
       .toList();
   final congelados = await _congeladosEnCurso();
   if (congelados.isEmpty) return base;
@@ -479,6 +493,7 @@ Future<List<Map<String, dynamic>>> clientesAlDiaPestana(
   };
   final pausados = rows
       .where((c) =>
+          !esClienteDePrueba(c) &&
           _enPausa(c, congelados) &&
           !idsBase.contains((c['id'] as num?)?.toInt()) &&
           !excluidos.contains((c['id'] as num?)?.toInt()))
