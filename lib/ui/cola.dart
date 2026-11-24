@@ -995,6 +995,11 @@ class _ColaScreenState extends State<ColaScreen> {
   String _resumenAuxiliares({
     required String tituloHeroe,
     required int totalPendiente,
+    // 1.39 (GD-03): las bloqueadas que se quedan DENTRO
+    // del pliegue (las que «Qué falló» no nombra) se
+    // nombran en el subtítulo: plegar no oculta lo que
+    // hay que atender.
+    int bloqueadasDentro = 0,
   }) {
     // Cierre del lote 1.35: el subtítulo NO repite las
     // cifras de error — la sync se dice una sola vez
@@ -1009,6 +1014,8 @@ class _ColaScreenState extends State<ColaScreen> {
     return [
       tituloHeroe,
       if (totalPendiente > 0) '$totalPendiente por subir',
+      if (bloqueadasDentro > 0)
+        '$bloqueadasDentro necesitan revisión',
     ].join(' · ');
   }
 
@@ -2230,6 +2237,40 @@ class _ColaScreenState extends State<ColaScreen> {
         'Faltan cambios por bajar. La tabla más atrasada es '
         '«$_tablaAtrasada».',
         style: AppTexto.cuerpo,
+      ),
+    );
+  }
+
+  /// 1.39 (GD-03): la banda del error de la última
+  /// corrida, como widget propio: salió del pliegue de
+  /// auxiliares al primer nivel (bajo el botón de
+  /// sincronizar), donde se ve sin abrir nada.
+  Widget _bandaErrorCorrida() {
+    return Container(
+      padding: const EdgeInsets.all(AppEspacio.md),
+      decoration: BoxDecoration(
+        color: AppColores.error.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        border: Border.all(
+            color: AppColores.error.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              size: 20, color: AppColores.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              // 1.33: la banda pinta el MISMO texto
+              // compuesto que el subtítulo del héroe
+              // (_textoErrorVisible), no el error crudo
+              // de detalle().
+              _textoErrorVisible ?? _det.error!,
+              style: AppTexto.secundario
+                  .copyWith(color: AppColores.error),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -3889,6 +3930,19 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosSubiendo +
         _compPendientes;
     final errorReciente = _det.error;
+    // 1.39 (GD-03): ¿el héroe ya enseña el error de
+    // corrida como su subtítulo? Solo en su tercera rama
+    // (sin fallidos y sin limbo): ahí una banda separada
+    // repetiría el mismo texto (la sync se dice una sola
+    // vez); en las demás ramas, la banda del primer nivel
+    // es la única que lo dice.
+    final heroeMuestraError = totalError == 0 &&
+        enLimbo == 0 &&
+        errorReciente != null &&
+        errorReciente.isNotEmpty;
+    final bandaErrorFuera = !heroeMuestraError &&
+        _det.error != null &&
+        _det.error!.isNotEmpty;
     // v1.0.14: tres estados claros en vez de binario ok/error
     // v1.1: icono Material en vez de emoji
     // v1.2.9+46: cinco estados (error, limbo, error reciente, pendiente, ok)
@@ -4191,6 +4245,22 @@ class _ColaScreenState extends State<ColaScreen> {
                 style: AppTexto.secundario.copyWith(
                     color: AppColores.textoSecundario(context)),
               ),
+            ],
+            // 1.39 (GD-03): la bajada atascada o atrasada
+            // y la banda del error de corrida viven AQUÍ,
+            // al primer nivel bajo el botón de sincronizar
+            // — dentro del pliegue de auxiliares eran
+            // invisibles: se trabajaba con el espejo viejo
+            // creyéndolo fresco. La banda solo sale cuando
+            // el héroe no está ya diciendo ese error como
+            // su subtítulo (bandaErrorFuera).
+            if (_atasco.nombre != null || _tablaAtrasada != null) ...[
+              const SizedBox(height: 16),
+              _tarjetaBajada(),
+            ],
+            if (bandaErrorFuera) ...[
+              const SizedBox(height: 16),
+              _bandaErrorCorrida(),
             ],
             const SizedBox(height: 16),
             // 1.32 (O2F2S, Pieza 2): puerta al Centro de
@@ -4532,7 +4602,16 @@ class _ColaScreenState extends State<ColaScreen> {
                                 Text(
                                   _resumenAuxiliares(
                                       tituloHeroe: titulo,
-                                      totalPendiente: totalPendiente),
+                                      totalPendiente: totalPendiente,
+                                      // 1.39 (GD-03): las
+                                      // bloqueadas que se
+                                      // quedan dentro se
+                                      // nombran fuera.
+                                      bloqueadasDentro:
+                                          (_bloqueadas.isNotEmpty &&
+                                                  !bloqueadasYaNombradas)
+                                              ? _bloqueadas.length
+                                              : 0),
                                   style: AppTexto.minuscula.copyWith(
                                       color: AppColores
                                           .textoSecundario(context)),
@@ -4578,45 +4657,11 @@ class _ColaScreenState extends State<ColaScreen> {
             // y desde cuándo (totales reales, no solo la lista
             // visible que tiene límite). Sin operaciones, lo dice.
             _tarjetaColaEnSencillo(),
-            // Yunque B (YB-SYNC-01/02): la bajada atascada o
-            // atrasada, con el nombre de SU tabla.
-            if (_atasco.nombre != null || _tablaAtrasada != null) ...[
-              const SizedBox(height: 16),
-              _tarjetaBajada(),
-            ],
-            const SizedBox(height: 16),
-            if (_det.error != null && _det.error!.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(AppEspacio.md),
-                decoration: BoxDecoration(
-                  color: AppColores.error
-                      .withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadio.md),
-                  border: Border.all(
-                      color: AppColores.error
-                          .withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning_amber_rounded,
-                        size: 20,
-                        color: AppColores.error),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        // 1.33: la banda pinta el MISMO
-                        // texto compuesto que el subtítulo
-                        // del héroe (_textoErrorVisible),
-                        // no el error crudo de detalle().
-                        _textoErrorVisible ?? _det.error!,
-                        style: AppTexto.secundario.copyWith(color: AppColores.error),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            // 1.39 (GD-03): la tarjeta de bajada (Yunque B,
+            // YB-SYNC-01/02) y la banda del error de corrida
+            // salieron de este pliegue al primer nivel, bajo
+            // el botón de sincronizar: aquí dentro eran
+            // invisibles con el pliegue cerrado.
             const SizedBox(height: 16),
             // v1.2.5 (D15): bloqueadas que necesitan revisión manual.
             // 1.38 (DES-BU-03): si todas las bloqueadas ya
