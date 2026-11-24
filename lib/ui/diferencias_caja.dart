@@ -173,7 +173,15 @@ class _DialogoResolverDiferenciaState
             ),
           acciones: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              // 1.39 (G15-12): mientras la resolución está en
+              // curso, «Cancelar» se desactiva: cerrar el
+              // diálogo con la resolución ya encolada dejaba
+              // la diferencia visible como abierta y el
+              // segundo intento chocaba con la guarda de
+              // duplicado del servicio.
+              onPressed: _resolviendo
+                  ? null
+                  : () => Navigator.pop(context, false),
               child: const Text('Cancelar'),
             ),
             ElevatedButton(
