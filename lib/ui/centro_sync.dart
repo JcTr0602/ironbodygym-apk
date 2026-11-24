@@ -996,6 +996,24 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
         st.pending == 0 &&
         st.enLinea != false &&
         st.hayNovedades == null;
+    // 1.39 (GD-01): rama ÁMBAR — con pendientes, sin
+    // conexión o con novedades por bajar, el icono era el
+    // check VERDE de «al día» mientras el texto decía
+    // «Faltan N por subir», «Sin conexión…» o «Hay
+    // novedades por bajar»: señal engañosa en la tarjeta
+    // que el dueño abre para fiarse. El verde queda solo
+    // para el reposo verificado.
+    final enAmbar = !corriendo &&
+        !enErrorVisible &&
+        !sinVerificar &&
+        (st.pending > 0 ||
+            st.enLinea == false ||
+            st.hayNovedades == true);
+    final iconoAmbar = st.enLinea == false
+        ? Icons.cloud_off_rounded
+        : st.hayNovedades == true
+            ? Icons.cloud_download_rounded
+            : Icons.schedule_rounded;
     // 1.35 (UI-19): el titular de la tarjeta es el
     // veredicto en lenguaje de mostrador; el detalle de
     // la fase queda debajo, como hasta ahora.
@@ -1023,7 +1041,9 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
                         ? Icons.error_outline_rounded
                         : sinVerificar
                             ? Icons.help_outline_rounded
-                            : Icons.check_circle_rounded,
+                            : enAmbar
+                                ? iconoAmbar
+                                : Icons.check_circle_rounded,
                 color: corriendo
                     ? AppColores.info
                     : enErrorVisible
@@ -1032,7 +1052,11 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
                             // (1.36 H-B4 136-896) «sin
                             // verificar» en neutro.
                             ? AppColores.textoSecundario(context)
-                            : AppColores.exito,
+                            : enAmbar
+                                // 1.39 (GD-01): ámbar de
+                                // atención, no verde.
+                                ? AppColores.alerta
+                                : AppColores.exito,
               ),
               const SizedBox(width: 8),
               Expanded(
