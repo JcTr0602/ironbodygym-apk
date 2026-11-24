@@ -15,6 +15,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
+import 'package:workmanager/workmanager.dart';
 import 'localdb.dart';
 import 'app_log.dart';
 import 'auth.dart';
@@ -223,6 +224,14 @@ enum ResultadoVinculacion { vinculada, superada, espejoSinEntidad }
 class FotosColaService {
   FotosColaService._();
   static final FotosColaService instance = FotosColaService._();
+
+  /// 1.39 (fotos-inscripción, T3): gancho del despertador de
+  /// diferidas — en producción es null y
+  /// [_programarDespertadorDiferidas] registra el one-off
+  /// real de WorkManager; los tests lo sustituyen para
+  /// observar la programación sin canal de plataforma.
+  @visibleForTesting
+  static Future<void> Function(Duration espera)? despertadorParaTest;
 
   /// v1.3.3 (Argón): lee user_id/telegram_id sin romper si procesarCola()
   /// corre en el isolate del Foreground Service o en un test donde
@@ -628,6 +637,12 @@ class FotosColaService {
     // por problemas del op padre, escritas por el código anterior).
     await _descartarHuerfanasViejas(db);
 
+    // 1.39 (fotos-inscripción, T1): barrido de vencimiento
+    // del candado de red — las fotos cuya op padre lleve
+    // >24 h sin llegar a 'aplicada' pasan a 'error'
+    // visible con su causa (ver _vencerCandadosInscripcion).
+    await _vencerCandadosInscripcion(db);
+
     // 1.35 (SP-01): red de autocura — fotos 'completada' cuyo
     // espejo no enlaza ninguna foto vuelven a 'pendiente' para
     // vincular de verdad. Dentro del lease: un solo worker barre.
@@ -990,6 +1005,16 @@ class FotosColaService {
             continue;
           }
           if (estadoPadre != 'aplicada') {
+            // 1.39 (fotos-inscripción, T1): el diferimiento
+            // de +2 min se mantiene, pero ya NO es eterno:
+            // el barrido _vencerCandadosInscripcion, al
+            // inicio de cada ciclo, pasa a 'error' visible
+            // las filas cuyo padre lleve >24 h sin llegar
+            // a 'aplicada'. El barrido vive fuera de esta
+            // rama porque con el padre en 'pendiente' o
+            // 'enviada' la Regla de Hierro corta el ciclo
+            // antes de llegar aquí — la rama sola no
+            // cubriría esos estados.
             debugPrint(
                 '[Fotos] Lock: el op $fotoOpUuid está en $estadoPadre, la foto espera.');
             await db.update(
@@ -1374,7 +1399,77 @@ class FotosColaService {
         [workerId],
       );
     }
+    // 1.39 (fotos-inscripción, T3): si el ciclo deja filas
+    // diferidas (candado, backoff de red, gracia B-17), se
+    // deja puesto su despertador — ver el método.
+    await _programarDespertadorDiferidas(db);
     return subidas;
+  }
+
+  /// 1.39 (fotos-inscripción, T3): DESPERTADOR propio de
+  /// las diferidas. Hasta la 1.38, una fila diferida
+  /// (candado +2 min, backoff de red, gracia de huérfana
+  /// +2 h) solo volvía a intentarse si OTRO ciclo corría
+  /// tras su vencimiento — y los ciclos son escasos: el
+  /// Foreground Service se detiene en cuanto nada es
+  /// «reclamable» (una fila en backoff no lo es) y nadie
+  /// lo despertaba al vencer; quedaban el timer de UI de
+  /// 60 min y la periódica de 1 h, que en horario de gym
+  /// la Regla de Hierro cerraba casi siempre (informe
+  /// 139_fotos_lentas §3-T3: drenajes en ráfaga de
+  /// madrugada, esperas de 8-55 h). Ahora, al cerrar cada
+  /// ciclo que tuvo el lease, se registra un one-off de
+  /// WorkManager para el vencimiento MÁS TEMPRANO entre
+  /// las filas 'pendiente' con diferimiento futuro: al
+  /// vencer, el dispatcher de fondo corre el push y la
+  /// fila se reclama en su hora, sin depender de que la
+  /// cola de ops esté vacía en el instante exacto de un
+  /// ciclo ajeno. ExistingWorkPolicy.update: reprogramar
+  /// en cada ciclo no duplica despertadores. La Regla de
+  /// Hierro no se toca: el ciclo despertado la reaplica
+  /// por iteración como cualquier otro.
+  Future<void> _programarDespertadorDiferidas(Database db) async {
+    try {
+      // SA-04: el vencimiento se compara por epoch
+      // (instante), no como texto ISO (doctrina del
+      // archivo).
+      final r = await db.rawQuery(
+          "SELECT MIN(CAST(strftime('%s', proximo_intento_en) "
+          "AS INTEGER)) AS prox FROM fotos_cola "
+          "WHERE estado = 'pendiente' AND intentos < 5 "
+          "AND proximo_intento_en IS NOT NULL");
+      final prox = (r.first['prox'] as num?)?.toInt();
+      if (prox == null) return; // nada diferido: sin despertador
+      final ahoraEpoch =
+          ahoraUtcReal().millisecondsSinceEpoch ~/ 1000;
+      final esperaSeg = prox - ahoraEpoch;
+      if (esperaSeg <= 0) {
+        // Ya venció: es reclamable y la reclaman los
+        // ciclos normales (FGS/timer); un despertador en
+        // el pasado no aporta.
+        return;
+      }
+      final espera = Duration(seconds: esperaSeg);
+      final gancho = despertadorParaTest;
+      if (gancho != null) {
+        await gancho(espera);
+        return;
+      }
+      await Workmanager().registerOneOffTask(
+        'ironbody-fotos-despertador',
+        'subirPendientes',
+        initialDelay: espera,
+        constraints: Constraints(networkType: NetworkType.connected),
+        existingWorkPolicy: ExistingWorkPolicy.update,
+      );
+      AppLog.info('fotos', 'despertador_diferidas',
+          d: 'one-off en ${espera.inMinutes} min para el '
+              'vencimiento más temprano');
+    } catch (_) {
+      // Sin segundo plano no se rompe nada: quedan el
+      // timer de 60 min, la periódica de 1 h y el próximo
+      // uso de la app, como hasta ahora.
+    }
   }
 
   /// v1.2.9: sube una foto real vía TUS/PUT. Correcciones Gemini:
@@ -1698,6 +1793,80 @@ class FotosColaService {
     await db.delete('fotos_cola', where: 'id = ?', whereArgs: [id]);
     AppLog.info('fotos', 'huerfana_descartada',
         d: 'id=$id motivo=$motivo');
+  }
+
+  /// 1.39 (fotos-inscripción, T1): VENCIMIENTO del candado
+  /// de red de la foto de inscripción. Hasta la 1.38, si
+  /// la op padre no llegaba a 'aplicada' — 'enviada' con
+  /// la confirmación perdida, 'necesita_revision'
+  /// esperando decisión, ciclo de 'error', o simplemente
+  /// 'pendiente' sin enviar — la foto se difería +2 min
+  /// PARA SIEMPRE: sin quemar intentos, sin fecha límite
+  /// y sin avisar (informe 139_fotos_lentas §3-T1: 10 de
+  /// 12 fotos de inscripción tardaron >8 h o no
+  /// completaron en 7 días). Este barrido corre al
+  /// inicio de cada ciclo, dentro del lease y ANTES del
+  /// bucle: con el padre en 'pendiente'/'enviada' la
+  /// Regla de Hierro corta el ciclo antes de que la rama
+  /// del candado pueda siquiera mirar la foto, así que
+  /// el vencimiento no puede vivir solo en esa rama.
+  /// Como el ramal gemelo del espejo sin entidad (24 h →
+  /// 'error' visible), la fila pasa a 'error' con su
+  /// causa en ultimo_error — la Cola la traduce con
+  /// fraseErrorFoto — y el reintento manual la revive si
+  /// el padre ya se aplicó. SP-01 intacto: jamás se sube
+  /// ni se completa sin la confirmación; lo que cambia
+  /// es que esperar deja de ser infinito y mudo. La edad
+  /// se mide desde la op padre (creada_ts; respaldo: el
+  /// creado_en de la fila); sin evidencia de edad no se
+  /// vence (al lado seguro, como B-17/B-20). El padre
+  /// AUSENTE no entra aquí: es el ramal B-17, con su
+  /// propia gracia. El 'rechazada' tampoco: su descarte
+  /// como huérfana ya lo hace la rama del candado.
+  Future<void> _vencerCandadosInscripcion(Database db) async {
+    try {
+      final filas = await db.rawQuery(
+          "SELECT f.id AS id, f.creado_en AS f_creada, "
+          "o.creada_ts AS o_creada, o.estado AS o_estado "
+          "FROM fotos_cola f "
+          "JOIN ops_queue o ON o.op_uuid = f.op_uuid "
+          "WHERE f.estado = 'pendiente' "
+          "AND (f.cliente_id IS NULL OR f.cliente_id = '') "
+          "AND (f.suplemento_id IS NULL OR f.suplemento_id = '') "
+          "AND o.tipo NOT IN ('foto', 'foto_suplemento') "
+          "AND o.estado NOT IN ('aplicada', 'rechazada')");
+      for (final fila in filas) {
+        final creada =
+            DateTime.tryParse('${fila['o_creada'] ?? ''}') ??
+                DateTime.tryParse('${fila['f_creada'] ?? ''}');
+        if (creada == null ||
+            ahoraHabana().difference(creada) <=
+                const Duration(hours: 24)) {
+          continue;
+        }
+        final aError = await db.update(
+          'fotos_cola',
+          {
+            'estado': 'error',
+            'ultimo_error':
+                'La inscripción sigue sin confirmarse '
+                    'en el servidor',
+            'actualizado_en': isoHabana(ahoraHabana()),
+          },
+          where: "id = ? AND estado = 'pendiente'",
+          whereArgs: [fila['id']],
+        );
+        if (aError == 1) {
+          AppLog.error('fotos', 'candado_inscripcion_vencido',
+              d: 'id=${fila['id']} padre=${fila['o_estado']}: '
+                  '>24 h sin llegar a aplicada; a error '
+                  'visible');
+        }
+      }
+    } catch (e) {
+      // El barrido nunca tumba el ciclo de fotos.
+      AppLog.error('fotos', 'vencimiento_candado_fallo', d: '$e');
+    }
   }
 
   /// v1.13.0 (G5): barrido de huérfanas VIEJAS escritas por el código
