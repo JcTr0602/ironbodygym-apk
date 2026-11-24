@@ -162,4 +162,45 @@ void main() {
             'su lista no enseña');
     expect(sinAmbos['transferencia'], 300);
   });
+
+  test('H2-04 puro: un CONGELADO con el mismo carnet '
+      'bloquea la recuperación de la Papelera', () {
+    final clientes = <Map<String, dynamic>>[
+      {'id': 2, 'estado': 'congelado', 'carnet': '95010112345'},
+      {'id': 3, 'estado': 'inactivo', 'carnet': '95010112345'},
+    ];
+    expect(otroActivoConMismoCarnet(clientes, 7, '95010112345'),
+        isTrue,
+        reason: 'el congelado sigue VIVO: su carnet está '
+            'ocupado y al descongelar habría dos fichas '
+            'vigentes con el mismo carnet');
+    expect(
+        otroActivoConMismoCarnet([clientes[1]], 7, '95010112345'),
+        isFalse,
+        reason: 'el inactivo de la Papelera no bloquea');
+  });
+
+  test('H2-04 vivo: hayOtroActivoConCarnet también mira '
+      'a los congelados del espejo', () async {
+    final db = await _abrirDbVacia();
+    await _espejo(db, 'clientes', 2, {
+      'id': 2,
+      'nombre': 'Congelado',
+      'estado': 'congelado',
+      'carnet': '95010112345',
+    });
+    await _espejo(db, 'clientes', 3, {
+      'id': 3,
+      'nombre': 'En Papelera',
+      'estado': 'inactivo',
+      'carnet': '96020254321',
+    });
+    expect(await hayOtroActivoConCarnet(7, '95010112345'), isTrue,
+        reason: 'el barrido vivo no puede limitarse a '
+            '_activos(): el congelado no está en ese conjunto '
+            'y su carnet sigue ocupado');
+    expect(await hayOtroActivoConCarnet(7, '96020254321'), isFalse,
+        reason: 'solo hay un inactivo con ese carnet: no '
+            'bloquea');
+  });
 }

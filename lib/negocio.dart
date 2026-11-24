@@ -654,12 +654,17 @@ bool filaVivaSigueEnPapelera(Map<String, dynamic>? viva) {
   return '${viva['estado'] ?? ''}' == 'inactivo';
 }
 
-/// 1.39 (G7-03, nº 45): ¿ya existe OTRO cliente ACTIVO con el
-/// mismo carnet normalizado (valor completo)? Reactivar al de
-/// la Papelera en ese caso crearía dos fichas activas con el
-/// mismo carnet y pisaría al titular en la unicidad del
-/// servidor. Carnet vacío no bloquea (no hay identificador que
-/// duplicar). PURO.
+/// 1.39 (G7-03, nº 45): ¿ya existe OTRO cliente VIGENTE con
+/// el mismo carnet normalizado (valor completo)? Reactivar
+/// al de la Papelera en ese caso crearía dos fichas vigentes
+/// con el mismo carnet y pisaría al titular en la unicidad
+/// del servidor. Carnet vacío no bloquea (no hay
+/// identificador que duplicar). PURO.
+/// 1.39 (Hydrogen H2-04, confirmado en adjudicación):
+/// «vigente» incluye al CONGELADO — su membresía está en
+/// pausa, no dada de baja: su carnet sigue ocupado y al
+/// descongelar habría dos fichas activas con el mismo
+/// carnet. La redacción original solo contaba 'activo'.
 bool otroActivoConMismoCarnet(
     List<Map<String, dynamic>> clientes, int id, String? carnet) {
   final dc = (carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '');
@@ -668,19 +673,32 @@ bool otroActivoConMismoCarnet(
     if ((c['id'] as num?)?.toInt() == id) continue;
     if (esClienteEliminado(c)) continue;
     final est = c['estado'];
-    if (!(est == 'activo' || est == null)) continue;
+    if (!(est == 'activo' || est == 'congelado' || est == null)) {
+      continue;
+    }
     if (carnetDigitosDe(c) == dc) return true;
   }
   return false;
 }
 
 /// 1.39 (G7-03, nº 45): barrido vivo para la Papelera — relee
-/// el padrón activo y dice si otro activo ya lleva [carnet].
+/// el padrón vigente y dice si otro vigente ya lleva
+/// [carnet].
+/// 1.39 (Hydrogen H2-04): el barrido mira activos Y
+/// congelados; con solo _activos() el congelado ni siquiera
+/// llegaba a la función pura. _activos() no se toca: su
+/// significado («solo estado activo») manda en todo el
+/// padrón.
 Future<bool> hayOtroActivoConCarnet(int id, String? carnet) async {
   if ((carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '').isEmpty) {
     return false;
   }
-  return otroActivoConMismoCarnet(await _activos(), id, carnet);
+  final vigentes = <Map<String, dynamic>>[
+    ...await _activos(),
+    ...await LocalDb.instance
+        .mirrorPorEstado('clientes', 'congelado'),
+  ];
+  return otroActivoConMismoCarnet(vigentes, id, carnet);
 }
 
 /// Últimos pagos de un cliente (del espejo `pagos`).
