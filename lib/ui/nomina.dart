@@ -173,7 +173,17 @@ class _NominaScreenState extends State<NominaScreen> {
     // sigue siendo instantánea, que es el objetivo del pre-cálculo.
     final clientesPagados = desdeCache
         ? cache.clientes
-        : await NominaPrecalc.instance.asegurar(pref);
+        : await NominaPrecalc.instance.asegurarSeguro(pref);
+    // 1.39 (Argón M5-02, BLOQUEANTE): null = la lectura del
+    // conteo FALLÓ (no es «nadie pagó»): no se compone
+    // ninguna cifra — el error sube a _cargar, que pinta
+    // EstadoError con reintento, en vez del «0 clientes ·
+    // NETO: 0» mudo de antes.
+    if (clientesPagados == null) {
+      throw StateError(
+          'No se pudo leer el conteo de clientes que pagaron '
+          'el mes.');
+    }
     if (mounted) {
       // La pantalla pudo cerrarse durante los awaits que
       // siguen: la guarda previa al setState está más abajo
@@ -1546,7 +1556,26 @@ class _NominaScreenState extends State<NominaScreen> {
                     // el camino con migración. Si la persona ya
                     // no está en la foto fresca, no se liquida
                     // nada y se avisa: jamás liquidar a ciegas.
-                    final fotoF = await fotoNominaMes(pref);
+                    // 1.39 (Argón M5-02): si la foto fresca no
+                    // se puede armar (fallo de lectura
+                    // señalado por fotoNominaMes), no se
+                    // liquida a ciegas: el mismo aviso que
+                    // cuando la persona ya no está en la foto.
+                    final FotoNominaMes fotoF;
+                    try {
+                      fotoF = await fotoNominaMes(pref);
+                    } catch (e) {
+                      AppLog.error('nomina',
+                          'liquidar_foto_fallo',
+                          d: '$e');
+                      if (mounted) {
+                        mostrarSnack(context,
+                            'No se pudo recalcular la nómina '
+                            'de ${persona.nombre}: inténtalo de nuevo',
+                            significado: SignificadoChip.error);
+                      }
+                      return;
+                    }
                     final personaF = fotoF.personas[ent];
                     final libroF = fotoF.libroMes[ent];
                     if (personaF == null) {

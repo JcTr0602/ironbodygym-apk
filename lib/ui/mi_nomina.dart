@@ -225,9 +225,19 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     final pref = NominaCalc.prefMesActual();
     // #6 (Argón nómina): refrescar el pre-cálculo antes de
     // componer (igual que la pantalla del dueño).
-    await NominaPrecalc.instance.asegurar(pref);
+    // 1.39 (Argón M5-02, BLOQUEANTE): por la vía SEGURA —
+    // un fallo de lectura del conteo ya no se puentea a
+    // «0 clientes»: sube y _cargar pinta el error con
+    // reintento, como en la pantalla del dueño.
+    final conteoSeguro =
+        await NominaPrecalc.instance.asegurarSeguro(pref);
+    if (conteoSeguro == null) {
+      throw StateError(
+          'No se pudo leer el conteo de clientes que pagaron '
+          'el mes.');
+    }
     final tid = AuthService().telegramId;
-    final clientesPagados = await NominaCalc.clientesQuePagaronElMes(pref);
+    final clientesPagados = conteoSeguro;
     final tarifa = await PerfilService.instance.getPagoEntrenador();
     var dosis = 0;
     var comision = 0.0;
@@ -297,8 +307,16 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       final conteoPorMes = <String, int>{};
       var mesCadena = primero;
       while (mesCadena.compareTo(pref) <= 0) {
-        final n =
-            await NominaCalc.clientesQuePagaronElMes(mesCadena);
+        // 1.39 (Argón M5-02): también por la vía segura —
+        // un conteo de la cadena ilegible marca el libro
+        // como parcial (el catch de este bloque) en vez de
+        // entrar como un 0 fingido en el bruto del mes.
+        final n = await NominaCalc.clientesQuePagaronElMesSeguro(
+            mesCadena);
+        if (n == null) {
+          throw StateError(
+              'No se pudo leer el conteo de $mesCadena.');
+        }
         conteoPorMes[mesCadena] = n;
         brutoPorMes[mesCadena] = n * tarifa.toDouble();
         mesCadena = mesSiguiente(mesCadena);

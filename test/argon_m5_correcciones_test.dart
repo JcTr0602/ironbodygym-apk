@@ -10,7 +10,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/adelantos.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/nomina_calc.dart';
 import 'package:ironbody_gym/nomina_foto.dart';
+import 'package:ironbody_gym/nomina_precalc.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -127,6 +129,68 @@ void main() {
       // 2000 (bruto 0): el snapshot nacería con el fantasma.
       expect(libroMes!.adelantos, 0);
       expect(libroMes.deudaSaliente, 0);
+    });
+  });
+
+  group('M5-02 la vía segura del conteo no puentea el fallo', () {
+    test('camino sano: asegurarSeguro devuelve el conteo real',
+        () async {
+      await _abrirDbVacia();
+      final pref = NominaCalc.prefMesActual();
+      final d = await LocalDb.instance.db;
+      await d.insert('pagos', {
+        'id': 1,
+        'data': jsonEncode({
+          'id': 1,
+          'cliente_id': 10,
+          'fecha': '$pref-15',
+          'periodo': 'mensual',
+          'monto': 2000,
+        }),
+        'sync_seq': 1,
+        'fecha': '$pref-15',
+        'cliente_id': 10,
+        'telegram_user_id': 111,
+        'metodo': 'efectivo',
+      });
+      expect(await NominaPrecalc.instance.asegurarSeguro(pref), 1);
+      expect(await NominaPrecalc.instance.asegurar(pref), 1);
+    });
+
+    test(
+        'espejo de pagos ilegible: asegurarSeguro devuelve null '
+        '(asegurar sigue devolviendo el 0 de pantalla)', () async {
+      await _abrirDbVacia();
+      final pref = NominaCalc.prefMesActual();
+      final d = await LocalDb.instance.db;
+      await d.execute('DROP TABLE pagos');
+      // Sin la corrección no existía vía segura: la pantalla
+      // componía con el 0 puenteado.
+      expect(await NominaPrecalc.instance.asegurarSeguro(pref),
+          isNull);
+      expect(await NominaPrecalc.instance.asegurar(pref), 0);
+    });
+
+    test('usuarios_apk corrupto: fotoNominaMes SEÑALA el fallo',
+        () async {
+      await _abrirDbVacia();
+      await LocalDb.instance
+          .setMeta('usuarios_apk', '{json roto');
+      // Sin la corrección: la foto salía con las personas
+      // vacías, en silencio.
+      await expectLater(fotoNominaMes('2026-10'),
+          throwsA(isA<StateError>()));
+    });
+
+    test('espejo de servicios ilegible: fotoNominaMes lo SEÑALA',
+        () async {
+      await _abrirDbVacia();
+      final d = await LocalDb.instance.db;
+      await d.execute('DROP TABLE servicio_ventas');
+      // Sin la corrección: la foto salía con las comisiones a
+      // cero, en silencio.
+      await expectLater(fotoNominaMes('2026-10'),
+          throwsA(isA<StateError>()));
     });
   });
 }

@@ -233,7 +233,18 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
         usuariosApk.add(Map<String, dynamic>.from(u as Map));
       }
     }
-  } catch (_) {}
+  } catch (_) {
+    // 1.39 (Argón M5-02, BLOQUEANTE): un FALLO de lectura o de
+    // parseo ya no se degrada a «sin usuarios» en silencio —
+    // la foto salía con las personas vacías y los netos en
+    // cero sin ninguna señal. Se SEÑALA con un error y cada
+    // llamador enseña el suyo (la pantalla de Nómina, su
+    // EstadoError con reintento). La AUSENCIA del meta (aún
+    // no descargado) no es un fallo: la lista vacía sigue
+    // siendo la respuesta honesta a «todavía no hay datos».
+    throw StateError(
+        'No se pudo leer la lista de usuarios de la app.');
+  }
   Set<int>? cuentasCasaPre;
   try {
     cuentasCasaPre = await LocalDb.instance.idsCuentasCasa();
@@ -254,6 +265,16 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
   try {
     ventasServ =
         await LocalDb.instance.allMirror('servicio_ventas');
+  } catch (_) {
+    // 1.39 (Argón M5-02, BLOQUEANTE): el espejo de ventas
+    // ilegible ya no se degrada a «sin comisiones» en
+    // silencio (la nómina salía con la comisión a cero sin
+    // ninguna señal): se SEÑALA con un error, como el fallo
+    // de usuarios_apk de arriba.
+    throw StateError(
+        'No se pudo leer el espejo de ventas de servicios.');
+  }
+  try {
     final miTid = AuthService().telegramId;
     // Fix 1.15 (caso 2026-10-27): iterar también a quienes
     // GANARON comisión, no solo a quienes registraron. El
@@ -288,8 +309,9 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
       if (tid == miTid) comisionDosis['mi'] = r;
     }
   } catch (_) {
-    // Sin espejo de servicios (BD vieja): la nómina clásica
-    // no se rompe por esto.
+    // El CÁLCULO sobre la lista ya leída no rompe la foto
+    // (la lectura en sí se señala arriba, M5-02): sin
+    // comisiones calculadas, la nómina clásica sigue.
   }
   // v1.8.0: adelantos — libro corrido hasta el mes en curso.
   // El bruto de cada mes sale de la MISMA definición de

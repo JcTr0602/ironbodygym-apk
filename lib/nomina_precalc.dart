@@ -36,7 +36,7 @@ class NominaPrecalc {
   NominaPrecalc._();
   static final NominaPrecalc instance = NominaPrecalc._();
 
-  final _enCurso = <String, Future<int>>{};
+  final _enCurso = <String, Future<({int n, bool fiable})>>{};
 
   /// Huella de los insumos de nómina sobre la tabla espejo `pagos`.
   /// COUNT + SUM(sync_seq) + SUM(cliente_id) + MAX(id) detectan
@@ -286,6 +286,31 @@ class NominaPrecalc {
     }
     final cache = await leer(pref);
     if (cache != null && cache.fresco) return cache.clientes;
+    return (await _recalculoCompartido(pref)).n;
+  }
+
+  /// 1.39 (Argón M5-02, BLOQUEANTE): como [asegurar] pero SIN
+  /// puentear el triestado del conteo: devuelve null cuando la
+  /// lectura real FALLÓ (espejo ilegible), para que la pantalla
+  /// enseñe su error con reintento en vez de componer la
+  /// nómina con «0 clientes · NETO: 0». Un 0 real (nadie pagó)
+  /// devuelve 0, no null. La caché fresca solo se sirve si la
+  /// escribió un recálculo fiable (los fallidos nunca cachean).
+  Future<int?> asegurarSeguro(String pref) async {
+    if (pref != NominaCalc.prefMesActual()) {
+      return NominaCalc.clientesQuePagaronElMesSeguro(pref);
+    }
+    final cache = await leer(pref);
+    if (cache != null && cache.fresco) return cache.clientes;
+    final r = await _recalculoCompartido(pref);
+    return r.fiable ? r.n : null;
+  }
+
+  /// El recálculo serializado por mes (compartido por
+  /// [asegurar] y [asegurarSeguro]): llamadas simultáneas
+  /// comparten el cálculo.
+  Future<({int n, bool fiable})> _recalculoCompartido(
+      String pref) {
     final enCurso = _enCurso[pref];
     if (enCurso != null) return enCurso;
     final f = _recalcular(pref).whenComplete(() {
@@ -298,7 +323,13 @@ class NominaPrecalc {
     return f;
   }
 
-  Future<int> _recalcular(String pref) async {
+  /// Recalcula el conteo del mes. Nunca lanza. `fiable` dice
+  /// si la cifra salió de la vía segura (clientesQuePagaron-
+  /// ElMesSeguro): los caminos de respaldo (la lectura falló o
+  /// el espejo no se asentó en 3 intentos) devuelven la cifra
+  /// de pantalla con fiable == false, para que
+  /// [asegurarSeguro] pueda NO servirla como buena.
+  Future<({int n, bool fiable})> _recalcular(String pref) async {
     // Nunca lanza: asegurar() se llama también sin await desde el
     // home, y un error de BD aquí no debe convertirse en una
     // excepción asíncrona sin manejar (auditoría del código, terra).
@@ -311,8 +342,12 @@ class NominaPrecalc {
         if (n == null) {
           // Error de lectura: NO se cachea nada (un 0 por error
           // quedaría pegado como cifra "fresca" hasta que cambiara
-          // la tabla pagos). Se devuelve el cálculo de pantalla.
-          return await NominaCalc.clientesQuePagaronElMes(pref);
+          // la tabla pagos). Se devuelve el cálculo de pantalla,
+          // marcado NO fiable (M5-02).
+          return (
+            n: await NominaCalc.clientesQuePagaronElMes(pref),
+            fiable: false
+          );
         }
         final h2 = await huella();
         if (h1 == h2) {
@@ -331,13 +366,18 @@ class NominaPrecalc {
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
           } catch (_) {}
-          return n;
+          return (n: n, fiable: true);
         }
       }
     } catch (_) {}
     // Espejo inestable (sync escribiendo sin parar) o error de
     // lectura: no se guarda nada; se devuelve el cálculo vivo para
-    // no mostrar una cifra vieja como si fuera fresca.
-    return NominaCalc.clientesQuePagaronElMes(pref);
+    // no mostrar una cifra vieja como si fuera fresca. La cifra
+    // de respaldo NO es fiable (M5-02): asegurarSeguro la
+    // convierte en null y la pantalla enseña su error.
+    return (
+      n: await NominaCalc.clientesQuePagaronElMes(pref),
+      fiable: false
+    );
   }
 }
