@@ -4321,12 +4321,35 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.25 T116 (F1-10): destino y color por la MISMA
       // urgencia que usa el módulo de Vencimientos — antes
       // la tira abría siempre «-30d» aunque todo fuera +30d.
-      final urg = urgenciaVencimientos(
-          atrasLeve: _atras - _atras30, atras30: _atras30);
-      filas.add((icono: Icons.schedule_rounded,
-          texto: 'Atrasados', conteo: _atras, color: urg.color,
-          ir: () => MarcoNav.irAClientes(DestinoClientes(
-              segmento: 'vencimientos', tabListas: urg.tabInicial))));
+      // 1.39 (Hydrogen H-06, adjudicado): la cifra ya NO
+      // anuncia el total (leves +30d) aterrizando en UNA
+      // pestaña: con ambos grupos presentes, la primera
+      // vista escondía parte de lo contado. El segmento se
+      // parte por urgencia — un segmento por grupo, con su
+      // conteo y su pestaña (el mismo vocabulario de las
+      // pestañas de Listas); cada grupo en cero no pinta
+      // segmento (regla de cero de la casa). El oráculo
+      // urgenciaVencimientos sigue mandando en el color de
+      // cada grupo y en el Dashboard, que no se toca.
+      final leves = _atras - _atras30;
+      if (leves > 0) {
+        final urg = urgenciaVencimientos(
+            atrasLeve: leves, atras30: 0);
+        filas.add((icono: Icons.schedule_rounded,
+            texto: 'Atrasados -30d', conteo: leves, color: urg.color,
+            ir: () => MarcoNav.irAClientes(DestinoClientes(
+                segmento: 'vencimientos',
+                tabListas: urg.tabInicial))));
+      }
+      if (_atras30 > 0) {
+        final urg = urgenciaVencimientos(
+            atrasLeve: 0, atras30: _atras30);
+        filas.add((icono: Icons.schedule_rounded,
+            texto: 'Atrasados +30d', conteo: _atras30, color: urg.color,
+            ir: () => MarcoNav.irAClientes(DestinoClientes(
+                segmento: 'vencimientos',
+                tabListas: urg.tabInicial))));
+      }
     }
     if (_cumpleHoy > 0) {
       filas.add((icono: Icons.cake_rounded,
