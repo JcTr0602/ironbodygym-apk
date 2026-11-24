@@ -1067,6 +1067,9 @@ class _ListasScreenState extends State<ListasScreen>
       final c = cadena[j];
       final id = (c['id'] as num?)?.toInt() ?? 0;
       if (_avisados.contains(id)) continue;
+      // 1.39 (G1-09): la pasada salta a la Casa y a los
+      // pausados — no son avisables.
+      if (esCuentaCasa(c) || _pausados.contains(id)) continue;
       if (_movilCliente(c) == null) {
         _pasadaSinTelefono.putIfAbsent(
             id, () => '${c['nombre'] ?? 'Cliente'}');
@@ -1473,6 +1476,12 @@ class _ListasScreenState extends State<ListasScreen>
   }
 
   Future<bool> _abrirWhatsapp(Map<String, dynamic> c) async {
+    // 1.39 (G1-09): ni la Casa ni un pausado reciben aviso de
+    // vencimiento por WhatsApp, venga la llamada de donde venga.
+    if (esCuentaCasa(c) ||
+        _pausados.contains((c['id'] as num?)?.toInt())) {
+      return false;
+    }
     final movil = _movilCliente(c);
     if (movil == null) return false;
     // 1.36 (136-251): la plantilla es la ÚNICA de la casa
@@ -1534,6 +1543,10 @@ class _ListasScreenState extends State<ListasScreen>
       {bool enPasada = false}) async {
     final c = rows[idx];
     final id = (c['id'] as num?)?.toInt() ?? 0;
+    // 1.39 (G1-09): la cadena de avisos tampoco toca a la Casa
+    // ni a un pausado (defensa en profundidad tras quitar la
+    // campana de sus filas de «Al día»).
+    if (esCuentaCasa(c) || _pausados.contains(id)) return;
     // v1.2.4 (C7): avisar por WhatsApp con el mensaje ya
     // escrito si tiene teléfono.
     final via = await _elegirAviso(c);
@@ -1810,6 +1823,14 @@ class _ListasScreenState extends State<ListasScreen>
           final listaCadena = enCola ? cola : rows;
           final iCadena = enCola ? i - rows.length - 1 : i;
           final id = (c['id'] as int?) ?? 0;
+          // 1.39 (G1-09, nº77 del consolidado): en «Al día»,
+          // la fila de la Casa (nunca paga mensualidad) y la
+          // del pausado (su vencimiento no corre) NO llevan
+          // campana de aviso ni cobro rápido: avisar de
+          // vencida a un congelado y cobrar a la Casa son
+          // acciones imposibles.
+          final sinAccionesVencimiento = pestana == 4 &&
+              (esCuentaCasa(c) || _pausados.contains(id));
           // L2 (estéticas 1.19): la fila avisada lleva acento
           // verde en el borde izquierdo.
           // D-08 (1.21): avisado sale del conjunto precargado,
@@ -1885,7 +1906,9 @@ class _ListasScreenState extends State<ListasScreen>
             onLongPress: AuthService().isOwner
                 ? () => _menuAccesoLista(c)
                 : null,
-            trailing: Row(
+            trailing: sinAccionesVencimiento
+                ? null
+                : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Botón avisar (toggle)
