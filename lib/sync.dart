@@ -1704,6 +1704,33 @@ class SyncEngine {
     'update_cliente_sensible',
     'regalar_mes',
     'regalar_mes_cumpleanos',
+    // 1.39 (Argón M4A-03): mutaciones de cliente que faltaban
+    // — tipos válidos en el servidor (CHECK vivo de
+    // sync_ops.tipo y puente) cuyo rechazo dejaba la pintura
+    // optimista sin NINGÚN remedio: ni reversión determinista
+    // ni pull protegido.
+    'cuenta_casa',
+    'set_cliente_protegido',
+    'eliminar_cliente',
+    'regalar_dias_premio',
+  };
+
+  /// 1.39 (Argón M4A-03): subconjunto de
+  /// [_tiposMutacionClienteExistente] cuyo rechazo (o muerte
+  /// en revisión) exige además la re-descarga FORZADA de
+  /// clientes. El pull protegido es un delta por sync_seq y
+  /// el manifiesto completo devuelve h=NULL para
+  /// sync_clientes (la vista enmascara por rol: no hay hash
+  /// de contenido honesto), así que una fila divergente con
+  /// el mismo seq es invisible para ambos — sin la
+  /// re-descarga desde 0, la divergencia es PERMANENTE
+  /// (patrón Missail; el precedente es la restauración de
+  /// suplementos de eliminar_suplemento).
+  static const Set<String> _tiposMutacionClienteRedescargaForzada = {
+    'cuenta_casa',
+    'set_cliente_protegido',
+    'eliminar_cliente',
+    'regalar_dias_premio',
   };
 
   /// Se llama cuando el servidor rechaza la sesión (401).
@@ -6183,6 +6210,14 @@ class SyncEngine {
         if (_tiposMutacionClienteExistente.contains('${op['tipo']}')) {
           _pullProtegidoPendiente = true;
         }
+        // 1.39 (Argón M4A-03): para el subconjunto sin otro
+        // remedio, la muerte en revisión pide además la
+        // re-descarga forzada de clientes (el delta no trae
+        // una fila cuyo seq no avanzó).
+        if (_tiposMutacionClienteRedescargaForzada
+            .contains('${op['tipo']}')) {
+          await _marcarRestauracionClientes();
+        }
         // YS-3 (H2 de la revisión de Argón): si la op era de
         // incidencia, su fila local también se resuelve aquí:
         // esta op jamás llegará a _aplicarEstadoServidor y su
@@ -6831,6 +6866,12 @@ class SyncEngine {
       if (_tiposMutacionClienteExistente.contains('${op['tipo']}')) {
         _pullProtegidoPendiente = true;
       }
+      // 1.39 (Argón M4A-03): el subconjunto sin otro remedio
+      // pide además la re-descarga forzada de clientes.
+      if (_tiposMutacionClienteRedescargaForzada
+          .contains('${op['tipo']}')) {
+        await _marcarRestauracionClientes();
+      }
       if ('${op['tipo']}' == 'eliminar_suplemento') {
         // 1.30 (Oleada 4, §5.3 punto 4): si el servidor rechaza
         // el borrado en cascada (su guarda de ventas manda sobre
@@ -6912,6 +6953,16 @@ class SyncEngine {
           await _db.revertirOptimismoReponerLote(p, opUuid: uuid);
         } catch (_) {}
       }
+      if (_tiposMutacionClienteRedescargaForzada
+          .contains('${op['tipo']}')) {
+        // 1.39 (Argón M4A-03): en revisión la mutación tampoco
+        // está aplicada — la pintura optimista se restaura con
+        // la re-descarga forzada de clientes, igual que en el
+        // rechazo (precedente 1.24.2). Si el dueño aprueba la
+        // op en el servidor, la fila cambia allí y el pull la
+        // trae.
+        await _marcarRestauracionClientes();
+      }
       if ('${op['tipo']}' == 'eliminar_suplemento') {
         // 1.30 (Oleada 4, §5.3 punto 4): en revisión el borrado
         // tampoco está aplicado — la purga optimista se restaura
@@ -6973,6 +7024,21 @@ class SyncEngine {
     ]) {
       await _db.setMeta('forzar_redescarga_$t', '1');
     }
+    _pullProtegidoPendiente = true;
+  }
+
+  /// 1.39 (Argón M4A-03): marca la restauración del espejo
+  /// de clientes tras el rechazo/revisión de una mutación
+  /// de [_tiposMutacionClienteRedescargaForzada]: la fila
+  /// del servidor no cambió (su seq no avanzó) y ni el
+  /// delta del pull protegido ni el manifiesto (h=NULL en
+  /// sync_clientes) pueden traerla de vuelta, así que se
+  /// fuerza la re-descarga COMPLETA de clientes y se pide
+  /// el pull silencioso de fin de ciclo, el mismo remedio
+  /// que [_marcarRestauracionSuplemento]. La bandera
+  /// sobrevive si ese pull cae a mitad.
+  Future<void> _marcarRestauracionClientes() async {
+    await _db.setMeta('forzar_redescarga_clientes', '1');
     _pullProtegidoPendiente = true;
   }
 
