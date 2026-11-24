@@ -637,6 +637,12 @@ class FotosColaService {
     // por problemas del op padre, escritas por el código anterior).
     await _descartarHuerfanasViejas(db);
 
+    // 1.39 (fotos-inscripción, T1): barrido de vencimiento
+    // del candado de red — las fotos cuya op padre lleve
+    // >24 h sin llegar a 'aplicada' pasan a 'error'
+    // visible con su causa (ver _vencerCandadosInscripcion).
+    await _vencerCandadosInscripcion(db);
+
     // 1.35 (SP-01): red de autocura — fotos 'completada' cuyo
     // espejo no enlaza ninguna foto vuelven a 'pendiente' para
     // vincular de verdad. Dentro del lease: un solo worker barre.
@@ -922,10 +928,7 @@ class FotosColaService {
       if (!tieneIds && fotoOpUuid != null && fotoOpUuid.isNotEmpty) {
         final opPadre = await db.query(
           'ops_queue',
-          // 1.39 (fotos-inscripción, T1): creada_ts alimenta
-          // la fecha límite del candado (ver la rama de
-          // «no aplicada» más abajo).
-          columns: ['estado', 'creada_ts'],
+          columns: ['estado'],
           where: "op_uuid = ? AND tipo NOT IN ('foto', 'foto_suplemento')",
           whereArgs: [fotoOpUuid],
           limit: 1,
@@ -1002,57 +1005,16 @@ class FotosColaService {
             continue;
           }
           if (estadoPadre != 'aplicada') {
-            // 1.39 (fotos-inscripción, T1): este diferimiento
-            // ahora tiene FECHA LÍMITE y SEÑAL. Hasta la 1.38
-            // la rama difería +2 min PARA SIEMPRE si la op
-            // padre no llegaba a 'aplicada' — 'enviada' con
-            // la confirmación perdida, 'necesita_revision'
-            // esperando decisión, ciclo de 'error' — sin
-            // quemar intentos, sin vencer y sin avisar: la
-            // foto de inscripción quedaba 'pendiente' en
-            // silencio durante días (informe
-            // 139_fotos_lentas: 10 de 12 fotos de
-            // inscripción tardaron >8 h o no completaron).
-            // Como su ramal gemelo del espejo sin entidad
-            // (24 h → 'error' visible), si la espera supera
-            // las 24 h la fila pasa a 'error' VISIBLE con
-            // su causa en ultimo_error (la Cola la traduce
-            // con fraseErrorFoto) y el reintento manual la
-            // revive si el padre ya se aplicó. SP-01
-            // intacto: jamás se sube ni se completa sin la
-            // confirmación — lo que cambia es que esperar
-            // deja de ser infinito y mudo. La edad se mide
-            // desde la op padre (creada_ts; respaldo: el
-            // creado_en de la fila); sin evidencia de edad
-            // la fila se trata como JOVEN y se difiere, al
-            // lado seguro como en B-17/B-20.
-            final creadaPadre = DateTime.tryParse(
-                    '${opPadre.first['creada_ts'] ?? ''}') ??
-                DateTime.tryParse('${f['creado_en'] ?? ''}');
-            final esperaVencida = creadaPadre != null &&
-                ahoraHabana().difference(creadaPadre) >
-                    const Duration(hours: 24);
-            if (esperaVencida) {
-              final aError = await db.update(
-                'fotos_cola',
-                {
-                  'estado': 'error',
-                  'ultimo_error':
-                      'La inscripción sigue sin confirmarse '
-                          'en el servidor',
-                  'actualizado_en': isoHabana(ahoraHabana()),
-                },
-                where: "id = ? AND estado = 'pendiente'",
-                whereArgs: [f['id']],
-              );
-              if (aError == 1) {
-                AppLog.error('fotos', 'candado_inscripcion_vencido',
-                    d: 'id=${f['id']} op=$fotoOpUuid '
-                        'padre=$estadoPadre: >24 h sin llegar a '
-                        'aplicada; a error visible');
-              }
-              continue;
-            }
+            // 1.39 (fotos-inscripción, T1): el diferimiento
+            // de +2 min se mantiene, pero ya NO es eterno:
+            // el barrido _vencerCandadosInscripcion, al
+            // inicio de cada ciclo, pasa a 'error' visible
+            // las filas cuyo padre lleve >24 h sin llegar
+            // a 'aplicada'. El barrido vive fuera de esta
+            // rama porque con el padre en 'pendiente' o
+            // 'enviada' la Regla de Hierro corta el ciclo
+            // antes de llegar aquí — la rama sola no
+            // cubriría esos estados.
             debugPrint(
                 '[Fotos] Lock: el op $fotoOpUuid está en $estadoPadre, la foto espera.');
             await db.update(
@@ -1831,6 +1793,80 @@ class FotosColaService {
     await db.delete('fotos_cola', where: 'id = ?', whereArgs: [id]);
     AppLog.info('fotos', 'huerfana_descartada',
         d: 'id=$id motivo=$motivo');
+  }
+
+  /// 1.39 (fotos-inscripción, T1): VENCIMIENTO del candado
+  /// de red de la foto de inscripción. Hasta la 1.38, si
+  /// la op padre no llegaba a 'aplicada' — 'enviada' con
+  /// la confirmación perdida, 'necesita_revision'
+  /// esperando decisión, ciclo de 'error', o simplemente
+  /// 'pendiente' sin enviar — la foto se difería +2 min
+  /// PARA SIEMPRE: sin quemar intentos, sin fecha límite
+  /// y sin avisar (informe 139_fotos_lentas §3-T1: 10 de
+  /// 12 fotos de inscripción tardaron >8 h o no
+  /// completaron en 7 días). Este barrido corre al
+  /// inicio de cada ciclo, dentro del lease y ANTES del
+  /// bucle: con el padre en 'pendiente'/'enviada' la
+  /// Regla de Hierro corta el ciclo antes de que la rama
+  /// del candado pueda siquiera mirar la foto, así que
+  /// el vencimiento no puede vivir solo en esa rama.
+  /// Como el ramal gemelo del espejo sin entidad (24 h →
+  /// 'error' visible), la fila pasa a 'error' con su
+  /// causa en ultimo_error — la Cola la traduce con
+  /// fraseErrorFoto — y el reintento manual la revive si
+  /// el padre ya se aplicó. SP-01 intacto: jamás se sube
+  /// ni se completa sin la confirmación; lo que cambia
+  /// es que esperar deja de ser infinito y mudo. La edad
+  /// se mide desde la op padre (creada_ts; respaldo: el
+  /// creado_en de la fila); sin evidencia de edad no se
+  /// vence (al lado seguro, como B-17/B-20). El padre
+  /// AUSENTE no entra aquí: es el ramal B-17, con su
+  /// propia gracia. El 'rechazada' tampoco: su descarte
+  /// como huérfana ya lo hace la rama del candado.
+  Future<void> _vencerCandadosInscripcion(Database db) async {
+    try {
+      final filas = await db.rawQuery(
+          "SELECT f.id AS id, f.creado_en AS f_creada, "
+          "o.creada_ts AS o_creada, o.estado AS o_estado "
+          "FROM fotos_cola f "
+          "JOIN ops_queue o ON o.op_uuid = f.op_uuid "
+          "WHERE f.estado = 'pendiente' "
+          "AND (f.cliente_id IS NULL OR f.cliente_id = '') "
+          "AND (f.suplemento_id IS NULL OR f.suplemento_id = '') "
+          "AND o.tipo NOT IN ('foto', 'foto_suplemento') "
+          "AND o.estado NOT IN ('aplicada', 'rechazada')");
+      for (final fila in filas) {
+        final creada =
+            DateTime.tryParse('${fila['o_creada'] ?? ''}') ??
+                DateTime.tryParse('${fila['f_creada'] ?? ''}');
+        if (creada == null ||
+            ahoraHabana().difference(creada) <=
+                const Duration(hours: 24)) {
+          continue;
+        }
+        final aError = await db.update(
+          'fotos_cola',
+          {
+            'estado': 'error',
+            'ultimo_error':
+                'La inscripción sigue sin confirmarse '
+                    'en el servidor',
+            'actualizado_en': isoHabana(ahoraHabana()),
+          },
+          where: "id = ? AND estado = 'pendiente'",
+          whereArgs: [fila['id']],
+        );
+        if (aError == 1) {
+          AppLog.error('fotos', 'candado_inscripcion_vencido',
+              d: 'id=${fila['id']} padre=${fila['o_estado']}: '
+                  '>24 h sin llegar a aplicada; a error '
+                  'visible');
+        }
+      }
+    } catch (e) {
+      // El barrido nunca tumba el ciclo de fotos.
+      AppLog.error('fotos', 'vencimiento_candado_fallo', d: '$e');
+    }
   }
 
   /// v1.13.0 (G5): barrido de huérfanas VIEJAS escritas por el código
