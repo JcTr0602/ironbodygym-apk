@@ -3582,7 +3582,11 @@ class _ColaScreenState extends State<ColaScreen> {
   /// incidencia se resolvió se cierra sola (GS-01) y la
   /// fila desaparece sin gesto extra.
   Future<void> _irAIncidencias() async {
-    await Navigator.of(context).push(MaterialPageRoute(
+    // Suite 1.39: la ruta va por RutaIron, como manda la
+    // compuerta 136-288 (ninguna ruta nueva fuera de la
+    // primitiva); GD-04 la había abierto con MaterialPageRoute
+    // crudo y el censo lo cazó.
+    await Navigator.of(context).push(RutaIron(
         builder: (_) => const IncidenciasSyncScreen()));
     if (mounted) _cargar();
   }
