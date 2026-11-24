@@ -25,26 +25,68 @@ import '../entrenador_identidad.dart';
 /// (detalle_entrenador): pago anulado (marca en el JSON u
 /// anulación viva en cola) y Cuenta a la Casa fuera — la
 /// lista y el detalle deben ser la misma cifra.
-({Map<String, double> cobrado, Map<String, int> numPagos})
+({Map<String, double> cobrado, Map<String, int> numPagos,
+    Map<String, String> nombres})
     agregarCobradoPorEntrenador(
   List<Map<String, dynamic>> pagos,
   Set<int> anuladosEnCola,
-  Set<int> cuentasCasa,
-) {
+  Set<int> cuentasCasa, {
+  List<Map<String, dynamic>> diarios = const [],
+  String? prefijoMes,
+  Map<String, int> tidPorNombre = const {},
+  Map<int, String> nombresCanon = const {},
+}) {
   final cobrado = <String, double>{};
   final numPagos = <String, int>{};
+  final nombres = <String, String>{};
+  void suma(Map<String, dynamic> fila, double monto) {
+    // 1.39 G8-02 (consolidado nº12): agrupar por IDENTIDAD
+    // (claveIdentidadEntrenador, el patrón T86 de la
+    // comparativa), no por el nombre en texto: dos tocayos
+    // ya no se mezclan y «Gabriel»/«gabriel » ya no parten
+    // a la misma persona en dos.
+    final clave =
+        claveIdentidadEntrenador(fila, tidPorNombre: tidPorNombre);
+    final tid = clave.startsWith('tid:')
+        ? int.tryParse(clave.substring(4))
+        : null;
+    nombres[clave] = (tid != null ? nombresCanon[tid] : null) ??
+        nombreEntrenadorDeFila(fila);
+    cobrado[clave] = (cobrado[clave] ?? 0) + monto;
+    numPagos[clave] = (numPagos[clave] ?? 0) + 1;
+  }
+
   for (final p in pagos) {
     if (esPagoAnulado(p, anuladosEnCola)) continue;
     final cidCasa = (p['cliente_id'] as num?)?.toInt();
     if (cidCasa != null && cuentasCasa.contains(cidCasa)) continue;
-    final nombre = ('${p['registrado_por_nombre'] ?? ''}'.trim().isEmpty)
-        ? '${p['registrado_por'] ?? 'Desconocido'}'
-        : '${p['registrado_por_nombre']}'.trim();
-    cobrado[nombre] = (cobrado[nombre] ?? 0) +
-        ((p['monto'] as num?)?.toDouble() ?? 0);
-    numPagos[nombre] = (numPagos[nombre] ?? 0) + 1;
+    suma(p, (p['monto'] as num?)?.toDouble() ?? 0);
   }
-  return (cobrado: cobrado, numPagos: numPagos);
+  // 1.39 G8-02: los pagos DIARIOS del mes también son
+  // cobrado del entrenador (el detalle del mismo mes los
+  // suma; sin este bucle la tarjeta y el detalle diferían).
+  if (prefijoMes != null) {
+    for (final d in diarios) {
+      if (mesHabanaDe(d['fecha']) != prefijoMes) continue;
+      suma(
+        {...d, 'telegram_user_id': d['registrado_por']},
+        (d['total'] as num?)?.toDouble() ?? 0,
+      );
+    }
+  }
+  return (cobrado: cobrado, numPagos: numPagos, nombres: nombres);
+}
+
+/// 1.39 G8-02: clave de identidad para un NOMBRE suelto (las
+/// listas por nombre de inscripciones/pendiente se unen al
+/// cobrado por esta vía: ID si el nombre resuelve a uno).
+String claveIdentidadPorNombre(
+  String nombre, {
+  Map<String, int> tidPorNombre = const {},
+}) {
+  final tid = tidPorNombre[nombre.trim().toLowerCase()];
+  if (tid != null) return 'tid:$tid';
+  return 'nom:${nombre.trim().toLowerCase()}';
 }
 
 /// F02-PB (z14_turnos-2): decisión PURA de publicar un
@@ -163,50 +205,73 @@ class _HistorialEntrenadorScreenState
     final gen = ++_genCarga;
     final pref = _prefSel;
 
-    // Pagos del mes agrupados por entrenador (por nombre),
-    // con los saltos del detalle (L5-3, ver el helper).
+    // Pagos del mes agrupados por entrenador (por IDENTIDAD
+    // desde G8-02), con los saltos del detalle (L5-3).
     final anuladosCola =
         await LocalDb.instance.pagosAnuladosEnCola();
     final casas = await LocalDb.instance.idsCuentasCasa();
+    final canon = await nombresCanonEntrenadores();
+    final tidPorNombre = <String, int>{
+      for (final e in canon.entries)
+        e.value.trim().toLowerCase(): e.key,
+    };
     // v1.3.4 (ítem 2): columna `fecha` indexada en vez de allMirror.
     final agg = agregarCobradoPorEntrenador(
-        await LocalDb.instance.pagosDelMes(pref), anuladosCola, casas);
+      await LocalDb.instance.pagosDelMes(pref),
+      anuladosCola,
+      casas,
+      diarios: await LocalDb.instance.allMirror('pagos_diarios'),
+      prefijoMes: pref,
+      tidPorNombre: tidPorNombre,
+      nombresCanon: canon,
+    );
     final cobrado = agg.cobrado;
     final numPagos = agg.numPagos;
+    final nombrePorClave = {...agg.nombres};
 
-    // Inscripciones del mes por entrenador.
+    // Inscripciones del mes por entrenador (llegan por
+    // nombre: se unen por su clave de identidad).
     final insc = await inscripcionesPorEntrenador(prefMes: pref);
-    final inscMap = <String, int>{
-      for (final e in insc) '${e['nombre']}': (e['cantidad'] as int)
-    };
+    final inscMap = <String, int>{};
+    for (final e in insc) {
+      final clave = claveIdentidadPorNombre('${e['nombre']}',
+          tidPorNombre: tidPorNombre);
+      inscMap[clave] = (e['cantidad'] as int);
+      nombrePorClave.putIfAbsent(clave, () => '${e['nombre']}');
+    }
 
     // Pendiente por entregar por entrenador: es la foto de
     // HOY — solo tiene sentido en el mes en curso.
-    final pendMap = <String, double>{
-      if (_esMesActual)
-        for (final e in await pendientePorEntrenador())
-          '${e['nombre']}': (e['total'] as double)
-    };
+    final pendMap = <String, double>{};
+    if (_esMesActual) {
+      for (final e in await pendientePorEntrenador()) {
+        final clave = claveIdentidadPorNombre('${e['nombre']}',
+            tidPorNombre: tidPorNombre);
+        pendMap[clave] = (e['total'] as double);
+        nombrePorClave.putIfAbsent(clave, () => '${e['nombre']}');
+      }
+    }
 
     // F3-17: «Desconocido» no es una persona: sus cobros e
     // inscripciones se apartan y se cuentan como aviso.
-    final sinPagos = numPagos.remove('Desconocido') ?? 0;
-    final sinMonto = cobrado.remove('Desconocido') ?? 0.0;
-    final sinInsc = inscMap.remove('Desconocido') ?? 0;
+    const claveSinId = 'nom:desconocido';
+    final sinPagos = numPagos.remove(claveSinId) ?? 0;
+    final sinMonto = cobrado.remove(claveSinId) ?? 0.0;
+    final sinInsc = inscMap.remove(claveSinId) ?? 0;
 
-    // Unir por nombre.
-    final nombres = <String>{
+    // Unir por clave de identidad.
+    final claves = <String>{
       ...cobrado.keys,
       ...inscMap.keys,
       ...pendMap.keys,
     };
-    final datos = nombres.map((nombre) {
+    final datos = claves.map((clave) {
       return {
-        'nombre': nombre,
-        'cobrado': cobrado[nombre] ?? 0.0,
-        'pagos': numPagos[nombre] ?? 0,
-        'inscripciones': inscMap[nombre] ?? 0,
-        'pendiente': pendMap[nombre] ?? 0.0,
+        'nombre': nombrePorClave[clave] ?? clave,
+        'cobrado': cobrado[clave] ?? 0.0,
+        'pagos': numPagos[clave] ?? 0,
+        'inscripciones': inscMap[clave] ?? 0,
+        'pendiente': pendMap[clave] ?? 0.0,
       };
     }).toList();
     datos.sort((a, b) =>

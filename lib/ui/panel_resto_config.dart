@@ -70,6 +70,12 @@ class _FilaTextoBase {
 
 class _AjustesGymScreenState extends State<AjustesGymScreen> {
   bool _cargando = true;
+  // 1.39 G8-08 (consolidado nº49): la carga falló — la
+  // pantalla pinta el error con Reintentar y _guardar se
+  // niega: antes los valores por defecto (y los textos
+  // vacíos) se pintaban como buenos y se podían ENVIAR,
+  // borrando los textos del negocio anunciando éxito.
+  bool _errorCarga = false;
   // 1.23 AT-14: candado anti-doble-toque del guardado.
   bool _guardando = false;
   // 1.25 T106: configuración SIN sintaxis — métodos como
@@ -116,7 +122,13 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
   @override
   void initState() {
     super.initState();
-    _cargar();
+    // 1.39 G8-09 (nº33): guarda de rol antes de cargar —
+    // pantalla solo del dueño, sin rama de solo lectura.
+    if (AuthService().isOwner) {
+      _cargar();
+    } else {
+      _cargando = false;
+    }
   }
 
   Future<void> _cargar() async {
@@ -127,10 +139,14 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
     // una carga muerta se leía como «sin cambios»).
     try {
       await _cargarDatos();
+      if (mounted) setState(() => _errorCarga = false);
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
+      // 1.39 G8-08: y se VE (estado de error), no se pinta
+      // como si los valores por defecto fueran los reales.
+      if (mounted) setState(() => _errorCarga = true);
     } finally {
       if (mounted && _cargando) {
         setState(() => _cargando = false);
@@ -157,6 +173,16 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
   }
 
   Future<void> _guardar() async {
+    // 1.39 G8-08 (nº49): guarda de dueño EN el guardado (el
+    // build solo no basta) y negativa si la carga falló: los
+    // textos irían vacíos al servidor.
+    if (!AuthService().isOwner) return;
+    if (_errorCarga) {
+      mostrarSnack(context,
+          'Los ajustes no se cargaron; no se guardó nada. Reintenta la carga.',
+          significado: SignificadoChip.error);
+      return;
+    }
     // 1.23 AT-14 (auditoría total de Argón): sin candado, un
     // doble toque encolaba la op de configuración dos veces y
     // disparaba dos syncs; el botón además quedaba activo
@@ -239,7 +265,16 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
       appBar: appBarIron(context, 'Ajustes del gym'),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando ajustes…')
-          : ListView(
+          : _errorCarga
+              // 1.39 G8-08: error con salida, no los valores
+              // por defecto pintados como los del negocio.
+              ? EstadoError(
+                  titulo: 'No se pudieron cargar los ajustes',
+                  detalle:
+                      'La lectura falló en este teléfono; lo que ves no son los ajustes reales y no se puede guardar. Reinténtalo.',
+                  onReintentar: _cargar,
+                )
+              : ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
                 const Text(
