@@ -7181,15 +7181,27 @@ class SyncEngine {
   /// Lee `resultado_servidor` de la cola local.
   /// TRIESTADO: (ok:false) = falló la lectura (no usar el valor);
   /// (ok:true, valor:null) = sin caché (el llamador decide el fallback).
+  ///
+  /// 1.39 (Argón M4A-04, defensa en profundidad): la caché
+  /// solo vale si la op quedó APLICADA. Las ramas de
+  /// rechazo y de revisión TAMBIÉN guardan
+  /// resultado_servidor (ahí viven el motivo y el detalle
+  /// del servidor), así que leerlo sin mirar el estado
+  /// fabricaría ids/confirmaciones de una op que el
+  /// servidor no aplicó. Con otro estado se devuelve
+  /// «sin caché» y el llamador cae a su GET de siempre.
   Future<({bool ok, String? valor})> _leerResultadoLocal(String uuid) async {
     try {
       final db = await _db.db;
       final rows = await db.query('ops_queue',
-          columns: ['resultado_servidor'],
+          columns: ['resultado_servidor', 'estado'],
           where: 'op_uuid=?',
           whereArgs: [uuid],
           limit: 1);
       if (rows.isEmpty) return (ok: true, valor: null);
+      if (rows.first['estado'] != 'aplicada') {
+        return (ok: true, valor: null);
+      }
       return (ok: true, valor: rows.first['resultado_servidor'] as String?);
     } catch (_) {
       return (ok: false, valor: null);
@@ -7249,9 +7261,12 @@ class SyncEngine {
     final cache = await _leerResultadoLocal(uuid);
     if (cache.ok && cache.valor != null) {
       try {
-        // La caché solo existe si el servidor ya confirmó la op: el
-        // servidor tiene exactamente este mismo resultado, el GET no
-        // aportaría nada.
+        // La caché que llega aquí es de una op APLICADA
+        // (_leerResultadoLocal filtra por estado desde
+        // M4A-04; las ramas de rechazo/revisión también
+        // guardan resultado_servidor y no deben leerse
+        // como confirmación): el servidor tiene exactamente
+        // este mismo resultado, el GET no aportaría nada.
         return (
           ok: true,
           id: extraerIdDeResultado(jsonDecode(cache.valor!), 'cliente_id')
