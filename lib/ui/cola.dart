@@ -4233,24 +4233,24 @@ class _ColaScreenState extends State<ColaScreen> {
                 ),
               ),
             ],
-            // v1.4.0: progreso visible bajo el botón (el mensaje va
-            // fuera del botón porque dentro se truncaría).
-            if (_sincronizando) ...[
+            // v1.4.0: el mensaje de progreso bajo el botón
+            // (dentro del botón se truncaría).
+            // 1.39 (GD-08): fuera la barra indeterminada
+            // que vivía aquí — al sincronizar se pintaban
+            // DOS barras (esta y la determinista del
+            // héroe). Queda una sola: la del héroe, con su
+            // valor; aquí solo el mensaje.
+            if (_sincronizando && _progresoSync != null) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-              if (_progresoSync != null) ...[
-                const SizedBox(height: 8),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _progresoSync!.mensaje,
-                    textAlign: TextAlign.center,
-                    style: AppTexto.secundario.copyWith(
-                        color:
-                            AppColores.textoSecundario(context)),
-                  ),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _progresoSync!.mensaje,
+                  textAlign: TextAlign.center,
+                  style: AppTexto.secundario.copyWith(
+                      color: AppColores.textoSecundario(context)),
                 ),
-              ],
+              ),
             ],
             // 1.37 (CAMPO-G4): la única línea de estado al
             // pie de la cabecera, en comprensible — cuándo
@@ -4704,13 +4704,18 @@ class _ColaScreenState extends State<ColaScreen> {
             // salieron de este pliegue al primer nivel, bajo
             // el botón de sincronizar: aquí dentro eran
             // invisibles con el pliegue cerrado.
-            const SizedBox(height: 16),
+            // 1.39 (GD-08): el espaciador que separaba la
+            // cola en sencillo del bloque de bloqueadas
+            // vive ahora DENTRO del if de ese bloque: fuera
+            // dejaba 16 px muertos cuando el bloque no
+            // salía.
             // v1.2.5 (D15): bloqueadas que necesitan revisión manual.
             // 1.38 (DES-BU-03): si todas las bloqueadas ya
             // están nombradas en «Qué falló», el bloque no
             // sale (sería la tercera presentación del mismo
             // fallo); su frase vive en la sección de arriba.
             if (_bloqueadas.isNotEmpty && !bloqueadasYaNombradas) ...[
+              const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(AppEspacio.lg),
                 decoration: BoxDecoration(
@@ -4798,7 +4803,9 @@ class _ColaScreenState extends State<ColaScreen> {
             // 1.39 (GD-07): fuera la tarjeta de
             // comprobantes en error de este pliegue:
             // duplicaba las filas de «Qué falló».
-            const SizedBox(height: 16),
+            // 1.39 (GD-08): y fuera el espaciador que la
+            // seguía, ya sin bloque al que separar: eran
+            // 16 px muertos al pie del pliegue.
                           ],
                         ),
                       ),
