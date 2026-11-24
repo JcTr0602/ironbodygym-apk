@@ -135,6 +135,30 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
       }
       return null;
     }
+    // 1.39 (G7-03, nº 45): releer la fila VIVA del espejo — la
+    // foto en memoria con la que se pintó la lista no manda.
+    // Si un pull aplicó la lápida del servidor (o el cliente ya
+    // se reactivó) con los diálogos abiertos, encolar
+    // cambiar_estado (+ el pago de renovar) sobre ese id sería
+    // operar sobre un cliente que ya no está en la Papelera.
+    final viva = await clientePorId(id);
+    if (!filaVivaSigueEnPapelera(viva)) {
+      if (mounted) {
+        mostrarSnack(context, 'Este cliente ya no está en la papelera: su ficha cambió mientras tanto. Se actualiza la lista.', significado: SignificadoChip.alerta);
+        _cargar();
+      }
+      return null;
+    }
+    // 1.39 (G7-03, nº 45): un carnet duplicado ACTIVO rechaza
+    // la recuperación con aviso — reactivar crearía dos fichas
+    // activas con el mismo carnet y pisaría al titular.
+    final carnetVivo = '${viva!['carnet'] ?? ''}';
+    if (await hayOtroActivoConCarnet(id, carnetVivo)) {
+      if (mounted) {
+        mostrarSnack(context, 'Ya hay un cliente activo con el mismo carnet (${carnetVivo.trim()}): no se puede recuperar este sin duplicarlo. Revisa la ficha activa.', significado: SignificadoChip.alerta);
+      }
+      return null;
+    }
     return id;
   }
 

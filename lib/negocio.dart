@@ -621,6 +621,53 @@ Future<Map<String, dynamic>?> clientePorId(int id) async {
   return rows.isEmpty ? null : rows.first;
 }
 
+/// 1.39 (G7-03, nº 45): dígitos del carnet de una fila del
+/// espejo (la normalización de la casa: solo dígitos, sobre el
+/// valor completo). PURO.
+String carnetDigitosDe(Map<String, dynamic> c) =>
+    '${c['carnet'] ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '');
+
+/// 1.39 (G7-03, nº 45): ¿la fila VIVA releída del espejo sigue
+/// siendo recuperable desde la Papelera? Solo si existe y su
+/// estado sigue siendo 'inactivo' (ni activa ya, ni cáscara
+/// eliminada): la foto en memoria con la que se abrió el
+/// diálogo no manda — un pull pudo aplicar la lápida o
+/// reactivarla mientras el diálogo estaba abierto. PURO.
+bool filaVivaSigueEnPapelera(Map<String, dynamic>? viva) {
+  if (viva == null) return false;
+  if (esClienteEliminado(viva)) return false;
+  return '${viva['estado'] ?? ''}' == 'inactivo';
+}
+
+/// 1.39 (G7-03, nº 45): ¿ya existe OTRO cliente ACTIVO con el
+/// mismo carnet normalizado (valor completo)? Reactivar al de
+/// la Papelera en ese caso crearía dos fichas activas con el
+/// mismo carnet y pisaría al titular en la unicidad del
+/// servidor. Carnet vacío no bloquea (no hay identificador que
+/// duplicar). PURO.
+bool otroActivoConMismoCarnet(
+    List<Map<String, dynamic>> clientes, int id, String? carnet) {
+  final dc = (carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+  if (dc.isEmpty) return false;
+  for (final c in clientes) {
+    if ((c['id'] as num?)?.toInt() == id) continue;
+    if (esClienteEliminado(c)) continue;
+    final est = c['estado'];
+    if (!(est == 'activo' || est == null)) continue;
+    if (carnetDigitosDe(c) == dc) return true;
+  }
+  return false;
+}
+
+/// 1.39 (G7-03, nº 45): barrido vivo para la Papelera — relee
+/// el padrón activo y dice si otro activo ya lleva [carnet].
+Future<bool> hayOtroActivoConCarnet(int id, String? carnet) async {
+  if ((carnet ?? '').replaceAll(RegExp(r'[^0-9]'), '').isEmpty) {
+    return false;
+  }
+  return otroActivoConMismoCarnet(await _activos(), id, carnet);
+}
+
 /// Últimos pagos de un cliente (del espejo `pagos`).
 ///
 /// v1.3.4 (B1): usa la columna indexada `cliente_id` (idx_pagos_cliente,
