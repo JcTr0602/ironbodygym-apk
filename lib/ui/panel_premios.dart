@@ -25,6 +25,16 @@ import 'skeleton.dart';
 final ValueNotifier<int> premiosAvisosExternos =
     ValueNotifier<int>(0);
 
+/// G13-01 (1.39): señal SOLO para el contador del hub.
+/// Cuando la propia Bandeja resuelve un vale, avisa al
+/// hub por aquí y NO por [premiosAvisosExternos]: la
+/// Bandeja está suscrita a esa señal y se disparaba su
+/// propia recarga, que acto seguido se invalidaba a sí
+/// misma (_genCarga++) y la pantalla quedaba en el
+/// esqueleto de carga para siempre.
+final ValueNotifier<int> premiosConteoAvisos =
+    ValueNotifier<int>(0);
+
 /// 1.28 (M5-B6): reconcilia las marcas locales de la
 /// bandeja EN LOTE — una lectura de metas por prefijo y
 /// una consulta de estados por todas las ops (antes:
@@ -139,6 +149,11 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
   String _resolviendoAccion = '';
   BandejaPremios _bandeja = BandejaPremios.vacia;
   Set<int> _resueltosLocales = {};
+  // G13-01: vales RECHAZADOS en esta pantalla. Salen de
+  // la lista (ya no esperan decisión) pero NO son
+  // «aprobados aquí»: ni entran en _resueltosLocales ni
+  // en el rótulo de aprobados en curso.
+  Set<int> _rechazadosLocales = {};
 
   // 1.28 (M5-A4/C-R2M5-H3): generación de carga — una
   // foto vieja que llega tarde no pisa el estado (y
@@ -433,9 +448,10 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
       // carga en vuelo: su foto vieja (sin este vale en
       // _resueltosLocales) no puede pisar el estado.
       _genCarga++;
-      // 1.28 (M5-B2): la pestaña del hub refresca su
-      // contador de pendientes al oír el aviso.
-      premiosAvisosExternos.value++;
+      // 1.28 (M5-B2) + G13-01: la pestaña del hub refresca
+      // su contador por la señal de conteo, NO por la
+      // externa (a la que esta misma pantalla escucha).
+      premiosConteoAvisos.value++;
       setState(() => _resueltosLocales = {..._resueltosLocales, v.id});
       // FB-19: con el nuevo vencimiento YA calculado para
       // la confirmación, el aviso ofrece avisar al cliente.
@@ -491,13 +507,16 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
           mensaje: mensajeWaValeRechazado(
               nombre: v.nombre, motivo: nota),
         );
-        // 1.28 (M5-B2): el contador del hub se refresca.
-        premiosAvisosExternos.value++;
+        // G13-01: el contador del hub se refresca por la
+        // señal de conteo, no por la externa (esta pantalla
+        // se recargaría a sí misma y se invalidaría).
+        premiosConteoAvisos.value++;
         // (1.36 H-B4 136-962) sin recarga entera: el vale
-        // sale de la lista localmente, como al aprobar.
+        // sale de la lista localmente. G13-01: un rechazado
+        // NO es un resuelto/aprobado: va a su propio conjunto.
         _genCarga++;
         setState(
-            () => _resueltosLocales = {..._resueltosLocales, v.id});
+            () => _rechazadosLocales = {..._rechazadosLocales, v.id});
       } else {
         mostrarSnack(
             context,
@@ -562,8 +581,13 @@ class _PremiosPanelScreenState extends State<PremiosPanelScreen> {
         onAccion: _cargar,
       );
     }
-    final visibles = valesVisibles(_bandeja.vales, _resueltosLocales);
-    final enCurso = _bandeja.vales.length - visibles.length;
+    final visibles = valesVisibles(_bandeja.vales,
+        {..._resueltosLocales, ..._rechazadosLocales});
+    // G13-01: «en curso» cuenta SOLO los aprobados aquí;
+    // un rechazado ya no espera sincronización de premio.
+    final enCurso = _bandeja.vales
+        .where((v) => _resueltosLocales.contains(v.id))
+        .length;
     final recientes = _bandeja.recientes;
     // 1.28 (M5-B6): la lista se construye PEREZOSA
     // (builder): con el historial creciendo, montar

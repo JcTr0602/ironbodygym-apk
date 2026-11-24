@@ -44,12 +44,16 @@ class _PremiosHubScreenState extends State<PremiosHubScreen> {
   void initState() {
     super.initState();
     premiosAvisosExternos.addListener(_recargarConteo);
+    // G13-01: la Bandeja avisa sus resoluciones por esta
+    // señal separada (no se recarga a sí misma).
+    premiosConteoAvisos.addListener(_recargarConteo);
     unawaited(_recargarConteo());
   }
 
   @override
   void dispose() {
     premiosAvisosExternos.removeListener(_recargarConteo);
+    premiosConteoAvisos.removeListener(_recargarConteo);
     super.dispose();
   }
 
