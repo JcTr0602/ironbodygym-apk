@@ -416,6 +416,15 @@ String fraseErrorFoto(String? ultimoError) {
       e.contains('no aparece en este teléfono')) {
     return 'Llegó al servidor pero no pudo enlazarse';
   }
+  // 1.39 (fotos-inscripción, T1): el candado de la foto de
+  // inscripción venció — la op padre lleva >24 h sin
+  // llegar a 'aplicada' en el servidor (enviada sin
+  // confirmación, en revisión, en error). La causa es la
+  // espera de esa confirmación, no un fallo de la foto ni
+  // de la red: se dice tal cual.
+  if (e.contains('sin confirmarse')) {
+    return 'La inscripción sigue sin confirmarse en el servidor';
+  }
   if (e.contains('archivo no existe') ||
       e.contains('archivo ilegible') ||
       e.contains('archivo cambió') ||

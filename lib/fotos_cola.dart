@@ -913,7 +913,10 @@ class FotosColaService {
       if (!tieneIds && fotoOpUuid != null && fotoOpUuid.isNotEmpty) {
         final opPadre = await db.query(
           'ops_queue',
-          columns: ['estado'],
+          // 1.39 (fotos-inscripción, T1): creada_ts alimenta
+          // la fecha límite del candado (ver la rama de
+          // «no aplicada» más abajo).
+          columns: ['estado', 'creada_ts'],
           where: "op_uuid = ? AND tipo NOT IN ('foto', 'foto_suplemento')",
           whereArgs: [fotoOpUuid],
           limit: 1,
@@ -990,6 +993,57 @@ class FotosColaService {
             continue;
           }
           if (estadoPadre != 'aplicada') {
+            // 1.39 (fotos-inscripción, T1): este diferimiento
+            // ahora tiene FECHA LÍMITE y SEÑAL. Hasta la 1.38
+            // la rama difería +2 min PARA SIEMPRE si la op
+            // padre no llegaba a 'aplicada' — 'enviada' con
+            // la confirmación perdida, 'necesita_revision'
+            // esperando decisión, ciclo de 'error' — sin
+            // quemar intentos, sin vencer y sin avisar: la
+            // foto de inscripción quedaba 'pendiente' en
+            // silencio durante días (informe
+            // 139_fotos_lentas: 10 de 12 fotos de
+            // inscripción tardaron >8 h o no completaron).
+            // Como su ramal gemelo del espejo sin entidad
+            // (24 h → 'error' visible), si la espera supera
+            // las 24 h la fila pasa a 'error' VISIBLE con
+            // su causa en ultimo_error (la Cola la traduce
+            // con fraseErrorFoto) y el reintento manual la
+            // revive si el padre ya se aplicó. SP-01
+            // intacto: jamás se sube ni se completa sin la
+            // confirmación — lo que cambia es que esperar
+            // deja de ser infinito y mudo. La edad se mide
+            // desde la op padre (creada_ts; respaldo: el
+            // creado_en de la fila); sin evidencia de edad
+            // la fila se trata como JOVEN y se difiere, al
+            // lado seguro como en B-17/B-20.
+            final creadaPadre = DateTime.tryParse(
+                    '${opPadre.first['creada_ts'] ?? ''}') ??
+                DateTime.tryParse('${f['creado_en'] ?? ''}');
+            final esperaVencida = creadaPadre != null &&
+                ahoraHabana().difference(creadaPadre) >
+                    const Duration(hours: 24);
+            if (esperaVencida) {
+              final aError = await db.update(
+                'fotos_cola',
+                {
+                  'estado': 'error',
+                  'ultimo_error':
+                      'La inscripción sigue sin confirmarse '
+                          'en el servidor',
+                  'actualizado_en': isoHabana(ahoraHabana()),
+                },
+                where: "id = ? AND estado = 'pendiente'",
+                whereArgs: [f['id']],
+              );
+              if (aError == 1) {
+                AppLog.error('fotos', 'candado_inscripcion_vencido',
+                    d: 'id=${f['id']} op=$fotoOpUuid '
+                        'padre=$estadoPadre: >24 h sin llegar a '
+                        'aplicada; a error visible');
+              }
+              continue;
+            }
             debugPrint(
                 '[Fotos] Lock: el op $fotoOpUuid está en $estadoPadre, la foto espera.');
             await db.update(
