@@ -635,13 +635,18 @@ class _NominaScreenState extends State<NominaScreen> {
   /// antes la vista 'mi' sumaba los bonos de ambos y
   /// duplicaba los bonos marcados 'ambos'.)
   List<String> _clavesEntrenadoresNomina() {
-    final esDueno = AuthService().isOwner;
-    final yo = AuthService().username;
-    return esDueno
-        ? ['duany', 'gabriel']
-        : [
-            if (yo == 'duany' || yo == 'gabriel') yo else 'mi',
-          ];
+    if (AuthService().isOwner) return const ['duany', 'gabriel'];
+    // 1.39 (Argón M5-07): la clave sale de la llave ÚNICA
+    // (NominaCalc.claveEntrenador: contains en minúsculas),
+    // probada contra el username y, si no resuelve, contra
+    // el nombre visible. La comparación literal anterior
+    // ('duany'/'gabriel' exactos) dejaba a un entrenador con
+    // username con apellido en la vista genérica 'mi', sin
+    // sus bonos ni comisiones propios.
+    final clave =
+        NominaCalc.claveEntrenador(AuthService().username) ??
+            NominaCalc.claveEntrenador(AuthService().displayName);
+    return [clave ?? 'mi'];
   }
 
   /// (1.30 D4 · UI130-12) Tarjeta breve de resumen de la
@@ -1054,6 +1059,21 @@ class _NominaScreenState extends State<NominaScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 1.39 (Argón M5-07): el candado de can_view_payroll
+    // vive TAMBIÉN aquí, como en MiNominaScreen — la
+    // pantalla es alcanzable por un entrenador desde el
+    // Home («Mi base del mes») y enseñaba la nómina
+    // completa de ambos sin tener el permiso.
+    if (!AuthService().isOwner &&
+        !PermisosEntrenador().canViewPayroll) {
+      return Scaffold(
+        appBar: widget.embebida
+            ? null
+            : appBarIron(context, 'Nómina del mes'),
+        body: const Center(
+            child: Text('No tienes permiso para ver la nómina.')),
+      );
+    }
     // v1.3.9: el entrenador también puede ver su nómina.
     // El dueño ve el desglose completo + bonos por entrenador.
     final pagoPorCliente = _tarifa;
