@@ -1603,15 +1603,27 @@ class FotosColaService {
     Timer? renovadorLease;
     try {
       renovadorLease = Timer.periodic(const Duration(seconds: 30), (_) async {
-        final afectadas = await db.update(
-          'fotos_cola',
-          {
-            'lease_hasta': isoHabana(
-                ahoraHabana().add(const Duration(minutes: 10)))
-          },
-          where: "id = ? AND worker_id = ? AND estado = 'subiendo'",
-          whereArgs: [id, workerId],
-        );
+        // 1.39 (G12-03): la escritura de la fila va envuelta
+        // en try/catch como la del lease global de abajo —
+        // un SQLITE_BUSY momentáneo dentro del callback del
+        // temporizador era una excepción no capturada en
+        // segundo plano. Si la renovación falla, el lease
+        // tiene su red: expira y se recupera en el ciclo
+        // siguiente del temporizador.
+        int afectadas;
+        try {
+          afectadas = await db.update(
+            'fotos_cola',
+            {
+              'lease_hasta': isoHabana(
+                  ahoraHabana().add(const Duration(minutes: 10)))
+            },
+            where: "id = ? AND worker_id = ? AND estado = 'subiendo'",
+            whereArgs: [id, workerId],
+          );
+        } catch (_) {
+          return;
+        }
         if (afectadas == 0) {
           // Otro worker tomó la fila o fue invalidada: abortar.
           leasePerdido = true;
