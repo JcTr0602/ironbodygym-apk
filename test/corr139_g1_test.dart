@@ -63,7 +63,12 @@ void main() {
         'nombre': 'Ana Protegida',
         'estado': 'activo',
         'carnet': '90010112345',
-        'telefono': '55112233',
+        // Fijo (empieza por 4): su prefijo casa por la columna
+        // `telefonos` del FTS sin activar la puerta «numérica»
+        // (que exige prefijo móvil 5/6 o cadena solo-dígitos) —
+        // es EL caso adjudicado en G1-01.
+        'telefono': '42223344',
+        'movil': '55112233',
         'protegido': 1,
         'pagado_hasta': '2027-01-01',
       }, 101);
@@ -72,7 +77,7 @@ void main() {
         'nombre': 'Ana Normal',
         'estado': 'activo',
         'carnet': '88020254321',
-        'telefono': '55443322',
+        'telefono': '43334455',
         'protegido': 0,
         'pagado_hasta': '2027-01-01',
       }, 102);
@@ -82,17 +87,22 @@ void main() {
       expect(AuthService().isOwner, isFalse);
     });
 
-    test('consulta MIXTA nombre+dígitos del teléfono: el '
+    test('consulta MIXTA nombre+prefijo de fijo: el '
         'protegido NO aparece', () async {
       await sembrar();
-      // «ana 2233»: no es solo-dígitos ni lleva prefijo móvil
-      // 5/6 al inicio de la cadena de dígitos — con la puerta
-      // vieja esNumerica era falsa y el FTS casaba la columna
-      // `telefonos` del protegido.
-      final r = await buscarClientes('ana 2233');
+      // «ana 4222»: esNumerica es FALSA (los dígitos no
+      // empiezan por 5/6 ni la consulta es solo dígitos) y el
+      // FTS casa «ana» en el nombre y «4222» como prefijo de
+      // la columna `telefonos`. Con la puerta vieja el
+      // protegido salía; con la nueva, nunca.
+      final r = await buscarClientes('ana 4222');
       expect(_ids(r), isNot(contains(1)),
           reason: 'la consulta mixta no debe resucitar al '
               'protegido por la columna telefonos del FTS');
+      // La misma consulta mixta SÍ encuentra a la normal por
+      // su fijo: la vía funciona, lo que cambia es el filtro.
+      expect(_ids(await buscarClientes('ana 4333')),
+          contains(2));
     });
 
     test('consulta SOLO por nombre: el protegido tampoco '
@@ -103,12 +113,10 @@ void main() {
       expect(_ids(r), isNot(contains(1)));
     });
 
-    test('la clienta normal sigue apareciendo por nombre y '
-        'por consulta mixta', () async {
+    test('la clienta normal sigue apareciendo por nombre',
+        () async {
       await sembrar();
       expect(_ids(await buscarClientes('Ana Normal')),
-          contains(2));
-      expect(_ids(await buscarClientes('ana 3322')),
           contains(2));
     });
   });
