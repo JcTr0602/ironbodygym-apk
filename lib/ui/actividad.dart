@@ -27,6 +27,7 @@ import 'servicios.dart';
 import 'tarjetas_wa.dart';
 import '../app_log.dart';
 import '../errores_sync.dart';
+import '../sync.dart';
 
 /// Feed de actividad reciente (v1.0.15).
 ///
@@ -221,7 +222,29 @@ String? compradorDetalleActividad(String det) {
 /// Top-level para tests.
 bool esActividadPropia(Map<String, dynamic> a,
     {String? miActor, int? miTelegramId}) {
-  if (a['_en_cola'] == true) return true;
+  if (a['_en_cola'] == true) {
+    // 1.39 (G11-01): si el ítem trae la identidad persistida
+    // de su op (`_actor_firma`/`_actor_tid`, que estampa la
+    // fusión de _cargarDatos desde el payload/columna de la
+    // op), manda ELLA con la variante fail-closed: una op en
+    // cola sin firma o de otro NO es propia aunque haya
+    // nacido en este teléfono. Los ítems construidos sin esas
+    // claves (legados/tests) conservan la regla anterior.
+    if (a.containsKey('_actor_firma') || a.containsKey('_actor_tid')) {
+      return esOpMiaAuditoria(
+        {
+          'payload': {
+            'registrado_por': a['_actor_tid'],
+            'registrado_por_nombre': a['_actor_firma'],
+          },
+          'telegram_id': a['_actor_tid'],
+        },
+        miActor: miActor,
+        miTelegramId: miTelegramId,
+      );
+    }
+    return true;
+  }
   final actor = '${a['actor'] ?? ''}'.trim();
   if (actor.isEmpty) return false;
   return esOpMia(
@@ -605,20 +628,47 @@ class _ActividadScreenState extends State<ActividadScreen> {
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
+    // 1.39 (G11-08): el error se asigna/limpia DENTRO del
+    // setState final que repinta — antes se limpiaba fuera de
+    // setState DESPUÉS de que _cargarDatos ya había bajado
+    // _cargando, y el finally no repintaba (`if (_cargando)`
+    // ya era false): tras un Reintentar exitoso la pantalla
+    // seguía mostrando el error viejo.
+    var exito = false;
+    Object? fallo;
     try {
       await _cargarDatos();
-      _errorCarga = null;
+      exito = true;
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      // G08-2: y además se VE — error ≠ vacío.
-      _errorCarga = mensajeErrorAmable(e);
+      fallo = e;
     } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          // G08-2: el error se VE — error ≠ vacío.
+          _errorCarga = exito ? null : mensajeErrorAmable(fallo!);
+        });
       }
     }
+  }
+
+  /// 1.39 (G11-12): sincronización real para el botón
+  /// «Sincronizar» del vacío: corre el motor y DESPUÉS relee.
+  Future<void> _sincronizar() async {
+    try {
+      await SyncEngine.instance.run();
+    } catch (e) {
+      AppLog.error('actividad', 'sincronizar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo sincronizar: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+    }
+    await _cargar();
   }
 
   Future<void> _cargarDatos() async {
@@ -660,7 +710,29 @@ class _ActividadScreenState extends State<ActividadScreen> {
       final opsPend = await db.query('ops_queue',
           where: "estado IN ('pendiente', 'error', 'necesita_revision')",
           orderBy: 'creada_ts DESC');
-      final actorLocal = AuthService().displayName;
+      // 1.39 (G11-01, BLOQUEANTE): el actor de cada op en cola
+      // sale de la identidad persistida de LA OP (firma de texto
+      // del payload, o su columna telegram_id resuelta contra
+      // el directorio de usuarios), NUNCA del nombre de la
+      // sesión abierta: en un teléfono compartido, un cobro de
+      // Gabriel salía como de Duany o de Jc — también en el
+      // recibo de WhatsApp, que imprime este actor.
+      final nombresPorTid = <int, String>{};
+      try {
+        final rawUsuarios =
+            await LocalDb.instance.getMeta('usuarios_apk');
+        if (rawUsuarios != null && rawUsuarios.isNotEmpty) {
+          for (final u in jsonDecode(rawUsuarios) as List) {
+            final m = Map<String, dynamic>.from(u as Map);
+            final tid = (m['telegram_id'] as num?)?.toInt() ??
+                int.tryParse('${m['telegram_id'] ?? ''}');
+            final nombre = '${m['nombre'] ?? m['username'] ?? ''}'.trim();
+            if (tid != null && nombre.isNotEmpty) {
+              nombresPorTid[tid] = nombre;
+            }
+          }
+        }
+      } catch (_) {}
       for (final op in opsPend) {
         final tipo = '${op['tipo'] ?? ''}';
         Map<String, dynamic> payload = {};
@@ -668,16 +740,23 @@ class _ActividadScreenState extends State<ActividadScreen> {
           payload =
               jsonDecode(op['payload'] as String) as Map<String, dynamic>;
         } catch (_) {}
+        final firmaTexto = actorFirmaDeOp(op);
+        final tidOp = actorIdColumnaDeOp(op) ?? actorIdNumericoDeOp(op);
+        final actor = firmaTexto ??
+            (tidOp != null ? nombresPorTid[tidOp] : null) ??
+            (tidOp != null ? 'Otra cuenta' : '');
         final cup = await montoCobradoCupOp(op);
         final usd = montoCobradoUsdOp(op);
         lista.add({
           'ts': '${op['creada_ts'] ?? ''}',
-          'actor': actorLocal,
+          'actor': actor,
           'rol': '',
           'accion': tipo,
           'detalle': _detalleOpLocal(tipo, payload, cup, usd),
           'cliente_id': _clienteIdDePayload(payload),
           '_en_cola': true,
+          '_actor_firma': firmaTexto,
+          '_actor_tid': tidOp,
           '_monto_cup': cup,
           '_monto_usd': usd,
         });
@@ -2372,7 +2451,10 @@ class _ActividadScreenState extends State<ActividadScreen> {
                                     'para reconstruirla.'
                                 : 'Sincroniza para actualizar.',
                             textoAccion: 'Sincronizar',
-                            onAccion: _cargar,
+                            // 1.39 (G11-12): el botón SINCRONIZA
+                            // de verdad (antes solo releía lo
+                            // local pese a su nombre).
+                            onAccion: _sincronizar,
                           )
                         : EstadoVacio(
                             icono: Icons.search_off_rounded,
@@ -2961,6 +3043,46 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
       oldDelegate.titulo != titulo || oldDelegate.total != total;
 }
 
+/// 1.39 (G11-14): ¿este ítem del feed CUENTA para el badge de
+/// no leídas de quien mira? Aplica LOS MISMOS filtros de
+/// visibilidad que la lista de Actividad: un no-dueño no
+/// cuenta lo que no verá al abrir (ni actividad ajena fuera
+/// de sus clientes, ni nada de clientes protegidos). PURO.
+bool actividadCuentaParaBadge(
+  Map<String, dynamic> a, {
+  required bool esDueno,
+  required bool verTodosPagos,
+  required Map<int, Map<String, dynamic>> porId,
+  required Set<int> protegidosIds,
+  required Set<String> nombresProtegidos,
+  String? miActor,
+  int? miTelegramId,
+}) {
+  if (esDueno) return true;
+  int? cid;
+  final rawCid = a['cliente_id'];
+  if (rawCid is int) {
+    cid = rawCid;
+  } else if (rawCid is String) {
+    cid = int.tryParse(rawCid);
+  }
+  if (cid == null) {
+    final m = RegExp(r'cliente\s+(\d+)')
+        .firstMatch('${a['detalle'] ?? ''}');
+    if (m != null) cid = int.tryParse(m.group(1)!);
+  }
+  if (cid != null && protegidosIds.contains(cid)) return false;
+  if (nombresProtegidos.isNotEmpty &&
+      detalleNombraProtegido('${a['detalle'] ?? ''}', nombresProtegidos)) {
+    return false;
+  }
+  if (verTodosPagos) return true;
+  return actividadVisibleParaEntrenador(a,
+      cliente: cid != null ? porId[cid] : null,
+      miActor: miActor,
+      miTelegramId: miTelegramId);
+}
+
 /// Cuenta las actividades no leídas (para el badge).
 Future<int> actividadNoLeidas() async {
   try {
@@ -2969,6 +3091,42 @@ Future<int> actividadNoLeidas() async {
     final raw =
         await LocalDb.instance.getMeta('sync_estado_actividad');
     if (raw == null || raw.isEmpty) return 0;
+    // 1.39 (G11-14): el contador aplica los filtros de
+    // visibilidad de la lista — antes contaba TODO el feed
+    // posterior a la marca, también lo que el entrenador no
+    // verá al abrir. Fail-closed: sin dueño confirmado, se
+    // recorta como en la pantalla.
+    var esDuenoBadge = false;
+    String? miActorBadge;
+    int? miTelegramIdBadge;
+    try {
+      esDuenoBadge = AuthService().isOwner;
+      miActorBadge = AuthService().displayName;
+      miTelegramIdBadge = AuthService().telegramId;
+    } catch (_) {}
+    final porIdBadge = <int, Map<String, dynamic>>{};
+    final protegidosIdsBadge = <int>{};
+    final nombresProtegidosBadge = <String>{};
+    var verTodosBadge = false;
+    if (!esDuenoBadge) {
+      try {
+        for (final c in await LocalDb.instance.allMirror('clientes')) {
+          final id = (c['id'] as num?)?.toInt() ??
+              int.tryParse('${c['id'] ?? ''}');
+          if (id == null) continue;
+          porIdBadge[id] = c;
+          if (esVistaProtegida(c, esDueno: false)) {
+            protegidosIdsBadge.add(id);
+            final n = '${c['nombre'] ?? ''}'.trim().toLowerCase();
+            if (n.isNotEmpty) nombresProtegidosBadge.add(n);
+          }
+        }
+      } catch (_) {}
+      verTodosBadge = pagosSinRestriccion(
+          esDueno: false,
+          permisosCargados: PermisosEntrenador().cargado,
+          canVerTodosPagos: PermisosEntrenador().canVerTodosPagos);
+    }
     // v1.0.15 fix: comparar como DateTime, no como texto.
     // El servidor manda 'YYYY-MM-DD HH:MM:SS' y la APK guarda ISO8601;
     // la comparación lexicográfica siempre daba falso.
@@ -2976,7 +3134,20 @@ Future<int> actividadNoLeidas() async {
         vista.isEmpty ? null : DateTime.tryParse(vista)?.toUtc();
     int n = 0;
     for (final a in jsonDecode(raw) as List) {
-      final ts = '${(a as Map)['ts'] ?? ''}';
+      final item = Map<String, dynamic>.from(a as Map);
+      // G11-14: lo que quien mira no verá en la lista no
+      // infla su badge.
+      if (!actividadCuentaParaBadge(item,
+          esDueno: esDuenoBadge,
+          verTodosPagos: verTodosBadge,
+          porId: porIdBadge,
+          protegidosIds: protegidosIdsBadge,
+          nombresProtegidos: nombresProtegidosBadge,
+          miActor: miActorBadge,
+          miTelegramId: miTelegramIdBadge)) {
+        continue;
+      }
+      final ts = '${item['ts'] ?? ''}';
       if (vistaDt == null) {
         n++;
         continue;
