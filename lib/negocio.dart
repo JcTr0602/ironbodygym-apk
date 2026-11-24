@@ -305,18 +305,17 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
       vistos.add(id);
     }
   }
-  // Yunque Exhaustivo 1.35 (C-1, puerta trasera): en una consulta
-  // NUMÉRICA, el MATCH FTS de la vía por nombre no filtra por
-  // columna y un token de dígitos puede casar la columna
-  // `telefonos`: el protegido se filtra también del resultado de
-  // esta vía. (El fallback LIKE de nombre solo mira palabras del
-  // nombre y no puede casar teléfonos; el filtro es inofensivo
-  // sobre él y mantiene una sola regla.) En consultas NO
-  // numéricas el comportamiento no cambia: la fila protegida por
-  // nombre es el diseño del Directorio.
-  if (esNumerica) {
-    resultado.removeWhere((c) => esVistaProtegida(c));
-  }
+  // Yunque Exhaustivo 1.35 (C-1, puerta trasera): el MATCH FTS
+  // de la vía por nombre no filtra por columna y un token de
+  // dígitos puede casar la columna `telefonos`: el protegido se
+  // filtra también del resultado de esta vía.
+  // 1.39 (G1-01, nº30 del consolidado): la puerta deja de ser
+  // «solo si la consulta parece numérica» — una consulta MIXTA
+  // («ana 1577») o un fijo con espacios no activaba esNumerica
+  // y el FTS devolvía al protegido a un no-dueño. Regla única:
+  // el protegido se filtra SIEMPRE de esta vía (esVistaProtegida
+  // es falso para el dueño: su búsqueda no cambia).
+  resultado.removeWhere((c) => esVistaProtegida(c));
   if (resultado.length >= 5) {
     resultado.sort(compararPorNombre);
     return resultado;
@@ -348,9 +347,10 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
   ]
       .whereType<Map<String, dynamic>>()
       .where((c) => c['estado'] == 'activo')
-      // C-1: la tolerancia a typos también es vía por nombre: en
-      // consulta numérica el protegido no entra por ella.
-      .where((c) => !esNumerica || !esVistaProtegida(c))
+      // C-1 + 1.39 (G1-01): la tolerancia a typos también es vía
+      // por nombre: el protegido no entra por ella NUNCA para un
+      // no-dueño, sea la consulta numérica, mixta o de nombre.
+      .where((c) => !esVistaProtegida(c))
       .toList();
   return [...resultado, ...resto];
 }
