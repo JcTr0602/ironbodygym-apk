@@ -228,6 +228,16 @@ const tiposOpSensibles = <String>{
   'venta_suplemento',
   'anular_venta_suplemento',
   'inscripcion_venta_suplemento',
+  // 1.39 (fusión · hueco adyacente de Hydrogen H2-03,
+  // anotado en la adjudicación H1+H2 para el cierre de
+  // versión): la venta de servicio, su reverso y el saldo
+  // de un fiado son dinero — ya entraron en
+  // `tiposOpDineroCola` por H2-03; aquí faltaban, y una
+  // op aplicada de estos tipos pasaba por Auditoría sin
+  // marcarse alerta ni listarse en el detalle sensible.
+  'venta_servicio',
+  'revertir_venta_servicio',
+  'saldar_fiado_suplemento',
   'confirmar_entrega',
   'liquidar_caja',
   // Vencimientos / estado de la membresía
