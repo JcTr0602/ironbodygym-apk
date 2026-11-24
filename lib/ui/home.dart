@@ -375,6 +375,26 @@ class _HomeScreenState extends State<HomeScreen>
   /// bien.
   bool _falloCarga = false;
 
+  // 1.39 (Argón M1-02): contador de recargas de la
+  // principal que la bandeja «Por Decidir» escucha (su
+  // refrescoTick): sube al final de cada carga buena y la
+  // bandeja relee sus fuentes, en vez de quedarse con la
+  // foto del arranque toda la sesión.
+  int _tickPorDecidir = 0;
+
+  // 1.39 (Argón M1-03): lecturas que fallaron en la última
+  // carga — la cifra que se enseña es la última buena, no
+  // un cero verificado, y la pantalla lo dice.
+  bool _pagaronMesSinLeer = false;
+  bool _incidenciasSinVerificar = false;
+  bool _turnoSinLeer = false;
+
+  // 1.39 (Argón M1-08): generación del aviso de fallo de
+  // sync — un resultado tardío de getAvisoFalloSync no
+  // puede resucitar un error que un idle posterior ya
+  // resolvió.
+  int _genFalloSync = 0;
+
   /// Panel B2 (Alta): una recarga forzada que llega con otra
   /// carga en curso queda pendiente aquí y se ejecuta al
   /// terminar la actual — no se descarta.
@@ -812,7 +832,13 @@ class _HomeScreenState extends State<HomeScreen>
     // Auto-actualiza contadores cuando termina una sincronización.
     // (item 11: avisa si la sincronización falla).
     _sub = SyncEngine.instance.statusStream.listen((s) async {
+      if (!mounted) return;
       if (s.phase == SyncPhase.idle) {
+        // 1.39 (Argón M1-08): el idle invalida cualquier
+        // consulta de fallo en vuelo (guarda de
+        // generación): su resultado tardío no puede
+        // volver a pintar un error ya resuelto.
+        _genFalloSync++;
         if (mounted) setState(() => _falloSync = null);
         // 1.34 Campo 2 (P-2): los pilares NO visibles
         // quedan marcados sucios — su cuerpo no se
@@ -824,9 +850,13 @@ class _HomeScreenState extends State<HomeScreen>
         // datos, no un evento pasivo: salta la caché de 30 s.
         _cargar(forceRefresh: true);
       } else if (s.phase == SyncPhase.error) {
+        final gen = ++_genFalloSync;
         final quiere =
             await PerfilService.instance.getAvisoFalloSync();
-        if (quiere && mounted) {
+        // 1.39 (Argón M1-08): si durante la espera llegó un
+        // idle (la sync se recuperó), esta foto del error
+        // ya no manda.
+        if (quiere && mounted && gen == _genFalloSync) {
           setState(() => _falloSync =
               s.lastError?.mensaje ?? 'Error de sincronización');
         }
@@ -1037,6 +1067,9 @@ class _HomeScreenState extends State<HomeScreen>
           setState(() {
             _turnoActual = t;
             _turnosPendientes = pendientes;
+            // 1.39 (Argón M1-03c): la reconciliación SÍ
+            // leyó: la marca de «sin leer» de la carga cae.
+            _turnoSinLeer = false;
           });
         }
       } catch (_) {}
@@ -1253,7 +1286,11 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// v1.3.3: cuenta incidencias abiertas (no resueltas) del espejo
   /// más las locales aún no sincronizadas.
-  Future<int> _contarIncidenciasAbiertas() async {
+  /// 1.39 (Argón M1-03b): devuelve null si la lectura FALLÓ —
+  /// el llamador conserva la última cifra buena y marca la
+  /// fuente «sin verificar», en vez de presentar el fallo
+  /// como un «sin incidencias» verificado.
+  Future<int?> _contarIncidenciasAbiertas() async {
     try {
       // v1.3.3 (Argón): deduplicar por id con prioridad a incidencias_local
       // sobre incidencias_mirror (igual que ListaIncidenciasScreen._cargar).
@@ -1290,7 +1327,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       return n;
     } catch (_) {
-      return 0;
+      return null;
     }
   }
 
@@ -1304,7 +1341,11 @@ class _HomeScreenState extends State<HomeScreen>
     if (!forceRefresh && _lastFetch != null) {
       final diff =
           ahoraUtcReal().difference(_lastFetch!).inSeconds;
-      if (diff < 30) return;
+      // 1.39 (Argón M1-08): la ventana es [0, 30) — una
+      // diferencia NEGATIVA (el reloj del teléfono
+      // retrocedió) no es «fresco»: es «no se sabe», y la
+      // carga pasiva corre.
+      if (diff >= 0 && diff < 30) return;
     }
     if (_cargando) {
       // La forzada no se pierde: se anota y corre al terminar
@@ -1365,7 +1406,12 @@ class _HomeScreenState extends State<HomeScreen>
             : Future.value(0), // 15
         // v1.4.0: Estadísticas Rápidas — clientes que pagaron el mes
         // (misma definición que la nómina: NominaCalc) y tarifa vigente.
-        NominaCalc.clientesQuePagaronElMes(
+        // 1.39 (Argón M1-03a): la variante SEGURA — un fallo
+        // de lectura llega como null («no leído») y la carga
+        // conserva la última cifra buena, en vez del 0 que
+        // la variante simple devuelve ante un error
+        // (indistinguible del «nadie pagó» real).
+        NominaCalc.clientesQuePagaronElMesSeguro(
             hoyHabanaIso().substring(0, 7)), // 16
         PerfilService.instance.getPagoEntrenador(), // 17
         // post-1.15: neto a pagar a entrenadores (solo dueño;
@@ -1380,7 +1426,11 @@ class _HomeScreenState extends State<HomeScreen>
             : pendienteEntregaUsd(_auth.telegramId), // 19
         // 1.25 T43: activos para el anillo «pagaron el mes».
         // 1.39 (G-F-06): sale de la foto compartida, sin releer.
-        Future.value(activosPre.length), // 20
+        // 1.39 (Argón M1-05): el denominador sale del
+        // universo COBRABLE de la foto (sin cuentas de
+        // prueba ni Cuentas a la Casa), el mismo del que
+        // puede salir el numerador — no el padrón crudo.
+        Future.value(conteoActivosCobrables(activosPre)), // 20
         // 1.25 T45: serie de 7 días para el mini-gráfico.
         // ARGON-138 P1-B1: la gráfica salió de la principal
         // (1.38) y el resultado se descartaba — pero la
@@ -1436,7 +1486,9 @@ class _HomeScreenState extends State<HomeScreen>
               !esVistaProtegida(c as Map<String, dynamic>) &&
               !esClienteDePrueba(c))
           .toList();
-      final incidAbiertas = res[14] as int;
+      // 1.39 (Argón M1-03b): null = la lectura falló; la
+      // carga conserva la última cifra buena y lo marca.
+      final incidAbiertas = res[14] as int?;
       // v1.3.3 (Argón): turnos de hoy sin reporte real (solo dueño).
       // Antes el chip usaba _entrenadoresSinSync, que mide inactividad
       // de +24h en el feed, no turnos sin reporte.
@@ -1457,6 +1509,12 @@ class _HomeScreenState extends State<HomeScreen>
       // mostrar el chip correcto tras cerrar (auditoría ChatGPT #1).
       Map<String, dynamic>? turnoAct;
       List<Map<String, dynamic>> turnosPend = [];
+      // 1.39 (Argón M1-03c): si la lectura del turno falla,
+      // la carga conserva la última foto buena y lo marca
+      // «sin leer» — la tarjeta no pinta una ausencia de
+      // turno que no se verificó (el catch vacío anterior
+      // dejaba turnoAct en null = «Abrir turno» falso).
+      var turnoSinLeer = false;
       // 1.28 (M3-A5): la carga principal pinta el turno con el
       // espejo LOCAL; la reconciliación (RPC de hasta 12 s) se
       // dispara tras el setState, en segundo plano, y refresca
@@ -1466,7 +1524,11 @@ class _HomeScreenState extends State<HomeScreen>
         try {
           turnoAct = await TurnoService.instance.turnoVisible();
           turnosPend = await TurnoService.instance.turnosSinResolver();
-        } catch (_) {}
+        } catch (_) {
+          turnoSinLeer = true;
+          turnoAct = _turnoActual;
+          turnosPend = _turnosPendientes;
+        }
       }
       // 1.35 (UI-23): la línea de contexto se compone con
       // la misma carga (para el dueño también: su turno
@@ -1520,9 +1582,25 @@ class _HomeScreenState extends State<HomeScreen>
           }
           _cobradoHoy = cobradoHoy;
           _cumpleHoy = cumple.length;
-          _incidenciasAbiertas = incidAbiertas;
+          // 1.39 (Argón M1-03b): lectura fallida = se
+          // conserva la última cifra buena y se marca la
+          // fuente; jamás se asienta un 0 nacido de un error.
+          if (incidAbiertas != null) {
+            _incidenciasAbiertas = incidAbiertas;
+            _incidenciasSinVerificar = false;
+          } else {
+            _incidenciasSinVerificar = true;
+          }
           _avisosPendientes = res[15] as int;
-          _pagaronMes = res[16] as int;
+          // 1.39 (Argón M1-03a): ídem con «pagaron el mes»
+          // (res[16] Segura): null conserva y marca.
+          final pagaronMesLeido = res[16] as int?;
+          if (pagaronMesLeido != null) {
+            _pagaronMes = pagaronMesLeido;
+            _pagaronMesSinLeer = false;
+          } else {
+            _pagaronMesSinLeer = true;
+          }
           _activosMes = res[20] as int;
           // res[21] era la serie de los últimos 7 días:
           // su gráfica salió de la principal por
@@ -1538,7 +1616,13 @@ class _HomeScreenState extends State<HomeScreen>
           _turnosSinReporte = turnosSinRep;
           _turnoActual = turnoAct;
           _turnosPendientes = turnosPend;
+          _turnoSinLeer = turnoSinLeer;
           _lineaContexto = lineaContexto;
+          // 1.39 (Argón M1-02): cada carga buena ordena a
+          // la bandeja «Por Decidir» releer sus fuentes
+          // (su refrescoTick): la bandeja ya no vive de la
+          // foto del arranque.
+          _tickPorDecidir++;
         });
         // v1.8.0 (bug de campo): la SyncPill se re-suscribe al
         // volver a Home y el stream del motor no tiene replay:
@@ -1953,6 +2037,10 @@ class _HomeScreenState extends State<HomeScreen>
           await AvisosEntrenadorService.instance.marcarVisto(aviso);
         } catch (_) {}
       }
+      // 1.39 (Argón M1-08): tras el await de marcarVisto el
+      // State pudo desmontarse: sin esta re-comprobación el
+      // showDialog caía sobre un context muerto.
+      if (!mounted) return;
       await showDialog<void>(
         context: context,
         // 1.37 (HOME-D13): sobre DialogoApp.
@@ -2595,6 +2683,13 @@ class _HomeScreenState extends State<HomeScreen>
         // verdad).
         hayBuzon: _buzon.verificado && _buzon.hay,
         accion: _zonaAccion(),
+        // 1.39 (Argón M1-08): la Zona 2 solo reserva su
+        // aire superior cuando de verdad pinta algo (la
+        // bandeja con contenido, el día en cero, las
+        // alertas o el aviso de turnos): en un día limpio
+        // sin nada que atender, el slot no deja los 12 dp
+        // muertos que dejaba el Padding incondicional.
+        accionVisible: _hayAlgoEnZonaAccion,
         // 1.39: el Par Operativo (Turnos de hoy | Datos
         // para transferir), siempre visible.
         parOperativo: _parOperativo(),
@@ -2603,7 +2698,12 @@ class _HomeScreenState extends State<HomeScreen>
         // misma gramática de cero de la Zona 1 y de la
         // tarjeta del entrenador): un día con cobro pero
         // mes en cero no enseña una tarjeta de ceros.
-        informe: _pagaronMes == 0 && _pagoEntrenadoresNeto <= 0
+        // 1.39 (Argón M1-03a): si el conteo del mes no se
+        // pudo LEER, la zona no se esconde por el fallo:
+        // se construye y dice que no se pudo leer.
+        informe: _pagaronMes == 0 &&
+                _pagoEntrenadoresNeto <= 0 &&
+                !_pagaronMesSinLeer
             ? null
             : _zonaPulso(),
         onPersonalizar: _personalizarEstacion,
@@ -2986,15 +3086,33 @@ class _HomeScreenState extends State<HomeScreen>
                       const SizedBox(width: AppEspacio.sm),
                       chip,
                     ],
-                    // 1.39: la acción del turno vive en la
-                    // cabecera, junto al chip que dice el
-                    // estado del turno.
-                    if (accion != null) ...[
-                      const SizedBox(width: AppEspacio.sm),
-                      accion,
-                    ],
                   ],
                 ),
+                // 1.39 (Argón M1-04): la acción del turno
+                // baja a su PROPIA fila, alineada a la
+                // derecha. En la misma fila que el título,
+                // a 360 dp el título quedaba estrangulado
+                // a ~20 dp entre el chip de estado y el
+                // botón («Mi Turno…» ilegible con el turno
+                // abierto, el estado que más importa).
+                if (accion != null) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: accion,
+                  ),
+                ],
+                // 1.39 (Argón M1-03c): la ausencia de turno
+                // no leída se DICE, no se disfraza de «sin
+                // turno» (y sin botón de abrir: ver
+                // _botonAccionTurno).
+                if (_turnoSinLeer && _turnoActual == null) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  const Text(
+                    'No se pudo leer el turno de hoy.',
+                    style: AppTexto.metadato,
+                  ),
+                ],
                 const SizedBox(height: AppEspacio.sm),
                 // Yunque 1.36 (C4-01): la frescura de sync
                 // se dice UNA sola vez en la pantalla, en
@@ -3070,15 +3188,25 @@ class _HomeScreenState extends State<HomeScreen>
                               AppColores.naranja,
                               () =>
                                   _ir(const PagaronMesScreen()))),
-                      Container(
-                          width: 1,
-                          color: AppColores.borde(context)),
-                      Expanded(
-                          child: _datoFinancieroTappable(
-                              'Mi base del mes (×$_tarifaMes)',
-                              fmtMonto(_pagaronMes * _tarifaMes),
-                              AppColores.exitoTexto(context),
-                              () => _ir(const NominaScreen()))),
+                      // 1.39 (Argón M1-07): la celda «Mi
+                      // base del mes» navega a la nómina:
+                      // manda el MISMO permiso que el pie
+                      // «Mi nómina» (can_view_payroll). Sin
+                      // permiso, la fila deja solo «Pagaron
+                      // el mes» a ancho completo — ni la
+                      // puerta muerta ni el hueco de su
+                      // mitad.
+                      if (puedeNomina) ...[
+                        Container(
+                            width: 1,
+                            color: AppColores.borde(context)),
+                        Expanded(
+                            child: _datoFinancieroTappable(
+                                'Mi base del mes (×$_tarifaMes)',
+                                fmtMonto(_pagaronMes * _tarifaMes),
+                                AppColores.exitoTexto(context),
+                                () => _ir(const NominaScreen()))),
+                      ],
                     ],
                   ),
                 ),
@@ -3206,34 +3334,44 @@ class _HomeScreenState extends State<HomeScreen>
     }
     Widget moduloCobrado() => Tarjeta(
           key: const ValueKey('hoy-dinero'),
+          // 1.39 (Argón M1-06): la tarjeta ENTERA es la
+          // puerta al Dashboard, como su hermana
+          // «Por recoger» — antes solo la cifra era
+          // tocable y el resto de la tarjeta era zona
+          // muerta al dedo (la mayoría de su superficie).
+          onTap: () => _ir(const DashboardScreen()),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Cobrado hoy',
-                  style: AppTexto.secundario),
-              InkWell(
-                borderRadius: BorderRadius.circular(AppRadio.sm),
-                onTap: () => _ir(const DashboardScreen()),
-                // La cifra conserva su forma de la
-                // 1.36/1.38 (36/w800 en naranja) y va
-                // SOLA: con la palabra «cobrados» al
-                // lado, la fila desbordaba 16 px en la
-                // celda del 62 % a 420 dp con una cifra
-                // de 6 dígitos (cazado por la Jornada
-                // S-10 sobre la Home ensamblada con
-                // datos). El rótulo ya dice «Cobrado
-                // hoy» y el desglose de debajo lleva el
-                // contexto (efectivo/transferencia: el
-                // cobrado de hoy es CUP por construcción;
-                // el USD de la casa vive en el pendiente).
-                child: Text(fmtMonto(_cobradoHoy),
-                    style: AppTexto.display.copyWith(
-                        fontSize: 36,
-                        height: 1.0,
-                        fontWeight: FontWeight.w800,
-                        color: AppColores.naranja)),
+              Row(
+                children: [
+                  const Text('Cobrado hoy',
+                      style: AppTexto.secundario),
+                  const Spacer(),
+                  Icon(Icons.chevron_right_rounded,
+                      size: 22,
+                      color: AppColores.textoSecundario(context)),
+                ],
               ),
+              // La cifra conserva su forma de la
+              // 1.36/1.38 (36/w800 en naranja) y va
+              // SOLA: con la palabra «cobrados» al
+              // lado, la fila desbordaba 16 px en la
+              // celda del 62 % a 420 dp con una cifra
+              // de 6 dígitos (cazado por la Jornada
+              // S-10 sobre la Home ensamblada con
+              // datos). El rótulo ya dice «Cobrado
+              // hoy» y el desglose de debajo lleva el
+              // contexto (efectivo/transferencia: el
+              // cobrado de hoy es CUP por construcción;
+              // el USD de la casa vive en el pendiente).
+              Text(fmtMonto(_cobradoHoy),
+                  style: AppTexto.display.copyWith(
+                      fontSize: 36,
+                      height: 1.0,
+                      fontWeight: FontWeight.w800,
+                      color: AppColores.naranja)),
               const SizedBox(height: AppEspacio.xs),
               Text.rich(
                 TextSpan(
@@ -3323,9 +3461,16 @@ class _HomeScreenState extends State<HomeScreen>
       children: [
         _etiquetaZona('1 · El dinero de hoy',
             key: const ValueKey('hoy-zona-dinero')),
-        if (hayCobrado && hayPendiente && _pendienteUsd > 0) ...[
+        if (hayCobrado && hayPendiente &&
+            (_pendienteUsd > 0 ||
+                MediaQuery.sizeOf(context).width < 380)) ...[
           // Apilado: el pendiente con USD no cabe honesto
           // en el 38 % sin achicar la cifra.
+          // 1.39 (Argón M1-06): en pantallas estrechas
+          // (< 380 dp) también se apila: en el 38 % de
+          // 360 dp (~115 dp útiles) la línea «En mano de
+          // los entrenadores · ver entregas pendientes»
+          // quedaba en 4-5 líneas ilegibles.
           moduloCobrado(),
           const SizedBox(height: AppEspacio.md),
           moduloPendiente(),
@@ -3378,9 +3523,15 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               _filaPulso(
                 titulo: 'Pagaron el mes',
-                detalle: _activosMes > 0
-                    ? '${pct ?? 0} % de $_activosMes activos'
-                    : 'sin activos cargados',
+                // 1.39 (Argón M1-03a): si el conteo no se
+                // pudo leer, el detalle lo dice — la cifra
+                // asentada es la última buena y no se
+                // presenta como fresca.
+                detalle: _pagaronMesSinLeer
+                    ? 'No se pudo leer el conteo del mes'
+                    : _activosMes > 0
+                        ? '${pct ?? 0} % de $_activosMes activos'
+                        : 'sin activos cargados',
                 cifra: '$_pagaronMes',
                 alTocar: () => _ir(const PagaronMesScreen()),
               ),
@@ -3632,6 +3783,10 @@ class _HomeScreenState extends State<HomeScreen>
     final t = _turnoActual;
     final estado = '${t?['estado'] ?? ''}';
     final procesando = _procesandoTurno;
+    // 1.39 (Argón M1-03c): sin lectura no se ofrece «Abrir
+    // turno» — un turno abierto no leído acabaría duplicado
+    // al abrir otro encima.
+    if (t == null && _turnoSinLeer) return null;
     if (t == null) {
       return ElevatedButton.icon(
         icon: const Icon(Icons.play_arrow_rounded, size: 18),
@@ -3667,7 +3822,11 @@ class _HomeScreenState extends State<HomeScreen>
     final pend = _turnosPendientes;
     if (pend.isEmpty) return const SizedBox.shrink();
     return Container(
-      margin: const EdgeInsets.only(top: AppEspacio.sm),
+      // 1.39 (Argón M1-09): también aire por debajo — la
+      // banda pegaba contra la tarjeta financiera que la
+      // sigue, sin el respiro que sí tiene por arriba.
+      margin: const EdgeInsets.only(
+          top: AppEspacio.sm, bottom: AppEspacio.sm),
       padding: const EdgeInsets.all(AppEspacio.md),
       decoration: BoxDecoration(
         color: AppColores.alerta.withValues(alpha: 0.08),
@@ -4220,11 +4379,34 @@ class _HomeScreenState extends State<HomeScreen>
   /// Home ensamblada — donde _cargar no aterriza bajo
   /// FakeAsync — no puede ejercitar el estado cero.)
   bool get _esDiaCeroDueno =>
+      // 1.39 (Argón M1-03d): el día en cero exige haber
+      // LEÍDO — la última carga no pudo haber fallado y el
+      // buzón tiene que estar verificado (antes bastaba su
+      // `hay` en falso, que un arranque en frío con las
+      // cuatro lecturas del buzón fallidas también cumple:
+      // «Mostrador al día» sin haber verificado nada).
+      !_falloCarga &&
       _zonaDineroVacia &&
+      _buzon.verificado &&
       !_buzon.hay &&
       _pagaronMes == 0 &&
+      !_pagaronMesSinLeer &&
       _pagoEntrenadoresNeto <= 0 &&
       _turnosSinReporteVisibles.isEmpty;
+
+  /// 1.39 (Argón M1-08): ¿la Zona 2 pinta algo visible?
+  /// Espejo de la decisión de _zonaAccion (bandeja con
+  /// contenido, día en cero, filas de atención, fila de
+  /// WhatsApp o aviso de turnos sin reporte) para que su
+  /// slot solo reserve el aire superior cuando la zona
+  /// existe de verdad.
+  bool get _hayAlgoEnZonaAccion {
+    if (_bandejaTiene || _esDiaCeroDueno) return true;
+    if (_turnosSinReporteVisibles.isNotEmpty) return true;
+    if (!_bloquesHoy.contains('alertas')) return false;
+    return _datosFilasAtencion().isNotEmpty ||
+        (_bloquesHoy.contains('bandeja') && _avisosPendientes > 0);
+  }
 
   /// Zona 2 «Requiere tu acción» del dueño.
   ///
@@ -4268,6 +4450,16 @@ class _HomeScreenState extends State<HomeScreen>
       incidencias: _incidenciasAbiertas,
       onIr: _ir,
       embebida: true,
+      // 1.39 (Argón M1-02): el canal de recarga — el tick
+      // sube al final de cada carga buena de Home y la
+      // bandeja relee; una liquidación hecha desde la
+      // bandeja dispara la recarga de Home en el acto.
+      refrescoTick: _tickPorDecidir,
+      alMutarArqueo: () => _cargar(forceRefresh: true),
+      // 1.39 (Argón M1-03b): la cifra de incidencias es
+      // la última buena si la lectura falló: la bandeja
+      // lo dice con su línea de error local.
+      incidenciasSinVerificar: _incidenciasSinVerificar,
       alCambiarContenido: (v) {
         if (mounted && v != _bandejaTiene) {
           setState(() => _bandejaTiene = v);
@@ -4387,6 +4579,11 @@ class _VistaHoyDueno extends StatelessWidget {
   final Widget buzon;
   final bool hayBuzon;
   final Widget accion;
+  // 1.39 (Argón M1-08): la Zona 2 pinta algo visible; si
+  // no, su slot no reserva el aire superior (la bandeja
+  // sigue montada e invisible dentro: es quien reporta
+  // cuando aparece algo).
+  final bool accionVisible;
   // 1.39: el Par Operativo (Turnos de hoy | Datos para
   // transferir), siempre visible entre la acción y el
   // mes. No lo gobierna ningún bloque: es puerta
@@ -4403,6 +4600,7 @@ class _VistaHoyDueno extends StatelessWidget {
     required this.buzon,
     required this.hayBuzon,
     required this.accion,
+    required this.accionVisible,
     required this.parOperativo,
     required this.informe,
     required this.onPersonalizar,
@@ -4456,8 +4654,13 @@ class _VistaHoyDueno extends StatelessWidget {
         child: ItemCascada(
           indice: 2,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+            // 1.39 (Argón M1-08): sin nada visible en la
+            // zona, el aire superior es 0 — el slot existe
+            // (la bandeja vive montada dentro) pero no
+            // deja hueco muerto, como sus vecinos en cero.
+            padding: EdgeInsets.fromLTRB(AppEspacio.lg,
+                accionVisible ? AppEspacio.md : 0,
+                AppEspacio.lg, 0),
             child: accion,
           ),
         ),
