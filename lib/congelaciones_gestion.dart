@@ -162,6 +162,36 @@ class CongelacionGestion {
 
   bool get materializada => diasMaterializados != null;
 
+  /// ¿La pausa aprobada fue cerrada anticipadamente?
+  /// El cierre vive en la MISMA fila aprobada
+  /// (cerrado_por_nombre / cerrado_en), no en un estado
+  /// aparte.
+  bool get cerrada =>
+      cerradoEn != null || cerradoPorNombre != null;
+
+  /// (1.39 corr G9-01 / nº35) Vigencia REAL de una pausa
+  /// aprobada a efectos de la bandeja: solo es vigente —
+  /// y por tanto «cerrable» — si no está materializada,
+  /// no fue cerrada y su fin efectivo aún no pasó. Todo
+  /// lo demás es historial, aunque el estado guardado
+  /// siga diciendo 'aprobada'.
+  bool esVigenteCerrable(DateTime hoy) {
+    if (!esAprobada || materializada || cerrada) return false;
+    final fin = finEfectivo;
+    if (fin == null) return true;
+    final h = DateTime.utc(hoy.year, hoy.month, hoy.day);
+    final f = DateTime.utc(fin.year, fin.month, fin.day);
+    return !f.isBefore(h);
+  }
+
+  /// (1.39 corr G9-07 / nº102) Rango que la tarjeta debe
+  /// ANUNCIAR: en una aprobada manda el rango EFECTIVO
+  /// (inicio/fin efectivos, que el cierre anticipado ya
+  /// acortó); en el resto de estados, el rango pedido.
+  DateTime? get inicioAnunciado =>
+      esAprobada ? (inicioEfectivo ?? desde) : desde;
+  DateTime? get finAnunciado => esAprobada ? finEfectivo : hasta;
+
   /// Etiqueta de estado para las listas (M2): la aprobada se
   /// desdobla en programada / en curso / terminada según el
   /// reloj, sin tocar el estado guardado.
@@ -186,6 +216,36 @@ class CongelacionGestion {
         return estado;
     }
   }
+}
+
+/// (1.39 corr G9-01 / nº35) Partición de la bandeja por
+/// VIGENCIA REAL: pendientes por un lado; de las
+/// aprobadas, solo las vigentes/cerrables quedan en
+/// «Aprobadas» — las materializadas, las cerradas y las
+/// de fin efectivo pasado van a «Historial» junto a
+/// rechazadas y canceladas, y sin acción de cierre.
+({List<CongelacionGestion> pendientes,
+    List<CongelacionGestion> aprobadas,
+    List<CongelacionGestion> historial})
+    partirCongelacionesBandeja(
+        Iterable<CongelacionGestion> filas, DateTime hoy) {
+  final pendientes = <CongelacionGestion>[];
+  final aprobadas = <CongelacionGestion>[];
+  final historial = <CongelacionGestion>[];
+  for (final c in filas) {
+    if (c.esPendiente) {
+      pendientes.add(c);
+    } else if (c.esVigenteCerrable(hoy)) {
+      aprobadas.add(c);
+    } else {
+      historial.add(c);
+    }
+  }
+  return (
+    pendientes: pendientes,
+    aprobadas: aprobadas,
+    historial: historial
+  );
 }
 
 /// ¿Hay una congelación en curso entre [filas] para este

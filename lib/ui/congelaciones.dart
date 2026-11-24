@@ -68,15 +68,53 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
   bool _cargando = true;
   // (1.36 H-B4 136-877) id de la solicitud en curso: el
   // spinner vive solo en SU tarjeta.
-  String? _actuandoId;
+  // (1.39 corr G9-06, dentro del nº36) CONJUNTO de ids en
+  // curso, no un solo id: con dos solicitudes en vuelo,
+  // el finally de la primera ya no «libera» visualmente
+  // a la segunda, y el candado se toma ANTES de abrir el
+  // diálogo (ver _aprobar/_rechazar/_cerrar).
+  final Set<String> _actuandoIds = {};
   String? _errorRemoto;
   List<CongelacionGestion> _lista = [];
   final Map<int, String> _phPorCliente = {};
+  // (1.39 corr G9-05 / nº53) contador de secuencia de
+  // cargas: una respuesta lenta de una carga vieja ya no
+  // pisa el estado que una acción (aprobar/cerrar) acaba
+  // de refrescar.
+  int _seqCarga = 0;
 
   @override
   void initState() {
     super.initState();
-    _cargar();
+    // (1.39 corr G9-03 / nº27) PRIVACIDAD: comprobar el
+    // rol ANTES de cargar. Sin sesión del dueño no se lee
+    // el espejo ni se llama la RPC admin_listar_* — el
+    // motivo (posible dato de salud) ni siquiera entra en
+    // memoria en el teléfono de un entrenador. El build
+    // sigue ocultando la vista (defensa en profundidad).
+    if (AuthService().isOwner) {
+      _cargar();
+    } else {
+      _cargando = false;
+    }
+  }
+
+  bool _tomarActuando(String id) {
+    if (_actuandoIds.contains(id)) return false;
+    if (mounted) {
+      setState(() => _actuandoIds.add(id));
+    } else {
+      _actuandoIds.add(id);
+    }
+    return true;
+  }
+
+  void _soltarActuando(String id) {
+    if (mounted) {
+      setState(() => _actuandoIds.remove(id));
+    } else {
+      _actuandoIds.remove(id);
+    }
   }
 
   /// 1.36 H-C2 (136-874): el espejo local no trajo
@@ -85,6 +123,23 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
   bool _sinDatosLocales = false;
 
   Future<void> _cargar() async {
+    // (1.39 corr G9-03 / nº27) la guarda también aquí:
+    // ningún llamante (Recargar, refresco, post-acción)
+    // carga datos sin sesión del dueño.
+    if (!AuthService().isOwner) return;
+    // (1.39 corr G9-05 / nº53) esta carga invalida a
+    // todas las anteriores aún en vuelo.
+    final seq = ++_seqCarga;
+    bool vigente() => mounted && seq == _seqCarga;
+    // (1.39 corr G9-05 / nº53) «Recargar» CON señal de
+    // carga y error LIMPIO: se sube _cargando y se borra
+    // el error anterior al empezar, no al terminar.
+    if (mounted) {
+      setState(() {
+        _cargando = true;
+        _errorRemoto = null;
+      });
+    }
     // Pinta primero con el espejo local (offline-first) y
     // refresca después con la RPC enriquecida.
     // 1.36 H-C2 (136-874): try/catch/finally — una
@@ -92,16 +147,18 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     // deja el esqueleto eterno: la carga baja siempre.
     try {
       final espejo = await CongelacionesService.instance.leerEspejo();
+      if (!vigente()) return;
       _sinDatosLocales = !espejo.ok || espejo.datos.isEmpty;
-      if (espejo.ok && mounted) {
+      if (espejo.ok) {
         setState(() {
           _lista = espejo.datos;
           _cargando = false;
         });
       }
-      await _enriquecerClientes();
+      await _enriquecerClientes(seq);
+      if (!vigente()) return;
       final remoto = await CongelacionesService.instance.listarRemoto();
-      if (!mounted) return;
+      if (!vigente()) return;
       if (remoto.ok) {
         setState(() {
           _lista = remoto.datos;
@@ -115,23 +172,25 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (vigente()) {
         setState(() {
-          _errorRemoto ??=
+          // (1.39 corr G9-05) asignación, no ??=: el
+          // mensaje viejo no sobrevive a una recarga.
+          _errorRemoto =
               'No se pudo cargar: ${mensajeErrorAmable(e)}';
         });
       }
     } finally {
-      if (mounted && _cargando) {
+      if (vigente() && _cargando) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _enriquecerClientes() async {
+  Future<void> _enriquecerClientes(int seq) async {
     try {
       final filas = await LocalDb.instance.allMirror('clientes');
-      if (!mounted) return;
+      if (!mounted || seq != _seqCarga) return;
       setState(() {
         for (final f in filas) {
           final id = (f['id'] as num?)?.toInt();
@@ -155,13 +214,21 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
       _snack('Solo el dueño puede aprobar congelaciones.');
       return;
     }
-    final rango = await showDialog<({DateTime desde, DateTime hasta})>(
-      context: context,
-      builder: (ctx) => _DialogoAprobarCongelacion(congelacion: c),
-    );
-    if (rango == null || !mounted) return;
-    await _resolver(c,
-        aprobar: true, desde: rango.desde, hasta: rango.hasta);
+    // (1.39 corr G9-06, dentro del nº36) candado ANTES
+    // del diálogo: el doble toque ya no apila dos
+    // diálogos de la misma solicitud.
+    if (!_tomarActuando(c.id)) return;
+    try {
+      final rango = await showDialog<({DateTime desde, DateTime hasta})>(
+        context: context,
+        builder: (ctx) => _DialogoAprobarCongelacion(congelacion: c),
+      );
+      if (rango == null || !mounted) return;
+      await _resolver(c,
+          aprobar: true, desde: rango.desde, hasta: rango.hasta);
+    } finally {
+      _soltarActuando(c.id);
+    }
   }
 
   Future<void> _rechazar(CongelacionGestion c) async {
@@ -169,14 +236,19 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
       _snack('Solo el dueño puede rechazar congelaciones.');
       return;
     }
-    final motivo = await showDialog<String>(
-      context: context,
-      builder: (ctx) => const _DialogoRechazarCongelacion(),
-    );
-    if (motivo == null || !mounted) return;
-    await _resolver(c,
-        aprobar: false,
-        motivoResolucion: motivo.isEmpty ? null : motivo);
+    if (!_tomarActuando(c.id)) return;
+    try {
+      final motivo = await showDialog<String>(
+        context: context,
+        builder: (ctx) => const _DialogoRechazarCongelacion(),
+      );
+      if (motivo == null || !mounted) return;
+      await _resolver(c,
+          aprobar: false,
+          motivoResolucion: motivo.isEmpty ? null : motivo);
+    } finally {
+      _soltarActuando(c.id);
+    }
   }
 
   Future<void> _resolver(
@@ -187,7 +259,9 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     String? motivoResolucion,
     bool forzarExcepcion = false,
   }) async {
-    setState(() => _actuandoId = c.id);
+    // El candado lo tomaron _aprobar/_rechazar ANTES del
+    // diálogo y lo sueltan en su finally (también cubre
+    // esta recursión de la excepción del dueño).
     try {
       final res = await CongelacionesService.instance.resolver(
         id: c.id,
@@ -248,8 +322,6 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     } catch (e) {
       AppLog.error('congelaciones', 'resolver_fallo', d: '$e');
       _snack('No se pudo resolver: ${mensajeErrorAmable(e)}');
-    } finally {
-      if (mounted) setState(() => _actuandoId = null);
     }
   }
 
@@ -260,6 +332,10 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
       _snack('Solo el dueño puede cerrar congelaciones.');
       return;
     }
+    // (1.39 corr G9-06, dentro del nº36) candado antes
+    // del diálogo, como en aprobar/rechazar.
+    if (!_tomarActuando(c.id)) return;
+    try {
     final nombre = AuthService().displayName;
     final confirma = await showDialog<bool>(
       context: context,
@@ -287,7 +363,6 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
       ),
     );
     if (confirma != true || !mounted) return;
-    setState(() => _actuandoId = c.id);
     try {
       final res = await CongelacionesService.instance
           .cerrar(id: c.id, cerradoPorNombre: nombre);
@@ -307,8 +382,9 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
     } catch (e) {
       AppLog.error('congelaciones', 'cerrar_fallo', d: '$e');
       _snack('No se pudo cerrar: ${mensajeErrorAmable(e)}');
+    }
     } finally {
-      if (mounted) setState(() => _actuandoId = null);
+      _soltarActuando(c.id);
     }
   }
 
@@ -333,16 +409,14 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
       );
     }
     final hoy = ahoraHabana();
-    final pendientes = [
-      for (final c in _lista) if (c.esPendiente) c,
-    ];
-    final aprobadas = [
-      for (final c in _lista) if (c.esAprobada) c,
-    ];
-    final historial = [
-      for (final c in _lista)
-        if (!c.esPendiente && !c.esAprobada) c,
-    ];
+    // (1.39 corr G9-01 / nº35) partición por VIGENCIA
+    // REAL: una aprobada materializada, cerrada o con el
+    // fin efectivo pasado va a Historial (sin «Cerrar
+    // ahora»); «Aprobadas» solo guarda las cerrables.
+    final partida = partirCongelacionesBandeja(_lista, hoy);
+    final pendientes = partida.pendientes;
+    final aprobadas = partida.aprobadas;
+    final historial = partida.historial;
     return Scaffold(
       appBar: appBarIron(context, 'Congelaciones'),
       body: _cargando
@@ -354,7 +428,16 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
-                  if (_errorRemoto != null)
+                  // (1.39 corr G9-05 / nº53) estados
+                  // EXCLUYENTES: si no hay NADA local que
+                  // mostrar, la tarjeta «se muestra lo
+                  // último sincronizado» es falsa — el
+                  // vacío de abajo ya dice «No hay copia
+                  // local». La tarjeta solo sale cuando
+                  // hay lista (lo último sincronizado) que
+                  // enseñar.
+                  if (_errorRemoto != null &&
+                      !(_lista.isEmpty && _sinDatosLocales))
                     Card(
                       child: ListTile(
                         leading: const Icon(Icons.cloud_off_rounded),
@@ -394,7 +477,7 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
                         congelacion: c,
                         hoy: hoy,
                         phActual: _phDe(c),
-                        actuando: _actuandoId == c.id,
+                        actuando: _actuandoIds.contains(c.id),
                         onAprobar: () => _aprobar(c),
                         onRechazar: () => _rechazar(c),
                         onCerrar: null,
@@ -407,7 +490,7 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
                         congelacion: c,
                         hoy: hoy,
                         phActual: _phDe(c),
-                        actuando: _actuandoId == c.id,
+                        actuando: _actuandoIds.contains(c.id),
                         onAprobar: null,
                         onRechazar: null,
                         onCerrar: () => _cerrar(c),
@@ -420,7 +503,7 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
                         congelacion: c,
                         hoy: hoy,
                         phActual: _phDe(c),
-                        actuando: _actuandoId == c.id,
+                        actuando: _actuandoIds.contains(c.id),
                         onAprobar: null,
                         onRechazar: null,
                         onCerrar: null,
@@ -460,8 +543,14 @@ class _TarjetaCongelacion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = congelacion;
-    final dias = (c.desde != null && c.hasta != null)
-        ? diasRangoCongelacion(c.desde!, c.hasta!)
+    // (1.39 corr G9-07 / nº102) el anuncio sale del rango
+    // EFECTIVO en las aprobadas: una pausa pedida de 20
+    // días y cerrada a los 4 anuncia 4 días y sus fechas
+    // reales, no el rango original completo.
+    final iniAn = c.inicioAnunciado;
+    final finAn = c.finAnunciado;
+    final dias = (iniAn != null && finAn != null)
+        ? diasRangoCongelacion(iniAn, finAn)
         : null;
     final hace = _haceCuando(c.creadoEn);
     // (1.36 H-B4 136-876) Tarjeta y tokens de la casa.
@@ -491,7 +580,7 @@ class _TarjetaCongelacion extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              '${_fmtF(c.desde)} → ${_fmtF(c.hasta)}'
+              '${_fmtF(iniAn)} → ${_fmtF(finAn)}'
               '${phActual != null ? ' · Vence actualmente: ${_fmtIso(phActual)}' : ''}'
               '${hace.isNotEmpty ? ' · Pedida $hace' : ''}',
               style: AppTexto.secundario,

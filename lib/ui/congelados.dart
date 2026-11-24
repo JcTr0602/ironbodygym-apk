@@ -93,6 +93,15 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
   bool _cargando = true;
   // (136-802) triestado de carga con EstadoError y reintento.
   String? _errorCarga;
+  // (1.39 corr G9-02 / nº36) clientes con un «Descongelar»
+  // en curso: el candado se toma ANTES del diálogo y del
+  // cierre por red, para que el doble toque no duplique
+  // cierres ni ops cambiar_estado.
+  final Set<int> _descongelandoIds = {};
+  // (1.39 corr G9-04 / nº53) contador de secuencia: una
+  // carga lenta ya no publica su foto vieja sobre la que
+  // una carga posterior (o el propio descongelar) trajo.
+  int _seqCarga = 0;
 
   @override
   void initState() {
@@ -107,23 +116,32 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
+    int? seq;
     try {
-      await _cargarDatos();
+      seq = await _cargarDatos();
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
       if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
     } finally {
-      if (mounted && _cargando) {
+      // (1.39 corr G9-04) una carga superada no baja la
+      // bandera de la carga que la sustituyó.
+      if (mounted && _cargando && (seq == null || seq == _seqCarga)) {
         setState(() => _cargando = false);
       }
     }
   }
 
-  Future<void> _cargarDatos() async {
+  Future<int> _cargarDatos() async {
+    final seq = ++_seqCarga;
+    // (1.39 corr G9-04 / nº53) mounted ANTES del primer
+    // setState: volver de la ficha con la pantalla ya
+    // desmontada no toca el estado.
+    if (!mounted) return seq;
     setState(() => _cargando = true);
     final todos = await LocalDb.instance.allMirror('clientes');
+    if (!mounted || seq != _seqCarga) return seq;
     final congelados = todos
         .where((c) =>
             '${c['estado'] ?? 'activo'}' == 'congelado' &&
@@ -135,7 +153,7 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     // con el «Vence» de siempre).
     try {
       final esp = await CongelacionesService.instance.leerEspejo();
-      if (esp.ok) {
+      if (esp.ok && mounted && seq == _seqCarga) {
         // (1.39 G-A-61) la pausa que manda por cliente la
         // elige pausasPorClienteCongelados (en curso primero;
         // si no, fin efectivo más próximo), no el orden de
@@ -146,13 +164,14 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
               pausasPorClienteCongelados(esp.datos, ahoraHabana()));
       }
     } catch (_) {}
-    if (mounted) {
+    if (mounted && seq == _seqCarga) {
       setState(() {
         _clientes = congelados;
         _errorCarga = null;
         _cargando = false;
       });
     }
+    return seq;
   }
 
   @override
@@ -178,7 +197,12 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
     }
     return Scaffold(
       appBar: appBarIron(context, 'Congelados'),
-      body: _cargando
+      // (1.39 corr G9-04 / nº53) el esqueleto solo tapa la
+      // pantalla en la carga INICIAL (sin lista que
+      // enseñar): un refresco con datos ya pintados no
+      // desmonta la lista entera; el gesto de refresco
+      // trae su propio indicador.
+      body: _cargando && _clientes.isEmpty && _errorCarga == null
           ? const EstadoCargando(texto: 'Cargando congelados…')
           : _errorCarga != null
               ? EstadoError(
@@ -272,9 +296,18 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
                                                 size: 18),
                                             label: const Text(
                                                 'Descongelar'),
-                                            onPressed: () =>
-                                                _descongelar(id,
-                                                    '${c['nombre']}'),
+                                            // (1.39 corr G9-02)
+                                            // fila deshabilitada
+                                            // mientras su
+                                            // descongelar viaja.
+                                            onPressed:
+                                                _descongelandoIds
+                                                        .contains(id)
+                                                    ? null
+                                                    : () =>
+                                                        _descongelar(
+                                                            id,
+                                                            '${c['nombre']}'),
                                           )
                                         : null,
                                   ),
@@ -310,6 +343,25 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
   }
 
   Future<void> _descongelar(int id, String nombre) async {
+    // (1.39 corr G9-02 / nº36) candado por cliente tomado
+    // SINCRÓNICAMENTE, antes de cualquier await (lectura
+    // de pausas, diálogo, cierre por red, encolado): un
+    // segundo toque mientras el primero viaja sale aquí
+    // y no apila ni diálogo ni escrituras.
+    if (_descongelandoIds.contains(id)) return;
+    setState(() => _descongelandoIds.add(id));
+    try {
+      await _descongelarInterno(id, nombre);
+    } finally {
+      if (mounted) {
+        setState(() => _descongelandoIds.remove(id));
+      } else {
+        _descongelandoIds.remove(id);
+      }
+    }
+  }
+
+  Future<void> _descongelarInterno(int id, String nombre) async {
     // Yunque 2.34 (D-2): esta vía legada encola
     // cambiar_estado, SOLO del dueño en el servidor — la
     // pantalla no tenía puerta de rol propia (la de la ficha
