@@ -1953,8 +1953,11 @@ class LocalDb {
           // la propia tabla + el mismo método de índices:
           // paridad de esquema limpia vs migrada.
           await _addColumnIfMissing(db, 'pagos', 'entregado_dia', 'TEXT');
-          await _backfillEntregadoDiaPagos(db);
-          await _crearIndicesPagosSiExiste(db);
+          // 1.39 (Argón M4B-14): con relanzarErrores, un
+          // fallo transitorio aborta la migración en vez
+          // de sellar una v78 incompleta.
+          await _backfillEntregadoDiaPagos(db, relanzarErrores: true);
+          await _crearIndicesPagosSiExiste(db, relanzarErrores: true);
         }
       },
     );
@@ -2907,7 +2910,8 @@ class LocalDb {
   /// bloque (v70); incluirlo aquí no cambia el esquema resultante
   /// (CREATE INDEX IF NOT EXISTS, mismo SQL) pero deja la garantía
   /// entera en un solo método, que llaman el paso v26 y el paso v75.
-  static Future<void> _crearIndicesPagosSiExiste(Database db) async {
+  static Future<void> _crearIndicesPagosSiExiste(Database db,
+      {bool relanzarErrores = false}) async {
     try {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='pagos'");
@@ -2949,6 +2953,15 @@ class LocalDb {
         await db.execute(e.value);
       } catch (err) {
         debugPrint('LocalDb v75: índice ${e.key} no creado: $err');
+        // 1.39 (Argón M4B-14, patrón AP-6): durante la
+        // migración v78 el fallo de un índice no benigno
+        // relanza: sellar la versión con el índice sin
+        // crear lo dejaba sin reintento para siempre.
+        if (relanzarErrores &&
+            !'$err'.contains('no such column') &&
+            !'$err'.contains('no such table')) {
+          rethrow;
+        }
       }
     }
   }
@@ -3093,7 +3106,8 @@ class LocalDb {
   /// la pasada de normalización de v26/H-NULL-1: sin depender
   /// de JSON1 ni de cortes crudos de texto). Solo escribe las
   /// filas cuyo valor difiere.
-  static Future<void> _backfillEntregadoDiaPagos(Database db) async {
+  static Future<void> _backfillEntregadoDiaPagos(Database db,
+      {bool relanzarErrores = false}) async {
     try {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='pagos'");
@@ -3119,7 +3133,19 @@ class LocalDb {
         } catch (_) {}
       }
       if (hayCambios) await batch.commit(noResult: true);
-    } catch (_) {}
+    } catch (e) {
+      // 1.39 (Argón M4B-14, patrón AP-6): en la migración
+      // v78 un fallo transitorio (SQLITE_FULL/BUSY/IO) ya
+      // NO se traga: sellar user_version=78 con el backfill
+      // sin hacer dejaba la v78 incompleta para siempre
+      // (este helper solo corre desde la migración). El
+      // error benigno (columna aún ausente) sí se tolera.
+      if (relanzarErrores &&
+          !'$e'.contains('no such column') &&
+          !'$e'.contains('no such table')) {
+        rethrow;
+      }
+    }
   }
 
   /// Seed de tipos de incidencia por defecto (v1.3.0).
@@ -4459,7 +4485,7 @@ class LocalDb {
       entidad TEXT, entidad_id INTEGER,
       tipo_id TEXT, descripcion TEXT, detalle TEXT,
       estado TEXT NOT NULL DEFAULT 'pendiente',
-      asignado_a TEXT, prioridad TEXT DEFAULT 'media',
+      asignado_a TEXT, prioridad TEXT NOT NULL DEFAULT 'media',
       fecha_limite TEXT, ubicacion TEXT,
       creada_por TEXT, creada_en TEXT,
       resuelta_por TEXT, resuelta_en TEXT, nota_resolucion TEXT,
@@ -4484,7 +4510,8 @@ class LocalDb {
       id TEXT PRIMARY KEY, tipo TEXT,
       entidad TEXT, entidad_id INTEGER,
       tipo_id TEXT, descripcion TEXT, detalle TEXT,
-      estado TEXT, asignado_a TEXT, prioridad TEXT,
+      estado TEXT, asignado_a TEXT,
+      prioridad TEXT NOT NULL DEFAULT 'media',
       fecha_limite TEXT, ubicacion TEXT,
       creada_por TEXT, creada_en TEXT,
       resuelta_por TEXT, resuelta_en TEXT, nota_resolucion TEXT,
@@ -4499,7 +4526,9 @@ class LocalDb {
     for (final col in [
       ['tipo_id', 'TEXT'],
       ['asignado_a', 'TEXT'],
-      ['prioridad', "TEXT DEFAULT 'media'"],
+      // 1.39 (Argón M4B-15): la migración <19 la añade
+      // NOT NULL DEFAULT 'media'; onCreate converge.
+      ['prioridad', "TEXT NOT NULL DEFAULT 'media'"],
       ['fecha_limite', 'TEXT'],
       ['ubicacion', 'TEXT'],
       ['actualizado_en', 'TEXT'],
@@ -4515,7 +4544,8 @@ class LocalDb {
     for (final col in [
       ['tipo_id', 'TEXT'],
       ['asignado_a', 'TEXT'],
-      ['prioridad', 'TEXT'],
+      // 1.39 (Argón M4B-15): misma forma que la migración.
+      ['prioridad', "TEXT NOT NULL DEFAULT 'media'"],
       ['fecha_limite', 'TEXT'],
       ['ubicacion', 'TEXT'],
     ]) {
@@ -4531,12 +4561,19 @@ class LocalDb {
       op_uuid TEXT,
       plantilla_descripcion TEXT
     )''');
+    // 1.39 (Argón M4B-15): DDL alineado con la migración
+    // oldV<19 (NOT NULL + defaults); plantilla_descripcion
+    // se conserva (la v23 la añade a las migradas) y el
+    // índice idx_mirror_tipos_seq nace también aquí.
     await db.execute('''CREATE TABLE IF NOT EXISTS incidencias_tipos_mirror (
       id TEXT PRIMARY KEY, nombre TEXT NOT NULL, icono TEXT,
-      color INTEGER, activo INTEGER, orden INTEGER,
-      actualizada_en TEXT, sync_seq INTEGER,
+      color INTEGER, activo INTEGER NOT NULL DEFAULT 1,
+      orden INTEGER NOT NULL DEFAULT 0,
+      actualizada_en TEXT, sync_seq INTEGER NOT NULL,
       plantilla_descripcion TEXT
     )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_mirror_tipos_seq '
+        'ON incidencias_tipos_mirror(sync_seq)');
     // Fotos, comentarios, historial
     await db.execute('''CREATE TABLE IF NOT EXISTS incidencias_fotos (
       id TEXT PRIMARY KEY,
