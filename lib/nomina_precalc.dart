@@ -66,7 +66,30 @@ class NominaPrecalc {
     // v6 (1.28, M3-A11): los componentes por fila extraen los
     // campos de negocio en SQL (json_extract) en vez de
     // DECODIFICAR el JSON de cada pago/cliente (ver abajo).
-    return 'v6|$pagosParte|${await _huellaPagosNegocio()}|${await _huellaClientes()}';
+    // v7 (1.39, Argón M5-03): la tupla de pago incluye las
+    // marcas que el predicado de conteo SÍ juzga (anulada,
+    // eliminado y estado: esPagoMensualidad las lee todas) y
+    // un componente nuevo con los pagos anulados EN COLA: una
+    // anulación local pendiente cambia el conteo al instante
+    // sin tocar el espejo, y sin estos dos huecos la huella
+    // devolvía la caché vieja como si nada hubiera pasado.
+    return 'v7|$pagosParte|${await _huellaPagosNegocio()}|${await _huellaClientes()}|${await _huellaAnulacionesEnCola()}';
+  }
+
+  /// Componente v7: los ids de pagos con anulación encolada
+  /// (ordenados). [LocalDb.pagosAnuladosEnCola] lee la cola;
+  /// su fallo no debe tumbar la huella: sin el componente la
+  /// huella sería la v7 sin cola, que simplemente no casa
+  /// con ninguna caché escrita con él.
+  Future<String> _huellaAnulacionesEnCola() async {
+    try {
+      final ids = (await LocalDb.instance.pagosAnuladosEnCola())
+          .toList()
+        ..sort();
+      return 'q${ids.length}:${ids.join(',')}';
+    } catch (_) {
+      return 'q!';
+    }
   }
 
   // ----------------------------------------------------------
@@ -128,10 +151,14 @@ class NominaPrecalc {
     required dynamic monto,
     required dynamic pagadoHasta,
     required dynamic anulado,
+    required dynamic anulada,
+    required dynamic eliminado,
+    required dynamic estado,
   }) =>
       '${_canonInt(id)}:${_canonInt(clienteId)}:${_canonStr(fecha)}:'
       '${_canonStr(periodo)}:${_canonInt(dias)}:${_canonStr(metodo)}:'
-      '${_canonNum(monto)}:${_canonStr(pagadoHasta)}:${_canonFlag(anulado)}';
+      '${_canonNum(monto)}:${_canonStr(pagadoHasta)}:${_canonFlag(anulado)}:'
+      '${_canonFlag(anulada)}:${_canonFlag(eliminado)}:${_canonStr(estado)}';
 
   static String _tuplaCliente({
     required dynamic id,
@@ -156,7 +183,10 @@ class NominaPrecalc {
           json_extract(data, '\$.metodo') AS metodo,
           json_extract(data, '\$.monto') AS monto,
           json_extract(data, '\$.pagado_hasta') AS ph,
-          json_extract(data, '\$.anulado') AS anulado
+          json_extract(data, '\$.anulado') AS anulado,
+          json_extract(data, '\$.anulada') AS anulada,
+          json_extract(data, '\$.eliminado') AS eliminado,
+          json_extract(data, '\$.estado') AS estado
         FROM pagos ORDER BY id''');
       final partes = <String>[
         for (final r in rows)
@@ -170,6 +200,9 @@ class NominaPrecalc {
             monto: r['monto'],
             pagadoHasta: r['ph'],
             anulado: r['anulado'],
+            anulada: r['anulada'],
+            eliminado: r['eliminado'],
+            estado: r['estado'],
           ),
       ];
       return 'p${partes.length}:${_fnv1a64(partes.join('|'))}';
@@ -190,6 +223,9 @@ class NominaPrecalc {
             monto: p['monto'],
             pagadoHasta: p['pagado_hasta'],
             anulado: p['anulado'],
+            anulada: p['anulada'],
+            eliminado: p['eliminado'],
+            estado: p['estado'],
           ),
       ];
       partes.sort();

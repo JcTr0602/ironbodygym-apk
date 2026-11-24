@@ -32,6 +32,18 @@ Future<void> _abrirDbVacia() async {
 }
 
 void main() {
+  // La BD vive en un archivo compartido entre archivos de
+  // test: sin cerrar la conexión, el archivo siguiente
+  // hereda esta BD viva aunque borre el archivo (lo cazó el
+  // contraste con nomina_precalc_test: su «mes vacío» veía
+  // el pago del mes actual sembrado aquí). Patrón de la
+  // casa: cerrar al terminar cada test.
+  tearDown(() async {
+    try {
+      await (await LocalDb.instance.db).close();
+    } catch (_) {}
+  });
+
   group('M5-01 libroAdelantos excluye la anulación en cola', () {
     test('puro: el ítem marcado no descuenta pero sigue en items',
         () {
@@ -236,6 +248,79 @@ void main() {
         ),
         isTrue,
       );
+    });
+  });
+
+  group('M5-03 huella v7', () {
+    Future<void> sembrarPago(Map<String, dynamic> extra) async {
+      await _abrirDbVacia();
+      final d = await LocalDb.instance.db;
+      await d.insert('pagos', {
+        'id': 1,
+        'data': jsonEncode({
+          'id': 1,
+          'cliente_id': 9,
+          'fecha': '2026-10-05',
+          'periodo': 'mensual',
+          'monto': 2000,
+          'metodo': 'efectivo',
+          'telegram_user_id': 111,
+          'anulado': 0,
+          ...extra,
+        }),
+        'sync_seq': 1,
+        'fecha': '2026-10-05',
+        'cliente_id': 9,
+        'telegram_user_id': 111,
+        'metodo': 'efectivo',
+      });
+    }
+
+    test('cambiar SOLO anulada/estado de la fila mueve la '
+        'huella', () async {
+      await sembrarPago({'anulada': 0, 'estado': 'confirmado'});
+      final h1 = await NominaPrecalc.instance.huella();
+      expect(h1, startsWith('v7|'));
+      final d = await LocalDb.instance.db;
+      final filas = await d.query('pagos', where: 'id = 1');
+      final data = jsonDecode('${filas.single['data']}')
+          as Map<String, dynamic>;
+      data['anulada'] = 1;
+      await d.update('pagos', {'data': jsonEncode(data)},
+          where: 'id = 1');
+      final h2 = await NominaPrecalc.instance.huella();
+      // Sin la corrección la tupla no llevaba anulada y la
+      // huella salía idéntica: la caché vieja seguía viva.
+      expect(h2, isNot(h1));
+      data['anulada'] = 0;
+      data['estado'] = 'anulada';
+      await d.update('pagos', {'data': jsonEncode(data)},
+          where: 'id = 1');
+      final h3 = await NominaPrecalc.instance.huella();
+      expect(h3, isNot(h1));
+    });
+
+    test('una anulación EN COLA sin marca en el espejo mueve '
+        'la huella', () async {
+      await sembrarPago({'anulada': 0, 'estado': 'confirmado'});
+      final h1 = await NominaPrecalc.instance.huella();
+      // Inserción CRUDA en la cola: el camino amable
+      // (queueOp) marca anulado=1 en el espejo en la misma
+      // transacción y la huella ya lo veía por la tupla; el
+      // hueco adjudicado es la op que está en cola SIN esa
+      // marca (p. ej. re-encolada o de un camino sin espejo):
+      // el conteo la descuenta vía pagosAnuladosEnCola pero
+      // la huella v6 no la miraba y servía la caché vieja.
+      final d = await LocalDb.instance.db;
+      await d.insert('ops_queue', {
+        'op_uuid': 'm503-anular-1',
+        'tipo': 'anular_pago',
+        'payload': jsonEncode({'pago_id': 1, 'cliente_id': 9}),
+        'estado': 'pendiente',
+        'creada_ts': 1,
+      });
+      final h2 = await NominaPrecalc.instance.huella();
+      expect(h2, isNot(h1));
     });
   });
 }
