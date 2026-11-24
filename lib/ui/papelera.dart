@@ -395,22 +395,27 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     // eliminar_cliente para los mismos clientes.
     if (_eliminando) return;
     _eliminando = true;
+    // 1.39 (G7-05, nº 46): la lista de ids se CONGELA al abrir
+    // el diálogo. _seleccionados es un Set vivo: el listener de
+    // sync de esta pantalla lo poda con retainWhere durante las
+    // esperas de los diálogos, e iterarlo en los bucles de
+    // abajo abortaba con error de concurrencia a mitad del
+    // borrado definitivo.
+    final idsCongelados = List<int>.of(_seleccionados);
     try {
-      await _eliminarDefinitivoConfirmado();
+      await _eliminarDefinitivoConfirmado(idsCongelados);
     } finally {
       _eliminando = false;
     }
   }
 
-  Future<void> _eliminarDefinitivoConfirmado() async {
+  Future<void> _eliminarDefinitivoConfirmado(List<int> ids) async {
     final nombres = _res
-        .where((c) => _seleccionados.contains((c['id'] as int?) ?? 0))
+        .where((c) => ids.contains((c['id'] as int?) ?? 0))
         .map((c) => c['nombre'] as String)
         .take(3)
         .join(', ');
-    final mas = _seleccionados.length > 3
-        ? ' y ${_seleccionados.length - 3} más'
-        : '';
+    final mas = ids.length > 3 ? ' y ${ids.length - 3} más' : '';
     // Primera confirmación
     final ok = await DialogoApp.confirmar(
       context,
@@ -438,9 +443,13 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     // de los seleccionados (candado 3: al conservar se dan por
     // incobrables).
     String? avisoFiado;
+    // 1.39 (G7-05, nº 46): si la lectura de fiados FALLA, no se
+    // sigue como «sin deuda»: el aviso de deuda no comprobada
+    // viaja al diálogo de modo y el dueño decide sabiéndolo.
+    var deudaNoComprobada = false;
     try {
       var cup = 0.0, usd = 0.0;
-      for (final id in _seleccionados) {
+      for (final id in ids) {
         final f = await LocalDb.instance.fiadoPendienteDeCliente(id);
         cup += f['CUP'] ?? 0;
         usd += f['USD'] ?? 0;
@@ -454,7 +463,16 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
             '${partes.join(' y ')}: al eliminar conservando, las '
             'deudas se darán por incobrables.';
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('ui', 'papelera_fiados_fallo', d: '$e');
+      deudaNoComprobada = true;
+    }
+    if (deudaNoComprobada) {
+      avisoFiado = '⚠️ No se pudo comprobar si estos clientes '
+          'tienen fiados pendientes: la lectura de deudas falló. '
+          'Si eliminas conservando, una deuda no vista se daría '
+          'por incobrable sin avisar.';
+    }
     if (!mounted) return;
     final modo = await elegirModoEliminacion(
       context,
@@ -477,8 +495,13 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
     // muerte del proceso entre ambos dejaba la op encolada con
     // la persona visible, igual que en la ficha.
     final db = await LocalDb.instance.db;
+    // 1.39 (nº 46 + nº 47): la transacción itera la lista
+    // CONGELADA y un fallo se avisa en pantalla — antes no
+    // había try/catch alrededor y el error escapaba en
+    // silencio a mitad del borrado.
+    try {
     await db.transaction((txn) async {
-      for (final id in _seleccionados) {
+      for (final id in ids) {
         await LocalDb.instance.queueOp(
           opUuid: const Uuid().v4(),
           tipo: 'eliminar_cliente',
@@ -495,11 +518,18 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
         }
       }
     });
+    } catch (e) {
+      AppLog.error('ui', 'papelera_eliminar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo eliminar: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+      }
+      return;
+    }
     if (!mounted) return;
     mostrarSnack(context, modo == 'conservar'
-            ? '${_seleccionados.length} eliminados conservando '
+            ? '${ids.length} eliminados conservando '
                 'estadísticas'
-            : '${_seleccionados.length} eliminados definitivamente', significado: SignificadoChip.exito);
+            : '${ids.length} eliminados definitivamente', significado: SignificadoChip.exito);
     setState(() => _seleccionados.clear());
     _cargar();
     SyncEngine.instance.push();
