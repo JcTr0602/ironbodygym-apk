@@ -68,6 +68,63 @@ String tituloDeOp(Map<String, dynamic> op) {
 /// FotosColaService procesa la cola completa sin mirar
 /// el sello — ocultar una foto a una cuenta nunca
 /// detiene su subida.
+/// 1.39 (G15-01): tipos de operación de DINERO a efectos
+/// del descarte desde la Cola (la franja de dinero de
+/// `tiposOpSensibles` de Auditoría, más entregas y
+/// compras). Una op de dinero descartada es dinero que
+/// nunca se aplicó: no se cancela en silencio.
+const tiposOpDineroCola = <String>{
+  'pago_mensual',
+  'pago_mensualidad',
+  'pago_diario',
+  'editar_pago',
+  'anular_pago',
+  'editar_pago_diario',
+  'anular_pago_diario',
+  'gasto',
+  'venta_suplemento',
+  'anular_venta_suplemento',
+  'inscripcion_venta_suplemento',
+  'confirmar_entrega',
+  'liquidar_caja',
+  'liquidar_entrega_efectivo',
+  'anular_entrega_efectivo',
+  'cobrar_reserva',
+  'upsert_compra',
+  'anular_compra',
+  'inscribir',
+};
+
+bool esOpDineroCola(String tipo) => tiposOpDineroCola.contains(tipo);
+
+/// 1.39 (G15-01, pura): ¿este actor puede cancelar esta
+/// op desde la Cola? Las de dinero, solo el dueño (y con
+/// nota y registro: ver _cancelar); las demás siguen la
+/// guarda de autoría de siempre.
+bool puedeCancelarOpCola({required bool esDueno, required String tipo}) =>
+    esDueno || !esOpDineroCola(tipo);
+
+/// 1.39 (G15-01, puras): el registro VISIBLE y persistente
+/// de descartes de dinero (meta `descartes_dinero_cola`,
+/// JSON). Vive hasta que el dueño lo reconoce; un JSON
+/// ilegible se lee como registro vacío, nunca revienta.
+List<Map<String, dynamic>> descartesDineroDesdeMeta(String? raw) {
+  if (raw == null || raw.isEmpty) return [];
+  try {
+    final dec = jsonDecode(raw);
+    if (dec is! List) return [];
+    return [
+      for (final e in dec)
+        if (e is Map) Map<String, dynamic>.from(e),
+    ];
+  } catch (_) {
+    return [];
+  }
+}
+
+String descartesDineroAMeta(List<Map<String, dynamic>> lista) =>
+    jsonEncode(lista);
+
 /// 1.39 (G15-04, pura): ¿la carga de la Cola quedó «sin
 /// verificar»? Basta UNA subconsulta de lectura fallida
 /// (o el fallo del filtro de protegidos) para que los
@@ -1059,6 +1116,9 @@ class _ColaScreenState extends State<ColaScreen> {
   // El héroe pinta «Sin verificar» en vez de la calma de
   // «Todo al día» (ver colaLecturaSinVerificar).
   bool _lecturaSinVerificar = false;
+  // 1.39 (G15-01): descartes de dinero aún no reconocidos
+  // por el dueño (registro persistente en meta).
+  List<Map<String, dynamic>> _descartesDinero = [];
   // 1.29 (Oleada 6, FA-06): desglose por autor de las
   // pendientes globales en la vista del DUEÑO (la cifra
   // de cabecera sigue siendo el total global) y el
@@ -1660,6 +1720,14 @@ class _ColaScreenState extends State<ColaScreen> {
     // foto se identifica por el nombre de su entidad.
     final fotosGrupos = agruparFotosCola(fotosVisibles);
     final nombresFotos = await _nombresDeFotos(fotosGrupos);
+    // 1.39 (G15-01): el registro de descartes de dinero.
+    var descartesDinero = _descartesDinero;
+    try {
+      descartesDinero = descartesDineroDesdeMeta(
+          await LocalDb.instance.getMeta('descartes_dinero_cola'));
+    } catch (_) {
+      lecturasFallidas++;
+    }
     if (mounted) {
       setState(() {
         _ops = opsVisibles;
@@ -1670,6 +1738,7 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosSubiendo = fSub;
         _fotosError = fErr;
         _fotosSinVerificar = filtroProtegidosFallo;
+        _descartesDinero = descartesDinero;
         _lecturaSinVerificar = colaLecturaSinVerificar(
             lecturasFallidas: lecturasFallidas,
             filtroProtegidosFallo: filtroProtegidosFallo);
@@ -2532,6 +2601,17 @@ class _ColaScreenState extends State<ColaScreen> {
   }
 
   Future<void> _cancelar(String uuid, String tipo) async {
+    // 1.39 (G15-01): una op de DINERO no la cancela un
+    // no-dueño, ni siquiera la suya: descartarla es dinero
+    // que nunca se aplica y eso lo decide el dueño, con
+    // nota y registro visible (abajo).
+    final esDinero = esOpDineroCola(tipo);
+    if (!puedeCancelarOpCola(esDueno: _esDueno, tipo: tipo)) {
+      mostrarSnack(context,
+          'Las operaciones de dinero solo las descarta el dueño',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // Ronda 17 M6-H1: un no-dueño no cancela ops ajenas.
     if (!_esDueno) {
       try {
@@ -2576,27 +2656,170 @@ class _ColaScreenState extends State<ColaScreen> {
     // Ronda 17 M6-H2: la consulta anterior es un hueco async;
     // sin mounted, el diálogo usaría un context muerto.
     if (!mounted) return;
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: 'Cancelar operación',
-      mensaje:
-          '¿Cancelar esta operación (${_tipo(tipo)})? No se subirá al sistema.',
-      aceptar: 'Sí, cancelar',
-      peligro: true,
-      icono: Icons.cancel_rounded,
-    );
-    if (ok != true) return;
+    String? notaDescarte;
+    if (esDinero) {
+      // 1.39 (G15-01): el dueño descarta dinero SOLO con
+      // nota escrita; sin nota no hay descarte.
+      notaDescarte = await _dialogoDescarteDinero(tipo);
+      if (notaDescarte == null) return;
+    } else {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Cancelar operación',
+        mensaje:
+            '¿Cancelar esta operación (${_tipo(tipo)})? No se subirá al sistema.',
+        aceptar: 'Sí, cancelar',
+        peligro: true,
+        icono: Icons.cancel_rounded,
+      );
+      if (ok != true) return;
+    }
     final borrada = await LocalDb.instance.cancelOp(uuid);
     // Yunque de cambios 1.31 (M3): el descarte deja rastro en
     // la bitácora (antes el DELETE era silencioso: ni tipo ni
     // uuid quedaban en ningún registro).
     AppLog.info('sync', 'op_cancelada_local',
         d: 'uuid=$uuid tipo=$tipo borrada=$borrada');
+    if (borrada && esDinero) {
+      // 1.39 (G15-01): registro VISIBLE y persistente del
+      // descarte de dinero (meta): la Cola lo sigue
+      // enseñando hasta que el dueño lo reconozca.
+      try {
+        final lista = descartesDineroDesdeMeta(await LocalDb.instance
+            .getMeta('descartes_dinero_cola'));
+        lista.add({
+          'uuid': uuid,
+          'tipo': tipo,
+          'etiqueta': _tipo(tipo),
+          'nota': notaDescarte ?? '',
+          'fecha': isoHabana(ahoraHabana()),
+        });
+        await LocalDb.instance.setMeta(
+            'descartes_dinero_cola', descartesDineroAMeta(lista));
+      } catch (e) {
+        AppLog.error('sync', 'descarte_dinero_registro_fallo',
+            d: '$e');
+      }
+    }
     if (!mounted) return;
     mostrarSnack(context, borrada
             ? 'Operación cancelada'
             : 'Ya no se puede cancelar (ya salió del teléfono)');
     _cargar();
+  }
+
+  /// 1.39 (G15-01): diálogo de descarte de dinero del
+  /// dueño: explica que no se aplicará y exige la nota.
+  /// Devuelve la nota, o null si se abandona.
+  Future<String?> _dialogoDescarteDinero(String tipo) async {
+    final ctrl = TextEditingController();
+    var errorNota = false;
+    final nota = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => DialogoApp(
+          titulo: 'Descartar operación de dinero',
+          iconoTitulo: Icons.payments_rounded,
+          contenido: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Esta operación (${_tipo(tipo)}) es de dinero: '
+                'si la descartas, ese dinero nunca se aplicará. '
+                'El descarte quedará registrado en la Cola '
+                'hasta que lo reconozcas.',
+                style: AppTexto.cuerpo.copyWith(height: 1.4),
+              ),
+              const SizedBox(height: AppEspacio.md),
+              CampoTexto(
+                controller: ctrl,
+                etiqueta: 'Nota del descarte (obligatoria)',
+                maxLineas: 3,
+                errorText: errorNota
+                    ? 'Escribe por qué se descarta.'
+                    : null,
+                onChanged: (_) {
+                  if (errorNota) setLocal(() => errorNota = false);
+                },
+              ),
+            ],
+          ),
+          acciones: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Volver'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final t = ctrl.text.trim();
+                if (t.isEmpty) {
+                  setLocal(() => errorNota = true);
+                  return;
+                }
+                Navigator.of(ctx).pop(t);
+              },
+              child: const Text('Descartar con nota'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    return nota;
+  }
+
+  /// 1.39 (G15-01): tarjeta del registro de descartes de
+  /// dinero aún no reconocidos por el dueño.
+  Widget _tarjetaDescartesDinero() {
+    final n = _descartesDinero.length;
+    final ultimo = _descartesDinero.isNotEmpty
+        ? _descartesDinero.last
+        : const <String, dynamic>{};
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.payments_rounded,
+                  color: AppColores.alerta, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  n == 1
+                      ? 'Se descartó 1 operación de dinero'
+                      : 'Se descartaron $n operaciones de dinero',
+                  style: AppTexto.titulo,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          Text(
+            'Ese dinero no se aplicó. Último descarte: '
+            '${ultimo['etiqueta'] ?? ''}'
+            '${(ultimo['nota'] ?? '').toString().isNotEmpty ? ' — «${ultimo['nota']}»' : ''}',
+            style: AppTexto.secundario,
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () async {
+                try {
+                  await LocalDb.instance
+                      .setMeta('descartes_dinero_cola', '[]');
+                } catch (_) {}
+                if (mounted) {
+                  setState(() => _descartesDinero = []);
+                }
+              },
+              child: const Text('Entendido'),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Icono y color por estado de operación (v1.1: sin emojis).
@@ -4014,6 +4237,12 @@ class _ColaScreenState extends State<ColaScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppEspacio.lg),
           children: [
+            // 1.39 (G15-01): el registro de descartes de
+            // dinero va primero: es dinero no aplicado.
+            if (_descartesDinero.isNotEmpty) ...[
+              _tarjetaDescartesDinero(),
+              const SizedBox(height: AppEspacio.lg),
+            ],
             // Cabecera de estado visual (v1.0.14: tres estados)
             // 1.30 (Oleada D2, UI130-07): nivel 3 del
             // lenguaje único de sync — héroe NEUTRO:
