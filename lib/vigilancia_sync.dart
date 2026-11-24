@@ -10,6 +10,7 @@
 /// repara nada por su cuenta.
 library;
 
+import 'auth.dart';
 import 'diario_sync.dart';
 import 'localdb.dart';
 import 'salud_sync.dart';
@@ -102,7 +103,12 @@ bool primeraBajadaIncompleta(List<CorridaSync> corridas) {
 Future<List<AvisoSync>> evaluarVigilanciaSync() async {
   final avisos = <AvisoSync>[];
   final db = LocalDb.instance;
-  final ahora = ahoraHabana();
+  // 1.39 (Argón M4B-10): las comparaciones de esta
+  // evaluación son entre INSTANTES (creada_ts de las ops,
+  // sellos last_remote_sync_ok del servidor): se usa el
+  // instante real, no el reloj de pared habanero
+  // reconstruido como hora local del dispositivo.
+  final ahora = ahoraUtcReal();
 
   SaludSyncDatos? salud;
   var saludFallo = false;
@@ -176,9 +182,34 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
   final serverSeq =
       int.tryParse(await _metaSegura(db, 'server_seq') ?? '0') ?? 0;
 
+  // 1.39 (Argón M4B-06): rol para la rama A2-atraso — las
+  // tablas prohibidas al entrenador nunca bajan en su
+  // teléfono y su sello de sync OK jamás se escribe: sin
+  // esta exclusión eran falsos A2 permanentes.
+  var esEntrenador = false;
+  try {
+    esEntrenador = !AuthService().isOwner;
+  } catch (_) {}
+
   if (salud != null) {
     for (final t in salud.tablas) {
       final nombre = t.nombre;
+      // --- A9: caída persistente → inmediata (1.39, Argón
+      // M4B-06: el campo se calculaba en Salud y ninguna
+      // regla lo leía). ---
+      if (t.caidaPersistente) {
+        avisos.add(AvisoSync(
+          regla: 'A9',
+          severidad: SeveridadAvisoSync.alta,
+          titulo: '$nombre lleva caída de forma persistente',
+          detalle: 'Su bajada cae corrida tras corrida '
+              'pese a que el servidor avanza. El error '
+              'concreto está en Salud de la sincronización.',
+          tabla: t.tablaLocal,
+          destino: 'salud',
+        ));
+        continue;
+      }
       // --- A7: atasco sin verificar activo → inmediato. ---
       if (t.atascadaSinVerificar) {
         avisos.add(AvisoSync(
@@ -219,9 +250,18 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
         // servidor va ≥50 por delante de su watermark. Las
         // tablas de secuencia propia no se comparan contra
         // el seq global (YB-SYNC-06, misma regla que Salud).
+        // 1.39 (Argón M4B-06): tampoco las claves de
+        // BORRADOS (su sello last_remote_sync_ok_* nunca se
+        // escribe: eran 3 falsos A2 permanentes en cualquier
+        // teléfono sano) ni las prohibidas para el rol
+        // entrenador (nunca bajan en su teléfono).
         if (!a2 &&
             !SyncEngine.tablasConSecuenciaPropia
                 .contains(t.tablaLocal) &&
+            !SyncEngine.clavesBorrados.contains(t.tablaLocal) &&
+            !(esEntrenador &&
+                LocalDb.tablasProhibidasEntrenador
+                    .contains(t.tablaLocal)) &&
             serverSeq - t.watermark >= 50) {
           final okTxt =
               await _metaSegura(db, 'last_remote_sync_ok_${t.tablaLocal}');
@@ -285,10 +325,19 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
   try {
     final d = await db.db;
     final filas = await d.query('ops_queue',
-        columns: ['creada_ts'],
+        columns: ['op_uuid', 'creada_ts', 'estado'],
         where: "estado IN ('rechazada', 'necesita_revision')");
+    // 1.39 (Argón M4B-11): las rechazadas ya RECONOCIDAS
+    // por el gesto local no cuentan (como ya honraban
+    // countOpsFallidas y su familia); necesita_revision
+    // no tiene reconocimiento y cuenta entera.
+    final reconocidas = await db.opsRechazadasReconocidas();
     var viejas = 0;
     for (final f in filas) {
+      if (f['estado'] == 'rechazada' &&
+          reconocidas.contains('${f['op_uuid']}')) {
+        continue;
+      }
       final creada = DateTime.tryParse('${f['creada_ts'] ?? ''}');
       if (creada != null && ahora.difference(creada).inHours >= 24) {
         viejas++;

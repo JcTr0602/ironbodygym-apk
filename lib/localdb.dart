@@ -10046,6 +10046,22 @@ class LocalDb {
     return (r.first['c'] as int?) ?? 0;
   }
 
+  /// 1.39 (Argón M4B-11): trabajo de incidencias en ERROR
+  /// (fotos e incidencias locales con sync_estado='error'),
+  /// la misma suma que [conteoTrabajoFueraCola] ya contaba:
+  /// Reparar no la veía y podía decir «Todo está en orden»
+  /// con Salud en fallo.
+  Future<int> contarTrabajoIncidenciasEnError() async {
+    final d = await db;
+    var n = 0;
+    for (final t in ['incidencias_fotos', 'incidencias_local']) {
+      final r = await d.rawQuery(
+          "SELECT COUNT(*) c FROM $t WHERE sync_estado = 'error'");
+      n += (r.first['c'] as int?) ?? 0;
+    }
+    return n;
+  }
+
   /// 1.23 (auditoría extra #3, decisión de Jc): lo que la purga
   /// de cierre de sesión DESTRUIRÍA sin haber subido nunca:
   /// - comprobantes: filas de comprobantes_pago aún sin subir
@@ -13125,7 +13141,13 @@ class LocalDb {
         "SELECT op_uuid, tipo, intentos, creada_ts, proximo_reintento "
         "FROM ops_queue WHERE estado = 'error' "
         "AND tipo NOT IN ('foto', 'foto_suplemento')");
-    final ahora = ahoraHabana();
+    // 1.39 (Argón M4B-10): INSTANTE real, no ahoraHabana():
+    // creada_ts/proximo_reintento son instantes (ISO con
+    // offset) y ahoraHabana() solo es el instante real si
+    // el teléfono está en America/Havana — fuera, la puerta
+    // se desplazaba horas (la misma trampa que
+    // pendientesParaEnvio ya documentaba, AA2 H-1).
+    final ahora = ahoraUtcReal();
     return [
       for (final r in rows)
         if (opEnErrorExentaDePuerta(
@@ -13181,7 +13203,8 @@ class LocalDb {
         "FROM ops_queue WHERE estado = 'error' "
         "AND tipo NOT IN ('foto', 'foto_suplemento')$filtroPropia",
         argsPropia);
-    final ahora = ahoraHabana();
+    // 1.39 (Argón M4B-10): instante real (ver opsExentasPuerta).
+    final ahora = ahoraUtcReal();
     for (final f in errores) {
       if (!opEnErrorExentaDePuerta(
         intentos: (f['intentos'] as num?)?.toInt() ?? 0,
