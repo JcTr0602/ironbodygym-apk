@@ -14,7 +14,9 @@ import 'package:ironbody_gym/ui/diseno.dart';
 String _src(String p) => File(p).readAsStringSync();
 
 void main() {
-  testWidgets('resuelta: cero con reducir movimiento, token sin él',
+  testWidgets(
+      'resuelta: suelo de 1 ms con reducir movimiento, token sin él '
+      '(1.39 G14-01: antes cero, contra ANIM-C1)',
       (tester) async {
     late Duration conBandera, sinBandera;
     await tester.pumpWidget(MediaQuery(
@@ -31,7 +33,7 @@ void main() {
         return const SizedBox();
       }),
     ));
-    expect(conBandera, Duration.zero);
+    expect(conBandera, const Duration(milliseconds: 1));
     expect(sinBandera, AppMovimiento.media);
   });
 
