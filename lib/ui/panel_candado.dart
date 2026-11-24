@@ -39,6 +39,64 @@ bool candadoFilaVigente(
   return ahoraServidor.isBefore(expira);
 }
 
+/// 1.39 (corr139-g6b · G6-03 pata 1): rótulo FIEL de una fila
+/// de candado. Con alcance «app» el valor guardado puede ser
+/// «ambas» (el selector queda libre en ese alcance y
+/// `appForzadaCandado` no lo ata): antes, todo valor distinto
+/// de «gestion» se rotulaba «App: Clientes» y un candado de
+/// ambas apps se presentaba como si fuera solo de Clientes.
+/// Pura: [nombresPersonas] resuelve el nombre de «persona».
+String tituloFilaCandado(Map<String, dynamic> f,
+    Map<String, String> nombresPersonas) {
+  final objetivo = f['objetivo']?.toString();
+  switch ('${f['alcance'] ?? ''}') {
+    case 'global':
+      return 'Todos · ambas apps';
+    case 'app':
+      return switch (f['app']) {
+        'gestion' => 'App: Gestión',
+        'ambas' => 'App: ambas',
+        _ => 'App: Clientes',
+      };
+    case 'rol':
+      return 'Rol: ${objetivo ?? ''}';
+    case 'persona':
+      final nombre = objetivo == null
+          ? null
+          : (nombresPersonas[objetivo] ?? objetivo);
+      return 'Persona: $nombre';
+    default:
+      return '${f['alcance'] ?? ''}';
+  }
+}
+
+/// 1.39 (corr139-g6b · G6-03 patas 2 y 3): texto del objetivo
+/// en la confirmación de «Aplicar candado». El switch gana el
+/// caso «app» (antes caía al default de persona con
+/// objetivo == null y la confirmación decía «la persona
+/// null») y el default solo nombra a la persona ELEGIDA
+/// cuando el alcance es «persona»: fuera de ese alcance un
+/// resto de selección anterior jamás se anuncia como
+/// objetivo. Pura.
+String objetivoTxtCandado({
+  required String alcance,
+  required String rol,
+  required String appEfectiva,
+  required String? personaNombre,
+  required String? objetivo,
+}) {
+  return switch (alcance) {
+    'global' => 'todas las cuentas',
+    'rol' => 'el rol $rol',
+    'app' => switch (appEfectiva) {
+        'gestion' => 'la app Gestión',
+        'clientes' => 'la app Clientes',
+        _ => 'ambas apps',
+      },
+    _ => personaNombre ?? 'la persona $objetivo',
+  };
+}
+
 class PanelCandadoScreen extends StatefulWidget {
   const PanelCandadoScreen({super.key});
 
@@ -207,24 +265,8 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
     }
   }
 
-  String _tituloFila(Map<String, dynamic> f) {
-    final objetivo = f['objetivo']?.toString();
-    switch ('${f['alcance'] ?? ''}') {
-      case 'global':
-        return 'Todos · ambas apps';
-      case 'app':
-        return 'App: ${f['app'] == 'gestion' ? 'Gestión' : 'Clientes'}';
-      case 'rol':
-        return 'Rol: ${objetivo ?? ''}';
-      case 'persona':
-        final nombre = objetivo == null
-            ? null
-            : (_nombresPersonas[objetivo] ?? objetivo);
-        return 'Persona: $nombre';
-      default:
-        return '${f['alcance'] ?? ''}';
-    }
-  }
+  String _tituloFila(Map<String, dynamic> f) =>
+      tituloFilaCandado(f, _nombresPersonas);
 
   /// 1.36 CAMPO C-1: la caducidad de una fila como pieza
   /// propia de su tarjeta (antes iba fundida en una línea
@@ -446,11 +488,16 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                 rol: _rol,
                 personaTipo: _personaTipo) ??
             _app);
-    final objetivoTxt = switch (_alcance) {
-      'global' => 'todas las cuentas',
-      'rol' => 'el rol $_rol',
-      _ => _personaElegida?.nombre ?? 'la persona $objetivo',
-    };
+    // 1.39 (corr139-g6b · G6-03): caso «app» y persona solo
+    // dentro de su alcance — ver objetivoTxtCandado.
+    final objetivoTxt = objetivoTxtCandado(
+      alcance: _alcance,
+      rol: _rol,
+      appEfectiva: appEfectiva,
+      personaNombre:
+          _alcance == 'persona' ? _personaElegida?.nombre : null,
+      objetivo: objetivo,
+    );
     final caducidadTxt = _horasCaducidad > 0
         ? 'Caduca en $_horasCaducidad h.'
         : 'Sin caducidad: dura hasta que lo quites.';
@@ -737,8 +784,17 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                             OpcionSelector('entrenador', 'Entrenador (Gestión)'),
                             OpcionSelector('cliente', 'Cliente o invitado (Clientes)'),
                           ],
-                          alCambiar: (v) => setState(
-                              () => _personaTipo = v ?? 'entrenador'),
+                          // 1.39 (corr139-g6b · G6-03 pata 3):
+                          // cambiar el tipo de persona descarta
+                          // la elegida en el buscador: el
+                          // objetivo pasa a salir del selector
+                          // de entrenador o del id manual y la
+                          // selección anterior no debe seguir
+                          // nombrándose en la confirmación.
+                          alCambiar: (v) => setState(() {
+                              _personaTipo = v ?? 'entrenador';
+                              _personaElegida = null;
+                            }),
                         ),
                         const SizedBox(height: AppEspacio.md),
                         if (_personaTipo == 'entrenador') ...[
@@ -818,8 +874,14 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                             Align(
                               alignment: Alignment.centerLeft,
                               child: TextButton(
-                                onPressed: () =>
-                                    setState(() => _idManual = true),
+                                // 1.39 (corr139-g6b · G6-03
+                                // pata 3): pasar a id manual
+                                // también descarta la persona
+                                // elegida en el buscador.
+                                onPressed: () => setState(() {
+                                      _idManual = true;
+                                      _personaElegida = null;
+                                    }),
                                 child: const Text(
                                     '¿No aparece? Escribir el id a mano'),
                               ),
