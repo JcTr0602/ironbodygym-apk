@@ -90,6 +90,27 @@ Future<({bool ok, String? error})> ejecutarCierreTurno(
   return (ok: true, error: null);
 }
 
+/// 1.39 (Argón M5-05): cierra un turno CONCRETO por su
+/// [turnoId] — el sin resolver de ayer o de una franja
+/// anterior — sin pasar por turnoActual(): confirmarCierre
+/// ya recalcula el desglose y los totales del día DE ESE
+/// turno. Lo usa Mi Turno cuando hoy no hay turno abierto
+/// pero queda uno sin resolver: antes ese caso caía al
+/// camino legado y registraba un cierre vacío de hoy
+/// dejando el turno real abierto para siempre.
+Future<({bool ok, String? error})> ejecutarCierreTurnoPorId(
+    String turnoId,
+    {required bool forzado}) async {
+  final conf = await TurnoService.instance.confirmarCierre(
+    turnoId: turnoId,
+    forzado: forzado,
+  );
+  if (conf['ok'] != true) {
+    return (ok: false, error: '${conf['error'] ?? 'confirmacion'}');
+  }
+  return (ok: true, error: null);
+}
+
 /// El flujo completo con diálogo (el del hub): prepara,
 /// confirma con el resumen del día y cierra. Avisa por
 /// mostrarSnack cuando no hay turno abierto. Devuelve

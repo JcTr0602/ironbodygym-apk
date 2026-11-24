@@ -18,6 +18,9 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/turno_service.dart';
+import 'package:flutter/material.dart';
+import 'package:ironbody_gym/ui/cierre_turno.dart';
+import 'package:ironbody_gym/ui/nomina.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -356,6 +359,64 @@ void main() {
       expect(snap['hora_cierre'], isNull);
       expect(snap['pendientes_count'], isNull);
       expect(snap['pendientes_cup'], isNull);
+    });
+  });
+
+  group('M5-05 cerrar el turno sin resolver por su id', () {
+    test(
+        'sin turno de hoy, el de ayer se cierra por su id con '
+        'el camino compartido (no un cierre vacío de hoy)',
+        () async {
+      final ayer = _haceDias(1);
+      await LocalDb.instance.insertarTurno(
+        turnoId: 't-sin-resolver',
+        fechaTurno: ayer,
+        turno: 'tarde',
+        horaApertura: '${ayer}T14:05:00-05:00',
+        telegramId: _tid,
+      );
+      expect(await TurnoService.instance.turnoActual(), isNull,
+          reason: 'hoy no hay turno: el caso adjudicado');
+      final sinResolver =
+          await TurnoService.instance.turnosSinResolver();
+      expect(sinResolver.map((t) => '${t['turno_id']}'),
+          contains('t-sin-resolver'));
+      final r = await ejecutarCierreTurnoPorId('t-sin-resolver',
+          forzado: false);
+      expect(r.ok, isTrue);
+      final fila =
+          await LocalDb.instance.getTurno('t-sin-resolver');
+      expect('${fila?['estado']}', startsWith('cerrado'));
+      // La op encolada es de ESE turno y de SU fecha: el
+      // camino legado habría registrado un cierre de HOY sin
+      // turno_id y el de ayer seguiría abierto.
+      final ops = await LocalDb.instance.pendingOps();
+      final cierres = ops
+          .where((o) => '${o['tipo']}' == 'cierre_turno')
+          .toList();
+      expect(cierres, hasLength(1));
+      final p = jsonDecode('${cierres.single['payload']}')
+          as Map<String, dynamic>;
+      expect(p['turno_id'], 't-sin-resolver');
+      expect(p['fecha'], ayer);
+    });
+  });
+
+  group('M5-07 NominaScreen exige can_view_payroll', () {
+    testWidgets(
+        'un entrenador sin el permiso ve el candado, no la '
+        'nómina de ambos', (tester) async {
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+            const MaterialApp(home: NominaScreen()));
+        await Future<void>.delayed(
+            const Duration(milliseconds: 300));
+      });
+      await tester.pump();
+      // Sin la corrección, la pantalla componía la nómina
+      // (esqueleto o contenido) sin enseñar jamás el candado.
+      expect(find.text('No tienes permiso para ver la nómina.'),
+          findsOneWidget);
     });
   });
 }

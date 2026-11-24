@@ -1040,6 +1040,42 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                     }
                     return;
                   }
+                  // 1.39 (Argón M5-05): sin turno de hoy
+                  // pero con un turno SIN RESOLVER (ayer u
+                  // otra franja): se cierra ESE turno por su
+                  // id con el camino compartido — el legado
+                  // de abajo queda solo para cuando no
+                  // existe ningún turno.
+                  final sinResolver = await TurnoService
+                      .instance
+                      .turnosSinResolver();
+                  if (sinResolver.isNotEmpty) {
+                    final objetivo = sinResolver.first;
+                    final r = await ejecutarCierreTurnoPorId(
+                      '${objetivo['turno_id']}',
+                      forzado: pendientes.isNotEmpty ||
+                          bloqueadas.isNotEmpty,
+                    );
+                    if (!r.ok) {
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (mounted) {
+                        mostrarSnack(
+                            context, motivoErrorCierre(r.error),
+                            significado: SignificadoChip.error);
+                      }
+                      return;
+                    }
+                    await vibrarConfirmacion();
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    if (mounted) {
+                      setState(() => _cerrado = true);
+                      mostrarSnack(context,
+                          'Turno cerrado. ¡Buen trabajo!',
+                          significado: SignificadoChip.exito);
+                      await _cargar();
+                    }
+                    return;
+                  }
                   // v1.2.5-rev5 (Gemini): encolar el cierre para sincronizar.
                   // El admin ve el historial de todos los entrenadores.
                   // v1.2.5-rev6: pagos_count = operaciones de pago reales de
