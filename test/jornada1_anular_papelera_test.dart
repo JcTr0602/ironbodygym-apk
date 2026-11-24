@@ -176,7 +176,11 @@ void main() {
           'estado': 'inactivo',
           'pagado_hasta':
               _iso(hoy.subtract(const Duration(days: 30))),
-          'carnet': '900115',
+          // 1.39 (G7-03, nº 45): carnet DISTINTO por cliente —
+          // con el mismo carnet, al recuperar al primero el
+          // segundo queda bloqueado por duplicado activo, que
+          // es justo la corrección (antes compartían '900115').
+          'carnet': id == 51 ? '900115' : '900116',
           'sexo': 'F',
         }, 1);
       }
