@@ -6662,29 +6662,19 @@ class SyncEngine {
                 'en espera de ampliación',
                 httpStatus: r.statusCode);
           } else {
-            // YS-3 (H2 de la revisión de Argón): si la op es de
-            // incidencia, la resolución marca la op Y resuelve
-            // su fila local en una transacción — esta op nunca
-            // llega a sync_ops y _aplicarEstadoServidor jamás
-            // la procesará; sin esto la fila quedaba en
-            // 'pending' eterno. Para el resto de tipos, el
-            // marcado es el de siempre.
             final motivoRechazo4xx =
                 'El servidor la rechazó (HTTP ${r.statusCode}). '
                 '$cuerpo Revisa los datos o cancela la operación.';
-            final incidenciaResuelta =
-                await _resolverIncidenciaSiOpMuereLocal(op,
-                    revision: false, motivo: motivoRechazo4xx);
-            if (!incidenciaResuelta) {
-              await _db.markOp(uuid, 'rechazada',
-                  error: motivoRechazo4xx);
-            }
             // 1.24.1 (Argón G-10a): un 4xx de PostgREST nunca
             // llega a sync_ops, así que _aplicarEstadoServidor
             // jamás procesa esta op: la limpieza del rechazo
             // se hace AQUÍ, espejo de la de aquel camino —
             // optimista fuera, vencimiento revertido si es
             // pago_mensual y entrega de efectivo deshecha.
+            // 1.39 (GS-11a): las limpiezas van ANTES del
+            // marcado terminal (el marcado cierra el bloque):
+            // morir entre el markOp y una limpieza la perdía
+            // para siempre, como en _aplicarEstadoServidor.
             await _limpiarOptimistaDeOp(op);
             if ('${op['tipo']}' == 'pago_mensual') {
               await _revertirVencimientoOptimista(op);
@@ -6708,6 +6698,21 @@ class SyncEngine {
               // procesará: la restauración de la purga se marca
               // aquí.
               await _marcarRestauracionSuplemento();
+            }
+            // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL.
+            // YS-3 (H2 de la revisión de Argón): si la op es de
+            // incidencia, la resolución marca la op Y resuelve
+            // su fila local en una transacción — esta op nunca
+            // llega a sync_ops y _aplicarEstadoServidor jamás
+            // la procesará; sin esto la fila quedaba en
+            // 'pending' eterno. Para el resto de tipos, el
+            // marcado es el de siempre.
+            final incidenciaResuelta =
+                await _resolverIncidenciaSiOpMuereLocal(op,
+                    revision: false, motivo: motivoRechazo4xx);
+            if (!incidenciaResuelta) {
+              await _db.markOp(uuid, 'rechazada',
+                  error: motivoRechazo4xx);
             }
           }
         } else {
@@ -7186,29 +7191,17 @@ class SyncEngine {
       if ('${op['tipo']}' == 'pago_mensual') {
         await _revertirVencimientoOptimista(op);
       }
-      if (comentarioId != null) {
-        // 1.32 (IMP-23): el rechazo del comentario resuelve
-        // SU fila, no la de la incidencia padre.
-        await _db.resolverComentarioIncidenciaRechazado(uuid,
-            comentarioId: comentarioId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor rechazó la operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: false);
-      } else if (incidenciaId != null) {
-        // YS-3: el rechazo también resuelve la fila local de
-        // la incidencia, en la misma transacción que el
-        // marcado de la op (antes quedaba 'pending' eterna y
-        // congelaba el cursor del pull de incidencias).
-        await _db.resolverOpIncidenciaRechazada(uuid,
-            incidenciaId: incidenciaId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor rechazó la operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: false);
-      } else {
-        await _marcarRechazadaServidor(uuid, rec);
-      }
+      // 1.39 (Argón GSYNC-TOTAL GS-11a): el marcado
+      // terminal de la op va AL FINAL de la rama (tras
+      // todas las limpiezas), con el mismo patrón que
+      // HB01-08b fijó para la reversión de pago_mensual:
+      // si el proceso muere entre el marcado y una
+      // limpieza, la op ya es terminal, ningún barrido la
+      // reprocesa y la limpieza se pierde para siempre
+      // (entrega fantasma descontando, venta optimista
+      // eterna). Antes del marcado, la op sigue en vuelo
+      // y el siguiente barrido repite el desenlace entero
+      // (las limpiezas son idempotentes).
       // 1.15 (fix4): la fila optimista (id negativo) también se limpia
       // cuando la op es RECHAZADA, no solo cuando es aplicada: si no,
       // una venta al fiado o una categoría rechazada quedaba fantasma
@@ -7268,6 +7261,32 @@ class SyncEngine {
           await _db.revertirOptimismoReponerLote(p, opUuid: uuid);
         } catch (_) {}
       }
+      // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL —
+      // con todas las limpiezas ya hechas, morir aquí ya
+      // no pierde ninguna.
+      if (comentarioId != null) {
+        // 1.32 (IMP-23): el rechazo del comentario resuelve
+        // SU fila, no la de la incidencia padre.
+        await _db.resolverComentarioIncidenciaRechazado(uuid,
+            comentarioId: comentarioId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor rechazó la operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: false);
+      } else if (incidenciaId != null) {
+        // YS-3: el rechazo también resuelve la fila local de
+        // la incidencia, en la misma transacción que el
+        // marcado de la op (antes quedaba 'pending' eterna y
+        // congelaba el cursor del pull de incidencias).
+        await _db.resolverOpIncidenciaRechazada(uuid,
+            incidenciaId: incidenciaId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor rechazó la operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: false);
+      } else {
+        await _marcarRechazadaServidor(uuid, rec);
+      }
       return false;
     }
     if (rec.estado == 'necesita_revision') {
@@ -7287,30 +7306,9 @@ class SyncEngine {
       if ('${op['tipo']}' == 'pago_mensual') {
         await _revertirVencimientoOptimista(op);
       }
-      if (comentarioId != null) {
-        // 1.32 (IMP-23): la revisión del comentario resuelve
-        // SU fila, no la de la incidencia padre.
-        await _db.resolverComentarioIncidenciaRechazado(uuid,
-            comentarioId: comentarioId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor pidió revisión manual de esta operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: true);
-      } else if (incidenciaId != null) {
-        // YS-3: la revisión también resuelve la fila local
-        // (mismo desenlace terminal visible que el rechazo).
-        await _db.resolverOpIncidenciaRechazada(uuid,
-            incidenciaId: incidenciaId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor pidió revisión manual de esta operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: true);
-      } else {
-        await _db.markOp(uuid, 'necesita_revision',
-            error: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor pidió revisión manual de esta operación.');
-        await _guardarResultadoServidor(uuid, rec.resultado);
-      }
+      // 1.39 (GS-11a): el marcado terminal va AL FINAL
+      // de la rama, tras las limpiezas (ver la nota en la
+      // rama de rechazo).
       // (La reversión del vencimiento de pago_mensual ya corrió
       // ARRIBA, antes del markOp — 1.39 HB01-08b.)
       // 1.24.2 (auditoría sync M1-F1): la revisión limpia el
@@ -7349,6 +7347,31 @@ class SyncEngine {
         // en el servidor, la cascada se aplica allí y el pull
         // trae los borrados.
         await _marcarRestauracionSuplemento();
+      }
+      // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL.
+      if (comentarioId != null) {
+        // 1.32 (IMP-23): la revisión del comentario resuelve
+        // SU fila, no la de la incidencia padre.
+        await _db.resolverComentarioIncidenciaRechazado(uuid,
+            comentarioId: comentarioId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor pidió revisión manual de esta operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: true);
+      } else if (incidenciaId != null) {
+        // YS-3: la revisión también resuelve la fila local
+        // (mismo desenlace terminal visible que el rechazo).
+        await _db.resolverOpIncidenciaRechazada(uuid,
+            incidenciaId: incidenciaId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor pidió revisión manual de esta operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: true);
+      } else {
+        await _db.markOp(uuid, 'necesita_revision',
+            error: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor pidió revisión manual de esta operación.');
+        await _guardarResultadoServidor(uuid, rec.resultado);
       }
       return false;
     }
