@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../bandeja.dart';
+import '../cliente_protegido.dart';
 import '../localdb.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -81,6 +82,10 @@ class _BandejaScreenState extends State<BandejaScreen>
   }
 
   Future<void> _cargar() async {
+    // 1.39 (G11-07): guarda mounted al inicio — _cargar es
+    // alcanzable tras esperas (refresco de la bandeja) y este
+    // setState inicial lanzaba tras dispose.
+    if (!mounted) return;
     setState(() {
       _cargando = true;
       _errorCarga = false;
@@ -131,6 +136,14 @@ class _BandejaScreenState extends State<BandejaScreen>
       final clientes = <String, String>{};
       try {
         for (final c in await _db.allMirror('clientes')) {
+          // 1.39 (G11-14): un no-dueño NO recibe el nombre de
+          // un cliente protegido en este mapa (antes se
+          // construía con TODO el espejo y la solicitud de un
+          // protegido enseñaba su nombre real a cualquier
+          // entrenador con acceso a la bandeja).
+          if (!_esDueno && esVistaProtegida(c, esDueno: false)) {
+            continue;
+          }
           clientes['${c['id']}'] = '${c['nombre'] ?? ''}';
         }
       } catch (_) {}
