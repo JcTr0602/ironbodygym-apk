@@ -17,6 +17,7 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/negocio.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/buscar.dart';
+import 'package:ironbody_gym/ui/listas.dart';
 import 'package:ironbody_gym/ui/lupa_universal.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -170,6 +171,26 @@ void main() {
       final svc = ActividadClienteService();
       await svc.purgarTodo();
       expect(await LocalDb.instance.getMeta('fb23_indice'), isNull);
+    });
+  });
+
+  group('Nº72 (G1-03) · recolocación del cobrado por bandas',
+      () {
+    test('bandaColocacionCobro enruta cada nuevo estado a su '
+        'pestaña (nunca todo a «Al día»)', () {
+      final hoy = DateTime.parse(hoyHabanaIso());
+      String en(int dias) => _iso(hoy.add(Duration(days: dias)));
+      expect(bandaColocacionCobro(null), 'sf',
+          reason: 'sin fecha → grupo sin fecha');
+      expect(bandaColocacionCobro(en(-45)), 'p30');
+      expect(bandaColocacionCobro(en(-31)), 'p30');
+      expect(bandaColocacionCobro(en(-30)), 'm30');
+      expect(bandaColocacionCobro(en(-1)), 'm30');
+      expect(bandaColocacionCobro(en(0)), 'hoy');
+      expect(bandaColocacionCobro(en(1)), 'pv');
+      expect(bandaColocacionCobro(en(3)), 'pv');
+      expect(bandaColocacionCobro(en(4)), 'ad');
+      expect(bandaColocacionCobro(en(30)), 'ad');
     });
   });
 

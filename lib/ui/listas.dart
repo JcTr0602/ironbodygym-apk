@@ -99,6 +99,24 @@ bool coincideBusquedaListas(Map<String, dynamic> c, String texto) {
 /// orden + búsqueda, con nombre propio. El chip enseña su
 /// ALCANCE («Atrasados -30d · Días restantes») para saber
 /// qué cubre sin abrirla.
+/// 1.39 (G1-03, nº72 del consolidado): banda de Listas a la
+/// que va un cliente RECOLOCADO tras un cobro, según su NUEVO
+/// pagado_hasta: 'sf' sin fecha · 'p30' vencido >30 días ·
+/// 'm30' vencido 1..30 · 'hoy' vence hoy · 'pv' vence en
+/// 1..3 días · 'ad' al día. Antes todo lo que no era hoy ni
+/// por-vencer caía en «Al día» — también el sin-fecha y el
+/// que seguía vencido tras cobrar. PURO (salvo el reloj de
+/// diasRestantes): testeable sin pantalla.
+String bandaColocacionCobro(String? nuevoHasta) {
+  final d = diasRestantes(nuevoHasta);
+  if (d == null) return 'sf';
+  if (d < -30) return 'p30';
+  if (d < 0) return 'm30';
+  if (d == 0) return 'hoy';
+  if (d <= 3) return 'pv';
+  return 'ad';
+}
+
 class VistaLista {
   final String nombre;
   final int pestana;
@@ -731,6 +749,9 @@ class _ListasScreenState extends State<ListasScreen>
       'hoy': [],
       'pv': [],
       'ad': [],
+      'm30': [],
+      'sf': [],
+      'p30': [],
     };
     var podados = false;
     for (final e in _cobradosPersistidos.entries.toList()) {
@@ -743,7 +764,13 @@ class _ListasScreenState extends State<ListasScreen>
       }
       if (fila == null ||
           (fila['pagado_hasta'] as String?) != e.value.antes) {
+        // 1.39 (G1-03, nº72 del consolidado): la poda también
+        // saca al cliente de _cobradosSesion — el espejo ya
+        // refleja el cobro y, sin esto, sinProtegidos lo
+        // seguía excluyendo de TODAS las pestañas: el cobrado
+        // «desaparecía» al sincronizar.
         _cobradosPersistidos.remove(e.key);
+        _cobradosSesion.remove(e.key);
         podados = true;
         continue;
       }
@@ -751,23 +778,23 @@ class _ListasScreenState extends State<ListasScreen>
       if (esVistaProtegida(fila)) continue;
       final copia = Map<String, dynamic>.of(fila)
         ..['pagado_hasta'] = e.value.nuevo;
-      final d = diasRestantes(e.value.nuevo);
-      if (d == 0) {
-        colocados['hoy']!.add(copia);
-      } else if (d != null && d > 0 && d <= 3) {
-        colocados['pv']!.add(copia);
-      } else {
-        colocados['ad']!.add(copia);
-      }
+      // 1.39 (G1-03): la clasificación es la de las bandas de
+      // la pantalla, no «todo lo demás a Al día» (ver
+      // bandaColocacionCobro).
+      colocados[bandaColocacionCobro(e.value.nuevo)]!.add(copia);
     }
+    // 1.39 (G1-03): ni mutar-persistir antes de la guarda de
+    // generación — una carga superada no persiste su poda
+    // sobre el estado de la carga vigente.
+    if (!mounted || gen != _cargaGen) return;
     if (podados) await _persistirCobrados();
     if (!mounted || gen != _cargaGen) return;
     setState(() {
       _pausados = pausados;
       _hoy = [...sinProtegidos(h), ...colocados['hoy']!];
-      _menos30 = sinProtegidos(m30);
-      _sinFecha = sinProtegidos(sinFecha);
-      _mas30 = sinProtegidos(p30);
+      _menos30 = [...sinProtegidos(m30), ...colocados['m30']!];
+      _sinFecha = [...sinProtegidos(sinFecha), ...colocados['sf']!];
+      _mas30 = [...sinProtegidos(p30), ...colocados['p30']!];
       _porVencer = [...sinProtegidos(pv), ...colocados['pv']!];
       _alDia = [...sinProtegidos(ad), ...colocados['ad']!];
       _preciosFoto = pr;
@@ -958,13 +985,21 @@ class _ListasScreenState extends State<ListasScreen>
       if (previo != null) {
         final copia = Map<String, dynamic>.of(previo)
           ..['pagado_hasta'] = _nuevoHastaCobro[id];
-        final d = diasRestantes(_nuevoHastaCobro[id]);
-        if (d == 0) {
-          _hoy = [..._hoy, copia];
-        } else if (d != null && d > 0 && d <= 3) {
-          _porVencer = [..._porVencer, copia];
-        } else {
-          _alDia = [..._alDia, copia];
+        // 1.39 (G1-03): misma clasificación por bandas que la
+        // recolocación al cargar (bandaColocacionCobro).
+        switch (bandaColocacionCobro(_nuevoHastaCobro[id])) {
+          case 'sf':
+            _sinFecha = [..._sinFecha, copia];
+          case 'p30':
+            _mas30 = [..._mas30, copia];
+          case 'm30':
+            _menos30 = [..._menos30, copia];
+          case 'hoy':
+            _hoy = [..._hoy, copia];
+          case 'pv':
+            _porVencer = [..._porVencer, copia];
+          default:
+            _alDia = [..._alDia, copia];
         }
       }
       if (_saliendoCobroId == id) _saliendoCobroId = null;
