@@ -107,8 +107,19 @@ void main() {
     await jornadaCerrarCascara(tester);
   });
 
-  testWidgets('S-12b · Listas («Al día», botón rápido de fila): '
-      'aviso previo y cancelar no cobra', (tester) async {
+  testWidgets('S-12b · Listas («Al día»): el pausado no '
+      'lleva botón rápido (G1-09); sin acción fantasma',
+      (tester) async {
+    // Re-fijado (suite 1.39): el guion original suponía el
+    // botón rápido en la fila del pausado y el aviso previo
+    // al tocarlo. G1-09 (nº77 del consolidado, oleada)
+    // retiró de «Al día» TODAS las acciones de vencimiento
+    // de la Casa y del pausado (sinAccionesVencimiento:
+    // cobrar a la Casa y avisar/cobrar a un congelado son
+    // acciones imposibles) — la misma familia de guarda
+    // D-4 que S-12c adjudicó para Buscar. El aviso previo
+    // de congelación sigue vivo donde el cobro sí existe:
+    // la ficha (S-12a) y el deslize del Directorio (S-12c).
     final toques = ContadorToques();
     await _preparar(tester);
     await tester.pumpWidget(MaterialApp(
@@ -128,11 +139,9 @@ void main() {
     await toques.tap(tester, find.text('Al día (1)').first);
     await jornadaDrenar(tester, vueltas: 8);
     await jornadaEsperar(tester, find.text('Pausa Jornada'));
-    final boton = find.byType(BotonCobroRapidoFila);
-    expect(boton, findsWidgets,
-        reason: 'la fila del cliente trae el botón compartido');
-    await toques.tap(tester, boton.first);
-    await _esperarAvisoYCancelar(tester, toques);
+    expect(find.byType(BotonCobroRapidoFila), findsNothing,
+        reason: 'G1-09: en «Al día» el pausado no lleva '
+            'cobro rápido ni campana — sin acción fantasma');
     // ignore: avoid_print
     print('S-12b toques: ${toques.n}');
     await jornadaCerrarCascara(tester);

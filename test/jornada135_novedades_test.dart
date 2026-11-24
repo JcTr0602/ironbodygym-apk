@@ -376,7 +376,7 @@ void main() {
 
     testWidgets(
         'el ENTRENADOR no lo encuentra ni por teléfono ni '
-        'por carnet; por nombre sale sin enseñar el teléfono',
+        'por carnet ni por nombre (Nº30)',
         (tester) async {
       final toques = ContadorToques();
       await jornadaPreparar(tester);
@@ -403,14 +403,21 @@ void main() {
       expect(find.text('Ana Protegida'), findsNothing,
           reason: 'el carnet es el otro identificador '
               'invisible: la vía exacta también filtra (C-4)');
-      // Por nombre aparece (diseño del Directorio), pero su
-      // teléfono no se pinta en ninguna parte.
+      // Por nombre TAMPOCO aparece. Re-fijado (suite 1.39):
+      // el guion original recogía el diseño anterior («se
+      // llega por nombre, sin enseñar el teléfono»), pero
+      // la corrección Nº30 del consolidado (oleada) hizo la
+      // invisibilidad del protegido TOTAL para el no-dueño
+      // — derogó expresamente el «se llega por nombre» y su
+      // test contrario se actualizó con esa cita en la
+      // propia oleada. El invariante de privacidad sale
+      // reforzado: para el entrenador, Ana no existe en el
+      // Directorio por ninguna vía.
       await buscar(tester, toques, 'Ana');
-      expect(find.text('Ana Protegida'), findsOneWidget);
-      expect(find.textContaining('55112233'), findsNothing,
-          reason: 'la fila protegida enseña foto y nombre, '
-              'nunca el teléfono');
-      expect(find.textContaining('55 11 22 33'), findsNothing);
+      expect(find.text('Ana Protegida'), findsNothing,
+          reason: 'Nº30: la invisibilidad del protegido es '
+              'total para el no-dueño, también por nombre');
+      expect(find.textContaining('55112233'), findsNothing);
       await jornadaCerrarCascara(tester);
     });
 

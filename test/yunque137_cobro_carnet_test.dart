@@ -227,15 +227,25 @@ void main() {
       await jornadaCerrarCascara(tester);
     });
 
-    testWidgets('Listas (botón rápido, pestaña «Al día») con '
-        'pausa nueva: avisa antes del diálogo de pago',
+    testWidgets('Listas (pestaña «Al día») con pausa nueva: '
+        'la fila vive sin botón rápido (G1-09)',
         (tester) async {
+      // Re-fijado (suite 1.39): el guion original suponía el
+      // botón rápido en la fila del pausado de «Al día» y el
+      // aviso previo al tocarlo. G1-09 (nº77 del consolidado,
+      // oleada) retiró de «Al día» las acciones de
+      // vencimiento del pausado y de la Casa
+      // (sinAccionesVencimiento): no hay botón que tocar.
+      // El aviso previo de congelación sigue cazado donde
+      // el cobro sí existe: la Pantalla Cobrar del Dock y
+      // el Directorio, en los guiones hermanos de este
+      // mismo grupo E-01.
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
       jornadaViewport(tester);
-      // Al día y en pausa: la fila vive en «Al día» con su
-      // botón rápido de cobro (en atrasados la pausa queda
-      // fuera por el cortocircuito de vencidos).
+      // Al día y en pausa: la fila vive en «Al día» (en
+      // atrasados la pausa queda fuera por el cortocircuito
+      // de vencidos).
       final futuro =
           _iso(ahoraHabana().add(const Duration(days: 20)));
       await tester.runAsync(() async {
@@ -262,23 +272,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byType(Tab).last);
       await jornadaEsperar(tester, find.text('Lista Pausa'));
-      // El TabBarView conserva páginas vecinas en Offstage:
-      // el botón válido es el hittable de la página visible.
-      final boton = find
-          .descendant(
-              of: find.byType(BotonCobroRapidoFila),
-              matching: find.byType(InkWell))
-          .hitTestable();
-      await jornadaEsperar(tester, boton);
-      expect(boton, findsWidgets);
-      await tester.tap(boton.first);
-      await jornadaEsperar(
-          tester, find.text('Cliente en congelación'));
-      expect(find.text('Cliente en congelación'), findsOneWidget,
-          reason: 'E-01: el cobro rápido de Listas recortaba la '
-              'congelación en silencio');
-      expect(find.text('Pago — Lista Pausa'), findsNothing);
-      await tester.tap(find.text('Cancelar'));
+      expect(find.text('Lista Pausa'), findsOneWidget,
+          reason: 'la fila del pausado sí vive en «Al día»');
+      expect(find.byType(BotonCobroRapidoFila), findsNothing,
+          reason: 'G1-09: en «Al día» el pausado no lleva '
+              'cobro rápido — sin acción fantasma de cobro');
       await jornadaCerrarCascara(tester);
     });
 

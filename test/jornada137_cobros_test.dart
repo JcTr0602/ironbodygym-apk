@@ -491,13 +491,22 @@ void main() {
       await juzgarFila('Guarda Pausa Ocho', false,
           'en pausa no hay acción fantasma de cobro (regla D-4 '
           'de esta superficie)');
-      await juzgarFila('Guarda Protegido Nueve', false,
-          'protegido para no-dueño: sin botón de cobro');
+      // Re-fijado (suite 1.39): el protegido ya no se juzga
+      // «fila sin botón» — la corrección Nº30 del consolidado
+      // (oleada) hizo su invisibilidad TOTAL para el
+      // no-dueño: ni siquiera su fila existe en el
+      // Directorio del entrenador (derogó el «se llega por
+      // nombre»). Tras recorrer la lista filtrada por
+      // «Guarda», su nombre no aparece en ninguna parte.
+      expect(find.text('Guarda Protegido Nueve'), findsNothing,
+          reason: 'Nº30: el protegido es invisible del todo '
+              'para el entrenador, no solo sin botón');
       await juzgarFila('Guarda Normal Diez', true,
           'el cliente normal lleva su botón circular');
-      expect(toques.n, 5,
+      expect(toques.n, 4,
           reason: 'el guion de guardas cuesta 1 foco en la lupa '
-              '+ 4 arrastres para traer cada fila a la vista');
+              '+ 3 arrastres (el protegido ya no trae fila que '
+              'traer a la vista, Nº30)');
       await jornadaCerrarCascara(tester);
     });
   });
