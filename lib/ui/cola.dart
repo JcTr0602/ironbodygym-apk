@@ -68,6 +68,73 @@ String tituloDeOp(Map<String, dynamic> op) {
 /// FotosColaService procesa la cola completa sin mirar
 /// el sello — ocultar una foto a una cuenta nunca
 /// detiene su subida.
+/// 1.39 (G15-01): tipos de operación de DINERO a efectos
+/// del descarte desde la Cola (la franja de dinero de
+/// `tiposOpSensibles` de Auditoría, más entregas y
+/// compras). Una op de dinero descartada es dinero que
+/// nunca se aplicó: no se cancela en silencio.
+const tiposOpDineroCola = <String>{
+  'pago_mensual',
+  'pago_mensualidad',
+  'pago_diario',
+  'editar_pago',
+  'anular_pago',
+  'editar_pago_diario',
+  'anular_pago_diario',
+  'gasto',
+  'venta_suplemento',
+  'anular_venta_suplemento',
+  'inscripcion_venta_suplemento',
+  'confirmar_entrega',
+  'liquidar_caja',
+  'liquidar_entrega_efectivo',
+  'anular_entrega_efectivo',
+  'cobrar_reserva',
+  'upsert_compra',
+  'anular_compra',
+  'inscribir',
+};
+
+bool esOpDineroCola(String tipo) => tiposOpDineroCola.contains(tipo);
+
+/// 1.39 (G15-01, pura): ¿este actor puede cancelar esta
+/// op desde la Cola? Las de dinero, solo el dueño (y con
+/// nota y registro: ver _cancelar); las demás siguen la
+/// guarda de autoría de siempre.
+bool puedeCancelarOpCola({required bool esDueno, required String tipo}) =>
+    esDueno || !esOpDineroCola(tipo);
+
+/// 1.39 (G15-01, puras): el registro VISIBLE y persistente
+/// de descartes de dinero (meta `descartes_dinero_cola`,
+/// JSON). Vive hasta que el dueño lo reconoce; un JSON
+/// ilegible se lee como registro vacío, nunca revienta.
+List<Map<String, dynamic>> descartesDineroDesdeMeta(String? raw) {
+  if (raw == null || raw.isEmpty) return [];
+  try {
+    final dec = jsonDecode(raw);
+    if (dec is! List) return [];
+    return [
+      for (final e in dec)
+        if (e is Map) Map<String, dynamic>.from(e),
+    ];
+  } catch (_) {
+    return [];
+  }
+}
+
+String descartesDineroAMeta(List<Map<String, dynamic>> lista) =>
+    jsonEncode(lista);
+
+/// 1.39 (G15-04, pura): ¿la carga de la Cola quedó «sin
+/// verificar»? Basta UNA subconsulta de lectura fallida
+/// (o el fallo del filtro de protegidos) para que los
+/// ceros pintados no sean hechos y la pantalla lo diga.
+bool colaLecturaSinVerificar({
+  required int lecturasFallidas,
+  required bool filtroProtegidosFallo,
+}) =>
+    lecturasFallidas > 0 || filtroProtegidosFallo;
+
 bool fotoVisibleParaActor(Map<String, dynamic> foto,
     {required bool esDueno, required int? miTelegramId}) {
   if (esDueno) return true;
@@ -126,8 +193,9 @@ Future<({int tocadas, bool autorizada})> reintentarFotoCola(
 /// solo marca SUS filas (las selladas con su telegram_id;
 /// sin identidad numérica no marca ninguna —
 /// fail-closed) y el dueño marca la cola completa.
-/// Devuelve cuántas filas se marcaron de verdad, para
-/// que el aviso no mienta. OJO: esto filtra el REINTENTO
+/// Devuelve cuántas FOTOS (op_uuid distintos) se marcaron
+/// de verdad según la base, para que el aviso no mienta.
+/// OJO: esto filtra el REINTENTO
 /// manual, no el procesamiento — el servicio sigue
 /// subiendo la cola completa (regla declarada en
 /// [fotoVisibleParaActor]).
@@ -137,7 +205,20 @@ Future<int> reintentarTodasFotosCola(
   required int? miTelegramId,
 }) async {
   if (!esDueno && miTelegramId == null) return 0;
-  return db.update(
+  final where = esDueno
+      ? "estado IN ('pendiente', 'error')"
+      : "estado IN ('pendiente', 'error') AND telegram_id = ?";
+  final whereArgs = esDueno ? null : [miTelegramId];
+  // 1.39 (G15-11): el conteo sale de la BASE en el momento
+  // de tocarla (fotos = op_uuid distintos entre las filas
+  // que el UPDATE va a marcar), no de la memoria de la
+  // pantalla, que puede estar vieja.
+  final filas = await db.query('fotos_cola',
+      columns: ['op_uuid'], where: where, whereArgs: whereArgs);
+  final fotos = <String>{
+    for (final f in filas) '${f['op_uuid'] ?? ''}',
+  }..remove('');
+  await db.update(
     'fotos_cola',
     {
       'estado': 'pendiente',
@@ -146,12 +227,14 @@ Future<int> reintentarTodasFotosCola(
       'proximo_intento_en': null,
       'worker_id': null,
       'lease_hasta': null,
+      // 1.39 (G15-11): como el reintento individual — el
+      // masivo también salta la espera QoS de 'original'.
+      'forzar_qos': 1,
     },
-    where: esDueno
-        ? "estado IN ('pendiente', 'error')"
-        : "estado IN ('pendiente', 'error') AND telegram_id = ?",
-    whereArgs: esDueno ? null : [miTelegramId],
+    where: where,
+    whereArgs: whereArgs,
   );
+  return fotos.length;
 }
 
 /// 1.35 (CAMPO-9): UNA foto de la cola = el grupo de sus
@@ -1028,6 +1111,14 @@ class _ColaScreenState extends State<ColaScreen> {
   // carga. Se repone en cada _cargar: si la consulta
   // vuelve, la pastilla vuelve a decir la verdad.
   bool _fotosSinVerificar = false;
+  // 1.39 (G15-04): alguna subconsulta de lectura de la
+  // última carga falló: los ceros que deja no son hechos.
+  // El héroe pinta «Sin verificar» en vez de la calma de
+  // «Todo al día» (ver colaLecturaSinVerificar).
+  bool _lecturaSinVerificar = false;
+  // 1.39 (G15-01): descartes de dinero aún no reconocidos
+  // por el dueño (registro persistente en meta).
+  List<Map<String, dynamic>> _descartesDinero = [];
   // 1.29 (Oleada 6, FA-06): desglose por autor de las
   // pendientes globales en la vista del DUEÑO (la cifra
   // de cabecera sigue siendo el total global) y el
@@ -1226,6 +1317,9 @@ class _ColaScreenState extends State<ColaScreen> {
   }
 
   Future<void> _cargarInterno() async {
+    // 1.39 (G15-04): contador de subconsultas de lectura
+    // fallidas de ESTA carga; >0 => «Sin verificar».
+    var lecturasFallidas = 0;
     // Corrección A4-D2: la foto de internet se refresca en
     // segundo plano (nunca se espera antes de pintar: la
     // cola es 100 % local); cuando aterriza, las filas se
@@ -1256,7 +1350,9 @@ class _ColaScreenState extends State<ColaScreen> {
     var fallidas = _fallidas;
     try {
       fallidas = await LocalDb.instance.opsFallidas();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     final det = await SyncEngine.instance.detalle();
     // Yunque B (YB-SYNC-01/02): el estado de la BAJADA de
     // este teléfono (tabla atascada sin verificar y tabla
@@ -1275,7 +1371,9 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       fotosIncError =
           await LocalDb.instance.fotosIncidenciasEnError();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.37 (ASYNC-04): incidencias locales en error de
     // subida. Tolerante como las demás: si la lectura falla
     // se conserva la lista de la carga anterior (nunca un
@@ -1284,13 +1382,17 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       incLocalesError =
           await LocalDb.instance.incidenciasLocalesEnError();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // A-03 (1.21): comprobantes de pago en error.
     var compError = <Map<String, dynamic>>[];
     try {
       compError =
           await ComprobantesService.instance.comprobantesEnError();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.37 (ASYNC-06, SYNC-05d): filtro de autor para el
     // no-dueño sobre comprobantes y fotos de incidencias,
     // con el mismo criterio que las ops (esOpMia) y las
@@ -1317,7 +1419,9 @@ class _ColaScreenState extends State<ColaScreen> {
     try {
       compPendientes =
           await LocalDb.instance.contarComprobantesPendientes();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.29 (Oleada 6, D-A3): las filas vivas de la cola se
     // leen UNA vez, con el sello de autor (v68), y de ahí
     // salen contadores y detalle. Antes los contadores eran
@@ -1389,7 +1493,9 @@ class _ColaScreenState extends State<ColaScreen> {
         );
         filasFotos = [...filasFotos, ...hermanas];
       }
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     if (_esDueno) {
       // El dueño ve el total global, como siempre.
       // 1.35 (SP-05): conteos POR FOTO (estado conjunto del
@@ -1414,7 +1520,9 @@ class _ColaScreenState extends State<ColaScreen> {
           await LocalDb.instance.conteoPendientesPorTipo();
       masAntiguaIso =
           await LocalDb.instance.isoOpPendienteMasAntigua();
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.29 (Oleada 6, FA-06): en la vista del DUEÑO, el
     // desglose por autor de las pendientes GLOBALES (la
     // cifra de cabecera NO cambia: sigue siendo el total
@@ -1456,7 +1564,9 @@ class _ColaScreenState extends State<ColaScreen> {
             }
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        lecturasFallidas++;
+      }
     }
     // Ronda 17 M6-H1: un no-dueño solo ve sus ops (y el banner
     // cuenta solo lo suyo: exacto si la lista no se truncó en 30).
@@ -1563,7 +1673,9 @@ class _ColaScreenState extends State<ColaScreen> {
         );
         totalPendientesFinal = propias.total;
         desgloseFinal = propias.porTipo;
-      } catch (_) {}
+      } catch (_) {
+        lecturasFallidas++;
+      }
       // Yunque 4 (L7-3): la antigüedad de la más antigua y
       // las retenidas que alimentan la tarjeta, el aviso de
       // 6 h y el botón «Subir ahora» también son DEL AUTOR:
@@ -1581,7 +1693,9 @@ class _ColaScreenState extends State<ColaScreen> {
           esMia: (o) => esOpMia(o,
               miActor: _miActor, miTelegramId: _miTelegramId),
         );
-      } catch (_) {}
+      } catch (_) {
+        lecturasFallidas++;
+      }
     }
     // Yunque 3 (K7-1): los conteos del héroe (error/enviada)
     // salen de la BD, no de _ops truncada. Para el dueño son
@@ -1599,11 +1713,21 @@ class _ColaScreenState extends State<ColaScreen> {
       );
       heroErrorOps = hero.error;
       heroEnLimbo = hero.enviada;
-    } catch (_) {}
+    } catch (_) {
+      lecturasFallidas++;
+    }
     // 1.35 (CAMPO-9): el detalle se agrupa por foto y cada
     // foto se identifica por el nombre de su entidad.
     final fotosGrupos = agruparFotosCola(fotosVisibles);
     final nombresFotos = await _nombresDeFotos(fotosGrupos);
+    // 1.39 (G15-01): el registro de descartes de dinero.
+    var descartesDinero = _descartesDinero;
+    try {
+      descartesDinero = descartesDineroDesdeMeta(
+          await LocalDb.instance.getMeta('descartes_dinero_cola'));
+    } catch (_) {
+      lecturasFallidas++;
+    }
     if (mounted) {
       setState(() {
         _ops = opsVisibles;
@@ -1614,6 +1738,10 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosSubiendo = fSub;
         _fotosError = fErr;
         _fotosSinVerificar = filtroProtegidosFallo;
+        _descartesDinero = descartesDinero;
+        _lecturaSinVerificar = colaLecturaSinVerificar(
+            lecturasFallidas: lecturasFallidas,
+            filtroProtegidosFallo: filtroProtegidosFallo);
         _fotosGrupos = fotosGrupos;
         _nombresFotos = nombresFotos;
         _fotosIncError = fotosIncError;
@@ -1772,13 +1900,9 @@ class _ColaScreenState extends State<ColaScreen> {
       // reintentarTodasFotosCola, con el filtro de autor:
       // el no-dueño solo marca las suyas; el dueño conserva
       // la cola completa (su reintento es el rescate).
-      // 1.35 (SP-05): el aviso cuenta FOTOS (grupos con
-      // alguna variante por reintentar), no filas: el
-      // helper devuelve filas tocadas y una foto son 3.
-      final fotos = _fotosGrupos
-          .where((g) => g.variantes.any((v) =>
-              v['estado'] == 'pendiente' || v['estado'] == 'error'))
-          .length;
+      // 1.39 (G15-11): el aviso anuncia el conteo REAL que
+      // devuelve la base (fotos marcadas), no el calculado
+      // antes desde la memoria de la pantalla.
       final n = await reintentarTodasFotosCola(db,
           esDueno: _esDueno, miTelegramId: _miTelegramId);
       AppLog.info('fotos', 'reintento_manual_todas', d: 'tocadas=$n');
@@ -1786,13 +1910,13 @@ class _ColaScreenState extends State<ColaScreen> {
       if (mounted) {
         mostrarSnack(
             context,
-            fotos == 0
+            n == 0
                 ? 'No había fotos por reintentar'
-                : fotos == 1
+                : n == 1
                     ? '1 foto marcada para reintento'
-                    : '$fotos fotos marcadas para reintento',
+                    : '$n fotos marcadas para reintento',
             significado:
-                fotos == 0 ? SignificadoChip.alerta : SignificadoChip.exito);
+                n == 0 ? SignificadoChip.alerta : SignificadoChip.exito);
       }
       if (n > 0) unawaited(SyncEngine.instance.push());
     } catch (e) {
@@ -1823,12 +1947,16 @@ class _ColaScreenState extends State<ColaScreen> {
           d: 'reactivadas=$n');
       await _cargar();
       if (mounted) {
+        // 1.39 (G15-11): un 0 no se celebra en verde.
         mostrarSnack(
             context,
-            n == 1
-                ? 'Foto de incidencia marcada para reintento'
-                : '$n fotos de incidencias marcadas para reintento',
-            significado: SignificadoChip.exito);
+            n == 0
+                ? 'Ninguna foto de incidencias se pudo reintentar'
+                : n == 1
+                    ? 'Foto de incidencia marcada para reintento'
+                    : '$n fotos de incidencias marcadas para reintento',
+            significado:
+                n == 0 ? SignificadoChip.alerta : SignificadoChip.exito);
       }
       SyncEngine.instance.reintentarFotosIncidencias();
     } catch (e) {
@@ -2482,6 +2610,17 @@ class _ColaScreenState extends State<ColaScreen> {
   }
 
   Future<void> _cancelar(String uuid, String tipo) async {
+    // 1.39 (G15-01): una op de DINERO no la cancela un
+    // no-dueño, ni siquiera la suya: descartarla es dinero
+    // que nunca se aplica y eso lo decide el dueño, con
+    // nota y registro visible (abajo).
+    final esDinero = esOpDineroCola(tipo);
+    if (!puedeCancelarOpCola(esDueno: _esDueno, tipo: tipo)) {
+      mostrarSnack(context,
+          'Las operaciones de dinero solo las descarta el dueño',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // Ronda 17 M6-H1: un no-dueño no cancela ops ajenas.
     // 1.39 (G15-05, raíz G11-02): la guarda lee también la
     // COLUMNA telegram_id de la op y juzga con la variante de
@@ -2526,27 +2665,170 @@ class _ColaScreenState extends State<ColaScreen> {
     // Ronda 17 M6-H2: la consulta anterior es un hueco async;
     // sin mounted, el diálogo usaría un context muerto.
     if (!mounted) return;
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: 'Cancelar operación',
-      mensaje:
-          '¿Cancelar esta operación (${_tipo(tipo)})? No se subirá al sistema.',
-      aceptar: 'Sí, cancelar',
-      peligro: true,
-      icono: Icons.cancel_rounded,
-    );
-    if (ok != true) return;
+    String? notaDescarte;
+    if (esDinero) {
+      // 1.39 (G15-01): el dueño descarta dinero SOLO con
+      // nota escrita; sin nota no hay descarte.
+      notaDescarte = await _dialogoDescarteDinero(tipo);
+      if (notaDescarte == null) return;
+    } else {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Cancelar operación',
+        mensaje:
+            '¿Cancelar esta operación (${_tipo(tipo)})? No se subirá al sistema.',
+        aceptar: 'Sí, cancelar',
+        peligro: true,
+        icono: Icons.cancel_rounded,
+      );
+      if (ok != true) return;
+    }
     final borrada = await LocalDb.instance.cancelOp(uuid);
     // Yunque de cambios 1.31 (M3): el descarte deja rastro en
     // la bitácora (antes el DELETE era silencioso: ni tipo ni
     // uuid quedaban en ningún registro).
     AppLog.info('sync', 'op_cancelada_local',
         d: 'uuid=$uuid tipo=$tipo borrada=$borrada');
+    if (borrada && esDinero) {
+      // 1.39 (G15-01): registro VISIBLE y persistente del
+      // descarte de dinero (meta): la Cola lo sigue
+      // enseñando hasta que el dueño lo reconozca.
+      try {
+        final lista = descartesDineroDesdeMeta(await LocalDb.instance
+            .getMeta('descartes_dinero_cola'));
+        lista.add({
+          'uuid': uuid,
+          'tipo': tipo,
+          'etiqueta': _tipo(tipo),
+          'nota': notaDescarte ?? '',
+          'fecha': isoHabana(ahoraHabana()),
+        });
+        await LocalDb.instance.setMeta(
+            'descartes_dinero_cola', descartesDineroAMeta(lista));
+      } catch (e) {
+        AppLog.error('sync', 'descarte_dinero_registro_fallo',
+            d: '$e');
+      }
+    }
     if (!mounted) return;
     mostrarSnack(context, borrada
             ? 'Operación cancelada'
             : 'Ya no se puede cancelar (ya salió del teléfono)');
     _cargar();
+  }
+
+  /// 1.39 (G15-01): diálogo de descarte de dinero del
+  /// dueño: explica que no se aplicará y exige la nota.
+  /// Devuelve la nota, o null si se abandona.
+  Future<String?> _dialogoDescarteDinero(String tipo) async {
+    final ctrl = TextEditingController();
+    var errorNota = false;
+    final nota = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => DialogoApp(
+          titulo: 'Descartar operación de dinero',
+          iconoTitulo: Icons.payments_rounded,
+          contenido: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Esta operación (${_tipo(tipo)}) es de dinero: '
+                'si la descartas, ese dinero nunca se aplicará. '
+                'El descarte quedará registrado en la Cola '
+                'hasta que lo reconozcas.',
+                style: AppTexto.cuerpo.copyWith(height: 1.4),
+              ),
+              const SizedBox(height: AppEspacio.md),
+              CampoTexto(
+                controller: ctrl,
+                etiqueta: 'Nota del descarte (obligatoria)',
+                maxLineas: 3,
+                errorText: errorNota
+                    ? 'Escribe por qué se descarta.'
+                    : null,
+                onChanged: (_) {
+                  if (errorNota) setLocal(() => errorNota = false);
+                },
+              ),
+            ],
+          ),
+          acciones: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Volver'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final t = ctrl.text.trim();
+                if (t.isEmpty) {
+                  setLocal(() => errorNota = true);
+                  return;
+                }
+                Navigator.of(ctx).pop(t);
+              },
+              child: const Text('Descartar con nota'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    return nota;
+  }
+
+  /// 1.39 (G15-01): tarjeta del registro de descartes de
+  /// dinero aún no reconocidos por el dueño.
+  Widget _tarjetaDescartesDinero() {
+    final n = _descartesDinero.length;
+    final ultimo = _descartesDinero.isNotEmpty
+        ? _descartesDinero.last
+        : const <String, dynamic>{};
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.payments_rounded,
+                  color: AppColores.alerta, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  n == 1
+                      ? 'Se descartó 1 operación de dinero'
+                      : 'Se descartaron $n operaciones de dinero',
+                  style: AppTexto.titulo,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          Text(
+            'Ese dinero no se aplicó. Último descarte: '
+            '${ultimo['etiqueta'] ?? ''}'
+            '${(ultimo['nota'] ?? '').toString().isNotEmpty ? ' — «${ultimo['nota']}»' : ''}',
+            style: AppTexto.secundario,
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () async {
+                try {
+                  await LocalDb.instance
+                      .setMeta('descartes_dinero_cola', '[]');
+                } catch (_) {}
+                if (mounted) {
+                  setState(() => _descartesDinero = []);
+                }
+              },
+              child: const Text('Entendido'),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Icono y color por estado de operación (v1.1: sin emojis).
@@ -3910,7 +4192,7 @@ class _ColaScreenState extends State<ColaScreen> {
       iconoEstado = Icons.help_outline_rounded;
       titulo = 'Sin confirmar';
       subtitulo = 'Aún no se ha sincronizado en este teléfono';
-    } else if (_fotosSinVerificar) {
+    } else if (_fotosSinVerificar || _lecturaSinVerificar) {
       // 1.38 (ARGON-137 B1): la tarjeta de Fotos dice «Sin
       // verificar» (la consulta de clientes protegidos
       // falló y las fotos no se pudieron filtrar): el
@@ -3924,8 +4206,10 @@ class _ColaScreenState extends State<ColaScreen> {
       cifraHeroe = null;
       iconoEstado = Icons.visibility_off_outlined;
       titulo = 'Sin verificar';
-      subtitulo =
-          'Las fotos no se pudieron verificar en esta carga';
+      subtitulo = _fotosSinVerificar
+          ? 'Las fotos no se pudieron verificar en esta carga'
+          : 'Alguna lectura de la cola falló en esta carga: '
+              'toca la tarjeta de fotos o desliza para reintentar';
     } else {
       estadoSync = 'ok';
       colorEstado = AppColores.exito;
@@ -3962,6 +4246,12 @@ class _ColaScreenState extends State<ColaScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppEspacio.lg),
           children: [
+            // 1.39 (G15-01): el registro de descartes de
+            // dinero va primero: es dinero no aplicado.
+            if (_descartesDinero.isNotEmpty) ...[
+              _tarjetaDescartesDinero(),
+              const SizedBox(height: AppEspacio.lg),
+            ],
             // Cabecera de estado visual (v1.0.14: tres estados)
             // 1.30 (Oleada D2, UI130-07): nivel 3 del
             // lenguaje único de sync — héroe NEUTRO:

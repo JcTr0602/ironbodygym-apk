@@ -302,7 +302,7 @@ String? avisoModoDiario(String? modo) {
 /// «sin verificar» manda sobre cualquier composición
 /// tranquila: con la cola ilegible no se afirma ni
 /// «quedan cambios» ni, sobre todo, «todo subió».
-enum EstadoSaludSync { todoSubio, quedanCambios, fallo, sinVerificar }
+enum EstadoSaludSync { todoSubio, quedanCambios, fallo, sinVerificar, atrasado }
 
 EstadoSaludSync estadoSaludSync({
   required int? pendientes,
@@ -313,16 +313,31 @@ EstadoSaludSync estadoSaludSync({
   // null (no se pudo leer) es «sin verificar». Default 0
   // para los llamadores previos a esta pieza.
   int? trabajoFueraCola = 0,
+  // 1.39 (G15-02 + GS-07 nº 6): el «Todo subió» también
+  // lo vetan las divergencias del manifiesto, las tablas
+  // atrasadas (ámbar) y lo que no se pudo leer (tablas
+  // sin leer o el propio manifiesto sin leer). Defaults
+  // neutros para los llamadores previos a esta pieza.
+  int divergentes = 0,
+  bool hayTablasAtrasadas = false,
+  bool hayTablasSinLeer = false,
+  bool manifiestoSinLeer = false,
 }) {
   if ((fallidas ?? 0) > 0 ||
       (trabajoFueraCola ?? 0) > 0 ||
+      divergentes > 0 ||
       hayTablasEnRojo) {
     return EstadoSaludSync.fallo;
   }
-  if (pendientes == null || fallidas == null || trabajoFueraCola == null) {
+  if (pendientes == null ||
+      fallidas == null ||
+      trabajoFueraCola == null ||
+      hayTablasSinLeer ||
+      manifiestoSinLeer) {
     return EstadoSaludSync.sinVerificar;
   }
   if (pendientes > 0) return EstadoSaludSync.quedanCambios;
+  if (hayTablasAtrasadas) return EstadoSaludSync.atrasado;
   return EstadoSaludSync.todoSubio;
 }
 
