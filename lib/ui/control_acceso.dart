@@ -1330,9 +1330,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       if (resultados.isEmpty) {
         if (mounted) {
           mostrarSnack(context,
-              'El servidor no devolvió ningún resultado: no se '
-              'generó ningún PIN. La selección sigue marcada '
-              'para reintentarlo.',
+              'El servidor no devolvió ningún resultado y no se generó ningún PIN. La selección sigue marcada para reintentarlo.',
               significado: SignificadoChip.alerta,
               duracion: const Duration(seconds: 6));
         }
