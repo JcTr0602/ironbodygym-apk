@@ -84,14 +84,24 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
       }
       return;
     }
-    final pagos = await LocalDb.instance
-        .mirrorFiltrado('pagos', {'cliente_id': widget.clienteId});
+    // 1.39 (Argón M2-10): los pagos salen de la fusión
+    // espejo+cola (pagosDeConCola): mirrorFiltrado leía
+    // SOLO el espejo y un pago recién cobrado sin
+    // conexión — que vive solo en ops_queue hasta el
+    // pull — no aparecía en el estado de cuenta que se
+    // le manda al cliente.
+    final pagos = await pagosDeConCola(widget.clienteId);
     final ventas = (await LocalDb.instance
             .allMirror('ventas_suplementos'))
         .where((v) =>
-            ((v['cliente_id'] as num?)?.toInt() ??
-                (v['fiado_cliente_id'] as num?)?.toInt()) ==
-            widget.clienteId)
+            // 1.39 (Argón M2-10): OR, no ??: con ??, una
+            // venta cuyo cliente_id es OTRO pero cuyo
+            // fiado es ESTE cliente quedaba fuera (el ??
+            // solo miraba fiado_cliente_id cuando
+            // cliente_id venía null).
+            (v['cliente_id'] as num?)?.toInt() == widget.clienteId ||
+            (v['fiado_cliente_id'] as num?)?.toInt() ==
+                widget.clienteId)
         .toList();
     // Yunque R4-M10-3: servicios por la vía FILTRADA por
     // cliente_id (columna indexada v61), no el espejo
@@ -185,8 +195,11 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
   }
 
   Future<void> _enviarWhatsapp() async {
-    final tel =
-        normalizarTelefonoWaMe('${_cliente?['telefono'] ?? ''}');
+    // 1.39 (Argón M2-10): el teléfono EFECTIVO de la casa
+    // (móvil primero, luego el fijo): antes se leía solo
+    // 'telefono' y el estado de cuenta podía salir al
+    // número viejo o a ninguno teniendo móvil válido.
+    final tel = _cliente == null ? '' : telefonoEfectivoWa(_cliente!);
     if (tel.isEmpty) {
       mostrarSnack(
           context, 'Este cliente no tiene teléfono registrado.',

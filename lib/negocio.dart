@@ -998,6 +998,55 @@ String fmtMontoEditable(dynamic m) {
   return '$signo$entero,$decS';
 }
 
+/// 1.39 (Argón M2-10): los pagos de un cliente con la
+/// COLA fusionada. Un pago recién cobrado sin conexión
+/// vive solo en ops_queue (su fila de espejo nace con el
+/// pull): quien lee solo el espejo — como hacía el estado
+/// de cuenta con mirrorFiltrado — omite el pago que el
+/// pagado_hasta optimista ya refleja. La fusión sigue el
+/// patrón del lector de recibos: ops pago_mensual
+/// pendientes del cliente cuyo op_uuid aún no bajó al
+/// espejo, marcadas es_optimista.
+Future<List<Map<String, dynamic>>> pagosDeConCola(
+    int clienteId) async {
+  final espejo = await pagosDe(clienteId, limit: 100000);
+  final uuidsEspejo = <String>{
+    for (final p in espejo)
+      if (p['op_uuid'] != null) '${p['op_uuid']}',
+  };
+  final out = [...espejo];
+  for (final op in await LocalDb.instance.pendingOpsLectura()) {
+    if ('${op['tipo']}' != 'pago_mensual') continue;
+    if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+    try {
+      final payload =
+          jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+      if (LocalDb.normalizarTelegramId(payload['cliente_id']) !=
+          clienteId) {
+        continue;
+      }
+      out.add({
+        ...payload,
+        'op_uuid': op['op_uuid'],
+        'es_optimista': true,
+        if ((payload['fecha'] as String? ?? '').length < 10 &&
+            '${op['creada_ts'] ?? ''}'.length >= 10)
+          'fecha': '${op['creada_ts']}'.substring(0, 10),
+      });
+    } catch (_) {}
+  }
+  // El mismo orden que pagosDe: día de negocio Habana
+  // descendente, desempate por id descendente.
+  out.sort((a, b) {
+    final da = fechaNegocioHabana('${a['fecha'] ?? ''}');
+    final db2 = fechaNegocioHabana('${b['fecha'] ?? ''}');
+    final c = db2.compareTo(da);
+    if (c != 0) return c;
+    return ((b['id'] as num?) ?? 0).compareTo((a['id'] as num?) ?? 0);
+  });
+  return out;
+}
+
 /// 1.39 (Argón M2-04): días que compra un pago según su
 /// período — espejo de `_dias_periodo` del servidor
 /// (mensual 30×meses, semanal 7, quincenal 15, diario 1,
