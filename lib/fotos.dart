@@ -222,6 +222,14 @@ class ColaPrecargaFotos {
   /// fila la pida, la cola puede volver a descargarla.
   void olvidarAterrizaje(String ruta) => _aterrizadaEn.remove(ruta);
 
+  /// 1.39 (G12-05): vacía la cola y sus castigos/ventanas —
+  /// lo usa la limpieza total de la caché al cerrar sesión.
+  void limpiarTodo() {
+    _cola.clear();
+    _falloEn.clear();
+    _aterrizadaEn.clear();
+  }
+
   void encolar(Iterable<String> rutas) {
     for (final r in rutas) {
       if (r.isEmpty || pendiente(r) || enBackoff(r) || recienAterrizada(r)) {
@@ -285,6 +293,24 @@ class FotoCache {
   /// 1.31: descargas de red en vuelo, por ruta (deduplicación:
   /// la ficha y la cola nunca descargan lo mismo a la vez).
   final _enVuelo = <String, Future<File?>>{};
+
+  /// 1.39 (G12-02): generación por ruta. [invalidar] sube la
+  /// generación y suelta la entrada en vuelo: una descarga
+  /// que ya viajaba cuando la foto se reemplazó o se borró
+  /// NO puede aterrizar encima de la nueva — al completarse,
+  /// [_descargarRed] compara la generación capturada al
+  /// salir con la vigente y descarta el resultado si cambió.
+  final _generacionPorRuta = <String, int>{};
+
+  int _generacionDe(String storagePath) =>
+      _generacionPorRuta[storagePath] ?? 0;
+
+  /// Generación vigente de una ruta (visible para tests).
+  int generacionDe(String storagePath) => _generacionDe(storagePath);
+
+  void _subirGeneracion(String storagePath) {
+    _generacionPorRuta[storagePath] = _generacionDe(storagePath) + 1;
+  }
 
   /// 1.31 (IMP-18, yunque de app): rutas cuyo último fallo
   /// de red fue un 401 (JWT vencido). Un 401 NO es un
@@ -633,7 +659,14 @@ class FotoCache {
     if (enVuelo != null) return enVuelo;
     final fut = _descargarRed(storagePath, timeout: timeout);
     _enVuelo[storagePath] = fut;
-    fut.whenComplete(() => _enVuelo.remove(storagePath));
+    // G12-02: al completarse solo se retira SU entrada — si
+    // una invalidación la soltó y otra descarga ocupó el
+    // hueco, el futuro viejo no puede llevársela por delante.
+    fut.whenComplete(() {
+      if (identical(_enVuelo[storagePath], fut)) {
+        _enVuelo.remove(storagePath);
+      }
+    });
     return fut;
   }
 
@@ -641,6 +674,10 @@ class FotoCache {
   /// de eso se encargan [obtener] y la cola). Null si falla.
   Future<File?> _descargarRed(String storagePath,
       {required Duration timeout}) async {
+    // G12-02: la generación al SALIR; si [invalidar] la sube
+    // mientras esta descarga viaja, el resultado es de la
+    // foto VIEJA y se descarta antes de tocar disco/memoria.
+    final generacionSalida = _generacionDe(storagePath);
     _fallo401.remove(storagePath);
     try {
       Future<http.Response> pedir(String token) => http.get(
@@ -700,6 +737,14 @@ class FotoCache {
       final tmp = File(
           '${f.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
       await tmp.writeAsBytes(r.bodyBytes, flush: true);
+      // G12-02: la foto cambió mientras bajaba — el temporal
+      // se tira y NADA aterriza: ni archivo ni índice.
+      if (_generacionDe(storagePath) != generacionSalida) {
+        try {
+          await tmp.delete();
+        } catch (_) {}
+        return null;
+      }
       await tmp.rename(f.path);
       _recordar(storagePath, f);
       await _aplicarLRU();
@@ -715,6 +760,12 @@ class FotoCache {
   /// v1.3.3: preserva la extensión original al buscar el archivo.
   Future<void> invalidar(String? storagePath) async {
     if (storagePath == null || storagePath.isEmpty) return;
+    // G12-02: la invalidación sube la generación y suelta la
+    // descarga en vuelo de esta ruta — su resultado, al
+    // llegar, se descarta por generación vieja y el próximo
+    // pedido abre una descarga nueva.
+    _subirGeneracion(storagePath);
+    _enVuelo.remove(storagePath);
     // 1.33: una invalidación directa cancela la diferida
     // que hubiera pendiente sobre esta misma ruta.
     // Fase 1 (FOTOS-06c): también las diferidas donde esta
@@ -735,6 +786,45 @@ class FotoCache {
       final d = await _dir();
       final f = _archivoCache(d, storagePath);
       if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
+  /// 1.39 (G12-05, privacidad): limpieza TOTAL de la caché
+  /// al cerrar sesión — disco e índice en memoria. Las fotos
+  /// vistas con la sesión del dueño (incluidas las de
+  /// clientes protegidos) no pueden quedar en el teléfono
+  /// para el entrenador que entre después. Las generaciones
+  /// de todo lo conocido suben: una descarga en vuelo de la
+  /// sesión saliente se descarta al aterrizar (G12-02).
+  /// Solo toca el directorio de la caché (`fotos_cache`),
+  /// nunca el de la cola de subida (`fotos/`).
+  Future<void> limpiarTodo() async {
+    final rutas = <String>{
+      ..._memoria.keys,
+      ..._enVuelo.keys,
+      ..._generacionPorRuta.keys,
+      ..._invalidacionesDiferidas.keys,
+      ..._invalidacionesDiferidas.values,
+    };
+    for (final r in rutas) {
+      _subirGeneracion(r);
+    }
+    _enVuelo.clear();
+    _memoria.clear();
+    _invalidacionesDiferidas.clear();
+    _fallo401.clear();
+    _colaPrecarga.limpiarTodo();
+    try {
+      final d = await _dir();
+      if (await d.exists()) {
+        await for (final e in d.list()) {
+          if (e is File) {
+            try {
+              await e.delete();
+            } catch (_) {}
+          }
+        }
+      }
     } catch (_) {}
   }
 

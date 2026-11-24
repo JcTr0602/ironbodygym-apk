@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'acceso_app_cache.dart';
 import 'app_log.dart';
 import 'config.dart';
+import 'fotos.dart';
 import 'localdb.dart';
 
 /// 1.36 H-C1 (136-463): mensaje del cambio de contraseña
@@ -899,6 +900,17 @@ class AuthService {
     // purga falle y el cierre continúe, no quedan permisos
     // viejos en memoria para la siguiente sesión.
     AccesoAppCache.instance.limpiar();
+    // 1.39 (G12-05, privacidad): la caché de fotos también
+    // se limpia en el cierre — disco y memoria. Las fotos
+    // vistas por el dueño (incluidas las de protegidos) no
+    // quedan para el entrenador que entre después en este
+    // teléfono. Con su propia red: un fallo aquí nunca
+    // bloquea la salida (criterio H-B1 de este método).
+    try {
+      await FotoCache.instance.limpiarTodo();
+    } catch (e) {
+      AppLog.error('auth', 'limpieza_cache_fotos_fallo', d: '$e');
+    }
     // v1.3.1 (M3): purgar datos sensibles antes de cerrar sesión.
     // 1.36 H-B1 (136-458): si la purga falla, el cierre de
     // sesión se ejecuta IGUAL — el fallo queda registrado,
