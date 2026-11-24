@@ -8,8 +8,14 @@
 //    viven en el detalle expandible.
 //  - SP-04: con 0 operaciones y fotos pendientes, el
 //    resumen en sencillo NO declara vacío total.
-//  - SP-06: la pastilla de Fotos cuenta también los
-//    errores.
+//  - SP-06: la pastilla de Fotos contaba también los
+//    errores; la 1.39 (GD-07) lo revirtió A PROPÓSITO —
+//    la foto en error vive SOLO en «Qué falló», con su
+//    motivo y su acción, y contarla también en la
+//    pastilla la presentaba dos veces — y la pata de
+//    pantalla de SP-06 se reescribió contra esa
+//    superficie en la fusión 1.39 (el conteo puro por
+//    foto de SP-05 no cambió: ver el grupo puro).
 //  - SP-07: descartar y reintentar actúan sobre la foto
 //    entera (todas sus variantes).
 //  - SP-08: el error de la fila se traduce por clase; el
@@ -309,8 +315,13 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
       await _pumps(tester);
       // SP-04: el resumen no declara vacío total.
-      expect(find.textContaining('foto(s) por subir'), findsOneWidget);
-      expect(find.textContaining('Además, 1 foto(s) por subir'),
+      // (Fusión 1.39: la frase viva dice «1 foto por
+      // subir» — plural real de H-B4 en la base —; la
+      // expectativa con «foto(s)» era anterior a ese
+      // cambio de redacción y por eso este test era un
+      // rojo heredado idéntico en la base.)
+      expect(find.textContaining('foto por subir'), findsOneWidget);
+      expect(find.textContaining('Además, 1 foto por subir'),
           findsOneWidget,
           reason: 'una foto con dos variantes cuenta UNA');
       // SP-06/SP-05: la pastilla de Fotos cuenta 1 pendiente.
@@ -325,9 +336,10 @@ void main() {
     });
 
     testWidgets(
-        'SP-06+SP-08+SP-09: la foto en error sale en la '
-        'pastilla, su fila traduce el error y la original '
-        'en espera QoS dice su verdad', (tester) async {
+        'SP-06+SP-08+SP-09: la foto en error vive en '
+        '«Qué falló» (GD-07), su fila traduce el error y '
+        'la original en espera QoS dice su verdad',
+        (tester) async {
       late Database db;
       await tester.runAsync(() async {
         db = await _bdVacia();
@@ -348,16 +360,36 @@ void main() {
       await _sesionDueno(tester);
       await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
       await _pumps(tester);
-      // SP-06: la pastilla cuenta el error sin expandir.
-      await _arrastrarHasta(tester, find.textContaining('1 con error'));
-      expect(find.textContaining('1 con error'), findsOneWidget);
-      // La línea plegada también (por foto).
-      expect(find.textContaining('1 foto falló'), findsOneWidget);
-      await _tocarFilaFotos(tester);
-      // SP-08: la fila traduce; el crudo no aparece.
+      // SP-06 reescrito en la fusión 1.39 contra GD-07:
+      // la pastilla ya NO cuenta el error — cuenta solo
+      // la foto pendiente — y el fallo se nombra una sola
+      // vez, en la línea en sencillo que manda a
+      // «Qué falló». (La expectativa vieja — «1 con
+      // error» en la pastilla — quedó superada por
+      // GD-07: no se resucita el conteo.)
+      await _arrastrarHasta(tester, find.text('1 pendientes · 0 subiendo'));
+      expect(find.text('1 pendientes · 0 subiendo'), findsOneWidget);
+      expect(find.textContaining('con error'), findsNothing,
+          reason: 'la pastilla ya no mezcla las fotos en '
+              'error: viven en «Qué falló» (GD-07)');
+      expect(find.textContaining('1 foto falló'), findsOneWidget,
+          reason: 'el fallo se nombra una sola vez: en la '
+              'línea que manda a «Qué falló»');
+      // La foto en error se lista en «Qué falló», su
+      // único sitio tras GD-07 (la tarjeta de Fotos sigue
+      // plegada: su fila aún no existe).
+      final filaError = find.textContaining('Foto de Error Prueba');
+      await _arrastrarHasta(tester, filaError);
+      expect(filaError, findsOneWidget,
+          reason: 'la foto en error se lista en «Qué '
+              'falló», no en la tarjeta de Fotos');
+      // SP-08: la fila de «Qué falló» traduce el error;
+      // el crudo no aparece.
       expect(find.text('La conexión falló al subirla'), findsOneWidget);
       expect(find.textContaining('SocketException'), findsNothing);
-      // SP-09: la original sola en espera QoS dice su verdad.
+      // SP-09: la original sola en espera QoS, en la
+      // tarjeta de Fotos ya expandida, dice su verdad.
+      await _tocarFilaFotos(tester);
       expect(find.text('En espera'), findsOneWidget);
       expect(
           find.textContaining('espera a que la cola esté tranquila'),
