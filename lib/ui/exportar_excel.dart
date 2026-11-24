@@ -160,15 +160,24 @@ List<List<String>> filasSuplementos(
 /// Fila de nómina del mes para un entrenador (PURO) a partir de su
 /// MesLibroAdelantos del mes: entrenador, clientes base, bruto,
 /// comisiones, bonos, devengado, adelantos, deuda entrante, neto,
-/// a pagar, liquidada. La base se deriva de bruto/tarifa (el bruto
-/// es conteo × tarifa en la composición de la pantalla de Nómina).
+/// a pagar, liquidada.
+///
+/// 1.39 (G7-01, nº 21): los clientes base salen de [clientesBase]
+/// — el conteo/foto del MES EXPORTADO que pasa el llamador —,
+/// nunca de dividir el bruto por la tarifa VIVA de hoy: si la
+/// tarifa subió desde que el mes se liquidó, la división
+/// inventaba otra base (bruto de foto 13.500 con tarifa viva
+/// 200 → 68 clientes en vez de los 90 reales a 150). Solo si el
+/// llamador no trae conteo se cae a la división de siempre.
 List<String> filaNominaMes(
   String nombre,
   MesLibroAdelantos libro,
   double tarifa, {
   bool liquidada = false,
+  int? clientesBase,
 }) {
-  final base = tarifa > 0 ? (libro.bruto / tarifa).round() : 0;
+  final base = clientesBase ??
+      (tarifa > 0 ? (libro.bruto / tarifa).round() : 0);
   String num(double v) =>
       v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
   return [
@@ -397,6 +406,26 @@ Future<bool> exportarExcel() async {
         );
         final liquidada = await AdelantosService.instance
             .nominaLiquidada(pref, e.value.id);
+        // 1.39 (G7-01, nº 21): la base del mes exportado sale
+        // de SU conteo; si el mes está liquidado y su foto trae
+        // base y tarifa propias, manda la foto (base ÷ tarifa
+        // DE LA FOTO, como el detalle de la pantalla de Nómina)
+        // — nunca el bruto dividido por la tarifa viva de hoy.
+        var clientesBase = conteoCache[pref];
+        if (liquidada) {
+          final snap = await AdelantosService.instance.snapshotNomina(
+            pref,
+            entrenadorId: e.value.id,
+            telegramId: e.value.telegramId,
+          );
+          final imp =
+              AdelantosService.importesDeFotoLiquidacion(snap);
+          final baseFoto = imp?.base;
+          final tarifaFoto = imp?.tarifa;
+          if (baseFoto != null && tarifaFoto != null && tarifaFoto > 0) {
+            clientesBase = (baseFoto / tarifaFoto).round();
+          }
+        }
         for (final m in libro) {
           if (m.mes == pref) {
             filasNomina.add(filaNominaMes(
@@ -404,6 +433,7 @@ Future<bool> exportarExcel() async {
               m,
               tarifa.toDouble(),
               liquidada: liquidada,
+              clientesBase: clientesBase,
             ));
           }
         }
