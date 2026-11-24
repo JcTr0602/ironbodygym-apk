@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/guia_validacion.dart';
 import 'package:ironbody_gym/ui/editor_rutinas_gym.dart';
+import 'package:ironbody_gym/ui/guia_lista.dart';
 import 'package:ironbody_gym/ui/panel_premios.dart';
 
 void main() {
@@ -45,6 +46,27 @@ void main() {
       final grupos = gruposDelCatalogo(
           [for (final s in GuiaValidacion.siluetas.reversed) f(s)]);
       expect(grupos.map((g) => g.$1).toList(), GuiaValidacion.siluetas);
+    });
+  });
+
+  group('G13-05 ordenarEsencialesPrimero', () {
+    test('las esenciales van primero, orden estable', () {
+      final items = [
+        (slug: 'a', esencial: false),
+        (slug: 'b', esencial: true),
+        (slug: 'c', esencial: false),
+        (slug: 'd', esencial: true),
+      ];
+      final orden =
+          ordenarEsencialesPrimero(items, (e) => e.esencial);
+      expect(orden.map((e) => e.slug), ['b', 'd', 'a', 'c']);
+    });
+
+    test('sin esenciales ni con todas, el orden no cambia', () {
+      expect(ordenarEsencialesPrimero([1, 2, 3], (_) => false),
+          [1, 2, 3]);
+      expect(ordenarEsencialesPrimero([1, 2, 3], (_) => true),
+          [1, 2, 3]);
     });
   });
 }

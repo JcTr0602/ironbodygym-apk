@@ -204,18 +204,24 @@ class _GympediaScreenState extends State<GympediaScreen> {
     // (spinner eterno: la clase de la ficha 2026-11-02);
     // cubre además el retorno de no-dueño, que salía SIN
     // bajarla (la hermana guia_lista sí lo hacía).
+    // G13-02 (1.39): el resultado entra en setState
+    // SIEMPRE (como en guia_lista): «Reintentar» tras un
+    // fallo inicial repinta con lo cargado.
+    var fallo = false;
     try {
       await _cargarDatos();
-      _falloCarga = false;
     } catch (e) {
       // El error NO se traga: queda en bitácora
       // (la clase nació de fallos mudos).
       AppLog.error('ui', 'carga_fallo', d: '$e');
       // (1.36 H-B4 136-951) y se VE: error con reintento.
-      _falloCarga = true;
+      fallo = true;
     } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
+      if (mounted) {
+        setState(() {
+          _falloCarga = fallo;
+          _cargando = false;
+        });
       }
     }
   }
@@ -272,9 +278,13 @@ class _GympediaScreenState extends State<GympediaScreen> {
     await _cargar();
     if (!mounted) return;
     setState(() => _sincronizando = false);
-    if (corrio) {
+    // G13-02: el verde solo si la recarga también salió bien.
+    if (corrio && !_falloCarga) {
       mostrarSnack(context, 'GymPedia actualizada',
           significado: SignificadoChip.exito);
+    } else if (corrio) {
+      mostrarSnack(context,
+          'Se sincronizó, pero no se pudo recargar la lista: se muestra lo que había.');
     } else if (fallo != null) {
       mostrarSnack(context,
           'No se pudo sincronizar: ${clasificarError(fallo).mensaje} '
