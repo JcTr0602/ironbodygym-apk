@@ -309,8 +309,11 @@ bool opVisibleEnAuditoria(Map<String, dynamic> op, FiltroAuditoria filtro,
       return esOpMiaAuditoria(op,
           miActor: miActor, miTelegramId: miTelegramId);
     case FiltroAuditoria.otrosYAlertas:
-      return !esOpMiaAuditoria(op,
-              miActor: miActor, miTelegramId: miTelegramId) ||
+      // Sin cambio (G11-02 solo endurece «Solo mías» y los
+      // KPI): una op sin firma no se presenta como «de otro»
+      // sin evidencia — sale de «Solo mías» por fail-closed y
+      // aquí solo entra si es alerta.
+      return esOpDeOtro(op, miActor: miActor, miTelegramId: miTelegramId) ||
           esOpAlerta(op);
   }
 }

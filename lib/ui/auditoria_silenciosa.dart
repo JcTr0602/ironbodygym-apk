@@ -608,7 +608,8 @@ class _AuditoriaSilenciosaScreenState
                       ),
                       child: Text(
                         'Revisión automática sin notificaciones. '
-                        'Estos casos son para revisar, no acusaciones.',
+                        'Estos casos son para revisar, no acusaciones. '
+                        '$alcanceAuditoriaSilenciosa',
                         style: AppTexto.etiqueta.copyWith(
                           color: AppColores.textoSecundario(
                               context),
