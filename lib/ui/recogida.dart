@@ -28,6 +28,7 @@ import '../localdb.dart';
 import '../models/pendiente.dart' show procesarPendientes;
 import '../negocio.dart'
     show
+        adelantosEnPendiente,
         arrastreVivoCup,
         arrastreVivoUsd,
         contribucionLibroC1,
@@ -79,12 +80,20 @@ List<({int telegramId, String nombre})> filtrarEntrenadoresRecogida(
 /// primero contra la lista visible del entrenador y contra
 /// su saldo de cobros parciales; solo lo que sobra por
 /// encima de ambos es exceso sin aplicar.
+/// 1.39 (Argón M3B-01): los adelantos de gaveta REDUCEN lo
+/// que la recogida tenía que cubrir (la base del neto es
+/// listado + arrastre − adelantos, la misma del arqueo):
+/// sin sumarlos aquí, una recogida que cubre el neto real
+/// se leía como exceso menor y el «sin aplicar» visible no
+/// casaba con el neto 0 de la tarjeta. Los adelantos son
+/// solo CUP: la llamada USD usa el defecto 0.
 double excesoRecogidoSinAplicar({
   required double contribucionLibro,
   required double listadoCup,
   required double arrastreCup,
+  double adelantos = 0,
 }) {
-  final e = contribucionLibro - listadoCup - arrastreCup;
+  final e = contribucionLibro - listadoCup - arrastreCup + adelantos;
   return e > 0 ? e : 0;
 }
 
@@ -124,6 +133,10 @@ Future<Map<int, double>> recogidoSinAplicarPorEntrenador(
       listadoCup: listadoPorTid[t] ?? 0,
       arrastreCup:
           moneda == 'USD' ? await arrastreVivoUsd(t) : await arrastreVivoCup(t),
+      // 1.39 (Argón M3B-01): la base neta resta los
+      // adelantos de gaveta (solo CUP, con la cola: la
+      // misma foto que usa «Pendiente a recoger»).
+      adelantos: moneda == 'USD' ? 0 : await adelantosEnPendiente(t),
     );
     if (ex > 0.01) out[t] = ex;
   }

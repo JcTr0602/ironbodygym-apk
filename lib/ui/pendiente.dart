@@ -50,14 +50,24 @@ double cubiertoLibroC1({
 /// (ARGON-137 M2); la tarjeta, su botón y el cuadre la
 /// comparten para no afirmar tres cifras distintas de la
 /// misma deuda. PURA.
+/// 1.39 (Argón M3B-01, BLOQUEANTE): la base resta también
+/// los ADELANTOS de gaveta — el dinero que el entrenador
+/// ya sacó de su gaveta no se le puede pedir otra vez:
+/// cobra 3.000 con 1.000 de adelanto → debe 2.000, no
+/// 3.000. Es la misma base del arqueo (pendienteArqueo ya
+/// netea adelantos); sin el término, la tarjeta y el
+/// cuadre reclamaban el bruto. Los adelantos son solo
+/// CUP: la llamada USD usa el defecto 0.
 double netoPendienteEntrenador({
   required double listado,
   required double arrastre,
   required double contribucion,
   required double exceso,
+  double adelantos = 0,
 }) {
   final n = listado +
       arrastre -
+      adelantos -
       cubiertoLibroC1(contribucion: contribucion, exceso: exceso);
   return n > 0 ? n : 0;
 }
@@ -78,7 +88,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
   List<Map<String, dynamic>> _servicios = [];
   // Ronda 17 M4-H2: suplementos en efectivo en CUP pendientes
   // de entrega (la vista del dueño ya los incluía).
+  // 1.39 (Argón M3B-03): también los USD, con su moneda en
+  // la fila (antes se filtraban fuera y eran invisibles).
   List<Map<String, dynamic>> _suplementos = [];
+  // 1.39 (Argón M3B-03): el «Recogido sin aplicar» PROPIO
+  // del entrenador (vista entrenador): lo que el dueño ya
+  // le recogió y aún no se aplica a sus pagos.
+  double _sinAplicarPropioCup = 0;
+  double _sinAplicarPropioUsd = 0;
   // v1.3.0 (Pendiente v2): agrupado Entrenador > Días.
   List<EntrenadorPendiente> _entrenadores = [];
   List<Map<String, dynamic>> _crudos = [];
@@ -106,6 +123,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
   // 1.38 (ARGON-137 M2): contribución del libro C1 por
   // entrenador, para el Total neto del cuadre a WhatsApp.
   Map<String, double> _contribucionCup = {};
+  // 1.39 (Argón M3B-01): adelantos de gaveta vivos por
+  // entrenador (adelantosEnPendiente COMPLETO, con la
+  // cola — la misma foto que el héroe vía
+  // pendientePorEntrenador): la tarjeta y el cuadre los
+  // restan de la base, como ya hace el arqueo.
+  Map<String, double> _adelantosCup = {};
   // 1.39 (G-A-18 + Argón H-02): la misma contribución
   // del libro C1 en USD y el arrastre vivo USD por
   // entrenador — el cuadre netea la pata USD igual que
@@ -164,7 +187,12 @@ class _PendienteScreenState extends State<PendienteScreen> {
     Map<String, String> nombresPrevios = const {},
   }) =>
       reconstruirEntrenadores(crudos, arrastres,
-          nombresPrevios: nombresPrevios);
+          nombresPrevios: nombresPrevios,
+          // 1.39 (Argón M3B-02): la reconstrucción
+          // optimista conserva las sintéticas USD y las
+          // de solo-exceso/solo-historial vigentes.
+          arrastresUsd: _arrastresUsd,
+          conservar: {..._soloExceso, ..._soloHistorial});
 
   Map<String, String> get _nombresActuales =>
       {for (final e in _entrenadores) e.trainerTelegramId: e.nombre};
@@ -231,6 +259,26 @@ class _PendienteScreenState extends State<PendienteScreen> {
           dias: const [],
         ));
       }
+      // 1.39 (Argón M3B-02): espejo USD del barrido de
+      // arriba — quien debe SOLO arrastre USD (un parcial
+      // USD cubrió todas sus ventas) tampoco sale de
+      // pagosPendientesDetalle: su tarjeta sintética nace
+      // aquí y el bucle de contribuciones le rellena su
+      // arrastre y su neto USD.
+      final enListaTrasCup = {
+        for (final e in lista) e.trainerTelegramId
+      };
+      for (final e in (await arrastresVivosUsd()).entries) {
+        if (e.key == auth.telegramId) continue;
+        final clave = '${e.key}';
+        if (enListaTrasCup.contains(clave)) continue;
+        lista.add(EntrenadorPendiente(
+          nombre:
+              e.value.nombre.isNotEmpty ? e.value.nombre : 'Entrenador',
+          trainerTelegramId: clave,
+          dias: const [],
+        ));
+      }
       // 1.37 (H4): exceso «recogido sin aplicar» por
       // entrenador — lo que el libro C1 descuenta por encima
       // de su lista visible y de su arrastre. Quien SOLO
@@ -250,6 +298,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
       final contribucionesUsd = <String, double>{};
       final arrastresUsd = <String, double>{};
       final excesosUsd = <String, double>{};
+      // 1.39 (Argón M3B-01): adelantos de gaveta por
+      // entrenador — insumo de la base neta de la tarjeta,
+      // del cuadre y de la fórmula del exceso.
+      final adelantosPorTid = <String, double>{};
       final soloExceso = <String>{};
       // 1.38 (ARGON-137 A1): tarjetas que existen SOLO
       // para que su recogida exacta aplicada siga siendo
@@ -260,10 +312,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
         if (t == null) continue;
         final contribucion = await contribucionLibroC1(t);
         contribuciones[e.trainerTelegramId] = contribucion;
+        // 1.39 (Argón M3B-01): adelantos COMPLETOS (con la
+        // cola), como el héroe — la variante solo-espejo
+        // del arqueo subestimaría la base neta.
+        final adelantos = await adelantosEnPendiente(t);
+        adelantosPorTid[e.trainerTelegramId] = adelantos;
         final ex = excesoRecogidoSinAplicar(
           contribucionLibro: contribucion,
           listadoCup: e.totalPorMoneda('CUP'),
           arrastreCup: arrastres[e.trainerTelegramId] ?? 0,
+          adelantos: adelantos,
         );
         if (ex > 0.01) excesos[e.trainerTelegramId] = ex;
         // 1.38: la misma fórmula en USD, con SUS insumos
@@ -307,6 +365,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
         // 1.39 (G-A-18 + Argón H-02): también la
         // sintética guarda su contribución USD.
         contribucionesUsd[clave] = contribucionUsd;
+        // 1.39 (Argón M3B-01): la sintética también
+        // registra sus adelantos (su exceso los suma).
+        final adelantosSint = await adelantosEnPendiente(t);
+        adelantosPorTid[clave] = adelantosSint;
         if (contribucion <= 0.01 && contribucionUsd <= 0.01) {
           // 1.38 (ARGON-137 A1): contribución 0 también es
           // el estado FINAL de la recogida exacta aplicada
@@ -341,6 +403,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           contribucionLibro: contribucion,
           listadoCup: 0,
           arrastreCup: await arrastreVivoCup(t),
+          adelantos: adelantosSint,
         );
         if (exSint > 0.01) excesos[clave] = exSint;
         final arrastreUsdSint = await arrastreVivoUsd(t);
@@ -386,6 +449,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _arrastresCup = arrastres;
           _excesosCup = excesos;
           _contribucionCup = contribuciones;
+          _adelantosCup = adelantosPorTid;
           _contribucionUsd = contribucionesUsd;
           _arrastresUsd = arrastresUsd;
           _excesosUsd = excesosUsd;
@@ -413,12 +477,29 @@ class _PendienteScreenState extends State<PendienteScreen> {
       final sups = <Map<String, dynamic>>[];
       if (tid != null) {
         for (final p in await pagosPendientesDetalle()) {
+          // 1.39 (Argón M3B-03): sin el filtro de moneda
+          // — los suplementos USD también son pendiente
+          // del entrenador y su fila pinta su moneda (los
+          // totales CUP de abajo los siguen excluyendo:
+          // el USD vive en _totalUsd).
           if (p['tipo'] == 'suplemento' &&
-              p['trainer_telegram_id'] == tid &&
-              p['moneda'] == 'CUP') {
+              p['trainer_telegram_id'] == tid) {
             sups.add(p);
           }
         }
+      }
+      // 1.39 (Argón M3B-03): su propio «Recogido sin
+      // aplicar» (lectura secundaria: si falla, no nace).
+      var sinAplicarPropioCup = 0.0;
+      var sinAplicarPropioUsd = 0.0;
+      if (tid != null) {
+        try {
+          sinAplicarPropioCup =
+              (await recogidoSinAplicarPorEntrenador())[tid] ?? 0;
+          sinAplicarPropioUsd =
+              (await recogidoSinAplicarPorEntrenador(moneda: 'USD'))[tid] ??
+                  0;
+        } catch (_) {}
       }
       // Gemini: USD separado del CUP.
       final usd = await pendienteEntregaUsd(tid);
@@ -438,6 +519,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
             ((sv['cantidad'] as num?)?.toDouble() ?? 0);
       }
       for (final sp in sups) {
+        // 1.39 (Argón M3B-03): el bruto CUP solo suma los
+        // suplementos CUP (los USD ya viven en _totalUsd;
+        // sumarlos aquí inflaría el ajuste neto CUP).
+        if ((sp['moneda'] as String? ?? 'CUP') != 'CUP') continue;
         bruto += (sp['monto'] as num?)?.toDouble() ?? 0;
       }
       final ajusteCup = bruto - autCup;
@@ -447,6 +532,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _diarios = d;
           _servicios = s;
           _suplementos = sups;
+          _sinAplicarPropioCup = sinAplicarPropioCup;
+          _sinAplicarPropioUsd = sinAplicarPropioUsd;
           _totalUsd = usd;
           _totalAutoritativoCup = autCup;
           _ajusteNetoCup = ajusteCup.abs() > 0.01 ? ajusteCup : 0;
@@ -470,7 +557,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
           ((s['cantidad'] as num?)?.toDouble() ?? 0);
     }
     // Ronda 17 M4-H2: suplementos en efectivo en CUP.
+    // 1.39 (Argón M3B-03): solo los CUP — este total es
+    // CUP; los USD viven en _totalUsd (pendienteEntregaUsd).
     for (final s in _suplementos) {
+      if ((s['moneda'] as String? ?? 'CUP') != 'CUP') continue;
       t += (s['monto'] as num?)?.toDouble() ?? 0;
     }
     return t;
@@ -480,6 +570,26 @@ class _PendienteScreenState extends State<PendienteScreen> {
     double t = 0;
     for (final e in _entrenadores) {
       t += e.totalPorMoneda('CUP');
+    }
+    return t;
+  }
+
+  /// 1.39 (Argón M3B-02): el total USD de la cabecera en
+  /// NETO por entrenador (listado + arrastre USD −
+  /// cubierto del libro USD), desde los mapas vigentes.
+  /// Los recálculos optimistas sumaban el BRUTO de la
+  /// lista: tras un cobro o una liquidación, la cabecera
+  /// saltaba por encima del neto real (héroe 130 frente a
+  /// tarjetas que sumaban 80) hasta la siguiente carga.
+  double _totalUsdNeto() {
+    var t = 0.0;
+    for (final e in _entrenadores) {
+      t += netoPendienteEntrenador(
+        listado: e.totalPorMoneda('USD'),
+        arrastre: _arrastresUsd[e.trainerTelegramId] ?? 0,
+        contribucion: _contribucionUsd[e.trainerTelegramId] ?? 0,
+        exceso: _excesosUsd[e.trainerTelegramId] ?? 0,
+      );
     }
     return t;
   }
@@ -614,8 +724,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
           nombresPrevios: _nombresActuales);
       // Argón B2: recalcular _totalUsd en el setState optimista.
-      _totalUsd = _entrenadores.fold(
-          0.0, (acc, e) => acc + e.totalPorMoneda('USD'));
+      _totalUsd = _totalUsdNeto();
       // (1.36 H-A2 136-670) el total autoritativo CUP también se
       // descuenta en el setState optimista, como en cobro parcial
       // y liquidación: sin esto la cabecera seguía enseñando el
@@ -657,8 +766,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           _entrenadores = _reconstruirEntrenadores(
               _crudos, _arrastresCup,
               nombresPrevios: _nombresActuales);
-          _totalUsd = _entrenadores.fold(
-              0.0, (acc, e) => acc + e.totalPorMoneda('USD'));
+          _totalUsd = _totalUsdNeto();
         });
         mostrarSnack(context, 'Error al guardar, intenta de nuevo', significado: SignificadoChip.error);
       }
@@ -815,8 +923,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
       _arrastresCup[ent.trainerTelegramId] = comp.nuevoArrastre;
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
           nombresPrevios: _nombresActuales);
-      _totalUsd = _entrenadores.fold(
-          0.0, (acc, e) => acc + e.totalPorMoneda('USD'));
+      _totalUsd = _totalUsdNeto();
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup =
             (_totalAutoritativoCup! - monto).clamp(0.0, double.infinity);
@@ -930,8 +1037,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
       _arrastresCup[ent.trainerTelegramId] = 0;
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
           nombresPrevios: _nombresActuales);
-      _totalUsd = _entrenadores.fold(
-          0.0, (acc, e) => acc + e.totalPorMoneda('USD'));
+      _totalUsd = _totalUsdNeto();
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup =
             (_totalAutoritativoCup! - esperado).clamp(0.0, double.infinity);
@@ -999,11 +1105,19 @@ class _PendienteScreenState extends State<PendienteScreen> {
               (_totalAutoritativoCup! - res.entregado)
                   .clamp(0.0, double.infinity);
         }
+      } else if (res.moneda == 'USD') {
+        // 1.39 (Argón M3B-02): la liquidación USD también
+        // deja su arrastre optimista (esperado − entregado)
+        // en SU mapa — antes solo se tocaba el CUP y el
+        // arrastre USD de la tarjeta quedaba con la foto
+        // vieja hasta la siguiente carga.
+        _arrastresUsd[ent.trainerTelegramId] =
+            (res.esperado - res.entregado)
+                .clamp(0.0, double.infinity);
       }
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
           nombresPrevios: _nombresActuales);
-      _totalUsd = _entrenadores.fold(
-          0.0, (acc, e) => acc + e.totalPorMoneda('USD'));
+      _totalUsd = _totalUsdNeto();
     });
     mostrarAvisoLiquidacionConDeshacer(
       messenger,
@@ -1140,13 +1254,16 @@ class _PendienteScreenState extends State<PendienteScreen> {
                     color:
                         AppColores.textoSecundario(context))),
             // (1.30 D4 · UI130-13) USD como métrica propia:
-            // su línea, con su formato de siempre (dos
-            // decimales), sin mezclarse con el total CUP.
+            // su línea, sin mezclarse con el total CUP.
+            // 1.39 (Argón M3B-09): con el formato de la
+            // casa (fmtMonto), no con dos decimales fijos
+            // en crudo («80.00» contra el «80» de todas
+            // las demás cifras de la app).
             if (_totalUsd > 0)
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.xs),
                 child: Text(
-                    '${_totalUsd.toStringAsFixed(2)} USD',
+                    '${fmtMonto(_totalUsd)} USD',
                     style: AppTexto.subtitulo.copyWith(
                         color: AppColores.textoSecundario(context))),
               ),
@@ -1200,10 +1317,18 @@ class _PendienteScreenState extends State<PendienteScreen> {
   /// por concepto en tarjetas con FilaLibro (UI130-13);
   /// los datos y los montos son los de siempre.
   Widget _listaEntrenador() {
+    // 1.39 (Argón M3B-03): el vacío también mira el USD
+    // y el «Recogido sin aplicar» propio — con solo USD
+    // pendiente (o solo recogido), la vista decía «Sin
+    // pagos pendientes» y ambas cifras eran invisibles.
+    final haySinAplicar = _sinAplicarPropioCup > 0.01 ||
+        _sinAplicarPropioUsd > 0.01;
     if (_mens.isEmpty &&
         _diarios.isEmpty &&
         _servicios.isEmpty &&
-        _suplementos.isEmpty) {
+        _suplementos.isEmpty &&
+        _totalUsd <= 0 &&
+        !haySinAplicar) {
       return ListView(
         padding:
             const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
@@ -1215,6 +1340,8 @@ class _PendienteScreenState extends State<PendienteScreen> {
         ],
       );
     }
+    final haySupUsd = _suplementos
+        .any((s) => (s['moneda'] as String? ?? 'CUP') == 'USD');
     return ListView(
       padding:
           const EdgeInsets.symmetric(horizontal: AppEspacio.lg),
@@ -1271,6 +1398,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
             ],
           ),
         // Ronda 17 M4-H2: suplementos en efectivo en CUP.
+        // 1.39 (Argón M3B-03): también los USD — la fila
+        // pinta SU moneda (antes hardcodeaba CUP y el
+        // filtro de carga ni siquiera los traía).
         if (_suplementos.isNotEmpty)
           _tarjetaConceptoPendiente(
             titulo: 'Suplementos en efectivo',
@@ -1282,7 +1412,52 @@ class _PendienteScreenState extends State<PendienteScreen> {
                   concepto: 'Suplemento',
                   detalle: '${s['descripcion'] ?? 'Venta suplemento'} · '
                       '${fmtFecha(s['creada_en'] as String?)}',
-                  monto: '${fmtMonto(s['monto'])} CUP',
+                  monto:
+                      '${fmtMonto(s['monto'])} ${s['moneda'] ?? 'CUP'}',
+                ),
+            ],
+          ),
+        // 1.39 (Argón M3B-03): el total USD sin filas que
+        // lo detallen (p. ej. mensualidades USD) se nombra
+        // en su tarjeta — si ya hay filas USD de
+        // suplementos, el total vive en el héroe y no se
+        // duplica aquí.
+        if (_totalUsd > 0 && !haySupUsd)
+          _tarjetaConceptoPendiente(
+            titulo: 'Pendiente en USD',
+            filas: [
+              FilaLibro(
+                icono: Icons.attach_money_rounded,
+                colorIcono: AppColores.naranja,
+                concepto: 'Total pendiente en USD',
+                monto: '${fmtMonto(_totalUsd)} USD',
+              ),
+            ],
+          ),
+        // 1.39 (Argón M3B-03): su propio «Recogido sin
+        // aplicar» — el entrenador también debe ver lo que
+        // el dueño ya le recogió y aún no se le aplica.
+        if (haySinAplicar)
+          _tarjetaConceptoPendiente(
+            titulo: 'Recogido sin aplicar',
+            filas: [
+              if (_sinAplicarPropioCup > 0.01)
+                FilaLibro(
+                  icono: Icons.handshake_rounded,
+                  colorIcono: AppColores.textoNaranja(context),
+                  concepto: 'Ya recogido por el dueño',
+                  detalle:
+                      'Se descuenta solo cuando sincronices tus pagos.',
+                  monto: '${fmtMonto(_sinAplicarPropioCup)} CUP',
+                ),
+              if (_sinAplicarPropioUsd > 0.01)
+                FilaLibro(
+                  icono: Icons.handshake_rounded,
+                  colorIcono: AppColores.textoNaranja(context),
+                  concepto: 'Ya recogido por el dueño',
+                  detalle:
+                      'Se descuenta solo cuando sincronices tus pagos.',
+                  monto: '${fmtMonto(_sinAplicarPropioUsd)} USD',
                 ),
             ],
           ),
@@ -1458,6 +1633,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
               contribucion:
                   _contribucionCup[e.trainerTelegramId] ?? 0,
               exceso: _excesosCup[e.trainerTelegramId] ?? 0,
+              // 1.39 (Argón M3B-01): la porción también
+              // sale del neto CON adelantos.
+              adelantos: _adelantosCup[e.trainerTelegramId] ?? 0,
             );
         final totalGeneral =
             _entrenadores.fold<double>(0, (s, e) => s + netoCupDe(e));
@@ -1484,6 +1662,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
             _contribucionCup[_entrenadores[i].trainerTelegramId] ?? 0,
         contribucionUsd:
             _contribucionUsd[_entrenadores[i].trainerTelegramId] ?? 0,
+        // 1.39 (Argón M3B-01): adelantos de gaveta, para
+        // su línea «Menos adelantos de gaveta» y el neto.
+        adelantosCup:
+            _adelantosCup[_entrenadores[i].trainerTelegramId] ?? 0,
+        // 1.39 (Argón M3B-02): arrastre USD real de la
+        // tarjeta (antes el neto USD se calculaba con 0).
+        arrastreUsd:
+            _arrastresUsd[_entrenadores[i].trainerTelegramId] ?? 0,
         // 1.37 (H4-B1): sus recogidas y la anulación.
         entregas:
             _entregasPorTid[_entrenadores[i].trainerTelegramId] ??
@@ -1632,6 +1818,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
       buf.writeln(
           '• Saldo de cobros parciales: ${fmtMonto(arrastreUsd)} USD');
     }
+    // 1.39 (Argón M3B-01): los adelantos de gaveta se
+    // nombran restando y el Total de abajo los descuenta
+    // — sin esta línea, el cuadre pedía el bruto (cobra
+    // 3.000 con 1.000 de adelanto → pedía 3.000).
+    final adelantos = _adelantosCup[ent.trainerTelegramId] ?? 0;
+    if (adelantos > 0.01) {
+      buf.writeln(
+          '• Menos adelantos de gaveta: ${fmtMonto(adelantos)} CUP');
+    }
     // 1.37 (H4): lo ya recogido y aún sin aplicar se nombra
     // (NO se suma al total: ya está en mano del dueño, no
     // es pendiente del entrenador).
@@ -1690,7 +1885,10 @@ class _PendienteScreenState extends State<PendienteScreen> {
         listado: totalCup,
         arrastre: arrastre,
         contribucion: contribucion,
-        exceso: exceso);
+        exceso: exceso,
+        // 1.39 (Argón M3B-01): la base del Total resta
+        // los adelantos, como la tarjeta y el arqueo.
+        adelantos: adelantos);
     buf.write('Total: ${fmtMonto(netoCup)} CUP');
     final netoUsd = netoPendienteEntrenador(
         listado: totalUsd,
@@ -1736,6 +1934,18 @@ class _EntrenadorCard extends StatelessWidget {
   /// cubierto y pinta el NETO, no el bruto.
   final double contribucionCup;
   final double contribucionUsd;
+
+  /// 1.39 (Argón M3B-01): adelantos de gaveta vivos del
+  /// entrenador — restan de la base del neto CUP y se
+  /// pintan en su línea «Menos adelantos de gaveta»,
+  /// como en el Detalle del pendiente.
+  final double adelantosCup;
+
+  /// 1.39 (Argón M3B-02): arrastre vivo USD del
+  /// entrenador — el neto USD de la tarjeta lo suma
+  /// (antes se calculaba con arrastre 0 fijo y la
+  /// tarjeta decía menos que el héroe de la pantalla).
+  final double arrastreUsd;
   final VoidCallback onRegistrarRecogida;
 
   /// 1.37 (H4-B1): las recogidas del libro de este
@@ -1785,6 +1995,8 @@ class _EntrenadorCard extends StatelessWidget {
     this.excesoUsd = 0,
     this.contribucionCup = 0,
     this.contribucionUsd = 0,
+    this.adelantosCup = 0,
+    this.arrastreUsd = 0,
     this.detalleVentas = const {},
     this.entregas = const [],
     this.onAnularRecogida,
@@ -1808,14 +2020,23 @@ class _EntrenadorCard extends StatelessWidget {
         listado: entrenador.totalPorMoneda('CUP'),
         arrastre: arrastreCup,
         contribucion: contribucionCup,
-        exceso: excesoCup);
+        exceso: excesoCup,
+        // 1.39 (Argón M3B-01): la base resta los
+        // adelantos de gaveta, como el arqueo.
+        adelantos: adelantosCup);
     final totalUsd = netoPendienteEntrenador(
         listado: entrenador.totalPorMoneda('USD'),
-        arrastre: 0,
+        // 1.39 (Argón M3B-02): arrastre USD REAL (era 0
+        // fijo: la tarjeta quedaba por debajo del héroe).
+        arrastre: arrastreUsd,
         contribucion: contribucionUsd,
         exceso: excesoUsd);
+    // 1.39 (Argón M3B-09): sin «0 CUP +» cuando solo hay
+    // USD — el USD es el protagonista de la tarjeta.
     final totalTxt = totalUsd > 0
-        ? '${fmtMonto(totalCup)} CUP + ${fmtMonto(totalUsd)} USD'
+        ? (totalCup > 0.01
+            ? '${fmtMonto(totalCup)} CUP + ${fmtMonto(totalUsd)} USD'
+            : '${fmtMonto(totalUsd)} USD')
         : '${fmtMonto(totalCup)} CUP';
     // 1.39 (G-A-17): el botón se etiqueta SOLO con lo que
     // su vía cobra: «Cobrar todo» confirma/liquida el CUP
@@ -1880,7 +2101,12 @@ class _EntrenadorCard extends StatelessWidget {
                         : (excesoCup > 0.01 || excesoUsd > 0.01)
                             ? 'Recogida anticipada sin pagos que la cubran'
                             : 'Solo saldo de cobros parciales')
-                : '$n pago${n == 1 ? '' : 's'} sin entregar'),
+                // 1.39 (Argón M3B-03): con pagos pero neto
+                // 0 en ambas monedas, no son «pagos sin
+                // entregar»: lo recogido ya los cubre.
+                : (totalCup <= 0.01 && totalUsd <= 0.01)
+                    ? 'Pagos ya cubiertos por lo recogido'
+                    : '$n pago${n == 1 ? '' : 's'} sin entregar'),
             // (M2-BC C3) urgencia visible: la antigüedad del
             // día más viejo sin entregar, coloreada por nivel
             // (ámbar 2–3 días, rojo 4+; la regla de
@@ -1982,6 +2208,31 @@ class _EntrenadorCard extends StatelessWidget {
                     concepto: 'Saldo de cobros parciales',
                     monto: '${fmtMonto(arrastreCup)} CUP',
                     colorMonto: AppColores.textoNaranja(context),
+                  ),
+                ],
+                // 1.39 (Argón M3B-02): el arrastre USD, en
+                // su propia línea y con su moneda (la
+                // tarjeta lo sumaba al neto sin nombrarlo).
+                if (arrastreUsd > 0.01) ...[
+                  FilaLibro(
+                    icono: Icons.autorenew_rounded,
+                    colorIcono: AppColores.textoNaranja(context),
+                    concepto: 'Saldo de cobros parciales',
+                    monto: '${fmtMonto(arrastreUsd)} USD',
+                    colorMonto: AppColores.textoNaranja(context),
+                  ),
+                ],
+                // 1.39 (Argón M3B-01): los adelantos de
+                // gaveta se VEN restando, con la misma
+                // línea del Detalle del pendiente — el
+                // neto de la tarjeta ya los descuenta.
+                if (adelantosCup > 0.01) ...[
+                  FilaLibro(
+                    icono: Icons.payments_rounded,
+                    colorIcono: AppColores.error,
+                    concepto: 'Menos adelantos de gaveta',
+                    monto: '−${fmtMonto(adelantosCup)} CUP',
+                    colorMonto: AppColores.error,
                   ),
                 ],
                 // 1.37 (H4): lo recogido que aún no tiene
@@ -2291,9 +2542,12 @@ class _DiaTileState extends State<_DiaTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
+              // 1.39 (Argón M3B-09): precios con el
+              // formato de la casa (fmtMonto desde los
+              // centavos), no con dos decimales en crudo.
               '⚠️ Precio modificado '
-              '(Oficial: ${(oficialCent / 100).toStringAsFixed(2)} $mon → '
-              'Cobrado: ${(cobradoCent / 100).toStringAsFixed(2)} $mon)',
+              '(Oficial: ${fmtMonto(oficialCent / 100)} $mon → '
+              'Cobrado: ${fmtMonto(cobradoCent / 100)} $mon)',
               style: AppTexto.metadato.copyWith(color: AppColores.alertaOscuro, fontWeight: FontWeight.w700),
             ),
             if (nota != null && nota.isNotEmpty)
