@@ -136,6 +136,20 @@ Future<List<Map<String, dynamic>>> clientesActivos() => _activos();
 /// Delega en el punto único de verdad de LocalDb.
 bool esCuentaCasa(Map<String, dynamic> c) => LocalDb.cuentaCasaDe(c);
 
+/// 1.39 (Argón M1-05): el universo del denominador de
+/// «Tu mes» («X % de N activos») — el MISMO del que puede
+/// salir el numerador: activos sin cuentas de prueba
+/// (decisión de Jc 2026-11-22: los contadores de la
+/// principal no cuentan el entorno de prueba) y sin
+/// Cuentas a la Casa (nunca pagan mensualidad por regla:
+/// con ellas dentro, el % tenía un techo estructural
+/// menor que 100 y el «de N activos» quedaba inflado).
+/// PURO: opera sobre la foto ya leída del padrón.
+int conteoActivosCobrables(List<Map<String, dynamic>> activos) =>
+    activos
+        .where((c) => !esClienteDePrueba(c) && !esCuentaCasa(c))
+        .length;
+
 /// 1.28 (M4-A17/R3M4-H10): nombre VISIBLE de un cliente. Una
 /// fila sin nombre (o con el literal 'null' de una
 /// interpolación vieja) se pintaba como «null» en el título
@@ -2020,10 +2034,22 @@ Future<double> pendienteRecoger({int? excluirTelegramId}) async {
   // sumaba los ítems brutos sin restar libro C1, liquidaciones
   // parciales ni arrastre, y quedaba inflado tras una parcial. Así
   // el total y el detalle nunca divergen (misma fuente: el espejo).
+  // 1.39 (Argón M1-01, BLOQUEANTE): la suma pone PISO 0 por
+  // entrenador, como pendienteEntrega y el agregado de arqueo. El
+  // detalle conserva los saldos negativos a propósito (Panel
+  // Terra #4: un adelanto o una recogida anticipada por encima
+  // de los cobros es información — «Recogido sin aplicar» — en
+  // la pantalla por persona), pero ese negativo NO puede
+  // descontar el efectivo real que otro entrenador tiene en la
+  // mano: con la suma en bruto, el «Por recoger» de la
+  // principal restaba la anticipada de uno del pendiente del
+  // otro y podía llegar a esconder el módulo con dinero en la
+  // calle.
   double total = 0;
   for (final e in await pendientePorEntrenador(
       excluirTid: excluirTelegramId)) {
-    total += (e['total'] as num?)?.toDouble() ?? 0;
+    final v = (e['total'] as num?)?.toDouble() ?? 0;
+    if (v > 0) total += v;
   }
   return total;
 }
@@ -2034,10 +2060,14 @@ Future<double> pendienteRecoger({int? excluirTelegramId}) async {
 Future<double> pendienteRecogerUsd({int? excluirTelegramId}) async {
   // 1.15 (H4, misma regla que el total CUP): suma del detalle por
   // entrenador, para incluir el arrastre USD de parciales.
+  // 1.39 (Argón M1-01): el mismo piso 0 por entrenador que el
+  // total CUP — una recogida anticipada en USD de un entrenador
+  // no descuenta las ventas USD pendientes de otro.
   double total = 0;
   for (final e in await pendientePorEntrenador(
       excluirTid: excluirTelegramId)) {
-    total += (e['total_usd'] as num?)?.toDouble() ?? 0;
+    final v = (e['total_usd'] as num?)?.toDouble() ?? 0;
+    if (v > 0) total += v;
   }
   return total;
 }

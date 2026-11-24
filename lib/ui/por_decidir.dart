@@ -128,9 +128,21 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
   required int locales,
   required ConteosRemotosPorDecidir remotasEfectivas,
   required bool remotasVerificadasAhora,
+  // 1.39 (Argón M1-03e): el titular también escucha a las
+  // fuentes LOCALES y a los arqueos. Antes los fallos
+  // locales entraban al total como 0 sin que la función lo
+  // supiera y los arqueos nunca sumaban: el titular podía
+  // afirmar «Todo al día» con una lectura local fallida o
+  // con efectivo esperando liquidación en la misma
+  // bandeja. [localesOk] = todas las lecturas locales
+  // (congelaciones, catálogo, arqueos) leyeron de verdad;
+  // [arqueos] = arqueos pendientes de liquidar, que SON
+  // decisiones pendientes y suman al total.
+  bool localesOk = true,
+  int arqueos = 0,
 }) {
-  final total = locales + remotasEfectivas.sumaVerificada;
-  if (remotasVerificadasAhora && total == 0) {
+  final total = locales + arqueos + remotasEfectivas.sumaVerificada;
+  if (remotasVerificadasAhora && localesOk && total == 0) {
     return (titular: 'Todo al día · 0 decisiones pendientes', todoAlDia: true);
   }
   if (total == 0) {
@@ -247,6 +259,30 @@ class BandejaPorDecidir extends StatefulWidget {
   /// exista solo si hay algo que decir.
   final ValueChanged<bool>? alCambiarContenido;
 
+  /// 1.39 (Argón M1-02): canal Home→bandeja para ordenar
+  /// una recarga. La bandeja vive anclada con GlobalKey y
+  /// su State sobrevive toda la sesión: sin esta orden,
+  /// sus conteos quedaban con la foto del arranque tras un
+  /// pull-to-refresh, una sync o el regreso de una
+  /// pantalla de decisión. Home incrementa el tick al
+  /// final de cada carga buena y la bandeja, en
+  /// didUpdateWidget, relee sus locales y refresca las
+  /// remotas.
+  final int refrescoTick;
+
+  /// 1.39 (Argón M1-02): aviso bandeja→Home de que una
+  /// liquidación hecha DESDE la bandeja cambió el dinero:
+  /// Home recarga su Zona 1 («Por recoger») en el acto, sin
+  /// esperar a la próxima carga.
+  final VoidCallback? alMutarArqueo;
+
+  /// 1.39 (Argón M1-03b): el conteo de incidencias que
+  /// trae Home no se pudo leer en su última carga (la
+  /// cifra que se enseña es la última buena, no un cero
+  /// verificado): la bandeja lo dice con su línea de
+  /// error local, como hace con congelaciones y catálogo.
+  final bool incidenciasSinVerificar;
+
   const BandejaPorDecidir({
     super.key,
     required this.incidencias,
@@ -257,6 +293,9 @@ class BandejaPorDecidir extends StatefulWidget {
     this.cargarCatalogo,
     this.embebida = false,
     this.alCambiarContenido,
+    this.refrescoTick = 0,
+    this.alMutarArqueo,
+    this.incidenciasSinVerificar = false,
   });
 
   @override
@@ -290,6 +329,21 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     super.initState();
     _cargarFotoYRefrescar();
     _cargarLocalesExtra();
+  }
+
+  // 1.39 (Argón M1-02): la orden de recarga de Home (el
+  // tick sube al final de cada carga buena de la
+  // principal: pull-to-refresh, fin de sync, regreso de
+  // pantallas). Sin esto, la bandeja solo cargaba en
+  // initState y sus conteos envejecían hasta reiniciar
+  // la app.
+  @override
+  void didUpdateWidget(covariant BandejaPorDecidir oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refrescoTick != oldWidget.refrescoTick) {
+      _cargarLocalesExtra();
+      _refrescarRemotas();
+    }
   }
 
   Future<void> _cargarFotoYRefrescar() async {
@@ -406,6 +460,10 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       locales: locales,
       remotasEfectivas: efectivas,
       remotasVerificadasAhora: verificadasAhora,
+      // 1.39 (Argón M1-03e): los fallos locales y los
+      // arqueos también hablan en el titular.
+      localesOk: _congelacionesOk && _catalogoOk && _arqueosOk,
+      arqueos: _arqueos.length,
     );
     // 1.35 (M-3): cuántas remotas quedaron sin verificar
     // (ni ahora ni en la foto): su fila ya no se pinta;
@@ -415,9 +473,21 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     final sinVerificarRemotas = [vVales, vPlus, vCom, vSol]
         .where((v) => v.valor == null)
         .length;
+    // 1.39 (Argón M1-09): la línea de «sin conexión» NO se
+    // pinta mientras la primera verificación remota está
+    // en curso (aún sin respuesta de ahora): en un
+    // arranque normal con conexión parpadeaba en cada
+    // frío junto al indicador de «verificando». Aterrizada
+    // la verificación sin verificar, la línea vuelve.
+    final sinVerificarParaLinea = algunaSinVerificar &&
+        !(_verificandoRemotas && _remotasAhora == null);
     final hayValoresDeFoto = [vVales, vPlus, vCom, vSol]
         .any((v) => v.deFoto && (v.valor ?? 0) > 0);
-    final totalPd = locales + efectivas.sumaVerificada;
+    // 1.39 (Argón M1-03e): los arqueos suman al total de
+    // decisiones, como en el titular (antes el total de la
+    // bandeja y su titular podían discrepar: el titular ya
+    // los cuenta vía titularPorDecidir).
+    final totalPd = locales + _arqueos.length + efectivas.sumaVerificada;
 
     Widget fila({
       required IconData icono,
@@ -637,6 +707,15 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             valor: widget.incidencias,
             onTap: () => widget.onIr(const ListaIncidenciasScreen()),
           ),
+          // 1.39 (Argón M1-03b): si Home no pudo leer las
+          // incidencias, la cifra de la fila es la última
+          // buena y la bandeja lo dice, como con las demás
+          // lecturas locales (error ≠ cero verificado).
+          if (widget.incidenciasSinVerificar)
+            const Text(
+              'Incidencias: no se pudo leer el espejo local.',
+              style: AppTexto.metadato,
+            ),
           fila(
             icono: Icons.person_add_rounded,
             titulo: 'Solicitudes de inscripción',
@@ -698,7 +777,7 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
             localOk: false,
             onTap: () => widget.onIr(const ComunidadPanelScreen()),
           ),
-          if (algunaSinVerificar)
+          if (sinVerificarParaLinea)
             // 1.33 (diseño): el aviso de «sin conexión» va
             // integrado en la tarjeta como línea con su
             // icono, no como texto suelto al pie: mismo
@@ -756,6 +835,7 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
         !_arqueosOk ||
         !_congelacionesOk ||
         !_catalogoOk ||
+        widget.incidenciasSinVerificar ||
         algunaSinVerificar;
     final reporte = widget.alCambiarContenido;
     if (reporte != null && hayContenido != _contenidoReportado) {
@@ -808,8 +888,12 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
         // 1.39 (Argón H-07): la moneda es la del
         // resultado — la pestaña C1 ya registra también
         // en USD y el aviso no puede decir CUP fijo.
+        // 1.39 (Argón M1-09): el importe va con fmtMonto,
+        // la voz de formato de la casa (miles con punto),
+        // no con el toStringAsFixed que lo dejaba en
+        // «9300» pelado.
         'Entrega anticipada registrada para $nombre '
-        '(${r.entregado.toStringAsFixed(0)} ${r.moneda}).',
+        '(${fmtMonto(r.entregado)} ${r.moneda}).',
         significado: SignificadoChip.exito,
       );
     } else {
@@ -819,9 +903,15 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
         liqId: r.liquidacion!.liqId,
         alDeshacer: () async {
           await _cargarLocalesExtra();
+          // 1.39 (Argón M1-02): deshacer también mueve el
+          // dinero de la Zona 1 de Home.
+          widget.alMutarArqueo?.call();
         },
       );
     }
     await _cargarLocalesExtra();
+    // 1.39 (Argón M1-02): la liquidación cambió el «Por
+    // recoger»: Home recarga su Zona 1 en el acto.
+    widget.alMutarArqueo?.call();
   }
 }
