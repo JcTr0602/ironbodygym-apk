@@ -306,7 +306,12 @@ class _ServiciosEstadisticasScreenState
       if (tipo.startsWith('dosis')) {
         // Argón stats MEDIO 2 (1A): la Casa no es venta comercial:
         // va a su propia fila, no a servidas (1B ya la separa).
-        if ((v['casa'] as num?)?.toInt() == 1) {
+        // 1.39 (Argón M3B-04): con el predicado TOLERANTE
+        // de la casa — el cast numérico reventaba (o no
+        // separaba) si `casa` llegaba como bool o texto
+        // ('1'), y esta era la única superficie de
+        // estadísticas que no lo usaba.
+        if (esCasaTolerante(v['casa'])) {
           fila['casa'] =
               (fila['casa'] as int) + ((v['cantidad'] as num?)?.toInt() ?? 0);
         } else {
@@ -367,9 +372,43 @@ class _ServiciosEstadisticasScreenState
             // no solo el cast numérico.
             !esCasaTolerante(v['casa']))
         .toList();
+    // 1.39 (Argón M3B-08): en modo 'rango', el denominador
+    // de dosis-día/autonomía son los días DEL RANGO
+    // elegido (inclusivo) — antes caía en «desde la
+    // primera venta» y las cifras del rango se calculaban
+    // contra otra ventana. El cálculo va en UTC para que
+    // un cambio de hora no robe ni regale un día.
+    var diasRango = 0;
+    if (_periodo == 'rango' &&
+        _desdeRango != null &&
+        _hastaRango != null) {
+      final dp = _desdeRango!.split('-');
+      final hp = _hastaRango!.split('-');
+      if (dp.length == 3 && hp.length == 3) {
+        final dy = int.tryParse(dp[0]);
+        final dm = int.tryParse(dp[1]);
+        final dd = int.tryParse(dp[2]);
+        final hy = int.tryParse(hp[0]);
+        final hm = int.tryParse(hp[1]);
+        final hd = int.tryParse(hp[2]);
+        if (dy != null &&
+            dm != null &&
+            dd != null &&
+            hy != null &&
+            hm != null &&
+            hd != null) {
+          diasRango =
+              DateTime.utc(hy, hm, hd).difference(
+                      DateTime.utc(dy, dm, dd)).inDays +
+                  1;
+        }
+      }
+    }
     final dias = _periodo == 'mes'
         ? ahoraHabana().day
-        : diasDesdePrimeraVenta(ventasComerciales, ahoraHabana());
+        : diasRango > 0
+            ? diasRango
+            : diasDesdePrimeraVenta(ventasComerciales, ahoraHabana());
     // Argón pasada 1 #1: el stock vivo son pomos (v1.15), no
     // lotes: saldoTotal suma saldo_local de pomosActivosLocal().
     var saldoTotal = 0;
@@ -1301,7 +1340,9 @@ class _ServiciosEstadisticasScreenState
                     ? 'Sin vendedor identificado'
                     : (_nombreVendedor[c.tid] ?? 'Entrenador'),
                 '${c.dosis} dosis · ${fmtMonto(c.ingresos)} CUP'
-                '${c.comision > 0 ? ' · comisión ${fmtMonto(c.comision)}' : ''}',
+                // 1.39 (Argón M3B-09): la comisión también
+                // lleva su moneda.
+                '${c.comision > 0 ? ' · comisión ${fmtMonto(c.comision)} CUP' : ''}',
               ),
           const Divider(height: 20),
           Text('Por pomo / producto', style: AppTexto.subtitulo),
@@ -1314,8 +1355,10 @@ class _ServiciosEstadisticasScreenState
                 c.pomoId == null
                     ? 'Agua común (sin pomo)'
                     : (_nombrePomo[c.pomoId] ?? 'Pomo'),
+                // 1.39 (Argón M3B-09): el margen también
+                // lleva su moneda, como los ingresos.
                 '${c.dosis} dosis · ${fmtMonto(c.ingresos)} CUP'
-                ' · margen ${fmtMonto(c.margen)}',
+                ' · margen ${fmtMonto(c.margen)} CUP',
               ),
           const Text(
             'El margen por pomo usa el costo congelado en cada '
