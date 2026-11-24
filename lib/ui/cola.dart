@@ -25,6 +25,7 @@ import '../tipos_operacion.dart';
 import 'app_bar.dart';
 import 'auditoria.dart';
 import 'centro_sync.dart';
+import '../modelos/incidencia.dart';
 import '../vigilancia_sync.dart';
 import 'componentes.dart';
 import 'incidencias/detalle_incidencia.dart';
@@ -642,14 +643,17 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     try {
       final c = await clientePorId(int.tryParse('$id') ?? 0);
       final nombre = c?['nombre'] as String?;
-      // v1.3.9: si no se encuentra el nombre, mostrar el ID
-      // para identificar el pago pendiente
+      // 1.39 (GD-09): si el nombre no se resuelve, la
+      // línea no sale — antes salía «ID 5», un
+      // identificador crudo en una superficie de
+      // decisión (el mismo criterio SL-8 que
+      // nombreSuplemento: sin nombre, sin fila).
       if (nombre == null || nombre.isEmpty) {
-        return 'ID $id';
+        return null;
       }
       return nombre;
     } catch (_) {
-      return 'ID $id';
+      return null;
     }
   }
 
@@ -784,11 +788,28 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     if (payload['descripcion'] != null) {
       detalles.add('Descripción: ${payload['descripcion']}');
     }
+    // 1.39 (GD-09): el tipo de la incidencia se nombra
+    // desde su catálogo (incidencias_tipos), nunca por
+    // su clave cruda; si no se resuelve, la línea no
+    // sale (criterio SL-8). El estado pasa por el
+    // humanizador de la casa.
     if (payload['tipo'] != null) {
-      detalles.add('Tipo: ${payload['tipo']}');
+      try {
+        final d = await LocalDb.instance.db;
+        final filas = await d.query('incidencias_tipos',
+            columns: ['nombre'],
+            where: 'id = ?',
+            whereArgs: ['${payload['tipo']}'],
+            limit: 1);
+        final n = filas.isEmpty
+            ? null
+            : '${filas.first['nombre'] ?? ''}'.trim();
+        if (n != null && n.isNotEmpty) detalles.add('Tipo: $n');
+      } catch (_) {}
     }
     if (payload['estado'] != null) {
-      detalles.add('Estado: ${payload['estado']}');
+      detalles.add(
+          'Estado: ${etiquetaEstadoIncidencia('${payload['estado']}')}');
     }
     if (payload['nota_resolucion'] != null) {
       detalles.add('Nota: ${payload['nota_resolucion']}');
