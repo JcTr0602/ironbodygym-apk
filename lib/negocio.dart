@@ -9255,6 +9255,26 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
           fechaOp = '${op['creada_ts'] ?? ''}';
         }
         if (fechaNegocioHabana(fechaOp) != hoyIso) continue;
+        // 1.39 (Hydrogen H1-01, pata confirmada en adjudicación):
+        // el delta atribuye a los desgloses SOLO negocio real.
+        // Los bucles de espejo excluyen las cuentas de prueba
+        // (nº 87) pero este bucle no lo hacía: una venta de
+        // prueba aún en cola contaba HOY en supMes/servMes/
+        // mensualMes (y su método) y desaparecía MAÑANA al
+        // espejarse, sin que cambiara ningún dato real. El
+        // total del día NO se toca: sigue siendo el canónico
+        // EE-7, con la cota declarada del nº 87 (un pago de
+        // prueba de hoy entra en el total, igual que en la
+        // Caja; los desgloses nunca lo cuentan).
+        final cidCrudoDelta = payload['cliente_id'];
+        final cidDelta = cidCrudoDelta is num
+            ? cidCrudoDelta.toInt()
+            : (cidCrudoDelta is String
+                ? int.tryParse(cidCrudoDelta)
+                : null);
+        if (cidDelta != null && pruebaFoto.contains(cidDelta)) {
+          continue;
+        }
         final tipo = '${op['tipo']}';
         if (tipo == 'saldar_fiado_suplemento' &&
             await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
