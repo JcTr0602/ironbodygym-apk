@@ -7982,6 +7982,15 @@ class SyncEngine {
     'incidencias',
     'incidencias_comentarios',
     'incidencias_fotos',
+    // 1.39 (Argón M4A-08): el espejo de incidencias TAMBIÉN
+    // es de secuencia propia — el manifiesto lo nombra
+    // 'incidencias_mirror' (tablasManifiesto mapea
+    // sync_incidencias → incidencias_mirror) y el conjunto
+    // solo traía 'incidencias': su sello del manifiesto se
+    // escribía en escala GLOBAL y la guarda F-21 no se le
+    // aplicaba. Su watermark de pull vive bajo
+    // 'incidencias' (ver la guarda en verificarManifiesto).
+    'incidencias_mirror',
   };
 
   /// 1.32 (Corte B, H-CB-5 — Hydrogen B-2): fragmento de
@@ -10527,9 +10536,19 @@ class SyncEngine {
       // completa y el sello se reescribe en su escala.
       var desdeSeqF21 =
           modo == ModoChequeoManifiesto.rapido ? seqPrevia : null;
+      // 1.39 (Argón M4A-08): el watermark del pull de
+      // incidencias vive bajo 'incidencias' aunque su
+      // espejo se llame 'incidencias_mirror': la guarda
+      // compara la seqPrevia contra ESE watermark (la
+      // misma escala propia), no contra un watermark
+      // 'incidencias_mirror' que nadie escribe (siempre 0:
+      // la rápida se habría degradado a completa siempre).
+      final wmPropiaF21 = local == 'incidencias_mirror'
+          ? await _db.getWatermarkTabla('incidencias')
+          : await _db.getWatermarkTabla(local);
       if (desdeSeqF21 != null &&
           tablasConSecuenciaPropia.contains(local) &&
-          desdeSeqF21 > await _db.getWatermarkTabla(local)) {
+          desdeSeqF21 > wmPropiaF21) {
         desdeSeqF21 = null;
       }
       final r = await _verificarTablaManifiesto(entry.key, local, nBuckets,
@@ -11806,6 +11825,23 @@ class SyncEngine {
   Future<int> _pullIncidencias() async {
     var wm =
         await _db.getWatermarkTabla('incidencias');
+    // 1.39 (Argón M4A-08): consumidor de la bandera del
+    // manifiesto. _verificarTablaManifiesto pone
+    // forzar_redescarga_incidencias_mirror al divergir
+    // sync_incidencias, pero nadie la leía (el espejo no
+    // pasa por _download, que es quien consume las demás
+    // banderas): la divergencia de incidencias no se
+    // autocuraba nunca. Con la bandera, esta pasada
+    // re-baja desde 0 por la paginación normal; la
+    // bandera se limpia solo si la pasada llega al fin
+    // del flujo (la disciplina de _download).
+    var forzarCompletaIncidencias = false;
+    try {
+      forzarCompletaIncidencias = await _db
+              .getMeta('forzar_redescarga_incidencias_mirror') ==
+          '1';
+    } catch (_) {}
+    if (forzarCompletaIncidencias) wm = 0;
     var total = 0;
     // YS-4: contabilidad de retenciones de esta pasada.
     final ret = await _abrirRetencionesPull('incidencias');
@@ -12044,6 +12080,44 @@ class SyncEngine {
                   conflictAlgorithm:
                       ConflictAlgorithm.replace);
             }
+          } else if (vRemota == vLocal && local.isNotEmpty) {
+            // 1.39 (Argón M4A-08): misma versión en local y
+            // en el servidor, pero el ESPEJO puede no tener
+            // la fila — una incidencia creada en local con
+            // version=1 nunca entraba al espejo porque las
+            // dos ramas de población vivían dentro de
+            // vRemota > vLocal. Se puebla el espejo con el
+            // dato del servidor; el local NO se toca (su
+            // versión ya es la vigente).
+            await txn.insert(
+                'incidencias_mirror',
+                {
+                  'id': m['id'],
+                  'tipo': m['tipo'] ?? 'sync',
+                  'entidad': m['entidad'],
+                  'entidad_id':
+                      (m['entidad_id'] as num?)?.toInt(),
+                  'visibilidad':
+                      m['visibilidad'] ?? 'compartida',
+                  'tipo_id': m['tipo_id'],
+                  'descripcion': m['descripcion'],
+                  'detalle':
+                      _detalleIncidenciaTexto(m['detalle']),
+                  'estado': m['estado'] ?? 'pendiente',
+                  'asignado_a': m['asignado_a'],
+                  'prioridad': m['prioridad'],
+                  'fecha_limite': m['fecha_limite'],
+                  'ubicacion': m['ubicacion'],
+                  'creada_por': m['creada_por'],
+                  'creada_en': m['creada_en'],
+                  'resuelta_por': m['resuelta_por'],
+                  'resuelta_en': m['resuelta_en'],
+                  'nota_resolucion': m['nota_resolucion'],
+                  'version': vRemota,
+                  'actualizada_en': m['actualizada_en'],
+                  'sync_seq': seq,
+                },
+                conflictAlgorithm: ConflictAlgorithm.replace);
           }
         }
         // Ajuste Argón 1.28 (hallazgo #1): ver
@@ -12066,6 +12140,14 @@ class SyncEngine {
       AppLog.info('sync', 'pull_inc_ok', d: 'n=$total');
       // v1.3.1 (Argón pull r2): limpiar error por tabla.
       await _db.setMeta('wm_err_incidencias', '');
+      // 1.39 (Argón M4A-08): la bandera del manifiesto se
+      // limpia solo con la re-descarga consumida hasta el
+      // fin del flujo; si la pasada se cortó (conflicto,
+      // página retenida), sobrevive para el próximo ciclo.
+      if (forzarCompletaIncidencias && finDeFlujo) {
+        await _db.setMeta(
+            'forzar_redescarga_incidencias_mirror', '');
+      }
       return total;
     } catch (e) {
       AppLog.error(
