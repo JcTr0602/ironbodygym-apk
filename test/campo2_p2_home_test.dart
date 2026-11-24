@@ -1,6 +1,6 @@
 /// 1.34 Campo 2 (P-2b): al terminar una sync, Home solo
-/// reconstruye el pilar VISIBLE; los demás quedan
-/// marcados sucios y se reconstruyen al activarse.
+/// reconstruye el pilar VISIBLE; los demás reutilizan su
+/// cuerpo memoizado y se reconstruyen al activarse.
 ///
 /// El mecanismo es la identidad de widget: el build de
 /// Home pasa por _pilarParaMostrar, que devuelve la
@@ -10,6 +10,12 @@
 /// contratos fijan el cableado; el comportamiento de la
 /// cáscara lo cubren el banco de widgets y las suites de
 /// Home (navegación entre pilares incluida).
+///
+/// 1.39 (Hydrogen H-13, adjudicado; re-fijado): la marca
+/// de suciedad _pilaresSucios se retiró — era estado
+/// write-only que ninguna decisión leía. La memoización
+/// de P-2 queda intacta; los dos contratos de suciedad
+/// pasan a fijar su ausencia.
 library;
 
 import 'dart:io';
@@ -34,19 +40,12 @@ void main() {
       expect(cuerpo, contains('return cache;'));
     });
 
-    test('al idle, los pilares no visibles quedan sucios',
+    test('la marca de suciedad write-only se retiró '
+        '(H-13): ningún sitio la escribe ni la limpia',
         () {
-      expect(
-          src,
-          contains('_pilaresSucios\n'
-              '            .addAll(_pilaresVisitados.where((p) => p != _pilarActivo));'));
-    });
-
-    test('la suciedad se limpia al mostrar el pilar', () {
-      final ini = src.indexOf('Widget _pilarParaMostrar');
-      final fin = src.indexOf('Widget _cuerpoPilar', ini);
-      expect(src.substring(ini, fin),
-          contains('_pilaresSucios.remove(i);'));
+      expect(src, isNot(contains('_pilaresSucios.addAll')));
+      expect(src, isNot(contains('_pilaresSucios.remove')));
+      expect(src, isNot(contains('final Set<int> _pilaresSucios')));
     });
   });
 }

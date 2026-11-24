@@ -330,7 +330,8 @@ class _HomeScreenState extends State<HomeScreen>
   // 1.35 (M-2) retira la fila «Vencidos / Al día» del
   // Mostrador (el atraso vive solo en Atención hoy) y el
   // campo se jubila con ella — la consulta res[22] se
-  // sigue trayendo en el lote, sin guardar su valor.
+  // trajo en el lote sin guardar su valor hasta que la
+  // 1.39 (H-13) retiró también el cálculo del hueco 22.
   int _tarifaMes = 150; // v1.4.0: tarifa por cliente (base del entrenador)
   double _pagoEntrenadoresNeto =
       0; // post-1.15: neto a pagar (suma de la nómina, no bruto ×300)
@@ -443,23 +444,27 @@ class _HomeScreenState extends State<HomeScreen>
   }
   final Set<int> _pilaresVisitados = {0};
 
-  /// 1.34 Campo 2 (P-2): cuerpos de pilar memoizados y
-  /// marcas de suciedad. Antes, cada fin de sync (idle)
-  /// recargaba Home y su build reconstruía los CUATRO
-  /// pilares del IndexedStack, aunque tres no se veían.
-  /// Ahora el build reutiliza la MISMA instancia de widget
-  /// para cada pilar inactivo (Flutter ni entra en su
-  /// build) y solo el visible se construye fresco; los
-  /// inactivos quedan marcados sucios al idle y se
-  /// reconstruyen al activarse, con los datos ya cargados.
+  /// 1.34 Campo 2 (P-2): cuerpos de pilar memoizados.
+  /// Antes, cada fin de sync (idle) recargaba Home y su
+  /// build reconstruía los CUATRO pilares del
+  /// IndexedStack, aunque tres no se veían. Ahora el
+  /// build reutiliza la MISMA instancia de widget para
+  /// cada pilar inactivo (Flutter ni entra en su build)
+  /// y solo el visible se construye fresco, con los
+  /// datos ya cargados.
+  /// 1.39 (Hydrogen H-13, adjudicado): la marca de
+  /// suciedad _pilaresSucios se retira — era estado
+  /// write-only: se escribía al idle y se limpiaba al
+  /// mostrar, pero ninguna decisión la leía (el activo
+  /// se construye fresco siempre y el inactivo devuelve
+  /// la caché siempre). Estado muerto mantenido en dos
+  /// sitios.
   final Map<int, Widget> _cuerpoPilarCache = {};
-  final Set<int> _pilaresSucios = {};
 
   Widget _pilarParaMostrar(int i, bool esDueno) {
     if (i == _pilarActivo) {
       final w = _cuerpoPilar(i, esDueno);
       _cuerpoPilarCache[i] = w;
-      _pilaresSucios.remove(i);
       return w;
     }
     final cache = _cuerpoPilarCache[i];
@@ -874,12 +879,12 @@ class _HomeScreenState extends State<HomeScreen>
             setState(() => _falloSync = avisoPersistido);
           }
         }
-        // 1.34 Campo 2 (P-2): los pilares NO visibles
-        // quedan marcados sucios — su cuerpo no se
-        // reconstruye con esta recarga; se reconstruirá
-        // al activarse, con los datos ya frescos.
-        _pilaresSucios
-            .addAll(_pilaresVisitados.where((p) => p != _pilarActivo));
+        // 1.34 Campo 2 (P-2): los pilares NO visibles no
+        // se reconstruyen con esta recarga — su cuerpo
+        // memoizado se reutiliza tal cual y el pilar se
+        // construye fresco al activarse, con los datos ya
+        // frescos (la marca de suciedad que lo anotaba se
+        // retiró en la 1.39, H-13: nadie la leía).
         // H-01 (Argón): una sync que termina ES un cambio de
         // datos, no un evento pasivo: salta la caché de 30 s.
         _cargar(forceRefresh: true);
@@ -1413,7 +1418,15 @@ class _HomeScreenState extends State<HomeScreen>
         pendienteEntrega(_auth.telegramId), // 3
         LocalDb.instance.countPendingOps(), // 4
         SyncEngine.instance.detalle(), // 5
-        actividadNoLeidas(), // 6
+        // 6: hueco retirado en la 1.39 (Hydrogen H-13,
+        // adjudicado) — aquí corría actividadNoLeidas() en
+        // cada carga y su resultado no se leía en ninguna
+        // parte (no existe res[6] fuera de este índice):
+        // leía SharedPreferences, getMeta y, para no-dueño,
+        // el espejo entero de clientes, para nada. El hueco
+        // se conserva para no mover los índices 7-23, como
+        // los huecos 11 y 21.
+        Future.value(0), // 6
         PerfilService.instance.getNombreVisible(), // 7
         cobradoHoyPorMetodo(), // 8
         PerfilService.instance.getRecordatorioSync(), // 9
@@ -1473,16 +1486,17 @@ class _HomeScreenState extends State<HomeScreen>
         // los índices del resto) con un valor vacío, sin
         // tocar SQLite.
         Future.value(const <Map<String, dynamic>>[]), // 21
-        // 1.32 (Yunque, Y-1): «al día» del Pulso con la MISMA
-        // función pura y la MISMA base que el chip de su
-        // destino (conteosDeBuscar sobre los activos que ve
-        // el Directorio, con el filtro de protegidos de la
-        // vista aplicado igual que en el resto de contadores
-        // de la principal): la cifra promete lo que el
-        // destino muestra.
-        Future.value(conteosDeBuscar(activosPre
-            .where((c) => !esVistaProtegida(c))
-            .toList())['aldia'] ?? 0), // 22
+        // 22: hueco retirado en la 1.39 (Hydrogen H-13,
+        // adjudicado) — aquí se calculaba conteosDeBuscar
+        // sobre TODO el padrón filtrado en cada carga (el
+        // Future.value no lo hacía perezoso: el argumento
+        // se evaluaba igual) y su resultado jamás se
+        // guardaba: el campo que lo consumía se jubiló en
+        // la 1.35 (M-2). El «al día» del Directorio lo sigue
+        // calculando su propia pantalla. El hueco se
+        // conserva para no mover el índice 23, como los
+        // huecos 6, 11 y 21.
+        Future.value(0), // 22
         // 1.36 H-C1 (136-331): marca de la op pendiente más
         // vieja — referencia del aviso de antigüedad cuando
         // nunca hubo un push que la ancle.
