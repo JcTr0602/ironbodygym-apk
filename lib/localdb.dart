@@ -12938,6 +12938,13 @@ class LocalDb {
   ///   sync_estado 'error'.
   /// Lanza si alguna lectura falla: el llamador decide si lo
   /// trata como «sin verificar» (nunca como cero fingido).
+  /// 1.39 (Argón GSYNC-PANTALLA GD-02): el total se
+  /// descompone además en [fallos] (lo accionable: revisión,
+  /// rechazadas sin reconocer y todo lo que está en error)
+  /// y [pendientesRutinarios] (fotos y comprobantes
+  /// simplemente pendientes: trabajo normal en espera, no
+  /// un fallo). Hasta hoy la mezcla hacía que Salud y el
+  /// Centro pintaran FALLO rojo por una foto pendiente.
   Future<
       ({
         int enRevision,
@@ -12947,6 +12954,8 @@ class LocalDb {
         int comprobantesPendientes,
         int comprobantesError,
         int incidenciasEnError,
+        int fallos,
+        int pendientesRutinarios,
         int total
       })> conteoTrabajoFueraCola() async {
     final d = await db;
@@ -12983,6 +12992,12 @@ class LocalDb {
       comprobantesPendientes: comprobantesPendientes,
       comprobantesError: comprobantesError,
       incidenciasEnError: incidenciasEnError,
+      fallos: enRevision +
+          rechazadas +
+          fotosError +
+          comprobantesError +
+          incidenciasEnError,
+      pendientesRutinarios: fotosPendientes + comprobantesPendientes,
       total: enRevision +
           rechazadas +
           fotosPendientes +

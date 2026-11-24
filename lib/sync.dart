@@ -312,11 +312,25 @@ class SyncStatus {
   final int fueraCola;
   final bool fueraColaSinLeer;
 
+  /// 1.39 (Argón GSYNC-PANTALLA GD-02): la descomposición
+  /// de [fueraCola] para los consumidores que pintan
+  /// fallo: [fueraColaFallos] es lo accionable (revisión,
+  /// rechazadas sin reconocer, errores) y
+  /// [fueraColaRutinarios] lo que solo espera su turno
+  /// (fotos y comprobantes pendientes). El Centro pintaba
+  /// el icono rojo con el total: una foto pendiente era
+  /// «fallo». La frase y la cabecera conservan el total
+  /// (su voz es ámbar de atención, no de fallo).
+  final int fueraColaFallos;
+  final int fueraColaRutinarios;
+
   const SyncStatus(
       {this.phase = SyncPhase.idle,
       this.pending = 0,
       this.fueraCola = 0,
       this.fueraColaSinLeer = false,
+      this.fueraColaFallos = 0,
+      this.fueraColaRutinarios = 0,
       this.lastOk,
       this.lastError,
       this.progreso,
@@ -392,6 +406,8 @@ bool fotoSyncSustantivamenteIgual(SyncStatus a, SyncStatus b) {
   return a.phase == b.phase &&
       a.pending == b.pending &&
       a.fueraCola == b.fueraCola &&
+      a.fueraColaFallos == b.fueraColaFallos &&
+      a.fueraColaRutinarios == b.fueraColaRutinarios &&
       a.fueraColaSinLeer == b.fueraColaSinLeer &&
       a.hayNovedades == b.hayNovedades &&
       a.enLinea == b.enLinea &&
@@ -2137,6 +2153,9 @@ class SyncEngine {
         // emisión completa.
         fueraCola: _current.fueraCola,
         fueraColaSinLeer: _current.fueraColaSinLeer,
+        // 1.39 (GD-02): la descomposición también se hereda.
+        fueraColaFallos: _current.fueraColaFallos,
+        fueraColaRutinarios: _current.fueraColaRutinarios,
         lastOk: _current.lastOk,
         lastError: error,
         progreso: progreso,
@@ -2288,8 +2307,13 @@ class SyncEngine {
     // que componga un «al día»).
     var fueraColaObs = 0;
     var fueraColaSinLeerObs = false;
+    var fueraColaFallosObs = 0;
+    var fueraColaRutinariosObs = 0;
     try {
-      fueraColaObs = (await _db.conteoTrabajoFueraCola()).total;
+      final conteoObs = await _db.conteoTrabajoFueraCola();
+      fueraColaObs = conteoObs.total;
+      fueraColaFallosObs = conteoObs.fallos;
+      fueraColaRutinariosObs = conteoObs.pendientesRutinarios;
     } catch (_) {
       fueraColaSinLeerObs = true;
     }
@@ -2390,6 +2414,8 @@ class SyncEngine {
         pending: pending,
         fueraCola: fueraColaObs,
         fueraColaSinLeer: fueraColaSinLeerObs,
+        fueraColaFallos: fueraColaFallosObs,
+        fueraColaRutinarios: fueraColaRutinariosObs,
         lastOk: lastOk,
         lastError: error,
         progreso: progreso,

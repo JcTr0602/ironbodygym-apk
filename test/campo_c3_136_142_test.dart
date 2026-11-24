@@ -156,6 +156,9 @@ void main() {
     test(
         'resumenMostradorSync no dice «Todo al día» con '
         'fueraCola > 0 (absorbe a D-11)', () {
+      // 1.39 (GD-02): fueraCola son ahora solo los FALLOS
+      // y el texto perdió la jerga «fuera de la cola» por
+      // adjudicación expresa; la expectativa se alinea.
       expect(
         resumenMostradorSync(
             corriendo: false,
@@ -164,7 +167,7 @@ void main() {
             hayError: false,
             hayNovedades: false,
             fueraCola: 3),
-        contains('fuera de la cola'),
+        'Quedan 3 por atender',
       );
       expect(
         resumenMostradorSync(
