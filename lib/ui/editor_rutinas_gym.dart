@@ -39,6 +39,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../auth.dart';
 import '../config.dart';
 import '../errores_sync.dart';
+import '../guia_validacion.dart';
 import '../localdb.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -259,8 +260,9 @@ class FichaCatalogo {
   /// Músculos principales y secundarios, en ese orden.
   final List<String> musculos;
 
-  /// Grupo de la silueta ('pecho', 'espalda', 'piernas',
-  /// 'hombros', 'brazos', 'abdomen') o '' si no viene.
+  /// Grupo de la silueta (taxonomía de GuiaValidacion:
+  /// pecho, espalda, piernas, gluteos, hombros, brazos,
+  /// core) o '' si no viene.
   final String grupo;
   final List<String> sinonimos;
 
@@ -391,13 +393,13 @@ bool fichaCoincideConBusqueda(FichaCatalogo f, String consulta) {
 /// orden fijo de la casa, con su etiqueta visible. Solo
 /// salen los grupos que el catálogo realmente tiene.
 List<(String, String)> gruposDelCatalogo(List<FichaCatalogo> catalogo) {
-  const orden = <(String, String)>[
-    ('pecho', 'Pecho'),
-    ('espalda', 'Espalda'),
-    ('piernas', 'Piernas'),
-    ('hombros', 'Hombros'),
-    ('brazos', 'Brazos'),
-    ('abdomen', 'Abdomen'),
+  // G13-07 (1.39): la taxonomía ÚNICA es la de la Guía
+  // (GuiaValidacion): antes el selector buscaba el grupo
+  // «abdomen», que no existe, y las fichas de Glúteos y
+  // Core no caían en ningún filtro y desaparecían.
+  final orden = <(String, String)>[
+    for (final s in GuiaValidacion.siluetas)
+      (s, GuiaValidacion.nombreSilueta[s] ?? s),
   ];
   return [
     for (final g in orden)
@@ -765,6 +767,9 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
   /// imponer series que nadie decidió.
   final List<EjercicioGymAdmin> _ejercicios = [];
   late final List<String> _fichasIniciales;
+  // G13-04: la nota con la que la rutina entró, para
+  // detectar «solo cambié la nota».
+  late final String _notaInicial;
   late final bool _eraV2;
   bool _seriesEditadas = false;
   bool _cargandoCatalogo = true;
@@ -782,6 +787,7 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
     final r = widget.rutina;
     _nombreCtrl = TextEditingController(text: r?.nombre ?? '');
     _notaCtrl = TextEditingController(text: r?.nota ?? '');
+    _notaInicial = r?.nota ?? '';
     _eraV2 = r?.esV2 ?? false;
     _fichasIniciales = List.of(r?.fichaIds ?? const []);
     if (r != null && r.ejercicios != null) {
@@ -859,9 +865,15 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
   }
 
   /// ¿Se manda p_contenido? Solo si la rutina ya era v2 o
-  /// Jc tocó las fichas o las series en esta edición.
+  /// Jc tocó las fichas, las series o la NOTA en esta
+  /// edición. G13-04: editar solo la nota de una v1 no
+  /// encendía ninguna bandera, la RPC iba sin p_contenido
+  /// y la app decía «Rutina publicada» mientras el
+  /// servidor conservaba la nota vieja.
+  bool get _notaCambio =>
+      _notaCtrl.text.trim() != _notaInicial.trim();
   bool get _enviaContenido =>
-      _eraV2 || _seriesEditadas || _fichasCambiaron;
+      _eraV2 || _seriesEditadas || _fichasCambiaron || _notaCambio;
 
   /// El catálogo se cargó bien y trajo cero fichas: el
   /// vacío VERDADERO, que se dice como tal.

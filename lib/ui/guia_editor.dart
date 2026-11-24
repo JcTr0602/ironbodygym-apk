@@ -74,6 +74,15 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   int _imagenRev = 0;
   int _baseRevision = 0;
   bool _publicadoExiste = false;
+  // G13-08 (1.39): ya existe un borrador guardado con el
+  // slug actual (abierto desde un borrador o guardado en
+  // esta sesión): el slug queda bloqueado, porque
+  // cambiarlo crearía un SEGUNDO borrador duplicado.
+  bool _borradorGuardado = false;
+  // G13-08: la lectura de equipos/publicadas falló — se
+  // dice como error con reintento, no como selector vacío
+  // (la validación D7 juzgaría sobre una foto falsa).
+  bool _falloEquipos = false;
   bool _ocupado = false;
   // (1.36 H-B4 136-946) progreso con nombre en el botón.
   bool _publicando = false;
@@ -101,6 +110,7 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
         doc = null;
       }
       _slug.text = '${b['slug']}';
+      _borradorGuardado = true;
       _baseRevision = (b['base_revision'] as num?)?.toInt() ?? 0;
       _tieneImagen = b['tiene_imagen'] == 1 || b['tiene_imagen'] == true;
       _imagenCambiada =
@@ -180,10 +190,21 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
   Future<void> _cargarEquipos() async {
     // Ronda 17 M3-H1 (defensa en profundidad).
     if (!AuthService().isOwner) return;
-    final eq = await _db.guiaEquipos();
-    final pub = await _db.guiaPublicadas();
+    // G13-08: red de error propia — antes un fallo dejaba
+    // el selector vacío indistinguible de «sin equipos».
+    late final List<Map<String, dynamic>> eq;
+    late final List<Map<String, dynamic>> pub;
+    try {
+      eq = await _db.guiaEquipos();
+      pub = await _db.guiaPublicadas();
+    } catch (e) {
+      AppLog.error('ui', 'guia_equipos_fallo', d: '$e');
+      if (mounted) setState(() => _falloEquipos = true);
+      return;
+    }
     if (!mounted) return;
     setState(() {
+      _falloEquipos = false;
       _equipos = eq;
       _esenciales = pub
           .where((p) => p['esencial'] == true || p['esencial'] == 1)
@@ -352,6 +373,9 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
     // con el silencio (sin try): ahora con motivo.
     try {
       await _db.guiaGuardarBorrador(_borradorActual());
+      // G13-08: desde el primer guardado el slug es la
+      // identidad del borrador: queda bloqueado.
+      if (mounted) setState(() => _borradorGuardado = true);
       // 1.22 GY-04: edición nueva guardada: fuera la marca de
       // «en cola de publicación».
       await _db.setMeta('guia_en_cola_${_slug.text.trim()}', '');
@@ -933,7 +957,11 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             child: Text('Solo el dueño administra la Biblioteca.')),
       );
     }
-    final slugBloqueado = _publicadoExiste || _baseRevision > 0;
+    // G13-08: también bloqueado tras guardar el primer
+    // borrador (antes solo tras publicar: una ficha nueva
+    // podía cambiar el slug y duplicar borradores).
+    final slugBloqueado =
+        _publicadoExiste || _baseRevision > 0 || _borradorGuardado;
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -954,13 +982,34 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
               decoration: InputDecoration(
                 labelText: 'Identificador (slug)',
                 helperText: slugBloqueado
-                    ? 'Bloqueado tras publicar (no se puede cambiar).'
+                    ? 'Bloqueado: es la identidad de esta ficha (no se puede cambiar).'
                     : 'Se genera desde el título: minúsculas y guiones.',
                 border: const OutlineInputBorder(),
               ),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 12),
+            // G13-08: el fallo de lectura de equipos se dice
+            // como error con reintento, no como selector vacío.
+            if (_falloEquipos) ...[
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'No se pudieron cargar los equipos. '
+                      'Sin esa lista no se puede elegir equipo '
+                      'ni validar la ficha.',
+                      style: AppTexto.secundario,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _cargarEquipos,
+                    child: const Text('Reintentar'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             SelectorIronForm<String>(
               // valorInicial + clave por valor: si el borrador se
               // recarga (obsoleto), el campo se reconstruye con el

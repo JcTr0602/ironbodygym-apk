@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../auth.dart';
 import '../premios_panel.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -18,8 +19,15 @@ class PremiosCatalogoTab extends StatefulWidget {
   final Future<Map<String, dynamic>> Function(String logroId,
       int metaDias, int premioDias, bool activo)? guardarEntrada;
 
+  /// G13-06 (1.39): costura de dueño para los tests; en
+  /// la app manda AuthService().isOwner.
+  final bool Function()? esDueno;
+
   const PremiosCatalogoTab(
-      {super.key, this.cargarCatalogo, this.guardarEntrada});
+      {super.key,
+      this.cargarCatalogo,
+      this.guardarEntrada,
+      this.esDueno});
 
   @override
   State<PremiosCatalogoTab> createState() =>
@@ -27,6 +35,18 @@ class PremiosCatalogoTab extends StatefulWidget {
 }
 
 class _PremiosCatalogoTabState extends State<PremiosCatalogoTab> {
+  /// G13-06: la guarda de dueño de ESTA pantalla (el hub
+  /// y la Bandeja ya la tenían; Clientes y Catálogo no).
+  bool _esDueno() {
+    final f = widget.esDueno;
+    if (f != null) return f();
+    try {
+      return AuthService().isOwner;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool _cargando = true;
   bool _falloCarga = false;
   List<EntradaCatalogoPremio> _entradas = const [];
@@ -106,13 +126,30 @@ class _PremiosCatalogoTabState extends State<PremiosCatalogoTab> {
 
   Future<void> _editar(EntradaCatalogoPremio e) async {
     if (_editando) return;
+    // G13-06: revalidación de dueño DENTRO de la acción
+    // (la sesión pudo cambiar a entrenador con el hub ya
+    // montado), y otra vez al guardar de verdad.
+    if (!_esDueno()) {
+      mostrarSnack(context, 'Solo el dueño administra los premios.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     _editando = true;
     try {
       final guardado = await showDialog<bool>(
         context: context,
         builder: (_) => _DialogoEditarPremio(
           entrada: e,
-          guardar: widget.guardarEntrada ?? _guardarReal,
+          guardar: (logroId, meta, premio, activo) async {
+            if (!_esDueno()) {
+              return {
+                'ok': false,
+                'mensaje': 'Solo el dueño administra los premios.',
+              };
+            }
+            return await (widget.guardarEntrada ?? _guardarReal)(
+                logroId, meta, premio, activo);
+          },
         ),
       );
       if (guardado == true && mounted) {
@@ -127,6 +164,12 @@ class _PremiosCatalogoTabState extends State<PremiosCatalogoTab> {
 
   @override
   Widget build(BuildContext context) {
+    // G13-06: guarda de pantalla (montada fuera del hub
+    // o con la sesión cambiada, no enseña el catálogo).
+    if (!_esDueno()) {
+      return const Center(
+          child: Text('Solo el dueño administra los premios.'));
+    }
     if (_cargando) {
       return const EstadoCargando(texto: 'Cargando catálogo…');
     }
