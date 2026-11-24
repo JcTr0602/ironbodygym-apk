@@ -371,7 +371,9 @@ List<AperturaTurno> aperturasHoyConViva({
     if ('${a['fecha_turno'] ?? ''}' != fechaIso) continue;
     final nombre = '${a['entrenador_nombre'] ?? ''}'.trim();
     if (nombre.isEmpty) continue;
-    final en = DateTime.tryParse('${a['hora_apertura'] ?? ''}');
+    // 1.39 (Argón M5-04): pared habanera, no tryParse crudo
+    // (un ISO con Z se leía en hora del dispositivo).
+    final en = parseParedHabana('${a['hora_apertura'] ?? ''}');
     if (en == null) continue;
     final viva = !cierres.any((c) => cierreCorrespondeApertura(c, a));
     final cubre = '${a['cubre_a'] ?? ''}'.trim();
@@ -544,14 +546,17 @@ String textoComprobacionCierres({
 /// 'HH:mm' de un ISO o de un 'HH:mm' ya corto; '' si no se
 /// puede. Local a este archivo puro (horaCorta vive en
 /// turno_service, que importa este archivo: no al revés).
+/// 1.39 (Argón M5-04): el ISO se interpreta con
+/// parseParedHabana — el substring anterior pintaba la hora
+/// UTC de un ISO con Z como si fuera habanera.
 String _hhmmTurno(String? iso) {
   if (iso == null) return '';
   final s = iso.trim();
-  if (s.length >= 16 && (s[10] == 'T' || s[10] == ' ')) {
-    return s.substring(11, 16);
-  }
   if (s.length >= 5 && s[2] == ':') return s.substring(0, 5);
-  return '';
+  final d = parseParedHabana(s);
+  if (d == null) return '';
+  return '${d.hour.toString().padLeft(2, '0')}:'
+      '${d.minute.toString().padLeft(2, '0')}';
 }
 
 /// Franja normalizada de una fila de apertura/cierre del

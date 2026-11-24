@@ -14,6 +14,8 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/nomina_calc.dart';
 import 'package:ironbody_gym/nomina_foto.dart';
 import 'package:ironbody_gym/nomina_precalc.dart';
+import 'package:ironbody_gym/tiempo.dart';
+import 'package:ironbody_gym/turnos_resolucion.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -321,6 +323,49 @@ void main() {
       });
       final h2 = await NominaPrecalc.instance.huella();
       expect(h2, isNot(h1));
+    });
+  });
+
+  group('M5-04 parseParedHabana', () {
+    test('un ISO con Z se convierte a pared habanera; el '
+        'ingenuo conserva sus dígitos', () {
+      // Octubre en La Habana = UTC-4: 19:05Z son las 15:05
+      // de pared. El tryParse crudo lo dejaba en hora del
+      // dispositivo y el substring lo pintaba 19:05.
+      final conZ = parseParedHabana('2026-10-24T19:05:00Z');
+      expect(conZ, isNotNull);
+      expect(conZ!.hour, 15);
+      expect(conZ.minute, 5);
+      final ingenuo = parseParedHabana('2026-10-24T19:05:00');
+      expect(ingenuo!.hour, 19);
+      expect(ingenuo.minute, 5);
+      // Con offset habanero explícito, los dígitos ya son
+      // pared: no se mueven.
+      final conOffset =
+          parseParedHabana('2026-01-24T19:05:00-05:00');
+      expect(conOffset!.hour, 19);
+      expect(parseParedHabana('no-es-fecha'), isNull);
+      expect(parseParedHabana(null), isNull);
+    });
+
+    test('aperturasHoyConViva juzga la apertura en pared '
+        'habanera', () {
+      final lista = aperturasHoyConViva(
+        aperturas: [
+          {
+            'fecha_turno': '2026-10-24',
+            'entrenador_nombre': 'Duany',
+            'turno': 'tarde',
+            'hora_apertura': '2026-10-24T23:30:00Z',
+          },
+        ],
+        cierres: const [],
+        fechaIso: '2026-10-24',
+      );
+      expect(lista, hasLength(1));
+      // 23:30Z = 19:30 habaneras (UTC-4 en octubre).
+      expect(lista.single.aperturaEn.hour, 19);
+      expect(lista.single.aperturaEn.minute, 30);
     });
   });
 }

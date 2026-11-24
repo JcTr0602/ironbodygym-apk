@@ -230,8 +230,10 @@ class _TarjetaCierreTurnoScreenState
     final fecha = '${widget.prep['fechaTurno'] ?? ''}';
     final turno = '${widget.prep['turno'] ?? ''}'.trim();
     final apertura = '${widget.prep['horaApertura'] ?? ''}';
+    // 1.39 (Argón M5-04): horaCorta de la casa; el substring
+    // pintaba la hora UTC de un ISO con Z como habanera.
     final hora =
-        apertura.length >= 16 ? apertura.substring(11, 16) : apertura;
+        apertura.length >= 16 ? horaCorta(apertura) : apertura;
     return [
       // 1.36 H-B2 (136-658): la fecha formateada de la
       // casa, no el ISO crudo.

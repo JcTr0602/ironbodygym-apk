@@ -173,7 +173,9 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         final abierto =
             await TurnoService.instance.turnoActual();
         if (abierto != null) {
-          final en = DateTime.tryParse(
+          // 1.39 (Argón M5-04): pared habanera, no tryParse
+          // crudo (la ventana ±45 se juzgaba en otro reloj).
+          final en = parseParedHabana(
               '${abierto['hora_apertura'] ?? ''}');
           if (en != null) {
             final nombre = AuthService().displayName;
@@ -355,8 +357,11 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   }
 
   String _hora(String? iso) {
+    // 1.39 (Argón M5-04): horaCorta de la casa (convierte
+    // con aHabana si el ISO trae zona); el substring crudo
+    // pintaba la hora UTC como si fuera habanera.
     if (iso == null || iso.length < 16) return '—';
-    return iso.substring(11, 16);
+    return horaCorta(iso);
   }
 
   Widget _filaFranja(String franja, String titulo) {
