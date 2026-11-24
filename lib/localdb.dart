@@ -404,6 +404,7 @@ class LocalDb {
     instance._ajustesCache = null;
     _ftsOk = null;
     _ftsReparado = false;
+    _invalidarMemoConteoLegible();
     // P1 (modo paralelo, IRONBODY_TEST_DB=1): «reset» = BD
     // limpia, como cuando cada _preparar borraba a mano la ruta
     // compartida (en paralelo esa ruta ya no es la suya y el
@@ -2710,6 +2711,8 @@ class LocalDb {
         {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?',
         whereArgs: [clienteId]);
+    // 1.39 (Argón M4B-04): mutación in-place del espejo.
+    _invalidarMemoConteoLegible('clientes');
     // Ronda 3-9 #6: refrescar el índice de búsqueda offline con el
     // JSON actual (repara además una fila FTS ausente).
     await actualizarFtsCliente(clienteId, jsonEncode(data), null);
@@ -2737,6 +2740,8 @@ class LocalDb {
         {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?',
         whereArgs: [clienteId]);
+    // 1.39 (Argón M4B-04): mutación in-place del espejo.
+    _invalidarMemoConteoLegible('clientes');
     // Ronda 3-9 #6: igual que updateMirrorCuentaCasa.
     await actualizarFtsCliente(clienteId, jsonEncode(data), null);
   }
@@ -4712,6 +4717,9 @@ class LocalDb {
       if (tabla == 'clientes') fila.addAll(columnasClientes(data));
       await d.insert(tabla, fila,
           conflictAlgorithm: ConflictAlgorithm.replace);
+      // 1.39 (Argón M4B-04): toda escritura de espejo
+      // invalida el memo de conteo legible de su tabla.
+      _invalidarMemoConteoLegible(tabla);
     }
     // v1.2.5-rev5: mantener el índice FTS5 de clientes.
     // v1.2.5-rev6: también indexa teléfonos (búsqueda por número sin
@@ -4959,6 +4967,8 @@ class LocalDb {
     }
     await d.insert(tabla, fila,
         conflictAlgorithm: ConflictAlgorithm.replace);
+    // 1.39 (Argón M4B-04): escritura de espejo → fuera memo.
+    _invalidarMemoConteoLegible(tabla);
     return true;
   }
 
@@ -4991,6 +5001,8 @@ class LocalDb {
       {DatabaseExecutor? txn}) async {
     final DatabaseExecutor ex = txn ?? await db;
     await ex.delete(tabla, where: 'id=?', whereArgs: [id]);
+    // 1.39 (Argón M4B-04): borrado de espejo → fuera memo.
+    _invalidarMemoConteoLegible(tabla);
     if (tabla == 'clientes') {
       // v1.2.5+28: solo si FTS5 está disponible (ver comentario en
       // upsertMirror: el índice es derivado y reconstruible).
@@ -5945,6 +5957,8 @@ class LocalDb {
     await ex.update('clientes',
         {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
+    // 1.39 (Argón M4B-04): mutación in-place del espejo.
+    _invalidarMemoConteoLegible('clientes');
   }
 
   /// 1.23 (auditoría extra #6): marca optimista `anulado=1` en el
@@ -6163,6 +6177,8 @@ class LocalDb {
     final nuevoJson = jsonEncode(data);
     await d.update('clientes', {'data': nuevoJson},
         where: 'id=?', whereArgs: [clienteId]);
+    // 1.39 (Argón M4B-04): mutación in-place del espejo.
+    _invalidarMemoConteoLegible('clientes');
     // Argón P2#5: refrescar el FTS para que la búsqueda offline por
     // el teléfono nuevo funcione sin esperar al pull.
     await actualizarFtsCliente(clienteId, nuevoJson, null);
@@ -6435,9 +6451,15 @@ class LocalDb {
   /// (v1.10.0, Bloque 2, Argón ajuste 4): nombre, teléfono, carnet,
   /// sexo. Solo se tocan las claves presentes en [campos]; un valor
   /// null ELIMINA la clave del espejo. Los campos sensibles
-  /// (pagado_hasta, Casa, permisos, accesos) NUNCA pasan por aquí:
-  /// van por updateMirrorPagadoHasta / updateMirrorCuentaCasa o por
-  /// sus flujos dedicados.
+  /// (Casa, permisos, accesos) van por sus flujos dedicados
+  /// (updateMirrorCuentaCasa y familia); pagado_hasta SOLO pasa
+  /// por aquí en los flujos de Deshacer, y solo con null (quitar
+  /// la clave), nunca para fijar un vencimiento — eso es de
+  /// updateMirrorPagadoHasta.
+  /// 1.39 (Argón M4B-07, parcial adjudicado): telefono/movil se
+  /// normalizan AQUÍ dentro (8 dígitos limpios, sin prefijo 53),
+  /// como defensa en profundidad de la regla 3 de la casa; la
+  /// lista blanca de claves NO procede (rompería los Deshacer).
   Future<void> updateMirrorBasico(
       int clienteId, Map<String, dynamic?> campos) async {
     final d = await db;
@@ -6453,6 +6475,15 @@ class LocalDb {
     for (final e in campos.entries) {
       if (e.value == null) {
         data.remove(e.key);
+      } else if ((e.key == 'telefono' || e.key == 'movil') &&
+          e.value is String) {
+        // Misma normalización que updateMirrorTelefono.
+        var telLimpio =
+            (e.value as String).replaceAll(RegExp(r'[^0-9]'), '');
+        if (telLimpio.length == 10 && telLimpio.startsWith('53')) {
+          telLimpio = telLimpio.substring(2);
+        }
+        data[e.key] = telLimpio;
       } else {
         data[e.key] = e.value;
       }
@@ -6461,6 +6492,8 @@ class LocalDb {
     await d.update('clientes',
         {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
+    // 1.39 (Argón M4B-04): mutación in-place del espejo.
+    _invalidarMemoConteoLegible('clientes');
     // Ronda 3-9 #6: el buscador offline (clientes_fts) debe ver el
     // nombre/teléfono nuevo sin esperar al pull; sin esto, buscar
     // por el dato recién editado no encontraba al cliente.
@@ -6693,6 +6726,8 @@ class LocalDb {
     await d.update('clientes',
         {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
+    // 1.39 (Argón M4B-04): mutación in-place del espejo.
+    _invalidarMemoConteoLegible('clientes');
   }
 
   /// Actualización optimista: extiende pagado_hasta de un cliente en el
@@ -6729,6 +6764,8 @@ class LocalDb {
     await d.update('clientes',
         {'data': jsonEncode(data), ...columnasClientes(data)},
         where: 'id=?', whereArgs: [clienteId]);
+    // 1.39 (Argón M4B-04): mutación in-place del espejo.
+    _invalidarMemoConteoLegible('clientes');
   }
 
   /// Yunque de Sincronización (YS-5): registra en el JSON del
@@ -6968,6 +7005,27 @@ class LocalDb {
         int huellaMaxSeq,
         ({int total, int legibles, int corruptas, int carcaras}) conteo
       })> _memoConteoLegible = {};
+
+  /// 1.39 (Argón M4B-04): el memo NO se invalidaba en ningún
+  /// sitio: su huella (COUNT + MAX sync_seq) no ve las
+  /// mutaciones in-place de los updateMirror* (escriben
+  /// `data` conservando sync_seq) ni una re-descarga de
+  /// Reparar con las mismas filas y seqs — el diagnóstico
+  /// seguía sirviendo «corruptas: N» tras curar el espejo.
+  /// Se invalida por tabla en los escritores de espejo y
+  /// entero en close()/resetParaTest().
+  static void _invalidarMemoConteoLegible([String? tabla]) {
+    if (tabla == null) {
+      _memoConteoLegible.clear();
+      return;
+    }
+    _memoConteoLegible.removeWhere((k, _) => k.endsWith('|$tabla'));
+  }
+
+  /// Fachada para los escritores de espejo que viven fuera
+  /// de esta clase (el batch del pull en sync.dart).
+  static void invalidarMemoConteoLegible(String tabla) =>
+      _invalidarMemoConteoLegible(tabla);
 
   Future<({int total, int legibles, int corruptas, int carcaras})>
       conteoMirrorLegible(String tabla) async {
@@ -14354,6 +14412,8 @@ class LocalDb {
     // 1.23 (Delta Argón 3ª-O4): el archivo puede ser otro tras
     // importar un respaldo — la caché de ajustes no sobrevive.
     _ajustesCache = null;
+    // 1.39 (Argón M4B-04): el memo de conteo legible tampoco.
+    _invalidarMemoConteoLegible();
     await d?.close();
   }
 

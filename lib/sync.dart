@@ -8941,6 +8941,10 @@ class SyncEngine {
               }
               // noResult: true evita instanciar objetos en memoria (Gemini).
               await batch.commit(noResult: true);
+              // 1.39 (Argón M4B-04): la página reescribió el
+              // espejo: el memo de conteo legible de la tabla
+              // queda invalidado.
+              LocalDb.invalidarMemoConteoLegible(tabla);
               // v1.2.7 fix Gemini: usar insert con replace, no update.
               // update asume que la fila existe; en instalación nueva o
               // tabla nueva, no afectaría filas y el watermark se perdería.
