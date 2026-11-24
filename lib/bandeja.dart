@@ -314,37 +314,38 @@ Future<Map<String, String>> mapaNombresBandeja() async {
 Future<List<Map<String, dynamic>>> entrenadoresBandeja() async {
   final db = LocalDb.instance;
   final auth = AuthService();
+  // 1.39 (G11-10): los fallos de lectura PROPAGAN — antes se
+  // tragaban y la pestaña Permisos pintaba un vacío falso
+  // («Sin entrenadores registrados») o todos los
+  // interruptores apagados. La pantalla (ui/bandeja) ya pinta
+  // el estado de error cuando la carga lanza.
   List<Map<String, dynamic>> usuarios = [];
-  try {
-    final raw = await db.getMeta('usuarios_apk');
-    if (raw != null && raw.isNotEmpty) {
-      usuarios = (jsonDecode(raw) as List)
-          .map((u) => Map<String, dynamic>.from(u as Map))
-          .toList();
-    }
-  } catch (_) {}
+  final raw = await db.getMeta('usuarios_apk');
+  if (raw != null && raw.isNotEmpty) {
+    usuarios = (jsonDecode(raw) as List)
+        .map((u) => Map<String, dynamic>.from(u as Map))
+        .toList();
+  }
   final conPermiso = <String>{};
-  try {
-    final permisos = await db.allMirror('permisos_bandeja');
-    for (final p in permisos) {
-      conPermiso.add('${p['telegram_id'] ?? p['id'] ?? ''}');
+  final permisos = await db.allMirror('permisos_bandeja');
+  for (final p in permisos) {
+    conPermiso.add('${p['telegram_id'] ?? p['id'] ?? ''}');
+  }
+  for (final op in await db.pendingOps()) {
+    if (op['tipo'] != kTipoOpPermisoBandeja) continue;
+    Map<String, dynamic> p;
+    try {
+      p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+    } catch (_) {
+      continue;
     }
-    for (final op in await db.pendingOps()) {
-      if (op['tipo'] != kTipoOpPermisoBandeja) continue;
-      Map<String, dynamic> p;
-      try {
-        p = jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-      } catch (_) {
-        continue;
-      }
-      final tid = '${p['telegram_id'] ?? ''}';
-      if ('${p['accion'] ?? ''}'.toLowerCase() == 'otorgar') {
-        conPermiso.add(tid);
-      } else {
-        conPermiso.remove(tid);
-      }
+    final tid = '${p['telegram_id'] ?? ''}';
+    if ('${p['accion'] ?? ''}'.toLowerCase() == 'otorgar') {
+      conPermiso.add(tid);
+    } else {
+      conPermiso.remove(tid);
     }
-  } catch (_) {}
+  }
   final lista = <Map<String, dynamic>>[];
   for (final u in usuarios) {
     final tid = '${u['telegram_id'] ?? ''}';

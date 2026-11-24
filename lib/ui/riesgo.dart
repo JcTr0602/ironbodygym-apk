@@ -36,6 +36,23 @@ import '../app_log.dart';
 String etiquetaOrdenRiesgo(bool porDias) =>
     porDias ? 'Por días' : 'Por total';
 
+/// 1.39 (G11-11): ¿este pago CUENTA para el riesgo? Los
+/// ANULADOS no: un inactivo cuyos pagos fueron anulados no
+/// es «recuperable» con n_pagos/total falsos. PURO.
+bool pagoCuentaParaRiesgo(Map<String, dynamic> p) {
+  if (p['anulado'] == 1 || p['anulado'] == true) return false;
+  if (p['anulada'] == 1 || p['anulada'] == true) return false;
+  final estado = '${p['estado'] ?? ''}'.trim().toLowerCase();
+  if (estado == 'anulado' || estado == 'anulada') return false;
+  return true;
+}
+
+/// Los pagos válidos de un cliente para la pantalla de
+/// riesgo (sin anulados). PURO.
+List<Map<String, dynamic>> pagosValidosParaRiesgo(
+        List<Map<String, dynamic>> pagos) =>
+    pagos.where(pagoCuentaParaRiesgo).toList();
+
 class RiesgoScreen extends StatefulWidget {
   const RiesgoScreen({super.key});
 
@@ -120,11 +137,18 @@ class _RiesgoScreenState extends State<RiesgoScreen> {
       // P2#8-parte: la cabecera dice solo dueño; fuera protegidos
       // para un no-dueño.
       if (esVistaProtegida(c)) continue;
+      // 1.39 (G11-11): las cuentas de prueba (238/239/241 y
+      // rangos de teléfono de banco) no son clientes en
+      // riesgo recuperables.
+      if (esClienteDePrueba(c)) continue;
       final cid = c['id'] as int?;
       if (cid == null) continue;
       // v1.3.4 (ítem 2): columna `cliente_id` indexada en vez de
       // allMirror + filtro en Dart.
-      final hp = await LocalDb.instance.pagosPorCliente(cid);
+      // 1.39 (G11-11): sin pagos ANULADOS en el conteo ni en
+      // el total.
+      final hp =
+          pagosValidosParaRiesgo(await LocalDb.instance.pagosPorCliente(cid));
       if (hp.length < 3) continue;
       hp.sort(
           (a, b) => '${b['fecha']}'.compareTo('${a['fecha']}'));

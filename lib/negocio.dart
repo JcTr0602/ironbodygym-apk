@@ -3683,11 +3683,22 @@ Future<List<Map<String, dynamic>>> incidenciasSyncPendientes() async {
   return res;
 }
 
+/// 1.39 (G11-04): los ÚNICOS estados válidos de
+/// incidencias_sync.estado. «Resueltas» son solo aprobada y
+/// descartada: cualquier otro valor es una fila corrupta y no
+/// se cuela como resuelta.
+const kEstadosResueltosSync = <String>{'aprobada', 'descartada'};
+
+bool esEstadoResolucionSyncValido(String? estado) =>
+    estado != null && kEstadosResueltosSync.contains(estado);
+
 /// Historial de incidencias de sync ya resueltas (solo dueño).
 Future<List<Map<String, dynamic>>> incidenciasSyncResueltas() async {
   final res = <Map<String, dynamic>>[];
   for (final i in await LocalDb.instance.allMirror('incidencias_sync')) {
-    if ((i['estado'] as String?) != 'pendiente') res.add(i);
+    if (esEstadoResolucionSyncValido(i['estado'] as String?)) {
+      res.add(i);
+    }
   }
   res.sort((a, b) => '${b['creada_en']}'.compareTo('${a['creada_en']}'));
   return res;
@@ -3698,6 +3709,13 @@ Future<List<Map<String, dynamic>>> incidenciasSyncResueltas() async {
 Future<void> aprobarIncidenciaSync(String incidenciaId) async {
   if (!AuthService().isOwner) {
     throw Exception('Solo el dueño puede aprobar incidencias');
+  }
+  // 1.39 (G11-04): guarda en la ACCIÓN, no solo en la lista —
+  // si ya hay una decisión encolada para esta incidencia, no
+  // cabe una segunda (ni contradictoria) para la misma.
+  if ((await incidenciasSyncConDecisionEnCola()).contains(incidenciaId)) {
+    throw Exception(
+        'Ya hay una decisión en cola para esta incidencia');
   }
   await LocalDb.instance.queueOp(
     opUuid: const Uuid().v4(),
@@ -3712,6 +3730,11 @@ Future<void> descartarIncidenciaSync(String incidenciaId,
     {String? nota}) async {
   if (!AuthService().isOwner) {
     throw Exception('Solo el dueño puede descartar incidencias');
+  }
+  // 1.39 (G11-04): misma guarda que aprobar.
+  if ((await incidenciasSyncConDecisionEnCola()).contains(incidenciaId)) {
+    throw Exception(
+        'Ya hay una decisión en cola para esta incidencia');
   }
   await LocalDb.instance.queueOp(
     opUuid: const Uuid().v4(),

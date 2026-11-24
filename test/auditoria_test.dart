@@ -201,12 +201,15 @@ void main() {
             opVisibleEnAuditoria(otra, FiltroAuditoria.soloMias,
                 miActor: yo),
             isFalse);
-        // Sin actor (= mía): fuera del default, dentro de Solo mías.
+        // Sin actor: fuera del default. En «Solo mías» ya NO
+        // entra: 1.39 (G11-02) — en Auditoría, sin firma = de
+        // nadie (fail-closed; antes «sin firma = mía» dejaba
+        // ver ops sensibles del dueño a cualquier entrenador).
         expect(opVisibleEnAuditoria(op(), f, miActor: yo), isFalse);
         expect(
             opVisibleEnAuditoria(op(), FiltroAuditoria.soloMias,
                 miActor: yo),
-            isTrue);
+            isFalse);
         // Alerta PROPIA (dinero): aparece en default aunque sea mía.
         final alertaPropia =
             op(tipo: 'pago_mensual', payload: {'registrado_por': 'Gabriel'});
