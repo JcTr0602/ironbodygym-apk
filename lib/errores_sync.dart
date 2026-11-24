@@ -275,6 +275,15 @@ ErrorSync _clasificarErrorSync(Object error,
       raw.contains('network is unreachable') ||
       raw.contains('handshakeexception') ||
       raw.contains('clientexception') ||
+      // 1.39 (Argón GSYNC-TOTAL GS-08, pata 1): las
+      // excepciones de transporte con nombre propio —
+      // sin ellas, un HttpException del portal cautivo
+      // («Invalid …» sin httpStatus) caía en la rama 6b
+      // de validación por texto y la op iba a revisión
+      // al primer intento.
+      raw.contains('httpexception') ||
+      raw.contains('tlsexception') ||
+      raw.contains('formatexception') ||
       raw.contains('connection closed') ||
       raw.contains('connection reset') ||
       raw.contains('certificate') ||
@@ -301,6 +310,35 @@ ErrorSync _clasificarErrorSync(Object error,
       accionBoton: AccionBoton.reintentar,
       datosGuardadosLocalmente: true,
       detalleTecnicoOculto: error.toString(),
+    );
+  }
+
+  // 6a. HTTP transitorio por código (429/5xx) — 1.39
+  // (GS-08, pata 1): este juicio va ANTES de la heurística
+  // de texto de 6b: un 429/5xx cuyo cuerpo contiene
+  // «invalid» es un servidor ocupado/caído, no un dato
+  // inválido, y clasificarlo validación mandaba la op a
+  // revisión al primer intento.
+  if (httpStatus == 429) {
+    return ErrorSync(
+      codigo: 'servidor_ocupado',
+      tipo: TipoErrorSync.transitorio,
+      mensaje: 'El sistema está muy ocupado ahora mismo.',
+      accionTexto: 'Espera unos minutos y vuelve a intentarlo.',
+      accionBoton: AccionBoton.esperar,
+      datosGuardadosLocalmente: true,
+      detalleTecnicoOculto: 'HTTP 429',
+    );
+  }
+  if (httpStatus != null && httpStatus >= 500) {
+    return ErrorSync(
+      codigo: 'servidor_caido',
+      tipo: TipoErrorSync.transitorio,
+      mensaje: 'El servidor tiene un problema temporal.',
+      accionTexto: 'Tus datos están guardados. Se reintentará solo.',
+      accionBoton: AccionBoton.reintentar,
+      datosGuardadosLocalmente: true,
+      detalleTecnicoOculto: 'HTTP $httpStatus',
     );
   }
 

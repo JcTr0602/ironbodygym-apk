@@ -12532,7 +12532,17 @@ class LocalDb {
         : ((rows.first['intentos'] as int?) ?? 0) + 1;
     String estado;
     String? proximo;
-    if (ec.tipo == TipoErrorSync.transitorio) {
+    // 1.39 (Argón GSYNC-TOTAL GS-08, pata 2): la BD
+    // bloqueada un instante (bd_bloqueada: SQLITE_BUSY /
+    // database is locked) es reintentable con backoff como
+    // un transitorio — antes caía en el «todo lo demás» y
+    // un lock de milisegundos mandaba un cobro a
+    // necesita_revision al PRIMER intento, y
+    // _bumpConReversion deshacía su reflejo optimista. El
+    // resto de TipoErrorSync.local (disco lleno, BD
+    // corrupta) NO es reintentable: no se cura esperando.
+    if (ec.tipo == TipoErrorSync.transitorio ||
+        ec.codigo == 'bd_bloqueada') {
       if (intentos >= maxIntentosTransitorio) {
         estado = 'necesita_revision';
       } else {
