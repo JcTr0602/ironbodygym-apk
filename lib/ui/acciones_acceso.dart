@@ -210,6 +210,10 @@ Future<void> _accionSimpleAccesoInterna(
     // con la confirmación abierta, no ejecutar la RPC.
     if (!ctx.mounted) return;
   }
+  // 1.39 (corr139-g6 nº39 · G6-04 pata a): toda mutación de
+  // acceso invalida la caché ANTES de su RPC (el alTerminar
+  // recarga y no puede aplicar la foto previa a la mutación).
+  AccesoAppCache.instance.invalidar();
   try {
     await Supabase.instance.client
         .rpc(rpc, params: {'p_cliente_id': clienteId})
@@ -308,6 +312,9 @@ Future<void> _resetearPinAccesoInterna(
   // Guarda de ciclo de vida (panel R2): con el anfitrión desmontado,
   // la RPC invalidaría el PIN viejo sin poder mostrar el nuevo.
   if (!ctx.mounted) return;
+  // 1.39 (nº39): invalidar antes de la RPC, como en el resto
+  // de mutaciones de acceso.
+  AccesoAppCache.instance.invalidar();
   try {
     final res = await Supabase.instance.client
         .rpc(
@@ -366,6 +373,8 @@ Future<void> _bloquearAccesoInterna(
   final dias = datos.dias;
   final motivo =
       datos.motivo.trim().isEmpty ? null : datos.motivo.trim();
+  // 1.39 (nº39): invalidar antes de la RPC.
+  AccesoAppCache.instance.invalidar();
   try {
     await Supabase.instance.client
         .rpc(
@@ -440,6 +449,8 @@ Future<void> _cambiarTelefonoAccesoInterna(
         'Teléfono inválido: 8 dígitos empezando con 5 o 6.');
     return;
   }
+  // 1.39 (nº39): invalidar antes de la RPC.
+  AccesoAppCache.instance.invalidar();
   try {
     await Supabase.instance.client
         .rpc(

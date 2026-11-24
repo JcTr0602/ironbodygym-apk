@@ -327,7 +327,7 @@ class AccesoAppCache {
       _verificadoEn = ahoraHabana();
       _esPersistido = false;
       _ultimoErrorCarga = null;
-      unawaited(_persistir(res));
+      unawaited(_persistir(res, gen));
       return true;
     } catch (e) {
       // 1.36 H-C1 (136-450): el motivo queda expuesto.
@@ -337,7 +337,17 @@ class AccesoAppCache {
   }
 
   /// A14: guarda la respuesta cruda verificada + su instante.
-  Future<void> _persistir(dynamic resCrudo) async {
+  ///
+  /// 1.39 (corr139-g6 nº39 · G6-04 pata b): la persistencia
+  /// captura la generación del vuelo que la pidió. Si una
+  /// mutación o un limpiar() ganó mientras la escritura
+  /// volaba, esta foto es de la vida anterior: no se escribe
+  /// (y si la escritura ya aterrizó, se deshace) — antes una
+  /// persistencia tardía reescribía _kMeta tras el borrado
+  /// de limpiar() y la sesión siguiente restauraba la lista
+  /// solo-dueño del usuario anterior.
+  Future<void> _persistir(dynamic resCrudo, int gen) async {
+    if (gen != _genDatos) return;
     try {
       await LocalDb.instance.setMeta(
         _kMeta,
@@ -346,6 +356,9 @@ class AccesoAppCache {
           'filas': resCrudo,
         }),
       );
+      if (gen != _genDatos) {
+        await LocalDb.instance.setMeta(_kMeta, '');
+      }
     } catch (_) {}
   }
 

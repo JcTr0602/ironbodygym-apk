@@ -1146,6 +1146,11 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // segundo PIN invalidaba el primero.
     if (!AuthService().isOwner || _generandoAcceso) return;
     setState(() => _generandoAcceso = true);
+    // 1.39 (corr139-g6 nº39 · G6-04 pata a): la mutación
+    // invalida la caché ANTES de la RPC: el cargar() posterior
+    // no puede unirse a un vuelo anterior a la mutación ni
+    // aplicar su foto vieja.
+    AccesoAppCache.instance.invalidar();
     try {
       final res = await Supabase.instance.client
           .rpc(
@@ -1239,6 +1244,9 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // _generarPin: dos masivas solapadas duplicaban PINs).
     if (!AuthService().isOwner || _generandoAcceso) return;
     setState(() => _generandoAcceso = true);
+    // 1.39 (nº39 · G6-04 pata a): invalidar antes de la RPC,
+    // como en _generarPin.
+    AccesoAppCache.instance.invalidar();
     try {
       final res = await Supabase.instance.client
           .rpc(

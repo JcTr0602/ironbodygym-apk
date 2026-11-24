@@ -4,9 +4,14 @@
 /// g06_acceso_candado/ADJUDICACION_G6.md).
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/acceso_app_cache.dart';
 import 'package:ironbody_gym/auth.dart';
+import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/perfil.dart';
 import 'package:ironbody_gym/ui/pin_lock.dart';
 
@@ -59,5 +64,71 @@ void main() {
     expect(reloj.elapsed, lessThan(const Duration(seconds: 30)),
         reason: 'reintento acotado con timeout: el cierre no '
             'queda esperando al servidor para siempre');
+  });
+
+  group('nº39 · caché de acceso: invalidar y generación', () {
+    String src(String ruta) => File(ruta).readAsStringSync();
+
+    test('las mutaciones invalidan antes de su RPC', () {
+      final control = src('lib/ui/control_acceso.dart');
+      for (final rpc in [
+        'generar_acceso_cliente',
+        'generacion_masiva_accesos',
+      ]) {
+        final iInv = control.indexOf('AccesoAppCache.instance.invalidar();',
+            control.indexOf(rpc) - 1200);
+        expect(iInv, greaterThan(0),
+            reason: 'invalidar() presente junto a $rpc');
+        expect(iInv, lessThan(control.indexOf(rpc)),
+            reason: 'invalidar() va ANTES de la RPC $rpc');
+      }
+      final acciones = src('lib/ui/acciones_acceso.dart');
+      expect('AccesoAppCache.instance.invalidar();'
+          .allMatches(acciones)
+          .length, greaterThanOrEqualTo(4),
+          reason: 'las 4 acciones de acciones_acceso invalidan');
+    });
+
+    test('la persistencia captura la generación', () {
+      final cache = src('lib/acceso_app_cache.dart');
+      expect(cache, contains('unawaited(_persistir(res, gen))'));
+      expect(cache, contains('if (gen != _genDatos) return;'));
+    });
+
+    testWidgets(
+        'tras limpiar(), la foto persistida no resucita al '
+        'recargar', (tester) async {
+      await jornadaPreparar(tester);
+      await jornadaSesionDueno(tester);
+      await tester.runAsync(() async {
+        await LocalDb.instance.setMeta(
+          'acceso_app_cache_v1',
+          jsonEncode({
+            'verificado_en': '2026-11-23T10:00:00',
+            'filas': [
+              {
+                'cliente_id': 97,
+                'nombre': 'Cache G6',
+                'telefono': '58112233',
+                'activo': true,
+                'tiene_sesion': false,
+              },
+            ],
+          }),
+        );
+        await AccesoAppCache.instance.cargar();
+      });
+      expect(AccesoAppCache.instance.obtener(97), isNotNull);
+      await tester.runAsync(() async {
+        AccesoAppCache.instance.limpiar();
+        // El borrado de la meta es asíncrono: se deja aterrizar.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await AccesoAppCache.instance.cargar();
+      });
+      expect(AccesoAppCache.instance.obtener(97), isNull,
+          reason: 'la foto del usuario anterior no vuelve tras '
+              'el borrado');
+      expect(AccesoAppCache.instance.cargado, isFalse);
+    });
   });
 }
