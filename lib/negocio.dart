@@ -6128,11 +6128,16 @@ Future<
   // 1.23 (auditoría extra #6): el desglose tampoco lista lo
   // anulado (cuadra con pendienteEntrega/pendienteArqueo).
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.39 G8-03 (consolidado nº11): las mensualidades de Casa
+  // tampoco son pendiente (la exención de Casa es la
+  // mensualidad; las VENTAS a Casa sí suman y no se tocan).
+  final casasPend = await LocalDb.instance.idsCuentasCasa();
   // v1.3.4 (B2): filtro por columnas indexadas (v26);
   // 'entregado' no tiene columna y sigue filtrándose en Dart.
   for (final p in await LocalDb.instance
       .pagosPorFiltro(telegramId: telegramId, metodo: 'efectivo')) {
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasPend)) continue;
     if (cubiertos.contains('pagos:${p['id']}')) continue;
     if (esPendiente(p['entregado'])) {
       mens.add(p);
@@ -6146,11 +6151,11 @@ Future<
       diarios.add(d);
     }
   }
-  // v61 (P1): por columnas (responsable + método); cubiertos,
-  // casa y entregado siguen en Dart. La lista se ordena al
-  // final de la función, como antes.
-  for (final v in await LocalDb.instance.servicioVentasPorFiltro(
-      responsableId: telegramId, metodo: 'efectivo')) {
+  // 1.39 G8-03: los servicios salen de _servicioVentasNetas()
+  // (fuera reversos, originales reversados y Casa), no de la
+  // lectura cruda por columnas: un servicio reversado seguía
+  // listado como pendiente hasta que el pull lo retiraba.
+  for (final v in await _servicioVentasNetas()) {
     final resp =
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
@@ -6164,6 +6169,9 @@ Future<
   }
   for (final v in await ventasSuplementosCup()) {
     if (cubiertos.contains('ventas_suplementos:${v['id']}')) continue;
+    // 1.39 G8-03: una venta anulada/reversada no es pendiente
+    // (overlay equivalente al neteo de servicios).
+    if (v['anulada'] == 1 || v['anulada'] == true) continue;
     if (LocalDb.normalizarTelegramId(v['registrado_por']) !=
         telegramId) {
       continue;
@@ -6215,9 +6223,19 @@ Future<List<Map<String, dynamic>>> historialTurno(int? telegramId,
 
   // 1.23 (2ª auditoría): un pago anulado no es cobro del turno.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // 1.39 G8-03 (nº11): Casa y cortesías/promos tampoco son
+  // cobro del turno (conteoPagosDia, justo encima, ya los
+  // excluía; este historial no). Solo mensualidades: las
+  // VENTAS a Casa sí suman (rectificación de Jc 2026-11-23).
+  final casasTurno = await LocalDb.instance.idsCuentasCasa();
   // v1.3.4 (B2): filtro por columna indexada telegram_user_id (v26).
   for (final p in await LocalDb.instance.pagosPorFiltro(telegramId: telegramId)) {
     if (esPagoAnulado(p, anuladosCola)) continue;
+    if (_esPagoCasa(p, casasTurno)) continue;
+    final metodoTurno = '${p['metodo'] ?? ''}';
+    if (metodoTurno == 'cortesia' || metodoTurno == 'promo') {
+      continue;
+    }
     final dia = fechaNegocioHabana(p['fecha']);
     if (dia.isEmpty) continue;
     final cid = p['cliente_id'] as int?;
@@ -6277,10 +6295,20 @@ Future<Map<String, dynamic>?> ultimaEntregaConfirmada(
   if (telegramId == null) return null;
   String? fecha;
   double monto = 0;
+  // 1.39 G8-03 (nº11): una «entrega» es EFECTIVO entregado en
+  // mano: fuera transferencias, anulados y Casa — antes la
+  // fila más reciente mandaba aunque fuera una cortesía o
+  // una transferencia, y la fecha/monto salían de ella.
+  final anuladosEntrega =
+      await LocalDb.instance.pagosAnuladosEnCola();
+  final casasEntrega = await LocalDb.instance.idsCuentasCasa();
   // v1.3.4 (B2): filtro por columna indexada telegram_user_id (v26);
   // 'entregado' no tiene columna y sigue filtrándose en Dart.
   for (final p in await LocalDb.instance.pagosPorFiltro(telegramId: telegramId)) {
     if (esPendiente(p['entregado'])) continue;
+    if ('${p['metodo'] ?? 'efectivo'}' != 'efectivo') continue;
+    if (esPagoAnulado(p, anuladosEntrega)) continue;
+    if (_esPagoCasa(p, casasEntrega)) continue;
     final f = p['fecha'] as String?;
     if (f != null && (fecha == null || f.compareTo(fecha) > 0)) {
       fecha = f;
@@ -6290,6 +6318,7 @@ Future<Map<String, dynamic>?> ultimaEntregaConfirmada(
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (LocalDb.normalizarTelegramId(d['registrado_por']) != telegramId) continue;
     if (esPendiente(d['entregado'])) continue;
+    if (!esPagoDiarioEfectivo(d)) continue;
     final f = d['fecha'] as String?;
     if (f != null && (fecha == null || f.compareTo(fecha) > 0)) {
       fecha = f;
