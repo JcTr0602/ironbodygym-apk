@@ -178,6 +178,27 @@ class _ServiciosPreciosScreenState
     return v == null || !v.isFinite || v != _baseComision;
   }
 
+  /// 1.39 (Argón M3A-03b): el menor precio de DOSIS activo
+  /// según el formulario (ración/combo × métodos encendidos
+  /// con precio > 0); null si ninguno. Es el techo real de
+  /// la comisión: por encima de él, TODA venta de entrenador
+  /// rebota en el payload (comisión > precio).
+  double? _menorPrecioDosisActivo() {
+    double? menor;
+    for (final stem in const ['racion', 'combo']) {
+      for (final m in const ['efectivo', 'transferencia']) {
+        if (_activoMet['${stem}_$m'] != true) continue;
+        final v = double.tryParse(_precioCtrl['${stem}_$m']!
+            .text
+            .trim()
+            .replaceAll(',', '.'));
+        if (v == null || !v.isFinite || v <= 0) continue;
+        if (menor == null || v < menor) menor = v;
+      }
+    }
+    return menor;
+  }
+
   /// 1.30 D5 (UI130-17): guardado POR GRUPO de un producto.
   /// La semántica es EXACTAMENTE la del guardado único
   /// anterior, acotada a las claves del grupo: diff contra lo
@@ -211,6 +232,34 @@ class _ServiciosPreciosScreenState
       final activo = _activoMet['${stem}_$m']! ? 1 : 0;
       if (activo != (metodoServicioActivo(ajustes, tipo, m) ? 1 : 0)) {
         cambios['servicio_activo_${stem}_$m'] = activo;
+      }
+    }
+    // 1.39 (Argón M3A-03b): espejo del techo al guardar
+    // PRECIOS de dosis: ningún precio activo nuevo puede
+    // quedar por debajo de la comisión vigente (la venta
+    // de entrenador rebotaría en el payload). El agua no
+    // lleva comisión: fuera de este corte.
+    if (stem != 'agua') {
+      final comisionVigente = double.tryParse(
+              _comisionCtrl.text.trim().replaceAll(',', '.')) ??
+          _baseComision ??
+          _precios?.comision;
+      if (comisionVigente != null) {
+        for (final m in const ['efectivo', 'transferencia']) {
+          if (_activoMet['${stem}_$m'] != true) continue;
+          final v = double.tryParse(_precioCtrl['${stem}_$m']!
+              .text
+              .trim()
+              .replaceAll(',', '.'));
+          if (v != null && v.isFinite && v > 0 && v < comisionVigente) {
+            _aviso(
+                'Ese precio queda por debajo de la comisión '
+                'vigente (${comisionVigente.toStringAsFixed(0)} '
+                'CUP): baja primero la comisión',
+                error: true);
+            return;
+          }
+        }
       }
     }
     // Compatibilidad: el precio único legacy del producto sigue
@@ -260,6 +309,20 @@ class _ServiciosPreciosScreenState
         (comisionCruda != null && comisionCruda.isFinite) ? comisionCruda : -1;
     if (comision < 0) {
       _aviso('Revisa la comisión', error: true);
+      return;
+    }
+    // 1.39 (Argón M3A-03b): techo de la comisión = el menor
+    // precio de dosis activo. Sin este corte, guardar una
+    // comisión mayor dejaba TODAS las ventas de entrenador
+    // rebotando en el payload (comisión > precio) hasta que
+    // alguien bajara la comisión a ciegas.
+    final menorDosis = _menorPrecioDosisActivo();
+    if (menorDosis != null && comision > menorDosis) {
+      _aviso(
+          'La comisión supera el menor precio de dosis '
+          'activo (${menorDosis.toStringAsFixed(0)} CUP): '
+          'ninguna venta de entrenador podría cobrarla',
+          error: true);
       return;
     }
     final cambios = <String, num>{};

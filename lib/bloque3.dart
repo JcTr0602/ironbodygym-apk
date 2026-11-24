@@ -1222,6 +1222,71 @@ List<SolicitudRelleno> solicitudesRellenoConPendientes({
   return out;
 }
 
+/// 1.39 (Argón M3A-10a): ids de solicitudes de relleno que YA
+/// están atendidas por una op `reponer_pomo` viva en la cola
+/// (pendiente/enviada/error): el ocultado al reponer corría
+/// solo en la sesión en que se reponía — tras un reinicio,
+/// una solicitud repuesta y aún pendiente en el espejo
+/// resucitaba en la bandeja del dueño. El payload de
+/// reponer_pomo no lleva el id de la solicitud: el cruce es
+/// por pomo destino (titular normalizado) + suplemento, con
+/// guarda temporal: la op no puede ser anterior a la
+/// solicitud (10 min de tolerancia por relojes). Si alguna
+/// fecha no se puede leer, el cruce destino+suplemento basta
+/// (más vale ocultar una atendida que resucitarla). PURO.
+Set<String> solicitudesRellenoAtendidasEnCola({
+  required List<SolicitudRelleno> solicitudes,
+  required List<Map<String, dynamic>> ops,
+  required List<Map<String, dynamic>> pomos,
+}) {
+  final titularPorPomo = <int, int>{};
+  for (final p in pomos) {
+    final id = (p['id'] as num?)?.toInt();
+    final titular = LocalDb.normalizarTelegramId(p['titular_telegram_id']);
+    if (id != null && titular != null) titularPorPomo[id] = titular;
+  }
+  final repos = <({int? titular, int? suplemento, DateTime? fecha})>[];
+  for (final op in ops) {
+    if ('${op['tipo']}' != 'reponer_pomo') continue;
+    final crudo = op['payload'];
+    Map<String, dynamic> payload = const {};
+    if (crudo is Map) {
+      payload = Map<String, dynamic>.from(crudo);
+    } else if (crudo is String && crudo.isNotEmpty) {
+      try {
+        final dec = jsonDecode(crudo);
+        if (dec is Map) payload = Map<String, dynamic>.from(dec);
+      } catch (_) {}
+    }
+    final destino = (payload['pomo_destino_id'] as num?)?.toInt();
+    repos.add((
+      titular: destino == null ? null : titularPorPomo[destino],
+      suplemento: (payload['suplemento_id'] as num?)?.toInt(),
+      // La hora de la op: la del payload si la trae; si no,
+      // la de encolado de la propia fila (creada_ts).
+      fecha: DateTime.tryParse(
+          '${payload['fecha'] ?? op['creada_ts'] ?? ''}'),
+    ));
+  }
+  final out = <String>{};
+  for (final s in solicitudes) {
+    final creada = DateTime.tryParse(s.creadoEn ?? '');
+    for (final r in repos) {
+      if (r.titular != s.entrenadorTelegramId) continue;
+      if (r.suplemento != s.suplementoId) continue;
+      if (r.fecha != null && creada != null) {
+        if (r.fecha!.isBefore(creada.subtract(
+            const Duration(minutes: 10)))) {
+          continue;
+        }
+      }
+      out.add(s.id);
+      break;
+    }
+  }
+  return out;
+}
+
 class SolicitudesRellenoService {
   SolicitudesRellenoService._();
   static final SolicitudesRellenoService instance =
@@ -1246,9 +1311,22 @@ class SolicitudesRellenoService {
     // 1.36 H-C3 (136-1079, GF-119): idempotencia en el
     // servicio: una petición viva del mismo suplemento en
     // la cola basta (doble toque = una sola op).
+    // 1.39 (Argón M3A-09b): la deduplicación solo caza los
+    // pedidos VIVOS de ESTA sesión: una op en 'error'
+    // (jamás saldrá) no puede vetar un pedido nuevo, y el
+    // pedido vivo de OTRO entrenador en el mismo
+    // dispositivo tampoco (la cola es compartida: sin el
+    // filtro, un entrenador silenciaba al otro).
     try {
+      final tidSesion = AuthService().telegramId;
       for (final op in await LocalDb.instance.pendingOpsLectura()) {
         if ('${op['tipo']}' != kTipoOpSolicitarRelleno) continue;
+        if ('${op['estado']}' == 'error') continue;
+        if (tidSesion != null &&
+            LocalDb.normalizarTelegramId(op['telegram_id']) !=
+                tidSesion) {
+          continue;
+        }
         try {
           final pl = jsonDecode(op['payload'] as String)
               as Map<String, dynamic>;

@@ -73,6 +73,69 @@ final _reNoDigitosServicios = RegExp(r'[^0-9]');
   return (dosis, efectivo, porSincronizar);
 }
 
+/// 1.39 (Argón M3A-07a): las ventas que la franja «Hoy» puede
+/// RESUMIR para quien mira: el dueño lo ve todo; el
+/// entrenador pierde las filas de clientes protegidos (su
+/// importe no puede fugarse por el total agregado de la
+/// franja — la lista ya las blindaba con X4-04, el resumen
+/// no). PURO.
+List<Map<String, dynamic>> ventasParaFranjaDelDia(
+  List<Map<String, dynamic>> ventas, {
+  required bool esDueno,
+  required Set<int> protegidosIds,
+}) {
+  if (esDueno) return ventas;
+  return [
+    for (final v in ventas)
+      if (!protegidosIds
+          .contains(parseIdClienteServicio(v['cliente_id'])))
+        v,
+  ];
+}
+
+/// 1.39 (Argón M3A-04): la comisión que la confirmación de
+/// la venta MÚLTIPLE enseña — la misma regla A5 del
+/// payload: 0 si el dueño vende lo suyo o si es Casa; la
+/// base en el resto. Antes la múltiple ni pasaba
+/// comisionUnitaria al confirmar y el diálogo pintaba 0
+/// mientras el payload aplicaba el default de 50. PURO.
+double comisionMostradaVentaMultiple({
+  required bool esDueno,
+  required int? vendedorSel,
+  required int? miTid,
+  required bool esCasa,
+  required double comisionBase,
+}) {
+  if (esCasa) return 0;
+  if (esDueno && vendedorSel == miTid) return 0;
+  return comisionBase;
+}
+
+/// 1.39 (Argón M3A-10b): reconcilia la selección de pomo
+/// con la lista viva: conserva la elegida si sigue activa;
+/// si no (o si aún no hay), el dueño cae a su principal y
+/// el resto al primero; null sin pomos. Antes la selección
+/// solo se fijaba la primera vez y un pomo desactivado
+/// seguía siendo el de venta con el selector pintando otro.
+/// PURO.
+int? pomoSeleccionadoEntre(
+  List<Map<String, dynamic>> pomos,
+  int? seleccion, {
+  required bool esDueno,
+}) {
+  if (pomos.isEmpty) return null;
+  int? idDe(Map<String, dynamic> p) => (p['id'] as num?)?.toInt();
+  if (seleccion != null && pomos.any((p) => idDe(p) == seleccion)) {
+    return seleccion;
+  }
+  if (esDueno) {
+    for (final p in pomos) {
+      if ((p['es_principal'] as num?)?.toInt() == 1) return idDe(p);
+    }
+  }
+  return idDe(pomos.first);
+}
+
 class ServiciosScreen extends StatefulWidget {
   /// Ítem 5 (post-1.8.0): el speed dial de Home abre la pantalla ya
   /// posicionada en un tipo de venta ('dosis_sin_agua' |
@@ -362,6 +425,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       fechaIso: hoy,
       nombresCliente: nombresCliente,
       personas: personas,
+      // 1.39 (Argón M3A-07b): autor de respaldo de las ops
+      // sin telegram_id sellado = el usuario de este
+      // dispositivo (paridad S-4).
+      tidSesion: tid,
     ).where(visibleParaMi).toList();
     // Las de la cola van primero: son las más recientes.
     final ventasHoy = [...enCola, ...deHoy];
@@ -404,16 +471,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       _miTid = tid;
       _agua = agua;
       _misPomos = pomos;
-      if (_pomoSel == null && pomos.isNotEmpty) {
-        // El dueño vende del principal por defecto; el entrenador
-        // solo tiene su pomo.
-        final principal = pomos.where(
-            (l) => (l['es_principal'] as num?)?.toInt() == 1).toList();
-        _pomoSel = ((auth.isOwner && principal.isNotEmpty
-                    ? principal.first
-                    : pomos.first)['id'] as num?)
-                ?.toInt();
-      }
+      // 1.39 (Argón M3A-10b): la selección se RECONCILIA en
+      // cada carga, no solo la primera: si el pomo elegido
+      // dejó de estar activo, se cae al principal del dueño
+      // (o al primero) en vez de seguir vendiendo del pomo
+      // inactivo con el selector pintando otro.
+      _pomoSel = pomoSeleccionadoEntre(pomos, _pomoSel,
+          esDueno: auth.isOwner);
       _cuadre = cuadre;
       _cuadreGym = cuadreGym;
       _ventasHoy = ventasHoy;
@@ -686,7 +750,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // (1.36 H-A2 136-731) sin método activo para el tipo, la
     // venta no se abre: antes caía a 'efectivo' de respaldo y
     // la op nacía condenada a rebotar en el servidor.
-    if (primerMetodoServicioActivo(_ajustes, tipo) == null) {
+    // 1.39 (Argón M3A-03c): el corte NO aplica al dueño — su
+    // Consumo Casa no cobra y no depende de los métodos (el
+    // diálogo ya sabe trabajar sin métodos activos y deja
+    // confirmar la Casa); para el entrenador el corte sigue.
+    if (!_esDueno &&
+        primerMetodoServicioActivo(_ajustes, tipo) == null) {
       _aviso(
           'No hay ningún método de pago activo para este '
           'servicio: actívalo en los precios de Servicios.',
@@ -763,18 +832,18 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       context,
       tipo: 'venta_servicio',
       coincide: (p) =>
-          // Argón Servicios #8: entre dosis (ración/combo) SÍ
-          // avisa aunque cambie el subtipo; y sin cliente
-          // identificado no avisa (dos personas distintas «Sin
-          // identificar» seguidas son comercio normal, y el
-          // aviso constante entrena a ignorarlo).
-          (tipo.startsWith('dosis')
-              ? '${p['tipo']}'.startsWith('dosis')
-              : '${p['tipo']}' == tipo) &&
-          (p['cantidad'] as num?)?.toInt() == cantidad &&
-          cidServ != null &&
-          (p['cliente_id'] as num?)?.toInt() == cidServ &&
-          (p['casa'] == true) == casaServ,
+          // Argón Servicios #8 + 1.39 (Argón M3A-08): el
+          // predicado puro pareceDuplicadaVentaSimple — entre
+          // dosis avisa aunque cambie el subtipo; sin cliente
+          // no avisa (comercio normal) SALVO el Consumo Casa
+          // del dueño, que no lleva cliente; y entre dosis
+          // con cantidad > 1 no exige igualdad exacta (una
+          // múltiple mixta previa deja ops parciales).
+          pareceDuplicadaVentaSimple(p,
+              tipo: tipo,
+              cantidad: cantidad,
+              clienteId: cidServ,
+              casa: casaServ),
       descripcion: 'una venta de '
           '${tipo == 'dosis_sin_agua' ? 'dosis' : tipo == 'dosis_con_agua' ? 'dosis con agua' : tipo == 'agua_suelta' ? 'agua' : 'servicio'}'
           ' x$cantidad',
@@ -834,7 +903,11 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       // cliente con Cuenta a la Casa lleva comisión y
       // responsable como cualquier venta; solo el consumo
       // propio del dueño (paraDuenoCasa) los omite.
+      // 1.39 (Argón M3A-01): el agua suelta jamás lleva
+      // comisión editable (regla A5): sin override posible
+      // desde el formulario, como ya impone el payload.
       final comisionForm = _esDueno &&
+              tipo != 'agua_suelta' &&
               vendedorSel != _miTid &&
               !paraDuenoCasa
           ? (double.tryParse(
@@ -913,7 +986,11 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               'pomo_id': tipo == 'agua_suelta'
                   ? null
                   : (pomoVenta!['id'] as num).toInt(),
-              'cliente_id': (cliente?['id'] as num?)?.toInt(),
+              // 1.39 (Argón M3A-09a): «Otra igual» es para el
+              // SIGUIENTE cliente del mostrador: el
+              // descriptor nunca arrastra al comprador
+              // anterior (la repetición ya tolera el null).
+              'cliente_id': null,
               // Rectificación 2026-11-23: la venta a un
               // cliente Casa ya es una venta normal cobrada;
               // el descriptor de repetición nunca nace Casa
@@ -1148,8 +1225,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               cliente == null ? '' : subtituloClienteVenta(cliente!);
           // 1.15 V7: esCasaCliente identifica al cliente con
           // cuenta_casa=1 (solo alimenta el distintivo).
-          final esCasaCliente = cliente != null &&
-              (cliente!['cuenta_casa'] as num?)?.toInt() == 1;
+          // 1.39 (Argón M3A-06): cuenta_casa puede venir
+          // bool/texto según la serialización — el punto
+          // tolerante único es LocalDb.cuentaCasaDe (un cast
+          // duro reventaba el diálogo entero).
+          final esCasaCliente =
+              cliente != null && LocalDb.cuentaCasaDe(cliente!);
           // Rectificación de Jc (2026-11-23): total/comisión
           // cero y método omitido SOLO en el consumo propio
           // del dueño; al cliente con Cuenta a la Casa se le
@@ -1194,10 +1275,17 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             // dueño (su pomo), la comisión real es 0 y el
             // diálogo lo muestra así; desde el pomo de un
             // entrenador, la comisión estándar es la suya.
-            comisionUnitaria:
-                (vendedorSel == _miTid || esCasa)
-                    ? 0
-                    : (_precios?.comision ?? 50),
+            // 1.39 (Argón M3A-04): la comisión mostrada sigue
+            // la regla A5 del payload vía el helper puro — el
+            // entrenador vendiendo lo suyo veía 0 aquí y el
+            // payload cobraba 50 (la condición vieja no
+            // exigía ser dueño).
+            comisionUnitaria: comisionMostradaVentaMultiple(
+                esDueno: _esDueno,
+                vendedorSel: vendedorSel,
+                miTid: _miTid,
+                esCasa: esCasa,
+                comisionBase: _precios?.comision ?? 50),
           );
           final total = resumen.total;
           final comision = resumen.comision;
@@ -1501,13 +1589,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       context,
       tipo: 'venta_servicio',
       coincide: (p) =>
-          // Argón Servicios #8: sin cliente identificado no se
-          // avisa (grupos «Sin identificar» seguidos son
-          // legítimos y el aviso perdería fuerza).
-          cidMult != null &&
-          '${p['tipo']}'.startsWith('dosis') &&
-          (p['cliente_id'] as num?)?.toInt() == cidMult &&
-          (p['casa'] == true) == esCasa,
+          // Argón Servicios #8 + 1.39 (Argón M3A-08): el
+          // predicado puro pareceDuplicadaVentaMultiple —
+          // sin cliente no se avisa (grupos «Sin
+          // identificar» seguidos son legítimos), SALVO el
+          // Consumo Casa del dueño, que no lleva cliente.
+          pareceDuplicadaVentaMultiple(p,
+              clienteId: cidMult, casa: esCasa),
       descripcion: 'una venta de dosis a este cliente',
     );
     if (!sigueMult) return;
@@ -1566,7 +1654,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               'pomos_m': m,
               'metodo': metodo,
               'pomo_id': (pomoFinal['id'] as num).toInt(),
-              'cliente_id': (cliente?['id'] as num?)?.toInt(),
+              // 1.39 (Argón M3A-09a): como en el flujo
+              // simple, el descriptor no arrastra cliente.
+              'cliente_id': null,
               'casa': esCasa,
               // ARG136-12: roles de la venta, como en el
               // flujo simple.
@@ -1776,9 +1866,13 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   /// resumen puro sigue calculándolo para quien lo
   /// necesite como dato, no como franja.
   Widget _franjaDelDia() {
-    final (dosis, efectivo, _) =
-        resumenFranjaDelDia(_ventasHoy);
-    final texto = _ventasHoy.isEmpty
+    // 1.39 (Argón M3A-07a): el resumen corre sobre las
+    // ventas visibles para quien mira — el entrenador no
+    // suma en su franja el importe de los protegidos.
+    final visibles = ventasParaFranjaDelDia(_ventasHoy,
+        esDueno: _esDueno, protegidosIds: _protegidosVentasIds);
+    final (dosis, efectivo, _) = resumenFranjaDelDia(visibles);
+    final texto = visibles.isEmpty
         ? 'Hoy: sin ventas todavía'
         : 'Hoy: $dosis dosis · ${fmtMonto(efectivo)} CUP en efectivo';
     return Tarjeta(
@@ -2400,8 +2494,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     if (_precios == null) return const SizedBox.shrink();
     // Ítem 7: la etiqueta muestra el precio del primer método
     // habilitado del producto (el que el formulario preselecciona).
-    double precioDe(String tipo) => precioServicioMetodo(_ajustes,
-        tipo, primerMetodoServicioActivo(_ajustes, tipo) ?? 'efectivo');
+    // 1.39 (Argón M3A-03c): el precio del botón es el del
+    // primer método activo CON precio (helper puro
+    // precioBotonVentaServicio), no el del primer método
+    // activo a secas.
+    double precioDe(String tipo) =>
+        precioBotonVentaServicio(_ajustes, tipo);
     Widget boton(String tipo, String etiqueta, double precio,
         IconData icono, Color color,
         {bool grande = false,
@@ -2571,10 +2669,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         // aquí — sin ningún método con precio fijado no se
         // abre (antes el fallo se descubría recién al cobrar).
         Builder(builder: (context) {
+          // 1.39 (Argón M3A-03c): la venta múltiple solo
+          // vende dosis — el agua suelta con precio ya no
+          // la habilita sola.
           final hayConPrecio = [
             'dosis_sin_agua',
             'dosis_con_agua',
-            'agua_suelta',
           ].any((t) =>
               primerMetodoServicioActivo(_ajustes, t) != null &&
               precioDe(t) > 0);
@@ -3126,8 +3226,9 @@ class _DialogoClienteState extends State<_DialogoCliente> {
                       itemCount: filtrados.length,
                       itemBuilder: (_, i) {
                         final c = filtrados[i];
-                        final casa =
-                            (c['cuenta_casa'] as num?)?.toInt() == 1;
+                        // 1.39 (Argón M3A-06): tolerante
+                        // vía LocalDb.cuentaCasaDe.
+                        final casa = LocalDb.cuentaCasaDe(c);
                         final sub = subtituloClienteVenta(c);
                         // Cliente protegido (2026-10-26, A3):
                         // solo nombre y candado (sin subtítulo con
@@ -3353,8 +3454,9 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
 
   @override
   Widget build(BuildContext context) {
-    final esCasaCliente = cliente != null &&
-        (cliente!['cuenta_casa'] as num?)?.toInt() == 1;
+    // 1.39 (Argón M3A-06): tolerante vía LocalDb.cuentaCasaDe.
+    final esCasaCliente =
+        cliente != null && LocalDb.cuentaCasaDe(cliente!);
     // 1.14 (D14): carnet + edad del elegido, para verificar
     // antes de confirmar la venta.
     final subCliente =
@@ -3543,22 +3645,28 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                   ),
                 ],
               ),
+              // 1.39 (Argón M3A-01): para el agua suelta el
+              // campo de comisión ni se ofrece — su comisión
+              // es 0 por regla (A5), no un dato editable.
               if (vendedorSel != _miTid) ...[
-                TextField(
-                  controller: comisionCtrl,
-                  keyboardType: const TextInputType
-                      .numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                      labelText: 'Comisión para '
-                          '${_personas[vendedorSel] ?? 'el entrenador'} (CUP)'),
-                ),
-                if (errorComision.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppEspacio.xs),
-                    child: Text(errorComision,
-                        style: AppTexto.secundario.copyWith(
-                            color: AppColores.error)),
+                if (tipo != 'agua_suelta') ...[
+                  TextField(
+                    controller: comisionCtrl,
+                    keyboardType: const TextInputType
+                        .numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                        labelText: 'Comisión para '
+                            '${_personas[vendedorSel] ?? 'el entrenador'} (CUP)'),
                   ),
+                  if (errorComision.isNotEmpty)
+                    Padding(
+                      padding:
+                          const EdgeInsets.only(top: AppEspacio.xs),
+                      child: Text(errorComision,
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.error)),
+                    ),
+                ],
               ],
               if (metodo == 'efectivo' &&
                   vendedorSel != _miTid)
@@ -3634,7 +3742,10 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                   // vacía, no numérica, negativa o mayor
                   // que el precio → error visible aquí,
                   // sin encolar nada.
+                  // 1.39 (Argón M3A-01): el agua no valida
+                  // comisión (no tiene: es 0 por regla A5).
                   if (_esDueno &&
+                      tipo != 'agua_suelta' &&
                       vendedorSel != _miTid &&
                       !esCasa) {
                     final c = double.tryParse(comisionCtrl.text
