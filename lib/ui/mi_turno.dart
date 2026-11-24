@@ -667,7 +667,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
     if (v != null && _cerrado) {
       return '$nombreV · cerrado';
     }
+    // 1.39 (Argón M5-09): el estado no_cerrado y el abierto
+    // con su hora de cierre ya pasada se DICEN «sin
+    // cerrar» en el chip — antes el chip callaba el estado
+    // no_cerrado y el abierto vencido se leía «abierto»
+    // como si nada.
+    if (v != null && estadoV == 'no_cerrado') {
+      return '$nombreV · sin cerrar';
+    }
     if (v != null && estadoV.startsWith('abierto')) {
+      if (turnoSinCerrarPasadaSuHora(v, ahoraHabana())) {
+        return '$nombreV · sin cerrar';
+      }
       return '$nombreV · abierto';
     }
     final base = _turnoActual();
@@ -1222,6 +1233,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
   /// elemento de la lista: la acción de salida del
   /// entrenador quedaba tras todo el scroll).
   /// v1.1.1: cierre real por turno, sin requerir pagos diarios.
+  /// Franja en minúsculas para el botón de cerrado: la del
+  /// turno visible si la trae (mismo switch que el chip);
+  /// si no, la del reloj.
+  String _franjaBotonCierre() {
+    final t = '${_turnoVisible?['turno'] ?? ''}';
+    return switch (t) {
+      'manana' => 'turno de mañana',
+      'tarde' => 'turno de tarde',
+      _ => _turnoActual().toLowerCase(),
+    };
+  }
+
   Widget _botonCierreTurno() {
     return SizedBox(
       width: double.infinity,
@@ -1229,8 +1252,12 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
           ? OutlinedButton.icon(
               icon: const Icon(Icons.check_circle_rounded,
                   color: AppColores.exito),
+              // 1.39 (Argón M5-09): la franja del botón sale
+              // del turno VISIBLE (el que se cerró), no del
+              // reloj: cruzada la franja, el botón nombraba
+              // la franja siguiente.
               label: Text(
-                  'Turno cerrado (${_turnoActual().toLowerCase()})'),
+                  'Turno cerrado (${_franjaBotonCierre()})'),
               // 1.15-turnos (#3): un turno cerrado no se
               // vuelve a cerrar (botón deshabilitado).
               onPressed: null,

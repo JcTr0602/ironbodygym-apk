@@ -1093,6 +1093,21 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                                     '(${v['turno'] ?? ''}).',
                                     style: AppTexto.cuerpo,
                                   ),
+                                  // 1.39 (Argón M5-09): abierto
+                                  // con su hora de cierre ya
+                                  // pasada = sin cerrar, y la
+                                  // tarjeta lo AVISA (el botón
+                                  // de cerrar ya vive aquí).
+                                  if (turnoSinCerrarPasadaSuHora(
+                                      v, ahoraHabana()))
+                                    Text(
+                                      'Sin cerrar: ya pasó la hora '
+                                      'de cierre de su franja.',
+                                      style: AppTexto.cuerpo.copyWith(
+                                          color:
+                                              AppColores.alertaTexto(
+                                                  context)),
+                                    ),
                                   if (cubre.isNotEmpty)
                                     Text(
                                       'Cubres a $cubre.',
