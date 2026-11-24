@@ -94,6 +94,41 @@ String? nombreDeDetalleActividad(String det) {
   return seg;
 }
 
+/// 1.39 (Hydrogen H1-06): el actor VISIBLE de una op de la
+/// cola al fusionarla en Actividad. Orden: la firma de
+/// texto manda; después el directorio de cuentas; después,
+/// si el telegram_id estampado es EL DE LA SESIÓN ABIERTA,
+/// el nombre de la sesión — una op PROPIA sin firma de
+/// texto cuyo id aún no está en el directorio (la meta
+/// usuarios_apk se puebla con el uso) NO es «Otra cuenta»;
+/// solo un id ajeno y desconocido cae en «Otra cuenta», y
+/// sin id no hay actor. La coincidencia es por el ID
+/// numérico estampado en la op, nunca por el nombre: no
+/// toca la guarda de G11-01 (un tocayo no hereda la
+/// identidad de otro).
+String actorVisibleDeOpEnCola({
+  required String? firmaTexto,
+  required int? tidOp,
+  required Map<int, String> nombresPorTid,
+  required int? miTelegramId,
+  required String miNombre,
+}) {
+  if (firmaTexto != null && firmaTexto.isNotEmpty) {
+    return firmaTexto;
+  }
+  if (tidOp == null) return '';
+  final delDirectorio = nombresPorTid[tidOp];
+  if (delDirectorio != null && delDirectorio.isNotEmpty) {
+    return delDirectorio;
+  }
+  if (miTelegramId != null &&
+      tidOp == miTelegramId &&
+      miNombre.isNotEmpty) {
+    return miNombre;
+  }
+  return 'Otra cuenta';
+}
+
 /// Categoría de la actividad según la acción (top-level testeable;
 /// [_ActividadScreenState._categoriaDe] delega aquí).
 String categoriaActividad(String accion) {
@@ -742,9 +777,16 @@ class _ActividadScreenState extends State<ActividadScreen> {
         } catch (_) {}
         final firmaTexto = actorFirmaDeOp(op);
         final tidOp = actorIdColumnaDeOp(op) ?? actorIdNumericoDeOp(op);
-        final actor = firmaTexto ??
-            (tidOp != null ? nombresPorTid[tidOp] : null) ??
-            (tidOp != null ? 'Otra cuenta' : '');
+        // 1.39 (Hydrogen H1-06): si el id es el de la
+        // sesión abierta, el actor soy yo aunque el
+        // directorio aún no tenga mi nombre.
+        final actor = actorVisibleDeOpEnCola(
+          firmaTexto: firmaTexto,
+          tidOp: tidOp,
+          nombresPorTid: nombresPorTid,
+          miTelegramId: AuthService().telegramId,
+          miNombre: AuthService().displayName,
+        );
         final cup = await montoCobradoCupOp(op);
         final usd = montoCobradoUsdOp(op);
         lista.add({
