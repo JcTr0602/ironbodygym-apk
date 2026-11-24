@@ -47,8 +47,18 @@ class TarjetaMedidas extends StatefulWidget {
   /// completos por apertura era el coste de R3M4-H6.
   final List<Map<String, dynamic>>? medidasIniciales;
 
+  /// 1.39 (Argón M2-14): aviso de que se registró una
+  /// medida nueva. La ficha lo usa para recargar su
+  /// propio estado (la tarjeta «Última medida» y el chip
+  /// «Sin mediciones» de «Qué le falta» son estado de la
+  /// ficha y quedaban viejos hasta salir y volver).
+  final VoidCallback? onMedidaRegistrada;
+
   const TarjetaMedidas(
-      {super.key, required this.clienteId, this.medidasIniciales});
+      {super.key,
+      required this.clienteId,
+      this.medidasIniciales,
+      this.onMedidaRegistrada});
 
   @override
   State<TarjetaMedidas> createState() => _TarjetaMedidasState();
@@ -219,6 +229,9 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
       await registrarMedicionCliente(
           clienteId: widget.clienteId, medidas: medidas);
       await _cargar();
+      // 1.39 (Argón M2-14): la ficha se entera del
+      // registro para refrescar su resumen y sus chips.
+      widget.onMedidaRegistrada?.call();
       if (mounted) {
         if (descartadas.isEmpty) {
           mostrarSnack(context, 'Medida registrada.', significado: SignificadoChip.exito);
