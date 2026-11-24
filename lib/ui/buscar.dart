@@ -176,12 +176,22 @@ class _BuscarScreenState extends State<BuscarScreen>
         // padrón ofrecido: con sesión del banco solo
         // pasan los de prueba (filtro de pintura; el
         // guardado en prefs no se toca).
+        // 1.39 (G1-11, nº78 del consolidado): ni ELIMINADOS
+        // (clientePorId resuelve la fila del espejo aunque su
+        // estado sea 'eliminado') ni PROTEGIDOS para el
+        // no-dueño — la clave de prefs es compartida entre
+        // sesiones del mismo teléfono y el reciente del dueño
+        // reaparecía en la del entrenador. Filtro de pintura:
+        // el guardado no se toca.
         _recientes = padronOfrecibleBanco(
           [
             for (final s in ids)
               if (porId[int.tryParse(s)] != null)
                 porId[int.tryParse(s)]!,
-          ],
+          ]
+              .where((c) =>
+                  !LocalDb.esEliminadoDe(c) && !esVistaProtegida(c))
+              .toList(),
           sesionBanco: AuthService().esSesionBanco,
         );
       });

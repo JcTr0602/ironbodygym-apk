@@ -126,7 +126,13 @@ List<String> recientesClientesVisiblesLupa(List<String> recientes,
   return recientes.where((r) {
     if (!r.startsWith('cliente:')) return false;
     final c = porId[r.substring(8)];
-    return c != null && !esVistaProtegida(c, esDueno: esDueno);
+    // 1.39 (G1-11, nº78 del consolidado): el ELIMINADO tampoco
+    // se pinta — su fila del espejo sobrevive (sostiene pagos
+    // anónimos) y el reciente lo resucitaba en la Lupa para
+    // cualquier rol, dueño incluido.
+    return c != null &&
+        !LocalDb.esEliminadoDe(c) &&
+        !esVistaProtegida(c, esDueno: esDueno);
   }).toList();
 }
 
