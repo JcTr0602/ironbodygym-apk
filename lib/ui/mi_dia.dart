@@ -96,10 +96,15 @@ class _MiDiaScreenState extends State<MiDiaScreen> {
 
   /// v1.3.6 (Argón): telegramId del entrenador actual, o null si es el
   /// dueño (ve todo). Se normaliza para comparar contra registrado_por.
+  /// 1.39 (G10-04, nº 26): si NO es el dueño y la sesión no trae
+  /// telegram_id, el filtro es el centinela -1 (sin resultados),
+  /// NUNCA null: los consumidores tratan null como «sin filtro»
+  /// y un entrenador sin identidad veía la vista global del dueño
+  /// (recaudación total, cobros de todos, cierres del mes).
   int? get _filtroEntrenador {
     final auth = AuthService();
     if (auth.isOwner) return null;
-    return LocalDb.normalizarTelegramId(auth.telegramId);
+    return LocalDb.normalizarTelegramId(auth.telegramId) ?? -1;
   }
 
   Future<void> _cargar() async {
