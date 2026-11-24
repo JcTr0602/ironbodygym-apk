@@ -403,8 +403,13 @@ class _InscribirScreenState extends State<InscribirScreen> {
       // Autoauditoría 1.22 #2 (clase N-2): NaN no es <= 0 y
       // pasaba la validación de «días y monto válidos» hasta el
       // payload de la inscripción (JSON no codifica NaN).
-      final v = double.tryParse(_monto.text.trim().replaceAll(',', '.'));
-      return (v != null && v.isFinite) ? v : 0;
+      // 1.39 (G2-04): parseo de la casa (parseMontoEditable):
+      // «1.500» son mil quinientos (punto de miles), no 1,5;
+      // lo ilegible cae a 0 y el guardado lo rechaza con el
+      // aviso «Indica días y monto válidos» — no pasa en
+      // silencio.
+      final v = parseMontoEditable(_monto.text);
+      return v ?? 0;
     }
     // v1.2.2: menores pagan precio reducido
     // v1.3.9 (Bug 2, Argón): respetar el método de pago elegido —

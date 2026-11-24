@@ -615,6 +615,15 @@ String? errorValidacionTarifaEspecial({
   final tr = _parseMonto(transfer);
   if (nombre.trim().isEmpty) {
     return 'Falta el nombre de la tarifa.';
+  } else if (_montoIlegible(efectivo)) {
+    // 1.39 (G2-04): un monto escrito que no se entiende NO se
+    // guarda como «sin especial» en silencio (eso borraba la
+    // tarifa buena al editar): es error visible.
+    return 'El monto en efectivo no se entiende: escribe el '
+        'número (ej. 1.500) o déjalo vacío.';
+  } else if (_montoIlegible(transfer)) {
+    return 'El monto por transferencia no se entiende: '
+        'escribe el número (ej. 1.500) o déjalo vacío.';
   } else if (ef == null && tr == null) {
     return 'Pon al menos un monto (efectivo o transferencia).';
   } else if ((ef != null && ef <= 0) || (tr != null && tr <= 0)) {
@@ -650,6 +659,11 @@ String? campoErrorTarifaEspecial({
   final ef = _parseMonto(efectivo);
   final tr = _parseMonto(transfer);
   if (nombre.trim().isEmpty) return 'nombre';
+  // 1.39 (G2-04): monto ilegible = campo 'montos', como el
+  // resto de errores de monto.
+  if (_montoIlegible(efectivo) || _montoIlegible(transfer)) {
+    return 'montos';
+  }
   if (ef == null && tr == null) return 'montos';
   if ((ef != null && ef <= 0) || (tr != null && tr <= 0)) {
     return 'montos';
@@ -1040,14 +1054,26 @@ class _DialogoFormularioTarifaState
 }
 
 double? _parseMonto(String raw) {
-  final t = raw.trim().replaceAll(',', '.');
-  if (t.isEmpty) return null;
-  // Autoauditoría 1.22 #2 (clase N-2): un monto no finito no es
-  // un monto (NaN pasaba la validación <= 0 de la tarifa y
-  // viajaba en su payload).
-  final v = double.tryParse(t);
-  return (v != null && v.isFinite) ? v : null;
+  if (raw.trim().isEmpty) return null;
+  // 1.39 (G2-04): el parseo es el de la casa
+  // (parseMontoEditable, negocio.dart): el punto agrupa
+  // MILES y la coma es el decimal — «1.500» vale 1500, no
+  // 1,5 CUP como salía del reemplazo ciego de comas por
+  // puntos. Vacío = «sin especial» (legítimo); un texto no
+  // vacío que no parsea devuelve null aquí, pero la
+  // validación lo distingue y lo avisa (ver
+  // errorValidacionTarifaEspecial): nunca se guarda como
+  // «sin especial» en silencio.
+  // Autoauditoría 1.22 #2 (clase N-2): un monto no finito no
+  // es un monto (parseMontoEditable ya lo exige).
+  return parseMontoEditable(raw);
 }
+
+/// 1.39 (G2-04): ¿el texto de un monto trae algo escrito que
+/// no se puede interpretar? Vacío no es ilegible: es «sin
+/// especial», una decisión legítima del dueño.
+bool _montoIlegible(String raw) =>
+    raw.trim().isNotEmpty && _parseMonto(raw) == null;
 
 String _num(double v) =>
     v == v.roundToDouble() ? '${v.toInt()}' : '$v';
