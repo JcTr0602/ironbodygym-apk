@@ -1976,51 +1976,12 @@ class _ColaScreenState extends State<ColaScreen> {
     }
   }
 
-  /// A-03 (1.21): tarjeta de comprobantes de pago cuya subida
-  /// quedó en 'error' (espejo de la de fotos de incidencias).
-  Widget _tarjetaComprobantesError(BuildContext context) {
-    final total = _compError.length;
-    return Tarjeta(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.receipt_long_rounded,
-                  size: 24, color: AppColores.error),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Comprobantes de pago sin subir',
-                    style: AppTexto.subtitulo),
-              ),
-              ContadorBadge(numero: total),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            total == 1
-                ? 'Un comprobante de transferencia no se pudo '
-                    'subir. Se reintentan solo los que aún tienen '
-                    'el archivo en este teléfono.'
-                : '$total comprobantes de transferencia no se '
-                    'pudieron subir. Se reintentan solo los que '
-                    'aún tienen el archivo en este teléfono.',
-            style: AppTexto.secundario,
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Reintentar'),
-              onPressed:
-                  _reintentandoComp ? null : _reintentarComprobantes,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // 1.39 (GD-07): fuera la tarjeta de comprobantes en
+  // error que vivía en el pliegue (A-03): duplicaba las
+  // filas de «Qué falló» (_filaComprobanteFallido, con su
+  // mismo _reintentarComprobantes por fila). Los
+  // comprobantes en error se listan y se resuelven SOLO
+  // en «Qué falló».
 
   Future<void> _sincronizar() async {
     setState(() {
@@ -2155,9 +2116,15 @@ class _ColaScreenState extends State<ColaScreen> {
             if (_fotosError > 0) ...[
               const SizedBox(height: 4),
               Text(
+                // 1.39 (GD-07): la referencia direccional
+                // decía «en «Fotos», aquí abajo» cuando la
+                // tarjeta de Fotos está ARRIBA de este
+                // pliegue; y desde GD-07 las fotos en error
+                // viven en «Qué falló», que también está
+                // arriba.
                 '⚠️ $_fotosError '
                 '${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} al subir — '
-                'míralas en «Fotos», aquí abajo.',
+                'míralas en «Qué falló», aquí arriba.',
                 style: AppTexto.cuerpo,
               ),
             ],
@@ -2724,16 +2691,22 @@ class _ColaScreenState extends State<ColaScreen> {
   /// Muestra cada foto pendiente: miniatura, entidad, cuándo se solicitó,
   /// intentos, error exacto, y botones para reintentar una o todas.
   Widget _tarjetaFotos(BuildContext context) {
-    final total = _fotosPendientes + _fotosSubiendo + _fotosError;
-    final hayError = _fotosError > 0;
+    // 1.39 (GD-07): esta tarjeta es la cola de trabajo de
+    // fotos (pendientes y subiendo). Las fotos en ERROR
+    // ya no cuentan ni se listan aquí: viven solo en
+    // «Qué falló» (_filaFotoGrupo con estado error), que
+    // es donde se deciden — contarlas también aquí las
+    // presentaba dos veces.
+    final total = _fotosPendientes + _fotosSubiendo;
+    final gruposVisibles = _fotosGrupos
+        .where((g) => g.estadoConjunto != 'error')
+        .toList();
     // 1.37 (D-03): el estado sin verificar no es verde ni
     // ámbar: neutro, como lo pinta salud_sync para lo no
     // leído.
     final color = _fotosSinVerificar
         ? AppColores.textoSecundario(context)
-        : (hayError
-            ? AppColores.error
-            : (total > 0 ? AppColores.alerta : AppColores.exito));
+        : (total > 0 ? AppColores.alerta : AppColores.exito);
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2765,11 +2738,12 @@ class _ColaScreenState extends State<ColaScreen> {
                     borderRadius: BorderRadius.circular(AppRadio.md),
                   ),
                   child: Text(
-                    // 1.35 (SP-06): la pastilla también cuenta
-                    // las fotos CON ERROR (antes una foto
-                    // fallida desaparecía del titular y solo
-                    // salía en una línea con la tarjeta
-                    // plegada).
+                    // 1.35 (SP-06): la pastilla contaba
+                    // también las fotos CON ERROR; 1.39
+                    // (GD-07) lo revierte a propósito: la
+                    // foto fallida vive en «Qué falló» con
+                    // su motivo y su acción, y contarla
+                    // aquí la presentaba dos veces.
                     // 1.37 (D-03): con el filtro de protegidos
                     // caído, el total 0 es NO LEÍDO, no «sin
                     // fotos»: la pastilla pinta el neutro
@@ -2782,8 +2756,7 @@ class _ColaScreenState extends State<ColaScreen> {
                         : (total == 0
                             ? 'Al día'
                             : '$_fotosPendientes pendientes · '
-                                '$_fotosSubiendo subiendo'
-                                '${hayError ? ' · $_fotosError con error' : ''}'),
+                                '$_fotosSubiendo subiendo'),
                     style: AppTexto.metadato.copyWith(color: color, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -2797,23 +2770,26 @@ class _ColaScreenState extends State<ColaScreen> {
               ],
             ),
           ),
-          if (_fotosExpandido && _fotosGrupos.isNotEmpty) ...[
+          if (_fotosExpandido && gruposVisibles.isNotEmpty) ...[
             const SizedBox(height: 8),
             const Divider(height: 1),
             // 1.35 (CAMPO-9): una fila por FOTO (grupo de
             // variantes), no una por variante.
+            // 1.39 (GD-07): solo los grupos que NO están
+            // en error (gruposVisibles): los de error se
+            // listan en «Qué falló».
             for (final g in (_fotosMostrarTodas
-                ? _fotosGrupos
-                : _fotosGrupos.take(12).toList()))
+                ? gruposVisibles
+                : gruposVisibles.take(12).toList()))
               _filaFotoGrupo(context, g),
-            if (!_fotosMostrarTodas && _fotosGrupos.length > 12)
+            if (!_fotosMostrarTodas && gruposVisibles.length > 12)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: () =>
                       setState(() => _fotosMostrarTodas = true),
                   child: Text(
-                      'Ver las ${_fotosGrupos.length - 12} restantes'),
+                      'Ver las ${gruposVisibles.length - 12} restantes'),
                 ),
               ),
             const SizedBox(height: 8),
@@ -2826,13 +2802,10 @@ class _ColaScreenState extends State<ColaScreen> {
               ),
             ),
           ],
-          if (hayError && !_fotosExpandido) ...[
-            const SizedBox(height: 8),
-            Text(
-              '$_fotosError ${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} — toca para ver detalle',
-              style: AppTexto.secundario.copyWith(color: AppColores.error),
-            ),
-          ],
+          // 1.39 (GD-07): fuera la línea «N fotos
+          // fallaron — toca para ver detalle»: las fotos
+          // en error ya no se anuncian en esta tarjeta
+          // (su sitio es «Qué falló»).
           // 1.37 (D-03): la señal y la salida del estado
           // no-leído, con la misma anatomía de la línea de
           // error de arriba.
@@ -2849,66 +2822,12 @@ class _ColaScreenState extends State<ColaScreen> {
     );
   }
 
-  /// H-12 (1.20): tarjeta de fotos de incidencias que agotaron
-  /// sus intentos. Distingue las recuperables (el archivo sigue
-  /// en el teléfono) de las perdidas (sin archivo: ningún
-  /// reintento las puede subir desde aquí).
-  Widget _tarjetaFotosIncidencias(BuildContext context) {
-    final total = _fotosIncError.length;
-    final recuperables =
-        _fotosIncError.where((f) => f['recuperable'] == true).length;
-    final perdidas = total - recuperables;
-    return Tarjeta(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.report_problem_rounded,
-                  size: 24, color: AppColores.error),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Fotos de incidencias sin subir',
-                    style: AppTexto.subtitulo),
-              ),
-              ContadorBadge(numero: total),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            recuperables > 0
-                ? '$recuperables ${recuperables == 1 ? 'foto agotó' : 'fotos agotaron'} '
-                    'sus intentos de subida y ${recuperables == 1 ? 'puede' : 'pueden'} '
-                    'reintentarse.'
-                : 'Ninguna se puede reintentar desde este teléfono.',
-            style: AppTexto.secundario,
-          ),
-          if (perdidas > 0) ...[
-            const SizedBox(height: 4),
-            Text(
-              '$perdidas ${perdidas == 1 ? 'foto ya no tiene' : 'fotos ya no tienen'} '
-                  'el archivo en este teléfono: no ${perdidas == 1 ? 'es recuperable' : 'son recuperables'}.',
-              style: AppTexto.secundario
-                  .copyWith(color: AppColores.error),
-            ),
-          ],
-          if (recuperables > 0) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Reintentar'),
-                onPressed: _reintentandoFotosInc
-                    ? null
-                    : _reintentarFotosIncidencias,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  // 1.39 (GD-07): fuera la tarjeta de fotos de
+  // incidencias en error (H-12): duplicaba las filas de
+  // «Qué falló» (_filaFotoIncidenciaFallida, con su
+  // motivo y su acción por fila). Esas fotos se listan y
+  // se resuelven SOLO en «Qué falló»; su reintento
+  // (_reintentarFotosIncidencias) sigue vivo desde allí.
 
   /// 1.35 (CAMPO-9): fila de UNA foto (su grupo de
   /// variantes): miniatura, identificación por su cliente,
@@ -4680,13 +4599,18 @@ class _ColaScreenState extends State<ColaScreen> {
             // no un bloque auxiliar: dentro del pliegue sus
             // filas quedaban tras dos pliegues, inalcanzables.
             // v1.2.9+46 (Gemini): visibilidad de la cola de fotos.
-            _tarjetaFotos(context),
-            // H-12 (1.20): fotos de incidencias en error, si hay.
-            if (_fotosIncError.isNotEmpty) ...[
+            // 1.39 (GD-07): la tarjeta solo sale si hay
+            // fotos por subir o su estado no se pudo
+            // verificar — con todo en orden era una tarjeta
+            // muerta permanente («Fotos · Al día» sin toque),
+            // contra la regla de ceros de la casa. Y fuera
+            // la tarjeta de fotos de incidencias en error:
+            // duplicaba «Qué falló».
+            if (_fotosPendientes + _fotosSubiendo > 0 ||
+                _fotosSinVerificar) ...[
+              _tarjetaFotos(context),
               const SizedBox(height: 16),
-              _tarjetaFotosIncidencias(context),
             ],
-            const SizedBox(height: 16),
             // SL-8 (G08-4, VIS aprobada por Jc): la LISTA de
             // la cola manda — estadísticas, resumen en
             // sencillo, bajada, banda de error, bloqueadas y
@@ -4871,10 +4795,9 @@ class _ColaScreenState extends State<ColaScreen> {
               ),
               const SizedBox(height: 16),
             ],
-            if (_compError.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _tarjetaComprobantesError(context),
-            ],
+            // 1.39 (GD-07): fuera la tarjeta de
+            // comprobantes en error de este pliegue:
+            // duplicaba las filas de «Qué falló».
             const SizedBox(height: 16),
                           ],
                         ),
