@@ -811,6 +811,39 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
   return detalles;
 }
 
+/// 1.39 (GD-06): la línea de contexto de una op DE
+/// DINERO — «Cliente · 2.000 CUP» — compuesta desde los
+/// mismos detalles que la pantalla ya resuelve
+/// ([detallesDeOp], con su guarda de protegido: de un
+/// cliente protegido no sale ni el nombre ni el monto).
+/// Sin importe resoluble no hay contexto: la op no es
+/// de dinero o no trae monto. La consumen la fila
+/// fallida, las recientes y el diálogo de cancelar —
+/// decidir sobre dinero sin ver de quién ni cuánto era
+/// el error que la adjudicación caza.
+Future<String?> contextoDineroDeOp(Map<String, dynamic> op) async {
+  final d = await detallesDeOp(op);
+  String? persona;
+  String? importe;
+  for (final linea in d) {
+    if (linea.startsWith('Cliente: ')) {
+      persona ??= linea.substring('Cliente: '.length);
+    } else if (linea.startsWith('Entrenador: ')) {
+      persona ??= linea.substring('Entrenador: '.length);
+    } else if (linea.startsWith('Monto: ')) {
+      importe ??= linea.substring('Monto: '.length);
+    } else if (linea.startsWith('Neto pagado: ')) {
+      importe ??= linea.substring('Neto pagado: '.length);
+    } else if (linea.startsWith('Total cobrado: ')) {
+      importe ??= linea.substring('Total cobrado: '.length);
+    } else if (linea.startsWith('Total: ')) {
+      importe ??= linea.substring('Total: '.length);
+    }
+  }
+  if (importe == null) return null;
+  return [if (persona != null) persona, importe].join(' · ');
+}
+
 /// Chip de estado para operaciones (v1.0.9.1).
 /// v1.3.4: extraído de `_ColaScreenState._estadoChip` a función top-level
 /// para reutilizarlo en [DetalleSyncScreen].
@@ -984,6 +1017,9 @@ class _ColaScreenState extends State<ColaScreen> {
   // cada build era el coste real de la lista (la lista en sí
   // está acotada a las 30 ops recientes de recentOps).
   Map<String, String> _titulosOp = {};
+  // 1.39 (GD-06): contextos de dinero por op (cliente ·
+  // monto), memoizados al cargar como los títulos.
+  Map<String, String> _contextosOp = {};
   bool _sincronizando = false;
   // SL-8 (G08-4): los bloques auxiliares de la Cola
   // (estadísticas, resumen, bloqueadas, fotos…) nacen
@@ -1615,6 +1651,27 @@ class _ColaScreenState extends State<ColaScreen> {
     // foto se identifica por el nombre de su entidad.
     final fotosGrupos = agruparFotosCola(fotosVisibles);
     final nombresFotos = await _nombresDeFotos(fotosGrupos);
+    // 1.39 (GD-06): contextos de dinero de las filas que
+    // se deciden (fallidas, bloqueadas, recientes). El
+    // filtro barato por el payload crudo acota los
+    // detallesDeOp a las candidatas a dinero.
+    final contextosOp = <String, String>{};
+    for (final op in [
+      ...opsVisibles,
+      ...bloqueadasVisibles,
+      ...fallidasVisibles,
+    ]) {
+      final crudo = '${op['payload'] ?? ''}';
+      if (!crudo.contains('"monto"') &&
+          !crudo.contains('"neto"') &&
+          !crudo.contains('"total"')) {
+        continue;
+      }
+      try {
+        final c = await contextoDineroDeOp(op);
+        if (c != null) contextosOp['${op['op_uuid']}'] = c;
+      } catch (_) {}
+    }
     if (mounted) {
       setState(() {
         _ops = opsVisibles;
@@ -1639,6 +1696,7 @@ class _ColaScreenState extends State<ColaScreen> {
           ])
             '${op['op_uuid']}': tituloDeOp(op),
         };
+        _contextosOp = contextosOp;
         _retenidas = retenidas;
         _heroErrorOps = heroErrorOps;
         _heroEnLimbo = heroEnLimbo;
@@ -2562,11 +2620,26 @@ class _ColaScreenState extends State<ColaScreen> {
     // Ronda 17 M6-H2: la consulta anterior es un hueco async;
     // sin mounted, el diálogo usaría un context muerto.
     if (!mounted) return;
+    // 1.39 (GD-06): el diálogo dice QUÉ se cancela — el
+    // mismo resumen de dinero de la fila, si la op lo
+    // tiene — y el efecto local explícito: cancelar
+    // también borra la op de este teléfono. (Costura con
+    // el Nº22 de la oleada, que reescribió _cancelar en
+    // corr139-oleada con su bloqueo de dinero y su nota:
+    // al fusionar, este resumen y esta frase se llevan a
+    // aquel diálogo.)
+    final contextoCancelar = _contextosOp[uuid];
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Cancelar operación',
-      mensaje:
-          '¿Cancelar esta operación (${_tipo(tipo)})? No se subirá al sistema.',
+      mensaje: contextoCancelar == null
+          ? '¿Cancelar esta operación (${_tipo(tipo)})? No se '
+              'subirá al sistema y se borrará también de este '
+              'teléfono.'
+          : '¿Cancelar esta operación (${_tipo(tipo)})?\n\n'
+              '$contextoCancelar\n\n'
+              'No se subirá al sistema y se borrará también de '
+              'este teléfono.',
       aceptar: 'Sí, cancelar',
       peligro: true,
       icono: Icons.cancel_rounded,
@@ -3520,6 +3593,13 @@ class _ColaScreenState extends State<ColaScreen> {
         error: '${op['error'] ?? ''}',
         codigoError: '${op['codigo_error'] ?? ''}',
         hayInternet: _hayInternet);
+    // 1.39 (GD-06): si la op es de dinero, la fila dice
+    // de quién y cuánto ANTES del motivo: el contexto va
+    // en la primera línea del subtítulo.
+    final ctxFila = _contextosOp['${op['op_uuid']}'];
+    final textoMotivo = expl.accion.isEmpty
+        ? expl.motivo
+        : '${expl.motivo} ${expl.accion}';
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Container(
@@ -3537,9 +3617,9 @@ class _ColaScreenState extends State<ColaScreen> {
             title: Text(
                 _titulosOp['${op['op_uuid']}'] ?? tituloDeOp(op)),
             subtitle: Text(
-              expl.accion.isEmpty
-                  ? expl.motivo
-                  : '${expl.motivo} ${expl.accion}',
+              ctxFila == null
+                  ? textoMotivo
+                  : '$ctxFila\n$textoMotivo',
               style: AppTexto.secundario,
             ),
             trailing: switch (estado) {
@@ -4455,6 +4535,16 @@ class _ColaScreenState extends State<ColaScreen> {
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // 1.39 (GD-06): la línea de
+                        // contexto de las recientes de
+                        // dinero (cliente · monto).
+                        if (_contextosOp['${op['op_uuid']}'] !=
+                            null)
+                          Text(
+                            _contextosOp['${op['op_uuid']}']!,
+                            style: AppTexto.metadato.copyWith(
+                                fontWeight: FontWeight.w600),
+                          ),
                         Text(
                           hace == 'Sin accesos registrados'
                               ? creada.substring(0,
