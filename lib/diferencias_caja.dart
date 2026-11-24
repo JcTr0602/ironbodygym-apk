@@ -170,40 +170,20 @@ class DiferenciasCajaService {
   /// solo el espejo y, tras abrir un expediente y recargar,
   /// el botón «Abrir expediente» reaparecía en la misma
   /// sesión para la misma liquidación.
+  /// 1.39 (Argón M3B-11): se construye DESDE [todas] —
+  /// esta copia solo aplicaba el overlay de ABRIR y no el
+  /// de RESOLVER: un expediente resuelto en este teléfono
+  /// (op aún en cola) seguía «abierta» en el historial de
+  /// liquidaciones, contradiciendo a la bandeja que sí
+  /// usa [todas]. Una sola fuente, los dos overlays.
   Future<Map<String, Map<String, dynamic>>> porLiquidacion()
       async {
-    final rows = await _db.allMirror('diferencias_caja');
-    final mapa = <String, Map<String, dynamic>>{
+    final rows = await todas();
+    return <String, Map<String, dynamic>>{
       for (final r in rows)
         if ('${r['liquidacion_id'] ?? ''}'.isNotEmpty)
           '${r['liquidacion_id']}': r,
     };
-    try {
-      for (final op in await _db.pendingOpsLectura()) {
-        if ('${op['tipo']}' != 'diferencia_abrir') continue;
-        try {
-          final p = jsonDecode(op['payload'] as String)
-              as Map<String, dynamic>;
-          final liqId = '${p['liquidacion_id'] ?? ''}';
-          if (liqId.isNotEmpty && !mapa.containsKey(liqId)) {
-            mapa[liqId] = <String, dynamic>{
-              'id': 'pendiente-${op['op_uuid']}',
-              'liquidacion_id': liqId,
-              'estado': 'abierta',
-              'fecha': '${op['creada_ts'] ?? ''}',
-              'explicacion': p['explicacion'],
-              'pendiente_sync': 1,
-            };
-          }
-        } catch (_) {
-          continue;
-        }
-      }
-    } catch (e) {
-      // 136-659: mismo aviso que en todas().
-      AppLog.error('diferencias', 'overlay_fallo', d: '$e');
-    }
-    return mapa;
   }
 
   /// Expedientes de un entrenador (su vista de resumen:
