@@ -11851,12 +11851,21 @@ class LocalDb {
   /// no deben reaparecer tras el push (T22: liquidación y
   /// confirmación de nómina). NO incluye rechazadas ni
   /// necesita_revision: esas no cuentan como hechas.
-  Future<List<Map<String, dynamic>>> opsDeTipo(String tipo) async {
+  ///
+  /// 1.39 (Argón M6-02/M6-04): [estados] permite pedir OTRO
+  /// conjunto — p. ej. incluir 'error' y 'rechazada' para los
+  /// overlays que enseñan el destino real de una op que el
+  /// servidor no aceptó. Sin el parámetro, el contrato
+  /// histórico no cambia.
+  Future<List<Map<String, dynamic>>> opsDeTipo(String tipo,
+      {List<String>? estados}) async {
     final d = await db;
+    final lista = estados ??
+        const ['pendiente', 'enviada', 'aplicada'];
+    final marcas = List.filled(lista.length, '?').join(', ');
     return d.query('ops_queue',
-        where: "tipo = ? AND estado IN ('pendiente', 'enviada', "
-            "'aplicada')",
-        whereArgs: [tipo],
+        where: 'tipo = ? AND estado IN ($marcas)',
+        whereArgs: [tipo, ...lista],
         orderBy: 'creada_ts ASC');
   }
 

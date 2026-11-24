@@ -161,8 +161,45 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     }, onError: (_) {}));
   }
 
-  Future<void> _confirmar(ReportePlus r) async {
-    if (_bloqueado(r)) return;
+  /// 1.39 (Argón M6-01, residuo — el hallazgo mayor era
+  /// FALSO: el servidor SÍ caduca el reporte a las 24 h al
+  /// listar y rechaza confirmar/rechazar vencidos): con la
+  /// tarjeta abierta desde antes de cruzar las 24 h, la
+  /// app aún podía ENCOLAR el intento (el diálogo trae el
+  /// bypass de «acepto vencida») y el servidor lo rebotaba
+  /// después. Ahora, si la cotización ya cruzó las 24 h,
+  /// la bandeja se refresca ANTES de decidir: si el
+  /// reporte ya no viene en la lista fresca, venció — se
+  /// avisa y no se abre el diálogo. Si el refresco falla
+  /// (sin red), se sigue con la tarjeta: el servidor sigue
+  /// siendo el juez final. Devuelve el reporte FRESCO a
+  /// decidir, o null si ya venció.
+  Future<ReportePlus?> _refrescarSiVencida(ReportePlus r) async {
+    final vencida = cotizacionPlusSeguramenteVencida(
+        creadoEn: r.creadoEn, ahora: ahoraHabana());
+    if (!vencida) return r;
+    try {
+      final frescos = await _svc.pendientes();
+      for (final f in frescos) {
+        if (f.id == r.id) return f;
+      }
+      if (mounted) {
+        mostrarSnack(context,
+            'Esta cotización ya venció (24 h): el reporte '
+            'salió de la bandeja.',
+            significado: SignificadoChip.alerta);
+        await _cargar();
+      }
+      return null;
+    } catch (_) {
+      return r;
+    }
+  }
+
+  Future<void> _confirmar(ReportePlus r0) async {
+    if (_bloqueado(r0)) return;
+    final r = await _refrescarSiVencida(r0);
+    if (r == null || !mounted || _bloqueado(r)) return;
     // El contrato pide `monto_cup` en la confirmación: el dueño
     // puede ajustarlo si la transferencia difiere de lo cotizado
     // (por defecto, el monto del reporte).
@@ -190,8 +227,12 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     }
   }
 
-  Future<void> _rechazar(ReportePlus r) async {
-    if (_bloqueado(r)) return;
+  Future<void> _rechazar(ReportePlus r0) async {
+    if (_bloqueado(r0)) return;
+    // 1.39 (Argón M6-01, residuo): el mismo refresco
+    // previo que al confirmar (ver _refrescarSiVencida).
+    final r = await _refrescarSiVencida(r0);
+    if (r == null || !mounted || _bloqueado(r)) return;
     // 1.29 (Oleada 4, barrido): StatefulWidget dueño de su
     // controlador (_DialogoRechazarPlus); antes se disponía
     // al resolver el showDialog (defecto D-B1-08).

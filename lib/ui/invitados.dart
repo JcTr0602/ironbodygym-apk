@@ -90,6 +90,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   String _filtro = 'todos';
   bool _cargando = true;
   String? _error;
+  // 1.39 (Argón M6-08): paginación incremental de la
+  // lista (el servidor pagina de 50 en 50 y la pantalla
+  // solo pedía la primera página: las filas 51+ eran
+  // inalcanzables aunque el chip anunciara el total) y
+  // guarda de ejecución del lote compartido.
+  bool _cargandoMas = false;
+  bool _ejecutandoLote = false;
   // 1.28 (M4-A11): generación de carga de la lista — una
   // carga vieja que termina tarde no pisa la foto nueva.
   int _cargaGen = 0;
@@ -242,6 +249,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         // inalcanzable: la banda decía «conversión
         // disponible» y desde la lista no se podía.
         _cargarVisitasLista(cache.lista);
+        // 1.39 (Argón M6-03): y las conversiones locales,
+        // por la misma razón (ver _cargarLocalesCache).
+        _cargarLocalesCache();
       }
     }
     try {
@@ -354,6 +364,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           // el chip de candidato también vive en esta
           // vía de caché.
           _cargarVisitasLista(cache.lista);
+          // 1.39 (Argón M6-03): y las conversiones
+          // locales (ver _cargarLocalesCache).
+          _cargarLocalesCache();
           return;
         }
       }
@@ -468,6 +481,76 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     } catch (_) {}
   }
 
+  /// 1.39 (Argón M6-03): carga las conversiones locales
+  /// del store en las rutas de CACHÉ de la lista. La ruta
+  /// de éxito las leía (ConversionInvitadoStore().todas())
+  /// y las de caché no: sin conexión, una conversión
+  /// preparada en este teléfono no enseñaba su insignia
+  /// ni su «reanudar» en la lista — el registro durable
+  /// seguía existiendo, pero invisible, y una conversión
+  /// nueva lo pisaba.
+  Future<void> _cargarLocalesCache() async {
+    try {
+      final todas = await ConversionInvitadoStore().todas();
+      if (!mounted) return;
+      setState(() {
+        _locales = {for (final c in todas) c.invitadoId: c};
+      });
+    } catch (_) {}
+  }
+
+  /// 1.39 (Argón M6-08): el total del filtro activo según
+  /// los conteos del servidor (el mismo mapa que rotula
+  /// los chips). Null si aún no hay conteos: sin total
+  /// conocido no se ofrece paginar a ciegas.
+  int? get _totalFiltroActual {
+    final c = _conteos;
+    if (c == null) return null;
+    return switch (_filtro) {
+      'todos' => c.total,
+      'solicitudes' => c.solicitudes,
+      'nuevos' => c.nuevos,
+      'por_expirar' => c.porExpirar,
+      'caducados' => c.caducados,
+      'plus' => c.plus,
+      'plus_por_vencer' => c.plusPorVencer,
+      'convertidos' => c.convertidos,
+      _ => null,
+    };
+  }
+
+  /// ¿Quedan páginas por cargar del filtro activo?
+  bool get _hayMasInvitados {
+    final t = _totalFiltroActual;
+    return !_offline && t != null && _lista.length < t;
+  }
+
+  /// 1.39 (Argón M6-08): trae la siguiente página del
+  /// filtro activo y la ANEXA (la búsqueda y el orden
+  /// corren sobre lo cargado: cargar más es también la
+  /// vía para encontrar a los de las páginas siguientes).
+  Future<void> _cargarMas() async {
+    if (_cargandoMas || !_hayMasInvitados) return;
+    setState(() => _cargandoMas = true);
+    try {
+      final mas =
+          await _svc.listar(filtro: _filtro, desde: _lista.length);
+      if (!mounted) return;
+      if (mas.isNotEmpty) {
+        final nueva = [..._lista, ...mas];
+        setState(() => _lista = nueva);
+        _cargarVisitasLista(nueva);
+      }
+    } catch (_) {
+      if (mounted) {
+        mostrarSnack(context, 'No se pudieron cargar más invitados.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      if (mounted) setState(() => _cargandoMas = false);
+    }
+  }
+
   // 1.28 (M4-B2): invitado cuya conversión arrancó desde
   // la lista (guarda de un solo vuelo: el toque en el chip
   // no apila dos preparaciones).
@@ -521,6 +604,29 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             context,
             'Este invitado está caducado: extiende su vida antes '
             'de convertirlo.',
+            significado: SignificadoChip.alerta);
+        return;
+      }
+      // 1.39 (Argón M6-03): si YA vive una conversión
+      // local de este invitado, no se prepara otra:
+      // prepararConversionLocal genera un UUID nuevo
+      // siempre y el store sobrescribe la clave — la
+      // conversión anterior se pisaba y la inscripción
+      // podía duplicarse. Se reutiliza la viva: la lista
+      // la refleja y el detalle ofrece reanudarla.
+      final previa = await ConversionInvitadoStore().leer(det.id);
+      if (!mounted) return;
+      if (previa != null &&
+          (previa.estado == EstadoConversion.preparada ||
+              previa.estado == EstadoConversion.opEncolada)) {
+        setState(() {
+          _locales = {..._locales, det.id: previa};
+        });
+        mostrarSnack(
+            context,
+            'Ya hay una conversión de ${det.nombre} preparada '
+            'en este teléfono: ábrela para reanudar la '
+            'inscripción.',
             significado: SignificadoChip.alerta);
         return;
       }
@@ -603,7 +709,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     // (medido: su Row pedía ~390 dp reales). Mismas
     // acciones, mismos iconos, mismos destinos.
     final colorAccion = Theme.of(context).colorScheme.primary;
-    Widget celda(IconData icono, String etiqueta, VoidCallback alTocar) {
+    // 1.39 (Argón M6-08): con un lote en curso, las celdas
+    // quedan deshabilitadas (onTap null): la barra no
+    // puede apilar otra confirmación sobre la RPC en
+    // vuelo del ejecutor compartido.
+    Widget celda(IconData icono, String etiqueta, VoidCallback? alTocar) {
       return Expanded(
         child: Semantics(
           button: true,
@@ -654,13 +764,25 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           child: Row(
             children: [
               if (esDueno)
-                celda(Icons.star_rounded, 'Dar Plus',
-                    () => _confirmarLote('plus_cortesia')),
+                celda(
+                    Icons.star_rounded,
+                    'Dar Plus',
+                    _ejecutandoLote
+                        ? null
+                        : () => _confirmarLote('plus_cortesia')),
               if (esDueno)
-                celda(Icons.star_border_rounded, 'Quitar Plus',
-                    () => _confirmarLote('plus_quitar')),
-              celda(Icons.event_available_rounded, 'Extender vida',
-                  () => _confirmarLote('vida_extender')),
+                celda(
+                    Icons.star_border_rounded,
+                    'Quitar Plus',
+                    _ejecutandoLote
+                        ? null
+                        : () => _confirmarLote('plus_quitar')),
+              celda(
+                  Icons.event_available_rounded,
+                  'Extender vida',
+                  _ejecutandoLote
+                      ? null
+                      : () => _confirmarLote('vida_extender')),
             ],
           ),
         ),
@@ -668,10 +790,26 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     );
   }
 
+  /// 1.39 (Argón M6-08): puerta del lote — una ejecución
+  /// a la vez. Mientras la RPC del ejecutor compartido
+  /// sigue en vuelo, la barra quedaba disponible y una
+  /// segunda confirmación pisaba la huella/op_id de la
+  /// primera (el ejecutor ahora también se niega, en
+  /// [AccionLoteInvitados.ejecutar]).
+  Future<void> _confirmarLote(String accion) async {
+    if (_ejecutandoLote || _loteInvitados.enVuelo) return;
+    setState(() => _ejecutandoLote = true);
+    try {
+      await _confirmarLoteReal(accion);
+    } finally {
+      if (mounted) setState(() => _ejecutandoLote = false);
+    }
+  }
+
   /// Hoja de confirmación del lote con auto-exclusión EXPLICADA
   /// (diseño §4): los no aplicables se listan con nombre y motivo
   /// y NO bloquean al resto.
-  Future<void> _confirmarLote(String accion) async {
+  Future<void> _confirmarLoteReal(String accion) async {
     final seleccionados = [
       for (final inv in _lista)
         if (_seleccion.contains(inv.id)) inv,
@@ -848,10 +986,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // Yunque R3-M6-7c: ok:false (p. ej. respuesta malformada
       // del servidor) no es «limpieza completada con 0»: es
       // fallo y se dice como tal, sin diálogo de éxito.
+      // 1.39 (Argón M6, nota menor): con el motivo que el
+      // servicio pobló (motivoUltimoPurgar), si lo hay.
       if (!res.ok) {
         mostrarSnack(context,
-            'No se pudo confirmar la limpieza. Revisa la '
-            'conexión e inténtalo de nuevo.',
+            _svc.motivoUltimoPurgar ??
+                'No se pudo confirmar la limpieza. Revisa la '
+                    'conexión e inténtalo de nuevo.',
             significado: SignificadoChip.error);
         return;
       }
@@ -1338,8 +1479,38 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     // solo deja un respiro de xs junto a él.
                     padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
                         AppEspacio.lg, AppEspacio.xs, AppEspacio.lg),
-                    itemCount: visible.length,
+                    // 1.39 (Argón M6-08): +1 = el pie
+                    // «Cargar más» cuando el servidor
+                    // anuncia más filas de las cargadas.
+                    itemCount:
+                        visible.length + (_hayMasInvitados ? 1 : 0),
                     itemBuilder: (ctx, i) {
+                      if (i == visible.length) {
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                              top: AppEspacio.sm,
+                              bottom: AppEspacio.md),
+                          child: OutlinedButton.icon(
+                            onPressed:
+                                _cargandoMas ? null : _cargarMas,
+                            icon: _cargandoMas
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child:
+                                        CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                  )
+                                : const Icon(
+                                    Icons.expand_more_rounded),
+                            label: Text(_cargandoMas
+                                ? 'Cargando…'
+                                : 'Cargar más invitados '
+                                    '(${visible.length} de '
+                                    '${_totalFiltroActual ?? visible.length})'),
+                          ),
+                        );
+                      }
                       final inv = visible[i];
                       final badge = _badgeLocal(_locales[inv.id]);
                       // v1.12.0 (B3/B4): estado del convertido por el
@@ -1379,11 +1550,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                           AppColores.superficie(ctx))
                   : null,
               onTap: () async {
-                if (_offline) {
-                  mostrarSnack(context, 'Sin conexión: el detalle no está '
-                              'disponible en modo lectura.', significado: SignificadoChip.error);
-                  return;
-                }
+                // 1.39 (Argón M6-03): sin conexión el detalle
+                // SÍ abre — pinta su caché en solo lectura,
+                // que es lo que la banda offline promete
+                // («solo lectura (conversión disponible)»).
+                // Antes la tarjeta se negaba a abrirlo y la
+                // promesa de la banda era falsa.
                 if (_modoSeleccion) {
                   alternar();
                   return;
@@ -2148,6 +2320,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         _cargando = false;
         _error = null;
       });
+      // 1.39 (Argón M6-03): la foto cacheada también trae
+      // la conversión local del store y las visitas (dato
+      // local): sin esto, «Reanudar inscripción» no
+      // existía en la vista cacheada aunque la conversión
+      // siguiera viva en el store.
+      unawaited(
+          _cargarLocalYVisitasCache(cachePrevia.detalle, gen));
     }
     try {
       final d = await _svc.detalle(widget.invitadoId);
@@ -2237,6 +2416,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             _cargando = false;
             _error = null;
           });
+          // 1.39 (Argón M6-03): …y acto seguido se lee la
+          // conversión REAL del store (no la de una carga
+          // vieja: el store, ahora): IG-05 limpiaba el
+          // estado para no colgar datos de otra carga, pero
+          // el efecto neto era que una conversión viva se
+          // volvía invisible sin conexión y re-convertir
+          // la pisaba. Las acciones siguen gated por
+          // _offlineCache; reanudar solo procede si la
+          // conversión nació offline (regla del build).
+          unawaited(_cargarLocalYVisitasCache(cache.detalle, gen));
           return;
         }
       }
@@ -2260,6 +2449,23 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     if (confirmadas <= 0) return;
     if (!mounted || gen != _cargaGen) return;
     await _cargar(verificar: false);
+  }
+
+  /// 1.39 (Argón M6-03): en las rutas de CACHÉ del detalle,
+  /// la conversión local se lee del store y las visitas se
+  /// cargan — la ruta de éxito hacía ambas cosas y las de
+  /// caché ninguna: la conversión durable quedaba
+  /// invisible sin conexión (sin «Reanudar inscripción»)
+  /// y el conteo de visitas no se pintaba.
+  Future<void> _cargarLocalYVisitasCache(
+      InvitadoDetalle d, int gen) async {
+    ConversionInvitado? local;
+    try {
+      local = await ConversionInvitadoStore().leer(widget.invitadoId);
+    } catch (_) {}
+    if (!mounted || gen != _cargaGen) return;
+    if (local != null) setState(() => _local = local);
+    _cargarVisitas(d);
   }
 
   void _snack(String texto) {
@@ -2826,9 +3032,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     try {
       final ok =
           await _svc.rechazarSolicitud(widget.invitadoId, motivo);
+      // 1.39 (Argón M6, nota menor): el servicio puebla el
+      // motivo del «no» (motivoUltimoRechazo) y la UI lo
+      // tragaba con una frase genérica — ahora se enseña.
       _snack(ok
           ? 'Solicitud rechazada'
-          : 'La solicitud ya estaba atendida');
+          : (_svc.motivoUltimoRechazo ??
+              'La solicitud ya estaba atendida'));
       await _cargar();
     } on InvitadoError catch (e) {
       _snack(e.mensaje);
@@ -3503,6 +3713,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   Future<void> _accionUnica(String accion) async {
     final d = _d;
     if (d == null) return;
+    // 1.39 (Argón M6-08): el ejecutor es compartido con
+    // la lista: si un lote suyo está en vuelo, la acción
+    // individual espera (pisaría su huella/op_id).
+    if (_loteInvitados.enVuelo) {
+      _snack('Ya hay una acción de lote en curso: espera a '
+          'que termine.');
+      return;
+    }
     // v1.12.0 (D5): en caché de solo lectura no hay acciones.
     if (_offlineCache) {
       _snack('Sin conexión: el detalle está en solo lectura.');

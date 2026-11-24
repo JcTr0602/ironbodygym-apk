@@ -18,6 +18,10 @@ Future<void> _preparar() async {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
   SharedPreferences.setMockInitialValues({});
+  // 1.39 (Argón M6-04): marcar() valida dueño EN EL
+  // SERVICIO; este arnés no tiene sesión, así que declara
+  // la costura de test (en producción manda la sesión).
+  ConciliacionService.duenoParaTest = () => true;
   final dir = await getDatabasesPath();
   final dbPath = p.join(dir, 'ironbody.db');
   await LocalDb.resetParaTest();

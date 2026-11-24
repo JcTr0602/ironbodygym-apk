@@ -178,6 +178,10 @@ void main() {
   group('M2-A sin sesión (espejo + cola)', () {
     setUp(() async {
       await _initDummy();
+      // 1.39 (Argón M6-04): marcar() valida dueño en el
+      // servicio; el grupo es «sin sesión» por diseño, así
+      // que declara la costura de test.
+      ConciliacionService.duenoParaTest = () => true;
     });
 
     tearDown(() async {

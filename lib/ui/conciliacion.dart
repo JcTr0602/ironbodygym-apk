@@ -21,6 +21,7 @@ import '../conciliacion.dart';
 import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart';
+import '../sync.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -320,6 +321,27 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
     final cobradoPor =
         '${p['registrado_por_nombre'] ?? p['registrado_por'] ?? ''}';
     final idFila = (p['id'] as num?)?.toInt();
+    // 1.39 (Argón M6-04): la marca en cola se enseña con SU
+    // estado, no con el destino como si ya fuera el estado
+    // del pago: viva → «por sincronizar»; en error → error
+    // con motivo y reintento; rechazada → el aviso y la fila
+    // vuelve a ser accionable.
+    final estadoOp = p['_conciliacionEstadoOp'] as String?;
+    final destinoEnCola =
+        p['_conciliacionDestinoEnCola'] as String?;
+    final errorOp = '${p['_conciliacionErrorOp'] ?? ''}'.trim();
+    final enCola = p['_conciliacionEnCola'] == true;
+    final textoChip = switch (estadoOp) {
+      'error' => 'Error al sincronizar',
+      _ when enCola =>
+        '${etiquetaConciliacion(estado)} · por sincronizar',
+      _ => etiquetaConciliacion(estado),
+    };
+    final significadoChipFila = estadoOp == 'error'
+        ? SignificadoChip.error
+        : enCola
+            ? SignificadoChip.alerta
+            : significadoConciliacion(estado);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       // 136-669: la fila se anuncia con su resumen.
@@ -335,8 +357,12 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                 // (M2-BC B4) casilla del lote: solo en modo
                 // selección y solo en las accionables (las
                 // resueltas no entran al lote).
+                // 1.39 (Argón M6-04): con una marca viva en
+                // cola tampoco entra (el servicio la
+                // rechazaría por duplicada).
                 if (_seleccionando &&
                     conciliacionAccionable(estado) &&
+                    !enCola &&
                     idFila != null)
                   Checkbox(
                     value: _seleccion.contains(idFila),
@@ -351,9 +377,9 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                 AnimatedSwitcher(
                   duration: AppMovimiento.corta,
                   child: ChipEstado.semantico(
-                    key: ValueKey(estado),
-                    texto: etiquetaConciliacion(estado),
-                    significado: significadoConciliacion(estado),
+                    key: ValueKey(textoChip),
+                    texto: textoChip,
+                    significado: significadoChipFila,
                   ),
                 ),
               ],
@@ -384,6 +410,57 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                             ? AppColores.errorTexto(context)
                             : AppColores.textoSecundario(context))),
               ),
+            // 1.39 (Argón M6-04): el destino de la marca y
+            // el estado de su op, en palabras: nada de
+            // destinos pintados como hechos.
+            if (estadoOp == 'pendiente' || estadoOp == 'enviada')
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.xs),
+                child: Text(
+                    'Marca «${etiquetaConciliacion(destinoEnCola ?? '')}» '
+                    'pendiente de sincronizar.',
+                    style: AppTexto.metadato.copyWith(
+                        color:
+                            AppColores.textoSecundario(context))),
+              ),
+            if (estadoOp == 'error')
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.xs),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'La marca '
+                        '«${etiquetaConciliacion(destinoEnCola ?? '')}» '
+                        'no pudo subirse'
+                        '${errorOp.isNotEmpty ? ': $errorOp' : ''}.',
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.errorTexto(context)),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        SyncEngine.instance.pushEnSegundoPlano();
+                        mostrarSnack(context,
+                            'Reintentando la sincronización…');
+                      },
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
+              ),
+            if (estadoOp == 'rechazada')
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.xs),
+                child: Text(
+                  'El servidor rechazó la marca '
+                  '«${etiquetaConciliacion(destinoEnCola ?? '')}»'
+                  '${errorOp.isNotEmpty ? ': $errorOp' : ''}. '
+                  'Puedes volver a conciliar.',
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.errorTexto(context)),
+                ),
+              ),
             const SizedBox(height: AppEspacio.sm),
             Row(
               children: [
@@ -399,7 +476,12 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                 // filas accionables y fuera del modo lote —
                 // en resueltas abría un diálogo con destino
                 // pendiente incoherente con su estado.
-                if (conciliacionAccionable(estado) && !_seleccionando)
+                // 1.39 (Argón M6-04): con una marca viva en
+                // cola tampoco (el servicio la rechaza por
+                // duplicada: mejor no ofrecer el gesto).
+                if (conciliacionAccionable(estado) &&
+                    !enCola &&
+                    !_seleccionando)
                   ElevatedButton.icon(
                     icon:
                         const Icon(Icons.fact_check_rounded, size: 18),
@@ -582,11 +664,26 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
   bool _guardando = false;
   String? _errorGuardado;
 
+  /// 1.39 (Argón M6-04): de una comprobada no se sale desde
+  /// este diálogo (el servicio lo rechaza y el servidor lo
+  /// protege con su CAS).
+  bool get _yaComprobada => _actual == 'comprobada';
+
+  /// 1.39 (Argón M6-04): la fila ya trae una marca viva en
+  /// cola (la bandeja la bloquea antes; la ficha puede
+  /// llegar aquí con la marca puesta desde otro camino).
+  bool get _marcaEnCola => widget.pago['_conciliacionEnCola'] == true;
+
+  bool get _bloqueado => _yaComprobada || _marcaEnCola;
+
   @override
   void initState() {
     super.initState();
     _actual = estadoConciliacion(widget.pago);
-    const destinos = ['pendiente', 'comprobada', 'problema', 'rechazada'];
+    // 1.39 (Argón M6-04): 'pendiente' ya NO es un destino:
+    // desmarcaría el pago y lo sacaría de la bandeja sin
+    // dejar rastro (el servicio también lo rechaza).
+    const destinos = ['comprobada', 'problema', 'rechazada'];
     _opciones = destinos.where((d) => d != _actual).toList();
     _destino =
         _opciones.contains('comprobada') ? 'comprobada' : _opciones.first;
@@ -632,6 +729,24 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                     ),
                   ],
                 ),
+                if (_yaComprobada) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  Text(
+                    'Este pago ya está comprobado: su estado no '
+                    'se cambia desde aquí.',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.errorTexto(context)),
+                  ),
+                ],
+                if (_marcaEnCola) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  Text(
+                    'Ya hay una marca de este pago esperando '
+                    'sincronización.',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.errorTexto(context)),
+                  ),
+                ],
                 const SizedBox(height: AppEspacio.lg),
                 const Text('Nuevo estado',
                     style: AppTexto.etiqueta),
@@ -644,10 +759,12 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                       ChoiceChip(
                         label: Text(etiquetaConciliacion(d)),
                         selected: _destino == d,
-                        onSelected: (_) => setState(() {
-                          _destino = d;
-                          _errorNota = false;
-                        }),
+                        onSelected: _bloqueado
+                            ? null
+                            : (_) => setState(() {
+                                  _destino = d;
+                                  _errorNota = false;
+                                }),
                       ),
                   ],
                 ),
@@ -695,7 +812,10 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
               // el doble toque encolaba la marca dos veces (la
               // segunda rebotaba en el servidor y caía a
               // revisión). El servicio además la rechaza.
-              onPressed: _guardando
+              // 1.39 (Argón M6-04): también bloqueado si el
+              // pago ya está comprobado o ya tiene una marca
+              // viva en cola.
+              onPressed: (_guardando || _bloqueado)
                   ? null
                   : () async {
                       if (notaObligatoria &&

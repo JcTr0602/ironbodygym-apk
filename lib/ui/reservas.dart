@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -230,16 +231,27 @@ const tiposOpReserva = {
 /// insignia del entrenador («3») no cuadraba con su bandeja
 /// («2»): el número solo ya revelaba que existía una
 /// solicitud más, de un cliente protegido. Función pura.
+/// 1.39 (Argón M6-09): con [ahora], las solicitadas ya
+/// VENCIDAS tampoco cuentan — la bandeja las separa en su
+/// propio grupo y el contador las sumaba igual, inflando
+/// la insignia con solicitudes que ya no se pueden
+/// atender. Sin [ahora] se conserva el conteo histórico
+/// (los llamadores viejos no se mueven).
 int contarSolicitadasVisibles(
   List<Map<String, dynamic>> reservas,
   List<Map<String, dynamic>> clientes, {
   bool esDueno = true,
+  DateTime? ahora,
 }) {
   final clientePorId = {
     for (final c in clientes) _entero(c['id']): c,
   };
   return reservas.where((r) {
     if (r['estado'] != 'solicitada') return false;
+    if (ahora != null) {
+      final expira = DateTime.tryParse('${r['expira_en'] ?? ''}');
+      if (expira != null && expira.isBefore(ahora)) return false;
+    }
     if (esDueno) return true;
     return !esVistaProtegida(
         clientePorId[_entero(r['cliente_id'])] ?? {},
@@ -678,7 +690,14 @@ class _ReservasScreenState extends State<ReservasScreen> {
         final venceTxt = '${filas.first['expira_en'] ?? ''}';
         final vence =
             venceTxt.isEmpty ? null : DateTime.tryParse(venceTxt);
-        vencida = vence != null && vence.isBefore(ahoraHabana());
+        // 1.39 (Argón M6-06): el vencimiento se compara
+        // contra el INSTANTE real (ahoraUtcReal), no contra
+        // el wall-clock habanero reconstruido: expira_en es
+        // un instante y en un teléfono fuera de la zona de
+        // La Habana la comparación vieja corría el
+        // vencimiento por el offset. (La ficha ya comparaba
+        // así sus reservas vivas.)
+        vencida = vence != null && vence.isBefore(ahoraUtcReal());
       }
       if (vencida) {
         if (mounted) {
@@ -731,10 +750,28 @@ class _ReservasScreenState extends State<ReservasScreen> {
       _conOpPendiente = {..._conOpPendiente, rid};
     });
     mostrarSnack(context, mensajeOk, significado: SignificadoChip.exito);
+    // 1.39 (Argón M6-06): el empujón sale YA — el diálogo
+    // de error de la tarjeta promete «la sincronización
+    // la vuelve a subir» y el refresco por frescura podía
+    // no tocar la red en absoluto.
+    unawaited(SyncEngine.instance.push().then((_) {},
+        onError: (_) {}));
     // 1.36 H-B3 (136-745): el refresco que sigue a encolar
     // va SILENCIOSO: su snack tapaba el que confirma la
     // acción que el usuario acaba de hacer.
     await _refrescar(silencioso: true);
+  }
+
+  /// 1.39 (Argón M6-06): el «Reintentar» de una tarjeta
+  /// con la op en error: empuja de verdad y recarga.
+  /// Antes era _refrescar() a secas, que con los datos
+  /// «frescos» (≤10 min) devuelve null sin tocar la red:
+  /// el reintento podía no subir nada.
+  Future<void> _reintentarSync() async {
+    try {
+      await SyncEngine.instance.push();
+    } catch (_) {}
+    if (mounted) await _cargar();
   }
 
   Future<void> _confirmar(ReservaVista r) async {
@@ -745,7 +782,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
       // _cobrar con el apartado vencido — una solicitud vencida
       // no se confirma aunque la tarjeta se hubiera pintado
       // antes del vencimiento.
-      if (r.solicitudVencida(ahoraHabana())) {
+      if (r.solicitudVencida(ahoraUtcReal())) {
         mostrarSnack(context,
             'Esta solicitud ya venció: el servidor la expira sola y no se puede confirmar.',
             significado: SignificadoChip.alerta);
@@ -754,7 +791,9 @@ class _ReservasScreenState extends State<ReservasScreen> {
       // 1.36 H-C2 (136-747): el plazo del mensaje es el REAL
       // de la reserva (textoVenceEn sobre expiraEn), no las
       // «72 horas» literales.
-      final venceTxt = textoVenceEn(r.expiraEn, ahoraHabana());
+      // 1.39 (Argón M6-06): contra el instante real, como
+      // toda comparación de vencimiento de esta pantalla.
+      final venceTxt = textoVenceEn(r.expiraEn, ahoraUtcReal());
       final ok = await DialogoApp.confirmar(
         context,
         titulo: 'Confirmar reserva',
@@ -848,7 +887,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // 1.29 (Oleada 2, D-B2-03): defensa en el propio
     // flujo — un apartado vencido no se cobra aunque la
     // tarjeta se hubiera pintado antes del vencimiento.
-    if (r.apartadoVencido(ahoraHabana())) {
+    if (r.apartadoVencido(ahoraUtcReal())) {
       mostrarSnack(context,
           'Este apartado ya venció: se libera solo y no se puede cobrar.',
           significado: SignificadoChip.alerta);
@@ -975,7 +1014,10 @@ class _ReservasScreenState extends State<ReservasScreen> {
     final b = _bandeja;
     // 1.36 H-B3 (136-749): búsqueda + filtro de estado y las
     // solicitadas vencidas separadas arriba con su conteo.
-    final ahoraB = ahoraHabana();
+    // 1.39 (Argón M6-06): la partición por vencimiento va
+    // contra el instante real (ahoraUtcReal), no contra el
+    // wall-clock habanero.
+    final ahoraB = ahoraUtcReal();
     bool coincideBusqueda(ReservaVista r) {
       final q = _busqueda.trim().toLowerCase();
       if (q.isEmpty) return true;
@@ -1146,7 +1188,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                             reserva: r,
                             bloqueada: _bloqueada(r.id),
                             errorSync: _erroresOp[r.id],
-                            onReintentar: () => _refrescar(),
+                            onReintentar: () => _reintentarSync(),
                             onConfirmar: () => _confirmar(r),
                             onRechazar: () => _rechazar(r),
                             onCancelar: () => _cancelar(r),
@@ -1162,7 +1204,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                             reserva: r,
                             bloqueada: _bloqueada(r.id),
                             errorSync: _erroresOp[r.id],
-                            onReintentar: () => _refrescar(),
+                            onReintentar: () => _reintentarSync(),
                             onConfirmar: () => _confirmar(r),
                             onRechazar: () => _rechazar(r),
                             onCancelar: () => _cancelar(r),
@@ -1177,7 +1219,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                             reserva: r,
                             bloqueada: _bloqueada(r.id),
                             errorSync: _erroresOp[r.id],
-                            onReintentar: () => _refrescar(),
+                            onReintentar: () => _reintentarSync(),
                             onConfirmar: () => _confirmar(r),
                             onRechazar: () => _rechazar(r),
                             onCancelar: () => _cancelar(r),
@@ -1195,7 +1237,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                             reserva: r,
                             bloqueada: _bloqueada(r.id),
                             errorSync: _erroresOp[r.id],
-                            onReintentar: () => _refrescar(),
+                            onReintentar: () => _reintentarSync(),
                             onConfirmar: () => _confirmar(r),
                             onRechazar: () => _rechazar(r),
                             onCancelar: () => _cancelar(r),
@@ -1341,6 +1383,7 @@ class _DialogoRechazarReserva extends StatefulWidget {
 class _DialogoRechazarReservaState
     extends State<_DialogoRechazarReserva> {
   final _ctrl = TextEditingController();
+  bool _hayMotivo = false;
 
   @override
   void dispose() {
@@ -1363,10 +1406,21 @@ class _DialogoRechazarReservaState
           TextField(
             controller: _ctrl,
             decoration: const InputDecoration(
-              labelText: 'Motivo (opcional, lo ve el cliente)',
+              // 1.39 (Argón M6-09): el motivo es
+              // OBLIGATORIO, como en Plus y en adelantos —
+              // el rótulo decía «opcional» y el llamador
+              // solo enviaba la nota si venía escrita: el
+              // cliente se quedaba sin explicación.
+              labelText: 'Motivo (lo ve el cliente)',
               border: OutlineInputBorder(),
             ),
             maxLength: 200,
+            onChanged: (v) {
+              final hay = v.trim().isNotEmpty;
+              if (hay != _hayMotivo) {
+                setState(() => _hayMotivo = hay);
+              }
+            },
           ),
         ],
       ),
@@ -1376,8 +1430,9 @@ class _DialogoRechazarReservaState
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, _ctrl.text.trim()),
+          onPressed: _hayMotivo
+              ? () => Navigator.pop(context, _ctrl.text.trim())
+              : null,
           child: const Text('Rechazar'),
         ),
       ],
@@ -1529,7 +1584,10 @@ class TarjetaReserva extends StatelessWidget {
     final r = reserva;
     final solicitada = r.estado == 'solicitada';
     final reservada = r.estado == 'reservada';
-    final ahora = ahoraHabana();
+    // 1.39 (Argón M6-06): instante real para los
+    // vencimientos que la tarjeta juzga (vencida / vence
+    // pronto), como el resto de la pantalla.
+    final ahora = ahoraUtcReal();
     return Tarjeta(
       padding: const EdgeInsets.all(AppEspacio.md),
       child: Column(

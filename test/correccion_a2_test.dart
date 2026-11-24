@@ -150,8 +150,9 @@ void main() {
   });
 
   group('D2-3 · ventana de anuncio saneada', () {
-    test('parseAnunciosAdmin: desde/hasta vacíos o no-ISO '
-        'entran como null; el ISO válido se conserva', () {
+    test('parseAnunciosAdmin: el vacío entra como null y '
+        'el ISO válido se conserva; el no-ISO se CONSERVA '
+        'crudo (Argón M6-07, 1.39)', () {
       final lista = parseAnunciosAdmin({
         'ok': true,
         'anuncios': [
@@ -171,7 +172,15 @@ void main() {
       });
       expect(lista, hasLength(2));
       expect(lista[0].desde, isNull);
-      expect(lista[0].hasta, isNull);
+      // 1.39 (Argón M6-07): el contrato A2-D3 (ilegible →
+      // null) quedó SUPERADO por la adjudicación M6: con
+      // null la ventana corrupta era indistinguible de
+      // «sin ventana», la tarjeta no avisaba, la guarda
+      // del editor era inalcanzable y al guardar la
+      // ventana se sobrescribía con null en silencio. La
+      // cadena cruda se conserva y cada consumidor
+      // parsea con tryParse.
+      expect(lista[0].hasta, 'no-es-fecha');
       expect(lista[1].desde, '2026-11-01T05:00:00Z');
     });
 
@@ -435,10 +444,15 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      // La pantalla ABRE y la tarjeta pinta (con la
-      // ventana saneada a «sin ventana»).
+      // La pantalla ABRE y la tarjeta pinta — y desde la
+      // 1.39 (Argón M6-07) la ventana corrupta se DICE
+      // («fecha no válida»), no se disfraza de «sin
+      // ventana»: la cadena cruda llega al modelo y
+      // _ventanaTexto puede por fin avisar.
       expect(find.text('Aviso sucio'), findsOneWidget);
-      expect(find.text('Sin ventana: visible hasta retirarlo'),
+      expect(
+          find.text('Ventana con una fecha no válida: '
+              'edítalo para corregirla'),
           findsOneWidget);
       // Y el anuncio se puede borrar: botón → confirmar.
       await tester.tap(find.byIcon(Icons.delete_outline_rounded));

@@ -6,8 +6,12 @@
 /// pendiente a entregar de la gaveta del entrenador y ADEMÁS
 /// aparece en su libro de nómina). Al rechazar, el motivo es
 /// obligatorio. Todo viaja por sync_ops (la decisión sube cuando
-/// haya red); la fila optimista deja de ofrecerse como pendiente
-/// sin esperar al pull.
+/// haya red).
+/// 1.39 (Argón M6-02): el espejo NO se toca al decidir — la
+/// decisión vive en la cola y se pinta como overlay sobre la
+/// fila (encolada / error / rechazada por el servidor). Si el
+/// servidor la rechaza, la fila vuelve sola a pendiente,
+/// accionable, con el motivo a la vista.
 library;
 
 import 'package:flutter/material.dart';
@@ -119,8 +123,9 @@ class _SolicitudesAdelantoScreenState
           aprobar: true,
           destino: destino,
           metodo: metodo);
-      // 1.39 (G-A-27): resolver() solo ENCOLA la op (y el
-      // espejo optimista): el snack dice el estado real,
+      // 1.39 (G-A-27): resolver() solo ENCOLA la op (el
+      // espejo no se toca; la fila lo enseña como overlay
+      // «Decisión en cola»): el snack dice el estado real,
       // como el «Adelanto registrado (se sincronizará)» de
       // Nómina — aprobado aquí no es aprobado en el servidor.
       _snack('Adelanto aprobado '
@@ -225,7 +230,15 @@ class _SolicitudesAdelantoScreenState
     }
     // 1.25 T118 (F2-12): cabecera con lo que espera decisión —
     // antes el dueño aprobaba una a una sin ver el total.
-    final pendientes = _lista.where((s) => s.pendiente).toList();
+    // 1.39 (Argón M6-02): «por decidir» cuenta solo lo
+    // ACCIONABLE: una fila con la decisión ya encolada (o en
+    // error de subida) no espera decisión, espera sync.
+    final pendientes = _lista
+        .where((s) =>
+            s.pendiente &&
+            s.estadoOpResolucion != 'encolada' &&
+            s.estadoOpResolucion != 'error')
+        .toList();
     final totalPendiente =
         pendientes.fold<double>(0, (a, s) => a + s.monto);
     return FadeEntrada(
@@ -277,6 +290,14 @@ class _SolicitudesAdelantoScreenState
             final s = _lista[i];
             final nombre =
                 s.entrenadorNombre ?? s.entrenador ?? 'Entrenador';
+            // 1.39 (Argón M6-02): con una decisión viva en la
+            // cola (encolada o en error) la fila no se puede
+            // volver a decidir; si el servidor la RECHAZÓ, la
+            // fila vuelve a ser accionable y el motivo se ve.
+            final overlay = s.estadoOpResolucion;
+            final accionable = s.pendiente &&
+                overlay != 'encolada' &&
+                overlay != 'error';
             return Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
               child: Tarjeta(
@@ -294,12 +315,36 @@ class _SolicitudesAdelantoScreenState
                             style: AppTexto.subtitulo,
                           ),
                         ),
-                        _chipEstado(s.estado),
+                        if (overlay != null)
+                          _chipOverlay(s)
+                        else
+                          _chipEstado(s.estado),
                       ],
                     ),
                     const SizedBox(height: 4),
                     if (s.motivo.isNotEmpty)
                       Text('«${s.motivo}»', style: AppTexto.cuerpo),
+                    if (overlay == 'encolada')
+                      Text(
+                        'Decisión de '
+                        '${s.decisionOpResolucion == 'aprobado' ? 'aprobar' : 'rechazar'} '
+                        'encolada: se aplicará al sincronizar.',
+                        style: AppTexto.secundario,
+                      ),
+                    if (overlay == 'error')
+                      Text(
+                        'La decisión no pudo subirse'
+                        '${(s.motivoOpResolucion ?? '').isNotEmpty ? ': ${s.motivoOpResolucion}' : ''}. '
+                        'El motor lo reintenta solo.',
+                        style: AppTexto.secundario,
+                      ),
+                    if (overlay == 'rechazada')
+                      Text(
+                        'El servidor rechazó la decisión'
+                        '${(s.motivoOpResolucion ?? '').isNotEmpty ? ': ${s.motivoOpResolucion}' : ''}. '
+                        'La solicitud sigue pendiente.',
+                        style: AppTexto.secundario,
+                      ),
                     if (s.creadoEn != null)
                       Text('Pedida el ${fmtFecha(s.creadoEn)}',
                           style: AppTexto.secundario),
@@ -316,7 +361,7 @@ class _SolicitudesAdelantoScreenState
                         '${(s.resueltoPorNombre ?? '').isNotEmpty ? ' por ${s.resueltoPorNombre}' : ''}',
                         style: AppTexto.secundario,
                       ),
-                    if (s.pendiente) ...[
+                    if (accionable) ...[
                       const SizedBox(height: AppEspacio.md),
                       Wrap(
                         spacing: AppEspacio.sm,
@@ -363,6 +408,24 @@ class _SolicitudesAdelantoScreenState
       texto: switch (estado) {
         'aprobado' => 'Aprobada',
         'rechazado' => 'Rechazada',
+        _ => 'Pendiente',
+      },
+    );
+  }
+
+  /// 1.39 (Argón M6-02): chip de la op de resolución viva —
+  /// la decisión AÚN no es el estado de la solicitud y el
+  /// chip lo dice tal cual (nada de «Aprobada» en falso).
+  Widget _chipOverlay(SolicitudAdelanto s) {
+    return ChipEstado.semantico(
+      significado: switch (s.estadoOpResolucion) {
+        'rechazada' || 'error' => SignificadoChip.error,
+        _ => SignificadoChip.alerta,
+      },
+      texto: switch (s.estadoOpResolucion) {
+        'encolada' => 'Decisión en cola',
+        'error' => 'Error al sincronizar',
+        'rechazada' => 'Rechazada por el servidor',
         _ => 'Pendiente',
       },
     );

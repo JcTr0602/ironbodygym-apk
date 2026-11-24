@@ -138,6 +138,10 @@ void main() {
 
   setUpAll(() async {
     await _initDummy();
+    // 1.39 (Argón M6-04): marcar() valida dueño en el
+    // servicio; sin sesión en este arnés, se declara la
+    // costura de test.
+    ConciliacionService.duenoParaTest = () => true;
   });
 
   tearDown(() async {

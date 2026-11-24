@@ -1080,7 +1080,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                       _filaConChip(
                         '· ${fmtMonto(s.monto)} CUP · ${s.motivo}'
                         '${s.destinoEtiqueta != null ? ' · destino: ${s.destinoEtiqueta}' : ''}'
-                        '${s.estado == 'rechazado' && (s.motivoResolucion ?? '').isNotEmpty ? ' · «${s.motivoResolucion}»' : ''}',
+                        '${s.estado == 'rechazado' && (s.motivoResolucion ?? '').isNotEmpty ? ' · «${s.motivoResolucion}»' : ''}'
+                        // 1.39 (Argón M6-02): el pedido que el
+                        // servidor RECHAZÓ al subirlo se enseña
+                        // con su motivo — antes desaparecía de
+                        // «mías» en silencio.
+                        '${s.estado == 'rechazada' ? ' · el servidor no lo aceptó${(s.motivoResolucion ?? '').isNotEmpty ? ': ${s.motivoResolucion}' : ''}' : ''}',
                         _chipSolicitud(s),
                       ),
                   ],
@@ -1252,6 +1257,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
           texto: 'Aprobada', significado: SignificadoChip.exito),
       'rechazado' => const ChipEstado.semantico(
           texto: 'Rechazada', significado: SignificadoChip.error),
+      // 1.39 (Argón M6-02): 'rechazada' no es la decisión
+      // del dueño: es el servidor no aceptando el PEDIDO.
+      'rechazada' => const ChipEstado.semantico(
+          texto: 'No aceptada', significado: SignificadoChip.error),
       _ => const ChipEstado.semantico(
           texto: 'Pendiente', significado: SignificadoChip.alerta),
     };
