@@ -33,6 +33,8 @@
 /// función de datos completarPendientesArqueoC1, con su test).
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
@@ -44,6 +46,7 @@ import 'componentes.dart';
 import 'diseno.dart';
 import 'hoja_accion.dart';
 import 'hoja_liquidar.dart';
+import 'recogida.dart';
 import 'skeleton.dart';
 import 'primitivas.dart';
 
@@ -119,6 +122,16 @@ typedef RegistrarEntregaFn = Future<String> Function({
   // esta hoja era la única puerta que no la pasaba.
   String moneda,
 });
+/// 1.39 (Argón M3B-03): la cifra ACTUAL de «Recogido sin
+/// aplicar» del entrenador (por moneda), para pintarla en
+/// la hoja — la hoja nombraba el concepto en prospectiva
+/// pero no decía cuánto hay ahora. Costura opcional como
+/// las demás: sin ella, la hoja lee los mapas reales en
+/// una carga aparte que NO bloquea la apertura (bajo
+/// FakeAsync las lecturas FFI no resuelven y la hoja no
+/// puede esperarlas para nacer).
+typedef RecogidoSinAplicarFn = Future<({double cup, double usd})>
+    Function(int telegramId);
 
 Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
   BuildContext context, {
@@ -129,6 +142,7 @@ Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
   IdsPendienteArqueoFn? idsPendienteArqueoFn,
   CrearLiquidacionFn? crearLiquidacionFn,
   RegistrarEntregaFn? registrarEntregaFn,
+  RecogidoSinAplicarFn? recogidoSinAplicarFn,
 }) {
   return showModalBottomSheet<ResultadoHojaArqueo>(
     context: context,
@@ -142,6 +156,7 @@ Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
       idsPendienteArqueoFn: idsPendienteArqueoFn,
       crearLiquidacionFn: crearLiquidacionFn,
       registrarEntregaFn: registrarEntregaFn,
+      recogidoSinAplicarFn: recogidoSinAplicarFn,
     ),
   );
 }
@@ -154,6 +169,7 @@ class HojaLiquidarArqueo extends StatefulWidget {
   final IdsPendienteArqueoFn? idsPendienteArqueoFn;
   final CrearLiquidacionFn? crearLiquidacionFn;
   final RegistrarEntregaFn? registrarEntregaFn;
+  final RecogidoSinAplicarFn? recogidoSinAplicarFn;
 
   const HojaLiquidarArqueo({
     super.key,
@@ -164,6 +180,7 @@ class HojaLiquidarArqueo extends StatefulWidget {
     this.idsPendienteArqueoFn,
     this.crearLiquidacionFn,
     this.registrarEntregaFn,
+    this.recogidoSinAplicarFn,
   });
 
   @override
@@ -250,6 +267,11 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   // moneda elegida del modo C1 (la del cierre es
   // _moneda; cada modo conserva la suya).
   double _deltaC1Usd = 0;
+  // 1.39 (Argón M3B-03): la cifra actual de «Recogido
+  // sin aplicar» del entrenador, por moneda (carga
+  // aparte vía _cargarSinAplicar: no bloquea la hoja).
+  double _sinAplicarCup = 0;
+  double _sinAplicarUsd = 0;
   String _moneda = 'CUP';
   String _monedaC1 = 'CUP';
   String _contado = '';
@@ -324,6 +346,37 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
         });
       }
     }
+    // 1.39 (Argón M3B-03): la cifra de «Recogido sin
+    // aplicar» llega en su propia carga, sin bloquear.
+    unawaited(_cargarSinAplicar());
+  }
+
+  /// 1.39 (Argón M3B-03): resuelve la costura o lee los
+  /// mapas reales de «Recogido sin aplicar» y deja la
+  /// cifra del entrenador en el estado. Un fallo aquí no
+  /// tumba la hoja: la línea simplemente no nace.
+  Future<void> _cargarSinAplicar() async {
+    try {
+      final fn = widget.recogidoSinAplicarFn;
+      ({double cup, double usd}) r;
+      if (fn != null) {
+        r = await fn(widget.telegramId);
+      } else {
+        final cupMap = await recogidoSinAplicarPorEntrenador();
+        final usdMap =
+            await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+        r = (
+          cup: cupMap[widget.telegramId] ?? 0,
+          usd: usdMap[widget.telegramId] ?? 0,
+        );
+      }
+      if (mounted) {
+        setState(() {
+          _sinAplicarCup = r.cup;
+          _sinAplicarUsd = r.usd;
+        });
+      }
+    } catch (_) {}
   }
 
   /// Cambiar de modo re-siembra el contado con el esperado
@@ -680,6 +733,26 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                         color: AppColores.textoSecundario(context)),
                   ),
                 ],
+                // 1.39 (Argón M3B-03): la cifra ACTUAL de
+                // «Recogido sin aplicar» en la moneda del
+                // modo — la hoja nombraba el concepto en
+                // prospectiva («queda como recogida
+                // anticipada…») pero no decía cuánto hay
+                // ahora mismo de este entrenador.
+                if ((monedaVista == 'USD'
+                        ? _sinAplicarUsd
+                        : _sinAplicarCup) >
+                    0.01) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  Text(
+                    'Recogido sin aplicar ahora mismo: '
+                    '${fmtMonto(monedaVista == 'USD' ? _sinAplicarUsd : _sinAplicarCup)} '
+                    '$monedaVista. Ya está en tu mano: no '
+                    'entra dos veces en este cierre.',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.textoSecundario(context)),
+                  ),
+                ],
                 const SizedBox(height: AppEspacio.md),
                 Row(
                   children: [
@@ -797,7 +870,11 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                 ),
               ],
             ),
-      pie: _cargando
+      // 1.39 (Argón M3B-06): con error de carga el pie
+      // tampoco nace — el deslizador se pintaba (aunque
+      // deshabilitado por `valido`) sobre la pantalla de
+      // error, como si se pudiera liquidar sobre nada.
+      pie: (_cargando || _errorCarga)
           ? null
           : DeslizarConfirmar(
               texto: esC1

@@ -13,6 +13,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'ficha.dart';
+import 'recogida.dart';
 import 'skeleton.dart';
 import 'widgets.dart';
 import '../app_log.dart';
@@ -43,6 +44,18 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
   // mismo bolsillo.
   double _totalCup = 0;
   double _totalUsd = 0;
+  // 1.39 (Argón M3B-03): el libro C1 de este entrenador
+  // desglosado — lo ya recogido APLICADO a estos pagos
+  // (cubierto), el exceso aún sin aplicar (por moneda) y
+  // el arrastre de parciales: el resumen reconcilia los
+  // ítems con la cifra canónica del héroe, que ya los
+  // netea. Antes el detalle no enseñaba ninguna de las
+  // tres cifras.
+  double _cubiertoCup = 0;
+  double _excesoCup = 0;
+  double _excesoUsd = 0;
+  double _arrastreCup = 0;
+  double _arrastreUsd = 0;
 
   @override
   void initState() {
@@ -85,12 +98,43 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     final adelantos = await adelantosEnPendiente(widget.trainerId);
     final totalCup = await pendienteEntrega(widget.trainerId);
     final totalUsd = await pendienteEntregaUsd(widget.trainerId);
+    // 1.39 (Argón M3B-03): el desglose del libro C1 y el
+    // arrastre — lecturas secundarias: si fallan, el
+    // resumen simplemente no reconcilia; no tumban la
+    // pantalla.
+    var cubiertoCup = 0.0;
+    var excesoCup = 0.0;
+    var excesoUsd = 0.0;
+    var arrastreCup = 0.0;
+    var arrastreUsd = 0.0;
+    try {
+      final contribucion =
+          await contribucionLibroC1(widget.trainerId);
+      excesoCup =
+          (await recogidoSinAplicarPorEntrenador())[widget.trainerId] ??
+              0;
+      excesoUsd = (await recogidoSinAplicarPorEntrenador(
+              moneda: 'USD'))[widget.trainerId] ??
+          0;
+      // Cubierto = lo recogido que SÍ se aplicó a estos
+      // pagos (contribución − exceso, piso 0: la fórmula
+      // de cubiertoLibroC1 de pendiente.dart).
+      final cub = contribucion - excesoCup;
+      cubiertoCup = cub > 0 ? cub : 0;
+      arrastreCup = await arrastreVivoCup(widget.trainerId);
+      arrastreUsd = await arrastreVivoUsd(widget.trainerId);
+    } catch (_) {}
     if (mounted) {
       setState(() {
         _items = items;
         _adelantos = adelantos;
         _totalCup = totalCup;
         _totalUsd = totalUsd;
+        _cubiertoCup = cubiertoCup;
+        _excesoCup = excesoCup;
+        _excesoUsd = excesoUsd;
+        _arrastreCup = arrastreCup;
+        _arrastreUsd = arrastreUsd;
         _cargando = false;
         _errorCarga = false;
       });
@@ -135,7 +179,15 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
     // caso simple (una sola categoría sin adelantos), que es
     // cuando más fácil era explicarlo. Solo se oculta si no
     // hay filas ni adelantos (nada que desglosar).
-    if (filas.isEmpty && _adelantos <= 0) {
+    // 1.39 (Argón M3B-03): el «nada que desglosar» incluye
+    // ahora el libro C1 y el arrastre — con solo recogido
+    // o solo arrastre, el resumen SÍ tiene qué explicar.
+    if (filas.isEmpty &&
+        _adelantos <= 0 &&
+        _cubiertoCup <= 0 &&
+        _excesoCup <= 0 &&
+        _excesoUsd <= 0 &&
+        _arrastreCup <= 0) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -171,6 +223,63 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                 ],
               ),
             ],
+            // 1.39 (Argón M3B-03): el libro C1 reconcilia
+            // los ítems con el héroe — lo ya recogido y
+            // aplicado resta; el arrastre suma; el exceso
+            // se nombra SIN restar (ya está en mano del
+            // dueño y no cubre ningún ítem de la lista).
+            if (_cubiertoCup > 0) ...[
+              const Divider(height: 14),
+              Row(
+                children: [
+                  const Text('Menos ya recogido'),
+                  const Spacer(),
+                  Text('−${fmtMonto(_cubiertoCup)} CUP',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ],
+            if (_arrastreCup > 0) ...[
+              const Divider(height: 14),
+              Row(
+                children: [
+                  const Text('Más saldo de cobros parciales'),
+                  const Spacer(),
+                  Text('+${fmtMonto(_arrastreCup)} CUP',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ],
+            if (_excesoCup > 0) ...[
+              const Divider(height: 14),
+              Row(
+                children: [
+                  const Text('Recogido sin aplicar'),
+                  const Spacer(),
+                  Text('${fmtMonto(_excesoCup)} CUP',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color:
+                              AppColores.textoNaranja(context))),
+                ],
+              ),
+            ],
+            if (_excesoUsd > 0) ...[
+              const Divider(height: 14),
+              Row(
+                children: [
+                  const Text('Recogido sin aplicar'),
+                  const Spacer(),
+                  Text('${fmtMonto(_excesoUsd)} USD',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color:
+                              AppColores.textoNaranja(context))),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -197,7 +306,10 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
       body: Column(
         children: [
           const SyncBanner(),
-          if (!_cargando)
+          // 1.39 (Argón M3B-06): con error de carga el héroe
+          // tampoco nace — pintaba la cifra 0 (o la foto
+          // vieja) sobre el EstadoError de abajo.
+          if (!_cargando && !_errorCarga)
             // F2-09: cabecera héroe con la cifra autoritativa,
             // como la tarjeta total de pendiente.dart (antes
             // era una fila de texto suelta y las dos pantallas
@@ -214,8 +326,14 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                     // su valor.
                     MontoAnimado(
                       valor: total,
-                      formato: (v) =>
-                          '${fmtMonto(v)} CUP${totalUsd > 0 ? ' + ${fmtMonto(totalUsd)} USD' : ''}',
+                      // 1.39 (Argón M3B-09): sin «0 CUP +»
+                      // cuando solo hay USD — el USD es el
+                      // protagonista del héroe.
+                      formato: (v) => v > 0.01
+                          ? '${fmtMonto(v)} CUP${totalUsd > 0 ? ' + ${fmtMonto(totalUsd)} USD' : ''}'
+                          : (totalUsd > 0
+                              ? '${fmtMonto(totalUsd)} USD'
+                              : '${fmtMonto(v)} CUP'),
                       style: AppTexto.tituloPagina.copyWith(
                           color: AppColores.naranja),
                     ),
@@ -251,11 +369,23 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                         // canónico > 0 la lista vacía NO es
                         // «todo entregado»: es un saldo sin
                         // movimientos componibles.
+                        // 1.39 (Argón M3B-03): si el saldo ES
+                        // arrastre de parciales, se dice eso
+                        // — no es un fallo de composición: el
+                        // arrastre no tiene movimientos
+                        // sueltos que listar por diseño.
                         ? EstadoVacio(
                             icono: Icons.warning_amber_rounded,
                             titulo: 'Saldo pendiente sin movimientos',
-                            subtitulo:
-                                'Hay ${fmtMonto(total)} CUP${totalUsd > 0 ? ' y ${fmtMonto(totalUsd)} USD' : ''} pendientes de entrega, pero los movimientos no se pudieron componer en esta pantalla.',
+                            subtitulo: (_arrastreCup > 0.01 ||
+                                    _arrastreUsd > 0.01)
+                                ? 'Ese pendiente es el saldo de '
+                                    'cobros parciales de '
+                                    'liquidaciones anteriores '
+                                    '(arrastre): no tiene '
+                                    'movimientos sueltos que '
+                                    'listar en esta pantalla.'
+                                : 'Hay ${fmtMonto(total)} CUP${totalUsd > 0 ? ' y ${fmtMonto(totalUsd)} USD' : ''} pendientes de entrega, pero los movimientos no se pudieron componer en esta pantalla.',
                           )
                         : const EstadoVacio(
                             icono: Icons.check_circle_rounded,
