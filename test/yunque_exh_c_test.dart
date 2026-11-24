@@ -151,10 +151,12 @@ void main() {
       expect(_ids(r), contains(2));
     });
 
-    test('C-1: por nombre el protegido sigue apareciendo '
-        '(diseño del Directorio, sin cambios)', () async {
+    test('C-1: por nombre el protegido NO aparece para el '
+        'no-dueño (1.39 G1-01 nº30: la regla «al protegido solo '
+        'se llega por nombre» quedó derogada por la regla dura '
+        'de invisibilidad total en búsqueda)', () async {
       final r = await buscarClientes('Ana Protegida');
-      expect(_ids(r), contains(1));
+      expect(_ids(r), isNot(contains(1)));
     });
 
     test('C-4: por el carnet exacto del normal SÍ aparece',
