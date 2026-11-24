@@ -8799,6 +8799,11 @@ Future<Map<String, double>> ingresosPorDia(
 /// método real en el desglose (A5); ventas CUP sin fiado sin
 /// saldar; servicios netos de reversos y sin Casa. La
 /// equivalencia está pinchada por test contra las sueltas.
+/// 1.39 (nº 85): con la cola vacía la foto coincide exactamente
+/// con las sueltas; con cobros de hoy aún en cola, el total del
+/// día (EE-7) y los desgloses del mes suman ese delta, así que
+/// la foto puede superar a las sueltas (que son solo espejo)
+/// exactamente en lo cobrado hoy sin sincronizar.
 typedef FotoIngresos = ({
   double hoy,
   double semana,
@@ -8834,10 +8839,20 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
     porDia[dia] = (porDia[dia] ?? 0) + monto;
   }
 
+  // 1.39 (G10-02, nº 85): uuids ya espejados en la ventana,
+  // para el cruce con la cola de los desgloses (patrón B-03
+  // de cobradoHoyPorMetodo).
+  final uuidsEspejo = <String>{};
+  void notaUuid(Map<String, dynamic> fila) {
+    final u = fila['op_uuid'];
+    if (u != null) uuidsEspejo.add('$u');
+  }
+
   double efMetodo = 0, trMetodo = 0, supMes = 0, servMes = 0;
   double mensualMes = 0, diarioMes = 0;
   for (final p in await LocalDb.instance
       .mirrorPorFecha('pagos', 'fecha', desdeIso, hastaIso)) {
+    notaUuid(p);
     if (_esPagoCasa(p, casas)) continue;
     if (esPagoAnulado(p, anuladosCola)) continue;
     final monto = (p['monto'] as num?)?.toDouble() ?? 0;
@@ -8854,6 +8869,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
   }
   for (final d in await LocalDb.instance
       .mirrorPorFecha('pagos_diarios', 'fecha', desdeIso, hastaIso)) {
+    notaUuid(d);
     final monto = (d['total'] as num?)?.toDouble() ?? 0;
     final dia = fechaNegocioHabana(d['fecha']);
     sumaDia(dia, monto);
@@ -8867,6 +8883,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
     }
   }
   for (final v in await ventasSuplementosCup()) {
+    notaUuid(v);
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isEmpty ||
         dia.compareTo(desdeIso) < 0 ||
@@ -8878,6 +8895,7 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
     if (dia.startsWith(pref)) supMes += monto;
   }
   for (final v in await _servicioVentasNetas()) {
+    notaUuid(v);
     final dia = fechaNegocioHabana(v['fecha']);
     if (dia.isEmpty ||
         dia.compareTo(desdeIso) < 0 ||
@@ -8922,6 +8940,100 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
   } catch (_) {
     // La cifra de espejo ya está en porDia.
   }
+  // 1.39 (G10-02, nº 85): el delta de cola de HOY también entra
+  // en los desgloses del mes. La sustitución EE-7 de arriba ya
+  // pone el total del día (y por tanto el del mes) por la vía
+  // canónica, pero porMetodo/porTipo se acumulaban solo de los
+  // bucles de espejo: un cobro de hoy aún en cola entraba en el
+  // total y no en su desglose, y los bloques no sumaban el mes
+  // (la regla D2 de la tarjeta del Panel). El cruce es el
+  // patrón B-03 de cobradoHoyPorMetodo (uuid ya espejado fuera,
+  // día de negocio del payload con respaldo en creada_ts,
+  // guarda D-02 del fiado ya saldado en espejo) y la valoración
+  // es la de montoCobradoCupOp (Casa, fiado sin saldar y USD ya
+  // salen en 0 ahí); aquí solo se atribuye cada op a su familia.
+  try {
+    var noCalculadasDelta = 0;
+    for (final op in await LocalDb.instance.pendingOpsLectura()) {
+      if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+      try {
+        final payload =
+            jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+        var fechaOp = (payload['fecha'] as String?) ?? '';
+        if (fechaOp.length < 10) {
+          fechaOp = '${op['creada_ts'] ?? ''}';
+        }
+        if (fechaNegocioHabana(fechaOp) != hoyIso) continue;
+        final tipo = '${op['tipo']}';
+        if (tipo == 'saldar_fiado_suplemento' &&
+            await _fiadoDeOpYaSaldadoEnEspejo(payload)) {
+          continue;
+        }
+        final monto = await montoCobradoCupOp(op);
+        if (monto <= 0) continue;
+        if (tipo == 'venta_suplemento' ||
+            tipo == 'saldar_fiado_suplemento') {
+          supMes += monto;
+        } else if (tipo == 'venta_servicio') {
+          servMes += monto;
+        } else if (tipo == 'pago_diario' || tipo == 'diario') {
+          diarioMes += monto;
+          if ('${payload['metodo'] ?? 'efectivo'}' ==
+              'transferencia') {
+            trMetodo += monto;
+          } else {
+            efMetodo += monto;
+          }
+        } else if (tipo == 'inscripcion_venta_suplemento') {
+          // La op mezcla mensualidad y venta: la parte de la
+          // venta se valora como en montoCobradoCupOp (cantidad
+          // × precio, CUP y no fiada) y el resto es mensualidad
+          // por el método real de la inscripción.
+          var ventaParte = 0.0;
+          final v = payload['venta'];
+          if (v is Map<String, dynamic> &&
+              v['es_fiado'] != 1 &&
+              v['es_fiado'] != true &&
+              LocalDb.monedaDe(v) == 'CUP') {
+            ventaParte =
+                ((v['cantidad'] as num?)?.toDouble() ?? 0) *
+                    ((v['precio'] as num?)?.toDouble() ?? 0);
+            if (ventaParte > monto) ventaParte = monto;
+          }
+          supMes += ventaParte;
+          final mensParte = monto - ventaParte;
+          mensualMes += mensParte;
+          if ('${payload['metodo_pago'] ?? 'efectivo'}' ==
+              'transferencia') {
+            trMetodo += mensParte;
+          } else {
+            efMetodo += mensParte;
+          }
+        } else {
+          // pago_mensual / pago / mensual / inscribir: los
+          // demás tipos valoran 0 en montoCobradoCupOp y ya
+          // quedaron fuera por el corte de monto.
+          mensualMes += monto;
+          final metodo = tipo == 'inscribir'
+              ? '${payload['metodo_pago'] ?? 'efectivo'}'
+              : '${payload['metodo'] ?? 'efectivo'}';
+          if (metodo == 'transferencia') {
+            trMetodo += monto;
+          } else {
+            efMetodo += monto;
+          }
+        }
+      } catch (_) {
+        // Contada, no tragada (patrón YB-TRA-08).
+        noCalculadasDelta++;
+      }
+    }
+    _registrarNoCalculadasCaja(
+        noCalculadasDelta, 'fotoIngresosDashboard');
+  } catch (_) {
+    // Sin delta: los desgloses quedan solo de espejo
+    // (degradación, no caída del panel).
+  }
   final mes = sumaPref(pref);
   final diaDelMes = n.day;
   final diasMes = DateTime.utc(n.year, n.month + 1, 0).day;
@@ -8930,10 +9042,17 @@ Future<FotoIngresos> fotoIngresosDashboard() async {
       if (e.key.startsWith(pref)) e.key: e.value,
   };
   var mejorPeor = <String, Map<String, dynamic>>{};
-  if (porDiaMes.isNotEmpty) {
-    var mejor = porDiaMes.entries.first;
-    var peor = porDiaMes.entries.first;
-    for (final e in porDiaMes.entries) {
+  // 1.39 (G10-02, nº 85): mejor/peor se construyen SOLO sobre
+  // días con ingreso (> 0). La sustitución canónica siembra
+  // porDia[hoy] aunque valga 0, y el día 1 antes del primer
+  // cobro el Panel pintaba «Mejor día: 01/… (0 CUP)»: un día
+  // en cero no es el mejor día de nadie.
+  final diasConIngreso =
+      porDiaMes.entries.where((e) => e.value > 0).toList();
+  if (diasConIngreso.isNotEmpty) {
+    var mejor = diasConIngreso.first;
+    var peor = diasConIngreso.first;
+    for (final e in diasConIngreso) {
       if (e.value > mejor.value) mejor = e;
       if (e.value < peor.value) peor = e;
     }
