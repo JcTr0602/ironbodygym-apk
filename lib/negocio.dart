@@ -351,6 +351,13 @@ Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
       // por nombre: el protegido no entra por ella NUNCA para un
       // no-dueño, sea la consulta numérica, mixta o de nombre.
       .where((c) => !esVistaProtegida(c))
+      // 1.39 (G1-04, nº74 del consolidado): el fallback
+      // tipográfico MARCA sus filas como aproximadas — copia
+      // con la marca, sin tocar la fila del padrón compartida.
+      // El Directorio las pinta tras los exactos y bajo el
+      // rótulo «Coincidencias aproximadas»: un aproximado junto
+      // al cobro rápido de fila era cobrar al equivocado.
+      .map((c) => Map<String, dynamic>.of(c)..['aproximado'] = true)
       .toList();
   return [...resultado, ...resto];
 }

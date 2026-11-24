@@ -64,6 +64,22 @@ bool errorSyncPosteriorABajada(DateTime? errEnPared, DateTime? realInstante) {
   return errEnPared.isAfter(realHab);
 }
 
+/// 1.39 (G1-04, nº74 del consolidado): partición ESTABLE de
+/// resultados de búsqueda — los marcados `aproximado` (el
+/// fallback tipográfico de buscarClientes) van SIEMPRE tras
+/// los exactos, sea cual sea el orden elegido; dentro de cada
+/// grupo se conserva el orden previo. PURO: testeable sin
+/// pantalla.
+List<Map<String, dynamic>> aproximadosAlFinal(
+    List<Map<String, dynamic>> filas) {
+  final exactos = <Map<String, dynamic>>[];
+  final aproximados = <Map<String, dynamic>>[];
+  for (final c in filas) {
+    (c['aproximado'] == true ? aproximados : exactos).add(c);
+  }
+  return [...exactos, ...aproximados];
+}
+
 class BuscarScreen extends StatefulWidget {
   /// 1.32 «Mostrador Táctico»: embebida = vista «Directorio»
   /// del Pilar 2 (sin su AppBar) y [filtroInicial] = el filtro
@@ -505,6 +521,9 @@ class _BuscarScreenState extends State<BuscarScreen>
       r = [...r, ...extra];
       r.sort(
           compararPorNombre);
+      // 1.39 (G1-04): también en la vía de notas los
+      // aproximados quedan tras los exactos.
+      r = aproximadosAlFinal(r);
     }
     // 1.29 (FB-02 · D-B1-01): la BASE de los conteos de
     // cabecera se captura AQUÍ — tras la fusión de notas y
@@ -846,6 +865,11 @@ class _BuscarScreenState extends State<BuscarScreen>
       default:
         r.sort(compararPorNombre);
     }
+    // 1.39 (G1-04): tras el orden elegido, los aproximados
+    // bajan tras los exactos (partición estable: el orden
+    // elegido manda DENTRO de cada grupo).
+    final particion = aproximadosAlFinal(r);
+    r.setAll(0, particion);
   }
 
   /// Botón "Actualizar": baja cambios del servidor y recarga la lista.
@@ -1475,7 +1499,35 @@ class _BuscarScreenState extends State<BuscarScreen>
                   // 136-603: clave estable por id y fundido
                   // SOLO la primera vez que el id aparece.
                   final cid = (_res[i]['id'] as num?)?.toInt();
-                  final fila = _filaResultado(context, i);
+                  var fila = _filaResultado(context, i);
+                  // 1.39 (G1-04): rótulo «Coincidencias
+                  // aproximadas» sobre la PRIMERA fila marcada
+                  // aproximada — el grupo va tras los exactos
+                  // (aproximadosAlFinal) y se anuncia, para que
+                  // nadie cobre desde una coincidencia por typo
+                  // creyéndola exacta.
+                  if (_res[i]['aproximado'] == true &&
+                      (i == 0 ||
+                          _res[i - 1]['aproximado'] != true)) {
+                    fila = Column(
+                      key: const ValueKey(
+                          'buscar-rotulo-aproximadas'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(
+                              AppEspacio.lg,
+                              AppEspacio.md,
+                              AppEspacio.lg,
+                              AppEspacio.xs),
+                          child: Text('Coincidencias aproximadas',
+                              style: AppTexto.secundario),
+                        ),
+                        fila,
+                      ],
+                    );
+                  }
                   if (cid == null || _idsAnimados.contains(cid)) {
                     return KeyedSubtree(
                         key: ValueKey('buscar-fila-$cid'), child: fila);

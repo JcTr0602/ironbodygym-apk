@@ -16,6 +16,7 @@ import 'package:ironbody_gym/auth.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/negocio.dart';
 import 'package:ironbody_gym/tiempo.dart';
+import 'package:ironbody_gym/ui/buscar.dart';
 import 'package:ironbody_gym/ui/lupa_universal.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -169,6 +170,50 @@ void main() {
       final svc = ActividadClienteService();
       await svc.purgarTodo();
       expect(await LocalDb.instance.getMeta('fb23_indice'), isNull);
+    });
+  });
+
+  group('Nº74 (G1-04) · aproximados marcados y tras los '
+      'exactos', () {
+    test('buscarClientes marca aproximado=true SOLO en las '
+        'filas del fallback tipográfico', () async {
+      final db = LocalDb.instance;
+      await db.upsertMirror('clientes', 21, {
+        'id': 21,
+        'nombre': 'Jose Angel',
+        'estado': 'activo',
+        'telefono': '55551111',
+        'pagado_hasta': '2027-01-01',
+      }, 121);
+      // Exacta: sin marca.
+      final exactas = await buscarClientes('jose angel');
+      expect(_ids(exactas), contains(21));
+      expect(exactas.firstWhere((c) => c['id'] == 21)['aproximado'],
+          isNot(true));
+      // Typo (distancia 1): entra por el fallback, marcada.
+      final typo = await buscarClientes('josee angel');
+      expect(_ids(typo), contains(21),
+          reason: 'el fallback tipográfico sigue encontrando');
+      expect(typo.firstWhere((c) => c['id'] == 21)['aproximado'],
+          isTrue,
+          reason: 'la fila del fallback lleva la marca');
+      // La marca no contamina la fila del padrón: la exacta
+      // posterior sigue sin marca.
+      final otra = await buscarClientes('jose angel');
+      expect(otra.firstWhere((c) => c['id'] == 21)['aproximado'],
+          isNot(true));
+    });
+
+    test('aproximadosAlFinal: partición estable, exactos '
+        'primero', () {
+      final filas = <Map<String, dynamic>>[
+        {'id': 1, 'aproximado': true},
+        {'id': 2},
+        {'id': 3, 'aproximado': true},
+        {'id': 4},
+      ];
+      expect(_ids(aproximadosAlFinal(filas)), [2, 4, 1, 3]);
+      expect(_ids(aproximadosAlFinal(filas.sublist(1))), [2, 4, 3]);
     });
   });
 
