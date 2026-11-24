@@ -30,6 +30,35 @@ import 'skeleton.dart';
 import 'widgets.dart';
 import '../app_log.dart';
 
+/// 1.39 G8-01 (consolidado nº10, dinero): ¿esta fila suma al
+/// «pendiente a entregar» del detalle? SOLO efectivo (una
+/// transferencia nunca se entrega en mano), no liquidada ya,
+/// y nunca si quien cobró es el dueño (CAMPO-15). PURO.
+bool sumaPendienteDetalle(
+  Map<String, dynamic> fila, {
+  required bool esDiario,
+  required bool cubiertoLiquidacion,
+  required bool cobradorEsDueno,
+}) {
+  if (!esPendiente(fila['entregado'])) return false;
+  if (cubiertoLiquidacion || cobradorEsDueno) return false;
+  if (esDiario) return esPagoDiarioEfectivo(fila);
+  return '${fila['metodo'] ?? 'efectivo'}' == 'efectivo';
+}
+
+/// 1.39 G8-01: ¿el pago queda fuera del detalle como cobro?
+/// Cortesías y promos no son cobro (monto 0, sin dinero que
+/// entregar), y las cuentas de prueba no son clientes. PURO.
+bool pagoExcluidoDetalle(
+  Map<String, dynamic> p, {
+  required Set<int> cuentasPrueba,
+}) {
+  final metodo = '${p['metodo'] ?? ''}';
+  if (metodo == 'cortesia' || metodo == 'promo') return true;
+  final cid = (p['cliente_id'] as num?)?.toInt();
+  return cid != null && cuentasPrueba.contains(cid);
+}
+
 class DetalleEntrenadorScreen extends StatefulWidget {
   final String nombre;
 
@@ -190,8 +219,23 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     final anuladosCola =
         await LocalDb.instance.pagosAnuladosEnCola();
     final casasDetalle = await LocalDb.instance.idsCuentasCasa();
+    // 1.39 G8-01: eliminados y cuentas de prueba fuera del
+    // detalle (cobros e inscripciones), y cruce con las
+    // liquidaciones para no pintar como pendiente lo ya
+    // liquidado aunque el espejo aún no traiga entregado=1.
+    final eliminadosDetalle =
+        await LocalDb.instance.idsClientesEliminados();
     final diarios = await LocalDb.instance.allMirror('pagos_diarios');
     final clientes = await LocalDb.instance.allMirror('clientes');
+    final pruebaDetalle = <int>{
+      for (final c in clientes)
+        if (esClienteDePrueba(c)) (c['id'] as num?)?.toInt() ?? -1,
+    }..remove(-1);
+    final cubiertosDetalle = miTid == null
+        ? const <String>{}
+        : await idsLiquidados(miTid);
+    final cobradorEsDueno =
+        miTid != null && AuthService.esDelDueno(miTid);
     final nombrePorId = <int, String>{};
     for (final c in clientes) {
       final id = (c['id'] as num?)?.toInt();
@@ -212,7 +256,16 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       if (cidCasa != null && casasDetalle.contains(cidCasa)) {
         continue;
       }
-      final fecha = fechaCorta(p['fecha'] ?? '', 10);
+      // 1.39 G8-01: cortesías/promos no son cobro y las
+      // cuentas de prueba no son clientes.
+      if (pagoExcluidoDetalle(p, cuentasPrueba: pruebaDetalle)) {
+        continue;
+      }
+      // 1.39 G8-01: la fecha de negocio es la HABANERA
+      // (fechaNegocioHabana convierte los timestamps con
+      // zona); fechaCorta cortaba el texto UTC y movía el
+      // día de los cobros de la noche.
+      final fecha = fechaNegocioHabana(p['fecha']);
       final monto = (p['monto'] as num?)?.toDouble() ?? 0;
       // T86: por ID cuando la fila lo trae (el nombre
       // queda para las filas viejas sin telegram_user_id).
@@ -222,7 +275,13 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       if (!mio || !enRango(fecha)) continue;
       _total += monto;
       _nCobros++;
-      if (esPendiente(p['entregado'])) {
+      // 1.39 G8-01: pendiente SOLO efectivo no liquidado
+      // (y nunca del dueño, CAMPO-15); el resto es entregado.
+      if (sumaPendienteDetalle(p,
+          esDiario: false,
+          cubiertoLiquidacion:
+              cubiertosDetalle.contains('pagos:${p['id']}'),
+          cobradorEsDueno: cobradorEsDueno)) {
         _pendiente += monto;
       } else {
         _entregado += monto;
@@ -240,7 +299,8 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     }
     // Pagos diarios del entrenador (idea 2)
     for (final d in diarios) {
-      final fecha = fechaCorta(d['fecha'] ?? '', 10);
+      // 1.39 G8-01: fecha de negocio habanera, como en pagos.
+      final fecha = fechaNegocioHabana(d['fecha']);
       final total = (d['total'] as num?)?.toDouble() ?? 0;
       // 1.25 cierre (autoauditoría ronda 2): los
       // diarios se atribuyen por ID como los pagos
@@ -258,7 +318,14 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       if (!enRango(fecha)) continue;
       _total += total;
       _nDiarios += (d['cantidad'] as num?)?.toInt() ?? 0;
-      if (esPendiente(d['entregado'])) {
+      // 1.39 G8-01: el diario pendiente solo suma si es en
+      // efectivo (esPagoDiarioEfectivo), no liquidado y no
+      // del dueño.
+      if (sumaPendienteDetalle(d,
+          esDiario: true,
+          cubiertoLiquidacion: cubiertosDetalle
+              .contains('pagos_diarios:${d['id']}'),
+          cobradorEsDueno: cobradorEsDueno)) {
         _pendiente += total;
       } else {
         _entregado += total;
@@ -267,7 +334,14 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     }
     // Inscripciones con nombre (idea 4)
     for (final c in clientes) {
-      final fecha = '${c['fecha_inscripcion'] ?? ''}';
+      // 1.39 G8-01: fuera clientes eliminados y de prueba.
+      final cidInsc = (c['id'] as num?)?.toInt();
+      if (cidInsc != null &&
+          (eliminadosDetalle.contains(cidInsc) ||
+              pruebaDetalle.contains(cidInsc))) {
+        continue;
+      }
+      final fecha = fechaNegocioHabana(c['fecha_inscripcion']);
       if (!enRango(fecha)) continue;
       // (1.36 H-B4 136-870) atribución por telegram id
       // cuando registrado_por lo trae (normalizado), con
