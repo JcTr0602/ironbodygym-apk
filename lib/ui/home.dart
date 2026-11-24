@@ -1810,25 +1810,53 @@ class _HomeScreenState extends State<HomeScreen>
     // frío con las cuatro lecturas fallidas no puede
     // presentarse como «nada pendiente».
     var verificado = _buzon.verificado;
+    // 1.39 (Hydrogen H-10, adjudicado): la verificación
+    // es POR FUENTE, como en _cargarAtencionDueno — la
+    // marca «leída» de cada fuente es pegajosa (su
+    // primera lectura buena) y su «sin verificar» refleja
+    // el último pase. Antes un solo `verificado` global
+    // bastaba con 1 éxito de 4 para afirmar «al día»
+    // sobre tres fuentes jamás leídas.
+    var reservasLeida = _buzon.reservasLeida;
+    var adelantosLeida = _buzon.adelantosLeida;
+    var rellenosLeida = _buzon.rellenosLeida;
+    var conciliacionesLeida = _buzon.conciliacionesLeida;
+    var reservasSinVerificar = _buzon.reservasSinVerificar;
+    var adelantosSinVerificar = _buzon.adelantosSinVerificar;
+    var rellenosSinVerificar = _buzon.rellenosSinVerificar;
+    var conciliacionesSinVerificar =
+        _buzon.conciliacionesSinVerificar;
     try {
       final filas = await LocalDb.instance.allMirror('reservas');
       reservas =
           filas.where((r) => r['estado'] == 'solicitada').length;
       verificado = true;
-    } catch (_) {}
+      reservasLeida = true;
+      reservasSinVerificar = false;
+    } catch (_) {
+      reservasSinVerificar = true;
+    }
     try {
       final todas =
           await SolicitudesAdelantoService.instance.todasParaDueno();
       adelantos =
           todas.where((s) => s.estado == 'pendiente').length;
       verificado = true;
-    } catch (_) {}
+      adelantosLeida = true;
+      adelantosSinVerificar = false;
+    } catch (_) {
+      adelantosSinVerificar = true;
+    }
     try {
       rellenos = (await SolicitudesRellenoService.instance
               .pendientesParaDueno())
           .length;
       verificado = true;
-    } catch (_) {}
+      rellenosLeida = true;
+      rellenosSinVerificar = false;
+    } catch (_) {
+      rellenosSinVerificar = true;
+    }
     // 1.30 (Oleada D2, UI130-33): la cuarta fuente — las
     // transferencias por comprobar, con el MISMO conteo
     // espejo que alimenta la fila de urgencia del
@@ -1843,7 +1871,11 @@ class _HomeScreenState extends State<HomeScreen>
       conciliaciones =
           await ConciliacionService.instance.conteoPorComprobar();
       verificado = true;
-    } catch (_) {}
+      conciliacionesLeida = true;
+      conciliacionesSinVerificar = false;
+    } catch (_) {
+      conciliacionesSinVerificar = true;
+    }
     if (!mounted || gen != _buzonGen) return;
     setState(() {
       _buzon = ConteoBuzon(
@@ -1851,8 +1883,47 @@ class _HomeScreenState extends State<HomeScreen>
           adelantos: adelantos,
           rellenos: rellenos,
           conciliaciones: conciliaciones,
-          verificado: verificado);
+          verificado: verificado,
+          reservasLeida: reservasLeida,
+          adelantosLeida: adelantosLeida,
+          rellenosLeida: rellenosLeida,
+          conciliacionesLeida: conciliacionesLeida,
+          reservasSinVerificar: reservasSinVerificar,
+          adelantosSinVerificar: adelantosSinVerificar,
+          rellenosSinVerificar: rellenosSinVerificar,
+          conciliacionesSinVerificar: conciliacionesSinVerificar);
     });
+  }
+
+  /// 1.39 (Hydrogen H-10, adjudicado): el aviso «sin
+  /// verificar» del Buzón — gemelo del de la atención
+  /// (SL-3): solo existe si alguna fuente del segundo
+  /// pase falló en el último intento. No afirma conteos:
+  /// dice qué no se pudo consultar, para que un «al día»
+  /// jamás se apoye en una fuente jamás leída en
+  /// silencio.
+  Widget _bannerBuzonSinVerificar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+      child: Tarjeta(
+        color: AppColores.alerta.withValues(alpha: 0.12),
+        child: Row(
+          children: [
+            const Icon(Icons.cloud_off_rounded, color: AppColores.alerta),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Text(
+                'Buzón sin verificar: no se pudieron consultar '
+                '${_buzon.textoSinVerificar}. Puede haber '
+                'pendientes que esta pantalla no está viendo.',
+                style: AppTexto.secundario,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// El icono de cada parte del Buzón (la rejilla de la
@@ -2328,6 +2399,13 @@ class _HomeScreenState extends State<HomeScreen>
         KeyedSubtree(
             key: const ValueKey('home-atencion-sin-verificar'),
             child: _bannerAtencionSinVerificar()),
+      // 1.39 (Hydrogen H-10, adjudicado): el Buzón sin
+      // verificar también se nombra — una fuente que
+      // falló en el último pase no se apaga en silencio.
+      if (_buzon.sinVerificar)
+        KeyedSubtree(
+            key: const ValueKey('home-buzon-sin-verificar'),
+            child: _bannerBuzonSinVerificar()),
       const TarjetaDiagnosticoEspejo(key: ValueKey('home-diagnostico')),
       // 1.35 (UI-23): la línea de contexto abre el
       // contenido, sobre el Pulso: día, fecha y turno en
@@ -4447,9 +4525,14 @@ class _HomeScreenState extends State<HomeScreen>
       // `hay` en falso, que un arranque en frío con las
       // cuatro lecturas del buzón fallidas también cumple:
       // «Mostrador al día» sin haber verificado nada).
+      // 1.39 (Hydrogen H-10, adjudicado): verificado ya no
+      // basta — con 1 éxito de 4 en el primer pase, las
+      // otras tres fuentes jamás se leyeron y su cero no
+      // es verificado: el «al día» exige las CUATRO
+      // fuentes leídas al menos una vez (todoLeido).
       !_falloCarga &&
       _zonaDineroVacia &&
-      _buzon.verificado &&
+      _buzon.todoLeido &&
       !_buzon.hay &&
       _pagaronMes == 0 &&
       !_pagaronMesSinLeer &&

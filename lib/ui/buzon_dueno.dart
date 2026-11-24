@@ -65,13 +65,72 @@ class ConteoBuzon {
   /// que «verificado, nada pendiente» (conteo inicial 0).
   final bool verificado;
 
+  /// 1.39 (Hydrogen H-10, adjudicado): la lectura de CADA
+  /// fuente, por separado y pegajosa — una fuente cuenta
+  /// como leída desde su primera lectura buena y no
+  /// vuelve atrás. [verificado] solo exige UNA; el «al
+  /// día» de la portada exige las CUATRO ([todoLeido]):
+  /// con 1 éxito de 4 en el primer pase, las otras tres
+  /// jamás se leyeron y su cero no es un cero verificado.
+  final bool reservasLeida;
+  final bool adelantosLeida;
+  final bool rellenosLeida;
+  final bool conciliacionesLeida;
+
+  /// 1.39 (Hydrogen H-10, adjudicado): el último pase NO
+  /// pudo leer esta fuente (la misma disciplina por
+  /// fuente de SenalAtencion, SL-3): su conteo es el
+  /// último bueno, no un cero leído, y la pantalla lo
+  /// nombra en el banner «Buzón sin verificar».
+  final bool reservasSinVerificar;
+  final bool adelantosSinVerificar;
+  final bool rellenosSinVerificar;
+  final bool conciliacionesSinVerificar;
+
   const ConteoBuzon({
     this.reservas = 0,
     this.adelantos = 0,
     this.rellenos = 0,
     this.conciliaciones = 0,
     this.verificado = false,
+    this.reservasLeida = false,
+    this.adelantosLeida = false,
+    this.rellenosLeida = false,
+    this.conciliacionesLeida = false,
+    this.reservasSinVerificar = false,
+    this.adelantosSinVerificar = false,
+    this.rellenosSinVerificar = false,
+    this.conciliacionesSinVerificar = false,
   });
+
+  /// Las CUATRO fuentes leyeron al menos una vez: solo
+  /// entonces el cero del buzón es un cero verificado y
+  /// la portada puede afirmar «Mostrador al día».
+  bool get todoLeido =>
+      reservasLeida &&
+      adelantosLeida &&
+      rellenosLeida &&
+      conciliacionesLeida;
+
+  /// ¿El último pase dejó alguna fuente sin leer?
+  bool get sinVerificar =>
+      reservasSinVerificar ||
+      adelantosSinVerificar ||
+      rellenosSinVerificar ||
+      conciliacionesSinVerificar;
+
+  /// Qué fuentes no se pudieron consultar en el último
+  /// pase, en palabras; '' si todas leyeron.
+  String get textoSinVerificar {
+    final partes = <String>[
+      if (reservasSinVerificar) 'reservas por responder',
+      if (adelantosSinVerificar) 'solicitudes de adelanto',
+      if (rellenosSinVerificar) 'solicitudes de relleno',
+      if (conciliacionesSinVerificar)
+        'transferencias por comprobar',
+    ];
+    return partes.join(' · ');
+  }
 
   int get total =>
       reservas + adelantos + rellenos + conciliaciones;
