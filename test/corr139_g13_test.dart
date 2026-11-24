@@ -1,5 +1,8 @@
 // Correcciones G13 (1.39): contratos de la oleada Guía/Premios.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/ui/panel_premios_catalogo.dart';
+import 'package:ironbody_gym/ui/panel_premios_clientes.dart';
 import 'package:ironbody_gym/guia_validacion.dart';
 import 'package:ironbody_gym/ui/editor_rutinas_gym.dart';
 import 'package:ironbody_gym/ui/guia_lista.dart';
@@ -67,6 +70,75 @@ void main() {
           [1, 2, 3]);
       expect(ordenarEsencialesPrimero([1, 2, 3], (_) => true),
           [1, 2, 3]);
+    });
+  });
+
+  group('G13-06 guardas de dueño en Clientes y Catálogo', () {
+    testWidgets('Clientes sin dueño: pantalla cerrada y sin datos',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PremiosClientesTab(
+            esDueno: () => false,
+            buscarClientes: () async =>
+                [(id: 7, nombre: 'Ana', telefono: '')],
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Solo el dueño administra los premios.'),
+          findsOneWidget);
+      expect(find.text('Ana'), findsNothing);
+    });
+
+    testWidgets('Catálogo sin dueño: pantalla cerrada', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PremiosCatalogoTab(
+            esDueno: () => false,
+            cargarCatalogo: () async => {'ok': true, 'items': []},
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Solo el dueño administra los premios.'),
+          findsOneWidget);
+    });
+
+    testWidgets(
+        'Catálogo: si el rol cae a entrenador tras cargar, Editar no guarda',
+        (tester) async {
+      var dueno = true;
+      var guardo = false;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PremiosCatalogoTab(
+            esDueno: () => dueno,
+            cargarCatalogo: () async => {
+              'ok': true,
+              'items': [
+                {
+                  'logro_id': 'constancia_real',
+                  'nombre': 'Constancia',
+                  'meta_dias': 15,
+                  'premio_dias': 15,
+                  'activo': true,
+                },
+              ],
+            },
+            guardarEntrada: (_, __, ___, ____) async {
+              guardo = true;
+              return {'ok': true};
+            },
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Constancia'), findsOneWidget);
+      dueno = false; // la sesión cambió con el hub montado
+      await tester.tap(find.text('Constancia'));
+      await tester.pumpAndSettle();
+      expect(guardo, isFalse);
     });
   });
 }

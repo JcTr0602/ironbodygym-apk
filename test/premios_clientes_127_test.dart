@@ -147,6 +147,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: PremiosClientesTab(
+          esDueno: () => true,
           buscarClientes: () async => [
             (id: 7, nombre: 'Ana Prueba', telefono: '55551234'),
           ],
@@ -193,6 +194,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: PremiosClientesTab(
+          esDueno: () => true,
           buscarClientes: () async => [
             (id: 7, nombre: 'Ana Prueba', telefono: '55551234'),
             (id: 8, nombre: 'Beto', telefono: ''),
@@ -257,6 +259,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: PremiosClientesTab(
+          esDueno: () => true,
           buscarClientes: () async => [
             (id: 7, nombre: 'Ana Prueba', telefono: '55551234'),
           ],
@@ -323,6 +326,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: PremiosClientesTab(
+          esDueno: () => true,
           buscarClientes: () async => [
             (id: 7, nombre: 'Ana Prueba', telefono: '55551234'),
           ],
@@ -373,6 +377,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: PremiosClientesTab(
+          esDueno: () => true,
           buscarClientes: () async => [
             (id: 7, nombre: 'Ana Prueba', telefono: '55551234'),
           ],

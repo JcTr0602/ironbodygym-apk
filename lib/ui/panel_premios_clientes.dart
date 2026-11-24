@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../app_log.dart';
+import '../auth.dart';
 import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart';
@@ -46,6 +47,10 @@ class PremiosClientesTab extends StatefulWidget {
   final Future<String?> Function(int clienteId)? pagadoHastaDe;
   final Future<bool> Function(int valeId)? anulacionEnCursoDe;
 
+  /// G13-06 (1.39): costura de dueño para los tests; en
+  /// la app manda AuthService().isOwner.
+  final bool Function()? esDueno;
+
   const PremiosClientesTab(
       {super.key,
       this.buscarClientes,
@@ -55,13 +60,36 @@ class PremiosClientesTab extends StatefulWidget {
       this.reiniciarCiclo,
       this.anularVale,
       this.pagadoHastaDe,
-      this.anulacionEnCursoDe});
+      this.anulacionEnCursoDe,
+      this.esDueno});
 
   @override
   State<PremiosClientesTab> createState() => _PremiosClientesTabState();
 }
 
 class _PremiosClientesTabState extends State<PremiosClientesTab> {
+  /// G13-06: la guarda de dueño de ESTA pantalla (el hub
+  /// y la Bandeja ya la tenían; Clientes y Catálogo no).
+  bool _esDueno() {
+    final f = widget.esDueno;
+    if (f != null) return f();
+    try {
+      return AuthService().isOwner;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// G13-06: revalidación dentro de cada acción de admin.
+  bool _revalidarDueno() {
+    if (_esDueno()) return true;
+    if (mounted) {
+      mostrarSnack(context, 'Solo el dueño administra los premios.',
+          significado: SignificadoChip.alerta);
+    }
+    return false;
+  }
+
   final _busquedaCtrl = TextEditingController();
   List<({int id, String nombre, String telefono})> _todos = const [];
   bool _cargandoClientes = true;
@@ -446,6 +474,15 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   ///   sabe y que se revise la Bandeja antes de repetir.
   Future<Map<String, dynamic>> _concederVerificado(int clienteId,
       String logroId, int premioDias, String nota) async {
+    // G13-06: revalidación en el instante de conceder
+    // (entre abrir el diálogo y confirmar pudo cambiar
+    // la sesión).
+    if (!_esDueno()) {
+      return {
+        'ok': false,
+        'mensaje': 'Solo el dueño administra los premios.',
+      };
+    }
     try {
       return await (widget.concederVale ?? _concederReal)(
           clienteId, logroId, premioDias, nota);
@@ -493,6 +530,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     // Bandeja); sin él, un doble toque apilaba dos
     // diálogos de concesión.
     if (_operando) return;
+    if (!_revalidarDueno()) return;
     final id = _seleccionadoId;
     if (id == null) return;
     setState(() => _operando = true);
@@ -540,6 +578,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
     // encolarían DOS ops anular_vale_premio con uuid
     // distinto para el mismo vale.
     if (_operando) return;
+    if (!_revalidarDueno()) return;
     final id = _seleccionadoId;
     if (id == null) return;
     setState(() => _operando = true);
@@ -571,6 +610,7 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
   Future<void> _reiniciar() async {
     // H-01 (Argón 1.27): misma guarda síncrona.
     if (_operando) return;
+    if (!_revalidarDueno()) return;
     final id = _seleccionadoId;
     if (id == null) return;
     setState(() => _operando = true);
@@ -595,6 +635,12 @@ class _PremiosClientesTabState extends State<PremiosClientesTab> {
 
   @override
   Widget build(BuildContext context) {
+    // G13-06: guarda de pantalla (montada fuera del hub
+    // o con la sesión cambiada, no enseña los clientes).
+    if (!_esDueno()) {
+      return const Center(
+          child: Text('Solo el dueño administra los premios.'));
+    }
     if (_seleccionadoId != null) return _vistaDetalle();
     if (_cargandoClientes) {
       return const EstadoCargando(texto: 'Cargando clientes…');

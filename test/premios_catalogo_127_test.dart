@@ -74,6 +74,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: PremiosCatalogoTab(
+          esDueno: () => true,
             cargarCatalogo: () async => _jsonCatalogo(),
             guardarEntrada: (id, meta, premio, activo) async {
               guardado = (id, meta, premio, activo);
@@ -110,6 +111,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: PremiosCatalogoTab(
+          esDueno: () => true,
             cargarCatalogo: () async => _jsonCatalogo(),
             guardarEntrada: (id, meta, premio, activo) async {
               llamadas++;
