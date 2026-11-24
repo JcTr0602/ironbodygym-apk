@@ -325,9 +325,23 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
             ((t['total_usd'] as num?)?.toDouble() ?? 0) > 0)
           t,
     ];
+    // 1.39 (Hydrogen H1-04, confirmado en adjudicación): el
+    // detalle nombra CADA moneda que el entrenador debe —
+    // la fila también se dispara solo por USD (nº 9) y la
+    // línea se componía solo con t['total']: un entrenador
+    // que debía únicamente USD salía como «Gabriel $0».
+    String lineaPendiente(Map<String, dynamic> t) {
+      final cup = (t['total'] as num?)?.toDouble() ?? 0;
+      final usd = (t['total_usd'] as num?)?.toDouble() ?? 0;
+      final partes = <String>[
+        if (cup > 0) '\$${fmtMonto(cup)}',
+        if (usd > 0) '${fmtMonto(usd)} USD',
+      ];
+      return '${t['nombre']} ${partes.join(' + ')}';
+    }
+
     final detalle = [
-          for (final t in conPendiente.take(2))
-            '${t['nombre']} \$${fmtMonto(t['total'])}',
+          for (final t in conPendiente.take(2)) lineaPendiente(t),
         ].join(' · ') +
         (conPendiente.length > 2 ? ' · …' : '');
     pendientes.add(PendienteAtencionDato(
