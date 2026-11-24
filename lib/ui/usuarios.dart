@@ -102,7 +102,15 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   @override
   void initState() {
     super.initState();
-    _cargar();
+    // 1.39 G8-09 (consolidado nº33): guarda de rol ANTES de
+    // cargar — la pantalla es solo del dueño (el build la
+    // oculta, pero la carga ya había leído cuentas,
+    // dispositivos y accesos de todo el staff).
+    if (AuthService().isOwner) {
+      _cargar();
+    } else {
+      _cargando = false;
+    }
   }
 
   Future<void> _cargar() async {
