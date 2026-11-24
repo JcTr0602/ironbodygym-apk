@@ -791,6 +791,16 @@ class ComprobantesService {
               // el tope de 10 sin un solo fallo real y el
               // comprobante caía en 'error' solo por esperar.
               break;
+            case EstadoSubida.sesionExpirada:
+              // 1.39 (GS-03, pata 4): sesión muerta — el
+              // comprobante queda 'pendiente' SIN contar
+              // intento y la tanda se detiene tras el switch:
+              // cada subida siguiente chocaría con la misma
+              // sesión muerta.
+              AppLog.aviso('comprobantes', 'tanda_abortada_sesion',
+                  d: 'uuid=$uuid: sesión expirada; la tanda se '
+                      'detiene sin quemar intentos');
+              break;
             case EstadoSubida.reintentable:
             case EstadoSubida.permitirFallback:
               // Queda 'pendiente': el próximo ciclo reintenta
@@ -803,6 +813,10 @@ class ComprobantesService {
               await _contarIntento(db, f);
               break;
           }
+          // 1.39 (GS-03, pata 4): con la sesión muerta la
+          // tanda se detiene aquí (la fila ya quedó
+          // 'pendiente' sin intento contado en su case).
+          if (res.estado == EstadoSubida.sesionExpirada) break;
         } catch (e) {
           AppLog.error('comprobantes', 'excepcion_subida',
               d: 'uuid=$uuid error=$e');

@@ -905,7 +905,7 @@ class SessionExpired implements Exception {
 }
 
 /// v1.2.9: estado tipado de subida (corrección Gemini #3).
-enum EstadoSubida { subida, reintentable, permanente, permitirFallback, pausadaPorQos }
+enum EstadoSubida { subida, reintentable, permanente, permitirFallback, pausadaPorQos, sesionExpirada }
 
 /// Yunque de Sincronización (YS-1): desenlace que corresponde a
 /// un 4xx del POST de subida, decidido por
@@ -3375,6 +3375,14 @@ class SyncEngine {
           // dejó ni una op golpeada en esta corrida.
           pushOk = _ultimoPushLimpio;
         } catch (e) {
+          // 1.39 (Argón GSYNC-TOTAL GS-03, pata 2): la sesión
+          // muerta y la pérdida del lock NO se tragan como un
+          // fallo de push más: suben a los `on SessionExpired`
+          // / `on _CicloSinLock` de run(), que cierran la
+          // corrida por su vía. Tragarlos aquí ejecutaba el
+          // barrido y la pierna de perfil como ciclo zombi y
+          // dejaba el on SessionExpired exterior inalcanzable.
+          if (e is SessionExpired || e is _CicloSinLock) rethrow;
           final descPush = await _describeErrorVisible(e);
           errPush = descPush.mensaje;
           errPushSync = descPush;
@@ -3440,7 +3448,11 @@ class SyncEngine {
           } catch (e) {
             // 1.28 (M1-A1): la pérdida del lock no es un fallo
             // de pull reintentable: aborta el ciclo entero.
-            if (e is _CicloSinLock) rethrow;
+            // 1.39 (GS-03, pata 2): la sesión muerta tampoco:
+            // sube al `on SessionExpired` de run() en vez de
+            // quemar los 3 intentos del bucle como fallos de
+            // bajada genéricos.
+            if (e is SessionExpired || e is _CicloSinLock) rethrow;
             final descPull = await _describeErrorVisible(e);
             errPull = descPull.mensaje;
             errPullSync = descPull;
@@ -11405,14 +11417,20 @@ class SyncEngine {
         error: e.message,
       );
     } on SessionExpired {
-      // 401: refresh sesión, reintentable (no fallback a PUT).
+      // 401: refresh sesión (no fallback a PUT).
       // Yunque 1.36 (C2-02): además se dispara el cierre
       // de sesión — sin esto, la foto quemaba intento tras
       // intento como un fallo de red ordinario con la
       // sesión ya muerta y la UI nunca recibía el aviso.
+      // 1.39 (Argón GSYNC-TOTAL GS-03, pata 4): el desenlace
+      // tiene estado PROPIO (sesionExpirada), no
+      // 'reintentable': el despachador de la cola aborta el
+      // ciclo SIN quemar intentos — con 'reintentable' cada
+      // foto restante de la cola quemaba un intento contra
+      // la misma sesión muerta hasta caer a 'error'.
       _sesionVencida();
       return const ResultadoSubidaFoto(
-        estado: EstadoSubida.reintentable,
+        estado: EstadoSubida.sesionExpirada,
         error: 'sesión expirada',
       );
     } catch (e) {

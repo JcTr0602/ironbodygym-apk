@@ -180,6 +180,14 @@ Future<Map<String, String>> _generarVariantesInterno(
 /// del bucle de inmediato.
 class _PausaQosCola implements Exception {}
 
+/// 1.39 (Argón GSYNC-TOTAL GS-03, pata 4): la subida chocó
+/// con la sesión muerta. No es un fallo de la foto ni de la
+/// red: _subirUna ya devolvió la fila a 'pendiente' sin
+/// quemar intentos y procesarCola debe abortar el ciclo —
+/// seguir con la siguiente foto solo quemaría sus intentos
+/// contra la misma sesión muerta.
+class _SesionExpiradaCola implements Exception {}
+
 /// Autoauditoría 1.22 #2: la resolución de ids de la foto no tuvo
 /// evidencia — una de las lecturas triestado devolvió ok:false
 /// (la lectura FALLÓ: red/HTTP) y los ids siguen sin conocerse.
@@ -1084,6 +1092,11 @@ class FotosColaService {
         storagePathTmp = await _subirUna(f, workerId);
       } on _PausaQosCola {
         break;
+      } on _SesionExpiradaCola {
+        // 1.39 (GS-03, pata 4): sesión muerta a mitad de la
+        // cola: se aborta el ciclo con las filas restantes
+        // intactas (sin intentos quemados).
+        break;
       } on _LecturaIdsSinEvidencia {
         // Autoauditoría 1.22 #2: la resolución de ids no tuvo
         // evidencia (lectura ok:false). Diferir SIN quemar
@@ -1709,6 +1722,17 @@ class FotosColaService {
           // bucle de inmediato.
           await pausarFilaPorQos(id, workerId);
           throw _PausaQosCola();
+        case EstadoSubida.sesionExpirada:
+          // 1.39 (GS-03, pata 4): sesión muerta — la fila
+          // vuelve a 'pendiente' con la misma devolución sin
+          // coste de la pausa QoS (ni intento ni backoff) y
+          // el despachador aborta el ciclo entero: cada foto
+          // siguiente chocaría con la misma sesión muerta.
+          await pausarFilaPorQos(id, workerId);
+          AppLog.aviso('fotos', 'ciclo_abortado_sesion',
+              d: 'id=$id: sesión expirada; la cola se detiene '
+                  'sin quemar intentos');
+          throw _SesionExpiradaCola();
         case EstadoSubida.permanente:
           // Fix crítico 3: error permanente, sin backoff.
           await _marcarError(id, res.error ?? 'error permanente',
@@ -1742,6 +1766,12 @@ class FotosColaService {
       // La fila ya quedó 'pendiente' sin backoff en
       // pausarFilaPorQos; el finally cancela el timer del
       // lease igual que en cualquier salida.
+      rethrow;
+    } on _SesionExpiradaCola {
+      // 1.39 (GS-03, pata 4): ídem que la pausa QoS — la
+      // sesión muerta no es un error de la foto y no se
+      // captura en el genérico (que la marcaría con
+      // _marcarError y quemaría su intento).
       rethrow;
     } catch (e) {
       // v1.3.4 Ítem 5: una excepción a mitad de subida invalida la
