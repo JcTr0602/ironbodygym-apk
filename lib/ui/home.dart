@@ -2946,7 +2946,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// cual: «sin sincronizar».
   String _textoActCorto() {
     final s = SyncEngine.instance.currentStatus;
-    final ultimo = s.ultimoSincronizado ?? s.lastOk;
+    // 1.39 (Argón GSYNC-TOTAL GS-10, pata 1): la hora es
+    // la de la última BAJADA real (pull limpio o sync
+    // completa buena), no solo la del push limpio:
+    // ultimoSincronizado solo lo escribe marcarSincronizado
+    // desde el push, y un teléfono que solo baja enseñaba
+    // una hora vieja — o «sin sincronizar» — con el espejo
+    // fresco; y un push limpio con la bajada rota enseñaba
+    // la hora de hoy sobre un espejo desactualizado.
+    final ultimo = s.ultimaBajada ?? s.ultimoSincronizado ?? s.lastOk;
     if (ultimo == null) return 'sin sincronizar';
     return textoActCorto(ultimo, ahoraUtcReal());
   }

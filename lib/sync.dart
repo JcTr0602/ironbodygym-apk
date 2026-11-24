@@ -254,6 +254,16 @@ class SyncStatus {
   /// ¿Cuándo confirmó el servidor lo último (ack)?
   final DateTime? ultimoSincronizado;
 
+  /// 1.39 (Argón GSYNC-TOTAL GS-10, pata 1): la última
+  /// bajada REAL de este teléfono (el instante de
+  /// [SyncEngine.ultimaBajadaReal]: la más reciente entre
+  /// la última sync completa buena y el último pull
+  /// limpio). Es la fuente de la frescura que se enseña:
+  /// `ultimoSincronizado` solo lo escribe el push limpio,
+  /// así que un teléfono que solo baja enseñaba una hora
+  /// vieja — o «sin sincronizar» — con el espejo fresco.
+  final DateTime? ultimaBajada;
+
   /// 1.28 (M1-B5): la foto es UN cálculo compartido, no una
   /// recomputación por pantalla. [calculadoEn]: instante
   /// (hora Habana) en que se calculó esta foto; una foto
@@ -317,6 +327,7 @@ class SyncStatus {
       this.enLinea,
       this.ultimoGuardado,
       this.ultimoSincronizado,
+      this.ultimaBajada,
       this.calculadoEn,
       this.watermarkMinimo = 0,
       this.serverSeq = 0,
@@ -346,7 +357,21 @@ class SyncStatus {
     final aviso = avisoSyncCorto?.trim() ?? '';
     if (aviso.isNotEmpty) return aviso;
     if (hayNovedades == true) return 'Hay novedades por bajar';
-    if (enLinea == null) return 'Todo guardado en este teléfono';
+    // 1.39 (Argón GSYNC-TOTAL GS-10, pata 2): el trabajo
+    // FUERA de la cola también desmiente el «sincronizado»
+    // — el propio doc de la clase lo dice (pending == 0
+    // con fueraCola > 0 NO está al día) y la cabecera ya
+    // lo pintaba; esta frase caía al verde igual. Y sin
+    // verificar (conteo ilegible o novedades sin leer)
+    // solo se afirma lo local, como con la línea sin
+    // verificar de SYNC-12.
+    if (fueraColaSinLeer) return 'Sincronización sin verificar';
+    if (fueraCola > 0) {
+      return '$fueraCola por atender fuera de la cola';
+    }
+    if (enLinea == null || hayNovedades == null) {
+      return 'Todo guardado en este teléfono';
+    }
     return 'Todo guardado y sincronizado';
   }
 }
@@ -2122,6 +2147,7 @@ class SyncEngine {
         enLinea: _current.enLinea,
         ultimoGuardado: _current.ultimoGuardado,
         ultimoSincronizado: _current.ultimoSincronizado,
+        ultimaBajada: _current.ultimaBajada,
         // 1.28 (M1-B5): la emisión ligera no recalcula la
         // foto: hereda su sello y sus valores tal cual.
         calculadoEn: _current.calculadoEn,
@@ -2317,11 +2343,15 @@ class SyncEngine {
     } catch (_) {}
     DateTime? guardado;
     DateTime? sincronizado;
+    DateTime? bajadaReal;
     try {
       final g = await _db.getMeta('ultimo_guardado_local');
       if (g != null) guardado = DateTime.tryParse(g);
       final s = await _db.getMeta('ultimo_sincronizado');
       if (s != null) sincronizado = DateTime.tryParse(s);
+      // 1.39 (GS-10 pata 1): la frescura real de bajada,
+      // con el criterio único de ultimaBajadaReal().
+      bajadaReal = await ultimaBajadaReal();
     } catch (_) {}
     // 1.33 (coherencia de sync, §7.4): la foto incorpora el
     // error de corrida PERSISTIDO (registro 1.33 o, en su
@@ -2370,6 +2400,7 @@ class SyncEngine {
         enLinea: enLinea,
         ultimoGuardado: guardado,
         ultimoSincronizado: sincronizado,
+        ultimaBajada: bajadaReal,
         calculadoEn: ahoraHabana(),
         watermarkMinimo: wmObs,
         serverSeq: ssObs,
