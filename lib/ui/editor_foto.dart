@@ -9,9 +9,26 @@
 /// cancelar): jamás se guarda el original en silencio tras un
 /// encuadre. (Hasta la v1.4.0 el editor era solo visual y
 /// devolvía el archivo original: el "recorte" nunca se aplicó.)
+///
+/// 1.39 (campo 2026-11-23): el gesto se rehízo sobre la
+/// geometría real — el diálogo ya no envuelve el visor en el
+/// scroll de DialogoApp (la arena de gestos le robaba el
+/// primer dedo a la pinza) y la frontera del InteractiveViewer
+/// es la foto pintada en cover (margen = desborde de cada
+/// eje). La geometría del recorte (foto_recorte.dart) no
+/// cambió: su contrato ya era «región visible ∩ imagen
+/// pintada»; lo que mentía era el visor, que no dejaba ver ni
+/// encuadrar toda la pintada. Alejar por debajo del encuadre
+/// cover (ver la foto entera con bandas) sigue fuera: el
+/// modelo del InteractiveViewer exige que la frontera cubra
+/// siempre el marco (su escala mínima efectiva es
+/// max(anchoMarco/anchoFrontera, altoMarco/altoFrontera) = 1
+/// con la frontera = la pintada); es el comportamiento cover
+/// estándar de los editores de recorte.
 library;
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -120,12 +137,25 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
   }
 
   void _reset() {
-    _desdeReset = _controller.value.clone();
     // UI136-07: el controlador nace como campo (sin
     // contexto); su duración se resuelve AQUÍ, al disparar,
     // por la guarda de «Reducir movimiento».
-    _animReset.duration =
+    final duracion =
         AppMovimiento.resuelta(context, AppMovimiento.corta);
+    if (duracion == Duration.zero) {
+      // «Reducir movimiento»: salto directo, sin animación
+      // (la misma regla que jumpTo en el resto de la casa);
+      // no se depende de que un controlador de duración cero
+      // notifique a sus oyentes.
+      _detenerReset();
+      _controller.value = Matrix4.identity();
+      return;
+    }
+    _desdeReset = _controller.value.clone();
+    _animReset.duration = duracion;
+    // Sin oyentes duplicados si un Restablecer anterior quedó
+    // interrumpido a mitad (cada disparo deja exactamente uno).
+    _animReset.removeListener(_aplicarReset);
     _animReset
       ..reset()
       // 1.39 (Argón M2-16d): fuera antes de dentro — un
@@ -137,12 +167,21 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
       ..forward();
   }
 
+  /// Corta la vuelta animada de [_reset]: un gesto del usuario
+  /// sobre el visor manda — la animación no puede seguir
+  /// escribiendo la matriz mientras la mano está en la foto
+  /// (se peleaban y el encuadre temblaba/saltaba).
+  void _detenerReset() {
+    if (_animReset.isAnimating) _animReset.stop();
+    _animReset.removeListener(_aplicarReset);
+  }
+
   void _aplicarReset() {
     final t = AppMovimiento.curva.transform(_animReset.value);
     _controller.value =
         Matrix4Tween(begin: _desdeReset, end: Matrix4.identity())
             .evaluate(AlwaysStoppedAnimation(t));
-    if (_animReset.isCompleted) {
+    if (_animReset.isCompleted || _animReset.isDismissed) {
       _animReset.removeListener(_aplicarReset);
     }
   }
@@ -301,11 +340,23 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
     // editor (ni con el botón atrás): la operación asíncrona
     // termina siempre con el diálogo vivo (corrección del
     // panel; la limpieza tras await cubre el resto de casos).
+    // 1.39: sin el scroll de DialogoApp, el alto del marco se
+    // acota contra la pantalla — en un teléfono bajo, el marco
+    // fijo de 300 desbordaba el diálogo (título y acciones no
+    // ceden). La geometría del recorte mide el visor real en
+    // cada build, así que un marco más bajo sigue exacto.
+    final altoMarco = math.min(
+        300.0, math.max(190.0, MediaQuery.sizeOf(context).height - 470));
     return PopScope(
       canPop: !_guardando,
       child: DialogoApp(
       titulo: 'Ajusta la foto',
       iconoTitulo: Icons.crop_rounded,
+      // Sin el scroll de DialogoApp: dentro de un
+      // SingleChildScrollView el arrastre vertical del scroll
+      // compite por el primer dedo y la pinza se forma mal
+      // (campo 2026-11-23). El contenido es de alto acotado.
+      contenidoSinScroll: true,
       contenido: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -327,8 +378,10 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
           // Área de edición con marco (el LayoutBuilder mide el
           // área INTERIOR real del visor, sin el borde: esa es
           // la medida que usa la geometría del recorte).
+          Stack(
+            children: [
           Container(
-            height: 300,
+            height: altoMarco,
             decoration: BoxDecoration(
               border: Border.all(
                   color: AppColores.naranja, width: 2),
@@ -357,13 +410,44 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
                     height: double.infinity,
                   );
                 }
+                // 1.39 (campo 2026-11-23): la frontera del
+                // visor es la FOTO PINTADA, no el hijo. El hijo
+                // ocupa el marco y la imagen se pinta en cover
+                // desbordando por un eje; con la frontera por
+                // defecto (el hijo, sin margen) el visor hacía
+                // sus cuentas de límite contra el marco: a
+                // escala 1 el arrastre quedaba anulado por
+                // completo y las franjas de la foto fuera de la
+                // ventana cover inicial no se podían encuadrar
+                // a NINGÚN zoom (el recorte nacía siempre
+                // dentro de esa ventana). El margen de
+                // frontera es exactamente el desborde cover de
+                // cada eje: el modelo del visor coincide con lo
+                // pintado y con la geometría de
+                // foto_recorte.dart.
+                final vp = constraints.biggest;
+                final im = _trabajo!.tamano;
+                final s0 = math.max(
+                    vp.width / im.width, vp.height / im.height);
+                final pintadaW = im.width * s0;
+                final pintadaH = im.height * s0;
                 return InteractiveViewer(
                   transformationController: _controller,
                   minScale: 1.0,
                   maxScale: 4.0,
+                  boundaryMargin: EdgeInsets.symmetric(
+                    horizontal:
+                        math.max(0, (pintadaW - vp.width) / 2),
+                    vertical:
+                        math.max(0, (pintadaH - vp.height) / 2),
+                  ),
+                  // Un gesto nuevo cancela la vuelta animada
+                  // de Restablecer: la mano manda, la animación
+                  // no sigue escribiendo la matriz.
+                  onInteractionStart: (_) => _detenerReset(),
                   child: SizedBox(
-                    width: constraints.biggest.width,
-                    height: constraints.biggest.height,
+                    width: vp.width,
+                    height: vp.height,
                     child: Image.file(
                       _trabajo!.archivo,
                       fit: BoxFit.cover,
@@ -374,21 +458,55 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
               ),
             ),
           ),
-          if (_guardando) ...[
-            const SizedBox(height: 12),
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+          // 1.39: «Aplicando el recorte…» va SOBRE el marco,
+          // no como fila de la columna: al aparecer crecía el
+          // diálogo (y lo desbordaba en pantallas justas) y su
+          // texto podía desbordar el ancho. La píldora no mueve
+          // ni un píxel del encuadre y de paso bloquea el visor
+          // mientras se guarda.
+          if (_guardando)
+            Positioned.fill(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius:
+                      BorderRadius.circular(AppRadio.md),
                 ),
-                SizedBox(width: 8),
-                Text('Aplicando el recorte…'),
-              ],
+                child: Center(
+                  child: Container(
+                    constraints:
+                        const BoxConstraints(maxWidth: 230),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColores.superficie(context),
+                      borderRadius:
+                          BorderRadius.circular(AppRadio.md),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2),
+                        ),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Aplicando el recorte…',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ],
+            ],
+          ),
         ],
       ),
       acciones: [
