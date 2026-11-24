@@ -103,6 +103,26 @@ class _LoginScreenState extends State<LoginScreen>
     _passFocus.addListener(() => setState(() {}));
   }
 
+  /// 1.39 (G14-03): el aviso de «sesión cerrada» puede
+  /// llegar DESPUÉS de montar la pantalla (la detección de
+  /// sesión es asíncrona: cuenta suspendida, token
+  /// revocado). Sin esto, el aviso que llegaba tarde se
+  /// perdía y el formulario quedaba en blanco sin
+  /// explicación. Solo manda un aviso NUEVO (distinto del
+  /// anterior): si el padre re-monta con el mismo, no se
+  /// resucita uno que el usuario ya descartó tecleando.
+  @override
+  void didUpdateWidget(covariant LoginScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final aviso = widget.aviso;
+    if (aviso != null && aviso != oldWidget.aviso) {
+      setState(() {
+        _error = aviso;
+        _errorEsAviso = true;
+      });
+    }
+  }
+
   @override
   void dispose() {
     _anim.dispose();
