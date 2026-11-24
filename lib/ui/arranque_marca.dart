@@ -116,6 +116,10 @@ class MarcaArranque extends StatelessWidget {
               Container(
                 key: const ValueKey('marcaArranqueLogo'),
                 decoration: BoxDecoration(
+                  // 1.39 (G14-06): fondo grafito tras el
+                  // contain — el del propio arte del logo,
+                  // como en el login (GC-13).
+                  color: AppColores.grafitoTactico,
                   borderRadius: BorderRadius.circular(AppRadio.xl),
                   boxShadow: [
                     BoxShadow(
@@ -130,7 +134,10 @@ class MarcaArranque extends StatelessWidget {
                   child: Image.asset('assets/logo.jpg',
                       height: 156,
                       width: 156,
-                      fit: BoxFit.cover,
+                      // 1.39 (G14-06): contain, como en el
+                      // login — cover recortaba el wordmark
+                      // por los lados («RON BODY GYM»).
+                      fit: BoxFit.contain,
                       // Como en la puerta (H-C1): si el logo
                       // faltara, un rayo de marca, no una
                       // caja rota sobre el arranque.
