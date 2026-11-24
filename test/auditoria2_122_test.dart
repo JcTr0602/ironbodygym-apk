@@ -277,7 +277,22 @@ void main() {
     });
 
     test('inscripción, servicios y tarifas especiales', () {
-      expect(_fuente('lib/ui/inscribir.dart'), contains('v.isFinite'));
+      // Fusión 1.39: la validación N-2 de la inscripción se
+      // centralizó en parseMontoEditable (oleada Nº17
+      // G2-04, negocio.dart) y la guarda la sigue a su
+      // sitio nuevo, como ya hizo con parsePrecioCampo y
+      // con la hoja única de arqueo. La protección no se
+      // perdió: parseMontoEditable devuelve null ante
+      // NaN/Infinity y ambos sitios de inscribir.dart
+      // caen a «no válido» con ese null.
+      final neg = _fuente('lib/negocio.dart');
+      final iPme = neg.indexOf('double? parseMontoEditable');
+      expect(neg.substring(iPme, (iPme + 600).clamp(0, neg.length)),
+          contains('!v.isFinite'),
+          reason: 'finitud N-2 en parseMontoEditable');
+      expect(_fuente('lib/ui/inscribir.dart'),
+          contains('parseMontoEditable'),
+          reason: 'la inscripción usa el parseo centralizado');
       final sa = _fuente('lib/ui/servicios_admin.dart');
       // 1.31 (Mejoras): el guardado de precios/comisión se
       // mudó a su pantalla propia; la guarda N-2 lo sigue
@@ -288,9 +303,13 @@ void main() {
       expect(sa, contains('costoCrudo'));
       final te = _fuente('lib/ui/tarifas_especiales.dart');
       final iPm = te.indexOf('double? _parseMonto');
-      expect(te.substring(iPm, (iPm + 500).clamp(0, te.length)),
-          contains('isFinite'),
-          reason: '_parseMonto es el punto único de las tarifas');
+      // Fusión 1.39 (misma costura que arriba): _parseMonto
+      // delega en parseMontoEditable (Nº17 G2-04), cuya
+      // finitud ya fija la aserción sobre negocio.dart.
+      expect(te.substring(iPm, (iPm + 900).clamp(0, te.length)),
+          contains('parseMontoEditable'),
+          reason: '_parseMonto delega en el parseo de la '
+              'casa, que es el punto único de las tarifas');
     });
   });
 
