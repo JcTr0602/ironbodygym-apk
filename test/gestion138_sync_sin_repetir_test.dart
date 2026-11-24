@@ -13,6 +13,17 @@
 /// el motor persiste presupuesto_agotado con pierna «ciclo»
 /// (sync.dart, corte P-9 de la 1.34) y la hora de pared de
 /// La Habana en last_sync_error_ts.
+///
+/// 1.39 (alineación GD-03, Argón GSYNC-PANTALLA): la
+/// banda de alerta SALIÓ del pliegue al primer nivel —
+/// dentro era invisible con el pliegue cerrado — y solo
+/// se pinta cuando el héroe no está ya diciendo ese
+/// error como subtítulo. El invariante de esta batería
+/// se conserva intacto (la causa se dice UNA sola vez
+/// en toda la pantalla); lo que cambia es el DÓNDE se
+/// cuenta: ya no se busca la causa como descendiente
+/// del pliegue, sino en la pantalla entera, y se afirma
+/// que dentro del pliegue ya no vive.
 library;
 
 import 'dart:convert';
@@ -85,8 +96,9 @@ Future<void> _pumps(WidgetTester tester, [int n = 16]) async {
 
 /// El cuerpo plegado del panel «Resumen y detalle» (el Align
 /// con la llave del SL-8): dentro viven la tarjeta de resumen
-/// en sencillo, la de bajada, la banda de alerta y las
-/// bloqueadas. El héroe y el control del pliegue quedan fuera.
+/// en sencillo y las bloqueadas. La de bajada y la banda de
+/// alerta salieron al primer nivel en la 1.39 (GD-03). El
+/// héroe y el control del pliegue quedan fuera.
 Finder _panel() => find.byKey(const ValueKey('sl8-auxiliares'));
 
 Finder _enPanel(String fragmento) => find.descendant(
@@ -164,7 +176,7 @@ void main() {
 
   testWidgets(
       'con causa de presupuesto (la captura de Jc): la causa '
-      'aparece UNA sola vez en el panel, en la banda de alerta',
+      'aparece UNA sola vez en la pantalla',
       (tester) async {
     // La siembra fiel del campo: código + pierna «ciclo» +
     // hora de pared 13:56, como lo persiste el motor.
@@ -182,14 +194,22 @@ void main() {
     expect(_enPanel('Ojo: la sincronización no está al día'),
         findsOneWidget,
         reason: 'la línea «Ojo:» dice el estado, una vez');
-    // LA CAUSA, contada: una sola aparición en todo el panel
-    // (la banda de alerta). Antes de la corrección eran dos:
-    // la «Ojo:» la repetía entera sobre la banda.
-    expect(_enPanel('se detuvo al agotar su presupuesto'),
+    // LA CAUSA, contada: una sola aparición en toda la
+    // pantalla. Antes de la corrección 1.38 eran dos: la
+    // «Ojo:» la repetía entera sobre la banda. En la 1.39
+    // (GD-03) la banda salió del pliegue y, con el héroe
+    // diciendo el error como subtítulo (sin fallidos ni
+    // limbo, como en esta siembra), la banda ni siquiera
+    // se pinta: la causa vive una sola vez, en el héroe.
+    expect(find.textContaining('se detuvo al agotar su presupuesto'),
         findsOneWidget,
-        reason: 'la causa se dice una sola vez en el panel');
-    expect(_enPanel('· 13:56'), findsOneWidget,
-        reason: 'ni la hora de la causa se duplica en el panel');
+        reason: 'la causa se dice una sola vez en la pantalla');
+    expect(_enPanel('se detuvo al agotar su presupuesto'),
+        findsNothing,
+        reason: 'la causa ya no vive dentro del pliegue (GD-03)');
+    expect(find.textContaining('· 13:56'), findsOneWidget,
+        reason: 'ni la hora de la causa se duplica');
+    expect(_enPanel('· 13:56'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
@@ -208,9 +228,15 @@ void main() {
     await _montarYAbrirPanel(tester);
 
     expect(_enPanel('Ojo: la descarga no está al día'), findsOneWidget);
-    expect(_enPanel('no se pudo completar'), findsOneWidget,
-        reason: 'la causa compuesta de la bajada vive solo '
-            'en la banda de alerta');
+    // 1.39 (GD-03): la causa compuesta vive una sola vez
+    // en la pantalla — en el subtítulo del héroe con esta
+    // siembra — y ya no dentro del pliegue.
+    expect(find.textContaining('no se pudo completar'),
+        findsOneWidget,
+        reason: 'la causa compuesta de la bajada se dice '
+            'una sola vez en la pantalla');
+    expect(_enPanel('no se pudo completar'), findsNothing,
+        reason: 'la causa ya no vive dentro del pliegue (GD-03)');
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });
@@ -236,7 +262,7 @@ void main() {
   // causa vive solo en la banda de alerta.
   testWidgets(
       'con pendientes y error vigente: la causa aparece '
-      'una sola vez, en la banda', (tester) async {
+      'una sola vez en la pantalla', (tester) async {
     final db = LocalDb.instance;
     await db.setMeta('last_sync_error', 'presupuesto_agotado');
     await db.setMeta('last_sync_error_pierna', 'ciclo');
@@ -268,12 +294,18 @@ void main() {
     expect(_enPanel('Ojo:'), findsNothing,
         reason: 'con pendientes, la tarjeta no pinta la '
             'línea de estado «Ojo:»');
-    expect(_enPanel('se detuvo al agotar su presupuesto'),
+    // 1.39 (GD-03): la causa, una sola vez en la
+    // pantalla (el subtítulo del héroe con esta siembra)
+    // y ninguna dentro del pliegue.
+    expect(find.textContaining('se detuvo al agotar su presupuesto'),
         findsOneWidget,
-        reason: 'la causa, una sola vez: la banda de '
-            'alerta');
-    expect(_enPanel('· 13:56'), findsOneWidget,
+        reason: 'la causa, una sola vez en la pantalla');
+    expect(_enPanel('se detuvo al agotar su presupuesto'),
+        findsNothing,
+        reason: 'la causa ya no vive dentro del pliegue (GD-03)');
+    expect(find.textContaining('· 13:56'), findsOneWidget,
         reason: 'ni la hora se duplica con pendientes');
+    expect(_enPanel('· 13:56'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await _pumps(tester, 4);
   });

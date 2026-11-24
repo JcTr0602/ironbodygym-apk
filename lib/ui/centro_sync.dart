@@ -690,24 +690,30 @@ String resumenMostradorSync({
   // ni la falta de conexión, que van antes.
   bool avisoPersistido = false,
   // 1.36 (136-142, E-01; absorbe a D-11): el trabajo fuera
-  // de la cola de subida (revisión/rechazadas sin
-  // reconocer, fotos pendientes/en error, comprobantes e
-  // incidencias en error, de la foto del motor). Con esta
+  // de la cola de subida (de la foto del motor). Con esta
   // cifra > 0 el veredicto NO es «Todo al día»: va tras los
   // pendientes de la cola (lo accionable primero) y antes
   // del resto de ramas tranquilas.
+  // 1.39 (GD-02): [fueraCola] son ahora SOLO los FALLOS
+  // (revisión, rechazadas sin reconocer, errores) y su
+  // texto pierde la jerga «fuera de la cola»; lo rutinario
+  // (fotos y comprobantes pendientes) llega aparte en
+  // [fueraColaRutinarios] y suma a la voz de «por subir»,
+  // que es lo que es: trabajo normal esperando su turno.
   int fueraCola = 0,
+  int fueraColaRutinarios = 0,
 }) {
   if (corriendo) return 'Sincronizando ahora…';
-  if (pendientes > 0) {
-    return pendientes == 1
+  final porSubir = pendientes + fueraColaRutinarios;
+  if (porSubir > 0) {
+    return porSubir == 1
         ? 'Falta 1 por subir'
-        : 'Faltan $pendientes por subir';
+        : 'Faltan $porSubir por subir';
   }
   if (fueraCola > 0) {
     return fueraCola == 1
-        ? 'Queda 1 por atender fuera de la cola'
-        : 'Quedan $fueraCola por atender fuera de la cola';
+        ? 'Queda 1 por atender'
+        : 'Quedan $fueraCola por atender';
   }
   // 1.36 (136-892): prioridad DOCUMENTADA de las ramas —
   // pendientes → sin conexión → novedades → error. El orden
@@ -1000,8 +1006,11 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
         st.hayNovedades != true;
     // 1.36 (136-142): el trabajo fuera de la cola también
     // pinta el icono de problema, nunca el check verde.
+    // 1.39 (GD-02): el rojo es solo de los FALLOS fuera de
+    // la cola; lo rutinario pendiente (fotos/comprobantes)
+    // cae en la rama ámbar de GD-01, no en esta.
     final enErrorVisible =
-        enError || avisoPersistidoManda || st.fueraCola > 0;
+        enError || avisoPersistidoManda || st.fueraColaFallos > 0;
     // E3 (C2-02): el veredicto «Sin verificar» se pinta en
     // neutro, nunca con el check verde de «al día».
     // S-01: con aviso persistido mandando, el veredicto es
@@ -1012,6 +1021,24 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
         st.pending == 0 &&
         st.enLinea != false &&
         st.hayNovedades == null;
+    // 1.39 (GD-01): rama ÁMBAR — con pendientes, sin
+    // conexión o con novedades por bajar, el icono era el
+    // check VERDE de «al día» mientras el texto decía
+    // «Faltan N por subir», «Sin conexión…» o «Hay
+    // novedades por bajar»: señal engañosa en la tarjeta
+    // que el dueño abre para fiarse. El verde queda solo
+    // para el reposo verificado.
+    final enAmbar = !corriendo &&
+        !enErrorVisible &&
+        !sinVerificar &&
+        (st.pending > 0 ||
+            st.enLinea == false ||
+            st.hayNovedades == true);
+    final iconoAmbar = st.enLinea == false
+        ? Icons.cloud_off_rounded
+        : st.hayNovedades == true
+            ? Icons.cloud_download_rounded
+            : Icons.schedule_rounded;
     // 1.35 (UI-19): el titular de la tarjeta es el
     // veredicto en lenguaje de mostrador; el detalle de
     // la fase queda debajo, como hasta ahora.
@@ -1022,7 +1049,9 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
       hayError: enError,
       hayNovedades: st.hayNovedades,
       avisoPersistido: hayAvisoPersistido,
-      fueraCola: st.fueraCola,
+      // 1.39 (GD-02): fallos y rutinarios, separados.
+      fueraCola: st.fueraColaFallos,
+      fueraColaRutinarios: st.fueraColaRutinarios,
     );
     return Tarjeta(
       child: Column(
@@ -1037,7 +1066,9 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
                         ? Icons.error_outline_rounded
                         : sinVerificar
                             ? Icons.help_outline_rounded
-                            : Icons.check_circle_rounded,
+                            : enAmbar
+                                ? iconoAmbar
+                                : Icons.check_circle_rounded,
                 color: corriendo
                     ? AppColores.info
                     : enErrorVisible
@@ -1046,7 +1077,11 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
                             // (1.36 H-B4 136-896) «sin
                             // verificar» en neutro.
                             ? AppColores.textoSecundario(context)
-                            : AppColores.exito,
+                            : enAmbar
+                                // 1.39 (GD-01): ámbar de
+                                // atención, no verde.
+                                ? AppColores.alerta
+                                : AppColores.exito,
               ),
               const SizedBox(width: 8),
               Expanded(

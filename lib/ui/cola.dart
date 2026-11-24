@@ -25,9 +25,11 @@ import '../tipos_operacion.dart';
 import 'app_bar.dart';
 import 'auditoria.dart';
 import 'centro_sync.dart';
+import '../modelos/incidencia.dart';
 import '../vigilancia_sync.dart';
 import 'componentes.dart';
 import 'incidencias/detalle_incidencia.dart';
+import 'incidencias_sync.dart';
 import 'skeleton.dart';
 import 'diseno.dart';
 
@@ -733,14 +735,17 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     try {
       final c = await clientePorId(int.tryParse('$id') ?? 0);
       final nombre = c?['nombre'] as String?;
-      // v1.3.9: si no se encuentra el nombre, mostrar el ID
-      // para identificar el pago pendiente
+      // 1.39 (GD-09): si el nombre no se resuelve, la
+      // línea no sale — antes salía «ID 5», un
+      // identificador crudo en una superficie de
+      // decisión (el mismo criterio SL-8 que
+      // nombreSuplemento: sin nombre, sin fila).
       if (nombre == null || nombre.isEmpty) {
-        return 'ID $id';
+        return null;
       }
       return nombre;
     } catch (_) {
-      return 'ID $id';
+      return null;
     }
   }
 
@@ -769,7 +774,10 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     final n = await nombreCliente(payload['cliente_id']);
     if (n != null) detalles.add('Cliente: $n');
     if (payload['monto'] != null) {
-      detalles.add('Monto: ${payload['monto']} CUP');
+      // 1.39 (GD-10): todo monto de estos detalles va
+      // con fmtMonto, como ya iban liquidar_nomina,
+      // venta_suplemento y cierre_turno.
+      detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
     if (payload['metodo'] != null) {
       final m = payload['metodo'] == 'efectivo'
@@ -799,7 +807,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('${payload['concepto']}');
     }
     if (payload['monto'] != null) {
-      detalles.add('Monto: ${payload['monto']} CUP');
+      detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
   } else if (tipo == 'confirmar_entrega') {
     // Campo 2026-11-02 (1.22): el payload de confirmar_entrega
@@ -810,7 +818,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('Entrenador: ${payload['trainer_nombre']}');
     }
     if (payload['monto'] != null) {
-      detalles.add('Monto: ${payload['monto']} CUP');
+      detalles.add('Monto: ${fmtMonto(payload['monto'])} CUP');
     }
     int nDe(String clave) => (payload[clave] as List?)?.length ?? 0;
     final partes = <String>[
@@ -862,7 +870,7 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
       detalles.add('Suplemento: ${payload['nombre']}');
     }
     final p = payload['precio_oficial'] ?? payload['precio'];
-    if (p != null) detalles.add('Precio: $p USD');
+    if (p != null) detalles.add('Precio: ${fmtMonto(p)} USD');
   } else if (tipo == 'eliminar_suplemento') {
     // G08-6: por su nombre del espejo (o sin la fila).
     final n = await nombreSuplemento(payload['suplemento_id']);
@@ -872,11 +880,28 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     if (payload['descripcion'] != null) {
       detalles.add('Descripción: ${payload['descripcion']}');
     }
+    // 1.39 (GD-09): el tipo de la incidencia se nombra
+    // desde su catálogo (incidencias_tipos), nunca por
+    // su clave cruda; si no se resuelve, la línea no
+    // sale (criterio SL-8). El estado pasa por el
+    // humanizador de la casa.
     if (payload['tipo'] != null) {
-      detalles.add('Tipo: ${payload['tipo']}');
+      try {
+        final d = await LocalDb.instance.db;
+        final filas = await d.query('incidencias_tipos',
+            columns: ['nombre'],
+            where: 'id = ?',
+            whereArgs: ['${payload['tipo']}'],
+            limit: 1);
+        final n = filas.isEmpty
+            ? null
+            : '${filas.first['nombre'] ?? ''}'.trim();
+        if (n != null && n.isNotEmpty) detalles.add('Tipo: $n');
+      } catch (_) {}
     }
     if (payload['estado'] != null) {
-      detalles.add('Estado: ${payload['estado']}');
+      detalles.add(
+          'Estado: ${etiquetaEstadoIncidencia('${payload['estado']}')}');
     }
     if (payload['nota_resolucion'] != null) {
       detalles.add('Nota: ${payload['nota_resolucion']}');
@@ -897,6 +922,39 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     if (n != null) detalles.add('Suplemento: $n');
   }
   return detalles;
+}
+
+/// 1.39 (GD-06): la línea de contexto de una op DE
+/// DINERO — «Cliente · 2.000 CUP» — compuesta desde los
+/// mismos detalles que la pantalla ya resuelve
+/// ([detallesDeOp], con su guarda de protegido: de un
+/// cliente protegido no sale ni el nombre ni el monto).
+/// Sin importe resoluble no hay contexto: la op no es
+/// de dinero o no trae monto. La consumen la fila
+/// fallida, las recientes y el diálogo de cancelar —
+/// decidir sobre dinero sin ver de quién ni cuánto era
+/// el error que la adjudicación caza.
+Future<String?> contextoDineroDeOp(Map<String, dynamic> op) async {
+  final d = await detallesDeOp(op);
+  String? persona;
+  String? importe;
+  for (final linea in d) {
+    if (linea.startsWith('Cliente: ')) {
+      persona ??= linea.substring('Cliente: '.length);
+    } else if (linea.startsWith('Entrenador: ')) {
+      persona ??= linea.substring('Entrenador: '.length);
+    } else if (linea.startsWith('Monto: ')) {
+      importe ??= linea.substring('Monto: '.length);
+    } else if (linea.startsWith('Neto pagado: ')) {
+      importe ??= linea.substring('Neto pagado: '.length);
+    } else if (linea.startsWith('Total cobrado: ')) {
+      importe ??= linea.substring('Total cobrado: '.length);
+    } else if (linea.startsWith('Total: ')) {
+      importe ??= linea.substring('Total: '.length);
+    }
+  }
+  if (importe == null) return null;
+  return [if (persona != null) persona, importe].join(' · ');
 }
 
 /// Chip de estado para operaciones (v1.0.9.1).
@@ -1072,6 +1130,9 @@ class _ColaScreenState extends State<ColaScreen> {
   // cada build era el coste real de la lista (la lista en sí
   // está acotada a las 30 ops recientes de recentOps).
   Map<String, String> _titulosOp = {};
+  // 1.39 (GD-06): contextos de dinero por op (cliente ·
+  // monto), memoizados al cargar como los títulos.
+  Map<String, String> _contextosOp = {};
   bool _sincronizando = false;
   // SL-8 (G08-4): los bloques auxiliares de la Cola
   // (estadísticas, resumen, bloqueadas, fotos…) nacen
@@ -1086,6 +1147,11 @@ class _ColaScreenState extends State<ColaScreen> {
   String _resumenAuxiliares({
     required String tituloHeroe,
     required int totalPendiente,
+    // 1.39 (GD-03): las bloqueadas que se quedan DENTRO
+    // del pliegue (las que «Qué falló» no nombra) se
+    // nombran en el subtítulo: plegar no oculta lo que
+    // hay que atender.
+    int bloqueadasDentro = 0,
   }) {
     // Cierre del lote 1.35: el subtítulo NO repite las
     // cifras de error — la sync se dice una sola vez
@@ -1100,6 +1166,8 @@ class _ColaScreenState extends State<ColaScreen> {
     return [
       tituloHeroe,
       if (totalPendiente > 0) '$totalPendiente por subir',
+      if (bloqueadasDentro > 0)
+        '$bloqueadasDentro necesitan revisión',
     ].join(' · ');
   }
 
@@ -1754,6 +1822,27 @@ class _ColaScreenState extends State<ColaScreen> {
         lecturasFallidas++;
       }
     }
+    // 1.39 (GD-06): contextos de dinero de las filas que
+    // se deciden (fallidas, bloqueadas, recientes). El
+    // filtro barato por el payload crudo acota los
+    // detallesDeOp a las candidatas a dinero.
+    final contextosOp = <String, String>{};
+    for (final op in [
+      ...opsVisibles,
+      ...bloqueadasVisibles,
+      ...fallidasVisibles,
+    ]) {
+      final crudo = '${op['payload'] ?? ''}';
+      if (!crudo.contains('"monto"') &&
+          !crudo.contains('"neto"') &&
+          !crudo.contains('"total"')) {
+        continue;
+      }
+      try {
+        final c = await contextoDineroDeOp(op);
+        if (c != null) contextosOp['${op['op_uuid']}'] = c;
+      } catch (_) {}
+    }
     if (mounted) {
       setState(() {
         _ops = opsVisibles;
@@ -1782,6 +1871,7 @@ class _ColaScreenState extends State<ColaScreen> {
           ])
             '${op['op_uuid']}': tituloDeOp(op),
         };
+        _contextosOp = contextosOp;
         _retenidas = retenidas;
         _heroErrorOps = heroErrorOps;
         _heroEnLimbo = heroEnLimbo;
@@ -2040,51 +2130,12 @@ class _ColaScreenState extends State<ColaScreen> {
     }
   }
 
-  /// A-03 (1.21): tarjeta de comprobantes de pago cuya subida
-  /// quedó en 'error' (espejo de la de fotos de incidencias).
-  Widget _tarjetaComprobantesError(BuildContext context) {
-    final total = _compError.length;
-    return Tarjeta(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.receipt_long_rounded,
-                  size: 24, color: AppColores.error),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Comprobantes de pago sin subir',
-                    style: AppTexto.subtitulo),
-              ),
-              ContadorBadge(numero: total),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            total == 1
-                ? 'Un comprobante de transferencia no se pudo '
-                    'subir. Se reintentan solo los que aún tienen '
-                    'el archivo en este teléfono.'
-                : '$total comprobantes de transferencia no se '
-                    'pudieron subir. Se reintentan solo los que '
-                    'aún tienen el archivo en este teléfono.',
-            style: AppTexto.secundario,
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Reintentar'),
-              onPressed:
-                  _reintentandoComp ? null : _reintentarComprobantes,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // 1.39 (GD-07): fuera la tarjeta de comprobantes en
+  // error que vivía en el pliegue (A-03): duplicaba las
+  // filas de «Qué falló» (_filaComprobanteFallido, con su
+  // mismo _reintentarComprobantes por fila). Los
+  // comprobantes en error se listan y se resuelven SOLO
+  // en «Qué falló».
 
   Future<void> _sincronizar() async {
     setState(() {
@@ -2219,9 +2270,15 @@ class _ColaScreenState extends State<ColaScreen> {
             if (_fotosError > 0) ...[
               const SizedBox(height: 4),
               Text(
+                // 1.39 (GD-07): la referencia direccional
+                // decía «en «Fotos», aquí abajo» cuando la
+                // tarjeta de Fotos está ARRIBA de este
+                // pliegue; y desde GD-07 las fotos en error
+                // viven en «Qué falló», que también está
+                // arriba.
                 '⚠️ $_fotosError '
                 '${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} al subir — '
-                'míralas en «Fotos», aquí abajo.',
+                'míralas en «Qué falló», aquí arriba.',
                 style: AppTexto.cuerpo,
               ),
             ],
@@ -2383,6 +2440,40 @@ class _ColaScreenState extends State<ColaScreen> {
         'Faltan cambios por bajar. La tabla más atrasada es '
         '«$_tablaAtrasada».',
         style: AppTexto.cuerpo,
+      ),
+    );
+  }
+
+  /// 1.39 (GD-03): la banda del error de la última
+  /// corrida, como widget propio: salió del pliegue de
+  /// auxiliares al primer nivel (bajo el botón de
+  /// sincronizar), donde se ve sin abrir nada.
+  Widget _bandaErrorCorrida() {
+    return Container(
+      padding: const EdgeInsets.all(AppEspacio.md),
+      decoration: BoxDecoration(
+        color: AppColores.error.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+        border: Border.all(
+            color: AppColores.error.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              size: 20, color: AppColores.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              // 1.33: la banda pinta el MISMO texto
+              // compuesto que el subtítulo del héroe
+              // (_textoErrorVisible), no el error crudo
+              // de detalle().
+              _textoErrorVisible ?? _det.error!,
+              style: AppTexto.secundario
+                  .copyWith(color: AppColores.error),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2692,17 +2783,34 @@ class _ColaScreenState extends State<ColaScreen> {
     // sin mounted, el diálogo usaría un context muerto.
     if (!mounted) return;
     String? notaDescarte;
+    // 1.39 (GD-06): el diálogo dice QUÉ se cancela — el
+    // mismo resumen de dinero de la fila, si la op lo
+    // tiene — y el efecto local explícito: cancelar
+    // también borra la op de este teléfono. (Costura con
+    // el Nº22 de la oleada, que reescribió _cancelar con
+    // su bloqueo de dinero y su nota: el resumen y la
+    // frase viven en AMBOS diálogos de esta función — en
+    // el de descarte de dinero del dueño y en el genérico
+    // de confirmación.)
+    final contextoCancelar = _contextosOp[uuid];
     if (esDinero) {
       // 1.39 (G15-01): el dueño descarta dinero SOLO con
       // nota escrita; sin nota no hay descarte.
-      notaDescarte = await _dialogoDescarteDinero(tipo);
+      notaDescarte = await _dialogoDescarteDinero(tipo,
+          contexto: contextoCancelar);
       if (notaDescarte == null) return;
     } else {
       final ok = await DialogoApp.confirmar(
         context,
         titulo: 'Cancelar operación',
-        mensaje:
-            '¿Cancelar esta operación (${_tipo(tipo)})? No se subirá al sistema.',
+        mensaje: contextoCancelar == null
+            ? '¿Cancelar esta operación (${_tipo(tipo)})? No se '
+                'subirá al sistema y se borrará también de este '
+                'teléfono.'
+            : '¿Cancelar esta operación (${_tipo(tipo)})?\n\n'
+                '$contextoCancelar\n\n'
+                'No se subirá al sistema y se borrará también de '
+                'este teléfono.',
         aceptar: 'Sí, cancelar',
         peligro: true,
         icono: Icons.cancel_rounded,
@@ -2746,7 +2854,12 @@ class _ColaScreenState extends State<ColaScreen> {
   /// 1.39 (G15-01): diálogo de descarte de dinero del
   /// dueño: explica que no se aplicará y exige la nota.
   /// Devuelve la nota, o null si se abandona.
-  Future<String?> _dialogoDescarteDinero(String tipo) async {
+  /// 1.39 (GD-06, costura de fusión): con [contexto], el
+  /// diálogo repite el resumen de dinero de la fila (de
+  /// quién y cuánto) y declara el efecto local — la op
+  /// se borra también de este teléfono.
+  Future<String?> _dialogoDescarteDinero(String tipo,
+      {String? contexto}) async {
     final ctrl = TextEditingController();
     var errorNota = false;
     final nota = await showDialog<String>(
@@ -2761,11 +2874,16 @@ class _ColaScreenState extends State<ColaScreen> {
             children: [
               Text(
                 'Esta operación (${_tipo(tipo)}) es de dinero: '
-                'si la descartas, ese dinero nunca se aplicará. '
-                'El descarte quedará registrado en la Cola '
-                'hasta que lo reconozcas.',
+                'si la descartas, ese dinero nunca se aplicará '
+                'y la operación se borrará también de este '
+                'teléfono. El descarte quedará registrado en '
+                'la Cola hasta que lo reconozcas.',
                 style: AppTexto.cuerpo.copyWith(height: 1.4),
               ),
+              if (contexto != null) ...[
+                const SizedBox(height: AppEspacio.md),
+                Text(contexto, style: AppTexto.titulo),
+              ],
               const SizedBox(height: AppEspacio.md),
               CampoTexto(
                 controller: ctrl,
@@ -2906,16 +3024,22 @@ class _ColaScreenState extends State<ColaScreen> {
   /// Muestra cada foto pendiente: miniatura, entidad, cuándo se solicitó,
   /// intentos, error exacto, y botones para reintentar una o todas.
   Widget _tarjetaFotos(BuildContext context) {
-    final total = _fotosPendientes + _fotosSubiendo + _fotosError;
-    final hayError = _fotosError > 0;
+    // 1.39 (GD-07): esta tarjeta es la cola de trabajo de
+    // fotos (pendientes y subiendo). Las fotos en ERROR
+    // ya no cuentan ni se listan aquí: viven solo en
+    // «Qué falló» (_filaFotoGrupo con estado error), que
+    // es donde se deciden — contarlas también aquí las
+    // presentaba dos veces.
+    final total = _fotosPendientes + _fotosSubiendo;
+    final gruposVisibles = _fotosGrupos
+        .where((g) => g.estadoConjunto != 'error')
+        .toList();
     // 1.37 (D-03): el estado sin verificar no es verde ni
     // ámbar: neutro, como lo pinta salud_sync para lo no
     // leído.
     final color = _fotosSinVerificar
         ? AppColores.textoSecundario(context)
-        : (hayError
-            ? AppColores.error
-            : (total > 0 ? AppColores.alerta : AppColores.exito));
+        : (total > 0 ? AppColores.alerta : AppColores.exito);
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2947,11 +3071,12 @@ class _ColaScreenState extends State<ColaScreen> {
                     borderRadius: BorderRadius.circular(AppRadio.md),
                   ),
                   child: Text(
-                    // 1.35 (SP-06): la pastilla también cuenta
-                    // las fotos CON ERROR (antes una foto
-                    // fallida desaparecía del titular y solo
-                    // salía en una línea con la tarjeta
-                    // plegada).
+                    // 1.35 (SP-06): la pastilla contaba
+                    // también las fotos CON ERROR; 1.39
+                    // (GD-07) lo revierte a propósito: la
+                    // foto fallida vive en «Qué falló» con
+                    // su motivo y su acción, y contarla
+                    // aquí la presentaba dos veces.
                     // 1.37 (D-03): con el filtro de protegidos
                     // caído, el total 0 es NO LEÍDO, no «sin
                     // fotos»: la pastilla pinta el neutro
@@ -2964,8 +3089,7 @@ class _ColaScreenState extends State<ColaScreen> {
                         : (total == 0
                             ? 'Al día'
                             : '$_fotosPendientes pendientes · '
-                                '$_fotosSubiendo subiendo'
-                                '${hayError ? ' · $_fotosError con error' : ''}'),
+                                '$_fotosSubiendo subiendo'),
                     style: AppTexto.metadato.copyWith(color: color, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -2979,23 +3103,26 @@ class _ColaScreenState extends State<ColaScreen> {
               ],
             ),
           ),
-          if (_fotosExpandido && _fotosGrupos.isNotEmpty) ...[
+          if (_fotosExpandido && gruposVisibles.isNotEmpty) ...[
             const SizedBox(height: 8),
             const Divider(height: 1),
             // 1.35 (CAMPO-9): una fila por FOTO (grupo de
             // variantes), no una por variante.
+            // 1.39 (GD-07): solo los grupos que NO están
+            // en error (gruposVisibles): los de error se
+            // listan en «Qué falló».
             for (final g in (_fotosMostrarTodas
-                ? _fotosGrupos
-                : _fotosGrupos.take(12).toList()))
+                ? gruposVisibles
+                : gruposVisibles.take(12).toList()))
               _filaFotoGrupo(context, g),
-            if (!_fotosMostrarTodas && _fotosGrupos.length > 12)
+            if (!_fotosMostrarTodas && gruposVisibles.length > 12)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: () =>
                       setState(() => _fotosMostrarTodas = true),
                   child: Text(
-                      'Ver las ${_fotosGrupos.length - 12} restantes'),
+                      'Ver las ${gruposVisibles.length - 12} restantes'),
                 ),
               ),
             const SizedBox(height: 8),
@@ -3008,13 +3135,10 @@ class _ColaScreenState extends State<ColaScreen> {
               ),
             ),
           ],
-          if (hayError && !_fotosExpandido) ...[
-            const SizedBox(height: 8),
-            Text(
-              '$_fotosError ${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} — toca para ver detalle',
-              style: AppTexto.secundario.copyWith(color: AppColores.error),
-            ),
-          ],
+          // 1.39 (GD-07): fuera la línea «N fotos
+          // fallaron — toca para ver detalle»: las fotos
+          // en error ya no se anuncian en esta tarjeta
+          // (su sitio es «Qué falló»).
           // 1.37 (D-03): la señal y la salida del estado
           // no-leído, con la misma anatomía de la línea de
           // error de arriba.
@@ -3031,66 +3155,12 @@ class _ColaScreenState extends State<ColaScreen> {
     );
   }
 
-  /// H-12 (1.20): tarjeta de fotos de incidencias que agotaron
-  /// sus intentos. Distingue las recuperables (el archivo sigue
-  /// en el teléfono) de las perdidas (sin archivo: ningún
-  /// reintento las puede subir desde aquí).
-  Widget _tarjetaFotosIncidencias(BuildContext context) {
-    final total = _fotosIncError.length;
-    final recuperables =
-        _fotosIncError.where((f) => f['recuperable'] == true).length;
-    final perdidas = total - recuperables;
-    return Tarjeta(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.report_problem_rounded,
-                  size: 24, color: AppColores.error),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text('Fotos de incidencias sin subir',
-                    style: AppTexto.subtitulo),
-              ),
-              ContadorBadge(numero: total),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            recuperables > 0
-                ? '$recuperables ${recuperables == 1 ? 'foto agotó' : 'fotos agotaron'} '
-                    'sus intentos de subida y ${recuperables == 1 ? 'puede' : 'pueden'} '
-                    'reintentarse.'
-                : 'Ninguna se puede reintentar desde este teléfono.',
-            style: AppTexto.secundario,
-          ),
-          if (perdidas > 0) ...[
-            const SizedBox(height: 4),
-            Text(
-              '$perdidas ${perdidas == 1 ? 'foto ya no tiene' : 'fotos ya no tienen'} '
-                  'el archivo en este teléfono: no ${perdidas == 1 ? 'es recuperable' : 'son recuperables'}.',
-              style: AppTexto.secundario
-                  .copyWith(color: AppColores.error),
-            ),
-          ],
-          if (recuperables > 0) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Reintentar'),
-                onPressed: _reintentandoFotosInc
-                    ? null
-                    : _reintentarFotosIncidencias,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  // 1.39 (GD-07): fuera la tarjeta de fotos de
+  // incidencias en error (H-12): duplicaba las filas de
+  // «Qué falló» (_filaFotoIncidenciaFallida, con su
+  // motivo y su acción por fila). Esas fotos se listan y
+  // se resuelven SOLO en «Qué falló»; su reintento
+  // (_reintentarFotosIncidencias) sigue vivo desde allí.
 
   /// 1.35 (CAMPO-9): fila de UNA foto (su grupo de
   /// variantes): miniatura, identificación por su cliente,
@@ -3506,6 +3576,17 @@ class _ColaScreenState extends State<ColaScreen> {
     }
   }
 
+  /// 1.39 (GD-04): puente de la Cola a la pantalla donde
+  /// el dueño resuelve las incidencias (aprobar o
+  /// descartar). Al volver, la Cola recarga: la op cuya
+  /// incidencia se resolvió se cierra sola (GS-01) y la
+  /// fila desaparece sin gesto extra.
+  Future<void> _irAIncidencias() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => const IncidenciasSyncScreen()));
+    if (mounted) _cargar();
+  }
+
   void _verDetalle(Map<String, dynamic> op) async {
     final tipo = tituloDeOp(op);
     final estado = '${op['estado']}';
@@ -3652,6 +3733,23 @@ class _ColaScreenState extends State<ColaScreen> {
                       TextStyle(color: AppColores.naranja)),
             ),
           ],
+          // 1.39 (GD-04): en el detalle, la salida
+          // primaria de una op en revisión (solo dueño)
+          // es «Revisar»: navega a la pantalla de
+          // incidencias y la Cola recarga al volver (la
+          // op resuelta se cierra sola por GS-01).
+          // «Cancelar» queda como acción secundaria.
+          if (estado == 'necesita_revision' && _esDueno)
+            TextButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await _irAIncidencias();
+              },
+              child: const Text('Revisar',
+                  style: TextStyle(
+                      color: AppColores.naranja,
+                      fontWeight: FontWeight.bold)),
+            ),
           // ARGON-RESTO-C (C1): el detalle ofrece la
           // misma salida de descarte que la fila para los
           // estados cancelables — en particular
@@ -3768,6 +3866,13 @@ class _ColaScreenState extends State<ColaScreen> {
         error: '${op['error'] ?? ''}',
         codigoError: '${op['codigo_error'] ?? ''}',
         hayInternet: _hayInternet);
+    // 1.39 (GD-06): si la op es de dinero, la fila dice
+    // de quién y cuánto ANTES del motivo: el contexto va
+    // en la primera línea del subtítulo.
+    final ctxFila = _contextosOp['${op['op_uuid']}'];
+    final textoMotivo = expl.accion.isEmpty
+        ? expl.motivo
+        : '${expl.motivo} ${expl.accion}';
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Container(
@@ -3785,9 +3890,9 @@ class _ColaScreenState extends State<ColaScreen> {
             title: Text(
                 _titulosOp['${op['op_uuid']}'] ?? tituloDeOp(op)),
             subtitle: Text(
-              expl.accion.isEmpty
-                  ? expl.motivo
-                  : '${expl.motivo} ${expl.accion}',
+              ctxFila == null
+                  ? textoMotivo
+                  : '$ctxFila\n$textoMotivo',
               style: AppTexto.secundario,
             ),
             trailing: switch (estado) {
@@ -3824,12 +3929,43 @@ class _ColaScreenState extends State<ColaScreen> {
               // la fila es descartarla en local (la misma
               // _cancelar de siempre, con su guarda de
               // autoría); el toque abre el detalle.
-              'necesita_revision' => TextButton(
-                  onPressed: () => _cancelar(
-                      '${op['op_uuid']}', '${op['tipo']}'),
-                  child: const Text('Cancelar',
-                      style: TextStyle(color: AppColores.error)),
-                ),
+              // 1.39 (GD-04): para el DUEÑO, la salida
+              // primaria de la fila en revisión es
+              // «Revisar»: la op se resuelve aprobando o
+              // descartando su incidencia, y esa pantalla
+              // existía solo desde Administración — la
+              // propia explicación de la fila manda allí
+              // sin decir dónde estaba. «Cancelar» (el
+              // descarte local) queda como salida
+              // secundaria. El entrenador no resuelve
+              // incidencias: su fila conserva solo
+              // «Cancelar», como hasta hoy.
+              'necesita_revision' => _esDueno
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => _irAIncidencias(),
+                          child: const Text('Revisar',
+                              style: TextStyle(
+                                  color: AppColores.naranja,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                        TextButton(
+                          onPressed: () => _cancelar(
+                              '${op['op_uuid']}', '${op['tipo']}'),
+                          child: const Text('Cancelar',
+                              style:
+                                  TextStyle(color: AppColores.error)),
+                        ),
+                      ],
+                    )
+                  : TextButton(
+                      onPressed: () => _cancelar(
+                          '${op['op_uuid']}', '${op['tipo']}'),
+                      child: const Text('Cancelar',
+                          style: TextStyle(color: AppColores.error)),
+                    ),
               // 1.37 (ASYNC-05): rechazada CON motivo →
               // «Reconocer» (archiva el rechazo explicado);
               // SIN motivo → «Reconocer» no aplica (siempre
@@ -4083,8 +4219,12 @@ class _ColaScreenState extends State<ColaScreen> {
             subtitle: Text(
               motivo.isEmpty
                   ? 'Se creó $cuando y su subida quedó en error.'
+                  // 1.39 (GD-09): el sync_error crudo no se
+                  // pinta tal cual: pasa por el traductor
+                  // de la casa, cuyo fallback nunca
+                  // devuelve texto técnico.
                   : 'Se creó $cuando y su subida quedó en error: '
-                      '$motivo',
+                      '${errorSyncLegible(motivo)}',
               style: AppTexto.secundario,
             ),
             trailing: TextButton(
@@ -4150,6 +4290,19 @@ class _ColaScreenState extends State<ColaScreen> {
         _fotosSubiendo +
         _compPendientes;
     final errorReciente = _det.error;
+    // 1.39 (GD-03): ¿el héroe ya enseña el error de
+    // corrida como su subtítulo? Solo en su tercera rama
+    // (sin fallidos y sin limbo): ahí una banda separada
+    // repetiría el mismo texto (la sync se dice una sola
+    // vez); en las demás ramas, la banda del primer nivel
+    // es la única que lo dice.
+    final heroeMuestraError = totalError == 0 &&
+        enLimbo == 0 &&
+        errorReciente != null &&
+        errorReciente.isNotEmpty;
+    final bandaErrorFuera = !heroeMuestraError &&
+        _det.error != null &&
+        _det.error!.isNotEmpty;
     // v1.0.14: tres estados claros en vez de binario ok/error
     // v1.1: icono Material en vez de emoji
     // v1.2.9+46: cinco estados (error, limbo, error reciente, pendiente, ok)
@@ -4424,24 +4577,24 @@ class _ColaScreenState extends State<ColaScreen> {
                 ),
               ),
             ],
-            // v1.4.0: progreso visible bajo el botón (el mensaje va
-            // fuera del botón porque dentro se truncaría).
-            if (_sincronizando) ...[
+            // v1.4.0: el mensaje de progreso bajo el botón
+            // (dentro del botón se truncaría).
+            // 1.39 (GD-08): fuera la barra indeterminada
+            // que vivía aquí — al sincronizar se pintaban
+            // DOS barras (esta y la determinista del
+            // héroe). Queda una sola: la del héroe, con su
+            // valor; aquí solo el mensaje.
+            if (_sincronizando && _progresoSync != null) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-              if (_progresoSync != null) ...[
-                const SizedBox(height: 8),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _progresoSync!.mensaje,
-                    textAlign: TextAlign.center,
-                    style: AppTexto.secundario.copyWith(
-                        color:
-                            AppColores.textoSecundario(context)),
-                  ),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _progresoSync!.mensaje,
+                  textAlign: TextAlign.center,
+                  style: AppTexto.secundario.copyWith(
+                      color: AppColores.textoSecundario(context)),
                 ),
-              ],
+              ),
             ],
             // 1.37 (CAMPO-G4): la única línea de estado al
             // pie de la cabecera, en comprensible — cuándo
@@ -4463,6 +4616,22 @@ class _ColaScreenState extends State<ColaScreen> {
                 style: AppTexto.secundario.copyWith(
                     color: AppColores.textoSecundario(context)),
               ),
+            ],
+            // 1.39 (GD-03): la bajada atascada o atrasada
+            // y la banda del error de corrida viven AQUÍ,
+            // al primer nivel bajo el botón de sincronizar
+            // — dentro del pliegue de auxiliares eran
+            // invisibles: se trabajaba con el espejo viejo
+            // creyéndolo fresco. La banda solo sale cuando
+            // el héroe no está ya diciendo ese error como
+            // su subtítulo (bandaErrorFuera).
+            if (_atasco.nombre != null || _tablaAtrasada != null) ...[
+              const SizedBox(height: 16),
+              _tarjetaBajada(),
+            ],
+            if (bandaErrorFuera) ...[
+              const SizedBox(height: 16),
+              _bandaErrorCorrida(),
             ],
             const SizedBox(height: 16),
             // 1.32 (O2F2S, Pieza 2): puerta al Centro de
@@ -4654,6 +4823,16 @@ class _ColaScreenState extends State<ColaScreen> {
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // 1.39 (GD-06): la línea de
+                        // contexto de las recientes de
+                        // dinero (cliente · monto).
+                        if (_contextosOp['${op['op_uuid']}'] !=
+                            null)
+                          Text(
+                            _contextosOp['${op['op_uuid']}']!,
+                            style: AppTexto.metadato.copyWith(
+                                fontWeight: FontWeight.w600),
+                          ),
                         Text(
                           hace == 'Sin accesos registrados'
                               ? creada.substring(0,
@@ -4764,13 +4943,18 @@ class _ColaScreenState extends State<ColaScreen> {
             // no un bloque auxiliar: dentro del pliegue sus
             // filas quedaban tras dos pliegues, inalcanzables.
             // v1.2.9+46 (Gemini): visibilidad de la cola de fotos.
-            _tarjetaFotos(context),
-            // H-12 (1.20): fotos de incidencias en error, si hay.
-            if (_fotosIncError.isNotEmpty) ...[
+            // 1.39 (GD-07): la tarjeta solo sale si hay
+            // fotos por subir o su estado no se pudo
+            // verificar — con todo en orden era una tarjeta
+            // muerta permanente («Fotos · Al día» sin toque),
+            // contra la regla de ceros de la casa. Y fuera
+            // la tarjeta de fotos de incidencias en error:
+            // duplicaba «Qué falló».
+            if (_fotosPendientes + _fotosSubiendo > 0 ||
+                _fotosSinVerificar) ...[
+              _tarjetaFotos(context),
               const SizedBox(height: 16),
-              _tarjetaFotosIncidencias(context),
             ],
-            const SizedBox(height: 16),
             // SL-8 (G08-4, VIS aprobada por Jc): la LISTA de
             // la cola manda — estadísticas, resumen en
             // sencillo, bajada, banda de error, bloqueadas y
@@ -4804,7 +4988,16 @@ class _ColaScreenState extends State<ColaScreen> {
                                 Text(
                                   _resumenAuxiliares(
                                       tituloHeroe: titulo,
-                                      totalPendiente: totalPendiente),
+                                      totalPendiente: totalPendiente,
+                                      // 1.39 (GD-03): las
+                                      // bloqueadas que se
+                                      // quedan dentro se
+                                      // nombran fuera.
+                                      bloqueadasDentro:
+                                          (_bloqueadas.isNotEmpty &&
+                                                  !bloqueadasYaNombradas)
+                                              ? _bloqueadas.length
+                                              : 0),
                                   style: AppTexto.minuscula.copyWith(
                                       color: AppColores
                                           .textoSecundario(context)),
@@ -4850,52 +5043,23 @@ class _ColaScreenState extends State<ColaScreen> {
             // y desde cuándo (totales reales, no solo la lista
             // visible que tiene límite). Sin operaciones, lo dice.
             _tarjetaColaEnSencillo(),
-            // Yunque B (YB-SYNC-01/02): la bajada atascada o
-            // atrasada, con el nombre de SU tabla.
-            if (_atasco.nombre != null || _tablaAtrasada != null) ...[
-              const SizedBox(height: 16),
-              _tarjetaBajada(),
-            ],
-            const SizedBox(height: 16),
-            if (_det.error != null && _det.error!.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(AppEspacio.md),
-                decoration: BoxDecoration(
-                  color: AppColores.error
-                      .withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadio.md),
-                  border: Border.all(
-                      color: AppColores.error
-                          .withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning_amber_rounded,
-                        size: 20,
-                        color: AppColores.error),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        // 1.33: la banda pinta el MISMO
-                        // texto compuesto que el subtítulo
-                        // del héroe (_textoErrorVisible),
-                        // no el error crudo de detalle().
-                        _textoErrorVisible ?? _det.error!,
-                        style: AppTexto.secundario.copyWith(color: AppColores.error),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
+            // 1.39 (GD-03): la tarjeta de bajada (Yunque B,
+            // YB-SYNC-01/02) y la banda del error de corrida
+            // salieron de este pliegue al primer nivel, bajo
+            // el botón de sincronizar: aquí dentro eran
+            // invisibles con el pliegue cerrado.
+            // 1.39 (GD-08): el espaciador que separaba la
+            // cola en sencillo del bloque de bloqueadas
+            // vive ahora DENTRO del if de ese bloque: fuera
+            // dejaba 16 px muertos cuando el bloque no
+            // salía.
             // v1.2.5 (D15): bloqueadas que necesitan revisión manual.
             // 1.38 (DES-BU-03): si todas las bloqueadas ya
             // están nombradas en «Qué falló», el bloque no
             // sale (sería la tercera presentación del mismo
             // fallo); su frase vive en la sección de arriba.
             if (_bloqueadas.isNotEmpty && !bloqueadasYaNombradas) ...[
+              const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(AppEspacio.lg),
                 decoration: BoxDecoration(
@@ -4933,8 +5097,11 @@ class _ColaScreenState extends State<ColaScreen> {
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.block_rounded, size: 20),
-                        title: Text(
-                            '${b['tipo'] ?? ''}',
+                        // 1.39 (GD-09): el título de la
+                        // bloqueada es el de su op
+                        // (tituloDeOp, con su payload), no
+                        // el tipo crudo («pago_mensual»).
+                        title: Text(tituloDeOp(b),
                             style: AppTexto.cuerpo),
                         // 1.28 (M1-C5): antes el subtítulo era el
                         // código y el error CRUDOS; ahora motivo y
@@ -4977,11 +5144,12 @@ class _ColaScreenState extends State<ColaScreen> {
               ),
               const SizedBox(height: 16),
             ],
-            if (_compError.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _tarjetaComprobantesError(context),
-            ],
-            const SizedBox(height: 16),
+            // 1.39 (GD-07): fuera la tarjeta de
+            // comprobantes en error de este pliegue:
+            // duplicaba las filas de «Qué falló».
+            // 1.39 (GD-08): y fuera el espaciador que la
+            // seguía, ya sin bloque al que separar: eran
+            // 16 px muertos al pie del pliegue.
                           ],
                         ),
                       ),

@@ -51,6 +51,10 @@ import 'reparar_sync_screen.dart';
             (t) => t.estado == SemaforoTabla.sinLeer) ||
         d.sinVerificar.isNotEmpty,
     manifiestoSinLeer: d.manifiestoSinLeer,
+    // 1.39 (GD-02): la descomposición manda — lo
+    // rutinario pendiente ya no compone «fallo».
+    fallosFueraCola: d.fallosFueraCola,
+    pendientesRutinariosFueraCola: d.pendientesRutinariosFueraCola,
   );
   switch (estado) {
     case EstadoSaludSync.todoSubio:
@@ -59,11 +63,20 @@ import 'reparar_sync_screen.dart';
         texto: 'Todo subió: este teléfono está al día.',
       );
     case EstadoSaludSync.quedanCambios:
+      final partesCambios = <String>[
+        if ((d.pendientes ?? 0) > 0)
+          '${d.pendientes} '
+              '${d.pendientes == 1 ? 'operación' : 'operaciones'} '
+              'en la cola de este teléfono',
+        if ((d.pendientesRutinariosFueraCola ?? 0) > 0)
+          '${d.pendientesRutinariosFueraCola} '
+              '${d.pendientesRutinariosFueraCola == 1 ? 'foto o comprobante esperando' : 'fotos o comprobantes esperando'} '
+              'su turno de subida',
+      ];
       return (
         tipo: TipoAviso.aviso,
-        texto: 'Quedan cambios por subir: ${d.pendientes} '
-            '${d.pendientes == 1 ? 'operación' : 'operaciones'} '
-            'en la cola de este teléfono.',
+        texto: 'Quedan cambios por subir: '
+            '${partesCambios.join(' y ')}.',
       );
     case EstadoSaludSync.sinVerificar:
       // SYNC-12 (1.35): la cola no se pudo leer — el aviso
@@ -83,15 +96,19 @@ import 'reparar_sync_screen.dart';
             'de abajo.',
       );
     case EstadoSaludSync.fallo:
+      // 1.39 (GD-02): el texto de fallo cuenta SOLO los
+      // fallos (con la descomposición cuando la foto la
+      // trae) y sin la jerga «fuera de la cola».
+      final fallosTexto = d.fallosFueraCola ?? d.trabajoFueraCola;
       final partes = <String>[
         if ((d.fallidas ?? 0) > 0)
           '${d.fallidas} '
               '${d.fallidas == 1 ? 'operación falló' : 'operaciones fallaron'} '
               'o esperan decisión',
-        if ((d.trabajoFueraCola ?? 0) > 0)
-          'quedan ${d.trabajoFueraCola} '
-              '${d.trabajoFueraCola == 1 ? 'elemento' : 'elementos'} '
-              'por atender fuera de la cola de subida',
+        if ((fallosTexto ?? 0) > 0)
+          'quedan $fallosTexto '
+              '${fallosTexto == 1 ? 'elemento' : 'elementos'} '
+              'por atender',
         if (!d.manifiestoSinLeer && d.divergentes > 0)
           '${d.divergentes} '
               '${d.divergentes == 1 ? 'tabla no coincide' : 'tablas no coinciden'} '

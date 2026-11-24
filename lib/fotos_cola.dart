@@ -22,7 +22,7 @@ import 'auth.dart';
 import 'config.dart';
 import 'fotos_qos.dart';
 import 'tiempo.dart';
-import 'sync.dart' show SyncEngine, EstadoSubida;
+import 'sync.dart' show SyncEngine, EstadoSubida, CorteManifiesto;
 
 /// 1.36 H-C2 (136-934, pura): ¿es un archivo TEMPORAL de
 /// foto? Los temporales reales de variantes llevan el
@@ -180,6 +180,14 @@ Future<Map<String, String>> _generarVariantesInterno(
 /// del bucle de inmediato.
 class _PausaQosCola implements Exception {}
 
+/// 1.39 (Argón GSYNC-TOTAL GS-03, pata 4): la subida chocó
+/// con la sesión muerta. No es un fallo de la foto ni de la
+/// red: _subirUna ya devolvió la fila a 'pendiente' sin
+/// quemar intentos y procesarCola debe abortar el ciclo —
+/// seguir con la siguiente foto solo quemaría sus intentos
+/// contra la misma sesión muerta.
+class _SesionExpiradaCola implements Exception {}
+
 /// Autoauditoría 1.22 #2: la resolución de ids de la foto no tuvo
 /// evidencia — una de las lecturas triestado devolvió ok:false
 /// (la lectura FALLÓ: red/HTTP) y los ids siguen sin conocerse.
@@ -248,11 +256,21 @@ class FotosColaService {
   }
 
   /// v1.3.4 Ítem 5 (QoS, Argón): reloj de holgura de ops_queue.
-  /// Instante (hora Habana) en que ops_queue se observó vacía por última
+  /// Instante en que ops_queue se observó vacía por última
   /// vez. Se resetea a null cuando vuelve a haber pendientes. En memoria
   /// por actor (el isolate principal y el foreground service tienen cada
   /// uno el suyo): tras un reinicio se exige de nuevo la holgura completa,
   /// conservador por diseño.
+  /// 1.39 (Argón G12-01, residuo de GS-12/M4B-10): el reloj
+  /// vive en INSTANTE REAL (ahoraUtcReal) de punta a punta —
+  /// fijación, persistencia y comparación de la puerta. Con
+  /// hora de pared Habana, el valor restaurado tras un
+  /// reinicio (un ISO con offset, que tryParse lee como
+  /// instante real) se comparaba contra un wall-clock en la
+  /// zona del teléfono: fuera de La Habana la holgura salía
+  /// corrida por horas y la 'original' se liberaba antes de
+  /// tiempo o quedaba atrapada. La fusión M4B aplicó este
+  /// arreglo al consumo de vigilancia y no a este.
   static DateTime? _opsVaciaDesde;
 
   /// v1.3.4 Ítem 5: ¿el último chunk de 'display' medido en este actor
@@ -269,8 +287,14 @@ class FotosColaService {
   static Future<void> _guardarOpsVaciaDesde(DateTime? v) async {
     _opsVaciaDesde = v;
     try {
-      await LocalDb.instance.setMeta(
-          'qos_ops_vacia_desde', v == null ? '' : isoHabana(v));
+      // 1.39 (G12-01): se persiste el INSTANTE REAL en UTC
+      // (termina en 'Z'), no la hora de pared Habana: al
+      // restaurar, tryParse devuelve ese mismo instante y
+      // la puerta compara instantes con instantes. Los
+      // valores viejos (ISO con offset habanero) también
+      // parsean a su instante real: no hace falta migrar.
+      await LocalDb.instance.setMeta('qos_ops_vacia_desde',
+          v == null ? '' : v.toUtc().toIso8601String());
     } catch (_) {}
   }
 
@@ -568,7 +592,8 @@ class FotosColaService {
   /// - worker_id para reclamo exclusivo (verifica filas afectadas).
   /// - Crash recovery con lease (no reset incondicional).
   /// - Backoff exponencial con proximo_intento_en.
-  Future<int> procesarCola({bool Function()? lockVivo}) async {
+  Future<int> procesarCola(
+      {bool Function()? lockVivo, CorteManifiesto? corte}) async {
     int subidas = 0;
     final db = await LocalDb.instance.db;
     // YS-2 (H1-residual de la revisión de Argón): la
@@ -684,6 +709,16 @@ class FotosColaService {
         // cola se detiene en vez de seguir subiendo como
         // zombi. Sin llamador del motor (UI/FGS), sin control.
         if (lockVivo != null && !lockVivo()) break;
+        // 1.39 (GS-06 sub-pieza ii): el presupuesto de la
+        // corrida también manda aquí — agotado, el drenado
+        // se detiene y las fotos restantes esperan al
+        // próximo ciclo, sin tocar sus filas.
+        if (corte != null && corte.agotado) {
+          AppLog.aviso('fotos', 'ciclo_cortado_presupuesto',
+              d: 'presupuesto de la corrida agotado; el '
+                  'drenado se detiene');
+          break;
+        }
         // Refrescar el lease global cada iteración; si ya no somos
         // dueños, salir (el finally libera solo si aún lo somos).
         // 1.24.2 (auditoría sync M5-A1): la propiedad se comprueba
@@ -724,9 +759,9 @@ class FotosColaService {
         break;
       }
       // ops_queue (sin foto) vacía: arrancar o mantener el reloj de
-      // holgura (hora Habana, estándar v1.3.4).
+      // holgura (instante real desde 1.39, G12-01).
       if (_opsVaciaDesde == null) {
-        await _guardarOpsVaciaDesde(ahoraHabana());
+        await _guardarOpsVaciaDesde(ahoraUtcReal());
       }
 
       // v1.2.9+43 (Gemini R3): limpieza continua de leases expirados.
@@ -777,7 +812,8 @@ class FotosColaService {
       final puedeOriginal = originalPermitidoFallback(
         opsVaciaDesde: _opsVaciaDesde,
         ultimoDisplayRapido: _ultimoDisplayRapido,
-        ahora: ahoraHabana(),
+        // 1.39 (G12-01): instante real, como el reloj.
+        ahora: ahoraUtcReal(),
       );
       // v1.3.4 (Argón): hora Habana, estándar obligatorio.
       // SA-04: el corte de proximo_intento_en se compara por
@@ -1083,6 +1119,11 @@ class FotosColaService {
       try {
         storagePathTmp = await _subirUna(f, workerId);
       } on _PausaQosCola {
+        break;
+      } on _SesionExpiradaCola {
+        // 1.39 (GS-03, pata 4): sesión muerta a mitad de la
+        // cola: se aborta el ciclo con las filas restantes
+        // intactas (sin intentos quemados).
         break;
       } on _LecturaIdsSinEvidencia {
         // Autoauditoría 1.22 #2: la resolución de ids no tuvo
@@ -1721,6 +1762,17 @@ class FotosColaService {
           // bucle de inmediato.
           await pausarFilaPorQos(id, workerId);
           throw _PausaQosCola();
+        case EstadoSubida.sesionExpirada:
+          // 1.39 (GS-03, pata 4): sesión muerta — la fila
+          // vuelve a 'pendiente' con la misma devolución sin
+          // coste de la pausa QoS (ni intento ni backoff) y
+          // el despachador aborta el ciclo entero: cada foto
+          // siguiente chocaría con la misma sesión muerta.
+          await pausarFilaPorQos(id, workerId);
+          AppLog.aviso('fotos', 'ciclo_abortado_sesion',
+              d: 'id=$id: sesión expirada; la cola se detiene '
+                  'sin quemar intentos');
+          throw _SesionExpiradaCola();
         case EstadoSubida.permanente:
           // Fix crítico 3: error permanente, sin backoff.
           await _marcarError(id, res.error ?? 'error permanente',
@@ -1754,6 +1806,12 @@ class FotosColaService {
       // La fila ya quedó 'pendiente' sin backoff en
       // pausarFilaPorQos; el finally cancela el timer del
       // lease igual que en cualquier salida.
+      rethrow;
+    } on _SesionExpiradaCola {
+      // 1.39 (GS-03, pata 4): ídem que la pausa QoS — la
+      // sesión muerta no es un error de la foto y no se
+      // captura en el genérico (que la marcaría con
+      // _marcarError y quemaría su intento).
       rethrow;
     } catch (e) {
       // v1.3.4 Ítem 5: una excepción a mitad de subida invalida la
@@ -2301,7 +2359,30 @@ class FotosColaService {
         "WHERE suplemento_id = ? "
         "AND estado IN ('pendiente', 'subiendo', 'error')",
         [suplementoId]);
-    return ((r.first['n'] as num?)?.toInt() ?? 0) > 0;
+    if (((r.first['n'] as num?)?.toInt() ?? 0) > 0) return true;
+    // 1.39 (Argón GSYNC-TOTAL GS-04, pata 2): la fila de la
+    // cola pasa a 'completada' con la VINCULACIÓN local, antes
+    // de que el servidor confirme la op foto_suplemento: los
+    // bytes están en Storage pero el enlace no. Si la op muere
+    // sin aplicarse, este teléfono enseña la foto como subida
+    // y ningún otro la verá nunca. La op viva (no aplicada ni
+    // archivada) también cuenta como pendiente de confirmar.
+    try {
+      final ops = await db.query('ops_queue',
+          columns: ['payload'],
+          where: "tipo = 'foto_suplemento' AND estado NOT IN "
+              "('aplicada', 'archivada')");
+      for (final o in ops) {
+        try {
+          final p = jsonDecode(o['payload'] as String)
+              as Map<String, dynamic>;
+          if ((p['suplemento_id'] as num?)?.toInt() == suplementoId) {
+            return true;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return false;
   }
 
   /// v1.3.4 (veredicto de Argón, Bug A1.4): pendientes que la QoS
@@ -2315,7 +2396,10 @@ class FotosColaService {
   /// 15 min del fallback).
   Future<int> contarPendientesReclamables() async {
     final db = await LocalDb.instance.db;
-    final ahora = ahoraHabana();
+    // 1.39 (G12-01): la QoS de 'original' también razona en
+    // INSTANTE REAL (ver _opsVaciaDesde): la nota anterior,
+    // que la conservaba en hora de pared, queda derogada.
+    final ahora = ahoraUtcReal();
     final puedeOriginal = originalPermitidoFallback(
       opsVaciaDesde: _opsVaciaDesde,
       ultimoDisplayRapido: _ultimoDisplayRapido,
@@ -2328,8 +2412,7 @@ class FotosColaService {
     // de la hora de pared Habana reinterpretada en la zona del
     // teléfono se desplaza horas si la zona no es America/Havana
     // (doctrina AA2 H-1; así lo hacen contarPendientes y las
-    // selecciones de procesarCola). [ahora] se conserva solo para
-    // la QoS de 'original', que sí razona en hora de pared.
+    // selecciones de procesarCola).
     final ahoraEpoch = ahoraUtcReal().millisecondsSinceEpoch ~/ 1000;
     // Corte B de Argón (B-3c): la 'original' PEQUEÑA
     // (0 < tamano_bytes <= 512 KB) con la cola de ops vacía
@@ -2438,6 +2521,58 @@ class FotosColaService {
     }
   }
 
+  /// 1.39 (Argón GSYNC-TOTAL GS-04, pata 1): ¿esta foto ya no
+  /// es rescatable porque su historia ya se decidió? Dos
+  /// desenlaces cierran la puerta a la autocura:
+  /// (a) la op de vinculación determinista (v5 de
+  /// 'foto:<op_uuid>:<tipo>') ya quedó 'aplicada' o va
+  /// 'enviada': el enlace SÍ se confirmó en el servidor y si
+  /// hoy el espejo no enlaza es porque la foto se borró o se
+  /// sustituyó DESPUÉS — resucitarla era el defecto (el
+  /// borrado remoto es localmente indistinguible del enlace
+  /// perdido que SP-01 nació para curar).
+  /// (b) existe un 'eliminar_foto' del mismo cliente creado
+  /// DESPUÉS de la op de vinculación (o sin op a la vista):
+  /// el borrado manda sobre el rescate.
+  /// Sin ninguna de las dos, la foto sigue siendo candidata
+  /// legítima de la red de autocura.
+  Future<bool> _fotoConfirmadaOBorrada(
+      dynamic db, int clienteId, String opUuid, String tipo) async {
+    try {
+      final opUuidDeterminista = const Uuid().v5(
+          '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
+          'foto:$opUuid:$tipo');
+      final ops = await db.query('ops_queue',
+          columns: ['estado', 'creada_ts'],
+          where: 'op_uuid = ?',
+          whereArgs: [opUuidDeterminista],
+          limit: 1);
+      String? creadaOpFoto;
+      if (ops.isNotEmpty) {
+        final est = '${ops.first['estado'] ?? ''}';
+        if (est == 'aplicada' || est == 'enviada') return true;
+        creadaOpFoto = ops.first['creada_ts'] as String?;
+      }
+      final borrados = await db.query('ops_queue',
+          columns: ['payload', 'creada_ts'],
+          where: "tipo = 'eliminar_foto'");
+      for (final b in borrados) {
+        try {
+          final p = jsonDecode(b['payload'] as String)
+              as Map<String, dynamic>;
+          if ((p['cliente_id'] as num?)?.toInt() != clienteId) {
+            continue;
+          }
+          final tsB = '${b['creada_ts'] ?? ''}';
+          if (creadaOpFoto == null || tsB.compareTo(creadaOpFoto) >= 0) {
+            return true;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return false;
+  }
+
   /// 1.35 (SP-01): red de autocura de vinculaciones perdidas.
   /// Cruza las fotos 'completada' de cliente cuyo espejo YA tiene
   /// al cliente pero no enlaza NINGUNA foto: la subida fue real
@@ -2470,6 +2605,14 @@ class FotosColaService {
         final tipo = fila['tipo'] as String;
         final enlaza = await _espejoEnlazaFoto(db, clienteId, opUuid);
         if (enlaza != false) continue;
+        // 1.39 (GS-04 pata 1): si la vinculación ya se
+        // confirmó en el servidor o la foto se borró
+        // después, el espejo sin enlace es la VERDAD, no
+        // una pérdida: rescatarla resucitaba fotos borradas
+        // en un bucle impurgable.
+        if (await _fotoConfirmadaOBorrada(db, clienteId, opUuid, tipo)) {
+          continue;
+        }
         if (tipo == 'original') {
           // La 'display' de la misma foto manda: si existe y no
           // está en 'error', ella porta (o portará) el enlace —
@@ -2559,7 +2702,16 @@ class FotosColaService {
             (v['tipo'] == 'display' || v['tipo'] == 'original')) {
           final enlazaPre = await _espejoEnlazaFoto(
               db, cliIdPre, v['op_uuid'] as String);
-          if (enlazaPre == false) continue;
+          // 1.39 (GS-04 pata 1): la impurgabilidad solo
+          // protege fotos rescatables; una confirmada o
+          // borrada después ya no se rescata y su fila
+          // puede purgarse como cualquier completada vieja.
+          final confirmadaOBorrada = enlazaPre == false &&
+              await _fotoConfirmadaOBorrada(db, cliIdPre,
+                  v['op_uuid'] as String, v['tipo'] as String);
+          if (enlazaPre == false && !confirmadaOBorrada) {
+            continue;
+          }
         }
         try {
           final f = File(v['ruta_local'] as String);

@@ -66,6 +66,9 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
   String? _error;
   bool _falloDiagnostico = false;
   bool _diagnosticando = false;
+  // 1.39 (GD-05): la corrida que dispara «Sincronizar
+  // ahora» desde el propio diagnóstico.
+  bool _sincronizandoAhora = false;
 
   @override
   void initState() {
@@ -108,6 +111,25 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
     } finally {
       _diagnosticando = false;
     }
+  }
+
+  /// 1.39 (GD-05): la acción que el aviso de error
+  /// promete («reintenta la sincronización»): hasta esta
+  /// corrección la pantalla no tenía NINGÚN botón de
+  /// sincronizar y la promesa quedaba en el aire. Corre
+  /// el motor y vuelve a diagnosticar con el resultado.
+  Future<void> _sincronizarAhora() async {
+    if (_sincronizandoAhora) return;
+    setState(() => _sincronizandoAhora = true);
+    try {
+      await SyncEngine.instance.run(forzar: true);
+    } catch (_) {
+      // El desenlace lo dice el diagnóstico siguiente
+      // (error vivo o aviso persistido), no esta llamada.
+    }
+    if (!mounted) return;
+    setState(() => _sincronizandoAhora = false);
+    await _diagnosticar();
   }
 
   Future<void> _reparar() async {
@@ -258,6 +280,34 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
         ),
         const SizedBox(height: AppEspacio.md),
       ],
+      // 1.39 (GD-05): las acciones que el aviso promete,
+      // AQUÍ: sincronizar ahora y —cuando la foto no trae
+      // nada auto-reparable y el botón «Reparar» normal
+      // no sale— comprobar y reparar igual. Sin esto, la
+      // pantalla prometía dos acciones que no ofrecía.
+      if (errSync != null || avisoPersistido != null) ...[
+        FilledButton.icon(
+          onPressed: _sincronizandoAhora ? null : _sincronizarAhora,
+          icon: const Icon(Icons.sync_rounded),
+          label: Text(
+              _sincronizandoAhora ? 'Sincronizando…' : 'Sincronizar ahora'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+          ),
+        ),
+        if (auto.isEmpty) ...[
+          const SizedBox(height: AppEspacio.sm),
+          OutlinedButton.icon(
+            onPressed: _reparar,
+            icon: const Icon(Icons.build_rounded),
+            label: const Text('Comprobar y reparar igual'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+        ],
+        const SizedBox(height: AppEspacio.md),
+      ],
       const Text(
         'Esto es lo que la revisión encontró en este teléfono:',
         style: AppTexto.secundario,
@@ -289,10 +339,18 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
           ),
         ),
       ],
-      if (hallazgos.isEmpty && foto.fotoCompleta)
+      if (hallazgos.isEmpty &&
+          foto.fotoCompleta &&
+          errSync == null &&
+          avisoPersistido == null)
         // 1.29 (Oleada 6, D-16): el «todo está bien» de
         // reparar sync también habla el lenguaje de
         // estados de la casa (AvisoEstado), como la Salud.
+        // 1.39 (GD-05): el verde ya NO convive con un
+        // error de sync vivo o persistido: antes la
+        // pantalla pintaba el aviso rojo y acto seguido
+        // «Todo está en orden», contradiciéndose en dos
+        // colores a la vez.
         const AvisoEstado(
           tipo: TipoAviso.exito,
           texto: 'Todo está en orden: no hay nada atascado.',

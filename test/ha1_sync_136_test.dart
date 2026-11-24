@@ -97,6 +97,9 @@ void main() {
 
     test('fueraCola (C-3) sigue tras los pendientes y antes '
         'del resto', () {
+      // 1.39 (GD-02): el texto de fallos perdió la jerga
+      // «fuera de la cola» por adjudicación expresa; la
+      // expectativa se alinea a la voz nueva.
       expect(
           resumenMostradorSync(
               corriendo: false,
@@ -105,7 +108,7 @@ void main() {
               hayError: true,
               hayNovedades: true,
               fueraCola: 3),
-          contains('fuera de la cola'));
+          'Quedan 3 por atender');
     });
   });
 

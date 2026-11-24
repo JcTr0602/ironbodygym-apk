@@ -679,6 +679,12 @@ class _HomeScreenState extends State<HomeScreen>
   /// Último error de sincronización (item 11). Se limpia al sincronizar.
   String? _falloSync;
 
+  /// 1.39 (GD-12): sello (avisoSyncTs de la foto) del
+  /// aviso de fallo que el usuario descartó a mano: la
+  /// siembra desde el error persistido no lo resucita en
+  /// cada recarga; un fallo nuevo trae otro sello.
+  DateTime? _falloSyncDescartadoTs;
+
   /// Nombre visible personalizado (item 5). Si no hay, se usa el de la cuenta.
   String? _nombreVisible;
 
@@ -838,8 +844,36 @@ class _HomeScreenState extends State<HomeScreen>
         // consulta de fallo en vuelo (guarda de
         // generación): su resultado tardío no puede
         // volver a pintar un error ya resuelto.
-        _genFalloSync++;
-        if (mounted) setState(() => _falloSync = null);
+        final genIdle = ++_genFalloSync;
+        // 1.39 (GD-12, pata Home): la foto idle trae el
+        // error de corrida PERSISTIDO (avisoSyncCorto).
+        // Si sigue vigente, el banner NO se apaga — y si
+        // Home abrió en frío con él (la re-emisión tras
+        // cada carga trae esta foto), se ENCIENDE aquí:
+        // hasta hoy solo el evento en vivo lo encendía y
+        // un arranque con el fallo ya persistido no
+        // avisaba mientras la Cola estaba en rojo. El
+        // banner solo se apaga cuando la foto ya no trae
+        // error vigente (un ciclo bueno lo retiró de la
+        // meta). El descarte manual del usuario se
+        // recuerda por sello del aviso: no resucita en
+        // cada recarga, pero un fallo NUEVO (otro sello)
+        // sí vuelve a avisar.
+        final avisoPersistido = s.avisoSyncCorto?.trim() ?? '';
+        if (avisoPersistido.isEmpty) {
+          if (mounted) setState(() => _falloSync = null);
+        } else if (_falloSync == null &&
+            (s.avisoSyncTs == null ||
+                s.avisoSyncTs != _falloSyncDescartadoTs)) {
+          final quiere =
+              await PerfilService.instance.getAvisoFalloSync();
+          if (quiere &&
+              mounted &&
+              genIdle == _genFalloSync &&
+              _falloSync == null) {
+            setState(() => _falloSync = avisoPersistido);
+          }
+        }
         // 1.34 Campo 2 (P-2): los pilares NO visibles
         // quedan marcados sucios — su cuerpo no se
         // reconstruye con esta recarga; se reconstruirá
@@ -2900,8 +2934,15 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               IconButton(
                 icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () =>
-                    setState(() => _falloSync = null),
+                onPressed: () => setState(() {
+                  _falloSync = null;
+                  // 1.39 (GD-12): el descarte se recuerda
+                  // por el sello del aviso vigente — la
+                  // siembra del error persistido no lo
+                  // resucita en cada recarga.
+                  _falloSyncDescartadoTs =
+                      SyncEngine.instance.currentStatus.avisoSyncTs;
+                }),
               ),
             ],
           ),
@@ -2959,7 +3000,15 @@ class _HomeScreenState extends State<HomeScreen>
   /// cual: «sin sincronizar».
   String _textoActCorto() {
     final s = SyncEngine.instance.currentStatus;
-    final ultimo = s.ultimoSincronizado ?? s.lastOk;
+    // 1.39 (Argón GSYNC-TOTAL GS-10, pata 1): la hora es
+    // la de la última BAJADA real (pull limpio o sync
+    // completa buena), no solo la del push limpio:
+    // ultimoSincronizado solo lo escribe marcarSincronizado
+    // desde el push, y un teléfono que solo baja enseñaba
+    // una hora vieja — o «sin sincronizar» — con el espejo
+    // fresco; y un push limpio con la bajada rota enseñaba
+    // la hora de hoy sobre un espejo desactualizado.
+    final ultimo = s.ultimaBajada ?? s.ultimoSincronizado ?? s.lastOk;
     if (ultimo == null) return 'sin sincronizar';
     return textoActCorto(ultimo, ahoraUtcReal());
   }

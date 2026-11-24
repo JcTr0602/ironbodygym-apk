@@ -208,6 +208,15 @@ class SaludSyncDatos {
   /// jamás «al día» sobre un cero fingido).
   final int? trabajoFueraCola;
 
+  /// 1.39 (GD-02): la descomposición del trabajo fuera de
+  /// la cola — [fallosFueraCola] es lo accionable (revisión,
+  /// rechazadas sin reconocer, errores) y
+  /// [pendientesRutinariosFueraCola] lo que solo espera su
+  /// turno (fotos y comprobantes pendientes). null = el
+  /// conteo no se pudo leer.
+  final int? fallosFueraCola;
+  final int? pendientesRutinariosFueraCola;
+
   /// Yunque 3 (K1-4): modo de diario EFECTIVO de la BD local
   /// (meta `journal_mode_efectivo`, la constancia que deja
   /// LocalDb en cada apertura). '' = sin constancia leída.
@@ -240,6 +249,8 @@ class SaludSyncDatos {
     this.pendientes,
     this.fallidas,
     this.trabajoFueraCola,
+    this.fallosFueraCola,
+    this.pendientesRutinariosFueraCola,
     this.modoDiarioEfectivo = '',
     this.manifiestoSinLeer = false,
     this.copiaSinLeer = false,
@@ -322,21 +333,33 @@ EstadoSaludSync estadoSaludSync({
   bool hayTablasAtrasadas = false,
   bool hayTablasSinLeer = false,
   bool manifiestoSinLeer = false,
+  // 1.39 (GD-02): la descomposición de ese trabajo. Si el
+  // llamador la trae, SOLO los fallos son «fallo»: las
+  // fotos y los comprobantes simplemente pendientes son
+  // «quedan cambios» (ámbar rutinario), no un fallo rojo.
+  // Sin descomposición (llamadores previos), el total
+  // conserva su conducta histórica de fallo.
+  int? fallosFueraCola,
+  int? pendientesRutinariosFueraCola,
 }) {
+  final fallos = fallosFueraCola ?? trabajoFueraCola;
   if ((fallidas ?? 0) > 0 ||
-      (trabajoFueraCola ?? 0) > 0 ||
+      (fallos ?? 0) > 0 ||
       divergentes > 0 ||
       hayTablasEnRojo) {
     return EstadoSaludSync.fallo;
   }
   if (pendientes == null ||
       fallidas == null ||
-      trabajoFueraCola == null ||
+      fallos == null ||
+      (fallosFueraCola != null && pendientesRutinariosFueraCola == null) ||
       hayTablasSinLeer ||
       manifiestoSinLeer) {
     return EstadoSaludSync.sinVerificar;
   }
-  if (pendientes > 0) return EstadoSaludSync.quedanCambios;
+  if (pendientes > 0 || (pendientesRutinariosFueraCola ?? 0) > 0) {
+    return EstadoSaludSync.quedanCambios;
+  }
   if (hayTablasAtrasadas) return EstadoSaludSync.atrasado;
   return EstadoSaludSync.todoSubio;
 }
@@ -735,8 +758,13 @@ Future<SaludSyncDatos> cargarSaludSync() async {
   // foto de Salud; si su conteo falla queda null («sin
   // verificar»), no un cero fingido.
   int? trabajoFueraCola;
+  int? fallosFueraCola;
+  int? pendientesRutinariosFueraCola;
   try {
-    trabajoFueraCola = (await db.conteoTrabajoFueraCola()).total;
+    final c = await db.conteoTrabajoFueraCola();
+    trabajoFueraCola = c.total;
+    fallosFueraCola = c.fallos;
+    pendientesRutinariosFueraCola = c.pendientesRutinarios;
   } catch (_) {}
 
   return SaludSyncDatos(
@@ -751,6 +779,8 @@ Future<SaludSyncDatos> cargarSaludSync() async {
     pendientes: pendientes,
     fallidas: fallidas,
     trabajoFueraCola: trabajoFueraCola,
+    fallosFueraCola: fallosFueraCola,
+    pendientesRutinariosFueraCola: pendientesRutinariosFueraCola,
     modoDiarioEfectivo: modoDiarioEfectivo,
     manifiestoSinLeer: manifiestoSinLeer,
     copiaSinLeer: copiaSinLeer,

@@ -280,8 +280,21 @@ Future<FotoAtascos> capturarAtascos() async {
   try {
     // metasConPrefijo devuelve las CLAVES con valor no vacío:
     // justo las banderas activas (la consumida queda en '').
-    banderas =
-        (await db.metasConPrefijo('forzar_redescarga_')).length;
+    // 1.39 (GS-07, pieza i): solo cuentan las banderas de
+    // las tablas DEL ROL — una bandera heredada de una tabla
+    // prohibida para el entrenador nunca se consume (su
+    // tabla no se descarga) y contarla en crudo pintaba
+    // «tablas desfasadas» eternas en Reparar.
+    var esAdmin = false;
+    try {
+      esAdmin = AuthService().isAdmin;
+    } catch (_) {}
+    final activas =
+        SyncEngine.tablasEspejoActivasParaRol(esAdmin).toSet();
+    banderas = (await db.metasConPrefijo('forzar_redescarga_'))
+        .where((k) =>
+            activas.contains(k.substring('forzar_redescarga_'.length)))
+        .length;
     final sv = await db.getMeta('manifiesto_sin_verificar');
     if (sv != null && sv.isNotEmpty) {
       sinVerificar = sv.split(',').where((s) => s.isNotEmpty).toList();
@@ -371,7 +384,12 @@ Future<
     // pendientes no crean divergencias falsas ni pisado. El
     // coste es una pasada completa con la cola sucia: se
     // acepta por ser manual y a demanda.
-    divergentes = await SyncEngine.instance.comprobarManifiestoAhora();
+    // 1.39 (GS-09a): bajo el candado del ciclo
+    // (comprobarManifiestoParaReparar): la decisión B-28
+    // cubre la compuerta de cola limpia, no el solape con
+    // un pull en vuelo.
+    divergentes =
+        await SyncEngine.instance.comprobarManifiestoParaReparar();
   } catch (e) {
     AppLog.error('sync', 'reparar_manifiesto_fallo', d: '$e');
   }

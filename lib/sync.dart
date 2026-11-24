@@ -254,6 +254,16 @@ class SyncStatus {
   /// ¿Cuándo confirmó el servidor lo último (ack)?
   final DateTime? ultimoSincronizado;
 
+  /// 1.39 (Argón GSYNC-TOTAL GS-10, pata 1): la última
+  /// bajada REAL de este teléfono (el instante de
+  /// [SyncEngine.ultimaBajadaReal]: la más reciente entre
+  /// la última sync completa buena y el último pull
+  /// limpio). Es la fuente de la frescura que se enseña:
+  /// `ultimoSincronizado` solo lo escribe el push limpio,
+  /// así que un teléfono que solo baja enseñaba una hora
+  /// vieja — o «sin sincronizar» — con el espejo fresco.
+  final DateTime? ultimaBajada;
+
   /// 1.28 (M1-B5): la foto es UN cálculo compartido, no una
   /// recomputación por pantalla. [calculadoEn]: instante
   /// (hora Habana) en que se calculó esta foto; una foto
@@ -302,11 +312,25 @@ class SyncStatus {
   final int fueraCola;
   final bool fueraColaSinLeer;
 
+  /// 1.39 (Argón GSYNC-PANTALLA GD-02): la descomposición
+  /// de [fueraCola] para los consumidores que pintan
+  /// fallo: [fueraColaFallos] es lo accionable (revisión,
+  /// rechazadas sin reconocer, errores) y
+  /// [fueraColaRutinarios] lo que solo espera su turno
+  /// (fotos y comprobantes pendientes). El Centro pintaba
+  /// el icono rojo con el total: una foto pendiente era
+  /// «fallo». La frase y la cabecera conservan el total
+  /// (su voz es ámbar de atención, no de fallo).
+  final int fueraColaFallos;
+  final int fueraColaRutinarios;
+
   const SyncStatus(
       {this.phase = SyncPhase.idle,
       this.pending = 0,
       this.fueraCola = 0,
       this.fueraColaSinLeer = false,
+      this.fueraColaFallos = 0,
+      this.fueraColaRutinarios = 0,
       this.lastOk,
       this.lastError,
       this.progreso,
@@ -317,6 +341,7 @@ class SyncStatus {
       this.enLinea,
       this.ultimoGuardado,
       this.ultimoSincronizado,
+      this.ultimaBajada,
       this.calculadoEn,
       this.watermarkMinimo = 0,
       this.serverSeq = 0,
@@ -346,7 +371,21 @@ class SyncStatus {
     final aviso = avisoSyncCorto?.trim() ?? '';
     if (aviso.isNotEmpty) return aviso;
     if (hayNovedades == true) return 'Hay novedades por bajar';
-    if (enLinea == null) return 'Todo guardado en este teléfono';
+    // 1.39 (Argón GSYNC-TOTAL GS-10, pata 2): el trabajo
+    // FUERA de la cola también desmiente el «sincronizado»
+    // — el propio doc de la clase lo dice (pending == 0
+    // con fueraCola > 0 NO está al día) y la cabecera ya
+    // lo pintaba; esta frase caía al verde igual. Y sin
+    // verificar (conteo ilegible o novedades sin leer)
+    // solo se afirma lo local, como con la línea sin
+    // verificar de SYNC-12.
+    if (fueraColaSinLeer) return 'Sincronización sin verificar';
+    if (fueraCola > 0) {
+      return '$fueraCola por atender fuera de la cola';
+    }
+    if (enLinea == null || hayNovedades == null) {
+      return 'Todo guardado en este teléfono';
+    }
     return 'Todo guardado y sincronizado';
   }
 }
@@ -367,6 +406,8 @@ bool fotoSyncSustantivamenteIgual(SyncStatus a, SyncStatus b) {
   return a.phase == b.phase &&
       a.pending == b.pending &&
       a.fueraCola == b.fueraCola &&
+      a.fueraColaFallos == b.fueraColaFallos &&
+      a.fueraColaRutinarios == b.fueraColaRutinarios &&
       a.fueraColaSinLeer == b.fueraColaSinLeer &&
       a.hayNovedades == b.hayNovedades &&
       a.enLinea == b.enLinea &&
@@ -905,7 +946,7 @@ class SessionExpired implements Exception {
 }
 
 /// v1.2.9: estado tipado de subida (corrección Gemini #3).
-enum EstadoSubida { subida, reintentable, permanente, permitirFallback, pausadaPorQos }
+enum EstadoSubida { subida, reintentable, permanente, permitirFallback, pausadaPorQos, sesionExpirada }
 
 /// Yunque de Sincronización (YS-1): desenlace que corresponde a
 /// un 4xx del POST de subida, decidido por
@@ -2112,6 +2153,9 @@ class SyncEngine {
         // emisión completa.
         fueraCola: _current.fueraCola,
         fueraColaSinLeer: _current.fueraColaSinLeer,
+        // 1.39 (GD-02): la descomposición también se hereda.
+        fueraColaFallos: _current.fueraColaFallos,
+        fueraColaRutinarios: _current.fueraColaRutinarios,
         lastOk: _current.lastOk,
         lastError: error,
         progreso: progreso,
@@ -2122,6 +2166,7 @@ class SyncEngine {
         enLinea: _current.enLinea,
         ultimoGuardado: _current.ultimoGuardado,
         ultimoSincronizado: _current.ultimoSincronizado,
+        ultimaBajada: _current.ultimaBajada,
         // 1.28 (M1-B5): la emisión ligera no recalcula la
         // foto: hereda su sello y sus valores tal cual.
         calculadoEn: _current.calculadoEn,
@@ -2262,8 +2307,13 @@ class SyncEngine {
     // que componga un «al día»).
     var fueraColaObs = 0;
     var fueraColaSinLeerObs = false;
+    var fueraColaFallosObs = 0;
+    var fueraColaRutinariosObs = 0;
     try {
-      fueraColaObs = (await _db.conteoTrabajoFueraCola()).total;
+      final conteoObs = await _db.conteoTrabajoFueraCola();
+      fueraColaObs = conteoObs.total;
+      fueraColaFallosObs = conteoObs.fallos;
+      fueraColaRutinariosObs = conteoObs.pendientesRutinarios;
     } catch (_) {
       fueraColaSinLeerObs = true;
     }
@@ -2317,11 +2367,15 @@ class SyncEngine {
     } catch (_) {}
     DateTime? guardado;
     DateTime? sincronizado;
+    DateTime? bajadaReal;
     try {
       final g = await _db.getMeta('ultimo_guardado_local');
       if (g != null) guardado = DateTime.tryParse(g);
       final s = await _db.getMeta('ultimo_sincronizado');
       if (s != null) sincronizado = DateTime.tryParse(s);
+      // 1.39 (GS-10 pata 1): la frescura real de bajada,
+      // con el criterio único de ultimaBajadaReal().
+      bajadaReal = await ultimaBajadaReal();
     } catch (_) {}
     // 1.33 (coherencia de sync, §7.4): la foto incorpora el
     // error de corrida PERSISTIDO (registro 1.33 o, en su
@@ -2360,6 +2414,8 @@ class SyncEngine {
         pending: pending,
         fueraCola: fueraColaObs,
         fueraColaSinLeer: fueraColaSinLeerObs,
+        fueraColaFallos: fueraColaFallosObs,
+        fueraColaRutinarios: fueraColaRutinariosObs,
         lastOk: lastOk,
         lastError: error,
         progreso: progreso,
@@ -2370,6 +2426,7 @@ class SyncEngine {
         enLinea: enLinea,
         ultimoGuardado: guardado,
         ultimoSincronizado: sincronizado,
+        ultimaBajada: bajadaReal,
         calculadoEn: ahoraHabana(),
         watermarkMinimo: wmObs,
         serverSeq: ssObs,
@@ -3367,7 +3424,14 @@ class SyncEngine {
                   fase: SyncFase.subiendo,
                   mensaje: 'Subiendo operaciones...'));
           subidos = await _doPush(
-              forzar: forzar, onProgreso: onProgreso, corte: corteManual);
+              forzar: forzar, onProgreso: onProgreso, corte: cortePull);
+          // (1.39, GS-06 sub-pieza i: en arranque cortePull
+          // ES el corte de 60 s — antes el push de arranque
+          // recibía corteManual, null por construcción en
+          // arranque, y subía SIN presupuesto contra una red
+          // en negro; en manual cortePull == corteManual y
+          // nada cambia. Push y pull comparten el MISMO
+          // presupuesto de la corrida, como en la manual.)
           // Auditoría Definitiva (A-2): «no lanzó» ya no basta
           // para dar el push por bueno: _uploadOps traga los
           // fallos del POST con bumps y _doPush retorna normal
@@ -3375,6 +3439,14 @@ class SyncEngine {
           // dejó ni una op golpeada en esta corrida.
           pushOk = _ultimoPushLimpio;
         } catch (e) {
+          // 1.39 (Argón GSYNC-TOTAL GS-03, pata 2): la sesión
+          // muerta y la pérdida del lock NO se tragan como un
+          // fallo de push más: suben a los `on SessionExpired`
+          // / `on _CicloSinLock` de run(), que cierran la
+          // corrida por su vía. Tragarlos aquí ejecutaba el
+          // barrido y la pierna de perfil como ciclo zombi y
+          // dejaba el on SessionExpired exterior inalcanzable.
+          if (e is SessionExpired || e is _CicloSinLock) rethrow;
           final descPush = await _describeErrorVisible(e);
           errPush = descPush.mensaje;
           errPushSync = descPush;
@@ -3440,7 +3512,11 @@ class SyncEngine {
           } catch (e) {
             // 1.28 (M1-A1): la pérdida del lock no es un fallo
             // de pull reintentable: aborta el ciclo entero.
-            if (e is _CicloSinLock) rethrow;
+            // 1.39 (GS-03, pata 2): la sesión muerta tampoco:
+            // sube al `on SessionExpired` de run() en vez de
+            // quemar los 3 intentos del bucle como fallos de
+            // bajada genéricos.
+            if (e is SessionExpired || e is _CicloSinLock) rethrow;
             final descPull = await _describeErrorVisible(e);
             errPull = descPull.mensaje;
             errPullSync = descPull;
@@ -4255,6 +4331,11 @@ class SyncEngine {
     String tipoCorrida = TipoCorrida.completa,
     String? origenCorrida,
     String? disparadorCorrida,
+    // 1.39 (GS-09a): un invitado que no es una corrida de
+    // sync (la comprobación de manifiesto de Reparar) toma
+    // el candado SIN abrir corrida en el Diario: el Diario
+    // es la historia de las corridas, no del candado.
+    bool registrarEnDiario = true,
   }) async {
     if (_running) return SyncMotivoNoCorrio.enCurso;
     if (!_haySesion) return SyncMotivoNoCorrio.sinSesion;
@@ -4321,18 +4402,22 @@ class SyncEngine {
       // 'en_curso' como 'cortada' (M1-A4) y el cierre vuelca
       // conteos y veredicto antes de soltar el candado, para
       // que el relevo jamás vea una corrida a medio cerrar.
-      await _diarioAbrirEnLock(
-        tipo: tipoCorrida,
-        origen: origenCorrida,
-        disparador: disparadorCorrida,
-      );
+      if (registrarEnDiario) {
+        await _diarioAbrirEnLock(
+          tipo: tipoCorrida,
+          origen: origenCorrida,
+          disparador: disparadorCorrida,
+        );
+      }
       await fn();
       return null;
     } catch (e) {
       errorFn = e;
       rethrow;
     } finally {
-      await _diarioCerrarEnLock(errorFn: errorFn);
+      if (registrarEnDiario) {
+        await _diarioCerrarEnLock(errorFn: errorFn);
+      }
       // 1.37 (137-20): invalidar el tick en vuelo antes de
       // cancelar — cancel() no detiene el que ya corre.
       _genLatido++;
@@ -4679,8 +4764,13 @@ class SyncEngine {
           try {
             // 1.32 (F-25): la cola recibe el punto de
             // control del ciclo (lock vivo) por iteración.
+            // 1.39 (GS-06 sub-pieza ii): y el presupuesto
+            // de la corrida — sin él, el drenado de fotos
+            // sostenía el ciclo más allá del corte de
+            // push/pull contra una red en negro.
             fotosSubidas = await FotosColaService.instance
-                .procesarCola(lockVivo: () => !_lockPerdido);
+                .procesarCola(
+                    lockVivo: () => !_lockPerdido, corte: corte);
           } catch (e) {
             debugPrint('ERROR procesarCola falló: $e');
             AppLog.error('sync', 'cola_fotos_fallo', d: '$e');
@@ -4706,8 +4796,10 @@ class SyncEngine {
         // 1.32 (F-25): con el punto de control del ciclo.
         final compSubidos = abortadoPush
             ? 0
-            : await ComprobantesService.instance
-                .procesar(lockVivo: () => !_lockPerdido);
+            : await ComprobantesService.instance.procesar(
+                lockVivo: () => !_lockPerdido, corte: corte);
+        // (1.39, GS-06 sub-pieza ii: la tanda de
+        // comprobantes honra el mismo presupuesto.)
         // 1.32 (O2F2S, M1): conteo para la corrida del diario.
         _diarioComprobantes = compSubidos;
         if (compSubidos > 0) {
@@ -4980,8 +5072,18 @@ class SyncEngine {
             // la sesión resuelta; un error de subida o de
             // ciclo general sobrevive a un pull limpio (no
             // es suyo).
-            await _limpiarErrorCorridaSiPierna(
-                const {'bajada', 'incidencias', 'sesion'});
+            // 1.39 (GS-07, pieza ii): con una tabla del rol
+            // en caída persistente (≥3 pasadas 404/403 con
+            // sustancia local), la pierna 'bajada' NO se
+            // limpia: run() sí consultaba la caída antes de
+            // sellar, pero este pull limpio de los 2 min
+            // borraba el error persistido que la señalaba y
+            // la tabla caída quedaba invisible.
+            final caidaPersistente =
+                await _hayTablaCaidaPersistente();
+            await _limpiarErrorCorridaSiPierna(caidaPersistente
+                ? const {'incidencias', 'sesion'}
+                : const {'bajada', 'incidencias', 'sesion'});
             _diarioVeredicto(EstadoCorrida.completa,
                 bajados: bajados);
           }
@@ -5012,8 +5114,10 @@ class SyncEngine {
 
   /// 21/25: PRIMITIVA SEGURA de bajada completa. Reconstruye los
   /// espejos desde cero SIN borrar nada antes y SIN tocar la cola:
-  /// 1. Marca `forzar_redescarga_<tabla>` en TODOS los espejos
-  ///    (la lista canónica `tablasEspejo`, no una copia a mano).
+  /// 1. Marca `forzar_redescarga_<tabla>` en los espejos DEL
+  ///    ROL (la lista canónica filtrada por
+  ///    `tablasEspejoActivasParaRol`, no una copia a mano;
+  ///    1.39 GS-07 i: las prohibidas del rol no se marcan).
   /// 2. Corre el pull completo: cada tabla se re-descarga desde
   ///    0 y se aplica por upsert. Si el pull cae a mitad, los
   ///    datos viejos quedan intactos (nunca se borra primero) y
@@ -5028,7 +5132,13 @@ class SyncEngine {
   /// excepción se propaga y las banderas quedan para reintentar.
   Future<BajadaCompletaResultado> bajadaCompleta() async {
     final pendientesAntes = await _db.countPendingOps();
-    for (final t in tablasEspejo) {
+    // 1.39 (Argón GSYNC-TOTAL GS-07, pieza i): solo las
+    // tablas DEL ROL — en un teléfono de entrenador, las
+    // prohibidas nunca se descargan ni consumen la bandera:
+    // marcarlas las dejaba «desfasadas» para siempre en
+    // Reparar (capturarAtascos contaba las metas en crudo).
+    final activas = tablasEspejoActivasParaRol(_esAdminSeguro);
+    for (final t in activas) {
       await _db.setMeta('forzar_redescarga_$t', '1');
     }
     // 1.32 (O2F2S, M1): la corrida se registra con su tipo
@@ -5040,7 +5150,7 @@ class SyncEngine {
     final conBandera =
         await _db.metasConPrefijo('forzar_redescarga_');
     final restantes = [
-      for (final t in tablasEspejo)
+      for (final t in activas)
         if (conBandera.contains('forzar_redescarga_$t')) t,
     ];
     return BajadaCompletaResultado(
@@ -5751,10 +5861,33 @@ class SyncEngine {
         enVuelo: enVuelo
       );
     }
+    // 1.39 (Argón GSYNC-TOTAL GS-01, bloqueante): las ops en
+    // 'necesita_revision' cuya incidencia YA resolvió el dueño
+    // se cierran desde el espejo local ANTES de preguntar al
+    // servidor — su respuesta para esas ops es estructuralmente
+    // invariable ('necesita_revision' para siempre, porque el
+    // RPC deriva el estado de sync_ops.resultado y nadie lo
+    // reescribe al resolver). Las cerradas salen de la consulta
+    // en lote: ya son terminales.
+    final cierreEspejo = await _cerrarOpsRevisionDesdeEspejo(sinConfirmar);
+    confirmadas += cierreEspejo.confirmadas;
+    uuids.addAll(cierreEspejo.uuids);
+    final restantes = [
+      for (final o in sinConfirmar)
+        if (!cierreEspejo.cerradas.contains(o['op_uuid'] as String)) o
+    ];
+    if (restantes.isEmpty) {
+      return (
+        confirmadas: confirmadas,
+        uuids: uuids,
+        verificada: verificada,
+        enVuelo: enVuelo
+      );
+    }
     Map<String, ResultadoOpServidor> confirmados = {};
     try {
       confirmados = await (verificar ?? _resultadosOpsBatch)(
-          [for (final o in sinConfirmar) o['op_uuid'] as String]);
+          [for (final o in restantes) o['op_uuid'] as String]);
     } catch (e) {
       verificada = false;
       debugPrint('WARN confirmación batch falló, se reintenta luego: $e');
@@ -5768,7 +5901,7 @@ class SyncEngine {
             '${isoHabana(ahoraHabana())}|$e');
       } catch (_) {}
     }
-    for (final op in sinConfirmar) {
+    for (final op in restantes) {
       final uuid = op['op_uuid'] as String;
       final rec = confirmados[uuid];
       // SA-01 (auditoría sync 1.21): una op PAUSADA por el
@@ -5808,6 +5941,111 @@ class SyncEngine {
       verificada: verificada,
       enVuelo: enVuelo
     );
+  }
+
+  /// 1.39 (Argón GSYNC-TOTAL GS-01, BLOQUEANTE): cierra en local
+  /// las ops en 'necesita_revision' cuya incidencia ya resolvió
+  /// el dueño. El mecanismo del defecto: el RPC vivo
+  /// `op_aplicada_con_resultado_batch` deriva el estado SOLO de
+  /// `sync_ops.resultado`, y nadie reescribe esa fila cuando la
+  /// incidencia se aprueba o se descarta — el barrido preguntaba
+  /// cada ciclo y el servidor respondía «necesita_revision» para
+  /// siempre, así que el teléfono de origen nunca volvía a
+  /// «Al día» sin que el entrenador descartara a mano una op que
+  /// el dueño ya había decidido. El espejo `incidencias_sync`
+  /// SÍ baja la resolución (el puente re-secuencia la fila al
+  /// resolverla): este cruce aplica el desenlace reutilizando
+  /// [_aplicarEstadoServidor] con un resultado sintético fiel —
+  /// aprobada → 'aplicada'; descartada → 'rechazada' con el
+  /// motivo definitivo HB01R-01 que el propio servidor sella
+  /// (sync.py, apply_operations), para que la Cola lo explique
+  /// como descarte del dueño y no como rechazo corregible.
+  /// Nunca lanza: un espejo ilegible deja las ops como están y
+  /// el barrido sigue su curso normal contra el servidor.
+  Future<
+      ({
+        int confirmadas,
+        List<String> uuids,
+        Set<String> cerradas
+      })> _cerrarOpsRevisionDesdeEspejo(
+      List<Map<String, dynamic>> ops) async {
+    var confirmadas = 0;
+    final uuids = <String>[];
+    final cerradas = <String>{};
+    final enRevision = [
+      for (final o in ops)
+        if (o['estado'] == 'necesita_revision') o
+    ];
+    if (enRevision.isEmpty) {
+      return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
+    }
+    List<Map<String, dynamic>> espejo;
+    try {
+      espejo = await _db.allMirror('incidencias_sync');
+    } catch (_) {
+      return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
+    }
+    // Resolución vigente por op_uuid: una op engendra UNA
+    // incidencia; si hubiera más de una fila resuelta, manda
+    // la de mayor sync_seq (la re-secuenciada al resolver).
+    final resueltas = <String, Map<String, dynamic>>{};
+    final seqDe = <String, int>{};
+    for (final fila in espejo) {
+      final estado = '${fila['estado'] ?? ''}';
+      if (estado != 'aprobada' && estado != 'descartada') continue;
+      final opUuid = '${fila['op_uuid'] ?? ''}';
+      if (opUuid.isEmpty) continue;
+      final seq = (fila['sync_seq'] as num?)?.toInt() ?? 0;
+      if (seq >= (seqDe[opUuid] ?? -1)) {
+        resueltas[opUuid] = fila;
+        seqDe[opUuid] = seq;
+      }
+    }
+    if (resueltas.isEmpty) {
+      return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
+    }
+    for (final op in enRevision) {
+      final uuid = op['op_uuid'] as String;
+      final fila = resueltas[uuid];
+      if (fila == null) continue;
+      final ResultadoOpServidor rec;
+      if (fila['estado'] == 'aprobada') {
+        rec = (
+          estado: 'aplicada',
+          resultado: {
+            'ok': true,
+            'resultado': {
+              'cierre_por_incidencia': 'aprobada',
+              'incidencia_id': '${fila['id'] ?? ''}',
+            },
+          },
+          error: null,
+        );
+      } else {
+        // El texto exacto que el servidor sella al descartar
+        // (HB01R-01): esDescarteDefinitivoDueno lo reconoce.
+        const motivo = 'operación descartada por el dueño: el '
+            'descarte es definitivo y no se puede re-aplicar';
+        rec = (
+          estado: 'rechazada',
+          resultado: {
+            'ok': false,
+            'error': motivo,
+            'cierre_por_incidencia': 'descartada',
+            'incidencia_id': '${fila['id'] ?? ''}',
+          },
+          error: motivo,
+        );
+      }
+      if (await _aplicarEstadoServidor(op, rec)) {
+        confirmadas++;
+        uuids.add(uuid);
+      } else if (esTerminalParaDetalle(rec)) {
+        uuids.add(uuid);
+      }
+      cerradas.add(uuid);
+    }
+    return (confirmadas: confirmadas, uuids: uuids, cerradas: cerradas);
   }
 
   // -- subida ----------------------------------------------------------
@@ -6399,7 +6637,11 @@ class SyncEngine {
               'Content-Type': 'application/json',
               'Prefer': 'resolution=ignore-duplicates,return=minimal',
             },
-            body: body);
+            body: body,
+            // 1.39 (GS-06 sub-pieza iv): el camino op a op
+            // heredaba el timeout genérico de 60 s; el de
+            // lote ya escala con el tamaño (_timeoutPara).
+            timeout: _timeoutPara(utf8.encode(body).length));
         if (r.statusCode == 200 ||
             r.statusCode == 201 ||
             r.statusCode == 204 ||
@@ -6446,29 +6688,19 @@ class SyncEngine {
                 'en espera de ampliación',
                 httpStatus: r.statusCode);
           } else {
-            // YS-3 (H2 de la revisión de Argón): si la op es de
-            // incidencia, la resolución marca la op Y resuelve
-            // su fila local en una transacción — esta op nunca
-            // llega a sync_ops y _aplicarEstadoServidor jamás
-            // la procesará; sin esto la fila quedaba en
-            // 'pending' eterno. Para el resto de tipos, el
-            // marcado es el de siempre.
             final motivoRechazo4xx =
                 'El servidor la rechazó (HTTP ${r.statusCode}). '
                 '$cuerpo Revisa los datos o cancela la operación.';
-            final incidenciaResuelta =
-                await _resolverIncidenciaSiOpMuereLocal(op,
-                    revision: false, motivo: motivoRechazo4xx);
-            if (!incidenciaResuelta) {
-              await _db.markOp(uuid, 'rechazada',
-                  error: motivoRechazo4xx);
-            }
             // 1.24.1 (Argón G-10a): un 4xx de PostgREST nunca
             // llega a sync_ops, así que _aplicarEstadoServidor
             // jamás procesa esta op: la limpieza del rechazo
             // se hace AQUÍ, espejo de la de aquel camino —
             // optimista fuera, vencimiento revertido si es
             // pago_mensual y entrega de efectivo deshecha.
+            // 1.39 (GS-11a): las limpiezas van ANTES del
+            // marcado terminal (el marcado cierra el bloque):
+            // morir entre el markOp y una limpieza la perdía
+            // para siempre, como en _aplicarEstadoServidor.
             await _limpiarOptimistaDeOp(op);
             if ('${op['tipo']}' == 'pago_mensual') {
               await _revertirVencimientoOptimista(op);
@@ -6492,6 +6724,21 @@ class SyncEngine {
               // procesará: la restauración de la purga se marca
               // aquí.
               await _marcarRestauracionSuplemento();
+            }
+            // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL.
+            // YS-3 (H2 de la revisión de Argón): si la op es de
+            // incidencia, la resolución marca la op Y resuelve
+            // su fila local en una transacción — esta op nunca
+            // llega a sync_ops y _aplicarEstadoServidor jamás
+            // la procesará; sin esto la fila quedaba en
+            // 'pending' eterno. Para el resto de tipos, el
+            // marcado es el de siempre.
+            final incidenciaResuelta =
+                await _resolverIncidenciaSiOpMuereLocal(op,
+                    revision: false, motivo: motivoRechazo4xx);
+            if (!incidenciaResuelta) {
+              await _db.markOp(uuid, 'rechazada',
+                  error: motivoRechazo4xx);
             }
           }
         } else {
@@ -6970,29 +7217,17 @@ class SyncEngine {
       if ('${op['tipo']}' == 'pago_mensual') {
         await _revertirVencimientoOptimista(op);
       }
-      if (comentarioId != null) {
-        // 1.32 (IMP-23): el rechazo del comentario resuelve
-        // SU fila, no la de la incidencia padre.
-        await _db.resolverComentarioIncidenciaRechazado(uuid,
-            comentarioId: comentarioId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor rechazó la operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: false);
-      } else if (incidenciaId != null) {
-        // YS-3: el rechazo también resuelve la fila local de
-        // la incidencia, en la misma transacción que el
-        // marcado de la op (antes quedaba 'pending' eterna y
-        // congelaba el cursor del pull de incidencias).
-        await _db.resolverOpIncidenciaRechazada(uuid,
-            incidenciaId: incidenciaId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor rechazó la operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: false);
-      } else {
-        await _marcarRechazadaServidor(uuid, rec);
-      }
+      // 1.39 (Argón GSYNC-TOTAL GS-11a): el marcado
+      // terminal de la op va AL FINAL de la rama (tras
+      // todas las limpiezas), con el mismo patrón que
+      // HB01-08b fijó para la reversión de pago_mensual:
+      // si el proceso muere entre el marcado y una
+      // limpieza, la op ya es terminal, ningún barrido la
+      // reprocesa y la limpieza se pierde para siempre
+      // (entrega fantasma descontando, venta optimista
+      // eterna). Antes del marcado, la op sigue en vuelo
+      // y el siguiente barrido repite el desenlace entero
+      // (las limpiezas son idempotentes).
       // 1.15 (fix4): la fila optimista (id negativo) también se limpia
       // cuando la op es RECHAZADA, no solo cuando es aplicada: si no,
       // una venta al fiado o una categoría rechazada quedaba fantasma
@@ -7052,6 +7287,32 @@ class SyncEngine {
           await _db.revertirOptimismoReponerLote(p, opUuid: uuid);
         } catch (_) {}
       }
+      // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL —
+      // con todas las limpiezas ya hechas, morir aquí ya
+      // no pierde ninguna.
+      if (comentarioId != null) {
+        // 1.32 (IMP-23): el rechazo del comentario resuelve
+        // SU fila, no la de la incidencia padre.
+        await _db.resolverComentarioIncidenciaRechazado(uuid,
+            comentarioId: comentarioId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor rechazó la operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: false);
+      } else if (incidenciaId != null) {
+        // YS-3: el rechazo también resuelve la fila local de
+        // la incidencia, en la misma transacción que el
+        // marcado de la op (antes quedaba 'pending' eterna y
+        // congelaba el cursor del pull de incidencias).
+        await _db.resolverOpIncidenciaRechazada(uuid,
+            incidenciaId: incidenciaId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor rechazó la operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: false);
+      } else {
+        await _marcarRechazadaServidor(uuid, rec);
+      }
       return false;
     }
     if (rec.estado == 'necesita_revision') {
@@ -7071,30 +7332,9 @@ class SyncEngine {
       if ('${op['tipo']}' == 'pago_mensual') {
         await _revertirVencimientoOptimista(op);
       }
-      if (comentarioId != null) {
-        // 1.32 (IMP-23): la revisión del comentario resuelve
-        // SU fila, no la de la incidencia padre.
-        await _db.resolverComentarioIncidenciaRechazado(uuid,
-            comentarioId: comentarioId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor pidió revisión manual de esta operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: true);
-      } else if (incidenciaId != null) {
-        // YS-3: la revisión también resuelve la fila local
-        // (mismo desenlace terminal visible que el rechazo).
-        await _db.resolverOpIncidenciaRechazada(uuid,
-            incidenciaId: incidenciaId,
-            motivo: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor pidió revisión manual de esta operación.',
-            resultadoJson: resultadoJsonYS3,
-            revision: true);
-      } else {
-        await _db.markOp(uuid, 'necesita_revision',
-            error: motivoRechazo(rec.resultado, rec.error) ??
-                'El servidor pidió revisión manual de esta operación.');
-        await _guardarResultadoServidor(uuid, rec.resultado);
-      }
+      // 1.39 (GS-11a): el marcado terminal va AL FINAL
+      // de la rama, tras las limpiezas (ver la nota en la
+      // rama de rechazo).
       // (La reversión del vencimiento de pago_mensual ya corrió
       // ARRIBA, antes del markOp — 1.39 HB01-08b.)
       // 1.24.2 (auditoría sync M1-F1): la revisión limpia el
@@ -7133,6 +7373,31 @@ class SyncEngine {
         // en el servidor, la cascada se aplica allí y el pull
         // trae los borrados.
         await _marcarRestauracionSuplemento();
+      }
+      // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL.
+      if (comentarioId != null) {
+        // 1.32 (IMP-23): la revisión del comentario resuelve
+        // SU fila, no la de la incidencia padre.
+        await _db.resolverComentarioIncidenciaRechazado(uuid,
+            comentarioId: comentarioId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor pidió revisión manual de esta operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: true);
+      } else if (incidenciaId != null) {
+        // YS-3: la revisión también resuelve la fila local
+        // (mismo desenlace terminal visible que el rechazo).
+        await _db.resolverOpIncidenciaRechazada(uuid,
+            incidenciaId: incidenciaId,
+            motivo: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor pidió revisión manual de esta operación.',
+            resultadoJson: resultadoJsonYS3,
+            revision: true);
+      } else {
+        await _db.markOp(uuid, 'necesita_revision',
+            error: motivoRechazo(rec.resultado, rec.error) ??
+                'El servidor pidió revisión manual de esta operación.');
+        await _guardarResultadoServidor(uuid, rec.resultado);
       }
       return false;
     }
@@ -8257,11 +8522,34 @@ class SyncEngine {
       if (local is! Map || servidor is! Map) return dataJsonServidor;
       final fusion = Map<String, dynamic>.from(servidor);
       var toco = false;
+      final tipos = vivasPorTipo[idInt] ?? const <String>{};
       // Llaves base (F-18 original): copiar si la fila
       // local las trae.
+      // 1.39 (Argón GSYNC-TOTAL GS-05, pata 2): las base
+      // TAMBIÉN se acotan por el tipo de op viva — antes se
+      // copiaban para CUALQUIER op del cliente/pago, y el
+      // escenario era determinista, no una carrera: un
+      // editar_cliente vivo sin conexión + un cobro de otro
+      // teléfono hacían que la bajada fusionara el
+      // pagado_hasta VIEJO local sobre el nuevo del servidor
+      // (y el manifiesto no rescata clientes: h NULL). Solo
+      // los tipos que mutan vencimiento conservan las base
+      // de clientes, y solo anular_pago la de pagos.
+      const tiposVencimientoCliente = {
+        'pago_mensual',
+        'regalar_mes',
+        'regalar_mes_cumpleanos',
+        'regalar_dias_premio',
+        'congelar_extender',
+        'update_cliente_sensible',
+      };
       final llavesBase = tabla == 'clientes'
-          ? const ['pagado_hasta', 'ultimo_pago_op_uuid']
-          : const ['anulado'];
+          ? (tipos.any(tiposVencimientoCliente.contains)
+              ? const ['pagado_hasta', 'ultimo_pago_op_uuid']
+              : const <String>[])
+          : (tipos.contains('anular_pago')
+              ? const ['anulado']
+              : const <String>[]);
       for (final k in llavesBase) {
         if (local.containsKey(k)) {
           fusion[k] = local[k];
@@ -8270,7 +8558,6 @@ class SyncEngine {
       }
       // Llaves exactas (1.39, G-B-06): manda el estado
       // local, incluida la ausencia.
-      final tipos = vivasPorTipo[idInt] ?? const <String>{};
       final llavesExactas = <String>[
         if (tabla == 'clientes') ...[
           if (tipos.contains('cambiar_estado') ||
@@ -8309,6 +8596,15 @@ class SyncEngine {
       return dataJsonServidor;
     }
   }
+
+  /// Costura de test (1.39, GS-05): expone la fusión F18
+  /// para verificar la acotación por tipo de las llaves
+  /// base contra la BD real (mismo patrón que
+  /// [revertirVencimientoOptimistaParaTest]).
+  @visibleForTesting
+  Future<String> fusionarOptimistaF18ParaTest(String tabla, Object id,
+          String dataJsonServidor, Map<int, Set<String>> vivasPorTipo) =>
+      _fusionarOptimistaF18(tabla, id, dataJsonServidor, vivasPorTipo);
 
   Future<
       ({
@@ -10513,6 +10809,33 @@ class SyncEngine {
   Future<int> comprobarManifiestoAhora() =>
       verificarManifiesto(forzarCompleta: true);
 
+  /// 1.39 (Argón GSYNC-TOTAL GS-09a): la comprobación que
+  /// invoca Reparar, bajo el candado del ciclo. La de
+  /// [comprobarManifiestoAhora] corre a pelo: solapada con
+  /// un pull en vuelo, su foto (rid, sseq) puede salir a
+  /// mitad de página y declarar una divergencia falsa que
+  /// se «cura» re-descargando la tabla (coste de datos,
+  /// no corrupción — por eso la adjudicación la rebajó a
+  /// BAJA, pero la higiene es barata). Si el candado está
+  /// tomado (u no hay sesión), NO corre solapada: devuelve
+  /// -1, el «no concluyente» que Reparar ya entiende.
+  Future<int> comprobarManifiestoParaReparar() async {
+    var divergentes = -1;
+    final noCorrio = await _conLock(
+      () async {
+        divergentes = await verificarManifiesto(forzarCompleta: true);
+      },
+      registrarEnDiario: false,
+    );
+    if (noCorrio != null) {
+      AppLog.aviso('sync', 'reparar_manifiesto_difiere',
+          d: 'candado no disponible ($noCorrio): la '
+              'comprobación no corre solapada con un ciclo');
+      return -1;
+    }
+    return divergentes;
+  }
+
   /// 1.28 (M1-B2): la pasada ordinaria compara por
   /// DIFERENCIA (modo rápido por tabla: solo filas con
   /// sseq > la última comprobación concluyente) y la
@@ -11246,14 +11569,20 @@ class SyncEngine {
         error: e.message,
       );
     } on SessionExpired {
-      // 401: refresh sesión, reintentable (no fallback a PUT).
+      // 401: refresh sesión (no fallback a PUT).
       // Yunque 1.36 (C2-02): además se dispara el cierre
       // de sesión — sin esto, la foto quemaba intento tras
       // intento como un fallo de red ordinario con la
       // sesión ya muerta y la UI nunca recibía el aviso.
+      // 1.39 (Argón GSYNC-TOTAL GS-03, pata 4): el desenlace
+      // tiene estado PROPIO (sesionExpirada), no
+      // 'reintentable': el despachador de la cola aborta el
+      // ciclo SIN quemar intentos — con 'reintentable' cada
+      // foto restante de la cola quemaba un intento contra
+      // la misma sesión muerta hasta caer a 'error'.
       _sesionVencida();
       return const ResultadoSubidaFoto(
-        estado: EstadoSubida.reintentable,
+        estado: EstadoSubida.sesionExpirada,
         error: 'sesión expirada',
       );
     } catch (e) {
@@ -11552,9 +11881,12 @@ class SyncEngine {
 
   /// Método simple (un solo PUT): respaldo si tus no está disponible.
   /// 1.28 (M4-A16/R1M4-M7): la guarda QoS se consulta antes
-  /// de CADA intento — este PUT monolítico (hasta 120 s × 3)
-  /// era la única vía de subida que no cedía ante un cobro
-  /// pendiente. Yunque R3-M3-2/3: si la guarda manda parar,
+  /// de CADA intento — este PUT monolítico era la única vía
+  /// de subida que no cedía ante un cobro pendiente.
+  /// 1.39 (GS-06 sub-pieza iii): el peor caso baja de
+  /// 120 s × 3 a 45 s × 2 — es el RESPALDO de TUS, no la vía
+  /// principal, y contra una red en negro sostenía el ciclo
+  /// hasta 6 minutos por foto. Yunque R3-M3-2/3: si la guarda manda parar,
   /// LANZA _PausaQosSimple en vez de devolver false: con el
   /// bool, la pausa era indistinguible del fallo y cada
   /// pausa quemaba un intento en los llamadores (a los 5,
@@ -11567,7 +11899,7 @@ class SyncEngine {
     if (bytes.isEmpty) return false;
     // Fix Gemini: MIME correcto según extensión del path.
     final mime = path.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
-    for (var intento = 0; intento < 3; intento++) {
+    for (var intento = 0; intento < 2; intento++) {
       // 1.37 (A-02): la misma guarda fail-closed de 137-18
       // que envuelve la sonda en el bucle TUS. Sin ella, un
       // fallo de la propia sonda subía por el catch genérico
@@ -11595,7 +11927,8 @@ class SyncEngine {
               'x-upsert': 'true',
             },
             body: bytes,
-            timeout: const Duration(seconds: 120));
+            // 1.39 (GS-06 iii): 45 s (eran 120 s).
+            timeout: const Duration(seconds: 45));
         if (r.statusCode == 200 || r.statusCode == 201) return true;
         // v1.2.9+46: loguear el código real para diagnóstico.
         AppLog.aviso('fotos', 'put_rechazado',

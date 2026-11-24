@@ -5431,6 +5431,22 @@ class LocalDb {
                 'DELETE FROM "$t" WHERE sync_seq > 0$clausula');
             // 1.39 (Argón M4B-04): borrado de espejo.
             _invalidarMemoConteoLegible(t);
+            // 1.39 (Argón GSYNC-TOTAL GS-09b): el índice
+            // FTS de clientes sale en la MISMA transacción
+            // — deleteMirror y el commit por página lo
+            // mantienen por fila, pero esta primitiva no lo
+            // tocaba: tras un resync con el pull fallando,
+            // clientes quedaba vacío y el índice conservaba
+            // nombres y teléfonos de la sesión anterior.
+            // Se borra por diferencia: toda entrada cuyo
+            // cliente ya no existe (las filas optimistas
+            // sync_seq 0/NULL no se borran del espejo, así
+            // que su entrada FTS sobrevive, como debe).
+            if (t == 'clientes') {
+              await txn.rawDelete(
+                  'DELETE FROM clientes_fts WHERE id NOT IN '
+                  '(SELECT id FROM clientes)');
+            }
           } catch (e) {
             if (!'$e'.contains('no such table')) fallos.add(t);
           }
@@ -12532,7 +12548,17 @@ class LocalDb {
         : ((rows.first['intentos'] as int?) ?? 0) + 1;
     String estado;
     String? proximo;
-    if (ec.tipo == TipoErrorSync.transitorio) {
+    // 1.39 (Argón GSYNC-TOTAL GS-08, pata 2): la BD
+    // bloqueada un instante (bd_bloqueada: SQLITE_BUSY /
+    // database is locked) es reintentable con backoff como
+    // un transitorio — antes caía en el «todo lo demás» y
+    // un lock de milisegundos mandaba un cobro a
+    // necesita_revision al PRIMER intento, y
+    // _bumpConReversion deshacía su reflejo optimista. El
+    // resto de TipoErrorSync.local (disco lleno, BD
+    // corrupta) NO es reintentable: no se cura esperando.
+    if (ec.tipo == TipoErrorSync.transitorio ||
+        ec.codigo == 'bd_bloqueada') {
       if (intentos >= maxIntentosTransitorio) {
         estado = 'necesita_revision';
       } else {
@@ -12912,6 +12938,13 @@ class LocalDb {
   ///   sync_estado 'error'.
   /// Lanza si alguna lectura falla: el llamador decide si lo
   /// trata como «sin verificar» (nunca como cero fingido).
+  /// 1.39 (Argón GSYNC-PANTALLA GD-02): el total se
+  /// descompone además en [fallos] (lo accionable: revisión,
+  /// rechazadas sin reconocer y todo lo que está en error)
+  /// y [pendientesRutinarios] (fotos y comprobantes
+  /// simplemente pendientes: trabajo normal en espera, no
+  /// un fallo). Hasta hoy la mezcla hacía que Salud y el
+  /// Centro pintaran FALLO rojo por una foto pendiente.
   Future<
       ({
         int enRevision,
@@ -12921,6 +12954,8 @@ class LocalDb {
         int comprobantesPendientes,
         int comprobantesError,
         int incidenciasEnError,
+        int fallos,
+        int pendientesRutinarios,
         int total
       })> conteoTrabajoFueraCola() async {
     final d = await db;
@@ -12957,6 +12992,12 @@ class LocalDb {
       comprobantesPendientes: comprobantesPendientes,
       comprobantesError: comprobantesError,
       incidenciasEnError: incidenciasEnError,
+      fallos: enRevision +
+          rechazadas +
+          fotosError +
+          comprobantesError +
+          incidenciasEnError,
+      pendientesRutinarios: fotosPendientes + comprobantesPendientes,
       total: enRevision +
           rechazadas +
           fotosPendientes +
