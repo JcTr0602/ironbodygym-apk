@@ -98,7 +98,7 @@ void main() {
     ));
     expect(await _esperarTexto(tester, 'Richard Dueñas'), isTrue);
     // Totales del día en el encabezado (2 operaciones, neto).
-    expect(find.textContaining('2 operaciones · 1500 CUP'),
+    expect(find.textContaining('2 operaciones · 1.500 CUP'),
         findsOneWidget);
     // El día va en palabras, no la fecha cruda.
     expect(find.textContaining('8 de noviembre'), findsOneWidget);

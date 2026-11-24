@@ -256,7 +256,7 @@ void main() {
       await jornadaDrenar(tester);
       expect(find.textContaining('Protegida Uno'), findsOneWidget);
       expect(find.textContaining('Cliente Normal'), findsOneWidget);
-      expect(find.textContaining('3000 CUP'), findsOneWidget,
+      expect(find.textContaining('3.000 CUP'), findsOneWidget,
           reason: 'el dueño ve el gasto de la protegida');
       // Orden del podio: la protegida (3.000) va por encima
       // del normal (600).

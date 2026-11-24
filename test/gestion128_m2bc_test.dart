@@ -176,9 +176,9 @@ void main() {
       );
       expect(t, contains('Entrenador: Duany'));
       expect(t, contains('Fecha: 07/11/2026'));
-      expect(t, contains('Esperado: 9800 CUP'));
-      expect(t, contains('Entregado: 6100 CUP'));
-      expect(t, contains('Queda de arrastre: 3700 CUP'));
+      expect(t, contains('Esperado: 9.800 CUP'));
+      expect(t, contains('Entregado: 6.100 CUP'));
+      expect(t, contains('Queda de arrastre: 3.700 CUP'));
       expect(
           t,
           contains('Salió de: 3 mensualidades · 1 pagos '
@@ -515,13 +515,13 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         pintado = find
-            .text('Pendiente confirmado: 2500 CUP')
+            .text('Pendiente confirmado: 2.500 CUP')
             .evaluate()
             .isNotEmpty;
       }
       expect(find.text('Liquidar con arrastre · Duany'),
           findsOneWidget);
-      expect(find.text('Pendiente confirmado: 2500 CUP'),
+      expect(find.text('Pendiente confirmado: 2.500 CUP'),
           findsOneWidget);
       // Vaciar el monto y liquidar: aviso de validación,
       // sin encolar nada. G07-6 (desbloqueo lote 141): la

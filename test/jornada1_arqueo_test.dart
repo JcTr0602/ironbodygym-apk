@@ -129,9 +129,9 @@ void main() {
       await toques.tap(tester, find.text('detalle'));
       await tester.pumpAndSettle();
       await jornadaEsperar(tester, find.text('Mensualidades'));
-      expect(find.text('2900 CUP'), findsWidgets,
+      expect(find.text('2.900 CUP'), findsWidgets,
           reason: 'el desglose suma los dos efectivos');
-      expect(find.text('2000 CUP'), findsWidgets);
+      expect(find.text('2.000 CUP'), findsWidgets);
       expect(find.text('900 CUP'), findsWidgets,
           reason: 'el desglose es por cobro, no una cifra '
               'pelada: Cliente 20 (2000) y Cliente 21 (900)');

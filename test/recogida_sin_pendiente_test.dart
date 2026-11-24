@@ -552,7 +552,7 @@ void main() {
           findsOneWidget);
       expect(find.text('Gabriel'), findsWidgets);
       expect(
-          find.text('Recogido sin aplicar: 5000 CUP'), findsOneWidget,
+          find.text('Recogido sin aplicar: 5.000 CUP'), findsOneWidget,
           reason: 'la anticipada registrada no desaparece '
               'de «Caja de hoy» (ARGON-138 P3-A1)');
     });
@@ -595,11 +595,11 @@ void main() {
       () {
     test('subtítulo del selector (puro)', () {
       expect(subtituloOpcionRecogida(0, 0), 'Sin pendiente');
-      expect(subtituloOpcionRecogida(2000, 0), 'Pendiente: 2000 CUP');
+      expect(subtituloOpcionRecogida(2000, 0), 'Pendiente: 2.000 CUP');
       expect(subtituloOpcionRecogida(0, 5000),
-          'Recogido sin aplicar: 5000 CUP');
+          'Recogido sin aplicar: 5.000 CUP');
       expect(subtituloOpcionRecogida(2000, 5000),
-          'Pendiente: 2000 CUP · Recogido sin aplicar: 5000 CUP');
+          'Pendiente: 2.000 CUP · Recogido sin aplicar: 5.000 CUP');
     });
 
     testWidgets(
@@ -645,8 +645,8 @@ void main() {
       ));
       await tester.tap(find.text('abrir'));
       await _pumpReal(tester, vueltas: 12);
-      await _esperarTexto(tester, 'Recogido sin aplicar: 5000 CUP');
-      expect(find.text('Recogido sin aplicar: 5000 CUP'),
+      await _esperarTexto(tester, 'Recogido sin aplicar: 5.000 CUP');
+      expect(find.text('Recogido sin aplicar: 5.000 CUP'),
           findsOneWidget,
           reason: 'la fila del selector ya no esconde la '
               'recogida tras un «Sin pendiente»');
@@ -724,7 +724,7 @@ void main() {
       expect(find.text('RECOGIDO SIN APLICAR'), findsOneWidget,
           reason: 'la pestaña Caja gana la sección del '
               'exceso (ARGON-138 P3-A1)');
-      expect(find.text('Recogido sin aplicar: 5000 CUP'),
+      expect(find.text('Recogido sin aplicar: 5.000 CUP'),
           findsOneWidget);
       expect(
           find.text('Nadie tiene efectivo pendiente de entregar.'),

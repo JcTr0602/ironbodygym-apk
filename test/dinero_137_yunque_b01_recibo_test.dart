@@ -50,7 +50,7 @@ void main() {
     expect(r, contains('Deuda arrastrada: —'));
     expect(r, isNot(contains('NETO ESTIMADO')),
         reason: 'un neto parcial no se rotula como el estimado bueno');
-    expect(r, contains('NETO PARCIAL: 14000 CUP'),
+    expect(r, contains('NETO PARCIAL: 14.000 CUP'),
         reason: 'base 13500 + comisión 500, sin descontar lo no leído');
     expect(r, contains('NO descuenta'),
         reason: 'el aviso va en lenguaje sencillo, como en la tarjeta');
@@ -62,15 +62,15 @@ void main() {
     // Si el libro no se leyó, sus cifras no existen: el neto
     // parcial no resta adelantos/deuda «por si acaso».
     final r = recibo(libroFallo: true, adelantos: 3000, deuda: 1000);
-    expect(r, contains('NETO PARCIAL: 14000 CUP'));
+    expect(r, contains('NETO PARCIAL: 14.000 CUP'));
     expect(r, isNot(contains('-3000')));
     expect(r, isNot(contains('-1000')));
   });
 
   test('B-01: sin fallo, el recibo sigue como siempre (estimado)', () {
     final r = recibo(adelantos: 3000, deuda: 1000);
-    expect(r, contains('Adelantos del mes: -3000 CUP'));
-    expect(r, contains('Deuda arrastrada: -1000 CUP'));
+    expect(r, contains('Adelantos del mes: -3.000 CUP'));
+    expect(r, contains('Deuda arrastrada: -1.000 CUP'));
     expect(r, contains('NETO ESTIMADO: 10000 CUP'));
     expect(r, isNot(contains('NETO PARCIAL')));
     expect(r, isNot(contains('NO descuenta')));

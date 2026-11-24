@@ -187,7 +187,7 @@ void main() {
       cobradoPor: 'Gabriel',
     );
     expect(t, contains('Cliente: Ana Prueba'));
-    expect(t, contains('Monto: 2500 CUP'));
+    expect(t, contains('Monto: 2.500 CUP'));
     expect(t, contains('Método: Transferencia'));
     expect(t, contains('Fecha: 15/10/2026'));
     expect(t, contains('Cobrado por: Gabriel'));
@@ -212,7 +212,7 @@ void main() {
     expect(t, contains('🏋️ *Iron Body Gym*'));
     expect(t, contains('━'));
     expect(t, contains('👤 Cliente: Ana Prueba'));
-    expect(t, contains('💵 Monto: 2500 CUP'));
+    expect(t, contains('💵 Monto: 2.500 CUP'));
     expect(t, contains('💳 Método: Transferencia'));
     expect(t, contains('📆 Fecha: 15/10/2026'));
     expect(t, contains('✅ Vigente hasta: 15/11/2026'));

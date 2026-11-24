@@ -320,7 +320,7 @@ void main() {
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
       expect(find.text('Cobrar parcial — Duany'), findsOneWidget);
-      expect(find.text('Pendiente total: 4800 CUP'),
+      expect(find.text('Pendiente total: 4.800 CUP'),
           findsOneWidget);
       // 1.32 (O2F2): la hoja compone con el PAD empotrado;
       // teclear = tocar las teclas del pad.
@@ -333,7 +333,7 @@ void main() {
       await tecla('0');
       await tecla('0');
       await tecla('0');
-      expect(find.textContaining('Quedan pendientes 1800 CUP'),
+      expect(find.textContaining('Quedan pendientes 1.800 CUP'),
           findsOneWidget);
       // Por encima del total: inválido y no confirma
       // (el botón está deshabilitado: la hoja sigue).

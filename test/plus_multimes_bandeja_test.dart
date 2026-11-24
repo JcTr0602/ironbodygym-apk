@@ -104,7 +104,7 @@ void main() {
     await _abrirBandeja(tester);
     // El paquete de 12 meses, rotulado en la tarjeta…
     expect(find.text('Paquete: 12 meses · 360 días'), findsOneWidget);
-    expect(find.text('9600 CUP'), findsOneWidget);
+    expect(find.text('9.600 CUP'), findsOneWidget);
     // …y el reporte sin meses (anterior al multimes) se
     // rotula como lo que es: el mes suelto.
     expect(find.text('Paquete: 1 mes · 30 días'), findsOneWidget);
