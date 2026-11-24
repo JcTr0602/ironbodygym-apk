@@ -4988,10 +4988,20 @@ class LocalDb {
   }
 
   Future<void> deleteMirror(String tabla, int id,
-      {DatabaseExecutor? txn}) async {
+      {DatabaseExecutor? txn, int? seqTumba}) async {
     final DatabaseExecutor ex = txn ?? await db;
-    await ex.delete(tabla, where: 'id=?', whereArgs: [id]);
-    if (tabla == 'clientes') {
+    // 1.39 (Argón M4A-07): con [seqTumba], el borrado va
+    // condicionado por seq — solo cae la fila si su
+    // sync_seq no supera el de la tumba (el patrón de
+    // gympediaAplicarTumba/guiaAplicarTumba): una fila
+    // recreada o republicada DESPUÉS de la tumba (seq
+    // mayor) sobrevive. Sin [seqTumba], el borrado es el
+    // incondicional de siempre.
+    final borradas = seqTumba == null
+        ? await ex.delete(tabla, where: 'id=?', whereArgs: [id])
+        : await ex.delete(tabla,
+            where: 'id=? AND sync_seq<=?', whereArgs: [id, seqTumba]);
+    if (tabla == 'clientes' && (seqTumba == null || borradas > 0)) {
       // v1.2.5+28: solo si FTS5 está disponible (ver comentario en
       // upsertMirror: el índice es derivado y reconstruible).
       // Nota: _ftsDisponible necesita Database (hace CREATE); con txn
@@ -5147,10 +5157,18 @@ class LocalDb {
   }
 
   /// Variante de [deleteMirror] para espejos con id TEXT (turnos_cierre).
-  Future<void> deleteMirrorTexto(String tabla, String id) async {
+  Future<void> deleteMirrorTexto(String tabla, String id,
+      {int? seqTumba}) async {
     if (id.isEmpty) return;
     final d = await db;
-    await d.delete(tabla, where: 'id=?', whereArgs: [id]);
+    // 1.39 (Argón M4A-07): con [seqTumba], borrado
+    // condicionado por seq como en deleteMirror.
+    if (seqTumba == null) {
+      await d.delete(tabla, where: 'id=?', whereArgs: [id]);
+    } else {
+      await d.delete(tabla,
+          where: 'id=? AND sync_seq<=?', whereArgs: [id, seqTumba]);
+    }
   }
 
   /// v1.4.4: purga por reconciliación. Borra de [tabla] las filas

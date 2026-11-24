@@ -9663,6 +9663,13 @@ class SyncEngine {
     var pageWm = cursorBorrados;
     var borradosMax = cursorBorrados;
     var borradosOk = true;
+    // 1.39 (Argón M4A-07): filas de borrado que fallaron en
+    // ESTA pasada (el catch por fila las topa y el cursor no
+    // las salta: se reintentan solas). El conteo manda sobre
+    // la limpieza de wm_err_borrados al cierre: un atasco
+    // así era invisible en Salud porque la meta se limpiaba
+    // igual y nadie dejaba AppLog.
+    var filasBorradoFallidas = 0;
     // H-BANCO-138-1: la PRIMERA página de tumbas se intenta
     // siempre, aunque el corte de la corrida esté agotado.
     // Las tumbas son la cola de seguridad de la bajada (un
@@ -9801,7 +9808,10 @@ class SyncEngine {
             // Ahora se registra y se avanza sin borrar nada.
             await _db.setMeta('borrados_entidad_desconocida', entidad);
           } else if (tabla == 'turnos_cierre') {
-            await _db.deleteMirrorTexto(tabla, '${m['entidad_id'] ?? ''}');
+            // 1.39 (Argón M4A-07): borrado condicionado por
+            // el seq de la tumba, como GymPedia/Guía.
+            await _db.deleteMirrorTexto(tabla, '${m['entidad_id'] ?? ''}',
+                seqTumba: seq);
             // v1.3.5 (auditoría 2026-10-16): los borrados también cuentan
             // en porTabla para que el detalle de Bajados refleje un pull
             // que solo trajo eliminaciones (si no, n queda en 0 y la UI
@@ -9820,7 +9830,12 @@ class SyncEngine {
             final entidadIdBorrado = rawEntidadId is num
                 ? rawEntidadId.toInt()
                 : int.tryParse('${rawEntidadId ?? ''}') ?? -1;
-            await _db.deleteMirror(tabla, entidadIdBorrado);
+            // 1.39 (Argón M4A-07): borrado condicionado por
+            // el seq de la tumba — una fila recreada tras la
+            // tumba (seq mayor) sobrevive, como en
+            // GymPedia/Guía.
+            await _db.deleteMirror(tabla, entidadIdBorrado,
+                seqTumba: seq);
             // v1.12.0 (B4): el tombstone BORRA la fila del espejo, así
             // que sin un registro local sería imposible distinguir
             // «cliente eliminado» de «cliente aún sin bajar». Se deja
@@ -9835,7 +9850,13 @@ class SyncEngine {
             contarEnDetallePull(porTabla, tabla);
             tumbasPorTabla[tabla] = (tumbasPorTabla[tabla] ?? 0) + 1;
           }
-          } catch (_) {
+          } catch (e) {
+            // 1.39 (Argón M4A-07): el fallo por fila ya no es
+            // mudo — queda en bitácora y cuenta para no
+            // limpiar wm_err_borrados al cierre del bloque.
+            filasBorradoFallidas++;
+            AppLog.error('sync', 'pull_borrado_fila_fallo',
+                d: 'seq=$seq: $e');
             if (minBorradoFallido == null ||
                 seq < minBorradoFallido) {
               minBorradoFallido = seq;
@@ -9874,7 +9895,17 @@ class SyncEngine {
     final borradosSinPermiso =
         await _db.getMeta('wm_borrados_sin_permiso') == '1';
     if (borradosOk && !borradosAusente && !borradosSinPermiso) {
-      await _db.setMeta('wm_err_borrados', '');
+      // 1.39 (Argón M4A-07): con filas fallidas la meta de
+      // error NO se limpia — describe el atasco (el cursor
+      // quedó topado antes de la fila mala y el próximo
+      // ciclo la reintenta; Salud lo ve mientras tanto).
+      if (filasBorradoFallidas == 0) {
+        await _db.setMeta('wm_err_borrados', '');
+      } else {
+        await _db.setMeta('wm_err_borrados',
+            '$filasBorradoFallidas fila(s) de borrado sin '
+            'aplicar; se reintentan en el próximo ciclo');
+      }
       // v1.3.5 (fix): NUNCA saltar el cursor a serverSeq. El puente sube
       // los tombstones a Supabase de forma asíncrona; si un pull no
       // encuentra nada nuevo y saltamos a serverSeq, los tombstones que
