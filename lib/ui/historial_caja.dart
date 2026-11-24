@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../estadisticas_servicios.dart' show esCasaTolerante;
 import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart' show fechaNegocioHabana, aHabana;
@@ -117,7 +118,11 @@ import '../errores_sync.dart';
         totalVentaUsd(v));
   }
   for (final v in ventasServicio) {
-    if ((v['casa'] as num?)?.toInt() == 1) continue;
+    // 1.39 (Argón M3B-04): Casa con el predicado
+    // TOLERANTE — el cast numérico no excluía (o
+    // reventaba con) un `casa` bool/texto, y la venta de
+    // la Casa se colaba en el cobrado del turno.
+    if (esCasaTolerante(v['casa'])) continue;
     // H12 (Argón caja): mismo filtro de efectivo.
     if ((v['metodo'] as String?) != 'efectivo') continue;
     final esReverso = (v['reverso_de'] as num?) != null;
@@ -247,8 +252,16 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
     final res = <Map<String, dynamic>>[];
     for (final c in cierres) {
       final tid = _telegramIdDe(c);
-      final key =
-          '${c['fecha']}|${c['turno'] ?? '—'}|$tid';
+      // 1.39 (Argón M3B-05): la clave de búsqueda se
+      // construye COMO la del mapa (clavesDeCierres
+      // trunca la fecha a 10): con la fecha cruda, un
+      // cierre guardado como instante no encontraba su
+      // cobrado y la fila salía en 0.
+      final fechaC = '${c['fecha'] ?? ''}';
+      final f10 = fechaC.length >= 10
+          ? fechaC.substring(0, 10)
+          : fechaC;
+      final key = '$f10|${c['turno'] ?? '—'}|$tid';
       res.add({
         ...c,
         'cobrado': cobrados.cup[key] ?? 0.0,
@@ -298,25 +311,29 @@ class _HistorialCajaScreenState extends State<HistorialCajaScreen> {
   Future<({Map<String, double> cup, Map<String, double> usd})>
       _cobradosPorFranja(List<Map<String, dynamic>> cierres) async {
     final keys = clavesDeCierres(cierres);
+    // 1.39 (Argón M3B-05): sin pares día no hay cobrado
+    // posible (la agregación descarta todo lo que no
+    // case un par): retorno temprano sin leer espejos.
+    if (keys.paresDia.isEmpty) {
+      return (cup: <String, double>{}, usd: <String, double>{});
+    }
     // 1.39 (G-F-03): diarios y ventas de servicio se leen por
     // la ventana de días de los cierres pintados (ensanchada
     // ±1 día: el filtro fino de agruparCobradosPorFranja sigue
     // decidiendo por el par día|entrenador exacto, así que la
     // semántica no cambia y no se trae el historial entero de
     // la tabla que más crece).
-    var diarios = await LocalDb.instance.allMirror('pagos_diarios');
-    var ventasServicio =
-        await LocalDb.instance.allMirror('servicio_ventas');
-    if (keys.paresDia.isNotEmpty) {
-      final dias = keys.paresDia.map((e) => e.split('|').first).toList()
-        ..sort();
-      final desde = sumarDiasIso(dias.first, -1);
-      final hasta = sumarDiasIso(dias.last, 1);
-      diarios = await LocalDb.instance
-          .mirrorPorFecha('pagos_diarios', 'fecha', desde, hasta);
-      ventasServicio = await LocalDb.instance
-          .mirrorPorFecha('servicio_ventas', 'fecha', desde, hasta);
-    }
+    // 1.39 (Argón M3B-05): las lecturas completas que
+    // antes precedían a este if se sobrescribían siempre
+    // que había pares — eran dos escaneos muertos.
+    final dias = keys.paresDia.map((e) => e.split('|').first).toList()
+      ..sort();
+    final desde = sumarDiasIso(dias.first, -1);
+    final hasta = sumarDiasIso(dias.last, 1);
+    final diarios = await LocalDb.instance
+        .mirrorPorFecha('pagos_diarios', 'fecha', desde, hasta);
+    final ventasServicio = await LocalDb.instance
+        .mirrorPorFecha('servicio_ventas', 'fecha', desde, hasta);
     return agruparCobradosPorFranja(
       paresDia: keys.paresDia,
       claves: keys.claves,
