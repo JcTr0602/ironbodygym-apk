@@ -88,8 +88,25 @@ List<MesLibroAdelantos> libroAdelantos({
   var mes = meses.first;
   while (mes.compareTo(hastaMes) <= 0) {
     final items = porMes[mes] ?? const <Map<String, dynamic>>[];
+    // 1.39 (Argón M5-01, BLOQUEANTE): un adelanto con la
+    // anulación AÚN EN COLA en este teléfono (la marca
+    // `anulacion_pendiente` que eventosDe pone sobre la fila)
+    // ya NO entra en el sumatorio del mes: la gaveta lo
+    // excluye al instante (overlay.anuladosEnCola) y el
+    // servidor lo anulará al aplicar la op; contarlo aquí
+    // dejaba el neto de nómina por debajo de lo debido y, al
+    // liquidar en esa ventana, el snapshot nacía congelando
+    // el descuento fantasma. La FILA sigue en `items` (la UI
+    // la muestra con su marca «anulación en curso…»): solo
+    // sale del sumatorio.
     final adelantos = items.fold<double>(
-        0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0));
+        0,
+        (s, e) =>
+            s +
+            ((e['anulacion_pendiente'] == 1 ||
+                    e['anulacion_pendiente'] == true)
+                ? 0.0
+                : ((e['monto'] as num?)?.toDouble() ?? 0)));
     final bruto = brutoPorMes[mes] ?? 0;
     final comisiones = comisionesPorMes[mes] ?? 0;
     final bonos = bonosPorMes[mes] ?? 0;
