@@ -67,6 +67,15 @@ Future<bool> ventaRapidaSuplemento(
     return false;
   }
   if (!context.mounted) return false;
+  // 1.39 (G4-03): inactivo o eliminado no se vende, aunque
+  // tenga stock (la transacción de negocio también lo
+  // rechaza; aquí se avisa sin abrir el diálogo).
+  if (estadoStockSuplemento(s) == EstadoStockSuplemento.inactivo) {
+    mostrarSnack(context,
+        'Este suplemento está inactivo: no se puede vender',
+        significado: SignificadoChip.alerta);
+    return false;
+  }
   final stock = (s['stock'] as num?)?.toInt() ?? 0;
   if (stock <= 0) {
     mostrarSnack(context, 'Sin stock disponible para venta rápida', significado: SignificadoChip.alerta);
@@ -1013,6 +1022,15 @@ class DetalleSuplementoScreen extends StatelessWidget {
   });
 
   Future<void> _vender(BuildContext context) async {
+    // 1.39 (G4-03): la venta completa tampoco abre para un
+    // suplemento inactivo o eliminado.
+    if (estadoStockSuplemento(suplemento) ==
+        EstadoStockSuplemento.inactivo) {
+      mostrarSnack(context,
+          'Este suplemento está inactivo: no se puede vender',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     final vendido = await Navigator.push<bool>(
       context,
       RutaIron(
@@ -1052,6 +1070,11 @@ class DetalleSuplementoScreen extends StatelessWidget {
     final stock =
         (suplemento['stock'] as num?)?.toInt() ?? 0;
     final inactivo = (suplemento['activo'] as int?) != 1;
+    // 1.39 (G4-03): vendible exige activo y no eliminado
+    // (regla única estadoStockSuplemento, tolerante a flags
+    // bool/int del espejo) además de stock.
+    final vendible = estadoStockSuplemento(suplemento) !=
+        EstadoStockSuplemento.inactivo;
     final foto = suplemento['foto_storage'] as String?;
     // v1.3.3: foto local recién tomada (offline) tiene prioridad.
     final fotoLocal = suplemento['foto_local'] as String?;
@@ -1498,10 +1521,17 @@ class DetalleSuplementoScreen extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               BotonPrimario(
-                texto: stock > 0 ? 'Vender 1 unidad' : 'Sin stock',
+                // 1.39 (G4-03): inactivo/eliminado dice por qué
+                // no se vende y ambos botones nacen apagados.
+                texto: !vendible
+                    ? 'Inactivo — no se puede vender'
+                    : stock > 0
+                        ? 'Vender 1 unidad'
+                        : 'Sin stock',
                 icono: Icons.flash_on_rounded,
-                onPressed:
-                    stock > 0 ? () => _ventaRapida(context) : null,
+                onPressed: vendible && stock > 0
+                    ? () => _ventaRapida(context)
+                    : null,
               ),
               const SizedBox(height: AppEspacio.sm),
               SizedBox(
@@ -1510,8 +1540,9 @@ class DetalleSuplementoScreen extends StatelessWidget {
                   icon: Icon(Icons.receipt_long_rounded,
                       color: AppColores.textoSecundario(context)),
                   label: const Text('Registrar venta completa'),
-                  onPressed:
-                      stock > 0 ? () => _vender(context) : null,
+                  onPressed: vendible && stock > 0
+                      ? () => _vender(context)
+                      : null,
                 ),
               ),
             ],

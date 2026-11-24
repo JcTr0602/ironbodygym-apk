@@ -9828,6 +9828,19 @@ Future<String> registrarVentaSuplemento({
     if (rows.isEmpty) throw Exception('Suplemento no encontrado');
     final data = Map<String, dynamic>.from(
         jsonDecode(rows.first['data'] as String) as Map);
+    // 1.39 (G4-03): un suplemento INACTIVO o ELIMINADO no se
+    // vende, tampoco por esta vía — la guarda vive DENTRO de
+    // la transacción (la foto de la UI puede venir vieja).
+    // Lectura tolerante de flags, la misma de
+    // estadoStockSuplemento.
+    final actSup = data['activo'];
+    if (actSup == 0 ||
+        actSup == false ||
+        data['eliminado'] == 1 ||
+        data['eliminado'] == true) {
+      throw Exception(
+          'Suplemento inactivo o eliminado: no se puede vender');
+    }
     final stockActual = (data['stock'] as num?)?.toInt() ?? 0;
     if (cantidad > stockActual) throw Exception('Stock insuficiente');
     // (a) decremento optimista del stock en el JSON.
