@@ -3528,7 +3528,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// solo dato, su módulo ocupa el ancho entero. Las
   /// llaves y los destinos no cambian: 'hoy-dinero'
   /// sobre el módulo de cobrado (→ Panel del negocio) y
-  /// 'hoy-por-recoger' sobre la fila del pendiente
+  /// 'hoy-por-recoger' sobre el módulo del pendiente
   /// (→ Entregas pendientes).
   Widget _zonaDinero() {
     final hayCobrado = _cobradoHoy > 0;
@@ -3616,6 +3616,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         );
     Widget moduloPendiente() => Tarjeta(
+          key: const ValueKey('hoy-por-recoger'),
           // El módulo del pendiente viste el tinte ámbar
           // suave de la casa: el color significa «efectivo
           // esperando», como en la fila de arqueo.
@@ -3623,41 +3624,50 @@ class _HomeScreenState extends State<HomeScreen>
               alpha: Theme.of(context).brightness == Brightness.dark
                   ? 0.10
                   : 0.16),
-          child: InkWell(
-            key: const ValueKey('hoy-por-recoger'),
-            borderRadius: BorderRadius.circular(AppRadio.sm),
-            onTap: () => _ir(const PendienteScreen()),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Por recoger',
-                          style: AppTexto.secundario),
-                      Text(
-                        _porRecoger > 0
-                            ? '${fmtMonto(_porRecoger)} CUP'
-                            : '${fmtMonto(_pendienteUsd)} USD',
-                        style: AppTexto.subtitulo.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppColores.alertaTexto(context)),
-                      ),
-                      Text(
-                        'En mano de los entrenadores · '
-                        'ver entregas pendientes'
-                        '${_porRecoger > 0 && _pendienteUsd > 0 ? ' · + ${fmtMonto(_pendienteUsd)} USD' : ''}',
-                        style: AppTexto.metadato,
-                      ),
-                    ],
-                  ),
+          // 1.39 (Hydrogen H-03, adjudicado): la tarjeta
+          // ENTERA es la puerta, vía Tarjeta.onTap como su
+          // hermana «Cobrado hoy» (M1-06 se le aplicó a
+          // ella y no a esta) — antes el InkWell vivía
+          // DENTRO del acolchado de la tarjeta y su
+          // perímetro era zona muerta al dedo.
+          onTap: () => _ir(const PendienteScreen()),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Por recoger',
+                        style: AppTexto.secundario),
+                    Text(
+                      _porRecoger > 0
+                          ? '${fmtMonto(_porRecoger)} CUP'
+                          : '${fmtMonto(_pendienteUsd)} USD',
+                      style: AppTexto.subtitulo.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColores.alertaTexto(context)),
+                    ),
+                    // 1.39 (Hydrogen H-03, adjudicado):
+                    // subtítulo CORTO en el mosaico — el
+                    // largo («ver entregas pendientes»)
+                    // envolvía 4-5 líneas en la columna
+                    // del 38 % y estiraba el módulo
+                    // hermano; el detalle vive en su
+                    // pantalla, que es la lista de
+                    // entregas pendientes misma.
+                    Text(
+                      'En mano de entrenadores'
+                      '${_porRecoger > 0 && _pendienteUsd > 0 ? ' · + ${fmtMonto(_pendienteUsd)} USD' : ''}',
+                      style: AppTexto.metadato,
+                    ),
+                  ],
                 ),
-                Icon(Icons.chevron_right_rounded,
-                    size: 22,
-                    color: AppColores.textoSecundario(context)),
-              ],
-            ),
+              ),
+              Icon(Icons.chevron_right_rounded,
+                  size: 22,
+                  color: AppColores.textoSecundario(context)),
+            ],
           ),
         );
     return Column(
