@@ -161,6 +161,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<String> _cumpleHoyNombres = [];
   List<String> _vencenHoyNombres = [];
   bool _salaCargada = false;
+  // 1.39 (G10-05, nº 84): ¿alguna carga del entrenador ha
+  // completado SIN fallos de lectura? Hasta que una lo haga,
+  // un fallo en «seguro» marca _falloCarga: los valores que se
+  // pintan serían los iniciales en cero, no datos viejos reales.
+  bool _entrenadorCargoBien = false;
 
   static const naranja = AppColores.naranja;
 
@@ -275,11 +280,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _atras30 = (cli[8] as List).length;
           }
           _cargando = false;
-          // G-A-01: la bandera solo se limpia si al menos un
-          // grupo cargó; si AMBOS vinieron null (fallo de
+          // G-A-01: si AMBOS grupos vinieron null (fallo de
           // lectura en los dos), la carga falló y el banner
           // lo dice también en la vista del dueño.
-          _falloCarga = ing == null && cli == null;
+          // 1.39 (G10-05, nº 84): basta que caiga CUALQUIERA de
+          // los dos grupos: si falla clientes y no ingresos, el
+          // panel pintaba 0 activos y 0 gastos (inflando la
+          // utilidad) como si fuera verdad, sin aviso.
+          _falloCarga = ing == null || cli == null;
         });
       }
       // Campo 2026-11-02 (1.22): las novedades se aplican en
@@ -366,10 +374,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // aunque las demás estuvieran bien. Ahora cada lectura
     // conserva su valor anterior si falla (mismo patrón que
     // las diferencias T5 y los índices del panel del dueño).
+    // 1.39 (G10-05, nº 84): la degradación conserva el valor
+    // anterior, pero el fallo se ANOTA: si aún no hubo ninguna
+    // carga buena, ese «valor anterior» es el cero inicial y
+    // pintarlo sin aviso era un vacío falso («Hoy 0 CUP, nada
+    // pendiente, nadie en sala» como si fuera verdad).
+    var huboFalloLectura = false;
     Future<T> seguro<T>(Future<T> lectura, T anterior) async {
       try {
         return await lectura;
       } catch (_) {
+        huboFalloLectura = true;
         return anterior;
       }
     }
@@ -453,11 +468,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _misDiferencias = misDif;
           _salaCargada = true;
           _cargando = false;
+          // 1.39 (G10-05, nº 84): fallo parcial en la primera
+          // carga = banner con Reintentar; tras una carga buena,
+          // la degradación por métrica sigue en silencio (§14).
+          _falloCarga = huboFalloLectura && !_entrenadorCargoBien;
+          if (!huboFalloLectura) _entrenadorCargoBien = true;
         });
       }
     } catch (_) {
       if (mounted && v == _versionCarga) {
-        setState(() => _cargando = false);
+        setState(() {
+          _cargando = false;
+          // 1.39 (G10-05, nº 84): la caída total tampoco es un
+          // cero tranquilo si nunca hubo una carga buena.
+          if (!_entrenadorCargoBien) _falloCarga = true;
+        });
       }
     }
   }
