@@ -8385,11 +8385,34 @@ class SyncEngine {
       if (local is! Map || servidor is! Map) return dataJsonServidor;
       final fusion = Map<String, dynamic>.from(servidor);
       var toco = false;
+      final tipos = vivasPorTipo[idInt] ?? const <String>{};
       // Llaves base (F-18 original): copiar si la fila
       // local las trae.
+      // 1.39 (Argón GSYNC-TOTAL GS-05, pata 2): las base
+      // TAMBIÉN se acotan por el tipo de op viva — antes se
+      // copiaban para CUALQUIER op del cliente/pago, y el
+      // escenario era determinista, no una carrera: un
+      // editar_cliente vivo sin conexión + un cobro de otro
+      // teléfono hacían que la bajada fusionara el
+      // pagado_hasta VIEJO local sobre el nuevo del servidor
+      // (y el manifiesto no rescata clientes: h NULL). Solo
+      // los tipos que mutan vencimiento conservan las base
+      // de clientes, y solo anular_pago la de pagos.
+      const tiposVencimientoCliente = {
+        'pago_mensual',
+        'regalar_mes',
+        'regalar_mes_cumpleanos',
+        'regalar_dias_premio',
+        'congelar_extender',
+        'update_cliente_sensible',
+      };
       final llavesBase = tabla == 'clientes'
-          ? const ['pagado_hasta', 'ultimo_pago_op_uuid']
-          : const ['anulado'];
+          ? (tipos.any(tiposVencimientoCliente.contains)
+              ? const ['pagado_hasta', 'ultimo_pago_op_uuid']
+              : const <String>[])
+          : (tipos.contains('anular_pago')
+              ? const ['anulado']
+              : const <String>[]);
       for (final k in llavesBase) {
         if (local.containsKey(k)) {
           fusion[k] = local[k];
@@ -8398,7 +8421,6 @@ class SyncEngine {
       }
       // Llaves exactas (1.39, G-B-06): manda el estado
       // local, incluida la ausencia.
-      final tipos = vivasPorTipo[idInt] ?? const <String>{};
       final llavesExactas = <String>[
         if (tabla == 'clientes') ...[
           if (tipos.contains('cambiar_estado') ||
@@ -8437,6 +8459,15 @@ class SyncEngine {
       return dataJsonServidor;
     }
   }
+
+  /// Costura de test (1.39, GS-05): expone la fusión F18
+  /// para verificar la acotación por tipo de las llaves
+  /// base contra la BD real (mismo patrón que
+  /// [revertirVencimientoOptimistaParaTest]).
+  @visibleForTesting
+  Future<String> fusionarOptimistaF18ParaTest(String tabla, Object id,
+          String dataJsonServidor, Map<int, Set<String>> vivasPorTipo) =>
+      _fusionarOptimistaF18(tabla, id, dataJsonServidor, vivasPorTipo);
 
   Future<
       ({
