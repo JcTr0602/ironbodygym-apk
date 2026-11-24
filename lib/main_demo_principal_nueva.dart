@@ -397,8 +397,11 @@ class _MostradorDemoState extends State<MostradorDemo> {
       const SizedBox(height: AppEspacio.sm),
       _puertaFina(context),
       const SizedBox(height: AppEspacio.md),
+      // 1.39 (Hydrogen H-05, adjudicado): la tarjeta
+      // «Mostrador al día» NO es pulsable — en la app
+      // real no lleva onTap; aquí llevaba _sinDestino y
+      // parecía una puerta.
       _TarjetaDemo(
-        onTap: _sinDestino,
         child: Row(
           children: [
             Icon(Icons.check_circle_rounded,
@@ -421,12 +424,11 @@ class _MostradorDemoState extends State<MostradorDemo> {
       ),
       const SizedBox(height: AppEspacio.lg),
       _parOperativo(context, turnoEstado: 'Sin abrir'),
-      if (_verFinanzas) ...[
-        const SizedBox(height: AppEspacio.lg),
-        _cabeceraZona('3 · TU MES'),
-        const SizedBox(height: AppEspacio.sm),
-        TuMesDemo(onTap: _sinDestino),
-      ],
+      // 1.39 (Hydrogen H-05, adjudicado): la vista «Día
+      // en cero» NO enseña «Tu mes» — con el mes en cero
+      // la Zona 3 no existe (DES-PR-05 en la app real);
+      // el TuMesDemo de cifras fijas (84 · 12.600) aquí
+      // contradecía el propio estado cero de la vista.
       const SizedBox(height: AppEspacio.lg),
       CierreSeccionesDemo(onTap: _sinDestino),
     ];
