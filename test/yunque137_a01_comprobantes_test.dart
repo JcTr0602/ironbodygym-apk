@@ -239,26 +239,33 @@ void main() {
     tester.view.physicalSize = const Size(420, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    // 1.39 (alineación GD-07, Argón GSYNC-PANTALLA): la
+    // tarjeta de comprobantes en error del pliegue se
+    // retiró por duplicar «Qué falló»; el reintento vive
+    // ahora SOLO en la fila de «Qué falló» (el mismo
+    // _reintentarComprobantes, que reverifica el archivo
+    // al pulsar). La siembra se adapta a la superficie
+    // nueva: el comprobante nace recuperable (archivo
+    // real, su fila ofrece «Reintentar») y el archivo se
+    // borra ANTES de pulsar — al pulsar no queda ninguno
+    // reactivable y el aviso juzgado es el mismo de
+    // A-01.
+    final efimero = File('${docs.path}/comp-efimero-s.jpg');
     await tester.runAsync(() async {
-      await _insertarComprobante(
-          'comp-perdido-s', '/no/existe/comp-perdido-s.jpg');
+      await efimero.writeAsBytes([4, 5, 6]);
+      await _insertarComprobante('comp-efimero-s', efimero.path);
     });
     await _sesionDueno(tester);
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
     await _pumps(tester);
 
-    // La tarjeta de comprobantes vive en el pliegue
-    // «Resumen y detalle»: se abre y se pulsa su Reintentar.
-    await tester.scrollUntilVisible(find.text('Resumen y detalle'),
-        120,
+    await tester.scrollUntilVisible(find.text('Qué falló'), 120,
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
-    await tester.tap(find.text('Resumen y detalle'));
-    await _pumps(tester, 6);
-    await tester.scrollUntilVisible(find.text('Reintentar'), 120,
-        scrollable: find.byType(Scrollable).first);
-    await _pumps(tester, 4);
-    await tester.tap(find.text('Reintentar'));
+    await tester.runAsync(() async {
+      await efimero.delete();
+    });
+    await tester.tap(find.byTooltip('Reintentar'));
     await _pumps(tester, 8);
 
     expect(find.text('0 comprobantes marcados para reintento'),

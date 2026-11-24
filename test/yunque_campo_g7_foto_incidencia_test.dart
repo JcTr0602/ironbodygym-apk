@@ -319,9 +319,16 @@ void main() {
           reason: 'un 500 no pierde la foto: espera otro '
               'intento (el definitivo es a los 5)');
       expect(fila['intentos'], 1);
-      expect(_putsFoto, 3,
-          reason: 'la subida simple reintenta 3 veces por '
-              'ronda antes de rendirse');
+      // 1.39 (alineación GS-06 iii, Argón GSYNC-TOTAL):
+      // la subida simple pasó de 3 intentos a 2 (45 s por
+      // intento): una foto muerta ya no retiene el ciclo
+      // minutos. El conteo pineado se actualiza a la
+      // adjudicación; la semántica (reintenta por ronda
+      // antes de rendirse y deja la fila en retry) no
+      // cambia.
+      expect(_putsFoto, 2,
+          reason: 'la subida simple reintenta 2 veces por '
+              'ronda antes de rendirse (GS-06 iii)');
       expect(
           await db.query('ops_queue',
               where: "tipo = 'registrar_foto_incidencia'"),
