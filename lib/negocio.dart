@@ -5307,11 +5307,16 @@ String coletillaEstadoDuplicado(Map<String, dynamic> fila) {
 /// produce 'misma fecha de carnet', que es aviso y NO entra
 /// aquí. Lo usan Inscribir y la inscripción con venta de
 /// suplemento, las dos altas de cliente.
+/// 1.39 (G2-01): la puerta de longitud 6/11 se retira — la
+/// rectificación de Jc (2026-11-20) manda que el FORMATO
+/// nunca rechaza pero la UNICIDAD es sobre el valor completo
+/// con CUALQUIER longitud: un duplicado exacto de 10 dígitos
+/// (caso real: 0809062234) no bloqueaba ni al inscribir ni
+/// al editar y quedaba gemelo o rebotaba en sync. Solo el
+/// carnet vacío no bloquea por esta vía.
 bool carnetBloqueaInscripcion(
     String carnetDigitos, List<Map<String, dynamic>> dups) {
-  if (carnetDigitos.length != 6 && carnetDigitos.length != 11) {
-    return false;
-  }
+  if (carnetDigitos.isEmpty) return false;
   return dups.any((d) => d['_motivo'] == 'mismo carnet');
 }
 
@@ -5321,7 +5326,8 @@ bool carnetBloqueaInscripcion(
 /// dígitos Y en teléfono llegaba con motivo 'mismo carnet' y el filtro
 /// de _editar no veía el teléfono duplicado. Esta función decide por
 /// los datos crudos, no por el motivo: 'teléfono' si el teléfono
-/// coincide, 'carnet' si el carnet (de 6 u 11) es idéntico al de
+/// coincide, 'carnet' si el carnet (valor completo, cualquier
+/// longitud desde la 1.39 G2-01) es idéntico al de
 /// OTRO cliente, null si no bloquea. Yunque 1.37 (E-02): la
 /// regla vieja («el carnet de 6 nunca bloquea») quedó derogada
 /// por el contrato único aprobado por Jc — la unicidad es
@@ -5334,11 +5340,15 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
   // 1.36 H-C3 (136-1069, GF-108): comparación de ids
   // normalizada (la fila puede traer el id como texto).
   if ((fila['id'] as num?)?.toInt() == clienteId) return null;
+  // 1.39 (G2-01): teléfono/móvil/carnet de la fila se leen de
+  // forma TOLERANTE ('${v ?? ''}'): el espejo puede traer el
+  // valor como número y el cast 'as String?' reventaba o
+  // anulaba la comparación.
   if (telDigitos.isNotEmpty &&
-      ((fila['telefono'] as String? ?? '')
+      (('${fila['telefono'] ?? ''}')
                   .replaceAll(RegExp(r'[^0-9]'), '') ==
               telDigitos ||
-          (fila['movil'] as String? ?? '')
+          ('${fila['movil'] ?? ''}')
                   .replaceAll(RegExp(r'[^0-9]'), '') ==
               telDigitos)) {
     return 'teléfono';
@@ -5349,8 +5359,11 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
   // Yunque 1.37 (E-02): la comparación vale para el valor
   // completo de 6 u 11 dígitos (antes exigía 11 y el de 6
   // pasaba, contra el contrato aprobado y el servidor).
-  if ((carnetDigitos.length == 6 || carnetDigitos.length == 11) &&
-      (fila['carnet'] as String? ?? '')
+  // 1.39 (G2-01): vale para CUALQUIER longitud no vacía — la
+  // unicidad es sobre el valor completo, sin puerta de
+  // formato (ver carnetBloqueaInscripcion).
+  if (carnetDigitos.isNotEmpty &&
+      ('${fila['carnet'] ?? ''}')
               .replaceAll(RegExp(r'[^0-9]'), '') ==
           carnetDigitos) {
     return 'carnet';

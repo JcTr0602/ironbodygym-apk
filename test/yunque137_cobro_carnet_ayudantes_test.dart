@@ -86,11 +86,17 @@ void main() {
           isFalse);
     });
 
-    test('otras longitudes no bloquean por esta vía: la '
-        'unicidad fina la guarda el servidor (1.37.1)', () {
+    test('otras longitudes SÍ bloquean si el duplicado es '
+        'exacto (1.39 G2-01: unicidad sobre el valor completo, '
+        'cualquier longitud); el vacío no bloquea', () {
       expect(
           carnetBloqueaInscripcion('95022', [dup('mismo carnet')]),
-          isFalse);
+          isTrue);
+      expect(
+          carnetBloqueaInscripcion(
+              '0809062234', [dup('mismo carnet')]),
+          isTrue,
+          reason: 'el caso real de 10 dígitos de la adjudicación');
       expect(carnetBloqueaInscripcion('', [dup('mismo carnet')]),
           isFalse);
     });
