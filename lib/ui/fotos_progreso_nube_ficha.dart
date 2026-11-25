@@ -70,9 +70,15 @@ class PrecargaFotosProgreso {
     _clienteEnVuelo = clienteId;
     final f = cargarFotosProgresoNubeReal(clienteId);
     _enVuelo = f;
-    // Sin observador no debe quedar un error sin manejar.
-    f.then((_) {}, onError: (_) {});
-    f.whenComplete(() {
+    // Sin observador no debe quedar un error sin manejar:
+    // la limpieza cuelga del futuro YA tratado. Colgarla
+    // del futuro crudo (whenComplete directo) dejaba un
+    // futuro derivado sin nadie escuchando y su error
+    // escapaba como error asíncrono no manejado
+    // (CAZA-FICHA400: en producción AppLog lo volcaba a
+    // last_crash.json como crash fantasma; en tests
+    // tumbaba el test que abría la ficha).
+    f.then((_) {}, onError: (_) {}).whenComplete(() {
       if (identical(_enVuelo, f)) {
         _enVuelo = null;
         _clienteEnVuelo = null;
