@@ -25,6 +25,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/ui/fotos_progreso_nube_ficha.dart';
 
@@ -219,6 +220,25 @@ void main() {
   // forma segura.
   setUpAll(() async {
     await jornadaSetUpAll();
+  });
+
+  // OPT-SYNC G4 (adjudicación H1): la sección consulta
+  // la caché en disco antes de la red; sin mock del
+  // canal path_provider la llamada no vuelve bajo el
+  // reloj de test y la celda queda en spinner. Y el
+  // directorio es FRESCO por test: la caché persiste
+  // entre montajes por diseño, y un test no puede
+  // heredar los bytes que otro dejó en disco (la
+  // miniatura de 12b saldría de disco y su 401 —el
+  // escenario del test— nunca ocurriría). Solo arnés:
+  // las aserciones no cambian.
+  late Directory docsM2;
+  setUp(() async {
+    docsM2 = await Directory.systemTemp.createTemp('m2_12_docs');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (call) async => docsM2.path);
   });
 
   void instalarHttp(_Respondedor respondedor) {

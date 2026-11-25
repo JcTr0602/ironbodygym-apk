@@ -15,6 +15,7 @@ import 'acceso_app_cache.dart';
 import 'app_log.dart';
 import 'config.dart';
 import 'fotos.dart';
+import 'fotos_progreso_cache.dart';
 import 'localdb.dart';
 
 /// 1.36 H-C1 (136-463): mensaje del cambio de contraseña
@@ -910,6 +911,17 @@ class AuthService {
       await FotoCache.instance.limpiarTodo();
     } catch (e) {
       AppLog.error('auth', 'limpieza_cache_fotos_fallo', d: '$e');
+    }
+    // 1.39 (G4, adjudicación H1 nº 5): la caché en disco de
+    // las fotos de progreso de la ficha se purga en el
+    // MISMO punto — son fotos de clientes vistas por el
+    // dueño y no quedan para la siguiente sesión. Jamás se
+    // engancha a _sesionVencidaEncadenada: una renovación
+    // automática no es un cierre y no debe vaciarla.
+    try {
+      await FotosProgresoCache.instance.limpiarTodo();
+    } catch (e) {
+      AppLog.error('auth', 'limpieza_cache_progreso_fallo', d: '$e');
     }
     // v1.3.1 (M3): purgar datos sensibles antes de cerrar sesión.
     // 1.36 H-B1 (136-458): si la purga falla, el cierre de

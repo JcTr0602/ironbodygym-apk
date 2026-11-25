@@ -4,9 +4,11 @@
 // si no hay ninguna, y el borrado de moderación pasa
 // por la puerta inyectada y retira la foto de la lista.
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/ui/fotos_progreso_nube_ficha.dart';
 
@@ -37,6 +39,27 @@ Future<void> _tocarFecha(WidgetTester tester, String texto) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // OPT-SYNC G4 (adjudicación H1): la sección consulta la
+  // caché en disco de fotos de progreso antes de ir a la
+  // red; sin mock del canal path_provider la llamada no
+  // vuelve bajo el reloj de test y la celda queda en
+  // spinner (mismo patrón que arg136_fotos_test). El
+  // directorio es FRESCO por test: la caché persiste
+  // entre montajes por diseño y ningún test hereda los
+  // bytes de otro. Solo arnés: las aserciones de este
+  // archivo no cambian.
+  late Directory docsFotos;
+  setUp(() async {
+    docsFotos =
+        await Directory.systemTemp.createTemp('fotos_nube_docs');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (call) async => docsFotos.path);
+  });
+
   testWidgets('sin fotos en la nube: no ocupa espacio',
       (tester) async {
     await tester.pumpWidget(MaterialApp(

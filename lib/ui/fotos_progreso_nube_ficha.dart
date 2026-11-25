@@ -7,9 +7,84 @@ import 'package:http/http.dart' as http;
 
 import '../auth.dart';
 import '../config.dart';
+import '../fotos_progreso_cache.dart';
 import '../negocio.dart' show fmtFecha;
 import 'componentes.dart';
 import 'diseno.dart';
+
+/// 1.39 (G4, adjudicación H1 nº 6): la llamada REAL de
+/// listado, extraída del State para poder dispararla como
+/// PRECARGA al abrir la ficha (antes de que la sección se
+/// monte): es la misma llamada que la sección hará, con el
+/// mismo contrato de éxito (200 + ok:true + lista válida;
+/// cualquier fallo lanza, y un fallo de sesión se distingue
+/// como tal).
+Future<List<Map<String, dynamic>>> cargarFotosProgresoNubeReal(
+    int clienteId) async {
+  final token = AuthService().session?.accessToken ?? '';
+  if (token.isEmpty) {
+    throw const _ErrorSesionFotos();
+  }
+  final r = await http
+      .post(
+        Uri.parse(
+            '${AppConfig.supabaseUrl}/functions/v1/cliente-foto-progreso'),
+        headers: {
+          'apikey': AppConfig.anonKey,
+          'Authorization': 'Bearer $token',
+          'x-accion': 'admin_listar',
+          'x-cliente-id': '$clienteId',
+        },
+      )
+      .timeout(const Duration(seconds: 12));
+  if (r.statusCode == 401 || r.statusCode == 403) {
+    throw const _ErrorSesionFotos();
+  }
+  if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+  final j = jsonDecode(r.body);
+  if (j is! Map || j['ok'] != true) throw Exception('respuesta');
+  final fotos = j['fotos'];
+  if (fotos is! List) throw Exception('respuesta');
+  return [
+    for (final f in fotos)
+      if (f is Map) Map<String, dynamic>.from(f),
+  ];
+}
+
+/// 1.39 (G4, adjudicación H1 nº 6): precarga del LISTADO al
+/// abrir la ficha — se dispara en segundo plano al abrirse
+/// y la sección consume el resultado en vuelo al montarse,
+/// en vez de esperar su propia llamada (el spinner inicial
+/// de la sección era la latencia de esta lista). No se
+/// precargan BYTES: los bytes salen de la caché en disco
+/// bajo demanda. Un solo vuelo por cliente; si la sección
+/// nunca llega, el resultado se descarta en silencio.
+class PrecargaFotosProgreso {
+  PrecargaFotosProgreso._();
+
+  static Future<List<Map<String, dynamic>>>? _enVuelo;
+  static int? _clienteEnVuelo;
+
+  static void precargar(int clienteId) {
+    if (_clienteEnVuelo == clienteId && _enVuelo != null) return;
+    _clienteEnVuelo = clienteId;
+    final f = cargarFotosProgresoNubeReal(clienteId);
+    _enVuelo = f;
+    // Sin observador no debe quedar un error sin manejar.
+    f.then((_) {}, onError: (_) {});
+    f.whenComplete(() {
+      if (identical(_enVuelo, f)) {
+        _enVuelo = null;
+        _clienteEnVuelo = null;
+      }
+    });
+  }
+
+  /// El futuro en vuelo para [clienteId], si lo hay: la
+  /// sección lo consume en vez de llamar otra vez.
+  static Future<List<Map<String, dynamic>>>? tomar(int clienteId) =>
+      _clienteEnVuelo == clienteId ? _enVuelo : null;
+}
 
 /// 1.27 (Fotos de progreso en la nube, Pieza G): las
 /// fotos que el cliente decidió guardar EN LA NUBE,
@@ -209,39 +284,14 @@ class _SeccionFotosProgresoNubeState
   Uri get _uri => Uri.parse(
       '${AppConfig.supabaseUrl}/functions/v1/cliente-foto-progreso');
 
-  Future<List<Map<String, dynamic>>> _cargarReal() async {
-    // 1.28 (M4-A13/C-R1M4-H6): sin token no hay llamada que
-    // valga — es sesión vencida, no «sin conexión».
-    if ((AuthService().session?.accessToken ?? '').isEmpty) {
-      throw const _ErrorSesionFotos();
-    }
-    final r = await http
-        .post(
-          _uri,
-          headers: _cabeceras({
-            'x-accion': 'admin_listar',
-            'x-cliente-id': '${widget.clienteId}',
-          }),
-        )
-        .timeout(const Duration(seconds: 12));
-    if (r.statusCode == 401 || r.statusCode == 403) {
-      throw const _ErrorSesionFotos();
-    }
-    if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-    final j = jsonDecode(r.body);
-    if (j is! Map || j['ok'] != true) throw Exception('respuesta');
-    final fotos = j['fotos'];
-    // Yunque R4-M6-5: un 200 con el campo fotos corrupto o
-    // renombrado en el servidor es un fallo de CONTRATO,
-    // no «este cliente no tiene fotos»: se lanza y la
-    // sección pinta error con Reintentar, como el resto
-    // de fallos de esta misma función.
-    if (fotos is! List) throw Exception('respuesta');
-    return [
-      for (final f in fotos)
-        if (f is Map) Map<String, dynamic>.from(f),
-    ];
-  }
+  // 1.39 (G4): el listado real vive en la función de nivel
+  // superior cargarFotosProgresoNubeReal (la misma que la
+  // precarga de la ficha dispara al abrirse). Su contrato
+  // de éxito es el de siempre (M4-A13: sin token = sesión
+  // vencida; Yunque R4-M6-5: un 200 con el campo fotos
+  // corrupto es fallo de contrato, no «sin fotos»).
+  Future<List<Map<String, dynamic>>> _cargarReal() =>
+      cargarFotosProgresoNubeReal(widget.clienteId);
 
   Future<Uint8List?> _descargarReal(String fotoId) async {
     final r = await http
@@ -310,10 +360,30 @@ class _SeccionFotosProgresoNubeState
       _errorSesion = false;
     });
     try {
-      final fotos = await (widget.cargarFotos ?? _cargarReal)();
+      // 1.39 (G4): si la ficha precargó el listado al
+      // abrirse, se consume ESE vuelo en vez de llamar
+      // otra vez (los cargadores inyectados de tests
+      // mandan sobre la precarga).
+      final Future<List<Map<String, dynamic>>> futuroLista;
+      if (widget.cargarFotos != null) {
+        futuroLista = widget.cargarFotos!();
+      } else {
+        futuroLista =
+            PrecargaFotosProgreso.tomar(id) ?? _cargarReal();
+      }
+      final fotos = await futuroLista;
       if (!mounted || gen != _cargaGen || widget.clienteId != id) {
         return;
       }
+      // 1.39 (G4, fijación nº 3): SOLO con la lista cargada
+      // con éxito, la caché en disco purga la partición de
+      // ESTE cliente (los fotoId que ya no están). Un fallo
+      // de lista no purga nada, y ninguna otra partición se
+      // toca. En segundo plano: la sección no espera al disco.
+      unawaited(FotosProgresoCache.instance.purgarSegunLista(
+        id,
+        fotos.map((f) => f['id']?.toString() ?? ''),
+      ));
       setState(() {
         _fotos = fotos;
         _cargando = false;
@@ -362,6 +432,23 @@ class _SeccionFotosProgresoNubeState
   }
 
   Future<Uint8List?> _descargarConLimite(String fotoId) async {
+    // 1.39 (G4): segundo nivel en DISCO, antes de la red y
+    // sin consumir hueco del semáforo. La generación de la
+    // partición se captura AQUÍ, a la salida: si una purga
+    // (por lista o de logout) la sube mientras la descarga
+    // viaja, los bytes pintan esta vez pero NO aterrizan
+    // en disco ni quedan en la RAM de la sección.
+    final cacheDisco = FotosProgresoCache.instance;
+    final genSalida = cacheDisco.capturarGeneracion(widget.clienteId);
+    final deDisco =
+        await cacheDisco.leer(widget.clienteId, fotoId);
+    if (deDisco != null) {
+      if (_dispuesto) return null;
+      _falloEnMs.remove(fotoId);
+      _futuroFallo.remove(fotoId);
+      _guardarEnCache(fotoId, deDisco);
+      return deDisco;
+    }
     await _adquirirDescarga();
     try {
       if (_dispuesto) return null;
@@ -373,7 +460,12 @@ class _SeccionFotosProgresoNubeState
       } else {
         _falloEnMs.remove(fotoId);
         _futuroFallo.remove(fotoId);
-        _guardarEnCache(fotoId, bytes);
+        if (cacheDisco.generacionDe(widget.clienteId) ==
+            genSalida) {
+          _guardarEnCache(fotoId, bytes);
+          unawaited(cacheDisco.guardarSiVigente(
+              widget.clienteId, fotoId, bytes, genSalida));
+        }
         // 1.36 FICHA (136-208): ya NO se resuelve la
         // proporción por foto: cada resolución hacía
         // setState de toda la sección y las alturas
@@ -517,6 +609,11 @@ class _SeccionFotosProgresoNubeState
   /// Retira la foto de la vista y de todas las cachés
   /// (bytes, proporción, fallos y selección).
   void _borrarFotoLocal(String fotoId) {
+    // 1.39 (G4): también fuera de la caché en disco — la
+    // moderación la borró del servidor y no puede seguir
+    // sirviéndose desde el teléfono.
+    unawaited(FotosProgresoCache.instance
+        .borrarFoto(widget.clienteId, fotoId));
     setState(() {
       _fotos = [
         for (final f in _fotos)

@@ -1032,6 +1032,15 @@ class _FichaScreenState extends State<FichaScreen> {
     _scrollFicha.addListener(_alMoverScrollFicha);
     _scrollFicha2.addListener(_alMoverScrollFicha);
     _scrollFicha3.addListener(_alMoverScrollFicha);
+    // 1.39 (G4, adjudicación H1 nº 6): precarga del listado
+    // de fotos de progreso en la nube al abrir la ficha
+    // (solo dueño, como la sección): cuando la sección se
+    // monte, consume el resultado en vuelo en vez de
+    // esperar su propia llamada. Sin fotos o con fallo, la
+    // sección se comporta como siempre.
+    if (AuthService().isOwner) {
+      PrecargaFotosProgreso.precargar(widget.clienteId);
+    }
     _cargar();
   }
 
