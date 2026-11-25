@@ -32,6 +32,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' as http_io;
 import 'package:path_provider/path_provider.dart';
 
 import 'app_log.dart';
@@ -289,6 +290,43 @@ class FotoCache {
   final _memoria = <String, File>{};
   // Fix Luna 8: lock simple para evitar evicciones concurrentes.
   bool _evictando = false;
+
+  /// 1.39 (fluidez F-G6, adjudicación Hydrogen de superficies):
+  /// cliente HTTP PERSISTENTE de las descargas. Antes cada
+  /// descarga (y cada reintento tras 401) pagaba un cliente
+  /// nuevo — y con él el apretón de manos TCP+TLS completo
+  /// (0,6–1,8 s a 300–600 ms de RTT) — para bajar unos pocos
+  /// KB. El cliente no guarda sesión: las cabeceras (apikey y
+  /// Authorization) viajan POR PETICIÓN, así que reutilizarlo
+  /// no toca la semántica del reintento tras 401. idleTimeout
+  /// de 15 s: es el valor de fábrica de dart:io, el mismo con
+  /// el que el cliente persistente del motor de sync ya opera
+  /// en producción sobre la red de ETECSA (cuyos NAT cierran
+  /// los sockets ociosos a los 30–60 s); por encima de ese
+  /// umbral un socket reutilizado quedaría colgado hasta el
+  /// timeout de la descarga. Se cierra y anula en
+  /// [limpiarTodo] (ningún socket sobrevive al cierre de
+  /// sesión) y se descarta ante un SocketException (socket
+  /// half-open tras un cambio de celda): la siguiente descarga
+  /// lo recrea perezosamente.
+  http.Client? _clienteDescarga;
+
+  http.Client get _cliente =>
+      _clienteDescarga ??= http_io.IOClient(
+        HttpClient()
+          ..idleTimeout = const Duration(seconds: 15)
+          ..connectionTimeout = const Duration(seconds: 15),
+      );
+
+  void _descartarClienteDescarga() {
+    final c = _clienteDescarga;
+    _clienteDescarga = null;
+    if (c != null) {
+      try {
+        c.close();
+      } catch (_) {}
+    }
+  }
 
   /// 1.31: descargas de red en vuelo, por ruta (deduplicación:
   /// la ficha y la cola nunca descargan lo mismo a la vez).
@@ -680,7 +718,12 @@ class FotoCache {
     final generacionSalida = _generacionDe(storagePath);
     _fallo401.remove(storagePath);
     try {
-      Future<http.Response> pedir(String token) => http.get(
+      // F-G6: ambas llamadas (la inicial y el reintento tras
+      // 401) van por el cliente persistente de la caché; la
+      // cabecera Authorization se construye por petición, así
+      // que el reintento con el token nuevo reutiliza incluso
+      // la conexión caliente.
+      Future<http.Response> pedir(String token) => _cliente.get(
             Uri.parse('${AppConfig.supabaseUrl}/storage/v1/object/'
                 '${AppConfig.bucketFotos}/$storagePath'),
             headers: {
@@ -750,6 +793,12 @@ class FotoCache {
       await _aplicarLRU();
       return f;
     } catch (e) {
+      // F-G6: un SocketException delata un socket half-open
+      // en el pool (cambio de celda, corte de datos): el
+      // cliente persistente se descarta UNA vez y la próxima
+      // descarga lo recrea. El fallo en sí se trata como el
+      // fallo de descarga de siempre, sin reintentos en bucle.
+      if (e is SocketException) _descartarClienteDescarga();
       AppLog.error('fotos', 'cache_descarga',
           d: 'error descargando $storagePath: $e');
       return null;
@@ -799,6 +848,12 @@ class FotoCache {
   /// Solo toca el directorio de la caché (`fotos_cache`),
   /// nunca el de la cola de subida (`fotos/`).
   Future<void> limpiarTodo() async {
+    // F-G6: el cliente persistente se cierra con la sesión —
+    // ningún socket del pool sobrevive al cierre; la próxima
+    // sesión lo recrea perezosamente. Cerrar con descargas en
+    // vuelo es inocuo: sus resultados se descartan por
+    // generación (G12-02) como hasta ahora.
+    _descartarClienteDescarga();
     final rutas = <String>{
       ..._memoria.keys,
       ..._enVuelo.keys,
