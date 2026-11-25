@@ -29,6 +29,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:sqflite/sqflite.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import 'acceso_bloqueo.dart';
@@ -1683,7 +1684,23 @@ Map<String, dynamic> fusionarAjustesIntocables(
 }
 
 class SyncEngine {
-  SyncEngine._();
+  SyncEngine._() {
+    // 1.39 (Yunque Y-07): los barridos diferidos de E-2
+    // no sobreviven a la sesión que los armó. Al perderse
+    // la sesión — cierre deliberado o vencimiento, por
+    // cualquier ruta — se cancelan aquí, con el mismo
+    // enganche que PermisosEntrenador y AccesoAppCache
+    // usan para limpiarse solos al perderla. Sin Supabase
+    // inicializado (tests, isolates sin auth) la
+    // suscripción no nace y los barridos quedan como
+    // hasta ahora (se cancelan por la costura de test).
+    try {
+      Supabase.instance.client.auth.onAuthStateChange
+          .listen((d) {
+        if (d.session == null) cancelarBarridosDiferidos();
+      });
+    } catch (_) {}
+  }
   static final SyncEngine instance = SyncEngine._();
 
   /// Yunque de Sincronización (YS-3): tipos de op que mutan
@@ -6172,14 +6189,27 @@ class SyncEngine {
     );
   }
 
-  /// Costura de test (Fluidez E-2): cancela los barridos
-  /// diferidos armados (el singleton sobrevive a la suite).
-  @visibleForTesting
-  void cancelarBarridosDiferidosParaTest() {
+  /// 1.39 (Yunque Y-07): cancela los barridos diferidos
+  /// de E-2 que estén armados. La invoca la pérdida de
+  /// sesión (suscripción del constructor): un barrido es
+  /// una optimización de confirmación de LA sesión que
+  /// empujó; con la sesión muerta no marca nada
+  /// (triestado) y en el caso extremo consultaría los
+  /// UUID de la sesión anterior con el token del
+  /// siguiente usuario del teléfono. Cancelar sin nada
+  /// armado es un no-op.
+  void cancelarBarridosDiferidos() {
     _timerBarridoDiferido1?.cancel();
     _timerBarridoDiferido2?.cancel();
     _timerBarridoDiferido1 = null;
     _timerBarridoDiferido2 = null;
+  }
+
+  /// Costura de test (Fluidez E-2): cancela los barridos
+  /// diferidos armados (el singleton sobrevive a la suite).
+  @visibleForTesting
+  void cancelarBarridosDiferidosParaTest() {
+    cancelarBarridosDiferidos();
   }
 
   /// 1.39 (Fluidez E-3): consume la bandera de push rebotado
