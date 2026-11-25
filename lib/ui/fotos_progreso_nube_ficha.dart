@@ -438,15 +438,26 @@ class _SeccionFotosProgresoNubeState
     // (por lista o de logout) la sube mientras la descarga
     // viaja, los bytes pintan esta vez pero NO aterrizan
     // en disco ni quedan en la RAM de la sección.
+    // 1.39 (Yunque Y-04): el CLIENTE también se captura a
+    // la salida. didUpdateWidget limpia los futuros en
+    // curso pero no los cancela: al completar, comparar y
+    // escribir contra el widget.clienteId VIGENTE dejaba
+    // los bytes de A en la partición de B si las dos
+    // generaciones coincidían numéricamente (ambas 0 en
+    // una sesión fresca). La RAM de la sección solo se
+    // toca si la sección sigue siendo la del cliente de
+    // salida.
+    final clienteSalida = widget.clienteId;
     final cacheDisco = FotosProgresoCache.instance;
-    final genSalida = cacheDisco.capturarGeneracion(widget.clienteId);
-    final deDisco =
-        await cacheDisco.leer(widget.clienteId, fotoId);
+    final genSalida = cacheDisco.capturarGeneracion(clienteSalida);
+    final deDisco = await cacheDisco.leer(clienteSalida, fotoId);
     if (deDisco != null) {
       if (_dispuesto) return null;
       _falloEnMs.remove(fotoId);
       _futuroFallo.remove(fotoId);
-      _guardarEnCache(fotoId, deDisco);
+      if (widget.clienteId == clienteSalida) {
+        _guardarEnCache(fotoId, deDisco);
+      }
       return deDisco;
     }
     await _adquirirDescarga();
@@ -460,11 +471,13 @@ class _SeccionFotosProgresoNubeState
       } else {
         _falloEnMs.remove(fotoId);
         _futuroFallo.remove(fotoId);
-        if (cacheDisco.generacionDe(widget.clienteId) ==
+        if (cacheDisco.generacionDe(clienteSalida) ==
             genSalida) {
-          _guardarEnCache(fotoId, bytes);
+          if (widget.clienteId == clienteSalida) {
+            _guardarEnCache(fotoId, bytes);
+          }
           unawaited(cacheDisco.guardarSiVigente(
-              widget.clienteId, fotoId, bytes, genSalida));
+              clienteSalida, fotoId, bytes, genSalida));
         }
         // 1.36 FICHA (136-208): ya NO se resuelve la
         // proporción por foto: cada resolución hacía
