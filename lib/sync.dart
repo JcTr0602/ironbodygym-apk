@@ -8814,6 +8814,30 @@ class SyncEngine {
                 }
               }
             } catch (_) {}
+            // 1.39 (optimización sync, adjudicación N1 nº 18):
+            // conteos publicados por el servidor («total
+            // publicado» del Centro). La columna de la vista
+            // viva se llama `conteos` — la app pedía
+            // `conteos_espejo`, que NO existe: PostgREST
+            // respondía 400 en cada ciclo y la meta jamás se
+            // poblaba. Lectura SEPARADA y tolerante como la de
+            // actividad_serie (un 400 aquí no tumba la lectura
+            // de server_seq) y SOLO admin: la vista recorta
+            // `conteos` a NULL para no-admin, y la guarda
+            // ahorra el viaje. La meta local conserva su
+            // nombre histórico `conteos_espejo_publicados`.
+            try {
+              final rc = await _getAuth(Uri.parse(
+                  '$_base/rest/v1/sync_estado?id=eq.1'
+                  '&select=conteos'));
+              if (rc.statusCode == 200) {
+                final rowsC = jsonDecode(rc.body) as List;
+                if (rowsC.isNotEmpty && rowsC.first['conteos'] is Map) {
+                  await _db.setMeta('conteos_espejo_publicados',
+                      jsonEncode(rowsC.first['conteos']));
+                }
+              }
+            } catch (_) {}
           }
           // 1.28 (M1-A9/R3M1-F3): cast tolerante — con `as int?`
           // un server_seq como String/double lanzaba, el catch
@@ -8828,24 +8852,9 @@ class SyncEngine {
     } catch (e) {
       AppLog.error('sync', 'pull_estado_fallo', d: '$e');
     }
-    // 1.32 (O2F2S, M5-S preparado): conteos publicados por el
-    // servidor («total publicado» del Centro). Lectura
-    // SEPARADA y tolerante como la de actividad_serie: si la
-    // columna aún no existe en sync_estado, un 400 aquí NO
-    // debe tumbar la lectura de server_seq de arriba — el
-    // denominador simplemente no se ofrece.
-    try {
-      final rc = await _getAuth(Uri.parse(
-          '$_base/rest/v1/sync_estado?id=eq.1'
-          '&select=conteos_espejo'));
-      if (rc.statusCode == 200) {
-        final rowsC = jsonDecode(rc.body) as List;
-        if (rowsC.isNotEmpty && rowsC.first['conteos_espejo'] is Map) {
-          await _db.setMeta('conteos_espejo_publicados',
-              jsonEncode(rowsC.first['conteos_espejo']));
-        }
-      }
-    } catch (_) {}
+    // (La lectura de conteos publicados vive arriba, dentro de
+    // la guarda de admin junto a actividad_serie — 1.39,
+    // adjudicación N1 nº 18.)
 
     // 1.32 (O2F2S, adjudicación F-18): guarda de ops vivas
     // del commit por página — entidades con una op local

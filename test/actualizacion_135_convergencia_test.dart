@@ -137,9 +137,9 @@ class _ServidorFalso {
             {'actividad_serie': <dynamic>[]}
           ]);
         }
-        if (select.contains('conteos_espejo')) {
+        if (select.contains('conteos')) {
           return _responder(req, 200, [
-            {'conteos_espejo': <String, dynamic>{}}
+            {'conteos': <String, dynamic>{}}
           ]);
         }
         return _responder(req, 200, [
