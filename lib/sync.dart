@@ -5222,6 +5222,10 @@ class SyncEngine {
   Future<void> _limpiarMetasActividadNoAdmin() async {
     await _db.borrarMeta('sync_estado_actividad');
     await _db.borrarMeta('sync_estado_actividad_serie');
+    // 1.39 (G1, adjudicación N1 nº 6): el sello también se
+    // borra — si quedara, un admin posterior heredaría una
+    // compuerta cerrada sobre un feed que ya no está.
+    await _db.borrarMeta('sync_estado_actividad_seq');
   }
 
   /// 1.29 (Oleada 4): aplica la fila de sync_estado (ajustes,
@@ -8777,9 +8781,48 @@ class SyncEngine {
     // Argón (sync adaptativa, paso 4): escalera de páginas de
     // este pull (por sesión, no por tabla): arranca en 100.
     final escalera = EscaleraPaginas();
+    // 1.39 (G1 Piso A, adjudicación N1 nº 2/3/5): sello de
+    // actividad. Lectura SEPARADA y tolerante, nunca en el
+    // select principal: con un servidor sin la columna,
+    // PostgREST daría 400 y tumbaría server_seq/ajustes con
+    // él. 400, o 200 sin la clave o con NULL (el puente aún
+    // no lo publica), = comportamiento de hoy: el feed se
+    // pide en el select principal como siempre. Solo admin:
+    // el feed es solo del dueño.
+    int? selloActividadServidor;
+    var saltarActividad = false;
+    if (_esAdminSeguro) {
+      try {
+        final ra = await _getAuth(Uri.parse(
+            '$_base/rest/v1/sync_estado?id=eq.1'
+            '&select=actividad_seq'));
+        if (ra.statusCode == 200) {
+          final rowsA = jsonDecode(ra.body) as List;
+          if (rowsA.isNotEmpty) {
+            selloActividadServidor =
+                enteroTolerante(rowsA.first['actividad_seq']);
+          }
+        }
+      } catch (_) {}
+      if (selloActividadServidor != null) {
+        try {
+          final local = int.tryParse(
+              await _db.getMeta('sync_estado_actividad_seq') ?? '');
+          final feedGuardado =
+              await _db.getMeta('sync_estado_actividad');
+          // La compuerta exige además la meta de actividad
+          // presente y no vacía (nº 6): sin feed guardado no
+          // hay nada que saltar aunque los sellos coincidan.
+          saltarActividad = local == selloActividadServidor &&
+              feedGuardado != null &&
+              feedGuardado.isNotEmpty;
+        } catch (_) {}
+      }
+    }
     try {
       final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado?id=eq.1'
-          '&select=server_seq,ajustes,usuarios,actividad'));
+          '&select=server_seq,ajustes,usuarios'
+          '${saltarActividad ? '' : ',actividad'}'));
       // v1.2.9+47 (AppLog): estado del servidor.
       AppLog.info('sync', 'pull_estado', d: 'http=${r.statusCode}');
       if (r.statusCode == 200) {
@@ -8796,24 +8839,69 @@ class SyncEngine {
           // nunca el directorio.
           await aplicarEstadoServidor(
               Map<String, dynamic>.from(rows.first as Map));
+          // 1.39 (G1): el sello local avanza DESPUÉS de
+          // guardar el feed, y solo si el feed venía en la
+          // respuesta (la misma condición con la que la
+          // costura lo guarda). Se guarda el sello de la
+          // lectura previa: si el feed avanzó entre las dos
+          // lecturas, el próximo ciclo lo re-baja (una
+          // bajada de más, nunca una de menos).
+          if (!saltarActividad &&
+              selloActividadServidor != null &&
+              rows.first['actividad'] is List) {
+            try {
+              await _db.setMeta('sync_estado_actividad_seq',
+                  '$selloActividadServidor');
+            } catch (_) {}
+          }
           if (_esAdminSeguro) {
             // v1.4.1 (Pieza 7, D3): serie diaria agregada de 30 días.
             // La columna puede no existir aún en sync_estado (el select
             // la pide igual: PostgREST respondería 400 y el bloque
             // entero fallaría... por eso va en su PROPIA lectura).
-            try {
-              final rs = await _getAuth(Uri.parse(
-                  '$_base/rest/v1/sync_estado?id=eq.1'
-                  '&select=actividad_serie'));
-              if (rs.statusCode == 200) {
-                final rowsS = jsonDecode(rs.body) as List;
-                if (rowsS.isNotEmpty &&
-                    rowsS.first['actividad_serie'] is List) {
-                  await _db.setMeta('sync_estado_actividad_serie',
-                      jsonEncode(rowsS.first['actividad_serie']));
+            // 1.39 (G1, adjudicación N1 nº 4): la serie se pide
+            // si cambió el sello O si la última fecha guardada
+            // no es hoy (Habana) — la serie se mueve con el
+            // CALENDARIO aunque no haya actividad nueva (el
+            // puente la recalcula en cada downlink y la UI
+            // descarta la que no termina en hoy/ayer). Con el
+            // feed saltado el sello no cambió por definición;
+            // sin feed saltado se pide como hoy.
+            var pedirSerie = true;
+            if (saltarActividad) {
+              try {
+                final guardada =
+                    await _db.getMeta('sync_estado_actividad_serie');
+                var ultimaFecha = '';
+                if (guardada != null && guardada.isNotEmpty) {
+                  final lista = jsonDecode(guardada);
+                  if (lista is List &&
+                      lista.isNotEmpty &&
+                      lista.last is Map) {
+                    ultimaFecha =
+                        '${(lista.last as Map)['fecha'] ?? ''}';
+                  }
                 }
+                pedirSerie = ultimaFecha != hoyHabanaIso();
+              } catch (_) {
+                pedirSerie = true;
               }
-            } catch (_) {}
+            }
+            if (pedirSerie) {
+              try {
+                final rs = await _getAuth(Uri.parse(
+                    '$_base/rest/v1/sync_estado?id=eq.1'
+                    '&select=actividad_serie'));
+                if (rs.statusCode == 200) {
+                  final rowsS = jsonDecode(rs.body) as List;
+                  if (rowsS.isNotEmpty &&
+                      rowsS.first['actividad_serie'] is List) {
+                    await _db.setMeta('sync_estado_actividad_serie',
+                        jsonEncode(rowsS.first['actividad_serie']));
+                  }
+                }
+              } catch (_) {}
+            }
             // 1.39 (optimización sync, adjudicación N1 nº 18):
             // conteos publicados por el servidor («total
             // publicado» del Centro). La columna de la vista
