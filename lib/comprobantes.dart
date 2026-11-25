@@ -668,7 +668,11 @@ class ComprobantesService {
         // tipo) y el reclamo pasaría con cualquier lease ajeno
         // vigente. (Mismo defecto corregido en el lease de
         // fotos_cola, donde vivía desde SA-04.)
-        [leaseValor, DateTime.now().millisecondsSinceEpoch ~/ 1000],
+        // Yunque Y-06: el epoch nace de ahoraUtcReal(),
+        // como en el resto del subsistema de fotos —
+        // el reloj crudo está prohibido en lógica
+        // (estándar 2 de la casa).
+        [leaseValor, ahoraUtcReal().millisecondsSinceEpoch ~/ 1000],
       );
       if (reclamado != 1) {
         AppLog.aviso('comprobantes', 'worker_activo',
@@ -682,7 +686,7 @@ class ComprobantesService {
       // tope de 10 intentos en minutos. El epoch va como ENTERO
       // (regla de la casa: como texto, SQLite ordena por tipo y
       // la comparación sale siempre verdadera).
-      final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final ahoraEpoch = ahoraUtcReal().millisecondsSinceEpoch ~/ 1000;
       final filas = await db.query(
         'comprobantes_pago',
         where: "estado = 'pendiente' AND proximo_intento_en <= ?",
@@ -913,7 +917,8 @@ class ComprobantesService {
         {
           'intentos': intentos,
           'proximo_intento_en':
-              (DateTime.now().millisecondsSinceEpoch ~/ 1000) +
+              // Yunque Y-06: ahoraUtcReal(), como el lease.
+              (ahoraUtcReal().millisecondsSinceEpoch ~/ 1000) +
                   backoffComprobanteSegundos(intentos),
         },
         where: 'comprobante_uuid = ? AND generacion = ?',
