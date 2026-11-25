@@ -1119,6 +1119,33 @@ int topeSaltoWatermark({
   return destino > wmActual ? destino : wmActual;
 }
 
+/// 1.39 (G2, adjudicación N1 nº 16): desconfianza endurecida
+/// sobre el mapa `tablas_seq`. Si el server_seq avanzó desde
+/// lo último confirmado en este teléfono y NINGUNA tabla del
+/// dominio global (ni el entero auxiliar de las solo-admin
+/// en entrenadores) alcanza ese seq, el mapa no explica el
+/// avance — puede estar rancio para alguna tabla — y la
+/// compuerta se apaga entera este ciclo: se pide todo como
+/// hoy. Sustituye a la regla débil del diseño («dispara
+/// solo si ninguna tabla viene marcada»), que enterraba
+/// filas en cambios multi-tabla. Pura: testeable sin motor.
+bool desconfiarDelMapaTablas({
+  required int serverSeq,
+  required int serverSeqLocal,
+  required Map<String, int> mapa,
+  required int? adminSeqMax,
+  required Set<String> clavesGlobales,
+}) {
+  if (serverSeq <= serverSeqLocal) return false;
+  var maximo = adminSeqMax ?? 0;
+  for (final e in mapa.entries) {
+    if (clavesGlobales.contains(e.key) && e.value > maximo) {
+      maximo = e.value;
+    }
+  }
+  return maximo < serverSeq;
+}
+
 /// 1.23 PL-7 (banco de pruebas, 2026-11-03): ¿la respuesta de una
 /// página del pull es utilizable? 200 = la página cubre todo el
 /// resultado; 206 = página parcial VÁLIDA: PostgREST la devuelve
@@ -5268,6 +5295,103 @@ class SyncEngine {
     }
   }
 
+  /// 1.39 (G2, adjudicación N1): lectura SEPARADA y tolerante
+  /// del mapa `tablas_seq` de la vista (MAX(sync_seq) vivo
+  /// por tabla, autoridad Postgres: la función
+  /// sync_tablas_seq() + el subconjunto de secuencia propia
+  /// calculado al vuelo por la vista). Devuelve el mapa por
+  /// nombre de tabla de Supabase y, para no-admin, el entero
+  /// auxiliar `__admin_seq_max` ya extraído del mapa. null si
+  /// el servidor no lo expone (400: la columna no existe) o
+  /// la fila no lo trae (el puente aún no lo publica): sin
+  /// mapa, TODO se comporta como hoy.
+  Future<({Map<String, int> mapa, int? adminSeqMax})?>
+      _leerMapaTablasSeq() async {
+    try {
+      final r = await _getAuth(Uri.parse(
+          '$_base/rest/v1/sync_estado?id=eq.1&select=tablas_seq'));
+      if (r.statusCode != 200) return null;
+      final rows = jsonDecode(r.body) as List;
+      if (rows.isEmpty) return null;
+      final crudo = rows.first['tablas_seq'];
+      if (crudo is! Map) return null;
+      final mapa = <String, int>{};
+      int? adminSeqMax;
+      for (final e in crudo.entries) {
+        final v = enteroTolerante(e.value);
+        if (v == null) continue;
+        if (e.key == '__admin_seq_max') {
+          adminSeqMax = v;
+        } else {
+          mapa['${e.key}'] = v;
+        }
+      }
+      return (mapa: mapa, adminSeqMax: adminSeqMax);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 1.39 (G2, adjudicación N1 nº 14): ¿puede la compuerta
+  /// saltar [tabla] en esta pasada? Solo si el mapa dice que
+  /// no hay nada más nuevo que el cursor Y ninguna excepción
+  /// aplica. Las excepciones mandan sobre el mapa:
+  /// - secuencia propia (su seq es otro dominio: H-02);
+  /// - reseteada o en purga en esta corrida;
+  /// - `wm_err_<t>` o `wm_sinverificar_<t>` no vacíos;
+  /// - `forzar_redescarga_<t> == '1'`.
+  /// Tabla AUSENTE del mapa: solo se salta con cursor 0 y
+  /// cero filas locales (con cursor o filas, no se salta:
+  /// no cegar F-8 ni los olvidos tipo A-01). Y con cursor 0
+  /// y servidor en 0, si el espejo guarda filas CONFIRMADAS
+  /// tampoco se salta (guarda tipo F-7: que la pasada normal
+  /// juzgue con su maquinaria H-02/F-7).
+  Future<bool> _tablaSaltableG2(
+    String tabla,
+    String supTabla,
+    int cursor, {
+    required Map<String, int> mapa,
+    required Set<String> tablasReseteadas,
+    required Set<String> tablasPurga,
+  }) async {
+    if (tablasConSecuenciaPropia.contains(tabla)) return false;
+    if (tablasReseteadas.contains(tabla) ||
+        tablasPurga.contains(tabla)) {
+      return false;
+    }
+    try {
+      final err = await _db.getMeta('wm_err_$tabla');
+      if (err != null && err.isNotEmpty) return false;
+      final sinVer = await _db.getMeta('wm_sinverificar_$tabla');
+      if (sinVer != null && sinVer.isNotEmpty) return false;
+      if (await _db.getMeta('forzar_redescarga_$tabla') == '1') {
+        return false;
+      }
+    } catch (_) {
+      return false;
+    }
+    final seqMapa = mapa[supTabla];
+    if (seqMapa == null) {
+      if (cursor > 0) return false;
+      try {
+        return await _db.contar(tabla) == 0;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (seqMapa > cursor) return false;
+    if (cursor == 0 && seqMapa == 0) {
+      try {
+        if (await _db.contarMirrorConfirmadas(tabla) > 0) {
+          return false;
+        }
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// H-08 (1.23): purga de transición por rol, UNA sola vez
   /// (meta `migracion_h08_rol_v123`). Los teléfonos de entrenador
   /// que ya corren la app traen en su espejo datos que con el
@@ -8773,6 +8897,16 @@ class SyncEngine {
     } catch (_) {}
     // ajustes + server_seq (para verificación de sincronización)
     int? serverSeq;
+    // 1.39 (G2, adjudicación N1 nº 16): el server_seq que este
+    // teléfono ya tenía confirmado ANTES de esta lectura — la
+    // desconfianza endurecida del mapa lo compara contra el
+    // que llega. Se captura antes de que el bloque de estado
+    // sobrescriba la meta.
+    var serverSeqLocalPrevio = 0;
+    try {
+      serverSeqLocalPrevio =
+          int.tryParse(await _db.getMeta('server_seq') ?? '') ?? 0;
+    } catch (_) {}
     // Argón (sync adaptativa, paso 2a): fecha del servidor de la
     // última página exitosa del pull. Se captura en el bucle
     // principal y en el de borrados; el bloque de cierre la usa
@@ -8826,6 +8960,12 @@ class SyncEngine {
       // v1.2.9+47 (AppLog): estado del servidor.
       AppLog.info('sync', 'pull_estado', d: 'http=${r.statusCode}');
       if (r.statusCode == 200) {
+        // 1.39 (G2, adjudicación N1 nº 15): la hora del
+        // servidor también se captura de ESTA respuesta —
+        // hasta hoy solo se tomaba de las páginas de tablas
+        // y de borrados, y un ciclo que salta tablas podía
+        // quedarse sin hora remota y caer a la del equipo.
+        ultimoDateHdr ??= r.headers['date'];
         final rows = jsonDecode(r.body) as List;
         if (rows.isNotEmpty) {
           // 1.29 (Oleada 4): ajustes + directorio + actividad,
@@ -9058,6 +9198,35 @@ class SyncEngine {
       'espejo_entregas_efectivo_usd': 'sync_entregas_efectivo_usd',
       'espejo_recordatorio_config': 'sync_recordatorio_config',
     };
+    // 1.39 (G2, adjudicación N1): mapa de secuencias por
+    // tabla (autoridad Postgres) y desconfianza endurecida.
+    // Sin mapa (servidor viejo) o con desconfianza, la
+    // compuerta queda apagada y el bucle pide todo como hoy.
+    Map<String, int>? mapaTablasSeq;
+    var desconfiarG2 = false;
+    if (serverSeq != null) {
+      final lecturaMapa = await _leerMapaTablasSeq();
+      if (lecturaMapa != null) {
+        mapaTablasSeq = lecturaMapa.mapa;
+        desconfiarG2 = desconfiarDelMapaTablas(
+          serverSeq: serverSeq,
+          serverSeqLocal: serverSeqLocalPrevio,
+          mapa: lecturaMapa.mapa,
+          adminSeqMax: lecturaMapa.adminSeqMax,
+          clavesGlobales: {
+            ...supTablas.values,
+            'sync_borrados',
+            'sync_gympedia_borrados',
+            'sync_guia_borrados',
+          },
+        );
+        if (desconfiarG2) {
+          AppLog.aviso('sync', 'pull_g2_desconfianza',
+              d: 'serverSeq=$serverSeq local=$serverSeqLocalPrevio: '
+                  'el mapa no explica el avance; se pide todo');
+        }
+      }
+    }
     var ti = 0;
     // 1.31: tablas que el corte del arranque dejó sin
     // intentar (el cierre no les estampa «ok»: no se sabe).
@@ -9110,6 +9279,36 @@ class SyncEngine {
         // en 0 sin haber bajado nada (y el mínimo global caía
         // a 0 acusando un sync que nunca ocurrió).
         cursor = 0;
+      }
+      // 1.39 (G2, adjudicación N1 nº 13-15): compuerta por
+      // tabla. Si el mapa (autoridad Postgres, calculado al
+      // leer) dice que la tabla no tiene nada más nuevo que
+      // el cursor local y ninguna excepción aplica, la tabla
+      // se SALTA: su wm avanza a serverSeq (sin ese avance,
+      // cicloCompleto no cerraría nunca — nº 13) y el diario
+      // la anota sinCambios, jamás noIntentada (nº 15). Las
+      // de secuencia propia y los borrados NUNCA se saltan
+      // ni avanzan a serverSeq (invariante H-02).
+      if (mapaTablasSeq != null &&
+          !desconfiarG2 &&
+          serverSeq != null &&
+          await _tablaSaltableG2(tabla, supTabla, cursor,
+              mapa: mapaTablasSeq,
+              tablasReseteadas: tablasReseteadas,
+              tablasPurga: tablasPurga)) {
+        if (cursor < serverSeq) {
+          await _db.setWatermarkTabla(tabla, serverSeq);
+        }
+        if (_diarioCorridaId != null) {
+          final acum = _diarioTablas.putIfAbsent(
+              tabla, () => AcumTablaDiario());
+          acum.wmAntes ??= cursor;
+          acum.wmDespues = serverSeq;
+          acum.estado = EstadoTablaDiario.sinCambios;
+        }
+        AppLog.info('sync', 'pull_tabla_saltada_g2',
+            d: '$tabla wm=$cursor seqMapa=${mapaTablasSeq[supTabla]}');
+        continue;
       }
       var pageWm = cursor;
       var tablaMax = cursor;
