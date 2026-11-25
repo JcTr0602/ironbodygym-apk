@@ -5993,6 +5993,56 @@ class SyncEngine {
     return true;
   }
 
+  /// 1.39 (Fluidez E-1, adjudicación Neon F-G1): ¿una op de la
+  /// lista de envío entra en la verificación del Paso 1 de
+  /// [_uploadOps]? Solo las que tienen historia de envío
+  /// (intentos > 0 o marca de enviada): para una op que NUNCA
+  /// salió, la verificación solo puede decir «el servidor no la
+  /// conoce» — su propio desenlace — y cuesta 1 RTT antes de que
+  /// el cobro salga. Si un POST anterior sí llegó (muerte del
+  /// proceso entre el POST y el marcado local), el reenvío es
+  /// idempotente por op_uuid (on_conflict ignore-duplicates en
+  /// la subida y applied_ops en el puente): no hay doble
+  /// aplicación posible.
+  static bool opEntraEnVerificacionPaso1(Map<String, dynamic> op) =>
+      ((op['intentos'] as num?)?.toInt() ?? 0) > 0 ||
+      op['enviada_ts'] != null;
+
+  /// 1.39 (Fluidez E-1): la lista EXACTA de UUIDs que el Paso 1
+  /// de [_uploadOps] verifica: las ops de envío con historia y
+  /// SIEMPRE las candidatas al destrabe F-10 (su degradación a
+  /// 'pendiente' espera a esta confirmación: sin ella, una op
+  /// que el servidor ya aplicó quedaría cancelable en el
+  /// teléfono).
+  static List<String> uuidsVerificacionPaso1(
+          List<Map<String, dynamic>> ops,
+          List<Map<String, dynamic>> candidatas) =>
+      [
+        for (final o in ops)
+          if (opEntraEnVerificacionPaso1(o)) o['op_uuid'] as String,
+        for (final o in candidatas) o['op_uuid'] as String,
+      ];
+
+  /// 1.39 (Fluidez E-2, adjudicación Neon F-G1, pura y probada):
+  /// ¿el desenlace del push es el CASO LIMPIO que sustituye el
+  /// barrido inmediato del Paso 3 por los barridos diferidos de
+  /// 25/65 s? Exige envío aceptado, sin 'enviada' previas, sin
+  /// ambigüedad y sin fallo inequívoco: el barrido inmediato
+  /// tras un POST limpio solo puede ver las ops «en vuelo»
+  /// (el puente aplica en su propia cadencia), pero con
+  /// previas, ambigüedad o aborto es la red de seguridad
+  /// F-10/S1.7 y queda intacto.
+  static bool confirmacionDiferidaTrasPush({
+    required bool habiaEnviadas,
+    required bool algunEnvioAceptado,
+    required bool resultadoAmbiguo,
+    required bool falloInequivoco,
+  }) =>
+      algunEnvioAceptado &&
+      !habiaEnviadas &&
+      !resultadoAmbiguo &&
+      !falloInequivoco;
+
   /// Yunque de Sincronización (YS-1, pura y probada): qué hacer
   /// con una op cuyo POST de subida devolvió [statusCode] con
   /// [cuerpo] de respuesta. Es la tabla que blinda la familia
@@ -6402,14 +6452,16 @@ class SyncEngine {
     // idempotente por op_uuid. (F-10: las CANDIDATAS al
     // destrabe entran en esta misma verificación y su
     // degradación espera a su resultado.)
+    // 1.39 (Fluidez E-1): la verificación solo pregunta por las
+    // ops con historia de envío y por las candidatas — ver
+    // uuidsVerificacionPaso1. Una op nunca enviada no gasta el
+    // RTT: su desenlace aquí sería siempre «se envía».
     final porEnviar = <Map<String, dynamic>>[];
     Map<String, ResultadoOpServidor> estados = {};
     var verificacionOk = true;
     try {
-      estados = await _resultadosOpsBatch([
-        for (final o in ops) o['op_uuid'] as String,
-        for (final o in candidatasReset) o['op_uuid'] as String,
-      ]);
+      estados = await _resultadosOpsBatch(
+          uuidsVerificacionPaso1(ops, candidatasReset));
     } catch (e) {
       verificacionOk = false;
       debugPrint('WARN verificación batch falló, se reenvía todo: $e');
