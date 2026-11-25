@@ -10061,6 +10061,15 @@ class SyncEngine {
           // transacción se hace batch insert + actualización del watermark.
           // Si la página falla, no se avanza el cursor y se reintenta limpio.
           final opsPagina = <Map<String, dynamic>>[];
+          // 1.39 (fluidez F-G4): filas EQUIVALENTES de la
+          // página (eco canónico: difieren como texto, no en
+          // valores). No se reescriben, pero su sync_seq se
+          // repone DENTRO del commit de esta página — en la
+          // ruta de lote nadie escribía el seq por fila, y
+          // sin reponerlo una fila optimista nacida con seq 0
+          // quedaría invisible para el manifiesto y las
+          // purgas para siempre.
+          final equivalentesPagina = <Map<String, dynamic>>[];
           var paginaMax = pageWm;
           // S3 (panel 1.15, decisión A de Jc): menor seq de la
           // página que quedó SIN verificar (fallo en la 1ª o 2ª
@@ -10242,6 +10251,15 @@ class SyncEngine {
               contarEnDetallePull(porTabla, tabla);
             } else {
               sinCambios++;
+              // 1.39 (fluidez F-G4): la fila equivalente
+              // cuenta como sin_cambio (su métrica en
+              // sync_corrida_tablas) y NO pasa por la fusión
+              // F-18 — equivalencia significa que las llaves
+              // que F-18 protege ya coinciden en valor — pero
+              // su sync_seq se repone en el commit de abajo.
+              if (verif['equivalente'] == true) {
+                equivalentesPagina.add({'id': p['id'], 'seq': seqP});
+              }
             }
           }
           // S3 (decisión A de Jc): topar el marcador al último
@@ -10260,7 +10278,9 @@ class SyncEngine {
             paginaMax = topePaginaSeguro(paginaMax, pageWm, minSinVerificar);
           }
           // Commit atómico: filas + watermark de la página juntos.
-          if (opsPagina.isNotEmpty || paginaMax > pageWm) {
+          if (opsPagina.isNotEmpty ||
+              equivalentesPagina.isNotEmpty ||
+              paginaMax > pageWm) {
             final d = await _db.db;
             await d.transaction((txn) async {
               final batch = txn.batch();
@@ -10291,6 +10311,18 @@ class SyncEngine {
               }
               // noResult: true evita instanciar objetos en memoria (Gemini).
               await batch.commit(noResult: true);
+              // 1.39 (fluidez F-G4): reposición del sync_seq
+              // de las filas equivalentes, en ESTE commit de
+              // página (ni antes ni en otra pasada: la fila y
+              // la marca avanzan juntas). La guarda
+              // `sync_seq < ?` hace la reposición monótona:
+              // jamás retrocede un seq ya confirmado.
+              for (final eq in equivalentesPagina) {
+                await txn.rawUpdate(
+                    'UPDATE $tabla SET sync_seq = ? '
+                    'WHERE id = ? AND sync_seq < ?',
+                    [eq['seq'], eq['id'], eq['seq']]);
+              }
               // 1.39 (Argón M4B-04): la página reescribió el
               // espejo: el memo de conteo legible de la tabla
               // queda invalidado.

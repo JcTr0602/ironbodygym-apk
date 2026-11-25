@@ -4682,6 +4682,91 @@ class LocalDb {
 
   /// v1.2.5 (D20): retorna true si la fila cambió (insertada o distinta),
   /// false si ya era idéntica (para métricas honestas).
+  /// 1.39 (fluidez F-G4, adjudicación Hydrogen de superficies
+  /// §3): equivalencia CANÓNICA entre la fila guardada y la
+  /// que baja del servidor. La comparación de cadena cruda
+  /// declaraba «cambio» el eco de la PROPIA escritura por
+  /// tres mecanismos que no son cambios: (1) las filas
+  /// nacidas localmente se serializan en el orden de
+  /// inserción de Dart, no en el de jsonb; (2) el `data`
+  /// local lleva marcas efímeras que el servidor nunca
+  /// publica; (3) el render de tipos difiere (2000.0 local
+  /// contra 2000 en jsonb). Equivalente significa: mismos
+  /// valores de negocio tras decodificar ambos mapas,
+  /// descartando SOLO las marcas efímeras adjudicadas y
+  /// normalizando tipos (100 == 100.0, true == 1,
+  /// ausente == null, la convención de borrado de
+  /// [updateMirrorBasico]).
+  ///
+  /// Lista de exclusión adjudicada, por tabla — y SOLO
+  /// estas: `ultimo_pago_op_uuid` (clientes) y `foto_local`
+  /// (clientes y suplementos). FUERA a propósito:
+  /// `anulado` (estado de negocio de la fusión F-18:
+  /// descartarlo podría dejar una anulación optimista
+  /// pegada para siempre), `actualizada_en`/`updated_at`
+  /// (claves DEL SERVIDOR con rol de desempate de
+  /// versiones) y `sync_seq` (nunca vive dentro de `data`).
+  /// Todo lo demás se compara por valor: un `pagado_hasta`
+  /// o un `monto` recalculado por el servidor NUNCA sale
+  /// equivalente.
+  static bool _sonDatosEspejoEquivalentes(
+      String tabla, String oldJson, String nuevoJson) {
+    if (oldJson == nuevoJson) return true;
+    Object? viejo;
+    Object? nuevo;
+    try {
+      viejo = jsonDecode(oldJson);
+      nuevo = jsonDecode(nuevoJson);
+    } catch (_) {
+      return false;
+    }
+    if (viejo is! Map<String, dynamic> ||
+        nuevo is! Map<String, dynamic>) {
+      return false;
+    }
+    final efimeras = switch (tabla) {
+      'clientes' => const {'ultimo_pago_op_uuid', 'foto_local'},
+      'suplementos' => const {'foto_local'},
+      _ => const <String>{},
+    };
+    return _mapasEspejoEquivalentes(viejo, nuevo, efimeras);
+  }
+
+  static bool _mapasEspejoEquivalentes(Map<String, dynamic> a,
+      Map<String, dynamic> b, Set<String> excluir) {
+    final claves = <String>{...a.keys, ...b.keys};
+    for (final k in claves) {
+      if (excluir.contains(k)) continue;
+      // Ausente == null: la clave que falta y la que viaja
+      // en null son la misma fila.
+      if (!_valoresEspejoEquivalentes(a[k], b[k])) return false;
+    }
+    return true;
+  }
+
+  static bool _valoresEspejoEquivalentes(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return a == null && b == null;
+    // true == 1 / false == 0: representaciones SQLite/jsonb
+    // del mismo campo (en Dart, true == 1 es falso).
+    if (a is bool && b is num) return (a ? 1 : 0) == b;
+    if (a is num && b is bool) return a == (b ? 1 : 0);
+    if (a is num && b is num) return a == b; // 100 == 100.0
+    if (a is Map<String, dynamic> && b is Map<String, dynamic>) {
+      // Las exclusiones son solo de la RAÍZ de la fila: lo
+      // anidado se compara entero.
+      return _mapasEspejoEquivalentes(a, b, const <String>{});
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_valoresEspejoEquivalentes(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
   Future<bool> upsertMirror(
       String tabla, int id, Map<String, dynamic> data, int syncSeq) async {
     final d = await db;
@@ -4708,6 +4793,21 @@ class LocalDb {
         : ((previas.first['sync_seq'] as num?)?.toInt() ?? 0);
     final seqEfectivo = syncSeq > seqGuardado ? syncSeq : seqGuardado;
     if (previas.isNotEmpty && previas.first['data'] == nuevoJson) {
+      if (syncSeq > seqGuardado) {
+        await d.update(tabla, {'sync_seq': syncSeq},
+            where: 'id=?', whereArgs: [id]);
+      }
+      return false;
+    }
+    // 1.39 (fluidez F-G4): equivalencia canónica — el eco
+    // de la propia escritura no reescribe la fila (ni
+    // columnas derivadas, ni FTS, ni invalidación de foto:
+    // foto_storage coincide en valor); solo se repone el
+    // sync_seq si el entrante es mayor, como en el camino
+    // «sin cambio» exacto de arriba.
+    if (previas.isNotEmpty &&
+        _sonDatosEspejoEquivalentes(
+            tabla, previas.first['data'] as String, nuevoJson)) {
       if (syncSeq > seqGuardado) {
         await d.update(tabla, {'sync_seq': syncSeq},
             where: 'id=?', whereArgs: [id]);
@@ -4800,15 +4900,26 @@ class LocalDb {
   }
 
   /// v1.2.7 (Paso 1 Gemini): verifica si una fila mirror cambiaría,
-  /// sin escribir. Devuelve {'cambio': bool, 'oldFoto': String?}.
+  /// sin escribir. Devuelve {'cambio': bool, 'equivalente': bool,
+  /// 'oldFoto': String?}.
   /// oldFoto se captura AQUÍ (antes del batch) porque después del
   /// replace la fila ya tiene los datos nuevos (fix revisión Gemini).
+  /// 1.39 (fluidez F-G4): tercer estado EQUIVALENTE — la fila
+  /// difiere como texto pero no en valores (eco de la propia
+  /// escritura, ver [_sonDatosEspejoEquivalentes]): cambio=false
+  /// Y equivalente=true, para que el motor la distinga del «sin
+  /// cambio» exacto y reponga su sync_seq dentro del commit de
+  /// la página (una fila optimista con seq 0 cuyo eco se saltara
+  /// sin reponer el seq quedaría invisible para el manifiesto
+  /// y las purgas para siempre).
   Future<Map<String, dynamic>> verificarCambioMirror(
       String tabla, dynamic id, String nuevoJson) async {
     final d = await db;
     final rows = await d.query(tabla,
         columns: ['data'], where: 'id=?', whereArgs: [id], limit: 1);
-    if (rows.isEmpty) return {'cambio': true, 'oldFoto': null};
+    if (rows.isEmpty) {
+      return {'cambio': true, 'equivalente': false, 'oldFoto': null};
+    }
     final oldJson = rows.first['data'] as String;
     String? oldFoto;
     // v1.3.3: también capturar oldFoto para 'suplementos' (ambos usan
@@ -4819,13 +4930,23 @@ class LocalDb {
         oldFoto = oldMap['foto_storage'] as String?;
       } catch (_) {}
     }
-    return {'cambio': oldJson != nuevoJson, 'oldFoto': oldFoto};
+    if (oldJson == nuevoJson) {
+      return {'cambio': false, 'equivalente': false, 'oldFoto': oldFoto};
+    }
+    final equivalente =
+        _sonDatosEspejoEquivalentes(tabla, oldJson, nuevoJson);
+    return {
+      'cambio': !equivalente,
+      'equivalente': equivalente,
+      'oldFoto': oldFoto,
+    };
   }
 
   /// Argón (sync adaptativa, paso 2b, 2026-10-27): variante en lote
   /// de [verificarCambioMirror]: una sola consulta por página en
   /// vez de una por fila. Semántica idéntica: para cada par
-  /// ({'id', 'dataJson'}) devuelve {'cambio': bool, 'oldFoto': String?};
+  /// ({'id', 'dataJson'}) devuelve {'cambio': bool,
+  /// 'equivalente': bool, 'oldFoto': String?};
   /// los ids ausentes dan cambio=true y oldFoto=null; oldFoto solo
   /// se extrae para 'clientes' y 'suplementos'. No escribe nada: la
   /// consulta corre antes del batch de la página, igual que las
@@ -4851,7 +4972,7 @@ class LocalDb {
       final nuevoJson = p['dataJson'] as String;
       final oldJson = porId[id];
       if (oldJson == null) {
-        resultado[id] = {'cambio': true, 'oldFoto': null};
+        resultado[id] = {'cambio': true, 'equivalente': false, 'oldFoto': null};
         continue;
       }
       String? oldFoto;
@@ -4861,7 +4982,23 @@ class LocalDb {
           oldFoto = oldMap['foto_storage'] as String?;
         } catch (_) {}
       }
-      resultado[id] = {'cambio': oldJson != nuevoJson, 'oldFoto': oldFoto};
+      if (oldJson == nuevoJson) {
+        resultado[id] = {
+          'cambio': false,
+          'equivalente': false,
+          'oldFoto': oldFoto,
+        };
+        continue;
+      }
+      // 1.39 (fluidez F-G4): el tercer estado viaja también
+      // en la ruta de lote — misma semántica que la suelta.
+      final equivalente =
+          _sonDatosEspejoEquivalentes(tabla, oldJson, nuevoJson);
+      resultado[id] = {
+        'cambio': !equivalente,
+        'equivalente': equivalente,
+        'oldFoto': oldFoto,
+      };
     }
     return resultado;
   }
@@ -4997,6 +5134,18 @@ class LocalDb {
         ? 0
         : ((rows.first['sync_seq'] as num?)?.toInt() ?? 0);
     if (rows.isNotEmpty && rows.first['data'] == nuevoJson) {
+      if (syncSeq > seqGuardado) {
+        await d.update(tabla, {'sync_seq': syncSeq},
+            where: 'id=?', whereArgs: [id]);
+      }
+      return false;
+    }
+    // 1.39 (fluidez F-G4): equivalencia canónica, como en
+    // upsertMirror — el eco no reescribe la fila; solo se
+    // repone el sync_seq si el entrante es mayor.
+    if (rows.isNotEmpty &&
+        _sonDatosEspejoEquivalentes(
+            tabla, rows.first['data'] as String, nuevoJson)) {
       if (syncSeq > seqGuardado) {
         await d.update(tabla, {'sync_seq': syncSeq},
             where: 'id=?', whereArgs: [id]);
