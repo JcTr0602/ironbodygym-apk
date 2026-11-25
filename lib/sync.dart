@@ -1965,6 +1965,41 @@ class SyncEngine {
   /// Vive en memoria durante la sesión (no persiste).
   final _loteAdaptativo = LoteAdaptativo();
 
+  /// 1.39 (Fluidez E-2, adjudicación Neon F-G1): barridos de
+  /// confirmación DIFERIDOS tras un push limpio. El barrido
+  /// inmediato del Paso 3 corre ~0 s tras el POST y el puente
+  /// aplica en su propia cadencia (sleep 55): en el caso limpio
+  /// solo puede ver las ops «en vuelo». Dos barridos a 25 s y
+  /// 65 s (coalescidos: cada push limpio re-arma) confirman al
+  /// emisor sin esperar al pull de 2 min. Son una optimización,
+  /// no un mecanismo de corrección: si el proceso muere antes,
+  /// el pull/run de siempre barre las 'enviada' que queden.
+  Timer? _timerBarridoDiferido1;
+  Timer? _timerBarridoDiferido2;
+
+  /// Duraciones de los barridos diferidos de E-2 (adjudicación:
+  /// dos barridos, 25 s y 65 s — con el puente actual, uno solo
+  /// a 12–15 s caería antes de que el puente despierte en la
+  /// mayoría de los cobros aislados).
+  static const duracionBarridoDiferido1 = Duration(seconds: 25);
+  static const duracionBarridoDiferido2 = Duration(seconds: 65);
+
+  /// 1.39 (Fluidez E-3, adjudicación Neon F-G2): un push en
+  /// segundo plano que rebota contra el candado ya no se
+  /// pierde. Si el candado es de ESTE isolate, la bandera se
+  /// consume al soltarlo (finally de [_conLock]) y el push se
+  /// re-dispara a los 200 ms como corrida independiente; si es
+  /// de OTRO isolate (WorkManager/FGS), un único temporizador
+  /// de 20 s reintenta hasta 3 veces, y solo si hay ops
+  /// reclamables de verdad.
+  bool _pushPendienteTrasLock = false;
+  Timer? _timerReintentoLockExterno;
+  int _intentosReintentoLockExterno = 0;
+
+  /// Cadencia y tope del reintento cross-isolate de E-3.
+  static const duracionReintentoLockExterno = Duration(seconds: 20);
+  static const maxIntentosReintentoLockExterno = 3;
+
   /// v1.3.4 Ítem 1 (Argón): ¿existe el RPC
   /// `op_aplicada_con_resultado_batch`? null = aún no probado; en 404 se
   /// fija a false y se usa el GET en lote directamente (Opción B).
@@ -6072,6 +6107,189 @@ class SyncEngine {
     return Decision4xxPush.bumpTransitorio;
   }
 
+  /// 1.39 (Fluidez E-2): arma (o re-arma) los dos barridos
+  /// diferidos tras un push limpio. Coalescido: un push limpio
+  /// nuevo cancela los temporizadores anteriores. Cada disparo
+  /// corre [barridoSiHayEnviadas]: si un pull/run ya confirmó
+  /// las ops, no quedan 'enviada' y el barrido es un no-op sin
+  /// red. El barrido NO escribe la meta `server_seq` al alza ni
+  /// toca `_doPullConfirmacion` (guarda G3 nº 21 intacta): solo
+  /// aplica estados de ops vía [barridoConfirmacion].
+  void _armarBarridosDiferidosConfirmacion() {
+    _armarBarridosDiferidos(
+      accion: () async {
+        await barridoSiHayEnviadas();
+      },
+      primero: duracionBarridoDiferido1,
+      segundo: duracionBarridoDiferido2,
+    );
+  }
+
+  void _armarBarridosDiferidos({
+    required Future<void> Function() accion,
+    required Duration primero,
+    required Duration segundo,
+  }) {
+    _timerBarridoDiferido1?.cancel();
+    _timerBarridoDiferido2?.cancel();
+    Future<void> disparar() async {
+      try {
+        await accion();
+      } catch (_) {
+        // Silencioso por diseño: el barrido diferido es una
+        // optimización de confirmación; si falla, las ops
+        // quedan 'enviada' y el pull/run de siempre las
+        // confirma por su cauce.
+      }
+    }
+
+    _timerBarridoDiferido1 = Timer(primero, () => unawaited(disparar()));
+    _timerBarridoDiferido2 = Timer(segundo, () => unawaited(disparar()));
+  }
+
+  /// Costura de test (Fluidez E-2): arma los barridos diferidos
+  /// con una acción inyectable y las duraciones de producción.
+  @visibleForTesting
+  void armarBarridosDiferidosParaTest(Future<void> Function() accion) {
+    _armarBarridosDiferidos(
+      accion: accion,
+      primero: duracionBarridoDiferido1,
+      segundo: duracionBarridoDiferido2,
+    );
+  }
+
+  /// Costura de test (Fluidez E-2): cancela los barridos
+  /// diferidos armados (el singleton sobrevive a la suite).
+  @visibleForTesting
+  void cancelarBarridosDiferidosParaTest() {
+    _timerBarridoDiferido1?.cancel();
+    _timerBarridoDiferido2?.cancel();
+    _timerBarridoDiferido1 = null;
+    _timerBarridoDiferido2 = null;
+  }
+
+  /// 1.39 (Fluidez E-3): consume la bandera de push rebotado
+  /// contra el candado de este isolate. La llama el finally de
+  /// [_conLock] con el candado YA liberado: el push encadenado
+  /// nace como corrida `solo_push` independiente (nunca dentro
+  /// de la corrida que soltó: contaminaría su tipo, su
+  /// contrato de resultado y sus presupuestos). Devuelve si
+  /// había bandera. Los rebotes repetidos se coalescen en la
+  /// propia bandera (un bool): diez rebotes arman un solo push.
+  bool _consumirPushPendienteTrasLock() {
+    if (!_pushPendienteTrasLock) return false;
+    _pushPendienteTrasLock = false;
+    Timer(const Duration(milliseconds: 200), pushEnSegundoPlano);
+    return true;
+  }
+
+  /// 1.39 (Fluidez E-3): desenlace de un push en segundo plano
+  /// que NO corrió. `enCurso` con una corrida propia en vuelo
+  /// → bandera (el finally de [_conLock] la consume al soltar);
+  /// `enCurso` sin corrida propia → el candado lo tiene otro
+  /// isolate: temporizador externo. `sinSesion` → nada: sin
+  /// sesión no hay nada que reintentar. (El motivo `enCurso`
+  /// también nace de las barreras de mantenimiento/purga con
+  /// `_running == false`: el temporizador externo las trata
+  /// como rebote cross-isolate, inocuo por su tope ×3 y porque
+  /// al disparar exige reclamables reales.)
+  void _alRebotarPushEnSegundoPlano(SyncMotivoNoCorrio motivo) {
+    if (motivo != SyncMotivoNoCorrio.enCurso) return;
+    if (_running) {
+      _pushPendienteTrasLock = true;
+    } else {
+      _armarReintentoLockExterno();
+    }
+  }
+
+  void _armarReintentoLockExterno() {
+    if (_timerReintentoLockExterno != null) return;
+    if (_intentosReintentoLockExterno >=
+        maxIntentosReintentoLockExterno) {
+      return;
+    }
+    _timerReintentoLockExterno = Timer(duracionReintentoLockExterno,
+        () {
+      _timerReintentoLockExterno = null;
+      unawaited(_dispararReintentoLockExterno());
+    });
+  }
+
+  /// El temporizador externo solo empuja si AHORA hay ops
+  /// reclamables de verdad (el predicado exacto de
+  /// [LocalDb.hayOpsReclamablesAhora], espejo de
+  /// `pendientesParaEnvio`): una op en su ventana de Deshacer o
+  /// en backoff NO dispara nada — con el conteo crudo
+  /// `porSubir`, la red encadenaría un push completo tras cada
+  /// rebote y cada pull (trampa verificada en la adjudicación).
+  Future<void> _dispararReintentoLockExterno() async {
+    _intentosReintentoLockExterno++;
+    try {
+      String? uid;
+      try {
+        uid = _auth.userId;
+      } catch (_) {}
+      if (await _db.hayOpsReclamablesAhora(uid)) {
+        pushEnSegundoPlano();
+      }
+    } catch (_) {
+      // Silencioso: el reintento es una red de seguridad, no
+      // una corrida; el ciclo programado de siempre sigue.
+    }
+  }
+
+  /// Costura de test (Fluidez E-3): registra un rebote como lo
+  /// haría [pushEnSegundoPlano] con el resultado ya conocido.
+  @visibleForTesting
+  void registrarRebotePushParaTest(SyncMotivoNoCorrio motivo) =>
+      _alRebotarPushEnSegundoPlano(motivo);
+
+  /// Costura de test (Fluidez E-3): fija si hay una corrida en
+  /// vuelo en este isolate, para simular el rebote intra-isolate
+  /// sin montar una corrida real.
+  @visibleForTesting
+  set corriendoParaTest(bool v) => _running = v;
+
+  /// Costura de test (Fluidez E-3).
+  @visibleForTesting
+  bool get pushPendienteTrasLockParaTest => _pushPendienteTrasLock;
+
+  /// Costura de test (Fluidez E-3).
+  @visibleForTesting
+  bool get reintentoLockExternoArmadoParaTest =>
+      _timerReintentoLockExterno != null;
+
+  /// Costura de test (Fluidez E-3).
+  @visibleForTesting
+  int get intentosReintentoLockExternoParaTest =>
+      _intentosReintentoLockExterno;
+
+  /// Costura de test (Fluidez E-3): consume la bandera como el
+  /// finally de [_conLock].
+  @visibleForTesting
+  bool consumirPushPendienteTrasLockParaTest() =>
+      _consumirPushPendienteTrasLock();
+
+  /// Costura de test (Fluidez E-3): dispara ya el reintento
+  /// externo (sin esperar los 20 s) y cancela su temporizador.
+  @visibleForTesting
+  Future<void> dispararReintentoLockExternoParaTest() async {
+    _timerReintentoLockExterno?.cancel();
+    _timerReintentoLockExterno = null;
+    await _dispararReintentoLockExterno();
+  }
+
+  /// Costura de test (Fluidez E-3): deja la maquinaria de
+  /// reintentos como nueva entre casos (el singleton
+  /// sobrevive a la suite).
+  @visibleForTesting
+  void limpiarReintentosPushParaTest() {
+    _pushPendienteTrasLock = false;
+    _timerReintentoLockExterno?.cancel();
+    _timerReintentoLockExterno = null;
+    _intentosReintentoLockExterno = 0;
+  }
+
   /// 1.15 (caso c): verificación silenciosa del pull — solo barre
   /// cuando existen ops que salieron alguna vez. Ops 'pendiente'
   /// que nunca salieron o 'error' NO disparan el barrido (no hay
@@ -6707,19 +6925,40 @@ class SyncEngine {
     // sin red.
     // 1.15 (S1.7): el barrido se omite SOLO tras fallos inequívocos
     // sin ops previamente enviadas; en cualquier otro caso corre.
+    // 1.39 (Fluidez E-2): en el CASO LIMPIO (envío aceptado, sin
+    // enviadas previas, sin ambigüedad ni fallo inequívoco) el
+    // barrido inmediato se SUSTITUYE por los diferidos de 25/65 s:
+    // el inmediato solo puede ver las ops «en vuelo» porque el
+    // puente aplica en su propia cadencia. En cualquier otro
+    // desenlace el inmediato queda intacto (red F-10/S1.7).
+    // La decisión es POR LLAMADA: el segundo _uploadOps de
+    // _doPush (el de las ops de vinculación de fotos) ve las
+    // recién enviadas como «previas» y conserva su barrido
+    // inmediato de siempre — que a su vez solo las verá «en
+    // vuelo» si el puente aún no aplicó; la confirmación que
+    // caza el ✓ es la de los diferidos.
     if (debeBarrerTrasPush(
       habiaEnviadas: habiaEnviadas,
       algunEnvioAceptado: algunEnvioAceptado,
       resultadoAmbiguo: resultadoAmbiguo,
       falloInequivoco: falloInequivoco,
     )) {
-      // 1.32 (F-25): también antes del barrido de
-      // confirmación — es el tramo largo que quedaba sin
-      // punto de control tras los lotes.
-      _exigirLockVivo();
-      final barrido = await barridoConfirmacion();
-      aplicadas += barrido.confirmadas;
-      uuids.addAll(barrido.uuids);
+      if (confirmacionDiferidaTrasPush(
+        habiaEnviadas: habiaEnviadas,
+        algunEnvioAceptado: algunEnvioAceptado,
+        resultadoAmbiguo: resultadoAmbiguo,
+        falloInequivoco: falloInequivoco,
+      )) {
+        _armarBarridosDiferidosConfirmacion();
+      } else {
+        // 1.32 (F-25): también antes del barrido de
+        // confirmación — es el tramo largo que quedaba sin
+        // punto de control tras los lotes.
+        _exigirLockVivo();
+        final barrido = await barridoConfirmacion();
+        aplicadas += barrido.confirmadas;
+        uuids.addAll(barrido.uuids);
+      }
     }
     // Argón B1: marcar tipos y comentarios como synced tras push.
     if (aplicadas > 0) {

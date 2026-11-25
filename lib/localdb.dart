@@ -12763,6 +12763,40 @@ class LocalDb {
             'rowid ASC');
   }
 
+  /// 1.39 (Fluidez E-3, adjudicación Neon F-G2): ¿hay AHORA al
+  /// menos una op reclamable por el push normal? Es la MISMA
+  /// WHERE de [pendientesParaEnvio] sin forzar (estado
+  /// pendiente/error, `proximo_reintento` vencido o nulo — la
+  /// ventana de Deshacer del cobro y los backoffs dejan la op
+  /// NO reclamable — y autor propio o sin autor) con LIMIT 1:
+  /// coste local despreciable, cero red.
+  ///
+  /// Es el ÚNICO disparador válido de las redes de reintento
+  /// de E-3. El conteo crudo de [conteoPendientesSync]
+  /// (`por_subir`) NO sirve: cuenta TODA op 'pendiente' sin
+  /// filtrar `proximo_reintento`, y con él una op retenida
+  /// encadenaría un push completo tras cada rebote/pull.
+  Future<bool> hayOpsReclamablesAhora(String? userId) async {
+    final d = await db;
+    // Mismo instante que pendientesParaEnvio (epoch real vía
+    // DateTime.now(): es un instante, no una fecha de negocio).
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final where = StringBuffer("estado IN ('pendiente','error')"
+        ' AND (proximo_reintento IS NULL OR '
+        "CAST(strftime('%s', proximo_reintento) AS INTEGER) <= ?)");
+    final args = <dynamic>[ahoraEpoch];
+    if (userId != null) {
+      where.write(' AND (user_id = ? OR user_id IS NULL)');
+      args.add(userId);
+    }
+    final r = await d.query('ops_queue',
+        columns: ['op_uuid'],
+        where: where.toString(),
+        whereArgs: args,
+        limit: 1);
+    return r.isNotEmpty;
+  }
+
   /// v1.3.4 Ítem 5 (Argón): incluye 'enviada' — una op enviada pero no
   /// confirmada sigue en vuelo y usando la red; las fotos no deben
   /// competir con ella (Regla de Hierro de fotos_cola). NO incluye
