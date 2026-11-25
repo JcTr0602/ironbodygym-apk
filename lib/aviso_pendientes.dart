@@ -104,11 +104,18 @@ class AvisoPendientesSync {
         // se llevaba el único aviso de «quedó algo sin subir».
         // Si programar falla, la marca SOBREVIVE para el
         // próximo primer plano y el fallo queda en bitácora.
+        // 1.39 (Yunque Y-03): plural real según la cantidad
+        // (verbo y nombre), como ya hace avisoFrescura en
+        // plantilla_mensaje.dart — fuera el «operación(es)»
+        // perezoso y el «Quedaron 1».
+        final cantidad = n > 0 ? n : propios;
         try {
           await _canal.invokeMethod('programar', {
             'id': _claveAviso,
             'titulo': 'Sincronización pendiente',
-            'texto': 'Quedaron ${n > 0 ? n : propios} operación(es) '
+            'texto': '${cantidad == 1 ? 'Quedó' : 'Quedaron'} '
+                '$cantidad '
+                '${cantidad == 1 ? 'operación' : 'operaciones'} '
                 'sin subir por falta de conexión. Abre la app con '
                 'internet y se envían solas.',
             'epochMillis': destino.millisecondsSinceEpoch,
