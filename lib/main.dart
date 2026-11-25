@@ -470,11 +470,38 @@ class _IronBodyAppState extends State<IronBodyApp>
 
   void _iniciarTimers() {
     _pullTimer ??= Timer.periodic(const Duration(minutes: 2), (_) {
-      if (_auth.loggedIn) SyncEngine.instance.pull();
+      if (_auth.loggedIn) unawaited(_pullPeriodicoConRed());
     });
     _pushTimer ??= Timer.periodic(const Duration(minutes: 60), (_) {
       if (_auth.loggedIn) unawaited(_pushHorarioSiHayTrabajo());
     });
+  }
+
+  /// 1.39 (Fluidez E-3, adjudicación Neon F-G2): el pull del
+  /// temporizador, con su red de seguridad. El pull NUNCA sube
+  /// ops (su contrato no se toca); al terminar, si corrió y
+  /// AHORA hay ops reclamables de verdad (el predicado exacto
+  /// de LocalDb.hayOpsReclamablesAhora — jamás el conteo crudo
+  /// `porSubir`, que cuenta también las retenidas por la
+  /// ventana de Deshacer o por backoff), se encadena un push en
+  /// segundo plano como corrida independiente, FUERA del
+  /// candado del pull. Así, una op encolada durante el pull no
+  /// espera a otra acción del usuario ni al push horario.
+  Future<void> _pullPeriodicoConRed() async {
+    try {
+      final res = await SyncEngine.instance.pull();
+      if (!res.corrio) return;
+      String? uid;
+      try {
+        uid = _auth.userId;
+      } catch (_) {}
+      if (await LocalDb.instance.hayOpsReclamablesAhora(uid)) {
+        SyncEngine.instance.pushEnSegundoPlano();
+      }
+    } catch (_) {
+      // El pull ya dejó su rastro (AppLog + meta de error);
+      // la red no añade ruido ni puede tumbar el temporizador.
+    }
   }
 
   /// 1.39 (G3, adjudicación N1 nº 23): salida temprana del

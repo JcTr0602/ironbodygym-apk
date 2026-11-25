@@ -4486,6 +4486,10 @@ class SyncEngine {
       latido.cancel();
       _running = false;
       await _db.liberarSyncLock(owner);
+      // 1.39 (Fluidez E-3): con el candado YA liberado, un push
+      // en segundo plano que rebotó contra ESTA corrida se
+      // re-dispara (a 200 ms) como corrida independiente.
+      _consumirPushPendienteTrasLock();
     }
   }
 
@@ -4504,7 +4508,17 @@ class SyncEngine {
   void pushEnSegundoPlano() {
     unawaited(() async {
       try {
-        await push();
+        final res = await push();
+        if (res.corrio) {
+          // 1.39 (Fluidez E-3): un push que SÍ corre resetea el
+          // contador de reintentos cross-isolate.
+          _intentosReintentoLockExterno = 0;
+        } else if (res.motivoNoCorrio != null) {
+          // 1.39 (Fluidez E-3): el rebote ya no se descarta en
+          // silencio — se reintenta en breve por su vía (ver
+          // _alRebotarPushEnSegundoPlano).
+          _alRebotarPushEnSegundoPlano(res.motivoNoCorrio!);
+        }
       } catch (_) {
         // Consumido a propósito (política del método): la cola
         // conserva las ops y el sync reintenta por sus vías.
