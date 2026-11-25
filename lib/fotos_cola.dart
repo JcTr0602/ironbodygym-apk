@@ -964,7 +964,9 @@ class FotosColaService {
       if (!tieneIds && fotoOpUuid != null && fotoOpUuid.isNotEmpty) {
         final opPadre = await db.query(
           'ops_queue',
-          columns: ['estado'],
+          // Yunque Y-05: creada_ts alimenta la escalera
+          // del diferimiento con el padre en 'error'.
+          columns: ['estado', 'creada_ts'],
           where: "op_uuid = ? AND tipo NOT IN ('foto', 'foto_suplemento')",
           whereArgs: [fotoOpUuid],
           limit: 1,
@@ -1051,13 +1053,47 @@ class FotosColaService {
             // 'enviada' la Regla de Hierro corta el ciclo
             // antes de llegar aquí — la rama sola no
             // cubriría esos estados.
+            // 1.39 (Yunque Y-05): con el padre en 'error'
+            // EXENTO de la puerta (dormido en su backoff o
+            // envenenado), el ciclo NO se corta y el +2 min
+            // fijo se reprogramaba tal cual: despertar →
+            // push completo → nuevo diferimiento, ~700
+            // despertares en 24 h. En ese caso el
+            // diferimiento CRECE con la edad del padre —
+            // la misma vara del vencimiento T1 (creada_ts
+            // del padre; respaldo: el creado_en de la
+            // fila), medida en instante real como manda
+            // M4B-10 — igual que el backoff de red de este
+            // servicio crece con los intentos. Con los
+            // demás estados el +2 min queda tal cual: son
+            // esperas que se resuelven en minutos. La foto
+            // acaba subiendo igual (el despertador T3
+            // apunta a su vencimiento) y el vencimiento
+            // T1 de las 24 h no se mueve.
+            var esperaCandado = const Duration(minutes: 2);
+            if (estadoPadre == 'error') {
+              final creadaPadre = DateTime.tryParse(
+                      '${opPadre.first['creada_ts'] ?? ''}') ??
+                  DateTime.tryParse('${f['creado_en'] ?? ''}');
+              final edadPadre = creadaPadre == null
+                  ? Duration.zero
+                  : ahoraUtcReal().difference(creadaPadre);
+              esperaCandado =
+                  edadPadre < const Duration(minutes: 30)
+                      ? const Duration(minutes: 2)
+                      : edadPadre < const Duration(hours: 2)
+                          ? const Duration(minutes: 10)
+                          : edadPadre < const Duration(hours: 8)
+                              ? const Duration(minutes: 30)
+                              : const Duration(hours: 1);
+            }
             debugPrint(
                 '[Fotos] Lock: el op $fotoOpUuid está en $estadoPadre, la foto espera.');
             await db.update(
               'fotos_cola',
               {
-                'proximo_intento_en': isoHabana(
-                    ahoraHabana().add(const Duration(minutes: 2))),
+                'proximo_intento_en':
+                    isoHabana(ahoraHabana().add(esperaCandado)),
                 'actualizado_en': isoHabana(ahoraHabana()),
               },
               where: 'id = ?',
