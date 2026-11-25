@@ -473,8 +473,51 @@ class _IronBodyAppState extends State<IronBodyApp>
       if (_auth.loggedIn) SyncEngine.instance.pull();
     });
     _pushTimer ??= Timer.periodic(const Duration(minutes: 60), (_) {
-      if (_auth.loggedIn) SyncEngine.instance.push();
+      if (_auth.loggedIn) unawaited(_pushHorarioSiHayTrabajo());
     });
+  }
+
+  /// 1.39 (G3, adjudicación N1 nº 23): salida temprana del
+  /// push horario. Si no hay NADA que subir en ninguna cola
+  /// (ops por subir/con error/esperando confirmación, fotos
+  /// reclamables, comprobantes, fotos de incidencias) y el
+  /// último error no es de la pierna de subida, el push ni
+  /// se intenta: el ciclo horario dejaba de quemar red y
+  /// candado cada hora sin trabajo. La comprobación vive
+  /// AQUÍ, en el temporizador — NUNCA dentro de push()
+  /// (SYNC-03: push() corre siempre su ciclo; sus colas
+  /// secundarias — barrido de confirmación, fotos,
+  /// comprobantes, fotos de incidencias — dependen de ello).
+  /// Ante cualquier duda del chequeo, se empuja igual.
+  Future<void> _pushHorarioSiHayTrabajo() async {
+    try {
+      String? uid;
+      try {
+        uid = _auth.userId;
+      } catch (_) {}
+      final conteo =
+          await LocalDb.instance.conteoPendientesSync(uid);
+      final pierna = await LocalDb.instance
+          .getMeta('last_sync_error_pierna');
+      var hayTrabajo = conteo.porSubir > 0 ||
+          conteo.conError > 0 ||
+          conteo.esperandoConfirmacion > 0 ||
+          pierna == 'subida';
+      if (!hayTrabajo) {
+        hayTrabajo = await FotosColaService.instance
+                    .contarPendientesReclamables() >
+                0 ||
+            await LocalDb.instance.contarComprobantesPendientes() >
+                0 ||
+            await LocalDb.instance
+                    .contarFotosIncidenciasPendientes() >
+                0;
+      }
+      if (!hayTrabajo) return;
+    } catch (_) {
+      // El chequeo jamás bloquea un push dudoso.
+    }
+    await SyncEngine.instance.push();
   }
 
   void _detenerTimers() {

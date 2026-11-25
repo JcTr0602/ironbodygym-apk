@@ -4497,6 +4497,14 @@ class SyncEngine {
   Future<SyncResultado> push({
     bool desdeForeground = false,
     bool esperarIncidencias = false,
+    // 1.39 (G3, adjudicación N1): con false (el nuevo
+    // comportamiento del ciclo horario), tras la subida
+    // corre la confirmación LIGERA (_doPullConfirmacion)
+    // en vez del pull completo. Los llamadores que
+    // necesitan el espejo ajeno al instante (cierres de
+    // turno y flujos críticos) piden pullCompleto: true y
+    // conservan el comportamiento de hoy, intacto.
+    bool pullCompleto = false,
   }) async {
     // Sello de Argón: el arranque del FGS va AQUÍ, al inicio y
     // antes del candado — nunca en la capa de BD. El gancho
@@ -4550,8 +4558,12 @@ class SyncEngine {
       // del mismo ciclo verificado.
       var pullVerificado = false;
       try {
-        bajados =
-            await _doPull(silencioso: true, corte: cortePushPull);
+        // 1.39 (G3): pull completo solo si el llamador lo
+        // pidió; si no, confirmación ligera (estado +
+        // borrados/incidencias marcados por la compuerta).
+        bajados = pullCompleto
+            ? await _doPull(silencioso: true, corte: cortePushPull)
+            : await _doPullConfirmacion(corte: cortePushPull);
         // G#39 (Hy4): «verificado» exige el server_seq
         // confirmado EN ESTA corrida, el mismo estándar
         // positivo de run()/cicloCompleto — un pull que
@@ -4582,7 +4594,19 @@ class SyncEngine {
       // error NO se limpia y el gancho de éxito no suena.
       // 1.32 (F-6): y solo si el pull del ciclo se verificó.
       if (_ultimoPushLimpio && pullVerificado) {
-        await _limpiarErrorCorrida();
+        // 1.39 (G3, adjudicación N1 nº 22): con confirmación
+        // ligera la limpieza es SOLO por pierna (subida/
+        // sesión) — la limpieza total de hoy borraba también
+        // un error de BAJADA vigente que la confirmación
+        // ligera no verificó (regresión F-6 confirmada por
+        // Neon). Con pullCompleto, la limpieza total de
+        // siempre.
+        if (pullCompleto) {
+          await _limpiarErrorCorrida();
+        } else {
+          await _limpiarErrorCorridaSiPierna(
+              const {'subida', 'sesion'});
+        }
       } else if (!_ultimoPushLimpio && pullVerificado) {
         // Fase 1 (SYNC-03): el push SUCIO QUE NO LANZA (ops
         // golpeadas, o la cola de fotos/comprobantes fallando
@@ -5622,6 +5646,94 @@ class SyncEngine {
   /// mantenimiento tras un push; el usuario no pidió ver el proceso).
   /// v1.8.0 (Frente 5): devuelve las filas aplicadas en ESTA
   /// corrida (mismo conteo que alimentaba last_downloaded).
+  /// 1.39 (G3, adjudicación N1 nº 21/22/24): confirmación
+  /// LIGERA tras el push — sustituye al pull completo que
+  /// push() hacía en cada ciclo horario. Lee el estado con
+  /// el select ligero `server_seq,ajustes,usuarios` (sin
+  /// `actividad`, desde el día 1, sin depender de G1),
+  /// aplica ajustes y directorio por la costura de siempre
+  /// y fija `_serverSeqConfirmadoEnCorrida` en memoria
+  /// (estándar G#39 intacto), pero NO escribe la meta
+  /// `server_seq` al alza: esa meta solo la avanzan pull()/
+  /// run() junto con los watermarks (la afirmación contraria
+  /// del diseño era FALSA: el cartel de novedades se juzga
+  /// serverSeq > watermarkMinimo, y subir la meta sin bajar
+  /// las tablas lo apagaría sin haber bajado nada).
+  ///
+  /// Borrados e incidencias SOLO si la compuerta de G2 los
+  /// marca (su seq del mapa supera el cursor local):
+  /// - incidencias: corren sus 4 bajadas dedicadas, como en
+  ///   el alcance de sincronizarScope;
+  /// - borrados (las 3 claves): su bajada vive dentro de
+  ///   _download, sin método propio — si alguna se movió,
+  ///   la confirmación ESCALA al pull completo de hoy
+  ///   (las lápidas no se negocian por un atajo nuevo).
+  /// Sin mapa (servidor viejo) no se marca nada: la
+  /// confirmación es solo el estado, y el pull de los 2 min
+  /// cubre el resto como hoy.
+  ///
+  /// Declarado (nº 24): una op puede quedar `enviada` hasta
+  /// el próximo pull() (≤2 min), porque _syncOpStatus solo
+  /// corre al cierre de _download.
+  Future<int> _doPullConfirmacion({CorteManifiesto? corte}) async {
+    if (!await _jwtVigente()) {
+      // Mismo juicio que _download: transporte ≠ sesión
+      // muerta (F-5); sesión muerta = marca y cero.
+      if (_jwtFalloFueTransporte) {
+        throw StateError(
+            'Sin conexión para confirmar la sesión; se reintenta luego');
+      }
+      _sinSesionEnCorrida = true;
+      _serverSeqConfirmadoEnCorrida = null;
+      return 0;
+    }
+    int? seqConfirmado;
+    final r = await _getAuth(Uri.parse('$_base/rest/v1/sync_estado'
+        '?id=eq.1&select=server_seq,ajustes,usuarios'));
+    if (r.statusCode == 200) {
+      final rows = jsonDecode(r.body) as List;
+      if (rows.isNotEmpty) {
+        final fila = Map<String, dynamic>.from(rows.first as Map);
+        await aplicarEstadoServidor(fila);
+        seqConfirmado = enteroTolerante(fila['server_seq']);
+      }
+    }
+    _serverSeqConfirmadoEnCorrida =
+        (seqConfirmado != null && seqConfirmado > 0)
+            ? seqConfirmado
+            : null;
+    if (_serverSeqConfirmadoEnCorrida == null) return 0;
+    // Compuerta de borrados e incidencias.
+    final lecturaMapa = await _leerMapaTablasSeq();
+    if (lecturaMapa == null) return 0;
+    final mapa = lecturaMapa.mapa;
+    Future<bool> marcada(String claveSup, String tablaLocal) async {
+      final enMapa = mapa[claveSup];
+      if (enMapa == null) return false;
+      return enMapa > await _db.getWatermarkTabla(tablaLocal);
+    }
+
+    if (await marcada('sync_borrados', 'borrados') ||
+        await marcada('sync_gympedia_borrados', 'gympedia_borrados') ||
+        await marcada('sync_guia_borrados', 'guia_borrados')) {
+      // Las lápidas se movieron: pull completo, como hoy.
+      return _doPull(silencioso: true, corte: corte);
+    }
+    var bajados = 0;
+    if (await marcada('sync_incidencias_tipos', 'incidencias_tipos') ||
+        await marcada('sync_incidencias', 'incidencias') ||
+        await marcada(
+            'sync_incidencias_comentarios', 'incidencias_comentarios') ||
+        await marcada('sync_incidencias_fotos', 'incidencias_fotos')) {
+      if (corte != null && corte.agotado) return 0;
+      bajados += await _pullTiposIncidencia();
+      bajados += await _pullIncidencias();
+      bajados += await _pullIncidenciasComentarios();
+      bajados += await _pullIncidenciasFotos();
+    }
+    return bajados;
+  }
+
   Future<int> _doPull(
       {bool silencioso = false, CorteManifiesto? corte}) async {
     // v1.2.9+47 (AppLog): instrumentación del pull.
