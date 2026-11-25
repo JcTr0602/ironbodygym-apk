@@ -378,6 +378,14 @@ class AuthService {
   /// su purga, como siempre.
   Future<void> retirarSesionLocal() async {
     AccesoAppCache.instance.limpiar();
+    // 1.39 (Yunque Y-01): el vencimiento también purga las
+    // cachés de fotos, con la misma regla del cierre
+    // deliberado (ver _limpiarCachesFotosAlSalir): la BD y
+    // las ops sin subir quedan intactas — eso es lo que
+    // esta ruta protege —, pero las fotos ya vistas de
+    // clientes (incluidas las de protegidos) no quedan en
+    // disco para el siguiente usuario del teléfono.
+    await _limpiarCachesFotosAlSalir();
     await _c.auth.signOut(scope: SignOutScope.local);
   }
 
@@ -901,28 +909,10 @@ class AuthService {
     // purga falle y el cierre continúe, no quedan permisos
     // viejos en memoria para la siguiente sesión.
     AccesoAppCache.instance.limpiar();
-    // 1.39 (G12-05, privacidad): la caché de fotos también
-    // se limpia en el cierre — disco y memoria. Las fotos
-    // vistas por el dueño (incluidas las de protegidos) no
-    // quedan para el entrenador que entre después en este
-    // teléfono. Con su propia red: un fallo aquí nunca
-    // bloquea la salida (criterio H-B1 de este método).
-    try {
-      await FotoCache.instance.limpiarTodo();
-    } catch (e) {
-      AppLog.error('auth', 'limpieza_cache_fotos_fallo', d: '$e');
-    }
-    // 1.39 (G4, adjudicación H1 nº 5): la caché en disco de
-    // las fotos de progreso de la ficha se purga en el
-    // MISMO punto — son fotos de clientes vistas por el
-    // dueño y no quedan para la siguiente sesión. Jamás se
-    // engancha a _sesionVencidaEncadenada: una renovación
-    // automática no es un cierre y no debe vaciarla.
-    try {
-      await FotosProgresoCache.instance.limpiarTodo();
-    } catch (e) {
-      AppLog.error('auth', 'limpieza_cache_progreso_fallo', d: '$e');
-    }
+    // 1.39 (G12-05 + G4): las cachés de fotos se purgan en
+    // el cierre — limpieza común con el vencimiento en
+    // _limpiarCachesFotosAlSalir (Yunque Y-01).
+    await _limpiarCachesFotosAlSalir();
     // v1.3.1 (M3): purgar datos sensibles antes de cerrar sesión.
     // 1.36 H-B1 (136-458): si la purga falla, el cierre de
     // sesión se ejecuta IGUAL — el fallo queda registrado,
@@ -975,6 +965,33 @@ class AuthService {
       } catch (e2) {
         AppLog.error('auth', 'signout_local_fallo', d: '$e2');
       }
+    }
+  }
+
+  /// 1.39 (G12-05, privacidad; Yunque Y-01): limpieza COMÚN
+  /// de las cachés de fotos en las dos salidas de sesión —
+  /// el cierre deliberado ([signOut]) y el vencimiento
+  /// ([retirarSesionLocal]). Disco y memoria: las fotos
+  /// vistas por el dueño (incluidas las de protegidos) no
+  /// quedan para el entrenador que entre después en este
+  /// teléfono. Cada purga va con su propia red: un fallo
+  /// aquí nunca bloquea la salida (criterio H-B1 de
+  /// signOut). La caché de progreso (G4, adjudicación H1
+  /// nº 5) se purga en el MISMO punto — son fotos de
+  /// clientes vistas por el dueño y no quedan para la
+  /// siguiente sesión. Jamás se engancha a
+  /// _sesionVencidaEncadenada: una renovación automática
+  /// no es un cierre y no debe vaciarla.
+  Future<void> _limpiarCachesFotosAlSalir() async {
+    try {
+      await FotoCache.instance.limpiarTodo();
+    } catch (e) {
+      AppLog.error('auth', 'limpieza_cache_fotos_fallo', d: '$e');
+    }
+    try {
+      await FotosProgresoCache.instance.limpiarTodo();
+    } catch (e) {
+      AppLog.error('auth', 'limpieza_cache_progreso_fallo', d: '$e');
     }
   }
 }
