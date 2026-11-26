@@ -1844,7 +1844,14 @@ class _TarjetaSuplemento extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadio.lg),
           child: Material(
             type: MaterialType.transparency,
-            child: Row(
+            // E1-G3: el Row con stretch vive en la lista
+            // (alto sin cota): sin la cota intrínseca el
+            // layout revienta en debug («BoxConstraints
+            // forces an infinite height», UI130-18) — el
+            // mismo patrón que el Par Operativo de la
+            // principal.
+            child: IntrinsicHeight(
+              child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Zona del cuerpo: foto + datos → detalle.
@@ -1924,6 +1931,7 @@ class _TarjetaSuplemento extends StatelessWidget {
                   child: Center(child: _botonVender(expandido: false)),
                 ),
               ],
+              ),
             ),
           ),
         ),

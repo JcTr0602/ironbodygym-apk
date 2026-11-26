@@ -71,7 +71,8 @@ void main() {
     final r = recibo(adelantos: 3000, deuda: 1000);
     expect(r, contains('Adelantos del mes: -3.000 CUP'));
     expect(r, contains('Deuda arrastrada: -1.000 CUP'));
-    expect(r, contains('NETO ESTIMADO: 10000 CUP'));
+    // E1-G3: separador de miles con punto (fmtMonto).
+    expect(r, contains('NETO ESTIMADO: 10.000 CUP'));
     expect(r, isNot(contains('NETO PARCIAL')));
     expect(r, isNot(contains('NO descuenta')));
   });

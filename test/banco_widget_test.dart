@@ -255,6 +255,9 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       }
       SyncEngine.instance.cancelarBarridosDiferidosParaTest();
+      // E1-G3: y la maquinaria de reintentos de push
+      // (la costura de la casa, E-3).
+      SyncEngine.instance.limpiarReintentosPushParaTest();
       await tester.pump(const Duration(seconds: 1));
     });
 

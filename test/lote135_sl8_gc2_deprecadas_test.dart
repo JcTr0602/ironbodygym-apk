@@ -78,6 +78,11 @@ const kUsosSyncBannerPillListaBlanca = <String>{
   // la tira compacta) — es la prueba de la pieza, no un uso
   // vivo en una pantalla.
   'test/gestion138_sync_ficha_test.dart',
+  // E1-G3: el test de la principal H-12 cita el literal
+  // en una aserción de AUSENCIA (la principal no monta
+  // SyncPill): es la prueba de la retirada, como
+  // ui136_02 arriba.
+  'test/hydrogen_principal_h12_sync_test.dart',
   'test/bloque5_t8_b11_test.dart',
   'test/delta_1242_test.dart',
   'test/gestion128_m1bc_test.dart',

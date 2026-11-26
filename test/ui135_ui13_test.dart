@@ -77,6 +77,12 @@ void main() {
       'lib/ui/skeleton.dart': 'milliseconds: 1200',
       'lib/ui/suplementos.dart': 'milliseconds: 900',
       'lib/ui/widgets.dart': 'seconds: 2',
+      // E1-G3: dos supervivientes más, ambos con su
+      // comentario UI-13 en el sitio — el retorno de la
+      // cabecera de la ficha (250 ms, no es un token) y
+      // el segundo pulso del esqueleto (el mismo 1200
+      // documentado, en su otra clase).
+      'lib/ui/ficha.dart': 'milliseconds: 250',
     };
     supervivientes.forEach((f, lit) {
       final src = leer(f);
@@ -90,6 +96,11 @@ void main() {
         2,
         reason: 'los dos giros documentados de widgets.dart');
     // Y ningún otro duration: con literal en lib/ui.
+    // E1-G3: el censo sube a 8 con los dos supervivientes
+    // documentados de arriba (ficha 250 y el segundo
+    // pulso de skeleton) — cada literal del censo tiene
+    // su comentario UI-13 en el sitio o su entrada en el
+    // mapa de supervivientes.
     var total = 0;
     for (final e in Directory('lib/ui').listSync()) {
       if (e is File && e.path.endsWith('.dart')) {
@@ -98,6 +109,6 @@ void main() {
             .length;
       }
     }
-    expect(total, 6);
+    expect(total, 8);
   });
 }

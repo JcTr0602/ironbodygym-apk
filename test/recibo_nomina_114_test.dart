@@ -51,6 +51,7 @@ void main() {
 
   test('sin descuentos el neto es base + comisión', () {
     final r = recibo(adelantos: 0, deuda: 0);
-    expect(r, contains('NETO ESTIMADO: 14000 CUP'));
+    // E1-G3: separador de miles con punto (fmtMonto).
+    expect(r, contains('NETO ESTIMADO: 14.000 CUP'));
   });
 }

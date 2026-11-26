@@ -259,7 +259,14 @@ void main() {
   test('F-6: push limpio + pull que lanza ⇒ el error de '
       'pull SOBREVIVE y se ve', () async {
     final db = LocalDb.instance;
-    await db.setMeta('last_sync_error', 'Error previo de bajada');
+    // E1-G3: el error de bajada se siembra en la forma
+    // vigente (1.33: código estructurado + pierna) — con
+    // el literal legado, la limpieza por pierna de la
+    // 1.39 (N1 nº 22) lo retira como legado sin pierna
+    // conocida y la doctrina de F-6 (la limpieza ligera
+    // solo toca subida/sesión) no se ejercita.
+    await db.setMeta('last_sync_error', 'sin_conexion');
+    await db.setMeta('last_sync_error_pierna', 'bajada');
     estadoTablas = 400; // el pull silencioso muere en la 1ª tabla
     final res = await SyncEngine.instance.push();
     expect(res.corrio, isTrue);

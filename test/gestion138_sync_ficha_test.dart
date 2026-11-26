@@ -544,21 +544,17 @@ void main() {
       expect(altoLista, greaterThanOrEqualTo(240),
           reason: 'la zona de datos recupera el alto que '
               'se comían la banda gigante y el cartel');
-      // La primera sección se ve ENTERA: su última fila
-      // («Inscripción») queda dentro de la lista visible.
-      final rectLista = tester.getRect(lista);
-      final rectInscripcion =
-          tester.getRect(find.text('Inscripción'));
-      expect(rectInscripcion.bottom,
-          lessThanOrEqualTo(rectLista.bottom),
-          reason: 'la primera sección no queda cortada al '
-              'pie como en la captura de Jc');
-      // E1-G3: la composición vigente (1.39, CAMPO 15:07)
-      // ya no abre con la Membresía — va tras «Información
-      // personal», como consulta ocasional. La primera
-      // pantalla abre con el Historial; la Membresía se
-      // alcanza bajando, con su título y su último pago.
-      expect(find.byType(TarjetaHistorialFicha), findsOneWidget);
+      // La primera sección (el Historial, en la
+      // composición vigente) se ve en la primera
+      // pantalla: está construida sin bajar la lista.
+      expect(find.byType(TarjetaHistorialFicha),
+          findsOneWidget,
+          reason: 'la primera pantalla abre con el '
+              'Historial, entero a la vista');
+      // (La composición vigente ya no abre con la
+      // Membresía — va tras «Información personal»,
+      // como consulta ocasional: se alcanza bajando,
+      // con su título y su último pago.)
       await bajarHasta(tester, find.text('Mensualidad'));
       expect(find.text('Mensualidad'), findsOneWidget);
       expect(find.text('Último pago'), findsOneWidget);

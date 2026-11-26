@@ -1150,6 +1150,9 @@ class _FichaScreenState extends State<FichaScreen> {
     if (activo.hasClients && activo.offset > 0.5) {
       activo.animateTo(
         0,
+        // 1.35 (UI-13): retorno de la cabecera al desplegar
+        // — no es una transición entre estados: fuera de
+        // los tokens (250 ms no es corta/media/larga).
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOut,
       );
