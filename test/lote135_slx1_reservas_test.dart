@@ -182,6 +182,16 @@ void main() {
     await tester.tap(
         find.widgetWithText(OutlinedButton, 'Rechazar').first);
     await tester.pumpAndSettle();
+    // E1-G3: desde 1.39 (Argón M6-09) el motivo del
+    // rechazo es OBLIGATORIO — el botón «Rechazar» nace
+    // deshabilitado hasta escribirlo (el cliente se
+    // quedaba sin explicación).
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField)),
+        'Sin stock esta semana');
+    await tester.pumpAndSettle();
     await tester.tap(find.descendant(
         of: find.byType(AlertDialog),
         matching: find.widgetWithText(FilledButton, 'Rechazar')));

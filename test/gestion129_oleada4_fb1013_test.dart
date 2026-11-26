@@ -359,6 +359,12 @@ void main() {
           isTrue);
       await tester.enterText(
           find.byType(TextField).first, 'Aviso de prueba O4');
+      // E1-G3: desde 1.36 H-C2 «Crear» nace deshabilitado
+      // y se habilita al teclear (onChanged → setState):
+      // sin un pump tras teclear, el toque cae sobre el
+      // botón aún deshabilitado del fotograma anterior y
+      // el diálogo nunca se cierra (sonda E1-G3).
+      await tester.pump();
       await tester.tap(find.text('Crear'));
       for (var i = 0; i < 40; i++) {
         await tester.runAsync(() =>
