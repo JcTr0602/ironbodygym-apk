@@ -3,7 +3,7 @@
 // «rango» sin extremos no es un filtro. parseMontoFiltro
 // es la lectura única de esos campos.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gestion_ironbody/ui/actividad.dart';
+import 'package:ironbody_gym/ui/actividad.dart';
 
 void main() {
   group('ACT-IMPL-13 · parseMontoFiltro', () {

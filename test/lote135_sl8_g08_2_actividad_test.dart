@@ -9,6 +9,7 @@
 /// corregido, pinta el error con su Reintentar.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,45 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+// ACT-IMPL-5: la pantalla se bifurca por recibir el feed
+// (AuthService.isAdmin, fail-closed sin sesión): sin sesión
+// admin pinta la vista del entrenador («Mis pendientes de
+// subir», vacío «Todo al día»). Estos tests describen la
+// pantalla CON feed (la del dueño): fijan su sesión.
+String _jwtFalsoAdmin() {
+  String b64(Map<String, dynamic> m) =>
+      base64Url.encode(utf8.encode(jsonEncode(m))).replaceAll('=', '');
+  final header = b64({'alg': 'HS256', 'typ': 'JWT'});
+  final payload = b64({
+    'sub': '00000000-0000-0000-0000-0000000000dd',
+    'aud': 'authenticated',
+    'exp': 4102444800,
+    'iat': 1700000000,
+    'email': 'jctr0602@ironbody.local',
+    'role': 'authenticated',
+    'app_metadata': {'telegram_id': 735772141, 'provider': 'email'},
+  });
+  return '$header.$payload.firma-de-mentira';
+}
+
+Future<void> _fijarSesionAdmin() async {
+  final sesion = jsonEncode({
+    'access_token': _jwtFalsoAdmin(),
+    'token_type': 'bearer',
+    'expires_in': 3600,
+    'refresh_token': 'refresh-de-mentira',
+    'user': {
+      'id': '00000000-0000-0000-0000-0000000000dd',
+      'aud': 'authenticated',
+      'email': 'jctr0602@ironbody.local',
+      'app_metadata': {'telegram_id': 735772141, 'provider': 'email'},
+      'user_metadata': <String, dynamic>{},
+      'created_at': '2024-01-01T00:00:00.000Z',
+    },
+  });
+  await Supabase.instance.client.auth.setInitialSession(sesion);
+}
 
 Future<void> _pumps(WidgetTester tester, [int n = 24]) async {
   for (var i = 0; i < n; i++) {
@@ -114,6 +154,7 @@ void main() {
     addTearDown(tester.view.reset);
     // BD sana y sin ninguna actividad sembrada (el setUp
     // deja el esquema completo y vacío).
+    await tester.runAsync(_fijarSesionAdmin);
     await tester.pumpWidget(const MaterialApp(home: ActividadScreen()));
     await _pumps(tester);
     expect(find.byType(EstadoVacio), findsOneWidget,
@@ -138,6 +179,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.runAsync(() async {
+      await _fijarSesionAdmin();
       final d = await LocalDb.instance.db;
       await d.execute('DROP TABLE meta');
     });
