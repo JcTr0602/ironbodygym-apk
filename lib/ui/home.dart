@@ -2227,7 +2227,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     final esDueno = _auth.isOwner;
-    return Scaffold(
+    final cascara = Scaffold(
       // 1.35 (UX-09): el marco vive sobre el fondo con
       // profundidad (resplandor de marca en oscuro; el
       // contenido de los pilares no pinta fondo propio
@@ -2326,6 +2326,28 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               onTap: _seleccionarPilar,
             ),
+    );
+    // 1.40 (E1-G-1): el atrás del sistema ya no cierra la
+    // app desde un pilar. La cáscara es UNA ruta raíz y los
+    // pilares no son rutas (IndexedStack): sin esto, el
+    // atrás caía sobre la ruta raíz y Android salía. Con
+    // cualquier pilar que no sea el Mostrador activo, el
+    // atrás vuelve al Mostrador (patrón Android estándar);
+    // solo desde el Mostrador el atrás sale. Las pantallas
+    // empujadas con _ir son rutas propias y se cierran
+    // antes, sin pasar por aquí; los PopScope de los
+    // editores viven en sus rutas y no se tocan.
+    // Decisión del carril: el atrás NO colapsa antes el
+    // estado interno del pilar (búsqueda/segmento) — el
+    // IndexedStack lo conserva montado, así que volver al
+    // pilar encuentra todo como estaba; colapsarlo sería
+    // destruir contexto sin ganar nada.
+    return PopScope(
+      canPop: _pilarActivo == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _seleccionarPilar(0);
+      },
+      child: cascara,
     );
   }
 
