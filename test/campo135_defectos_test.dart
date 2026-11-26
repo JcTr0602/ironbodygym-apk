@@ -292,13 +292,26 @@ void _testsPastillaVencimientos() {
     // es el `label:` directo del segmento sino su hijo; la
     // reserva de la pastilla se verifica igual, aguas abajo
     // del Tooltip.
-    final i = f.indexOf('child: Badge(');
+    // 1.40 (E1-G1): la tira pasó a pastillas ChoiceChip de
+    // ancho por contenido y el Badge va EN EL FLUJO (Row
+    // tras el texto, con su SizedBox de 6): la pastilla
+    // crece lo que la cifra mide y la reserva de 16 dp del
+    // Badge flotante desaparece POR CONSTRUCCIÓN — la
+    // intención del pin (la cifra nunca tapa la última
+    // letra) la garantiza la construcción y la miden los
+    // tests de geometría de este mismo archivo. El pin se
+    // mueve a esa construcción.
+    final i = f.indexOf('Badge(');
     expect(i, greaterThanOrEqualTo(0));
-    final seg = f.substring(i, i + 900);
-    expect(seg.contains('EdgeInsets.only('), isTrue);
-    expect(seg.contains('right:'), isTrue);
+    final seg = f.substring(i - 700, i + 300);
+    expect(seg.contains('MainAxisSize.min'), isTrue,
+        reason: 'el Badge va en el flujo de la pastilla, '
+            'en una Row mínima tras el texto (E1-G1)');
+    expect(seg.contains('SizedBox(width: 6)'), isTrue,
+        reason: 'la cifra respira tras la etiqueta: ese '
+            'hueco ES la reserva en la construcción nueva');
     expect(seg.contains('_urgenciaVenc'), isTrue,
-        reason: 'la reserva solo existe con la pastilla '
+        reason: 'la pastilla solo existe con urgencia '
             'visible (mismo predicado que isLabelVisible)');
   });
 }
