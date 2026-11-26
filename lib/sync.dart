@@ -114,6 +114,30 @@ bool manifiestoSellaCompleta({
 }) =>
     corridaCompleta && concluyentes > 0 && sinVerificar == 0;
 
+/// ACT-IMPL-12 (frente Actividad): ¿puede saltarse la bajada
+/// del feed de actividad porque el sello local coincide con el
+/// del servidor? Función pura. La igualdad de sellos sola no
+/// basta como red de seguridad: si el puente dejara de publicar
+/// el sello (o la columna volviera a faltar en un despliegue
+/// parcial), la igualdad quedaría congelada y el feed no se
+/// bajaría NUNCA. Por eso el salto exige además que el sello
+/// local haya avanzado — o que el feed se haya verificado —
+/// hace menos de 24 h ([ultimoAvance], guardado en la meta
+/// sync_estado_actividad_seq_ts); sin marca o con la marca
+/// vencida se fuerza UNA bajada, que al guardar el feed
+/// refresca la marca. Ambos instantes en hora de pared habanera
+/// (la misma base de ahoraHabana()).
+bool selloActividadPermiteSalto({
+  required bool sellosIguales,
+  required bool hayFeedGuardado,
+  required DateTime? ultimoAvance,
+  required DateTime ahora,
+}) {
+  if (!sellosIguales || !hayFeedGuardado) return false;
+  if (ultimoAvance == null) return false;
+  return ahora.difference(ultimoAvance).inHours < 24;
+}
+
 /// SYNC-12 (1.35, paso 2): la novedad de la foto del motor
 /// desde lecturas ya hechas. Función pura (la costura que
 /// `_construirFoto` no tenía: leía LocalDb directo y su
@@ -5347,6 +5371,8 @@ class SyncEngine {
     // borra — si quedara, un admin posterior heredaría una
     // compuerta cerrada sobre un feed que ya no está.
     await _db.borrarMeta('sync_estado_actividad_seq');
+    // ACT-IMPL-12: la marca de avance del sello muere con él.
+    await _db.borrarMeta('sync_estado_actividad_seq_ts');
   }
 
   /// 1.29 (Oleada 4): aplica la fila de sync_estado (ajustes,
@@ -9398,9 +9424,20 @@ class SyncEngine {
           // La compuerta exige además la meta de actividad
           // presente y no vacía (nº 6): sin feed guardado no
           // hay nada que saltar aunque los sellos coincidan.
-          saltarActividad = local == selloActividadServidor &&
-              feedGuardado != null &&
-              feedGuardado.isNotEmpty;
+          // ACT-IMPL-12: y que el sello local no lleve más de
+          // 24 h sin avanzar (red de seguridad ante un puente
+          // que dejara de publicar el sello: la igualdad sola
+          // congelaría el feed para siempre).
+          final avanceTxt =
+              await _db.getMeta('sync_estado_actividad_seq_ts');
+          saltarActividad = selloActividadPermiteSalto(
+            sellosIguales: local == selloActividadServidor,
+            hayFeedGuardado:
+                feedGuardado != null && feedGuardado.isNotEmpty,
+            ultimoAvance:
+                avanceTxt == null ? null : DateTime.tryParse(avanceTxt),
+            ahora: ahoraHabana(),
+          );
         } catch (_) {}
       }
     }
@@ -9443,6 +9480,15 @@ class SyncEngine {
             try {
               await _db.setMeta('sync_estado_actividad_seq',
                   '$selloActividadServidor');
+              // ACT-IMPL-12: la marca del último avance del
+              // sello (hora de pared habanera, sin zona: la
+              // compuerta la compara contra ahoraHabana() en
+              // la misma base). También se refresca cuando el
+              // sello no cambió de valor pero el feed se bajó
+              // por la red de las 24 h: esa bajada ES la
+              // verificación que rearma la ventana.
+              await _db.setMeta('sync_estado_actividad_seq_ts',
+                  ahoraHabana().toIso8601String());
             } catch (_) {}
           }
           if (_esAdminSeguro) {
