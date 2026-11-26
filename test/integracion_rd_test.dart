@@ -186,23 +186,39 @@ void main() {
         ),
       );
       await tester.pump();
+      // E1-G3: desde 1.36 H-B1 (136-362) las dos pistas
+      // viven montadas y se funden por opacidad (no
+      // saltan): lo que se juzga es la OPACIDAD de cada
+      // una, no cuántas cajas hay en el árbol.
       Finder degradados() => find.byWidgetPredicate((w) =>
           w is DecoratedBox &&
           w.decoration is BoxDecoration &&
           (w.decoration as BoxDecoration).gradient is LinearGradient);
-      expect(degradados(), findsOneWidget,
-          reason: 'con contenido a la derecha, la pista se ve');
+      double opacidadDe(Alignment begin) {
+        final caja = degradados().evaluate().firstWhere((e) {
+          final g = ((e.widget as DecoratedBox).decoration
+                  as BoxDecoration)
+              .gradient as LinearGradient;
+          return g.begin == begin;
+        });
+        final op = caja.findAncestorWidgetOfExactType<AnimatedOpacity>();
+        return op!.opacity;
+      }
+
+      expect(degradados(), findsNWidgets(2),
+          reason: 'las dos pistas viven montadas (fundido)');
+      expect(opacidadDe(Alignment.centerLeft), 1,
+          reason: 'con contenido a la derecha, su pista se ve');
+      expect(opacidadDe(Alignment.centerRight), 0,
+          reason: 'sin nada a la izquierda, su pista se funde');
       await tester.drag(
           find.byType(SingleChildScrollView), const Offset(-400, 0));
       await tester.pumpAndSettle();
-      expect(degradados(), findsOneWidget,
-          reason: 'al final solo queda la pista izquierda');
-      // La pista que queda es la del borde izquierdo.
-      final caja = tester.widget<DecoratedBox>(degradados());
-      final grad = (caja.decoration as BoxDecoration).gradient
-          as LinearGradient;
-      expect(grad.begin, Alignment.centerRight,
-          reason: 'la pista restante degrada desde la izquierda');
+      expect(opacidadDe(Alignment.centerLeft), 0,
+          reason: 'al final la pista derecha se funde');
+      expect(opacidadDe(Alignment.centerRight), 1,
+          reason: 'al final solo queda visible la pista '
+              'izquierda, que degrada desde la izquierda');
     });
   });
 
@@ -214,7 +230,10 @@ void main() {
 
     test('RD-9 · el botón compacto de Momento mide 48 de alto', () {
       final ficha = _fuente('lib/ui/ficha.dart');
-      expect(ficha.contains('minimumSize: const Size(0, 48)'),
+      // E1-G3: la altura de 48 se fija hoy en la forma de
+      // la casa (136-284: mínimo, nunca fija) —
+      // Size.fromHeight(48), no Size(0, 48).
+      expect(ficha.contains('minimumSize: const Size.fromHeight(48)'),
           isTrue);
     });
 
@@ -270,12 +289,13 @@ void main() {
     });
 
     test('RD-8 · ambos pilares usan la pieza con pista', () {
+      // E1-G3: los pilares jubilaron sus tiras horizontales
+      // (los filtros ocasionales van plegados, regla de la
+      // casa) y ya no usan la pieza; la pieza sigue viva
+      // donde quedan tiras reales: las de Listas. El pin
+      // sigue a la pieza, no a los pilares jubilados.
       expect(
-          _fuente('lib/ui/pilar_clientes.dart')
-              .contains('ScrollHorizontalConPista'),
-          isTrue);
-      expect(
-          _fuente('lib/ui/pilar_negocio.dart')
+          _fuente('lib/ui/listas.dart')
               .contains('ScrollHorizontalConPista'),
           isTrue);
     });

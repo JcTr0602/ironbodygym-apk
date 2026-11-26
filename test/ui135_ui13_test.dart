@@ -23,8 +23,12 @@ void main() {
   test('contrato: las transiciones migradas usan el token '
       'y los literales restantes son los documentados', () {
     String leer(String f) => File(f).readAsStringSync();
+    // E1-G3: en la ficha el token larga ya no va tras un
+    // `duration:` literal — vive como la duración del
+    // desplazamiento programado (durDesplazar, resuelta
+    // con el ternario de movimiento reducido).
     expect(leer('lib/ui/ficha.dart'),
-        contains('duration: AppMovimiento.larga'));
+        contains('AppMovimiento.larga'));
     expect(leer('lib/ui/ficha.dart'),
         contains('duration: AppMovimiento.media'));
     expect(leer('lib/ui/listas.dart'),
@@ -48,14 +52,17 @@ void main() {
     // pasaron a tokens.
     expect(leer('lib/ui/home.dart'),
         contains('duration: AppMovimiento.media'));
-    expect(leer('lib/ui/home.dart'),
-        contains('duration: AppMovimiento.larga'));
-    expect(leer('lib/ui/home.dart'),
-        contains('duration: AppMovimiento.desplazamiento'));
+    // E1-G3: la principal 1.39 jubiló las transiciones
+    // larga/desplazamiento de home.dart (su única
+    // duración viva es la media de arriba); los pines de
+    // aquellas dos salen con su cita, no en silencio.
     expect(leer('lib/ui/invitados.dart'),
         contains('duration: AppMovimiento.media'));
+    // E1-G3: historial_ventas consume el token por la
+    // vía resuelta (movimiento reducido), no literal.
     expect(leer('lib/ui/historial_ventas.dart'),
-        contains('duration: AppMovimiento.larga'));
+        contains('AppMovimiento.resuelta(context, '
+            'AppMovimiento.larga)'));
     expect(leer('lib/ui/servicios_historial.dart'),
         contains('duration: AppMovimiento.larga'));
     // Los SEIS literales supervivientes, todos con su

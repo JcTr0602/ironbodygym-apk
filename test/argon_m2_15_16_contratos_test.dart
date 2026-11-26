@@ -79,7 +79,12 @@ void main() {
     final src = _leer('lib/ui/editor_foto.dart');
     final i = src.indexOf('void _reset()');
     expect(i, greaterThan(0));
-    final cuerpo = src.substring(i, i + 700);
+    // E1-G3: la ventana crece de 700 a 1400 — el _reset
+    // vigente abre con la guarda de «Reducir movimiento»
+    // (UI136-07) antes del removeListener (en +826) y el
+    // addListener (en +1140); el contrato que se protege
+    // (fuera antes de dentro) no cambia.
+    final cuerpo = src.substring(i, i + 1400);
     final iRemove = cuerpo.indexOf('removeListener(_aplicarReset)');
     final iAdd = cuerpo.indexOf('addListener(_aplicarReset)');
     expect(iRemove, greaterThan(0));

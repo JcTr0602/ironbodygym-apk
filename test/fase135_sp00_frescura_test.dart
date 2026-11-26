@@ -106,10 +106,20 @@ void main() {
 
     test('el alcance solo sella el reloj global si trae clientes', () {
       final src = File('lib/sync.dart').readAsStringSync();
+      // E1-G3: la condición sigue viva pero hoy es una
+      // conjunción de cuatro guardas en varias líneas
+      // (bajada limpia + sesión viva + cursor confirmado
+      // + el alcance trae clientes): se fija sobre la
+      // fuente con el espacio colapsado.
+      final plano = src.replaceAll(RegExp(r'\s+'), ' ');
       expect(
-          src.contains(
-              "fallidasScope == 0 && tablas.contains('clientes')"),
-          isTrue);
+          plano.contains('if (fallidasScope == 0 && '
+              '!sesionMuertaScope && seqScopeOk && '
+              "tablas.contains('clientes')) { "
+              "await _db.setMeta('ultimo_pull_ts'"),
+          isTrue,
+          reason: 'SP-00: el sello global exige bajada '
+              'limpia y que el alcance incluya clientes');
     });
   });
 

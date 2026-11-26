@@ -223,7 +223,12 @@ void main() {
           '_DialogoTipoPago',
           '_DialogoPagoEntrenador',
           '_DialogoConfirmarEntrega',
-          '_DialogoRegistrarRecogida',
+        ],
+        // E1-G3: el diálogo de registrar recogida se mudó
+        // de admin.dart a su casa propia, como clase
+        // pública dueña de sus controllers (recogida.dart).
+        'recogida': [
+          'DialogoRegistrarRecogida',
         ],
         'avisos_entrenador': ['_DialogoEditarAviso'],
         'categorias_suplemento': ['_DialogoNombreCategoria'],
