@@ -629,6 +629,120 @@ List<MapEntry<String, List<Map<String, dynamic>>>>
   return orden.map((t) => MapEntry(t, grupos[t]!)).toList();
 }
 
+/// ACT-IMPL-10 (H1.2/H1.6): instante comparable de un ts de
+/// la fusión, como DateTime UTC cuyos campos son la hora de
+/// PARED habanera del ts. Un ts sin zona ya es pared habanera
+/// (así escribe el servidor): mandan sus campos escritos. Un
+/// ts con zona (la cola local guarda isoHabana con offset) es
+/// un instante: se convierte a pared con aHabana. Comparar
+/// estos valores compara relojes reales; comparar los textos
+/// crudos desordenaba el día mezclado (una op local de las
+/// 08:00 salía sobre una del servidor de las 21:00 porque
+/// «2026-…T08» > «2026-… 21» como texto). Ts ilegible ⇒
+/// época (cae al final del orden descendente). Pura.
+DateTime instanteComparableActividad(String ts) {
+  final s = ts.trim();
+  final p = DateTime.tryParse(s);
+  if (p == null) return DateTime.utc(1970);
+  final conZona = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(s);
+  final h = conZona ? aHabana(p) : p;
+  return DateTime.utc(h.year, h.month, h.day, h.hour, h.minute,
+      h.second, h.millisecond, h.microsecond);
+}
+
+/// ACT-IMPL-2: ¿el ítem es una venta en estado «fiado»?
+/// El campo estructurado del feed (es_fiado) MANDA en los
+/// dos sentidos cuando viene: 1 = fiado; 0 = NO fiado
+/// aunque el texto diga «fiado» — el saldo («fiado saldado:
+/// …») es dinero cobrado y el respaldo por texto lo
+/// clasificaba fiado y lo excluía del total (N2). Sin campo
+/// (puente viejo), el respaldo por texto: la palabra
+/// «fiado» con límite de palabra y sin «pagado». Pura.
+bool esFiadoActividad(Map<String, dynamic> a) {
+  final estructurado = a['es_fiado'];
+  if (estructurado != null) {
+    return estructurado == 1 || estructurado == true;
+  }
+  final det = '${a['detalle'] ?? ''}';
+  return RegExp(r'\bfiado\b', caseSensitive: false).hasMatch(det) &&
+      !det.toLowerCase().contains('pagado');
+}
+
+/// ACT-IMPL-2: montos (cup, usd) de un ítem del feed
+/// prefiriendo el dinero estructurado (monto_cup/monto_usd
+/// que el servidor estampa) y cayendo al parseo del detalle
+/// ([respaldo]) solo cuando el feed no trae ninguno de los
+/// dos campos. Pura.
+(double, double) montosFeedActividad(
+    Map<String, dynamic> a, (double, double) respaldo) {
+  final mc = a['monto_cup'];
+  final mu = a['monto_usd'];
+  if (mc is num || mu is num) {
+    return (
+      (mc as num?)?.toDouble() ?? 0,
+      (mu as num?)?.toDouble() ?? 0
+    );
+  }
+  return respaldo;
+}
+
+/// ACT-IMPL-3: día del HECHO de un ítem del feed: el de su
+/// `captura_ts` (cuándo se hizo en el teléfono) y solo si no
+/// hay captura, el de su `ts` (las acciones nacidas en el
+/// servidor se hicieron al llegar). Es el mismo día que el
+/// `creada_ts` de la op que lo creó: la llave aproximada
+/// empareja por él (antes cortaba el día de SUBIDA y una op
+/// offline de ayer subida hoy no casaba con su fila: H3.2).
+/// Pura.
+String diaHechoActividad(Map<String, dynamic> a) {
+  final cap = '${a['captura_ts'] ?? ''}'.trim();
+  return fechaNegocioHabana(
+      cap.isNotEmpty ? cap : '${a['ts'] ?? ''}');
+}
+
+/// ACT-IMPL-3: ¿la copia en cola de una op se descarta
+/// porque el feed YA la publicó? Dos vías: la exacta — su
+/// op_uuid aparece entre los publicados — y la aproximada,
+/// solo para ops 'enviada' sin uuid en el feed (puente
+/// viejo): su llave aproximada ya está entre las del feed.
+/// Nunca se descartan filas DEL FEED (una op puede dejar
+/// más de una fila legítima): solo copias en cola. Pura.
+bool opEnColaDescartadaPorFeed({
+  required String estado,
+  required String opUuid,
+  required String clave,
+  required Set<String> uuidsEnFeed,
+  required Set<String> clavesEnFeed,
+}) {
+  if (opUuid.isNotEmpty && uuidsEnFeed.contains(opUuid)) {
+    return true;
+  }
+  if (estado == 'enviada' && clavesEnFeed.contains(clave)) {
+    return true;
+  }
+  return false;
+}
+
+/// ACT-IMPL-3: llave aproximada de emparejamiento feed↔cola
+/// mientras un puente viejo no traiga `op_uuid`: categoría,
+/// cliente y día del hecho. Sin cliente_id la llave exige
+/// además el monto (mitigación de H3.1: dos ventas externas
+/// del mismo día ya no se pisan). La usan los DOS lados con
+/// los mismos campos para que las llaves sean comparables.
+/// Pura.
+String claveEmparejarActividad({
+  required String categoria,
+  required int? clienteId,
+  required String diaHecho,
+  required double montoCup,
+  required double montoUsd,
+}) {
+  final base = '$categoria|${clienteId ?? ''}|$diaHecho';
+  if (clienteId != null) return base;
+  return '$base|${montoCup.toStringAsFixed(2)}'
+      '|${montoUsd.toStringAsFixed(2)}';
+}
+
 class _ActividadScreenState extends State<ActividadScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _cargando = true;
@@ -770,14 +884,49 @@ class _ActividadScreenState extends State<ActividadScreen> {
     // Mejora Actividad 6: el servidor ya manda hasta 500 (antes 50).
     // Si vienen 500, el feed puede estar cortado: se avisa en la UI.
     final nMeta = lista.length;
+    // 1.23 (Delta Argón 3ª-O2) + ACT-IMPL-2: PRECÓMPUTO de
+    // montos del feed, UNA vez por ítem al cargar (el parseo
+    // por regex se hacía por tarjeta y por KPI en cada
+    // rebuild). ACT-IMPL-2: si el feed trae el dinero
+    // estructurado (monto_cup/monto_usd que estampa el
+    // servidor), MANDA él; el parseo del detalle queda de
+    // respaldo para filas de puentes viejos.
+    for (final a in lista) {
+      final m = montosFeedActividad(
+          a, _montoServidor('${a['detalle'] ?? ''}'));
+      a['_monto_cup'] = m.$1;
+      a['_monto_usd'] = m.$2;
+    }
+    // ACT-IMPL-3: identidad del feed para reconocer la copia
+    // en cola de la MISMA op: los op_uuid publicados (cura
+    // exacta) y las llaves aproximadas de sus ítems (contención
+    // mientras un puente viejo no traiga el uuid).
+    final uuidsEnFeed = <String>{
+      for (final a in lista)
+        if ('${a['op_uuid'] ?? ''}'.isNotEmpty) '${a['op_uuid']}',
+    };
+    final clavesEnFeed = <String>{
+      for (final a in lista)
+        claveEmparejarActividad(
+          categoria: _categoriaDe('${a['accion'] ?? ''}'),
+          clienteId: _clienteIdDe(a),
+          diaHecho: diaHechoActividad(a),
+          montoCup: (a['_monto_cup'] as num?)?.toDouble() ?? 0,
+          montoUsd: (a['_monto_usd'] as num?)?.toDouble() ?? 0,
+        ),
+    };
     // v1.3.3: fusión híbrida — ops locales aún no aplicadas.
-    // El servidor NO trae op_uuid; para no duplicar solo se toman las
-    // ops en estado pendiente/error/necesita_revision (las 'aplicada'
-    // ya vienen en sync_estado_actividad).
+    // ACT-IMPL-3: la consulta trae también 'enviada' (fila
+    // visible mientras el feed la publica: E7) y 'rechazada'
+    // (solo alimenta las llaves de pendiente, como hoy); la
+    // deduplicación contra el feed va por op_uuid y, sin él,
+    // por la llave aproximada — nunca se descartan filas DEL
+    // FEED, solo copias en cola.
     try {
       final db = await LocalDb.instance.db;
       final opsPend = await db.query('ops_queue',
-          where: "estado IN ('pendiente', 'error', 'necesita_revision')",
+          where: "estado IN ('pendiente', 'error',"
+              " 'necesita_revision', 'enviada', 'rechazada')",
           orderBy: 'creada_ts DESC');
       // 1.39 (G11-01, BLOQUEANTE): el actor de cada op en cola
       // sale de la identidad persistida de LA OP (firma de texto
@@ -802,13 +951,61 @@ class _ActividadScreenState extends State<ActividadScreen> {
           }
         }
       } catch (_) {}
+      // v1.3.5 (Fase 1, C4): set en memoria de ops no
+      // confirmadas. PROHIBIDO consultar ops_queue por
+      // tarjeta (N+1); se resuelve aquí una sola vez por
+      // ciclo y el itemBuilder hace lookup O(1). ACT-IMPL-3:
+      // las llaves salen de claveEmparejarActividad (día del
+      // HECHO, monto si no hay cliente) y una op cuyo uuid ya
+      // publicó el feed NO deja llave: su fila del feed ya no
+      // se marca «pendiente» (E6).
+      _pendientesSync.clear();
       for (final op in opsPend) {
         final tipo = '${op['tipo'] ?? ''}';
+        final estado = '${op['estado'] ?? ''}';
         Map<String, dynamic> payload = {};
         try {
           payload =
               jsonDecode(op['payload'] as String) as Map<String, dynamic>;
         } catch (_) {}
+        final uuidOp = '${op['op_uuid'] ?? ''}';
+        final creadaTs = '${op['creada_ts'] ?? ''}';
+        final cidOp = _clienteIdDePayload(payload);
+        final esVisible = estado != 'rechazada';
+        var cup = 0.0;
+        var usd = 0.0;
+        // La llave solo necesita los montos cuando no hay
+        // cliente_id; el resto de ops visibles los calcula
+        // después, ya descartadas las copias del feed.
+        if (cidOp == null) {
+          cup = await montoCobradoCupOp(op);
+          usd = montoCobradoUsdOp(op);
+        }
+        final clave = claveEmparejarActividad(
+          categoria: _categoriaDe(tipo),
+          clienteId: cidOp,
+          diaHecho: fechaNegocioHabana(creadaTs),
+          montoCup: cup,
+          montoUsd: usd,
+        );
+        // ACT-IMPL-3 (E5/E7): la copia en cola de una op que
+        // el feed YA publicó (su respuesta se perdió) se
+        // descarta entera — ni fila duplicada que sume dos
+        // veces, ni llave de pendiente.
+        if (opEnColaDescartadaPorFeed(
+            estado: estado,
+            opUuid: uuidOp,
+            clave: clave,
+            uuidsEnFeed: uuidsEnFeed,
+            clavesEnFeed: clavesEnFeed)) {
+          continue;
+        }
+        _pendientesSync.add(clave);
+        if (!esVisible) continue;
+        if (cidOp != null) {
+          cup = await montoCobradoCupOp(op);
+          usd = montoCobradoUsdOp(op);
+        }
         final firmaTexto = actorFirmaDeOp(op);
         final tidOp = actorIdColumnaDeOp(op) ?? actorIdNumericoDeOp(op);
         // 1.39 (Hydrogen H1-06): si el id es el de la
@@ -821,63 +1018,40 @@ class _ActividadScreenState extends State<ActividadScreen> {
           miTelegramId: AuthService().telegramId,
           miNombre: AuthService().displayName,
         );
-        final cup = await montoCobradoCupOp(op);
-        final usd = montoCobradoUsdOp(op);
+        // ACT-IMPL-16 (H3.4): la inscripción en cola titula
+        // con el nombre que YA viaja en su payload, no con un
+        // genérico «Inscripción» hasta que sincronice.
+        String? nombreOp;
+        if (tipo == 'inscribir') {
+          final n = '${payload['nombre'] ?? ''}'.trim();
+          if (n.isNotEmpty) nombreOp = n;
+        } else if (tipo == 'inscripcion_venta_suplemento') {
+          final c = payload['cliente'];
+          if (c is Map) {
+            final n = '${c['nombre'] ?? ''}'.trim();
+            if (n.isNotEmpty) nombreOp = n;
+          }
+        }
         lista.add({
-          'ts': '${op['creada_ts'] ?? ''}',
+          'ts': creadaTs,
           'actor': actor,
           'rol': '',
           'accion': tipo,
           'detalle': _detalleOpLocal(tipo, payload, cup, usd),
-          'cliente_id': _clienteIdDePayload(payload),
+          'cliente_id': cidOp,
           '_en_cola': true,
+          '_estado_op': estado,
           '_actor_firma': firmaTexto,
           '_actor_tid': tidOp,
           '_monto_cup': cup,
           '_monto_usd': usd,
+          if (nombreOp != null) '_nombre_op': nombreOp,
         });
       }
-      // Reordenar la fusión por ts descendente.
-      lista.sort(
-          (a, b) => '${b['ts'] ?? ''}'.compareTo('${a['ts'] ?? ''}'));
-      // v1.3.5 (Fase 1, C4): set en memoria de ops no confirmadas.
-      // PROHIBIDO consultar ops_queue por tarjeta (N+1); se resuelve aquí
-      // una sola vez por ciclo y el itemBuilder hace lookup O(1).
-      // Incluye 'enviada' y 'rechazada' (Argón): una op enviada aún no está
-      // confirmada por el servidor. La fusión de _en_cola NO cambia para
-      // no duplicar (una 'enviada' puede ya venir en sync_estado_actividad).
-      _pendientesSync.clear();
-      void agregarClaveOp(String tipo, Map<String, dynamic> payload,
-          String creadaTs) {
-        final cid = _clienteIdDePayload(payload);
-        final dia =
-            creadaTs.length >= 10 ? creadaTs.substring(0, 10) : '';
-        _pendientesSync.add('${_categoriaDe(tipo)}|${cid ?? ''}|$dia');
-      }
-
-      for (final op in opsPend) {
-        Map<String, dynamic> payload = {};
-        try {
-          payload =
-              jsonDecode(op['payload'] as String) as Map<String, dynamic>;
-        } catch (_) {}
-        agregarClaveOp('${op['tipo'] ?? ''}', payload,
-            '${op['creada_ts'] ?? ''}');
-      }
-      try {
-        final opsProc = await db.query('ops_queue',
-            columns: ['tipo', 'payload', 'creada_ts'],
-            where: "estado IN ('enviada', 'rechazada')");
-        for (final op in opsProc) {
-          Map<String, dynamic> payload = {};
-          try {
-            payload = jsonDecode(op['payload'] as String)
-                as Map<String, dynamic>;
-          } catch (_) {}
-          agregarClaveOp('${op['tipo'] ?? ''}', payload,
-              '${op['creada_ts'] ?? ''}');
-        }
-      } catch (_) {}
+      // ACT-IMPL-10: la fusión se ordena por INSTANTE
+      // comparable (pared habanera), no por texto.
+      lista.sort((a, b) => instanteComparableActividad('${b['ts'] ?? ''}')
+          .compareTo(instanteComparableActividad('${a['ts'] ?? ''}')));
     } catch (_) {}
     // P2#2 (Argón): recorte de visibilidad para no-dueños, ANTES
     // de resolver nombres. Fail-closed: sin dueño confirmado, se
@@ -1009,21 +1183,8 @@ class _ActividadScreenState extends State<ActividadScreen> {
         }
       }
     }
-    // 1.23 (Delta Argón 3ª-O2): PRECÓMPUTO de montos del
-    // servidor. El parseo del detalle (_montoServidor, regex
-    // sobre texto) se hacía por tarjeta y por KPI en cada
-    // rebuild/filtrado; ahora se calcula UNA vez por ítem al
-    // cargar y se guarda en las mismas claves que ya usan los
-    // ítems locales (_monto_cup/_monto_usd). Los lectores
-    // pasan por _montosDe, que lee lo precargado y solo
-    // parsea como respaldo (ítem construido fuera de _cargar).
-    for (final a in lista) {
-      if (a['_en_cola'] == true) continue;
-      if (a.containsKey('_monto_cup')) continue;
-      final m = _montoServidor('${a['detalle'] ?? ''}');
-      a['_monto_cup'] = m.$1;
-      a['_monto_usd'] = m.$2;
-    }
+    // (El precómputo de montos del feed vive arriba, antes
+    // de la fusión: la deduplicación de ACT-IMPL-3 lo usa.)
     // v1.4.1 (Pieza 7): serie diaria para el mini gráfico.
     try {
       final rawSerie =
@@ -1463,6 +1624,10 @@ class _ActividadScreenState extends State<ActividadScreen> {
   /// Usa la función top-level [pasaFiltroMonto] (testeable).
   bool _pasaFiltroMonto(Map<String, dynamic> a) {
     if (_filtroMonto == 'todo') return true;
+    // ACT-IMPL-2 (H5.4 ii): el filtro de monto es de COBROS:
+    // un fiado del servidor no pasa (su importe no es dinero
+    // cobrado), como ya lo excluye el KPI.
+    if (a['_en_cola'] != true && _esFiado(a)) return false;
     return pasaFiltroMonto(
         _montoCupTotal(a), _filtroMonto, _montoMin, _montoMax);
   }
@@ -1597,7 +1762,9 @@ class _ActividadScreenState extends State<ActividadScreen> {
                 nombreTexto != null &&
                 AuthService().isOwner
             ? nombreTexto
-            : _tituloAccion(accion));
+            // ACT-IMPL-16: nombre del payload de la op en cola.
+            : (a['_nombre_op'] as String?) ??
+                _tituloAccion(accion));
     // Entrada resuelta por nombre: la ficha y el recibo re-derivan
     // el id desde la entrada, así que se les pasa la entrada con
     // el id ya resuelto.
@@ -1965,12 +2132,18 @@ class _ActividadScreenState extends State<ActividadScreen> {
   }
 
   /// v1.3.5 (Fase 1, C4): clave de un item del servidor para buscar
-  /// en _pendientesSync. Mismo formato que agregarClaveOp en _cargar.
+  /// en _pendientesSync. ACT-IMPL-3: sale de la MISMA función
+  /// que arma las llaves de la cola (claveEmparejarActividad),
+  /// con el día del HECHO (captura_ts) en vez del de subida.
   String _claveSyncItem(Map<String, dynamic> a) {
-    final accion = '${a['accion'] ?? ''}';
-    final ts = '${a['ts'] ?? ''}';
-    final dia = ts.length >= 10 ? ts.substring(0, 10) : '';
-    return '${_categoriaDe(accion)}|${_clienteIdDe(a) ?? ''}|$dia';
+    final m = _montosDe(a);
+    return claveEmparejarActividad(
+      categoria: _categoriaDe('${a['accion'] ?? ''}'),
+      clienteId: _clienteIdDe(a),
+      diaHecho: diaHechoActividad(a),
+      montoCup: m.$1,
+      montoUsd: m.$2,
+    );
   }
 
   /// v1.3.5 (Fase 1, C4): ¿el item tiene una op pendiente relacionada?
@@ -2640,7 +2813,10 @@ class _ActividadScreenState extends State<ActividadScreen> {
                 !nombreCli.startsWith(
                     'Cliente '))
             ? nombreCli
-            : _tituloAccion(accion);
+            // ACT-IMPL-16: la inscripción en cola titula con
+            // el nombre de su payload.
+            : (a['_nombre_op'] as String?) ??
+                _tituloAccion(accion);
     final subtitulo =
         _subtituloNuevo(a, titulo);
     final fotoPath = cliId != null
@@ -2666,13 +2842,19 @@ class _ActividadScreenState extends State<ActividadScreen> {
     final tieneMonto =
         badgeCup > 0 ||
             badgeUsd > 0;
+    // ACT-IMPL-2 (H5.4 i): una fila FIADA del servidor no se
+    // pinta como cobrada (sin «+», sin verde de cobrado, con
+    // su marca): la fila y el total cuentan la misma historia.
+    final esFiadoItem = a['_en_cola'] != true && _esFiado(a);
     // (1.36 H-B4 136-995) con las dos monedas, la tarjeta
     // muestra las dos.
-    final montoTxt = (badgeCup > 0 && badgeUsd > 0)
-        ? '+${fmtMonto(badgeCup)} CUP + ${fmtMonto(badgeUsd)} USD'
-        : badgeUsd > 0
-            ? '+${fmtMonto(badgeUsd)} USD'
-            : '+${fmtMonto(badgeCup)} CUP';
+    final montoTxt = esFiadoItem
+        ? '${montoTxtActividad(badgeCup, badgeUsd)} · fiado'
+        : (badgeCup > 0 && badgeUsd > 0)
+            ? '+${fmtMonto(badgeCup)} CUP + ${fmtMonto(badgeUsd)} USD'
+            : badgeUsd > 0
+                ? '+${fmtMonto(badgeUsd)} USD'
+                : '+${fmtMonto(badgeCup)} CUP';
     // v1.3.5 (Fase 1, C4): lookup O(1).
     final pendiente =
         _pendienteSync(a);
@@ -2779,8 +2961,12 @@ class _ActividadScreenState extends State<ActividadScreen> {
                   if (tieneMonto)
                     Text(
                       montoTxt,
-                      style: AppTexto.cuerpo.copyWith(color: AppColores
-                              .exito),
+                      // ACT-IMPL-2: el fiado no va en verde de
+                      // cobrado.
+                      style: AppTexto.cuerpo.copyWith(
+                          color: esFiadoItem
+                              ? AppColores.textoSecundario(context)
+                              : AppColores.exito),
                     ),
                   const SizedBox(
                       height:
@@ -2819,20 +3005,8 @@ class _ActividadScreenState extends State<ActividadScreen> {
   /// se pague. Lee el campo estructurado `es_fiado`; el chequeo por
   /// texto queda como respaldo con límite de palabra (\bfiado\b)
   /// para no capturar "confiado" (nota de Argón).
-  static final _reFiado = RegExp(r'\bfiado\b', caseSensitive: false);
-  bool _esFiado(Map<String, dynamic> a) {
-    // Yunque 3 (K2-1, gemelo): lectura tolerante del flag
-    // (1 o true, como esFiadoPendienteVenta) — el cast
-    // estricto explotaba con es_fiado en bool. NO se usa el
-    // predicado completo a propósito: esta pieza no mira
-    // fiado_saldado; su «pagado» se infiere del texto del
-    // detalle (respaldo de abajo), y esa semántica se conserva.
-    final estructurado = a['es_fiado'] == 1 || a['es_fiado'] == true;
-    if (estructurado) return true;
-    final det = '${a['detalle'] ?? ''}';
-    return _reFiado.hasMatch(det) &&
-        !det.toLowerCase().contains('pagado');
-  }
+  /// Delega en la función pura [esFiadoActividad].
+  bool _esFiado(Map<String, dynamic> a) => esFiadoActividad(a);
 
   /// v1.3.7 (Fase 2, D2): total cobrado en CUP de los items en [ini, fin].
   /// Misma base que _kpi (solo cobros reales, sin fiados).
