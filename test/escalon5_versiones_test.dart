@@ -1,19 +1,22 @@
 /// Escalón 5 (1.32) · Piezas 2+3 — COMPUERTA de versión y
-/// novedades.
+/// novedades. Rehecha en E1-G2 (censo #27 extendido):
 ///
 /// La 1.31 salió SIN su entrada en «Lo Nuevo» (la lista se
-/// quedó en 1.30.0) y AppConfig.appVersion quedó una versión
-/// por detrás del pubspec. Esta compuerta ata las TRES fuentes
-/// para que no vuelva a pasar: la suite FALLA si la primera
-/// entrada de `novedades` no coincide con la versión de la app
-/// en pubspec.yaml y en AppConfig, o si AppConfig y pubspec se
-/// desafasan entre sí (literal completo, con build).
+/// quedó en 1.30.0) y la constante a mano de la versión
+/// quedó atrás del pubspec una y otra vez (la última:
+/// '1.37.1+99' dentro de la 1.39). Desde E1-G2 la versión
+/// se lee del paquete instalado (VersionApp) y NO existe
+/// constante: esta compuerta ata las fuentes que quedan —
+/// la suite FALLA si la primera entrada de `novedades` no
+/// es la versión del pubspec, o si el literal del pubspec
+/// o una declaración `appVersion` reaparecen escritos en
+/// lib/ (la guarda fina vive en version_guard_test.dart;
+/// aquí se repite el barrido como segunda red).
 library;
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ironbody_gym/config.dart';
 import 'package:ironbody_gym/novedades.dart';
 
 File? _buscarPubspec() {
@@ -39,12 +42,26 @@ String _versionPubspec() {
 }
 
 void main() {
-  test('compuerta: pubspec y AppConfig.appVersion son el mismo literal',
-      () {
-    expect(AppConfig.appVersion, _versionPubspec(),
-        reason:
-            'Al subir la versión hay que tocar pubspec.yaml Y '
-            'AppConfig.appVersion en lib/config.dart a la vez');
+  test('compuerta: la versión vive solo en el pubspec '
+      '(sin constante a mano)', () {
+    final literal = _versionPubspec();
+    final pubspec = _buscarPubspec()!;
+    final lib = Directory('${pubspec.parent.path}/lib');
+    final archivos = lib
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'));
+    for (final f in archivos) {
+      final contenido = f.readAsStringSync();
+      expect(contenido.contains(literal), isFalse,
+          reason: '${f.path} contiene el literal $literal: la '
+              'versión se lee del paquete (VersionApp)');
+      expect(
+          RegExp(r'static\s+const\s+(String\s+)?appVersion')
+              .hasMatch(contenido),
+          isFalse,
+          reason: '${f.path} declara una constante appVersion');
+    }
   });
 
   test('compuerta: la primera novedad es la versión actual', () {
@@ -56,8 +73,6 @@ void main() {
             'debe ser la versión del pubspec: $semantica');
     expect(novedades.first.cambios, isNotEmpty,
         reason: 'la versión actual debe traer cambios que contar');
-    // Y la versión según AppConfig (sin build) es la misma.
-    expect(AppConfig.appVersion.split('+').first, semantica);
   });
 
   test('la doble entrada de la 1.32: 1.31.0 existe y no está vacía',
