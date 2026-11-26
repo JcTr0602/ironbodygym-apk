@@ -60,6 +60,10 @@ void main() {
     ], supPorId, personas);
     expect(r[0]['responsable_nombre'], 'Duany');
     expect(r[1]['producto_nombre'], 'Suplemento');
-    expect(r[1]['responsable_nombre'], 'Entrenador');
+    // E1-G3: desde 1.36 H-B3 (136-732) el titular sin
+    // resolver se nombra con su id («Entrenador #555»),
+    // no con el genérico: el dueño distingue a quién
+    // pertenece el pomo.
+    expect(r[1]['responsable_nombre'], 'Entrenador #555');
   });
 }

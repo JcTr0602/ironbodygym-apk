@@ -155,8 +155,14 @@ void main() {
     }
 
     Future<List<String>> tiposEncolados() async {
-      final ops = await tester.runAsync(
-          () => LocalDb.instance.pendingOps());
+      // E1-G3: lectura CRUDA de la cola, cualquier
+      // estado — pendingOps() solo trae pendiente/error
+      // y el push del arnés puede dejar la op aplicada
+      // antes de leer (la misma trampa que en sl9).
+      final ops = await tester.runAsync(() async {
+        final d = await LocalDb.instance.db;
+        return d.query('ops_queue');
+      });
       return [for (final o in ops ?? []) '${o['tipo']}'];
     }
 

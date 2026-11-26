@@ -271,7 +271,11 @@ void main() {
   group('R4-M6/M10 · fotos y rendimiento', () {
     test('M6-2: el post-pick de la Guía avisa si lanza', () {
       final s = _fuente('lib/ui/guia_editor.dart');
-      expect(s, contains('No se pudo procesar la imagen (\$e)'));
+      // E1-G3: el aviso ya no interpola el error crudo
+      // (regla de la casa: ningún error crudo a
+      // pantalla); el catch avisa en llano y reintentable.
+      expect(s, contains('No se pudo procesar la imagen. '));
+      expect(s, contains('Inténtalo de nuevo.'));
     });
 
     test('M6-3: el diálogo de medidas valida rango antes '

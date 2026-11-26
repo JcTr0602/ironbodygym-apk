@@ -142,6 +142,23 @@ Future<void> _abrirHome360(WidgetTester tester) async {
   });
   await tester.pump(const Duration(milliseconds: 300));
   await _descartarDialogos(tester);
+  // E1-G3: aterrizaje de la primera carga — mientras
+  // _cargar no termina, las secciones del Mostrador son
+  // el ESQUELETO (1.36 H-B1, 136-333) y el Par Operativo
+  // no existe en el árbol. El ciclo de sync del arranque
+  // mezcla red real y temporizadores de la zona falsa:
+  // se entrelaza hasta que el esqueleto desaparece.
+  for (var i = 0;
+      i < 40 &&
+          find
+              .byKey(const ValueKey('home-cargando-esqueleto'))
+              .evaluate()
+              .isNotEmpty;
+      i++) {
+    await tester.runAsync(() =>
+        Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump(const Duration(seconds: 2));
+  }
 }
 
 void main() {

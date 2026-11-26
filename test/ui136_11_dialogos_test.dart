@@ -29,12 +29,19 @@ void main() {
   });
 
   test('UI136-11 · vender servicio y rellenar pomo ruedan', () {
+    // E1-G3: ambos diálogos son hoy DialogoApp y el
+    // desplazamiento lo pone ÉL (1.36, 136-282: envuelve
+    // el contenido en SingleChildScrollView salvo
+    // contenidoSinScroll). El contrato (el contenido
+    // rueda en pantallas bajas) se conserva por esa vía.
     final s = _src('lib/ui/servicios.dart');
     final t = _tramo(s, 'class _DialogoVentaServicioState', 6500);
-    expect(t.contains('SingleChildScrollView'), isTrue);
+    expect(t.contains('DialogoApp('), isTrue);
+    expect(t.contains('contenidoSinScroll: true'), isFalse);
     final a = _src('lib/ui/servicios_admin.dart');
     final t2 = _tramo(a, 'class _DialogoRellenarPomoState', 6500);
-    expect(t2.contains('SingleChildScrollView'), isTrue);
+    expect(t2.contains('DialogoApp('), isTrue);
+    expect(t2.contains('contenidoSinScroll: true'), isFalse);
   });
 
   test('UI136-11 · PINs masivos: altura acotada, sin shrinkWrap', () {

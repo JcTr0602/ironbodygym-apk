@@ -473,6 +473,17 @@ void main() {
     // Timer quedan pendientes en la zona falsa; la
     // costura de test los cancela antes de cerrar.
     SyncEngine.instance.cancelarBarridosDiferidosParaTest();
+    // E1-G3 (2ª pasada): el rebote del push contra el
+    // lock arma el reintento externo (20 s × 3) DESPUÉS
+    // de que la fase ya volvió a idle: se vacía esa
+    // cadena con tiempo falso entrelazado y se vuelve
+    // a cancelar barridos por si un reintento empujó.
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(() =>
+          Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pump(const Duration(seconds: 10));
+    }
+    SyncEngine.instance.cancelarBarridosDiferidosParaTest();
     await tester.pump(const Duration(seconds: 1));
   });
 }

@@ -254,6 +254,11 @@ void main() {
         // Arrastre USD de una liquidación parcial.
         await LocalDb.instance.upsertMirror('liquidaciones_caja', 1, {
           'entrenador_telegram_id': _tid,
+          // E1-G3: la fila viva trae el nombre del
+          // entrenador (de ahí lo lee la tarjeta de solo
+          // arrastre desde 1.39 M3B-02); sin él la tarjeta
+          // cae al genérico «Entrenador».
+          'entrenador_nombre': 'Duany',
           'estado': 'parcial',
           'saldo_arrastre': 50,
           'moneda': 'USD',

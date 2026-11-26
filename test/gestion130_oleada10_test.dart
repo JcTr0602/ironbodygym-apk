@@ -628,6 +628,11 @@ void main() {
       await tester.pumpWidget(const MaterialApp(
         home: VentaSuplementoScreen(
           suplemento: {
+            // E1-G3: la pantalla exige el id del
+            // suplemento (el tag del Hero lo requiere no
+            // nulo); el fixture viejo no lo traía y el
+            // build reventaba con TypeError.
+            'id': 77,
             'nombre': 'Proteína X',
             'precio_oficial': 5000,
             'moneda': 'CUP',
