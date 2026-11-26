@@ -339,6 +339,79 @@ class _PilarClientesState extends State<PilarClientes> {
     }
   }
 
+  /// 1.40 (E1-G-2): elegir segmento — el mismo efecto que
+  /// tenía el onSelectionChanged del SegmentedButton.
+  void _elegirSegmento(String valor) {
+    if (valor == _segmento) return;
+    // 1.35 (UI-02): cambiar de segmento se siente.
+    Tacto.seleccion();
+    setState(() {
+      _segmento = valor;
+      _visitados.add(valor);
+    });
+    // E3 (C5-02): al volver a un segmento la insignia se
+    // recuenta: marcar avisado es local y cobrar desde la
+    // ficha no pasa por la sync — sin este recuento la
+    // insignia prometía trabajo ya hecho.
+    _contarUrgencia();
+  }
+
+  /// 1.40 (E1-G-2): pastilla de segmento — ancho por
+  /// contenido, etiqueta en una línea que jamás se parte
+  /// (softWrap: false) y objetivo táctil acolchado de 48,
+  /// como los chips de filtro del Directorio (RD-5). Sin
+  /// marca de verificación al seleccionar: el icono de la
+  /// sección se queda en ambos estados (la selección se
+  /// lee en el tinte del chipTheme), como en el
+  /// SegmentedButton que sustituye.
+  Widget _pastillaSegmento(String valor, IconData icono, String etiqueta,
+      {bool conInsignia = false}) {
+    // 1.35 (UI-08): la urgencia se ve antes de entrar —
+    // solo si es mayor que cero (la regla del cero de Jc)
+    // y solo si la cifra se pudo leer.
+    final muestraInsignia =
+        conInsignia && _urgenciaVenc != null && _urgenciaVenc! > 0;
+    Widget rotulo = Text(etiqueta, softWrap: false);
+    if (muestraInsignia) {
+      rotulo = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          rotulo,
+          const SizedBox(width: 6),
+          // La cifra DENTRO de la pastilla, tras el texto:
+          // es el mismo Badge de siempre pero EN EL FLUJO
+          // (sin hijo que tapar), no flotando sobre la
+          // etiqueta — así la pastilla crece lo que la
+          // cifra mide y desaparece la reserva de 16 dp
+          // que el Badge flotante exigía para no tapar la
+          // última letra.
+          Badge(
+            isLabelVisible: true,
+            label: Text('${_urgenciaVenc!}'),
+          ),
+        ],
+      );
+    }
+    // 1.36 (136-237): la cifra DECLARA su fórmula donde se
+    // pinta (pulsación larga): no es la suma de las
+    // pestañas, es el trabajo de aviso que queda por hacer.
+    if (conInsignia) {
+      rotulo = Tooltip(
+        message: 'Vencen hoy + atrasados sin avisar',
+        child: rotulo,
+      );
+    }
+    return ChoiceChip(
+      key: ValueKey('segmento-$valor'),
+      avatar: Icon(icono, size: 18),
+      label: rotulo,
+      selected: _segmento == valor,
+      showCheckmark: false,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      onSelected: (_) => _elegirSegmento(valor),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final segmentos = _segmentos;
@@ -365,85 +438,49 @@ class _PilarClientesState extends State<PilarClientes> {
           onPapelera: () => _ir(const PapeleraScreen()),
         ),
         // Segmentos del pilar.
-        // 1.38 (G14): el aire alrededor de los segmentos
-        // se estrecha (el SegmentedButton conserva sus
-        // 48 dp de objetivo táctil, RD-1: lo que sobraba
-        // era el acolchado, no el botón).
+        // 1.40 (E1-G-2): la regla GC-08 (ancho completo y
+        // segmentos expandidos a partes iguales) partía las
+        // etiquetas por sílabas a 360–420 dp: a cada segmento
+        // le tocaban ~82 dp y «Vencimientos» necesita ~120.
+        // La tira pasa a pastillas de ANCHO POR CONTENIDO en
+        // fila desplazable — el patrón de chips de la casa —:
+        // la etiqueta nace de su texto en UNA línea, la
+        // altura de la tira es constante a cualquier ancho y
+        // escala de fuente, y si la fila no cabe, se
+        // desplaza. La insignia de Vencimientos vive DENTRO
+        // de su pastilla, tras el texto y en el flujo (sin
+        // la reserva de aire de 16 dp que exigía la pastilla
+        // flotante del Badge).
         Padding(
           padding: const EdgeInsets.fromLTRB(
               AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.xs),
-          // 1.39 (GC-08): UNA sola regla para los segmentados
-          // de pilar — la de Servicios: ancho completo y
-          // segmentos expandidos.
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<String>(
-              segments: [
-                const ButtonSegment(
-                    value: 'directorio',
-                    icon: Icon(Icons.people_rounded),
-                    label: Text('Directorio')),
-                ButtonSegment(
-                    value: 'vencimientos',
-                    icon: const Icon(Icons.event_busy_rounded),
-                    // 1.35 (UI-08): la urgencia se ve antes
-                    // de entrar — solo si es mayor que cero
-                    // (la regla del cero de Jc) y solo si la
-                    // cifra se pudo leer.
-                    // 1.36 (136-237): la cifra DECLARA su
-                    // fórmula donde se pinta (pulsación larga):
-                    // no es la suma de las pestañas, es el
-                    // trabajo de aviso que queda por hacer.
-                    label: Tooltip(
-                      message: 'Vencen hoy + atrasados sin avisar',
-                      child: Badge(
-                        isLabelVisible:
-                            _urgenciaVenc != null && _urgenciaVenc! > 0,
-                        label: Text('${_urgenciaVenc ?? ''}'),
-                        // Campo 1.35 (2026-11-17): con la
-                        // pastilla visible, el texto reserva
-                        // su sitio a la derecha — la pastilla
-                        // se ancla en la esquina superior del
-                        // hijo y TAPABA la última letra
-                        // («Vencimient…» en la captura de Jc;
-                        // solape medido con sonda: 8 dp a
-                        // 360 dp de ancho). Sin pastilla, la
-                        // reserva desaparece con ella.
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                              right: _urgenciaVenc != null &&
-                                      _urgenciaVenc! > 0
-                                  ? 16
-                                  : 0),
-                          child: const Text('Vencimientos'),
-                        ),
-                      ),
-                    )),
-                const ButtonSegment(
-                    value: 'invitados',
-                    icon: Icon(Icons.card_membership_rounded),
-                    label: Text('Invitados/Plus')),
-                if (widget.esDueno)
-                  const ButtonSegment(
-                      value: 'avisos',
-                      icon: Icon(Icons.forum_rounded),
-                      label: Text('Avisos WhatsApp')),
+          // El ChoiceChip exige un ancestro Material para
+          // su tinta y el SegmentedButton no lo exigía: con
+          // la superficie transparente el pilar sigue
+          // siendo autosuficiente se monte donde se monte
+          // (en la cáscara manda el Material del Scaffold).
+          child: Material(
+            type: MaterialType.transparency,
+            child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _pastillaSegmento(
+                    'directorio', Icons.people_rounded, 'Directorio'),
+                const SizedBox(width: 8),
+                _pastillaSegmento('vencimientos',
+                    Icons.event_busy_rounded, 'Vencimientos',
+                    conInsignia: true),
+                const SizedBox(width: 8),
+                _pastillaSegmento('invitados',
+                    Icons.card_membership_rounded, 'Invitados/Plus'),
+                if (widget.esDueno) ...[
+                  const SizedBox(width: 8),
+                  _pastillaSegmento(
+                      'avisos', Icons.forum_rounded, 'Avisos WhatsApp'),
+                ],
               ],
-              selected: {_segmento},
-              onSelectionChanged: (s) {
-                // 1.35 (UI-02): cambiar de segmento se siente.
-                Tacto.seleccion();
-                setState(() {
-                  _segmento = s.first;
-                  _visitados.add(s.first);
-                });
-                // E3 (C5-02): al volver a un segmento la
-                // insignia se recuenta: marcar avisado es
-                // local y cobrar desde la ficha no pasa por
-                // la sync — sin este recuento la insignia
-                // prometía trabajo ya hecho.
-                _contarUrgencia();
-              },
+            ),
             ),
           ),
         ),
