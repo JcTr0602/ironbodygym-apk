@@ -23,6 +23,7 @@ import 'recordatorios.dart';
 import 'refresco.dart';
 import 'sync.dart';
 import 'tarifa_especial.dart';
+import 'version_app.dart';
 import 'fotos_foreground.dart';
 import 'theme.dart';
 import 'ui/arranque_marca.dart';
@@ -249,6 +250,10 @@ Future<void> main() async {
   // navegación parpadea). Sin await: no retrasa el
   // primer frame y su fallo va tragado dentro.
   unawaited(pedirAltaTasaDeRefresco());
+  // E1-G2: la versión real del paquete se empieza a
+  // leer ya, sin esperarla — cuando las superficies la
+  // pidan estará en caché (VersionApp).
+  VersionApp.precargar();
   // v1.3.0 (AppLog v2.0, Gemini #3): interceptores globales.
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
@@ -389,7 +394,8 @@ class _PantallaErrorArranqueState extends State<PantallaErrorArranque> {
 /// exactamente por el mismo camino).
 Future<void> _seguirArranque() async {
   // v1.2.9+46 (AppLog): arranque con versión para forense.
-  AppLog.info('app', 'inicio', d: 'IronBody Gym ${AppConfig.appVersion}');
+  AppLog.info('app', 'inicio',
+      d: 'IronBody Gym ${await VersionApp.leer()}');
   await _pasoArranqueDegradable('tema', ThemeController.load);
   // Subida en segundo plano (punto 21): aunque cierren la app.
   // 1.31 (campo 2026-11-09): el registro de WorkManager SALE

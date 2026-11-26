@@ -3,8 +3,9 @@
 ///
 /// - En «App y Reglas» (dueño), al final del scroll: la
 ///   versión de compilación (la misma fuente de Ajustes,
-///   AppConfig.appVersion), el acceso «Lo nuevo» y
-///   «© Creado por JcTr0602».
+///   VersionApp: la real del paquete, sembrada en el
+///   setUpAll con los valores del pubspec), el acceso
+///   «Lo nuevo» y «© Creado por JcTr0602».
 /// - En los pilares Clientes y Tienda el pie NO existe.
 /// (La costura de la cáscara ensamblada — el pie en «Mis
 /// Turnos» y su ausencia en el Mostrador — vive en
@@ -17,12 +18,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ironbody_gym/config.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/version_app.dart';
 import 'package:ironbody_gym/ui/marco.dart';
 import 'package:ironbody_gym/ui/pilar_clientes.dart';
 import 'package:ironbody_gym/ui/pilar_negocio.dart';
 import 'package:ironbody_gym/ui/pilar_tienda.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -35,6 +37,18 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
+    // E1-G2: la versión del pie sale del paquete; la
+    // plataforma se siembra con los valores del pubspec
+    // vigente y la lectura queda en caché antes de
+    // pintar ningún pilar.
+    PackageInfo.setMockInitialValues(
+      appName: 'Iron Body Gym',
+      packageName: 'com.ironbodygym.ironbody_gym',
+      version: '1.39.0',
+      buildNumber: '101',
+      buildSignature: '',
+    );
+    await VersionApp.leer();
     await Supabase.initialize(
         url: 'http://127.0.0.1:9', publishableKey: 'dummy');
   });
@@ -74,8 +88,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('© Creado por JcTr0602'), findsOneWidget);
-    expect(find.text('Versión ${AppConfig.appVersion}'),
-        findsOneWidget);
+    expect(find.text('Versión 1.39.0+101'), findsOneWidget);
     expect(find.text('Lo nuevo'), findsOneWidget);
     await _avanzarTiempo(tester);
   });

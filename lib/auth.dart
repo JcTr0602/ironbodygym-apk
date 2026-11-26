@@ -17,6 +17,7 @@ import 'config.dart';
 import 'fotos.dart';
 import 'fotos_progreso_cache.dart';
 import 'localdb.dart';
+import 'version_app.dart';
 
 /// 1.36 H-C1 (136-463): mensaje del cambio de contraseña
 /// distinguiendo RED de CREDENCIALES, como ya hace el
@@ -763,7 +764,7 @@ class AuthService {
   /// Throttle: solo se envía si cambió desde el último reporte.
   Future<void> reportAppVersion() async {
     try {
-      const v = AppConfig.appVersion;
+      final v = await VersionApp.leer();
       final actual = session?.user.userMetadata?['app_version'];
       if ('$actual' == v) return;
       final reportada = await LocalDb.instance.getMeta('app_version_reportada');

@@ -46,6 +46,7 @@ import 'fotos_cola.dart';
 import 'huella_sync.dart';
 import 'localdb.dart';
 import 'perfil.dart';
+import 'version_app.dart';
 import 'tiempo.dart';
 
 enum SyncPhase { idle, uploading, downloading, photos, error }
@@ -2860,7 +2861,7 @@ class SyncEngine {
         origen: org,
         disparador: disparador,
         rol: _esAdminSeguro ? 'dueno' : 'entrenador',
-        versionApp: AppConfig.appVersion,
+        versionApp: await VersionApp.leer(),
       );
       _diarioCronometro = Stopwatch()..start();
     } catch (e) {
@@ -3063,7 +3064,7 @@ class SyncEngine {
         serverSeq: serverSeq,
         watermarkMin: watermarkMin,
         rol: _esAdminSeguro ? 'dueno' : 'entrenador',
-        versionApp: AppConfig.appVersion,
+        versionApp: await VersionApp.leer(),
         ahoraEpoch: ahoraUtcReal().millisecondsSinceEpoch ~/ 1000,
         obtenerConteos: () => DiarioSync.instance
             .conteosLocales(tablasEspejoActivasParaRol(_esAdminSeguro)),

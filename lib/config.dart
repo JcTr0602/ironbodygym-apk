@@ -43,9 +43,13 @@ class AppConfig {
   static const telegramContacto = '@Jctr0602';
   static const whatsappContacto = '';
 
-  /// Versión visible en login/Ajustes (mantener igual que pubspec).
-  /// Incluye el build number para identificar claramente la versión instalada.
-  static const appVersion = '1.37.1+99';
+  /// La versión de la app NO vive aquí: se lee del
+  /// paquete instalado vía VersionApp
+  /// (lib/version_app.dart), única fuente desde E1-G2.
+  /// La constante a mano que vivía en este sitio quedó
+  /// dos bumps atrás ('1.37.1+99' dentro de la 1.39) y
+  /// alimentaba mal el pie, Ajustes, Ayuda, las
+  /// novedades y los diagnósticos (censo #27 extendido).
 
   /// Usuarios con permiso de dueño (solo Jc). Comparación en minúsculas
   /// contra la parte local del email alias (nombre@ironbody.gym).

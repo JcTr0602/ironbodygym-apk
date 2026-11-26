@@ -37,6 +37,8 @@ import 'package:ironbody_gym/comunidad_panel.dart';
 import 'package:ironbody_gym/invitados.dart' as invitados_svc;
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/novedades.dart';
+import 'package:ironbody_gym/version_app.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:ironbody_gym/plus_reportes.dart';
 import 'package:ironbody_gym/premios_panel.dart';
 import 'package:ironbody_gym/recordatorios.dart';
@@ -495,6 +497,18 @@ void main() {
       // Superficie alta: las dos tarjetas caben y el
       // ListView perezoso las construye. (1.30: la tarjeta
       // de la instalada trae 10 viñetas: superficie mayor.)
+      // E1-G2: el sello «Nuevo» se decide contra la
+      // versión del paquete (VersionApp): la plataforma
+      // se siembra con la 1.34.0, la «instalada» de esta
+      // vitrina, y la lectura queda en caché.
+      PackageInfo.setMockInitialValues(
+        appName: 'Iron Body Gym',
+        packageName: 'com.ironbodygym.ironbody_gym',
+        version: '1.34.0',
+        buildNumber: '95',
+        buildSignature: '',
+      );
+      await VersionApp.leer();
       tester.view.physicalSize = const Size(1200, 5600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -506,11 +520,9 @@ void main() {
       ));
       expect(find.text('Versión 1.34.0'), findsOneWidget);
       expect(find.text('Versión 1.33.0'), findsOneWidget);
-      // La instalada (1.34.0+95 en AppConfig) lleva «Nuevo».
-      // (1.32 E5: el bump de la Pieza 3 movió la instalada
-      // de la 1.30.0 a la 1.32.0; la 1.34 la movió a la
-      // 1.34.0. La vitrina enseña la instalada y su
-      // anterior inmediata, como siempre.)
+      // La instalada (1.34.0+95, sembrada arriba vía
+      // VersionApp) lleva «Nuevo». (La vitrina enseña la
+      // instalada y su anterior inmediata, como siempre.)
       expect(find.text('Nuevo'), findsOneWidget);
       expect(find.byIcon(Icons.check_circle_rounded),
           findsWidgets);

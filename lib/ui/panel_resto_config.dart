@@ -24,7 +24,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../auth.dart';
 import '../bloque2_resto.dart';
-import '../config.dart';
+import '../version_app.dart';
 import '../copia_seguridad.dart';
 import '../localdb.dart';
 import '../nomina_calc.dart';
@@ -717,7 +717,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       final entrada = <String, dynamic>{
         'fecha': isoHabana(ahoraHabana()),
         'tamano_bytes': tamano,
-        'version': AppConfig.appVersion,
+        'version': await VersionApp.leer(),
         'alcance': 'BD sin fotos',
         'verificada': false,
       };
