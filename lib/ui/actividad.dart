@@ -195,7 +195,16 @@ String lineaDetalleActividad(String det, String titulo) {
   s = s.replaceAll(RegExp(r',\s*\)'), ')');
   s = s.replaceAll(RegExp(r'\(\s*,'), '(');
   s = s.replaceAll(RegExp(r'\(venta #\d+\)'), '');
-  s = s.replaceAll('(tasa 1)', '');
+  // ACT-IMPL-17 (H9.3): la tasa se retira sea cual sea su
+  // valor — antes solo se quitaba el literal «(tasa 1)» y un
+  // «(tasa 880)» quedaba como resto técnico en la fila.
+  s = s.replaceAll(RegExp(r'\(tasa\s*\d+(?:[.,]\d+)?\)'), '');
+  // ACT-IMPL-17: el paréntesis del precio unitario
+  // «(100 c/u)» se retira ENTERO aquí, para poder dejar de
+  // borrar los paréntesis numéricos a ciegas (abajo): un
+  // «(500 g)» o un «(500)» del nombre de un producto es
+  // parte del nombre, no un resto.
+  s = s.replaceAll(RegExp(r'\(\d+(?:\.\d+)?\s*c/u\)'), '');
   s = s.replaceAll(RegExp(r'fuera_de_cierre=\S+'), '');
   // Prefijo "cliente 123 — " o "{título} — "/" {título} ".
   s = s.replaceAll(RegExp(r'^cliente\s+\d+\s+—\s+'), '');
@@ -207,13 +216,20 @@ String lineaDetalleActividad(String det, String titulo) {
   // Montos (ya van en el badge) y "c/u" huérfano.
   s = s.replaceAll(RegExp(r'\d+(?:\.\d+)?\s*(CUP|USD)'), '');
   s = s.replaceAll(' c/u', '');
-  s = s.replaceAll(RegExp(r'\(\d+(?:\.\d+)?\)'), '');
+  // ACT-IMPL-17 (H9.3): ya NO se borran los paréntesis
+  // numéricos: «Whey (500 g)» conserva su nombre entero. El
+  // único paréntesis numérico que era resto — el del precio
+  // «(N c/u)» — se retira completo más arriba.
   // Limpieza de puntuación sobrante.
   s = s.replaceAll(RegExp(r',\s*\)'), ')');
   s = s.replaceAll(RegExp(r'\(\s*,'), '(');
   s = s.replaceAll('()', '');
   s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
   s = s.replaceAll('— ·', '·').replaceAll('· —', '·');
+  // ACT-IMPL-17: al retirar «(N c/u)» entero, el «= » del
+  // formato «(precio c/u) = total» queda huérfano ante el
+  // separador: se colapsa igual que el de la raya.
+  s = s.replaceAll('= ·', '·');
   while (s.endsWith('—') || s.endsWith('=') || s.endsWith(',') ||
       s.endsWith('·')) {
     s = s.substring(0, s.length - 1).trim();
@@ -436,9 +452,18 @@ String montoTxtActividad(double cup, double usd) {
     case 'rango':
       if (rangoIni == null || rangoFin == null) return null;
       final dias = rangoFin.difference(rangoIni).inDays + 1;
-      final fin = DateTime(rangoIni.year, rangoIni.month, rangoIni.day)
-          .subtract(const Duration(seconds: 1));
-      final ini = fin.subtract(Duration(days: dias));
+      // ACT-IMPL-11 (H5.2): cálculo por CALENDARIO — el
+      // periodo anterior son los `dias` días naturales que
+      // terminan en la víspera del inicio. Antes el inicio
+      // salía de restar Duration(days:) a las 23:59:59 de la
+      // víspera: la ventana abarcaba un día de más y un
+      // movimiento a las 23:59:59 exactas del día previo al
+      // periodo anterior entraba como fantasma (y Duration
+      // deriva con el DST; la construcción por campos no).
+      final ini = DateTime(
+          rangoIni.year, rangoIni.month, rangoIni.day - dias);
+      final fin = DateTime(rangoIni.year, rangoIni.month,
+          rangoIni.day - 1, 23, 59, 59);
       return (ini, fin, '$dias días previos');
     default:
       return null;
@@ -462,7 +487,16 @@ bool tsEnRangoHabana(String ts, DateTime ini, DateTime fin) {
   // interpretados en la zona del dispositivo — con el
   // dispositivo fuera de La Habana, un ts UTC de
   // madrugada caía en el rango equivocado.
-  final h = aHabana(dt);
+  // ACT-IMPL-11 (H5.1): un ts SIN zona es hora de pared
+  // habanera SIEMPRE — así lo escribe el servidor — esté el
+  // teléfono en la zona que esté: sus campos se juzgan tal
+  // cual, sin convertir (aHabana lo reinterpretaría como un
+  // instante en la zona del dispositivo y correría la
+  // ventana). Solo un ts CON zona (Z u offset) es un
+  // instante de verdad y se convierte a pared Habana.
+  final conZona =
+      RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(ts.trim());
+  final h = conZona ? aHabana(dt) : dt;
   if (h.isBefore(ini) || h.isAfter(fin)) return false;
   return true;
 }
@@ -1004,10 +1038,11 @@ class _ActividadScreenState extends State<ActividadScreen> {
         // de ayer, está vencida: no se presenta como actual.
         if (_serie.isNotEmpty) {
           final hoy = hoyHabanaIso();
-          final ayer = DateTime.parse(hoy)
-              .subtract(const Duration(days: 1))
-              .toIso8601String()
-              .substring(0, 10);
+          // ACT-IMPL-9 (H2.4, de paso): ayer por aritmética
+          // de calendario (sumarDiasIso), no restando 24 h a
+          // un instante: contra el cambio de hora, «ayer»
+          // podía salir con la fecha equivocada.
+          final ayer = sumarDiasIso(hoy, -1);
           final ultima = '${_serie.last['fecha'] ?? ''}';
           if (ultima != hoy && ultima != ayer) _serie = [];
         }
