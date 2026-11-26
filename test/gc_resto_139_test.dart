@@ -240,7 +240,6 @@ void main() {
       for (final f in [
         'lib/ui/pilar_tienda.dart',
         'lib/ui/pilar_negocio.dart',
-        'lib/ui/pilar_clientes.dart',
       ]) {
         final s = _fuente(f);
         expect(s.contains('width: double.infinity'), isTrue,
@@ -248,6 +247,25 @@ void main() {
         expect(s.contains('ScrollHorizontalConPista'), isFalse,
             reason: '$f: fuera el segmentado con pista/centrado');
       }
+      // 1.40 (E1-G1, defecto de campo #4 del 2026-11-25):
+      // el pilar Clientes ya NO lleva el segmentado a
+      // ancho completo — partía las palabras por sílabas
+      // en pantallas reales — sino pastillas ChoiceChip
+      // de ancho por contenido. El pin se mueve a la
+      // composición nueva ordenada: pastillas presentes,
+      // ni pista ni retorno del ancho completo.
+      final clientes = _fuente('lib/ui/pilar_clientes.dart');
+      expect(clientes.contains('ChoiceChip'), isTrue,
+          reason: 'pilar_clientes: la tira vive en pastillas '
+              'de ancho por contenido (E1-G1)');
+      expect(clientes.contains('ScrollHorizontalConPista'),
+          isFalse,
+          reason: 'pilar_clientes: fuera el segmentado con '
+              'pista/centrado');
+      expect(clientes.contains('width: double.infinity'),
+          isFalse,
+          reason: 'pilar_clientes: el segmentado a ancho '
+              'completo no vuelve (defecto de campo #4)');
     });
 
     test('GC-09: Actividad sin la familia de 12 citada', () {
