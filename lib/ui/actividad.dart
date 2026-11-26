@@ -1226,8 +1226,14 @@ class _ActividadScreenState extends State<ActividadScreen> {
       final t = montoAjusteTolerante(aj['tasa_usd']) ?? 0;
       if (mounted && t > 0) setState(() => _tasaUsd = t);
     } catch (_) {}
-    // Marcar como leídas al abrir
-    _marcarLeidas();
+    // Marcar como leídas al abrir.
+    // ACT-IMPL-4 (H6.2): con la caché ilegible la marca NO
+    // avanza: marcar sobre una lista que no se pudo leer
+    // dejaría todo «leído» sin haberse visto cuando la
+    // caché se reconstruya.
+    if (!cacheIlegible) {
+      _marcarLeidas();
+    }
   }
 
   @override
@@ -2569,7 +2575,10 @@ class _ActividadScreenState extends State<ActividadScreen> {
                   )
                 : const Icon(Icons.refresh_rounded),
             tooltip: 'Actualizar',
-            onPressed: _cargando ? null : _cargar,
+            // ACT-IMPL-7 (E4): «Actualizar» ACTUALIZA —
+            // sincroniza y después relee, como el botón del
+            // estado vacío (antes solo releía la caché).
+            onPressed: _cargando ? null : _sincronizar,
           ),
         ],
       ),
@@ -2716,7 +2725,9 @@ class _ActividadScreenState extends State<ActividadScreen> {
                             onAccion: _limpiarFiltros,
                           ))
                     : RefrescoIron(
-                        onRefresh: _cargar,
+                        // ACT-IMPL-7 (E4): el tirón también
+                        // sincroniza antes de releer.
+                        onRefresh: _sincronizar,
                         // v1.3.7 (Fase 2, A2): CustomScrollView con
                         // SliverPersistentHeader por grupo — el encabezado
                         // de fecha ("Hoy", "Ayer"…) queda fijo arriba
@@ -3041,15 +3052,25 @@ class _ActividadScreenState extends State<ActividadScreen> {
       rangoAnteriorActividad(_filtroFecha, ahoraHabana(),
           rangoIni: _rangoIni, rangoFin: _rangoFin);
 
-  /// v1.3.5 (Fase 1, D1): calcula (n_acciones, mapa categoría→CUP, usd)
-  /// sobre los items filtrados. O(N) en memoria, cero costo de BD.
+  /// v1.3.5 (Fase 1, D1): calcula (n_acciones, mapa categoría→CUP,
+  /// mapa categoría→USD, usd total) sobre los items filtrados.
+  /// O(N) en memoria, cero costo de BD.
   /// 'inscripciones' se pliega en 'mensualidades' (la inscripción cobra
   /// la primera mensualidad).
-  /// Servidor: regex sobre detalle (solo cobros reales).
+  /// Servidor: montos precargados al cargar (solo cobros reales).
   /// Local: montos del payload ya calculados al cargar.
-  (int, Map<String, double>, double) _kpi(
+  /// ACT-IMPL-8 (H5.5): el USD también se acumula POR CATEGORÍA:
+  /// antes una categoría cobrada solo en USD desaparecía del
+  /// desglose porque su CUP era 0.
+  (int, Map<String, double>, Map<String, double>, double) _kpi(
       List<Map<String, dynamic>> items) {
     final porCat = <String, double>{
+      'mensualidades': 0,
+      'diarios': 0,
+      'suplementos': 0,
+      'servicios': 0,
+    };
+    final porCatUsd = <String, double>{
       'mensualidades': 0,
       'diarios': 0,
       'suplementos': 0,
@@ -3076,10 +3097,11 @@ class _ActividadScreenState extends State<ActividadScreen> {
       if (cat == 'inscripciones') cat = 'mensualidades';
       if (porCat.containsKey(cat)) {
         porCat[cat] = porCat[cat]! + cup;
+        porCatUsd[cat] = porCatUsd[cat]! + u;
       }
       usd += u;
     }
-    return (items.length, porCat, usd);
+    return (items.length, porCat, porCatUsd, usd);
   }
 
   /// v1.3.7 (Fase 2, D2): texto de comparativa vs período anterior.
@@ -3091,7 +3113,7 @@ class _ActividadScreenState extends State<ActividadScreen> {
     // Total actual en CUP (convierte el USD con la tasa del día).
     final kpi = _kpi(filtrados);
     final actualCup = totalCup +
-        (_tasaUsd > 1.0 ? kpi.$3 * _tasaUsd : 0);
+        (_tasaUsd > 1.0 ? kpi.$4 * _tasaUsd : 0);
     final previo = _totalEnRango(_items, ant.$1, ant.$2);
     // (1.36 H-B4 136-997) el previo se calcula sobre TODOS
     // los ítems del rango anterior, sin los filtros no
@@ -3121,28 +3143,28 @@ class _ActividadScreenState extends State<ActividadScreen> {
     final kpi = _kpi(filtrados);
     final n = kpi.$1;
     final porCat = kpi.$2;
-    final usd = kpi.$3;
+    final porCatUsd = kpi.$3;
+    final usd = kpi.$4;
     final totalCup =
         porCat.values.fold(0.0, (s, v) => s + v);
     final totalTxt = StringBuffer('${fmtMonto(totalCup)} CUP');
     if (usd > 0) totalTxt.write(' (+ ${fmtMonto(usd)} USD)');
+    // ACT-IMPL-8: la categoría entra en el desglose si cobró
+    // en CUALQUIERA de las dos monedas, con su monto en la
+    // forma de siempre («X CUP», «Y USD» o ambas).
     final desglose = <String>[];
-    if (porCat['mensualidades']! > 0) {
-      desglose.add(
-          'Mensualidades ${fmtMonto(porCat['mensualidades']!)}');
+    void lineaCat(String clave, String nombre) {
+      final c = porCat[clave]!;
+      final u = porCatUsd[clave]!;
+      if (c > 0 || u > 0) {
+        desglose.add('$nombre ${montoTxtActividad(c, u)}');
+      }
     }
-    if (porCat['diarios']! > 0) {
-      desglose
-          .add('Diarios ${fmtMonto(porCat['diarios']!)}');
-    }
-    if (porCat['suplementos']! > 0) {
-      desglose.add(
-          'Suplementos ${fmtMonto(porCat['suplementos']!)}');
-    }
-    if (porCat['servicios']! > 0) {
-      desglose.add(
-          'Servicios ${fmtMonto(porCat['servicios']!)}');
-    }
+
+    lineaCat('mensualidades', 'Mensualidades');
+    lineaCat('diarios', 'Diarios');
+    lineaCat('suplementos', 'Suplementos');
+    lineaCat('servicios', 'Servicios');
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 0, AppEspacio.lg, 4),
       child: Tarjeta(
@@ -3334,19 +3356,23 @@ bool actividadCuentaParaBadge(
       miTelegramId: miTelegramId);
 }
 
+/// ACT-IMPL-4: ¿el [ts] del feed es posterior a la marca de
+/// lectura [vistaIso]? El ts del servidor es hora de PARED
+/// habanera (sin zona) y la marca se guarda con isoHabana:
+/// ambos se juzgan por su instante comparable de pared
+/// (instanteComparableActividad). La lectura anterior
+/// reconstruía el ts como UTC: el badge despertaba 5 horas
+/// tarde — lo de minutos después de la visita no contaba
+/// hasta 5 horas después (H6.1). Pura.
+bool actividadPosteriorALectura(String ts, String vistaIso) {
+  if (vistaIso.isEmpty) return true;
+  return instanteComparableActividad(ts)
+      .isAfter(instanteComparableActividad(vistaIso));
+}
+
 /// Cuenta las actividades no leídas (para el badge).
 Future<int> actividadNoLeidas() async {
   try {
-    final p = await SharedPreferences.getInstance();
-    final vista = p.getString('actividad_vista_ts') ?? '';
-    final raw =
-        await LocalDb.instance.getMeta('sync_estado_actividad');
-    if (raw == null || raw.isEmpty) return 0;
-    // 1.39 (G11-14): el contador aplica los filtros de
-    // visibilidad de la lista — antes contaba TODO el feed
-    // posterior a la marca, también lo que el entrenador no
-    // verá al abrir. Fail-closed: sin dueño confirmado, se
-    // recorta como en la pantalla.
     var esDuenoBadge = false;
     String? miActorBadge;
     int? miTelegramIdBadge;
@@ -3355,61 +3381,42 @@ Future<int> actividadNoLeidas() async {
       miActorBadge = AuthService().displayName;
       miTelegramIdBadge = AuthService().telegramId;
     } catch (_) {}
-    final porIdBadge = <int, Map<String, dynamic>>{};
-    final protegidosIdsBadge = <int>{};
-    final nombresProtegidosBadge = <String>{};
-    var verTodosBadge = false;
+    // ACT-IMPL-4 (H4.2): el badge del ENTRENADOR no hereda
+    // el contador del dueño en teléfonos compartidos: cuenta
+    // SUS ops en error o en revisión — las que exigen su
+    // acción — e ignora el feed, que su sesión ni recibe.
+    // La atribución es la fail-closed de Auditoría
+    // (esOpMiaAuditoria): sin identidad acreditada, la op no
+    // es de nadie.
     if (!esDuenoBadge) {
       try {
-        for (final c in await LocalDb.instance.allMirror('clientes')) {
-          final id = (c['id'] as num?)?.toInt() ??
-              int.tryParse('${c['id'] ?? ''}');
-          if (id == null) continue;
-          porIdBadge[id] = c;
-          if (esVistaProtegida(c, esDueno: false)) {
-            protegidosIdsBadge.add(id);
-            final n = '${c['nombre'] ?? ''}'.trim().toLowerCase();
-            if (n.isNotEmpty) nombresProtegidosBadge.add(n);
+        final db = await LocalDb.instance.db;
+        final ops = await db.query('ops_queue',
+            where: "estado IN ('error', 'necesita_revision')");
+        var n = 0;
+        for (final op in ops) {
+          if (esOpMiaAuditoria(op,
+              miActor: miActorBadge,
+              miTelegramId: miTelegramIdBadge)) {
+            n++;
           }
         }
-      } catch (_) {}
-      verTodosBadge = pagosSinRestriccion(
-          esDueno: false,
-          permisosCargados: PermisosEntrenador().cargado,
-          canVerTodosPagos: PermisosEntrenador().canVerTodosPagos);
+        return n;
+      } catch (_) {
+        return 0;
+      }
     }
-    // v1.0.15 fix: comparar como DateTime, no como texto.
-    // El servidor manda 'YYYY-MM-DD HH:MM:SS' y la APK guarda ISO8601;
-    // la comparación lexicográfica siempre daba falso.
-    final vistaDt =
-        vista.isEmpty ? null : DateTime.tryParse(vista)?.toUtc();
-    int n = 0;
+    final p = await SharedPreferences.getInstance();
+    final vista = p.getString('actividad_vista_ts') ?? '';
+    final raw =
+        await LocalDb.instance.getMeta('sync_estado_actividad');
+    if (raw == null || raw.isEmpty) return 0;
+    var n = 0;
     for (final a in jsonDecode(raw) as List) {
       final item = Map<String, dynamic>.from(a as Map);
-      // G11-14: lo que quien mira no verá en la lista no
-      // infla su badge.
-      if (!actividadCuentaParaBadge(item,
-          esDueno: esDuenoBadge,
-          verTodosPagos: verTodosBadge,
-          porId: porIdBadge,
-          protegidosIds: protegidosIdsBadge,
-          nombresProtegidos: nombresProtegidosBadge,
-          miActor: miActorBadge,
-          miTelegramId: miTelegramIdBadge)) {
-        continue;
-      }
-      final ts = '${item['ts'] ?? ''}';
-      if (vistaDt == null) {
+      if (actividadPosteriorALectura('${item['ts'] ?? ''}', vista)) {
         n++;
-        continue;
       }
-      // El servidor guarda ts en UTC sin zona; lo tratamos como UTC.
-      var tsDt = DateTime.tryParse(ts);
-      if (tsDt != null && tsDt.isUtc == false) {
-        tsDt = DateTime.utc(tsDt.year, tsDt.month, tsDt.day, tsDt.hour,
-            tsDt.minute, tsDt.second);
-      }
-      if (tsDt != null && tsDt.isAfter(vistaDt)) n++;
     }
     return n;
   } catch (_) {
