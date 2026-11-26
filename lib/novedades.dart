@@ -5,9 +5,9 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'config.dart';
 import 'perfil.dart';
 import 'ui/diseno.dart';
+import 'version_app.dart';
 
 class Novedad {
   final String version;
@@ -16,6 +16,34 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.39.0', [
+    'Pantalla principal totalmente nueva: el dinero de hoy en grande, lo que hay por recoger al lado y todo lo que espera tu decisión en una sola pasada; Adelantos y Pomos se ven en portada dentro del Buzón, y los arqueos por liquidar suben arriba de la bandeja «Por Decidir»',
+    'Vencen hoy, atrasados y cumpleaños van en una sola tarjeta de tres partes, con los avisos de WhatsApp justo debajo, y al final queda el mapa de todas las secciones con cuántas cosas tiene cada grupo',
+    '«Por recoger» ya no resta lo que un entrenador recogió de más: cada saldo se cuenta por su lado, y el «Tu mes» cuenta solo clientes de verdad — fuera las cuentas de prueba y las Cuentas a la Casa de la cuenta total',
+    'El candado de PIN al abrir la app funciona de verdad: antes un cruce al fijar el PIN podía dejarlo sin aparecer nunca; y si tu turno pasó su hora de cierre y sigue abierto, la principal dice «Sin cerrar» en vez de «Abierto»',
+    'En la ficha, editar un pago ya no convierte «2.000» en 2 CUP: el importe se conserva tal cual lo escribiste; y al anular o editar un pago sin conexión, el «pagado hasta» del cliente se recalcula en el acto en el teléfono',
+    'El arqueo y el cuadre ya restan los adelantos de gaveta: lo por recoger cuadra con lo que el entrenador tiene de verdad en la mano, y el «Recogido sin aplicar» se ve también en dólares',
+    'Un adelanto anulado deja de descontarse en la nómina desde el momento en que lo anulas, sin esperar a que el servidor lo confirme; y si la nómina no se puede leer, la pantalla lo dice en vez de pintar ceros como si todo estuviera bien',
+    'En el Buzón, una transferencia marcada que falla al sincronizar ya no sale como «comprobada»: vuelve a la lista por comprobar, con su error y su reintento; y rechazar una reserva de suplemento exige escribir el motivo, que es lo que ve el cliente',
+    'La app solo dice «sincronizado» cuando el servidor confirmó la bajada de verdad, y gasta muchos menos datos: cuando no hay novedades, el teléfono ya no baja la actividad entera del gym en cada ciclo',
+    'El «✓» de tus cobros llega mucho antes: el puente despierta en segundos tras un ciclo limpio en vez de esperar al siguiente pase',
+    'Una foto o un comprobante solo pendientes ya no pintan «Falló la sincronización» en rojo: son trabajo rutinario y salen en ámbar, suave',
+    'La foto de una inscripción ya no puede quedar atrapada días: si a las 24 horas sigue esperando, aparece en la Cola como fallida, con su causa y su botón de reintento',
+    'Todo dice «mensualidad» —fuera «membresía»— y las pantallas que fallan al cargar enseñan el error con «Reintentar» en vez de un vacío que parece que no hay nada',
+  ]),
+  Novedad('1.38.0', [
+    'La principal vuelve a ser la de siempre: todo lo consultable a la vista en un solo recorrido, con la barra de accesos fija abajo y «Todas las secciones» arriba y a mano',
+    'Si el PIN de un entrenador quedó dañado por una versión vieja, la app lo detecta al abrir y le deja crear uno nuevo en el acto, sin bloqueo y sin perder nada',
+    'Ya se puede registrar una recogida adelantada aunque no haya nada pendiente de recoger — también en dólares, con su control separado del de CUP — y lo «Recogido sin aplicar» se ve donde se trabaja la caja',
+    'Tras cobrar, el recibo sale con un solo botón principal que lo envía por WhatsApp al número del cliente, y la tarjeta póster queda como única imagen',
+    'La hoja de datos para transferir ya se puede bajar entera: BANDEC y BPA se ven y se copian completas, sin rebotes ni cortes, y tienen su puerta directa en la principal para todo el equipo',
+    'Si un cobro se repite el mismo día por error, ya no desaparece en silencio: queda marcado para revisión del dueño y el vencimiento del cliente se corrige solo en el teléfono',
+    'La ficha ya no enseña el cartel gigante de estado de sincronización: la información del cliente queda limpia, protagonista',
+    'El Directorio es más compacto: los filtros van plegados tras su botón y caben más clientes por pantalla; las cuentas de prueba ya no aparecen en los avisos de cumpleaños ni de vencimientos',
+    'El mes de regalo de cumpleaños se puede enviar con su tarjeta póster: la foto del cliente a ancho completo, su nombre y su nuevo vencimiento',
+    'Un teléfono de entrenador recién instalado ya completa su primera bajada y la deja sellada — antes se quedaba en «Sin confirmar» para siempre — y los borrados hechos en el servidor ahora siempre se intentan aplicar en el teléfono',
+    '«Dashboard» se llama ahora «Panel del negocio», y en la nómina y los reportes las líneas en cero ya no aparecen',
+  ]),
   Novedad('1.37.1', [
     'Corrección: el carnet ya no bloquea inscripciones — se acepta con cualquier cantidad de dígitos y se guarda tal cual; si un día hay que revisarlo, la app avisa sin impedir inscribir ni editar',
   ]),
@@ -661,7 +689,12 @@ int compararVersiones(String a, String b) {
 /// lista (una versión intermedia), se devuelven las
 /// dos más recientes que no la superen. PURO.
 List<Novedad> novedadesDeMiVersion([String? instalada]) {
-  final v = instalada ?? AppConfig.appVersion;
+  // E1-G2: sin argumento, «mi versión» es la instalada
+  // de verdad, leída del paquete y cacheada al arranque
+  // (VersionApp); si la lectura aún no aterrizó, se cae
+  // a la entrada más reciente de la lista, que la
+  // guarda de versión obliga a que sea la actual.
+  final v = instalada ?? VersionApp.enCache ?? novedades.first.version;
   final i =
       novedades.indexWhere((n) => compararVersiones(n.version, v) == 0);
   if (i >= 0) {
@@ -693,6 +726,11 @@ class DialogoNovedades extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // E1-G2: la «instalada» contra la que se marca el
+    // sello «Nuevo» es la del paquete (cacheada al
+    // arranque); sin lectura aún, ninguna tarjeta se
+    // marca — nunca una versión escrita a mano.
+    final instalada = VersionApp.enCache;
     return AlertDialog(
       title: Text(titulo),
       content: SizedBox(
@@ -702,9 +740,8 @@ class DialogoNovedades extends StatelessWidget {
           itemCount: lista.length,
           itemBuilder: (context, i) {
             final n = lista[i];
-            final esInstalada =
-                compararVersiones(n.version, AppConfig.appVersion) ==
-                    0;
+            final esInstalada = instalada != null &&
+                compararVersiones(n.version, instalada) == 0;
             return Card(
               margin: const EdgeInsets.only(bottom: AppEspacio.sm),
               child: Padding(
@@ -791,7 +828,11 @@ Future<void> mostrarVitrinaNovedades(
 Future<bool> mostrarNovedadesSiHay(BuildContext context) async {
   final perfil = PerfilService.instance;
   final vista = await perfil.getUltimaVersionVista();
-  if (vista == AppConfig.appVersion) return false;
+  // E1-G2: la instalada sale del paquete, no de una
+  // constante — así la comparación con la última vista
+  // y el registro de «ya vista» usan la versión real.
+  final instalada = await VersionApp.leer();
+  if (vista == instalada) return false;
   // 1.28 (M5-A9/R1M5-6): en una instalación LIMPIA
   // (vista == null) solo se muestran las notas de la
   // versión instalada — volcar las 60+ versiones
@@ -799,9 +840,7 @@ Future<bool> mostrarNovedadesSiHay(BuildContext context) async {
   // nada nuevo para él.
   final nuevas = vista == null
       ? novedades
-          .where((n) =>
-              compararVersiones(n.version, AppConfig.appVersion) ==
-              0)
+          .where((n) => compararVersiones(n.version, instalada) == 0)
           .toList()
       : novedades
           .where((n) => compararVersiones(n.version, vista) > 0)
@@ -809,7 +848,7 @@ Future<bool> mostrarNovedadesSiHay(BuildContext context) async {
   if (nuevas.isEmpty) {
     // Nada que mostrar: se marca igual (no hay nada que
     // perder) y no se reintenta en cada arranque.
-    await perfil.setUltimaVersionVista(AppConfig.appVersion);
+    await perfil.setUltimaVersionVista(instalada);
     return false;
   }
   // 1.28 (M5-A9/R3M5-H07): sin contexto montado NO se
@@ -822,6 +861,6 @@ Future<bool> mostrarNovedadesSiHay(BuildContext context) async {
   // cerrar el diálogo: si el proceso muere con el
   // diálogo abierto, las notas se reofrecen al volver
   // (antes se marcaba antes de mostrar y se perdían).
-  await perfil.setUltimaVersionVista(AppConfig.appVersion);
+  await perfil.setUltimaVersionVista(instalada);
   return true;
 }
