@@ -118,12 +118,22 @@ void main() {
     await tester.pumpWidget(const MaterialApp(
         home: Scaffold(body: PremiosClientesTab())));
     await _drenar(tester);
-    expect(find.text('Visible X503'), findsOneWidget);
+    // E1-G3: la superficie se blindó un nivel más arriba
+    // — la guarda de pantalla G13-06 niega la pestaña
+    // entera al no-dueño («Solo el dueño administra los
+    // premios.») antes de listar a nadie. El contrato
+    // X5-03 (el protegido no se filtra a un entrenador)
+    // se verifica contra esa guarda; el filtro
+    // esVistaProtegida de _buscarReal queda como defensa
+    // en profundidad tras ella.
+    expect(find.text('Solo el dueño administra los premios.'),
+        findsOneWidget);
+    expect(find.text('Visible X503'), findsNothing);
     expect(find.text('Protegido X503'), findsNothing,
         reason: 'esVistaProtegida también manda en el buscador '
             'de Premios (defensa en profundidad)');
     expect(find.text('59990001'), findsNothing);
-    expect(find.text('59990002'), findsOneWidget);
+    expect(find.text('59990002'), findsNothing);
   });
 
   testWidgets('X5-03: para el dueño el protegido aparece como '

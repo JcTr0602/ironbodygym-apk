@@ -99,16 +99,29 @@ void main() {
           findsOneWidget);
       expect(find.text('Todo al día · 0 decisiones pendientes'),
           findsNothing);
-      expect(find.text('Bandejas sin verificar — sin conexión'),
-          findsOneWidget,
-          reason: 'sin foto previa y sin verificar, la bandeja '
-              'lo DECLARA una sola vez (M-3) en vez de '
-              'afirmar el cero');
-      // Ni un minuto de reloj falso después: sigue sin
-      // afirmar el cero (la remota sigue colgada).
+      // E1-G3: el contrato vigente (por_decidir.dart) —
+      // mientras la verificación está EN VUELO la línea
+      // no se pinta: va el indicador de «verificando».
+      // La declaración llega cuando la verificación
+      // ATERRIZA sin verificar. En producción cada
+      // servicio lleva su timeout de 12 s dentro, así
+      // que el aterrizaje siempre llega; aquí lo simula
+      // el completer al cerrarse con todo null.
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(seconds: 10));
       }
+      expect(find.text('Todo al día · 0 decisiones pendientes'),
+          findsNothing,
+          reason: 'ni un minuto de reloj falso después la '
+              'bandeja afirma el cero con la remota colgada');
+      nunca.complete(const ConteosRemotosPorDecidir());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Bandejas sin verificar — sin conexión'),
+          findsOneWidget,
+          reason: 'aterrizada la verificación sin verificar, '
+              'la bandeja lo DECLARA una sola vez (M-3) en '
+              'vez de afirmar el cero');
       expect(find.text('Todo al día · 0 decisiones pendientes'),
           findsNothing);
       expect(tester.takeException(), isNull);

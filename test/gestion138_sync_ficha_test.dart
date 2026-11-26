@@ -526,8 +526,9 @@ void main() {
           reason: 'la sección aparece al bajar la lista');
     }
 
-    testWidgets('presupuesto vertical: la Membresía se '
-        've entera en la primera pantalla', (tester) async {
+    testWidgets('presupuesto vertical: la banda no se '
+        'come la lista y la primera sección se ve entera',
+        (tester) async {
       await montarFicha(tester);
       expect(varianteBannerDe(SyncEngine.instance.currentStatus),
           VarianteBanner.error);
@@ -543,15 +544,18 @@ void main() {
       expect(altoLista, greaterThanOrEqualTo(240),
           reason: 'la zona de datos recupera el alto que '
               'se comían la banda gigante y el cartel');
-      // La primera sección se ve ENTERA: su última fila
-      // («Inscripción») queda dentro de la lista visible.
-      final rectLista = tester.getRect(lista);
-      final rectInscripcion =
-          tester.getRect(find.text('Inscripción'));
-      expect(rectInscripcion.bottom,
-          lessThanOrEqualTo(rectLista.bottom),
-          reason: 'la Membresía no queda cortada al pie '
-              'como en la captura de Jc');
+      // La primera sección (el Historial, en la
+      // composición vigente) se ve en la primera
+      // pantalla: está construida sin bajar la lista.
+      expect(find.byType(TarjetaHistorialFicha),
+          findsOneWidget,
+          reason: 'la primera pantalla abre con el '
+              'Historial, entero a la vista');
+      // (La composición vigente ya no abre con la
+      // Membresía — va tras «Información personal»,
+      // como consulta ocasional: se alcanza bajando,
+      // con su título y su último pago.)
+      await bajarHasta(tester, find.text('Mensualidad'));
       expect(find.text('Mensualidad'), findsOneWidget);
       expect(find.text('Último pago'), findsOneWidget);
       // El primario de la ficha es «Cobrar», fijo.
@@ -615,6 +619,11 @@ void main() {
       // De vuelta a Pagos y Notas.
       await tester.tap(find.byKey(const ValueKey('ficha-tab-pagos')));
       await _drenar(tester, vueltas: 6, ms: 60);
+      // E1-G3: en la composición vigente la Membresía va
+      // tras «Información personal» (CAMPO 15:07): se
+      // alcanza bajando la pestaña, como los demás
+      // destinos de esta costura.
+      await bajarHasta(tester, find.text('Mensualidad'));
       expect(find.text('Mensualidad'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

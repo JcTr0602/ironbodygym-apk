@@ -87,12 +87,22 @@ void main() {
         'Forzar cambio de PIN',
         'Cerrar sesión remota',
         'Cambiar teléfono',
-        'Revocar acceso',
         'Reactivar acceso',
       ]) {
         expect(segOcasionales.contains(txt), isTrue,
             reason: '$txt vive en la lista plegada');
       }
+      // E1-G3: desde 1.36 H-B1 (136-522) «Revocar acceso»
+      // salió del pliegue a su propio bloque final
+      // («Zona delicada»): lo destructivo no es una
+      // acción más entre las ocasionales.
+      expect(segOcasionales.contains('Revocar acceso'), isFalse,
+          reason: 'revocar ya no vive en el pliegue');
+      expect(
+          s.indexOf('Revocar acceso', iPlegable) > iPlegable,
+          isTrue,
+          reason: 'revocar vive tras el pliegue, en la '
+              'zona delicada');
       // F02-HD (z17_tests_sl2-6): el ExpansionTile consume
       // LA lista de ocasionales construida arriba, no una
       // copia inline: su segmento declara la lista como

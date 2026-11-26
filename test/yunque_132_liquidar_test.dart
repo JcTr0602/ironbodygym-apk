@@ -109,7 +109,11 @@ void main() {
       await tester.drag(
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(500, 0));
-      await tester.pump();
+      // E1-G3: doctrina del cierre 1.39 (§3.3) — asentar
+      // tras el arrastre para que la confirmación se
+      // dispare (con un pump suelto la animación del
+      // pulgar no llegaba al umbral de confirmación).
+      await tester.pumpAndSettle();
       expect(n, 1);
     });
 

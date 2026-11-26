@@ -125,8 +125,12 @@ void main() {
           find.byKey(const ValueKey('deslizar-pulgar')),
           const Offset(340, 0));
       toques.n++;
-      await tester.pump();
-      await tester.pump();
+      // E1-G3: doctrina del cierre 1.39 (§3.3) — tras el
+      // arrastre hay que asentar (pumpAndSettle) para que
+      // la confirmación del DeslizarConfirmar se dispare;
+      // con dos pumps sueltos la animación no terminaba
+      // y la marca optimista nunca se aplicaba.
+      await tester.pumpAndSettle();
       // Las lecturas locales se hacen ENSEGUIDA: la marca
       // optimista es atómica con el encolado, y si el
       // servidor rechazara la op más tarde, el diseño la

@@ -78,7 +78,13 @@ Future<void> _servidor(HttpRequest req) async {
       'user': {
         'id': 'uuid-dueno',
         'aud': 'authenticated',
-        'email': 'd@x.cu',
+        // E1-G3: el usuario falso es el DUEÑO también en
+        // el correo — con 'd@x.cu' la sesión no era admin
+        // (isAdmin mira el alias o app_metadata.rol) y la
+        // guarda H-02/F-7 trataba la vista como parcial
+        // de entrenador (H-BANCO-138-1): la troncal vacía
+        // saltaba a serverSeq en vez de congelarse.
+        'email': 'jctr0602@ironbody.gym',
         'app_metadata': {},
         'user_metadata': {},
         'created_at': '2026-01-01T00:00:00Z',

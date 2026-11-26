@@ -269,6 +269,10 @@ Map<String, dynamic> _filaServidorInc1() => {
       'visibilidad': 'compartida',
       'descripcion': 'Incidencia de prueba M4A08',
       'estado': 'pendiente',
+      // E1-G3: el contrato vivo del servidor trae
+      // creada_por y el espejo lo exige NOT NULL; sin
+      // él la fila rebotaba en la inserción del pull.
+      'creada_por': 'dueno',
       'prioridad': 'media',
       'version': 1,
       'sync_seq': 10,
@@ -317,7 +321,12 @@ void main() {
     await raw.insert('incidencias_mirror', {
       'id': 'inc-1',
       'tipo': 'sync',
+      // E1-G3: el esquema vigente exige descripcion y
+      // creada_por (NOT NULL); la semilla vieja los
+      // omitía y el INSERT reventaba antes del sello.
+      'descripcion': 'Incidencia de prueba M4A08',
       'estado': 'pendiente',
+      'creada_por': 'sistema',
       'version': 1,
       'sync_seq': 777,
     });

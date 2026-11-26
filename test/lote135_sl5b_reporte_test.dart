@@ -97,8 +97,11 @@ Future<void> _abrirReporte(WidgetTester tester,
         home: ReporteMensualDiariosScreen()));
   });
   await _pumpReal(tester, vueltas: 12);
+  // E1-G3: la marca de «pantalla cargada» pasa a «Total
+  // del mes» (siempre se pinta): desde 1.36 H-C3 la
+  // sección «Por turno» entera se oculta en el mes vacío.
   for (var i = 0;
-      i < 20 && find.text('Por turno').evaluate().isEmpty;
+      i < 20 && find.text('Total del mes').evaluate().isEmpty;
       i++) {
     await _pumpReal(tester, vueltas: 4);
   }
@@ -129,8 +132,12 @@ void main() {
   group('G07-4 · turnos en cero no se generan', () {
     testWidgets('mes vacío: ni «Mañana» ni «Tarde»', (tester) async {
       await _abrirReporte(tester);
-      expect(find.text('Por turno'), findsOneWidget,
+      expect(find.text('Total del mes'), findsOneWidget,
           reason: 'la pantalla cargó');
+      // 1.36 H-C3 (136-1043, GF-079): sin ningún turno
+      // con importe, la SECCIÓN entera no aparece
+      // (regla de filas en cero de Jc).
+      expect(find.text('Por turno'), findsNothing);
       expect(find.text('Mañana'), findsNothing);
       expect(find.text('Tarde'), findsNothing);
     });

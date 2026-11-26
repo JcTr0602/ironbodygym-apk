@@ -191,7 +191,12 @@ void main() {
       // alto»): el conteo vuelve a 4 porque una fila
       // corregida REGRESA, no porque ninguna garantía se
       // pierda — las alturas reales se fijan abajo.
-      expect('1.23 B11'.allMatches(home).length, 4);
+      // E1-G3 (contra la 1.39): la principal nueva jubiló
+      // uno de los sitios marcados (su anatomía salió con
+      // el rediseño y la garantía de 48 la hereda su
+      // construcción, como en las jubilaciones de la 1.29
+      // y la 1.37 de arriba): quedan 3 marcadores vivos.
+      expect('1.23 B11'.allMatches(home).length, 3);
       // 1.30 (D2, UI130-05): la cabecera se rehízo en dos
       // niveles y el comentario «borde hairline naranja» del
       // logo D-21 salió con ella; el rastro anclado pasa a
@@ -212,7 +217,13 @@ void main() {
       // del Mostrador nace con la misma garantía (área
       // tocable de 48): el conteo sube a 4 porque la
       // garantía CRECE, no porque ninguna se pierda.
-      expect('minHeight: 48'.allMatches(home).length, 4);
+      // E1-G3 (contra la 1.39): quedan DOS sitios con el
+      // literal — los dos marcados «1.23 B11» (cabecera
+      // de Mi Turno y la fila de Mi Día); la fila del
+      // buzón (FB-12) y la celda del Par Operativo
+      // alcanzan los 48 por construcción en la principal
+      // nueva (relleno + contenido), sin el literal.
+      expect('minHeight: 48'.allMatches(home).length, 2);
       // La X crece por padding (icono intacto en 16).
       expect(
           home.contains('padding: EdgeInsets.all(AppEspacio.lg)'),

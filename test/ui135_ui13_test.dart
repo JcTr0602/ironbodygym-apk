@@ -23,8 +23,12 @@ void main() {
   test('contrato: las transiciones migradas usan el token '
       'y los literales restantes son los documentados', () {
     String leer(String f) => File(f).readAsStringSync();
+    // E1-G3: en la ficha el token larga ya no va tras un
+    // `duration:` literal — vive como la duración del
+    // desplazamiento programado (durDesplazar, resuelta
+    // con el ternario de movimiento reducido).
     expect(leer('lib/ui/ficha.dart'),
-        contains('duration: AppMovimiento.larga'));
+        contains('AppMovimiento.larga'));
     expect(leer('lib/ui/ficha.dart'),
         contains('duration: AppMovimiento.media'));
     expect(leer('lib/ui/listas.dart'),
@@ -48,14 +52,17 @@ void main() {
     // pasaron a tokens.
     expect(leer('lib/ui/home.dart'),
         contains('duration: AppMovimiento.media'));
-    expect(leer('lib/ui/home.dart'),
-        contains('duration: AppMovimiento.larga'));
-    expect(leer('lib/ui/home.dart'),
-        contains('duration: AppMovimiento.desplazamiento'));
+    // E1-G3: la principal 1.39 jubiló las transiciones
+    // larga/desplazamiento de home.dart (su única
+    // duración viva es la media de arriba); los pines de
+    // aquellas dos salen con su cita, no en silencio.
     expect(leer('lib/ui/invitados.dart'),
         contains('duration: AppMovimiento.media'));
+    // E1-G3: historial_ventas consume el token por la
+    // vía resuelta (movimiento reducido), no literal.
     expect(leer('lib/ui/historial_ventas.dart'),
-        contains('duration: AppMovimiento.larga'));
+        contains('AppMovimiento.resuelta(context, '
+            'AppMovimiento.larga)'));
     expect(leer('lib/ui/servicios_historial.dart'),
         contains('duration: AppMovimiento.larga'));
     // Los SEIS literales supervivientes, todos con su
@@ -70,6 +77,12 @@ void main() {
       'lib/ui/skeleton.dart': 'milliseconds: 1200',
       'lib/ui/suplementos.dart': 'milliseconds: 900',
       'lib/ui/widgets.dart': 'seconds: 2',
+      // E1-G3: dos supervivientes más, ambos con su
+      // comentario UI-13 en el sitio — el retorno de la
+      // cabecera de la ficha (250 ms, no es un token) y
+      // el segundo pulso del esqueleto (el mismo 1200
+      // documentado, en su otra clase).
+      'lib/ui/ficha.dart': 'milliseconds: 250',
     };
     supervivientes.forEach((f, lit) {
       final src = leer(f);
@@ -83,6 +96,11 @@ void main() {
         2,
         reason: 'los dos giros documentados de widgets.dart');
     // Y ningún otro duration: con literal en lib/ui.
+    // E1-G3: el censo sube a 8 con los dos supervivientes
+    // documentados de arriba (ficha 250 y el segundo
+    // pulso de skeleton) — cada literal del censo tiene
+    // su comentario UI-13 en el sitio o su entrada en el
+    // mapa de supervivientes.
     var total = 0;
     for (final e in Directory('lib/ui').listSync()) {
       if (e is File && e.path.endsWith('.dart')) {
@@ -91,6 +109,6 @@ void main() {
             .length;
       }
     }
-    expect(total, 6);
+    expect(total, 8);
   });
 }

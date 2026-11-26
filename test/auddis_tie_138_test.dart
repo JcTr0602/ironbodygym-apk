@@ -85,7 +85,10 @@ void main() {
         w.style?.fontSize == 18 &&
         w.style?.fontWeight == FontWeight.w700);
     expect(nombreCuerpo, findsOneWidget);
-    expect(find.text('3500.00 CUP'), findsOneWidget);
+    // E1-G3: desde 1.39 (G-A-37) el precio del cuerpo va
+    // con fmtPrecioCasa: miles con punto y decimales con
+    // coma («3.500,00»), no el «3500.00» crudo de antes.
+    expect(find.text('3.500,00 CUP'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

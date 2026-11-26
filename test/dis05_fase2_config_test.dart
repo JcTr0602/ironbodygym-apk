@@ -221,13 +221,25 @@ void main() {
     // del arnés cae según la carga de la tanda. La fase
     // vuelve a idle (o error, contra el servidor de mentira)
     // cuando el ciclo cierra.
-    await tester.runAsync(() async {
-      for (var i = 0; i < 120; i++) {
-        final fase = SyncEngine.instance.currentStatus.phase;
-        if (fase == SyncPhase.idle || fase == SyncPhase.error) break;
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+    // E1-G3: el drenaje ENTRELAZA espera real y avance
+    // de la zona falsa — el ciclo mezcla red real (avanza
+    // en runAsync) con temporizadores falsos de backoff
+    // (avanzan con pump); esperar solo en real dejaba el
+    // ciclo dormido en un backoff y su latido pendiente.
+    for (var i = 0; i < 40; i++) {
+      final fase = SyncEngine.instance.currentStatus.phase;
+      if (fase == SyncPhase.idle || fase == SyncPhase.error) {
+        break;
       }
-    });
+      await tester.runAsync(() =>
+          Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump(const Duration(seconds: 10));
+    }
+    // E1-G3: tras un push limpio la 1.39 (Fluidez E-2)
+    // arma dos barridos diferidos (25 s y 65 s) cuyos
+    // Timer quedan pendientes en la zona falsa; la
+    // costura de test los cancela antes de cerrar.
+    SyncEngine.instance.cancelarBarridosDiferidosParaTest();
     await tester.pump(const Duration(seconds: 1));
   });
 
@@ -257,8 +269,18 @@ void main() {
     await tester.tap(find.text('Guardar'));
     await _asentar(tester);
 
-    final ops = await tester.runAsync(
-        () => LocalDb.instance.opsDeTipo('upsert_aviso_entrenador'));
+    // Lectura cruda, como la fase del candado de este mismo
+    // archivo: el push en segundo plano puede dejar la op
+    // en «error» contra el servidor de mentira y opsDeTipo
+    // la filtraría fuera; lo que la fase prueba es el
+    // payload que el selector produjo. (E1-G3: con la
+    // lectura filtrada la fase caía en vacío según la
+    // carrera del push.)
+    final ops = await tester.runAsync(() async {
+      final d = await LocalDb.instance.db;
+      return d.query('ops_queue',
+          where: 'tipo = ?', whereArgs: ['upsert_aviso_entrenador']);
+    });
     expect(ops, hasLength(1));
     final payload = jsonDecode(ops!.single['payload'] as String)
         as Map<String, dynamic>;

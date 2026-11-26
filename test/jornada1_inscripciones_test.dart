@@ -268,7 +268,8 @@ void main() {
       await toques.tap(
           tester, find.widgetWithText(ChoiceChip, 'Transferencia'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('2500'), findsWidgets,
+      // E1-G3: separador de miles con punto (fmtMonto).
+      expect(find.textContaining('2.500'), findsWidgets,
           reason: 'el resumen en vivo pasa a precio de '
               'transferencia (2500)');
 

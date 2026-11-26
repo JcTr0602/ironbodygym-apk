@@ -22,10 +22,26 @@ void main() {
     final i = src.indexOf("titulo: 'Confirma la venta'");
     expect(i, greaterThan(0));
     final ventana = src.substring(i, i + 700);
-    expect(ventana.contains('SingleChildScrollView'), isTrue,
-        reason: 'el contenido del diálogo de confirmación '
-            'debe ir desplazable como en venta_suplemento '
-            '(d2fdade)');
+    // E1-G3: el diálogo es hoy el DialogoApp de la casa y
+    // el desplazamiento lo pone ÉL (1.36, 136-282):
+    // envuelve el contenido en SingleChildScrollView
+    // salvo que el llamador pase contenidoSinScroll. El
+    // contrato L3-1 (contenido desplazable, sin desborde
+    // en pantallas bajas) se conserva por esa vía.
+    expect(ventana.contains('contenidoSinScroll: true'),
+        isFalse,
+        reason: 'la vista previa no debe renunciar al '
+            'scroll del DialogoApp');
+    final comp = File('lib/ui/componentes.dart').readAsStringSync();
+    final j = comp.indexOf('class DialogoApp');
+    expect(j, greaterThan(0));
+    expect(
+        comp
+            .substring(j, j + 6000)
+            .contains('SingleChildScrollView(child: contenido)'),
+        isTrue,
+        reason: 'DialogoApp ya no envuelve el contenido '
+            'en el desplazable de la casa');
   });
 
   test('L3-2 · la TabBar de la vista previa fija labelColor '

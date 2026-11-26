@@ -417,7 +417,9 @@ void main() {
       expect(
           find.descendant(
               of: find.byType(FilaCliente),
-              matching: find.text('2000 CUP')),
+              // E1-G3: la fila pinta el importe con fmtMonto
+              // (punto de miles), no la cifra pelada.
+              matching: find.text('2.000 CUP')),
           findsOneWidget,
           reason: 'una mensualidad estándar en efectivo');
       expect(find.text('tarifa mensual'), findsOneWidget);
@@ -468,23 +470,28 @@ void main() {
         final texto = tester.widget<Text>(find.text('Cuenta a la Casa'));
         final tinta = texto.style?.color;
         expect(tinta, isNotNull);
-        // Reconciliación 1.36 (136-1084): la cabecera de la
-        // 1.36 (bloque F, 136-191) ya no pone la insignia sobre
-        // la superficie clara de la cabecera vieja — vive sobre
-        // el VELO GRAFITO del pie de la banda, en ambos temas.
-        // Sobre ese fondo oscuro la tinta legible es el ámbar
-        // brillante (alertaTextoClaro, pensado para superficie
-        // clara, se perdería sobre el velo): la tinta ES
-        // AppColores.alerta, como el código documenta en el
-        // sitio.
-        expect(tinta, AppColores.alerta);
-        // Y contra su fondo real (su propio tinte al 0,18 sobre
-        // el velo grafito) el contraste sigue siendo de texto
-        // legible: el defecto de D-15 (ámbar ilegible sobre
-        // claro) no existe en la composición integrada.
+        // E1-G3 (reconciliación contra la 1.39): la insignia
+        // ya no vive sobre el velo grafito de la 1.36 — es un
+        // chip con borde sobre la superficie de la cabecera
+        // y su tinta es el ROL DE TEXTO de alerta
+        // (alertaTexto: #9C4A0C en claro, pensado AA sobre
+        // superficie clara; #F59E0B en oscuro), como el
+        // código documenta en el sitio (ARGON-FICHA-COMP:
+        // alertaTexto, legible AA). En oscuro el rol vale
+        // lo mismo que AppColores.alerta.
+        expect(
+            tinta,
+            oscuro
+                ? AppColores.alertaTextoOscuro
+                : AppColores.alertaTextoClaro);
+        // Y contra su fondo real (su propio tinte al 0,18
+        // sobre la superficie del tema) el contraste sigue
+        // siendo de texto legible: el defecto de D-15
+        // (ámbar ilegible sobre claro) no existe en la
+        // composición integrada.
         final fondoEfectivo = Color.alphaBlend(
             tinta!.withValues(alpha: 0.18),
-            AppColores.grafitoTactico);
+            oscuro ? AppColores.grafitoTactico : Colors.white);
         expect(contraste(tinta, fondoEfectivo),
             greaterThanOrEqualTo(4.0));
         // El botón de foto lleva el icono canónico D-07.
@@ -1031,8 +1038,22 @@ void main() {
       await tester.enterText(campos.at(0), 'abc');
       await tester.tap(find.widgetWithText(FilledButton, 'Registrar'));
       await _drenar(tester, vueltas: 6);
-      expect(find.text('Peso no se guardó: revisa el valor.'),
+      // E1-G3: desde 1.36 H-B2 (136-556) el «ninguno
+      // parsea» ya no cierra el diálogo con el aviso de
+      // fuera — el diálogo se QUEDA abierto con el error
+      // en línea que nombra el campo. La verdad que el
+      // test protege es la misma: el aviso dice qué pasó
+      // y nada se guarda (abajo).
+      expect(find.text('Revisa Peso: el valor no es un número.'),
           findsOneWidget);
+      // El título se afirma DENTRO del diálogo (fuera hay
+      // otro «Registrar medida»: el botón que lo abre).
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text('Registrar medida')),
+          findsOneWidget,
+          reason: 'el diálogo sigue abierto con lo tecleado');
       final filas = await tester.runAsync(() async {
         final db = await LocalDb.instance.db;
         return db.query('ops_queue',

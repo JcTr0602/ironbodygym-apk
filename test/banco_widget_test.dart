@@ -38,6 +38,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/dashboard.dart';
 import 'package:ironbody_gym/ui/gympedia.dart';
@@ -59,6 +60,15 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
+    // E1-G3: el motor de sync habla SIEMPRE con la URL
+    // real de AppConfig: sin redirección, los ciclos que
+    // las pantallas arrancan pegan contra el servidor
+    // real vía proxy, se eternizan y dejan la BD
+    // bloqueada (las pantallas morían por timeout de
+    // 10 min). Se redirige el host real a un puerto
+    // muerto: todo ciclo falla por transporte al
+    // instante, como sin conexión.
+    HttpOverrides.global = _RedirigirSupabase(9);
     // Sin sesión: todo corre como NO dueño (ver cabecera).
     await Supabase.initialize(
         url: 'http://127.0.0.1:9', anonKey: 'dummy');
@@ -207,6 +217,20 @@ void main() {
 
     testWidgets('Servicios: construye con título y estado de carga',
         (tester) async {
+      // E1-G3: en la suite completa, el ciclo que la
+      // prueba de la Home dejó en vuelo tiene la BD
+      // ocupada y esta pantalla se cuelga esperándola
+      // (sola pasa en 2 s; sonda E1-G3): se espera a que
+      // el motor quede en reposo ANTES de montar.
+      for (var i = 0; i < 40; i++) {
+        final fase = SyncEngine.instance.currentStatus.phase;
+        if (fase == SyncPhase.idle || fase == SyncPhase.error) {
+          break;
+        }
+        await tester.runAsync(() =>
+            Future<void>.delayed(const Duration(milliseconds: 300)));
+        await tester.pump(const Duration(seconds: 2));
+      }
       // Sin pumpAndSettle: el spinner de carga anima para siempre
       // porque las lecturas FFI no resuelven bajo FakeAsync (ver
       // cabecera). Se afirma el estado inicial, no el cargado.
@@ -217,12 +241,40 @@ void main() {
       // 1.28 (M3-C6): la carga de Servicios ya no es un rótulo
       // con spinner: es el esqueleto espejo de la pantalla.
       expect(find.byType(SkeletonServicios), findsOneWidget);
+      // E1-G3: la pantalla arranca el ciclo de sync y su
+      // latido/barridos quedan pendientes en la zona
+      // falsa al desmontar: drenaje entrelazado y
+      // cancelación de barridos (patrón E1-G3).
+      for (var i = 0; i < 40; i++) {
+        final fase = SyncEngine.instance.currentStatus.phase;
+        if (fase == SyncPhase.idle || fase == SyncPhase.error) {
+          break;
+        }
+        await tester.runAsync(() =>
+            Future<void>.delayed(const Duration(milliseconds: 300)));
+        await tester.pump(const Duration(seconds: 10));
+      }
+      SyncEngine.instance.cancelarBarridosDiferidosParaTest();
+      // E1-G3: y la maquinaria de reintentos de push
+      // (la costura de la casa, E-3).
+      SyncEngine.instance.limpiarReintentosPushParaTest();
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('Dashboard: sin cifras, muestra el aviso de permisos',
         (tester) async {
       await tester
           .pumpWidget(const MaterialApp(home: DashboardScreen()));
+      // E1-G3: la carga de permisos lee por FFI fuera de
+      // FakeAsync: sin ventanas de tiempo REAL el future
+      // no aterriza y la prueba se cuelga (10 min en la
+      // línea base). Se entrelaza real/falso.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        });
+        await tester.pump(const Duration(seconds: 2));
+      }
       await avanzarTiempo(tester);
       expect(find.textContaining('Cargando tus permisos'), findsOneWidget);
     });
@@ -238,4 +290,126 @@ void main() {
           findsOneWidget);
     });
   });
+}
+
+
+const _hostReal = 'mjttljkfzntwnzgwjnkk.supabase.co';
+
+class _RedirigirSupabase extends HttpOverrides {
+  final int puerto;
+  _RedirigirSupabase(this.puerto);
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    HttpOverrides.global = null;
+    try {
+      return _ClienteRedirigido(HttpClient(context: context), puerto);
+    } finally {
+      HttpOverrides.global = this;
+    }
+  }
+}
+
+class _ClienteRedirigido implements HttpClient {
+  final HttpClient _interno;
+  final int _puerto;
+  _ClienteRedirigido(this._interno, this._puerto);
+
+  Uri _u(Uri u) => u.host == _hostReal
+      ? u.replace(scheme: 'http', host: '127.0.0.1', port: _puerto)
+      : u;
+  String _h(String h) => h == _hostReal ? '127.0.0.1' : h;
+  int _p(String h, int pt) => h == _hostReal ? _puerto : pt;
+
+  @override
+  bool get autoUncompress => _interno.autoUncompress;
+  @override
+  set autoUncompress(bool v) => _interno.autoUncompress = v;
+  @override
+  Duration? get connectionTimeout => _interno.connectionTimeout;
+  @override
+  set connectionTimeout(Duration? v) => _interno.connectionTimeout = v;
+  @override
+  Duration get idleTimeout => _interno.idleTimeout;
+  @override
+  set idleTimeout(Duration v) => _interno.idleTimeout = v;
+  @override
+  int? get maxConnectionsPerHost => _interno.maxConnectionsPerHost;
+  @override
+  set maxConnectionsPerHost(int? v) => _interno.maxConnectionsPerHost = v;
+  @override
+  String? get userAgent => _interno.userAgent;
+  @override
+  set userAgent(String? v) => _interno.userAgent = v;
+  @override
+  set findProxy(String Function(Uri url)? f) => _interno.findProxy = f;
+  @override
+  set connectionFactory(
+          Future<ConnectionTask<Socket>> Function(
+                  Uri url, String? proxyHost, int? proxyPort)?
+              f) =>
+      _interno.connectionFactory = f;
+  @override
+  set authenticate(
+          Future<bool> Function(Uri url, String scheme, String? realm)? f) =>
+      _interno.authenticate = f;
+  @override
+  set authenticateProxy(
+          Future<bool> Function(
+                  String host, int port, String scheme, String? realm)?
+              f) =>
+      _interno.authenticateProxy = f;
+  @override
+  set badCertificateCallback(
+          bool Function(X509Certificate cert, String host, int port)? f) =>
+      _interno.badCertificateCallback = f;
+  @override
+  set keyLog(void Function(String line)? f) => _interno.keyLog = f;
+  @override
+  void addProxyCredentials(String host, int port, String realm,
+          HttpClientCredentials c) =>
+      _interno.addProxyCredentials(_h(host), _p(host, port), realm, c);
+  @override
+  void addCredentials(
+          Uri url, String realm, HttpClientCredentials credentials) =>
+      _interno.addCredentials(_u(url), realm, credentials);
+  @override
+  void close({bool force = false}) => _interno.close(force: force);
+  @override
+  Future<HttpClientRequest> open(
+          String method, String host, int port, String path) =>
+      _interno.open(method, _h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) =>
+      _interno.openUrl(method, _u(url));
+  @override
+  Future<HttpClientRequest> get(String host, int port, String path) =>
+      _interno.get(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) => _interno.getUrl(_u(url));
+  @override
+  Future<HttpClientRequest> post(String host, int port, String path) =>
+      _interno.post(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) => _interno.postUrl(_u(url));
+  @override
+  Future<HttpClientRequest> put(String host, int port, String path) =>
+      _interno.put(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> putUrl(Uri url) => _interno.putUrl(_u(url));
+  @override
+  Future<HttpClientRequest> delete(String host, int port, String path) =>
+      _interno.delete(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> deleteUrl(Uri url) => _interno.deleteUrl(_u(url));
+  @override
+  Future<HttpClientRequest> head(String host, int port, String path) =>
+      _interno.head(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> headUrl(Uri url) => _interno.headUrl(_u(url));
+  @override
+  Future<HttpClientRequest> patch(String host, int port, String path) =>
+      _interno.patch(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> patchUrl(Uri url) =>
+      _interno.patchUrl(_u(url));
 }

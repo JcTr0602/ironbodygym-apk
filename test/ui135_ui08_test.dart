@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/pilar_clientes.dart';
 import 'package:path/path.dart' as p;
@@ -87,6 +88,21 @@ void main() {
     expect(badge, findsOneWidget);
     expect(tester.widget<Badge>(badge).isLabelVisible, isTrue);
     expect(find.text('3'), findsWidgets);
+    // E1-G3: el pilar arranca el ciclo de sync y su
+    // latido/barridos quedan pendientes en la zona
+    // falsa al desmontar: se drena entrelazado y se
+    // cancelan los barridos diferidos (patrón E1-G3).
+    for (var i = 0; i < 40; i++) {
+      final fase = SyncEngine.instance.currentStatus.phase;
+      if (fase == SyncPhase.idle || fase == SyncPhase.error) {
+        break;
+      }
+      await tester.runAsync(() =>
+          Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump(const Duration(seconds: 10));
+    }
+    SyncEngine.instance.cancelarBarridosDiferidosParaTest();
+    await tester.pump(const Duration(seconds: 1));
   });
 
   test('contrato: la insignia nace de la cifra y la '

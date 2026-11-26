@@ -182,9 +182,11 @@ void main() {
 
   // Campo 2 · B-1 (2026-11-14): «Dar acceso» salió de la barra
   // compacta por orden de campo de Jc; el acceso vive en su
-  // sección de «App Clientes». La propiedad DIS-06 se conserva
-  // con la composición nueva: la barra (vencido y sin acceso:
-  // solo «Renovar») no desborda y el nombre conserva su sitio.
+  // sección de «App Clientes». Y desde 1.36 (136-195) la
+  // barra tampoco pinta la acción del momento: es foto,
+  // nombre, estado y sync. La propiedad DIS-06 se conserva
+  // con la composición nueva: la barra no desborda y el
+  // nombre conserva su sitio.
   testWidgets('DIS-06 · control a escala 1.0: la barra '
       'compacta sin «Dar acceso» no desborda', (tester) async {
     await abrirFicha(tester, escala: 1.0);
@@ -194,8 +196,13 @@ void main() {
         findsNothing,
         reason: 'Campo 2 · B-1: «Dar acceso» ya no vive en '
             'la barra compacta');
+    // E1-G3: desde 1.36 FICHA (136-195) la barra compacta
+    // ya NO pinta botón de acción — la única acción por
+    // estado vive en la barra fija inferior. La barra es
+    // foto, nombre, estado y voz de sync: ni «Renovar» ni
+    // «Dar acceso» viven en ella.
     expect(find.descendant(of: barra, matching: find.text('Renovar')),
-        findsOneWidget);
+        findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -206,12 +213,11 @@ void main() {
     expect(
         find.descendant(of: barra, matching: find.text('Dar acceso')),
         findsNothing,
-        reason: 'Campo 2 · B-1: vencido y sin acceso, la '
-            'acción del momento es Renovar y «Dar acceso» '
-            'ya no es secundaria de la barra — vive en su '
-            'sección de «App Clientes»');
+        reason: 'Campo 2 · B-1: «Dar acceso» ya no vive en '
+            'la barra — vive en su sección de «App Clientes»');
+    // E1-G3: tampoco «Renovar» (136-195, ver arriba).
     expect(find.descendant(of: barra, matching: find.text('Renovar')),
-        findsOneWidget);
+        findsNothing);
     expect(tester.takeException(), isNull,
         reason: 'DIS-06: con textScaler 1.3 ningún '
             'RenderFlex de la barra puede desbordar');

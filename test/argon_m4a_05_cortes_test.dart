@@ -326,7 +326,9 @@ void main() {
         reason: 'página llena + página corta: el bucle '
             'recorre la tabla entera con el corte vivo');
     expect(peticionesGuiaBorrados, 2);
-    expect(r.error, isFalse,
+    // E1-G3: SyncResultado.error es hoy el MENSAJE visible
+    // (String?) — la bajada sana cierra con error null.
+    expect(r.error, isNull,
         reason: 'la bajada sana cierra sin error');
   }, timeout: const Timeout(Duration(seconds: 120)));
 }

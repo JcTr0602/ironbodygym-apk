@@ -647,7 +647,7 @@ void main() {
   // A11 · huella del precálculo
   // ------------------------------------------------------------
   group('A11 huella', () {
-    test('prefijo v6: un campo de negocio cambia la huella y '
+    test('prefijo v7: un campo de negocio cambia la huella y '
         'uno ajeno no (contrato v5, sin decodificar)', () async {
       await _espejo('clientes', 10, {
         'nombre': 'Cliente 10',
@@ -663,7 +663,10 @@ void main() {
         'registrado_por': 'Jc',
       });
       final h1 = await NominaPrecalc.instance.huella();
-      expect(h1, startsWith('v6|'));
+      // E1-G3: la huella vive en v7 (nomina_precalc.dart);
+      // el contrato que se protege no cambia: un campo de
+      // negocio la mueve y uno ajeno no.
+      expect(h1, startsWith('v7|'));
       final d = await LocalDb.instance.db;
       Future<void> tocarPago(Map<String, dynamic> cambios) async {
         final filas = await d.query('pagos', where: 'id = 1');

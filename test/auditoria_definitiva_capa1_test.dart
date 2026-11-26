@@ -381,12 +381,29 @@ void main() {
       // helper del registro completo (las cuatro metas del
       // error de corrida juntas); el pin sigue a la forma
       // nueva, con la condición intacta.
-      final k = sync.indexOf("if (_ultimoPushLimpio && pullVerificado) {\n"
-          '        await _limpiarErrorCorrida();');
+      // E1-G3: la 1.39 (G3, adjudicación N1 nº 22) partió
+      // la limpieza en dos vías bajo la MISMA condición:
+      // con pullCompleto, la total de siempre; con
+      // confirmación ligera, SOLO por pierna (subida/
+      // sesión) — la total borraba un error de bajada
+      // vigente que la ligera no verificó. El pin sigue
+      // a la forma nueva, condición intacta y reforzada.
+      final k = sync.indexOf('if (_ultimoPushLimpio && pullVerificado) {\n'
+          '        // 1.39 (G3, adjudicación N1 nº 22): con confirmación');
       expect(k, isNonNegative,
           reason: 'push() volvió a limpiar el error de '
               'corrida sin exigir push limpio Y pull '
               'verificado (F-6)');
+      final tramo = sync.substring(k, k + 700);
+      expect(tramo.contains('await _limpiarErrorCorrida();'),
+          isTrue,
+          reason: 'la vía de pull completo ya no limpia '
+              'el registro completo');
+      expect(
+          tramo.contains('_limpiarErrorCorridaSiPierna('),
+          isTrue,
+          reason: 'la vía ligera ya no limpia solo por '
+              'pierna (N1 nº 22)');
     });
   });
 

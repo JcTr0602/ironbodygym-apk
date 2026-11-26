@@ -366,7 +366,7 @@ void main() {
       final db = await LocalDb.instance.db;
       await _cliente(db, id: 10, pagadoHasta: '2026-12-15');
       final h1 = await NominaPrecalc.instance.huella();
-      expect(h1, startsWith('v6|')); // 1.28 (M3-A11): prefijo v6, extracción selectiva en SQL
+      expect(h1, startsWith('v7|')); // E1-G3: la huella vive en v7 (nomina_precalc)
       await db.update('clientes', {
         'data': jsonEncode({
           'id': 10,

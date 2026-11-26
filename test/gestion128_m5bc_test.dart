@@ -186,7 +186,9 @@ void main() {
       for (final d in m) {
         expect(d.badge, isNull, reason: d.titulo);
       }
-      expect(m[0].estado, contains('1500'));
+      // E1-G3 (nota de E1-G2): el estado pinta «$1.500»
+      // con el separador de miles de la casa.
+      expect(m[0].estado, contains('1.500'));
       expect(m[1].estado, contains('42 clientes activos'));
       expect(m[2].estado, contains('al día'));
       expect(m[5].estado, 'Sistema al día');

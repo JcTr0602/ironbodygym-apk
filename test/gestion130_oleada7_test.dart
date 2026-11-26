@@ -223,7 +223,12 @@ void main() {
           '_DialogoTipoPago',
           '_DialogoPagoEntrenador',
           '_DialogoConfirmarEntrega',
-          '_DialogoRegistrarRecogida',
+        ],
+        // E1-G3: el diálogo de registrar recogida se mudó
+        // de admin.dart a su casa propia, como clase
+        // pública dueña de sus controllers (recogida.dart).
+        'recogida': [
+          'DialogoRegistrarRecogida',
         ],
         'avisos_entrenador': ['_DialogoEditarAviso'],
         'categorias_suplemento': ['_DialogoNombreCategoria'],
@@ -765,6 +770,14 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ActividadScreen()));
       await _esperarVisible(tester, find.text('Filtros'));
+      // E1-G3: el botón «Filtros» vive en la tira
+      // horizontal de filtros rápidos y a 500 dp su
+      // centro cae FUERA del viewport (x≈584): el toque
+      // no lo alcanzaba y la hoja nunca abría (sonda
+      // E1-G3). Se trae a la vista antes de tocarlo.
+      await tester.ensureVisible(
+          find.widgetWithText(OutlinedButton, 'Filtros'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
       await tester.pumpAndSettle();
       expect(find.text('Filtros'), findsWidgets);
@@ -783,6 +796,11 @@ void main() {
       expect(maxCampo, findsOneWidget);
       await tester.enterText(minCampo, '500');
       await tester.enterText(maxCampo, '2000');
+      // E1-G3: la hoja creció en la 1.39 y el botón
+      // «Aplicar» queda bajo el pliegue de su propio
+      // scroll: se trae a la vista antes de tocarlo.
+      await tester.ensureVisible(find.text('Aplicar'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Aplicar'));
       await tester.pumpAndSettle();
       // La hoja cerró y la pantalla resume el filtro de
@@ -802,6 +820,13 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ActividadScreen()));
       await _esperarVisible(tester, find.text('Filtros'));
+      // E1-G3: el botón «Filtros» va en la tira
+      // horizontal y su centro cae fuera del viewport:
+      // se trae a la vista antes de tocarlo (sonda
+      // E1-G3: sin esto la hoja nunca abría).
+      await tester.ensureVisible(
+          find.widgetWithText(OutlinedButton, 'Filtros'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
       await tester.pumpAndSettle();
       expect(find.text('Aplicar'), findsOneWidget);

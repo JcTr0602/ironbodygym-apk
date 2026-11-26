@@ -98,6 +98,9 @@ Future<void> _deslizarLiquidar(
   await tester.drag(
       find.byKey(const ValueKey('deslizar-pulgar')),
       const Offset(340, 0));
+  // E1-G3: doctrina del cierre 1.39 (§3.3) — asentar tras
+  // el arrastre para que la confirmación se dispare.
+  await tester.pumpAndSettle();
   await jornadaDrenar(tester, vueltas: 3);
 }
 
@@ -171,7 +174,9 @@ void main() {
           findsOneWidget,
           reason: 'la parcial se anuncia como arrastre, no '
               'como diferencia');
-      expect(find.text('2 operación(es) incluida(s).'),
+      // E1-G3: plural real (el «(s)» fue el defecto §3.5
+      // del cierre 1.39, corregido en lib).
+      expect(find.text('2 operaciones incluidas.'),
           findsOneWidget);
       await _deslizarLiquidar(tester, toques);
 

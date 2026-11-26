@@ -177,20 +177,24 @@ void main() {
         reason: 'tras bajar, la cabecera se pliega');
 
     // Cambiar a «Progreso y Marcas»: su lista está en
-    // offset 0 → la cabecera debe DESPLEGARSE sola. El
-    // drenado tras el toque es más largo: el
-    // AnimatedSwitcher conserva la cabecera saliente en el
-    // árbol durante su animación (AppMovimiento.media) y
-    // hay que dejarla terminar para juzgar el ESTADO.
+    // offset 0 y es CORTA (sin historial no llena la
+    // ventana). E1-G3: la regla vigente ya no es la de
+    // DIS-01 original — el CAMPO 1.39 manda que en una
+    // pestaña corta la compacta se SOSTENGA (si se
+    // desplegara, la cabecera completa empujaría el
+    // contenido y la cinta pliega/despliega sin fin);
+    // la reevaluación de DIS-01 sigue corriendo en cada
+    // cambio y su dirección comprobable es la inversa
+    // (abajo). El drenado tras el toque es más largo: el
+    // AnimatedSwitcher conserva la cabecera saliente en
+    // el árbol durante su animación.
     await tester.tap(find.byKey(const ValueKey('ficha-tab-progreso')));
     await _drenar(tester, vueltas: 14, ms: 60);
     expect(find.byKey(const ValueKey('ficha-cabecera-compacta')),
-        findsNothing,
-        reason: 'DIS-01: la pestaña nueva está arriba (offset '
-            '0) y la cabecera no puede seguir plegada con el '
-            'estado de la pestaña 0');
-    expect(find.byKey(const ValueKey('ficha-cabecera-completa')),
-        findsOneWidget);
+        findsOneWidget,
+        reason: 'CAMPO 1.39: en la pestaña corta la compacta '
+            'se sostiene; desplegarla aquí sería la cinta '
+            'sin fin que la regla vino a cerrar');
 
     // Y la dirección inversa del mismo desync: volver a
     // la pestaña 0, cuya lista QUEDÓ bajada (offset > 170),

@@ -233,7 +233,10 @@ void main() {
 
   test('fuente: la pantalla delega en las funciones con filtro', () {
     final src = File('lib/ui/cola.dart').readAsStringSync();
-    expect(src, contains('reintentarFotoCola(db, id'));
+    // E1-G3: la llamada delega igual, pero el id llega
+    // como (f['id'] as num).toInt() — el pin sigue a la
+    // delegación, no a la expresión del argumento.
+    expect(src, contains('await reintentarFotoCola(db,'));
     expect(src, contains('reintentarTodasFotosCola(db'));
     expect(src, contains("AND telegram_id = ?"));
     // El UPDATE masivo sin filtro no sobrevive en ningún sitio:

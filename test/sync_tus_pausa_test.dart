@@ -236,6 +236,12 @@ void main() {
     const offKey = 'tus_offset_${opUuid}_$tipo';
 
     // 1ª llamada: el callback pausa antes del 2º chunk.
+    // E1-G3: desde 1.39 (Argón M4A-10) la sonda se consulta
+    // también ANTES de crear la sesión TUS (para no dejar
+    // sesiones huérfanas), así que el patrón de consultas
+    // es: 1 = sonda previa, 2 = antes del 1er chunk,
+    // 3 = antes del 2º chunk — pausar en la 3ª es pausar
+    // antes del 2º chunk, como siempre quiso esta fase.
     var consultas = 0;
     final r1 = await SyncEngine.instance.subirFotoCola(
       opUuid: opUuid,
@@ -244,7 +250,7 @@ void main() {
       bytes: bytes,
       claveTusLoc: locKey,
       claveTusOffset: offKey,
-      debePausarPorCobro: () async => ++consultas == 2,
+      debePausarPorCobro: () async => ++consultas == 3,
     );
     expect(r1.estado, EstadoSubida.pausadaPorQos);
     // El offset del 1er chunk quedó guardado y las claves TUS

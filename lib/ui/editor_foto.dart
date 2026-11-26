@@ -477,7 +477,8 @@ class _EditorFotoDialogState extends State<EditorFotoDialog>
                     constraints:
                         const BoxConstraints(maxWidth: 230),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
+                        horizontal: AppEspacio.md,
+                        vertical: AppEspacio.sm),
                     decoration: BoxDecoration(
                       color: AppColores.superficie(context),
                       borderRadius:

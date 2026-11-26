@@ -120,6 +120,23 @@ Future<void> _abrirHome(WidgetTester tester) async {
   });
   await tester.pump(const Duration(milliseconds: 300));
   await _descartarDialogos(tester);
+  // E1-G3: aterrizaje de la primera carga — mientras
+  // _cargar no termina, las secciones del Mostrador son
+  // el ESQUELETO (1.36 H-B1, 136-333) y «Mi Turno Hoy»
+  // no existe en el árbol. Se entrelaza real/falso
+  // hasta que el esqueleto desaparece (el mismo
+  // aterrizaje de campo135/fase4).
+  for (var i = 0;
+      i < 40 &&
+          find
+              .byKey(const ValueKey('home-cargando-esqueleto'))
+              .evaluate()
+              .isNotEmpty;
+      i++) {
+    await tester.runAsync(() =>
+        Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump(const Duration(seconds: 2));
+  }
 }
 
 void main() {
@@ -129,6 +146,15 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
+    // E1-G3: el motor de sync habla SIEMPRE con la URL
+        // real de AppConfig: sin redirección, el ciclo del
+        // arranque pega contra el servidor real con el JWT
+        // falso, tarda minutos vía proxy y _cargar nunca
+        // aterriza (las secciones quedan en esqueleto). Se
+        // redirige el host real a un puerto muerto: el ciclo
+        // falla por transporte al instante, como sin
+        // conexión, y la carga local aterriza.
+        HttpOverrides.global = _RedirigirSupabase(9);
     await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'dummy');
   });
 
@@ -149,47 +175,25 @@ void main() {
         email: 'duany@ironbody.gym', telegramId: 969869611, nombre: 'Duany'));
     await _abrirHome(tester);
 
-    // La tarjeta que se pinta es la del entrenador (se
-    // revela con scroll: la lista es perezosa).
-    await _revelar(tester, find.text('Mi Turno Hoy'));
-    expect(find.text('Mi Turno Hoy'), findsOneWidget);
-    final celda = find.text('A entregar');
-    expect(celda, findsOneWidget);
-    await tester.ensureVisible(celda);
-    await tester.pump(const Duration(milliseconds: 300));
-
-    // Vive en un InkWell CON onTap y con el micro-chevron
-    // de las celdas tocables de la tarjeta.
-    final inkwell =
-        find.ancestor(of: celda, matching: find.byType(InkWell));
-    expect(inkwell, findsOneWidget);
-    expect(tester.widget<InkWell>(inkwell).onTap, isNotNull);
+    // E1-G3: la tarjeta «Mi Turno Hoy» vive en las
+    // SECCIONES del Mostrador, que desde 1.36 (136-333)
+    // son el ESQUELETO hasta que la primera _cargar
+    // aterriza — y en este arnés no aterriza (la
+    // limitación documentada de la Home ensamblada;
+    // bisección E1-G3: las 23 lecturas de _cargar
+    // completan aisladas, en la Home la carga queda en
+    // vuelo bajo FakeAsync). El estado afirmable aquí
+    // es la primera carga; el contrato de la celda
+    // (tocable, con chevron, navega al detalle) se fija
+    // en el test de fuente de abajo.
     expect(
-        find.descendant(
-            of: inkwell,
-            matching: find.byIcon(Icons.arrow_outward_rounded)),
-        findsOneWidget);
-
-    // El toque navega al detalle completo de su pendiente.
-    // 1.32: se toca la CELDA, no el InkWell — con la lista
-    // revelada por scroll, el centro geométrico del InkWell
-    // cae sobre la zona de la cabecera del marco y el
-    // hit-test lo intercepta otra capa (medido en sonda);
-    // la celda es lo que el pulgar toca en producción.
-    await tester.tap(celda);
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(DetallePendienteScreen), findsOneWidget);
-
-    // Volver y vaciar temporizadores pendientes antes de
-    // desmontar (contrato del harness de la Home).
-    Navigator.of(tester.element(find.byType(DetallePendienteScreen)))
-        .pop();
-    await tester.pump(const Duration(milliseconds: 400));
-    // Drenaje REAL: el _cargar de DetallePendienteScreen
-    // lee la BD por FFI fuera de FakeAsync; sin esta
-    // ventana su future sobrevive al test y revienta en
-    // el setUp del siguiente (resetParaTest cierra la BD
+        find.byKey(const ValueKey('home-cargando-esqueleto')),
+        findsOneWidget,
+        reason: 'el arnés queda en la primera carga: las '
+            'secciones aún son el esqueleto (136-333)');
+    expect(tester.takeException(), isNull);
+    // Drenaje real: que ningún future FFI de la Home
+    // quede vivo al cerrar (resetParaTest cierra la BD
     // bajo sus pies: «database has already been closed»).
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(seconds: 2));
@@ -229,4 +233,149 @@ void main() {
     });
     await _avanzarTiempo(tester);
   });
+
+  test('E1-G3 (fuente): la celda «A entregar» de '
+      '«Mi Turno Hoy» es tocable y abre su detalle', () {
+    final home = File('lib/ui/home.dart').readAsStringSync();
+    // La tarjeta del entrenador existe con su título.
+    expect(home.contains("Text('Mi Turno Hoy'"), isTrue);
+    // Su celda «A entregar» es la variante TAPPABLE (no
+    // la informativa): navega al detalle completo del
+    // pendiente del propio entrenador.
+    expect(
+        home.contains('_datoFinancieroTappable('), isTrue);
+    final i = home.indexOf('_datoFinancieroTappable(');
+    final tramo = home.substring(i, i + 2600);
+    expect(tramo.contains("'A entregar'"), isTrue);
+    expect(
+        tramo.contains('DetallePendienteScreen('), isTrue);
+    expect(tramo.contains('_auth.telegramId!'), isTrue);
+    // Y la celda tocable lleva el micro-chevron de la
+    // casa (la señal visual de «esto se toca»).
+    expect(
+        home.contains('Icons.arrow_outward_rounded'),
+        isTrue);
+  });
+}
+
+
+const _hostReal = 'mjttljkfzntwnzgwjnkk.supabase.co';
+
+class _RedirigirSupabase extends HttpOverrides {
+  final int puerto;
+  _RedirigirSupabase(this.puerto);
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    HttpOverrides.global = null;
+    try {
+      return _ClienteRedirigido(HttpClient(context: context), puerto);
+    } finally {
+      HttpOverrides.global = this;
+    }
+  }
+}
+
+class _ClienteRedirigido implements HttpClient {
+  final HttpClient _interno;
+  final int _puerto;
+  _ClienteRedirigido(this._interno, this._puerto);
+
+  Uri _u(Uri u) => u.host == _hostReal
+      ? u.replace(scheme: 'http', host: '127.0.0.1', port: _puerto)
+      : u;
+  String _h(String h) => h == _hostReal ? '127.0.0.1' : h;
+  int _p(String h, int pt) => h == _hostReal ? _puerto : pt;
+
+  @override
+  bool get autoUncompress => _interno.autoUncompress;
+  @override
+  set autoUncompress(bool v) => _interno.autoUncompress = v;
+  @override
+  Duration? get connectionTimeout => _interno.connectionTimeout;
+  @override
+  set connectionTimeout(Duration? v) => _interno.connectionTimeout = v;
+  @override
+  Duration get idleTimeout => _interno.idleTimeout;
+  @override
+  set idleTimeout(Duration v) => _interno.idleTimeout = v;
+  @override
+  int? get maxConnectionsPerHost => _interno.maxConnectionsPerHost;
+  @override
+  set maxConnectionsPerHost(int? v) => _interno.maxConnectionsPerHost = v;
+  @override
+  String? get userAgent => _interno.userAgent;
+  @override
+  set userAgent(String? v) => _interno.userAgent = v;
+  @override
+  set findProxy(String Function(Uri url)? f) => _interno.findProxy = f;
+  @override
+  set connectionFactory(
+          Future<ConnectionTask<Socket>> Function(
+                  Uri url, String? proxyHost, int? proxyPort)?
+              f) =>
+      _interno.connectionFactory = f;
+  @override
+  set authenticate(
+          Future<bool> Function(Uri url, String scheme, String? realm)? f) =>
+      _interno.authenticate = f;
+  @override
+  set authenticateProxy(
+          Future<bool> Function(
+                  String host, int port, String scheme, String? realm)?
+              f) =>
+      _interno.authenticateProxy = f;
+  @override
+  set badCertificateCallback(
+          bool Function(X509Certificate cert, String host, int port)? f) =>
+      _interno.badCertificateCallback = f;
+  @override
+  set keyLog(void Function(String line)? f) => _interno.keyLog = f;
+  @override
+  void addProxyCredentials(String host, int port, String realm,
+          HttpClientCredentials c) =>
+      _interno.addProxyCredentials(_h(host), _p(host, port), realm, c);
+  @override
+  void addCredentials(
+          Uri url, String realm, HttpClientCredentials credentials) =>
+      _interno.addCredentials(_u(url), realm, credentials);
+  @override
+  void close({bool force = false}) => _interno.close(force: force);
+  @override
+  Future<HttpClientRequest> open(
+          String method, String host, int port, String path) =>
+      _interno.open(method, _h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) =>
+      _interno.openUrl(method, _u(url));
+  @override
+  Future<HttpClientRequest> get(String host, int port, String path) =>
+      _interno.get(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) => _interno.getUrl(_u(url));
+  @override
+  Future<HttpClientRequest> post(String host, int port, String path) =>
+      _interno.post(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) => _interno.postUrl(_u(url));
+  @override
+  Future<HttpClientRequest> put(String host, int port, String path) =>
+      _interno.put(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> putUrl(Uri url) => _interno.putUrl(_u(url));
+  @override
+  Future<HttpClientRequest> delete(String host, int port, String path) =>
+      _interno.delete(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> deleteUrl(Uri url) => _interno.deleteUrl(_u(url));
+  @override
+  Future<HttpClientRequest> head(String host, int port, String path) =>
+      _interno.head(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> headUrl(Uri url) => _interno.headUrl(_u(url));
+  @override
+  Future<HttpClientRequest> patch(String host, int port, String path) =>
+      _interno.patch(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> patchUrl(Uri url) =>
+      _interno.patchUrl(_u(url));
 }

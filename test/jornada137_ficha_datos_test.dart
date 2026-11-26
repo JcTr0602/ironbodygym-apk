@@ -241,7 +241,9 @@ void main() {
       await tester.pumpAndSettle();
       await jornadaDrenar(tester, vueltas: 8);
       await jornadaEsperar(tester, find.textContaining('Gabriel'));
-      expect(find.textContaining('2900'), findsWidgets,
+      // E1-G3: la tarjeta pinta el pendiente con fmtMonto
+      // («2.900»), no la cifra pelada.
+      expect(find.textContaining('2.900'), findsWidgets,
           reason: 'la tarjeta de Gabriel suma su efectivo');
 
       // Liquidación posible del dueño: NO existe (la raíz

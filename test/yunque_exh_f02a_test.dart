@@ -598,7 +598,8 @@ void main() {
     });
   });
 
-  group('pieza 3 · pull sin_fecha anota la retención', () {
+  group('pieza 3 · pull sin_fecha descarta por cursor '
+      '(contrato M4A-12 de la 1.39)', () {
     setUpAll(() async {
       // El servidor falso y la redirección ya viven desde el
       // setUpAll exterior (antes de Supabase.initialize).
@@ -619,8 +620,8 @@ void main() {
       await _resetBd();
     });
 
-    test('comentario sin creado_en: retención sin_fecha en '
-        'meta, watermark avanzado y válido de control baja',
+    test('comentario sin creado_en: descarte por cursor, '
+        'watermark avanzado y SIN ocupar la retención',
         () async {
       await SyncEngine.instance.pull();
       final d = await LocalDb.instance.db;
@@ -635,17 +636,21 @@ void main() {
           2,
           reason: 'el avance del watermark NO cambia: es el '
               'compromiso deliberado documentado');
-      // Y el descarte quedó anotado donde la casa expone las
-      // retenciones: meta `retencion_<tabla>` (YS-4).
+      // E1-G3: la 1.39 (Argón M4A-12) cambió el contrato de
+      // esta pieza — el descarte sin_fecha es POR CURSOR
+      // (la fila no vuelve) y NO anota retención: anotarlo
+      // robaba el hueco único de anotarRetencion a una
+      // retención real posterior de la misma pasada, que
+      // perdía su reloj de caducidad/cuarentena. La
+      // visibilidad del descarte vive en la bitácora
+      // (AppLog 'pull_hijo_sin_fecha'). El pin nuevo: la
+      // meta de retención NO registra la fila descartada.
       final crudo = await LocalDb.instance
           .getMeta('retencion_incidencias_comentarios');
-      expect(crudo, isNotNull,
-          reason: 'antes de la corrección el descarte no '
-              'anotaba retención alguna');
-      final ret = jsonDecode(crudo!) as Map<String, dynamic>;
-      expect(ret['id'], 'com-sin-fecha');
-      expect(ret['seq'], 1);
-      expect(ret['motivo'], 'sin_fecha');
+      expect(crudo == null || !crudo.contains('com-sin-fecha'),
+          isTrue,
+          reason: 'M4A-12: el descarte sin_fecha no debe '
+              'ocupar el hueco de retención');
     }, timeout: const Timeout(Duration(seconds: 120)));
   });
 }

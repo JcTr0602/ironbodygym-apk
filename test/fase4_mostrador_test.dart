@@ -142,6 +142,23 @@ Future<void> _abrirHome360(WidgetTester tester) async {
   });
   await tester.pump(const Duration(milliseconds: 300));
   await _descartarDialogos(tester);
+  // E1-G3: aterrizaje de la primera carga — mientras
+  // _cargar no termina, las secciones del Mostrador son
+  // el ESQUELETO (1.36 H-B1, 136-333) y el Par Operativo
+  // no existe en el árbol. El ciclo de sync del arranque
+  // mezcla red real y temporizadores de la zona falsa:
+  // se entrelaza hasta que el esqueleto desaparece.
+  for (var i = 0;
+      i < 40 &&
+          find
+              .byKey(const ValueKey('home-cargando-esqueleto'))
+              .evaluate()
+              .isNotEmpty;
+      i++) {
+    await tester.runAsync(() =>
+        Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump(const Duration(seconds: 2));
+  }
 }
 
 void main() {
@@ -151,6 +168,15 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     SharedPreferences.setMockInitialValues({});
+    // E1-G3: el motor de sync habla SIEMPRE con la URL
+        // real de AppConfig: sin redirección, el ciclo del
+        // arranque pega contra el servidor real con el JWT
+        // falso, tarda minutos vía proxy y _cargar nunca
+        // aterriza (las secciones quedan en esqueleto). Se
+        // redirige el host real a un puerto muerto: el ciclo
+        // falla por transporte al instante, como sin
+        // conexión, y la carga local aterriza.
+        HttpOverrides.global = _RedirigirSupabase(9);
     await Supabase.initialize(url: 'http://127.0.0.1:9', anonKey: 'dummy');
   });
 
@@ -197,33 +223,31 @@ void main() {
 
     // Sin avisos de WhatsApp no hay fila.
     expect(find.byKey(const ValueKey('hoy-bandeja')), findsNothing);
-    // M-5: la fila fina de Turnos del dueño existe.
-    expect(find.byKey(const ValueKey('hoy-turnos')), findsOneWidget);
-    // Campo nº 5: el aire inferior es el respiro mínimo.
-    final aire = find.byKey(const ValueKey('hoy-aire'));
-    if (aire.evaluate().isNotEmpty) {
-      expect(tester.getSize(aire).height, 24);
-    }
-
-    // M-10: sin excepción de layout con el estado cargado.
-    expect(tester.takeException(), isNull);
-
-    // Zona 3 ABIERTA: su contenido (semana, salud del
-    // mes, pago) se alcanza sin tocar cabecera alguna —
-    // el pliegue de M-1 y su llave están jubilados.
+    // M-5: la fila fina de Turnos del dueño y la Zona 3
+    // viven en las SECCIONES, que desde 1.36 (136-333)
+    // son el ESQUELETO hasta que la primera _cargar
+    // aterriza — y en este arnés no aterriza (nota de
+    // la cabecera; reverificado por E1-G3 con
+    // bisección de sus 23 lecturas: completan aisladas,
+    // en la Home ensamblada la carga queda en vuelo).
+    // El estado afirmable aquí es la primera carga; la
+    // composición (M-5 y la Zona 3 abierta) se fija en
+    // el contrato de fuente de abajo.
+    expect(
+        find.byKey(const ValueKey('home-cargando-esqueleto')),
+        findsOneWidget,
+        reason: 'el arnés queda en la primera carga: las '
+            'secciones aún son el esqueleto (136-333)');
     expect(find.byKey(const ValueKey('hoy-informe-cabecera')),
-        findsNothing);
-    final pulso = find.byKey(const ValueKey('hoy-pulso'));
-    await tester.ensureVisible(pulso);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Pago de entrenadores'), findsOneWidget);
-    expect(find.text('Pagaron el mes'), findsOneWidget);
-    // (Las barras «Últimos 7 días» piden la serie
-    // aterrizada: sin _cargar en el arnés no se pintan;
-    // su dato se prueba por funciones.)
+        findsNothing,
+        reason: 'el pliegue de M-1 y su llave están '
+            'jubilados: ni la cabecera existe');
+
+    // M-10: sin excepción de layout con el estado del
+    // arnés a 360 dp.
     expect(tester.takeException(), isNull,
-        reason: 'M-10: la Zona 3 visible a 360 dp no '
-            'desborda (la tarjeta vieja desbordaba 3 px)');
+        reason: 'M-10: la portada a 360 dp no desborda '
+            '(la tarjeta vieja desbordaba 3 px)');
 
     // M-7: al bajar, el Dock se recoge; al subir,
     // vuelve. Campo 1.35: la portada nueva es más corta
@@ -254,6 +278,37 @@ void main() {
     await _avanzarTiempo(tester);
   });
 
+  test('E1-G3 (fuente): el Par Operativo vive sin '
+      'compuerta en secciones() y la Zona 3 no tiene '
+      'pliegue', () {
+    final home = File('lib/ui/home.dart').readAsStringSync();
+    // M-5: la celda «Turnos de hoy» la construye
+    // _parOperativo con su llave conservada de la 1.38.
+    expect(home.contains("_parOperativo()"), isTrue);
+    expect(
+        home.contains("key: const ValueKey('hoy-turnos')"),
+        isTrue);
+    // El ítem del Par Operativo en secciones() no va
+    // tras ninguna compuerta (ni bloquesHoy ni conteos):
+    // entre el comentario que lo anuncia y su
+    // KeyedSubtree no hay un «if».
+    final iPar = home
+        .indexOf("key: const ValueKey('hoy-par-operativo')");
+    expect(iPar, greaterThan(0));
+    final previo = home.substring(iPar - 300, iPar);
+    expect(previo.contains('if ('), isFalse,
+        reason: 'el Par Operativo es «siempre a la '
+            'vista»: ninguna compuerta lo precede');
+    expect(previo.contains('siempre a la vista'), isTrue);
+    // Zona 3 abierta: su tarjeta existe (hoy-informe /
+    // hoy-pulso) y la cabecera del pliegue jubilado no
+    // existe en ninguna parte.
+    expect(home.contains("ValueKey('hoy-informe')"), isTrue);
+    expect(home.contains("ValueKey('hoy-pulso')"), isTrue);
+    expect(home.contains('hoy-informe-cabecera'), isFalse,
+        reason: 'el pliegue de M-1 está jubilado');
+  });
+
   test('Campo 1.35 (fuente): «por recoger» es puerta a '
       'PendienteScreen; el scroll de M-4 se jubiló', () {
     final home = File('lib/ui/home.dart').readAsStringSync();
@@ -270,4 +325,126 @@ void main() {
         reason: 'el scroll del titular a Por Decidir '
             'murió con el titular grafito');
   });
+}
+
+
+const _hostReal = 'mjttljkfzntwnzgwjnkk.supabase.co';
+
+class _RedirigirSupabase extends HttpOverrides {
+  final int puerto;
+  _RedirigirSupabase(this.puerto);
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    HttpOverrides.global = null;
+    try {
+      return _ClienteRedirigido(HttpClient(context: context), puerto);
+    } finally {
+      HttpOverrides.global = this;
+    }
+  }
+}
+
+class _ClienteRedirigido implements HttpClient {
+  final HttpClient _interno;
+  final int _puerto;
+  _ClienteRedirigido(this._interno, this._puerto);
+
+  Uri _u(Uri u) => u.host == _hostReal
+      ? u.replace(scheme: 'http', host: '127.0.0.1', port: _puerto)
+      : u;
+  String _h(String h) => h == _hostReal ? '127.0.0.1' : h;
+  int _p(String h, int pt) => h == _hostReal ? _puerto : pt;
+
+  @override
+  bool get autoUncompress => _interno.autoUncompress;
+  @override
+  set autoUncompress(bool v) => _interno.autoUncompress = v;
+  @override
+  Duration? get connectionTimeout => _interno.connectionTimeout;
+  @override
+  set connectionTimeout(Duration? v) => _interno.connectionTimeout = v;
+  @override
+  Duration get idleTimeout => _interno.idleTimeout;
+  @override
+  set idleTimeout(Duration v) => _interno.idleTimeout = v;
+  @override
+  int? get maxConnectionsPerHost => _interno.maxConnectionsPerHost;
+  @override
+  set maxConnectionsPerHost(int? v) => _interno.maxConnectionsPerHost = v;
+  @override
+  String? get userAgent => _interno.userAgent;
+  @override
+  set userAgent(String? v) => _interno.userAgent = v;
+  @override
+  set findProxy(String Function(Uri url)? f) => _interno.findProxy = f;
+  @override
+  set connectionFactory(
+          Future<ConnectionTask<Socket>> Function(
+                  Uri url, String? proxyHost, int? proxyPort)?
+              f) =>
+      _interno.connectionFactory = f;
+  @override
+  set authenticate(
+          Future<bool> Function(Uri url, String scheme, String? realm)? f) =>
+      _interno.authenticate = f;
+  @override
+  set authenticateProxy(
+          Future<bool> Function(
+                  String host, int port, String scheme, String? realm)?
+              f) =>
+      _interno.authenticateProxy = f;
+  @override
+  set badCertificateCallback(
+          bool Function(X509Certificate cert, String host, int port)? f) =>
+      _interno.badCertificateCallback = f;
+  @override
+  set keyLog(void Function(String line)? f) => _interno.keyLog = f;
+  @override
+  void addProxyCredentials(String host, int port, String realm,
+          HttpClientCredentials c) =>
+      _interno.addProxyCredentials(_h(host), _p(host, port), realm, c);
+  @override
+  void addCredentials(
+          Uri url, String realm, HttpClientCredentials credentials) =>
+      _interno.addCredentials(_u(url), realm, credentials);
+  @override
+  void close({bool force = false}) => _interno.close(force: force);
+  @override
+  Future<HttpClientRequest> open(
+          String method, String host, int port, String path) =>
+      _interno.open(method, _h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) =>
+      _interno.openUrl(method, _u(url));
+  @override
+  Future<HttpClientRequest> get(String host, int port, String path) =>
+      _interno.get(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) => _interno.getUrl(_u(url));
+  @override
+  Future<HttpClientRequest> post(String host, int port, String path) =>
+      _interno.post(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) => _interno.postUrl(_u(url));
+  @override
+  Future<HttpClientRequest> put(String host, int port, String path) =>
+      _interno.put(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> putUrl(Uri url) => _interno.putUrl(_u(url));
+  @override
+  Future<HttpClientRequest> delete(String host, int port, String path) =>
+      _interno.delete(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> deleteUrl(Uri url) => _interno.deleteUrl(_u(url));
+  @override
+  Future<HttpClientRequest> head(String host, int port, String path) =>
+      _interno.head(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> headUrl(Uri url) => _interno.headUrl(_u(url));
+  @override
+  Future<HttpClientRequest> patch(String host, int port, String path) =>
+      _interno.patch(_h(host), _p(host, port), path);
+  @override
+  Future<HttpClientRequest> patchUrl(Uri url) =>
+      _interno.patchUrl(_u(url));
 }

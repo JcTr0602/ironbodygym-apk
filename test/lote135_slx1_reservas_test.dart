@@ -155,16 +155,42 @@ void main() {
     }
 
     Future<List<String>> tiposEncolados() async {
-      final ops = await tester.runAsync(
-          () => LocalDb.instance.pendingOps());
+      // E1-G3: lectura CRUDA de la cola, cualquier
+      // estado — pendingOps() solo trae pendiente/error
+      // y el push del arnés puede dejar la op aplicada
+      // antes de leer (la misma trampa que en sl9).
+      final ops = await tester.runAsync(() async {
+        final d = await LocalDb.instance.db;
+        return d.query('ops_queue');
+      });
       return [for (final o in ops ?? []) '${o['tipo']}'];
     }
 
     // — Rechazar (solicitada) —
+    // E1-G3: hay varias tarjetas solicitadas con su
+    // «Rechazar» (como ya pasaba con «Cancelar»): se
+    // actúa sobre la primera. Y el scrollable va
+    // EXPLÍCITO en los tres scrollUntilVisible: la
+    // pantalla tiene varios Scrollable y la resolución
+    // por defecto de la ayuda revienta con «Too many
+    // elements».
     await tester.scrollUntilVisible(
-        find.widgetWithText(OutlinedButton, 'Rechazar'), 200);
+        find.widgetWithText(OutlinedButton, 'Rechazar').first,
+        200,
+        scrollable: find.byType(Scrollable).first);
     await tester.pump();
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Rechazar'));
+    await tester.tap(
+        find.widgetWithText(OutlinedButton, 'Rechazar').first);
+    await tester.pumpAndSettle();
+    // E1-G3: desde 1.39 (Argón M6-09) el motivo del
+    // rechazo es OBLIGATORIO — el botón «Rechazar» nace
+    // deshabilitado hasta escribirlo (el cliente se
+    // quedaba sin explicación).
+    await tester.enterText(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField)),
+        'Sin stock esta semana');
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(
         of: find.byType(AlertDialog),
@@ -176,7 +202,8 @@ void main() {
 
     // — Cancelar (reservada) —
     await tester.scrollUntilVisible(
-        find.widgetWithText(OutlinedButton, 'Cancelar').first, 200);
+        find.widgetWithText(OutlinedButton, 'Cancelar').first, 200,
+        scrollable: find.byType(Scrollable).first);
     await tester.pump();
     await tester.tap(
         find.widgetWithText(OutlinedButton, 'Cancelar').first);
@@ -192,7 +219,8 @@ void main() {
 
     // — Cobrar (reservada) —
     await tester.scrollUntilVisible(
-        find.widgetWithText(FilledButton, 'Cobrar').first, 200);
+        find.widgetWithText(FilledButton, 'Cobrar').first, 200,
+        scrollable: find.byType(Scrollable).first);
     await tester.pump();
     await tester.tap(
         find.widgetWithText(FilledButton, 'Cobrar').first);

@@ -242,6 +242,14 @@ void main() {
       addTearDown(() => TestDefaultBinaryMessengerBinding
           .instance.defaultBinaryMessenger
           .setMockMethodCallHandler(SystemChannels.platform, null));
+      // E1-G3: desde 1.35 (UI-02) y 1.36 H-B1 la capa
+      // háptica obedece el ajuste «Vibración» y NO vibra
+      // mientras la preferencia no se ha leído; el test
+      // fija la preferencia encendida por la API pública
+      // (la misma que usa el interruptor de Ajustes) y el
+      // contrato pineado — cinco intenciones, cinco
+      // patrones — se conserva intacto.
+      Tacto.fijarHabilitado(true);
       Tacto.seleccion();
       Tacto.ligero();
       Tacto.confirmacion();

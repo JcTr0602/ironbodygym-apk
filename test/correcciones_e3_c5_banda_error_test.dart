@@ -225,8 +225,19 @@ void main() {
     expect(find.byType(SyncBanner), findsNothing,
         reason: 'la hoja no trae la tira otra vez: trae '
             'el detalle del error');
-    expect(find.text('Reintentar'), findsOneWidget);
-    expect(find.text('Ver qué quedó'), findsOneWidget,
+    // E1-G3: las dos salidas se cuentan DENTRO de la hoja
+    // — detrás de ella la ficha conserva su propio
+    // «Reintentar» de sección en error, que es de otra
+    // superficie y no es la tira repetida que A3 prohibía.
+    final enLaHoja = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Reintentar'));
+    expect(enLaHoja, findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Ver qué quedó')),
+        findsOneWidget,
         reason: 'el detalle abre RepararSyncScreen en '
             'un solo salto desde la hoja');
     // Y el salto es real: «Ver qué quedó» cierra la hoja

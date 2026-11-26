@@ -4,6 +4,7 @@
 // públicas preexistentes para los widgets (TarjetaMedidas,
 // SeccionFotoPersonal, SeccionAccesoAppFicha) y los
 // traductores nuevos de cada ficha para el resto.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -233,6 +234,47 @@ void main() {
 
   group('G03-3 salidas secundarias de Acceso App degradadas', () {
     testWidgets('ninguna salida secundaria es botón a ancho completo', (t) async {
+      // E1-G3: desde 1.36 H-C1 (136-499) las tres salidas
+      // del pie son SOLO del dueño — sin sesión de dueño
+      // la fila ni se ofrece. El arnés fija la sesión del
+      // dueño (JWT falso, patrón de la casa) antes de
+      // montar la sección.
+      String b64(Map<String, dynamic> m) => base64Url
+          .encode(utf8.encode(jsonEncode(m)))
+          .replaceAll('=', '');
+      final jwt = '${b64({'alg': 'HS256', 'typ': 'JWT'})}'
+          '.${b64({
+            'sub': '00000000-0000-0000-0000-0000000000dd',
+            'aud': 'authenticated',
+            'exp': 4102444800,
+            'iat': 1700000000,
+            'email': 'jctr0602@ironbody.gym',
+            'role': 'authenticated',
+            'app_metadata': {
+              'telegram_id': 735772141,
+              'provider': 'email'
+            },
+          })}.firma-de-mentira';
+      await t.runAsync(() async {
+        await Supabase.instance.client.auth.setInitialSession(
+            jsonEncode({
+              'access_token': jwt,
+              'token_type': 'bearer',
+              'expires_in': 3600,
+              'refresh_token': 'refresh-de-mentira',
+              'user': {
+                'id': '00000000-0000-0000-0000-0000000000dd',
+                'aud': 'authenticated',
+                'email': 'jctr0602@ironbody.gym',
+                'app_metadata': {
+                  'telegram_id': 735772141,
+                  'provider': 'email'
+                },
+                'user_metadata': <String, dynamic>{},
+                'created_at': '2024-01-01T00:00:00.000Z',
+              },
+            }));
+      });
       await t.pumpWidget(const MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(

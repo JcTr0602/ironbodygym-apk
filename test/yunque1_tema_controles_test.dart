@@ -131,7 +131,13 @@ void main() {
         expect(
             t.datePickerTheme.todayForegroundColor
                 ?.resolve(<WidgetState>{}),
-            AppColores.naranja);
+            // E1-G3: desde 1.36 H-B1 (136-346) «hoy» es
+            // TEXTO: en claro manda el rol AA naranjaTexto
+            // y en oscuro el naranja gráfico (mismo
+            // patrón por brillo que F-1/K3-2 arriba).
+            t.brightness == Brightness.dark
+                ? AppColores.naranja
+                : AppColores.naranjaTexto);
         expect(
             t.datePickerTheme.yearBackgroundColor
                 ?.resolve({WidgetState.selected}),

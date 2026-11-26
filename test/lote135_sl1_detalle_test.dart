@@ -159,6 +159,12 @@ void main() {
         OutlinedButton, 'Ajustar acceso (clave)');
     await tester.scrollUntilVisible(boton, 300,
         scrollable: find.byType(Scrollable).first);
+    // E1-G3: el scroll dejaba el centro del botón 1 px
+    // bajo el borde del viewport por defecto (800×600)
+    // y el toque no lo alcanzaba (sonda E1-G3: aviso de
+    // hit-test): se asegura visible del todo.
+    await tester.ensureVisible(boton);
+    await tester.pumpAndSettle();
     await tester.tap(boton);
     await _drenar(tester, vueltas: 6);
 

@@ -1,8 +1,8 @@
 /// Gestión 1.30 — Oleada 1: el manifiesto deja de mentir por
 /// omisión (plan §2.4: tests de la app).
 ///
-/// - Inventario: `SyncEngine.tablasManifiesto` (las 43 que pide
-///   la app) ⊆ allowlist de la RPC `sync_manifiesto` (44
+/// - Inventario: `SyncEngine.tablasManifiesto` (las 44 que pide
+///   la app) ⊆ allowlist de la RPC `sync_manifiesto` (45
 ///   entradas: las 40 de la Oleada 1 del servidor, fijadas
 ///   contra la lista del plan §2.1/§2.2 y contra la definición
 ///   aplicada el 2026-11-08, + las 2 que publicó la ventana
@@ -88,13 +88,18 @@ void main() {
       'sync_nomina_bonos',
       'sync_tarifas_especiales',
       'sync_entregas_efectivo',
+      'sync_entregas_efectivo_usd',
       'sync_recordatorio_config',
     };
 
-    test('la app pide 43 y la RPC permite 44: las 43 pedidas '
+    test('la app pide 44 y la RPC permite 45: las 44 pedidas '
         'están dentro y la única de más es sync_borrados', () {
-      expect(SyncEngine.tablasManifiesto.length, 43);
-      expect(allowlistRpc.length, 44);
+      // E1-G3 (G3 del triaje): la 1.39 sumó la gemela USD
+      // (sync_entregas_efectivo_usd) al mapa de la app y al
+      // allowlist vivo de la RPC — verificado contra la RPC
+      // viva por el Yunque Cruzado (45 tablas, mapa 44/44).
+      expect(SyncEngine.tablasManifiesto.length, 44);
+      expect(allowlistRpc.length, 45);
       // servicio_lotes y servicio_compras YA existen como
       // tablas sync_* en Supabase: la ventana §10 (GEN-07) las
       // publicó en el puente y entraron en el allowlist de la
@@ -107,7 +112,7 @@ void main() {
       expect(diferencia, isEmpty,
           reason: 'toda tabla que la app pide debe estar en el '
               'allowlist de la RPC (contrato tras GEN-10: '
-              '43 pedidas ⊆ 44 permitidas)');
+              '44 pedidas ⊆ 45 permitidas)');
       // La RPC además cubre sync_borrados: la app la verifica
       // por su propio camino (el manifiesto de borrados viaja
       // en la misma RPC, fuera de tablasManifiesto). Es la

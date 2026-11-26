@@ -78,7 +78,12 @@ void main() {
       expect(s, contains('selected: activa'));
       expect(s, contains('Foto no disponible'));
       expect(s, contains('AppColores.casaMarco'));
-      expect(s, contains('_incidenciasExpandidas'));
+      // E1-G3: la expansión de incidencias ya no vive en
+      // el State de la ficha (era una puerta muerta: la
+      // caché de secciones servía siempre la instancia
+      // colapsada) — vive en la tarjeta dueña de su estado.
+      expect(s, contains('class TarjetaIncidenciasFicha'));
+      expect(s, contains('final Set<int> _expandidas = {};'));
       expect(s, contains('Sin suplementos disponibles'));
       expect(s, contains('if (cambio) _cargar();'));
     });
