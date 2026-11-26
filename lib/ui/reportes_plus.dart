@@ -50,6 +50,12 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   late final PlusReportesService _svc =
       widget.servicio ?? PlusReportesService();
   List<ReportePlus> _reportes = [];
+
+  /// PLUS-IMPL-5 (G2): vencidos de los últimos 7 días
+  /// para la sección plegada de conciliación (solo
+  /// lectura). Vacía = la sección no se pinta.
+  List<ReportePlus> _vencidos = [];
+  bool _verVencidos = false;
   Set<String> _conOpPendiente = {};
 
   /// Decisiones encolándose AHORA (bloqueo sincrónico local, como
@@ -86,6 +92,16 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
       error = 'Sin conexión o error del servidor. '
           'Los reportes se consultan en vivo; inténtalo de nuevo.';
     }
+    // PLUS-IMPL-5: los vencidos recientes de la sección
+    // de conciliación — lectura tolerante aparte: si
+    // falla, la sección no se pinta y la bandeja sigue.
+    List<ReportePlus> vencidos = const [];
+    try {
+      vencidos = vencidosRecientesPlus(
+          await _svc.vencidos(), ahoraHabana());
+    } catch (_) {
+      // Sin sección esta vez; la bandeja no depende de ella.
+    }
     // (1.36 H-B4 136-1038) la lectura de ops va DENTRO del
     // try: si lanza, hay estado de error y la bandera baja
     // (antes quedaba fuera y un throw dejaba la pantalla
@@ -98,6 +114,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
       if (!mounted || gen != _genCarga) return;
       setState(() {
         if (lista != null) _reportes = lista;
+        _vencidos = vencidos;
         _error = error ??
             'No se pudo leer el estado de los reportes en '
                 'este teléfono. Inténtalo de nuevo.';
@@ -116,10 +133,36 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     if (!mounted || gen != _genCarga) return;
     setState(() {
       if (lista != null) _reportes = lista;
+      _vencidos = vencidos;
       _error = error;
       _conOpPendiente = reportesPlusConOpPendiente(ops);
       _cargando = false;
     });
+  }
+
+  /// PLUS-IMPL-5: la línea «vigente → resultante» de la
+  /// tarjeta y del diálogo de confirmación: qué pasa con
+  /// la vigencia si el dueño confirma ESTE reporte, con
+  /// la proyección D1 que calculó el servidor. Sin
+  /// proyección (respuesta anterior al contrato), null:
+  /// no se inventa una fecha.
+  String? _textoImpacto(ReportePlus r) {
+    final proy = r.activoHastaProyectado;
+    if (proy == null) return null;
+    final paquete = r.meses == 1 ? '1 mes' : '${r.meses} meses';
+    final hastaProy = fmtFechaHabana(proy);
+    final tipo = r.tipoEfectivo(ahoraHabana());
+    if (tipo == 'extension' && r.activoHasta != null) {
+      return 'Vigente hasta: ${fmtFechaHabana(r.activoHasta!)} → '
+          'si confirmas (+$paquete): pasa al $hastaProy';
+    }
+    if (tipo == 'renovacion' && r.activoHasta != null) {
+      return 'Sin Plus activo (venció el '
+          '${fmtFechaHabana(r.activoHasta!)}) → si confirmas '
+          '(+$paquete): activo hasta el $hastaProy';
+    }
+    return 'Sin Plus activo → si confirmas (+$paquete): '
+        'activo hasta el $hastaProy';
   }
 
   Future<void> _decidir(ReportePlus r, bool confirmar,
@@ -215,6 +258,9 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         monto: r.monto,
         referencia: r.referencia,
         meses: r.meses,
+        // PLUS-IMPL-5: la resultante exacta del servidor,
+        // para confirmar con la fecha a la vista.
+        impacto: _textoImpacto(r),
         // Yunque B (YB-FLU-03): con la cotización vencida el
         // diálogo exige aceptarlo expresamente (checkbox)
         // antes de habilitar «Confirmar».
@@ -347,6 +393,85 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             )
           else
             for (final r in _reportes) _tarjeta(r),
+          // PLUS-IMPL-5 (G2): los vencidos de la semana,
+          // PLEGADOS y de solo lectura — conciliar un
+          // ingreso huérfano sin ensuciar la bandeja de
+          // pendientes. Sin vencidos, la sección no
+          // existe (cero espacios muertos).
+          if (_vencidos.isNotEmpty) _seccionVencidos(),
+        ],
+      ),
+    );
+  }
+
+  /// PLUS-IMPL-5 (G2): la sección plegada «Vencidos
+  /// recientes (7 días)»: filas compactas de solo lectura
+  /// (sin botones de decisión: su ventana ya cerró).
+  Widget _seccionVencidos() {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppEspacio.md),
+      child: Tarjeta(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              onTap: () =>
+                  setState(() => _verVencidos = !_verVencidos),
+              child: Row(
+                children: [
+                  Icon(
+                    _verVencidos
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: AppColores.textoSecundario(context),
+                  ),
+                  const SizedBox(width: AppEspacio.sm),
+                  const Expanded(
+                    child: Text('Vencidos recientes (7 días)',
+                        style: AppTexto.titulo),
+                  ),
+                  Text('${_vencidos.length}',
+                      style: AppTexto.metadato),
+                ],
+              ),
+            ),
+            if (_verVencidos) ...[
+              const SizedBox(height: AppEspacio.sm),
+              const Text(
+                'Solo lectura: la ventana de 24 h cerró sin '
+                'decisión. Si un ingreso de la tarjeta no '
+                'cuadra, puede ser uno de estos: el invitado '
+                'debe cotizar y re-reportar con la misma '
+                'referencia.',
+                style: AppTexto.secundario,
+              ),
+              for (final v in _vencidos) _filaVencido(v),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filaVencido(ReportePlus v) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppEspacio.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                  child: Text(v.nombre, style: AppTexto.etiqueta)),
+              Text('${fmtMonto(v.monto)} CUP',
+                  style: AppTexto.metadato),
+            ],
+          ),
+          _fila(Icons.receipt_long_rounded,
+              'Referencia: ${v.referencia} · ${v.rotuloPaquete}'),
+          if (v.instanteVencimiento != null)
+            _fila(Icons.timer_off_rounded,
+                'Venció el ${fmtFechaHabana(v.instanteVencimiento!)}'),
         ],
       ),
     );
@@ -354,6 +479,9 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
 
   Widget _tarjeta(ReportePlus r) {
     final bloqueado = _bloqueado(r);
+    // PLUS-IMPL-5: el tipo de la operación, calculado una
+    // vez para el chip y la línea de impacto.
+    final tipo = r.tipoEfectivo(ahoraHabana());
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.md),
       child: Tarjeta(
@@ -371,6 +499,33 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               ],
             ),
             const SizedBox(height: AppEspacio.xs),
+            // PLUS-IMPL-5: el TIPO de la operación y el
+            // historial del invitado, de un vistazo — una
+            // extensión sobre un Plus vivo no se decide
+            // como una primera compra, ni la compra #5 de
+            // un buen pagador como la #1.
+            Row(
+              children: [
+                ChipEstado.semantico(
+                  texto: rotuloTipoReportePlus(tipo),
+                  significado: switch (tipo) {
+                    'extension' => SignificadoChip.info,
+                    'renovacion' => SignificadoChip.alerta,
+                    _ => SignificadoChip.exito,
+                  },
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: Text(
+                    r.comprasPrevias > 0
+                        ? 'Compra #${r.numeroCompra} de este invitado'
+                        : 'Primera compra de este invitado',
+                    style: AppTexto.metadato,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppEspacio.xs),
             _fila(Icons.phone_rounded, r.telefono.isEmpty
                 ? 'Sin teléfono'
                 : r.telefono),
@@ -381,6 +536,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             // meses, el monto solo ya no dice qué se aprueba.
             _fila(Icons.inventory_2_rounded,
                 'Paquete: ${r.rotuloPaquete}'),
+            // PLUS-IMPL-5: la proyección D1 del servidor en
+            // la fila — vigente → resultante si confirma.
+            if (_textoImpacto(r) case final impacto?)
+              _fila(Icons.event_rounded, impacto),
             if (r.banco.isNotEmpty)
               _fila(Icons.account_balance_rounded, r.banco),
             if (r.movilOrigen.isNotEmpty)
@@ -406,6 +565,32 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                         'Ojo: esta referencia ya apareció en un '
                         'reporte rechazado. Revísala bien antes de '
                         'confirmar.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            // PLUS-IMPL-5: re-reporte de una referencia cuya
+            // solicitud VENCIDA caducó — la transferencia se
+            // busca en la fecha de aquella solicitud, no en
+            // la de este reporte. Se avisa; no se bloquea.
+            if (r.alertaReferenciaVencida)
+              Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.history_rounded,
+                        size: 16, color: AppColores.alerta),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Re-reporte: esta referencia estuvo en '
+                        'una solicitud que venció sin '
+                        'confirmarse. Busca la transferencia en '
+                        'la fecha de aquella solicitud, no en '
+                        'la de este reporte.',
                         style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -527,11 +712,17 @@ class _DialogoConfirmarPlus extends StatefulWidget {
     required this.referencia,
     this.meses = 1,
     this.cotizacionVencida = false,
+    this.impacto,
   });
 
   final String nombre;
   final double monto;
   final String referencia;
+
+  /// PLUS-IMPL-5: la línea «vigente → resultante» con la
+  /// proyección del servidor (la misma de la tarjeta);
+  /// null si la respuesta no trajo proyección.
+  final String? impacto;
 
   /// Multimes (pieza 4 de Gestión): paquete del reporte. El
   /// diálogo nombra SUS días (meses × 30), no un «30 días»
@@ -614,6 +805,14 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
               'de App Plus, sumados al final de su Plus actual '
               'si aún lo tiene vigente, desde que el servidor '
               'procese la confirmación.'),
+          // PLUS-IMPL-5: la resultante exacta, con la
+          // fecha a la vista al decidir.
+          if (widget.impacto != null) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(widget.impacto!,
+                style: AppTexto.secundario
+                    .copyWith(fontWeight: FontWeight.w600)),
+          ],
           // Yunque B (YB-FLU-03): reconfirmación expresa con
           // la cotización vencida — sin marcarla, «Confirmar»
           // queda deshabilitado.
