@@ -353,18 +353,19 @@ void main() {
     await jornadaEsperar(tester,
         find.textContaining('Total a entregar'));
     // Total canónico: 2000 − 500 (solo el de la cola) = 1500.
-    expect(find.textContaining('Total a entregar a Jc: 1500'),
+    // E1-G3: las cifras se pintan con fmtMonto.
+    expect(find.textContaining('Total a entregar a Jc: 1.500'),
         findsWidgets);
     // El desglose por día cuadra con el total: 1500, no 1000
     // (lo que daría el espejo crudo: 2000 − 1000).
     for (var i = 0; i < 8; i++) {
-      if (find.text('1500 CUP').evaluate().isNotEmpty) break;
+      if (find.text('1.500 CUP').evaluate().isNotEmpty) break;
       await tester.drag(
           find.byType(ListView).first, const Offset(0, -500));
       await jornadaDrenar(tester, vueltas: 2);
     }
-    expect(find.text('1500 CUP'), findsOneWidget);
-    expect(find.text('1000 CUP'), findsNothing);
+    expect(find.text('1.500 CUP'), findsOneWidget);
+    expect(find.text('1.000 CUP'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

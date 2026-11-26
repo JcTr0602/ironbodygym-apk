@@ -90,7 +90,10 @@ void main() {
       expect(miNomina,
           contains('_deudaEntrante > 0 ? AppColores.error : null'));
       // Bono y comisión: signo con la regla compartida.
-      expect(miNomina, contains('colorCifraNomina(_comision)'));
+      // E1-G3: la comisión se pinta por su vista del mes
+      // (_comisionVista = foto del mes ?? cálculo vivo),
+      // con la misma regla compartida.
+      expect(miNomina, contains('colorCifraNomina(_comisionVista)'));
       expect(miNomina, contains('colorCifraNomina(_bonosMes)'));
     });
   });

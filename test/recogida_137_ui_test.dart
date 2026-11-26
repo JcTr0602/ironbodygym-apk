@@ -301,7 +301,8 @@ void main() {
       await _pumpReal(tester, vueltas: 6);
       await _esperarTexto(tester, 'Recogido sin aplicar');
       expect(find.text('Recogido sin aplicar'), findsOneWidget);
-      expect(find.text('5000 CUP'), findsWidgets);
+      // E1-G3: separador de miles con punto (fmtMonto).
+      expect(find.text('5.000 CUP'), findsWidgets);
     });
   });
 }

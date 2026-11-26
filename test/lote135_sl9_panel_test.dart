@@ -335,11 +335,13 @@ void main() {
               'con el diff');
       expect(find.textContaining('→'), findsWidgets,
           reason: 'el diff dice viejo → nuevo');
-      expect(find.textContaining('2500'), findsWidgets);
-      // F02-HF (z25_sl9_1-2): el diff «2000 → 2500» debe
+      // E1-G3: el diff va con separador de miles
+      // («2.000 → 2.500», fmtMonto).
+      expect(find.textContaining('2.500'), findsWidgets);
+      // F02-HF (z25_sl9_1-2): el diff «2.000 → 2.500» debe
       // vivir DENTRO de un mismo widget del diálogo de
       // confirmación — no vale la unión de dos diálogos
-      // montados (el «2500» tecleado en el diálogo de
+      // montados (el «2.500» tecleado en el diálogo de
       // edición aún en animación no prueba el diff).
       final dialogoConf = find.ancestor(
           of: find.text('Confirmar cambio de precio'),
@@ -353,14 +355,14 @@ void main() {
           .toList();
       expect(
           textosConf.any((t) =>
-              t.contains('2000') &&
+              t.contains('2.000') &&
               t.contains('→') &&
-              t.contains('2500') &&
-              t.indexOf('2000') < t.indexOf('2500')),
+              t.contains('2.500') &&
+              t.indexOf('2.000') < t.indexOf('2.500')),
           isTrue,
           reason: 'un mismo texto de la confirmación debe '
               'contener el diff completo y en orden: '
-              '2000 → 2500 (textos del diálogo: $textosConf)');
+              '2.000 → 2.500 (textos del diálogo: $textosConf)');
       // Cancelar: precio intacto y cero ops.
       await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
       await _ciclos(tester);

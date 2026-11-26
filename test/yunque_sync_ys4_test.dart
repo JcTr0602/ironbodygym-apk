@@ -347,7 +347,10 @@ void main() {
             ? sync.indexOf('Future<int> $nombre')
             : sync.indexOf('Future<void> $nombre');
         expect(i, isNonNegative, reason: 'no se encontró $nombre');
-        final cuerpo = sync.substring(i, i + 12000);
+        // E1-G3: la ventana crece a 16000 — _pullIncidencias
+        // creció en la 1.39 y su cierre de retenciones (en
+        // el finally, H11) quedó en +14842.
+        final cuerpo = sync.substring(i, i + 16000);
         expect(cuerpo, contains('_abrirRetencionesPull'),
             reason: '$nombre ya no abre la contabilidad');
         expect(cuerpo, contains('_cerrarRetencionesPull'),

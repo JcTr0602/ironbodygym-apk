@@ -788,6 +788,11 @@ void main() {
       expect(maxCampo, findsOneWidget);
       await tester.enterText(minCampo, '500');
       await tester.enterText(maxCampo, '2000');
+      // E1-G3: la hoja creció en la 1.39 y el botón
+      // «Aplicar» queda bajo el pliegue de su propio
+      // scroll: se revela antes de tocarlo.
+      await tester.scrollUntilVisible(find.text('Aplicar'), 200);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Aplicar'));
       await tester.pumpAndSettle();
       // La hoja cerró y la pantalla resume el filtro de
@@ -808,6 +813,11 @@ void main() {
           const MaterialApp(home: ActividadScreen()));
       await _esperarVisible(tester, find.text('Filtros'));
       await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
+      await tester.pumpAndSettle();
+      // E1-G3: el botón vive bajo el pliegue de la hoja
+      // (creció en la 1.39): se revela para afirmar que
+      // la hoja abrió entera.
+      await tester.scrollUntilVisible(find.text('Aplicar'), 200);
       await tester.pumpAndSettle();
       expect(find.text('Aplicar'), findsOneWidget);
       // Atrás del sistema: cierra la hoja sin aplicar (un tap

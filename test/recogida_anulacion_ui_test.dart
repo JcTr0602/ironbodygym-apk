@@ -463,6 +463,11 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
     });
+    // E1-G3: tras un push limpio la 1.39 (Fluidez E-2)
+    // arma dos barridos diferidos (25 s y 65 s) cuyos
+    // Timer quedan pendientes en la zona falsa; la
+    // costura de test los cancela antes de cerrar.
+    SyncEngine.instance.cancelarBarridosDiferidosParaTest();
     await tester.pump(const Duration(seconds: 1));
   });
 }

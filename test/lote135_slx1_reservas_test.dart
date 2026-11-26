@@ -161,10 +161,15 @@ void main() {
     }
 
     // — Rechazar (solicitada) —
+    // E1-G3: hay varias tarjetas solicitadas con su
+    // «Rechazar» (como ya pasaba con «Cancelar»): se
+    // actúa sobre la primera.
     await tester.scrollUntilVisible(
-        find.widgetWithText(OutlinedButton, 'Rechazar'), 200);
+        find.widgetWithText(OutlinedButton, 'Rechazar').first,
+        200);
     await tester.pump();
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Rechazar'));
+    await tester.tap(
+        find.widgetWithText(OutlinedButton, 'Rechazar').first);
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(
         of: find.byType(AlertDialog),

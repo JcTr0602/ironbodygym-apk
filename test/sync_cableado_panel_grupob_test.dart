@@ -354,7 +354,15 @@ void main() {
       await _bdVacia();
       await LocalDb.instance
           .setMeta('last_pull_ok', '2026-01-01T00:00:00-05:00');
+      // E1-G3: desde 1.39 (Argón M4A-01) el sello del
+      // alcance exige además el cursor confirmado
+      // (server_seq > 0 leído en la corrida): contra el
+      // servidor virgen del arnés (seq 0) el alcance NO
+      // sella, como manda la doctrina F-2 que S1.4 ya
+      // modela. La fase corre con el servidor con datos.
+      _servidorConDatos = true;
       await SyncEngine.instance.sincronizarScope('papelera');
+      _servidorConDatos = false;
       expect(await LocalDb.instance.getMeta('last_pull_scope_ok'),
           matches(RegExp(r'[-+]\d{2}:\d{2}$')));
       expect(await LocalDb.instance.getMeta('last_pull_ok'),

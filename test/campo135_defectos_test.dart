@@ -549,10 +549,21 @@ void _testsMostrador() {
     expect(find.text('Por Decidir'), findsNothing);
     // La fila fina de Turnos del dueño sigue.
     // E1-G3: en la principal 1.39 el Par Operativo cae
-    // bajo el pliegue del ListView perezoso: hay que
-    // desplazar hasta él para que se construya.
-    await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('hoy-turnos')), 200);
+    // bajo el pliegue del ListView perezoso: se revela
+    // arrastrando la lista (scrollUntilVisible revienta
+    // con StateError en esta principal; el arrastre
+    // manual es el patrón de _revelar de la casa).
+    for (var i = 0;
+        i < 10 &&
+            find
+                .byKey(const ValueKey('hoy-turnos'))
+                .evaluate()
+                .isEmpty;
+        i++) {
+      await tester.drag(
+          find.byType(ListView), const Offset(0, -300));
+      await tester.pump(const Duration(milliseconds: 350));
+    }
     expect(find.byKey(const ValueKey('hoy-turnos')), findsOneWidget);
     expect(tester.takeException(), isNull);
 

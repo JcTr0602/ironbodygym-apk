@@ -368,8 +368,11 @@ void main() {
               'El catálogo de GymPedia está vacío en este teléfono'),
           findsOneWidget);
       expect(find.text('Cargando GymPedia…'), findsNothing);
+      // E1-G3: el botón se llama hoy «Elegir fichas de
+      // la Guía» (con fichas pasa a «Añadir o quitar
+      // fichas»); el rótulo viejo nombraba a GymPedia.
       final boton = tester.widget<OutlinedButton>(
-          find.widgetWithText(OutlinedButton, 'Elegir fichas de GymPedia'));
+          find.widgetWithText(OutlinedButton, 'Elegir fichas de la Guía'));
       expect(boton.onPressed, isNull,
           reason: 'sin catálogo no se puede elegir: el botón no finge');
     });
@@ -397,7 +400,7 @@ void main() {
       expect(find.textContaining('No se pudo leer el catálogo'),
           findsNothing);
       final boton = tester.widget<OutlinedButton>(
-          find.widgetWithText(OutlinedButton, 'Elegir fichas de GymPedia'));
+          find.widgetWithText(OutlinedButton, 'Elegir fichas de la Guía'));
       expect(boton.onPressed, isNotNull);
     });
 
@@ -409,7 +412,7 @@ void main() {
           .pumpWidget(const MaterialApp(home: FormularioRutinaScreen()));
       await tester.pump();
       await tester.pump();
-      await tester.tap(find.text('Elegir fichas de GymPedia'));
+      await tester.tap(find.text('Elegir fichas de la Guía'));
       await tester.pumpAndSettle();
       expect(find.byType(SelectorFichasScreen), findsOneWidget);
       await tester.tap(find.text('Press banca plano'));

@@ -124,7 +124,10 @@ void main() {
       final i = sync.indexOf(
           '_uploadOps({bool forzar = false, CorteManifiesto? corte})');
       expect(i, isNonNegative);
-      final cuerpo = sync.substring(i, i + 16000);
+      // E1-G3: la ventana crece a 20000 — la función creció
+      // en la 1.39 y su retorno (donde vive el pin de
+      // abortadoPorAuth) quedó en +16861.
+      final cuerpo = sync.substring(i, i + 20000);
       final iAuth = cuerpo.indexOf('Decision4xxPush.bumpAuth');
       final iFallback = cuerpo.indexOf('_uploadUnaPorUna(lote)');
       expect(iAuth, isNonNegative,
@@ -136,7 +139,14 @@ void main() {
               'repetiría op a op');
       expect(cuerpo, contains('abortarPush'),
           reason: 'el lote ya no aborta el push tras el auth');
-      expect(cuerpo, contains('abortadoPorAuth: abortarPush'),
+      // E1-G3: la expresión del aborto creció en la 1.39 —
+      // ya no es solo el aborto del lote: suma también el
+      // corte auth del una-por-una (y el de transporte va
+      // en su propio campo, abortadoPorTransporte). El
+      // contrato F-9 es el mismo: el aborto sale en el
+      // resultado para que _doPush salte fotos y el
+      // segundo intento.
+      expect(cuerpo, contains('abortadoPorAuth: abortoAuthLote'),
           reason: 'F-9: el aborto por auth ya no sale en el '
               'resultado de _uploadOps: _doPush volvería a '
               'intentar fotos/comprobantes y el segundo '

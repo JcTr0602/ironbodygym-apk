@@ -1188,10 +1188,18 @@ void main() {
       expect(urlAbierta, isNotNull);
       final texto =
           Uri.parse(urlAbierta!).queryParameters['text'] ?? '';
-      // El nuevo vencimiento = pagado_hasta del vale
-      // (2026-11-20) + 15 días de premio = 2026-12-05,
-      // calculado por la propia pantalla.
-      expect(texto, contains(fmtFecha('2026-12-05')));
+      // El nuevo vencimiento lo calcula la pantalla con
+      // previewHastaDias: apila desde max(pagado_hasta,
+      // hoy) — con el pagado_hasta del vale (2026-11-20)
+      // ya vencido, la base es HOY y la fecha exacta
+      // depende del día de la corrida. E1-G3: la
+      // expectativa se calcula con la misma función pura
+      // y la misma base que usa la pantalla (espejo vacío
+      // → pagado_hasta del vale), sin bomba de reloj.
+      expect(
+          texto,
+          contains(
+              fmtFecha(previewHastaDias('2026-11-20', 15))));
       expect(urlAbierta, contains('5352893421'),
           reason: 'wa.me con el prefijo 53 del número '
               'de 8 dígitos del vale');

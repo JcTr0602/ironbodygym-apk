@@ -857,7 +857,8 @@ void main() {
       expect(find.textContaining('Dosis con agua'),
           findsOneWidget);
       // El total del día (4×200 + 900) se comprueba.
-      expect(find.textContaining('1700 CUP'), findsWidgets);
+      // E1-G3: separador de miles con punto (fmtMonto).
+      expect(find.textContaining('1.700 CUP'), findsWidgets);
       // Sin mecanismo de expansión de pagos.
       expect(find.textContaining('pagos más'), findsNothing);
       expect(find.text('Ocultar detalles'), findsNothing);

@@ -119,7 +119,8 @@ void main() {
       final d = await detallesDeOp(op);
       expect(d.any((l) => l.contains('Duany')), isTrue);
       expect(d.any((l) => l.contains('2026-10')), isTrue);
-      expect(d.any((l) => l.contains('12500')), isTrue);
+      // E1-G3: el detalle pinta el neto con fmtMonto.
+      expect(d.any((l) => l.contains('12.500')), isTrue);
     });
   });
 

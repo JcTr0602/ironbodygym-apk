@@ -655,7 +655,8 @@ void main() {
       await _pumpReal(tester, vueltas: 8);
       await _esperarTexto(tester, 'Pendiente visible: 0 CUP');
       expect(
-          find.textContaining('Ya recogido sin aplicar: 5000 CUP'),
+          // E1-G3: separador de miles con punto (fmtMonto).
+          find.textContaining('Ya recogido sin aplicar: 5.000 CUP'),
           findsOneWidget,
           reason: 'el diálogo de monto también lo nombra');
       // P3-M2: el exceso se explica como la casa manda —

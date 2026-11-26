@@ -80,10 +80,14 @@ void main() {
     });
 
     test('test_isoHabana_frontera_noviembre_2026', () {
-      // Fall-back 2026: 1-nov. 00:30 Habana aún es horario de
-      // verano (-04:00); 03:00 ya es estándar (-05:00).
+      // Fall-back 2026: la hora 00:00–00:59 del 1-nov es
+      // AMBIGUA (ocurre dos veces). E1-G3: desde 1.39
+      // (Argón M4A-06) la casa prefiere la SEGUNDA
+      // ocurrencia (estándar, -05:00): emitir -04:00
+      // denotaba un instante 1 h en el pasado. 03:00 ya
+      // es estándar sin ambigüedad (-05:00).
       expect(isoHabana(DateTime.utc(2026, 11, 1, 0, 30)),
-          '2026-11-01T00:30:00-04:00');
+          '2026-11-01T00:30:00-05:00');
       expect(isoHabana(DateTime.utc(2026, 11, 1, 3, 0)),
           '2026-11-01T03:00:00-05:00');
     });

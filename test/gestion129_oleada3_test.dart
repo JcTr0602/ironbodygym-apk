@@ -1046,7 +1046,13 @@ void main() {
       // y nada se guarda (abajo).
       expect(find.text('Revisa Peso: el valor no es un número.'),
           findsOneWidget);
-      expect(find.text('Registrar medida'), findsOneWidget,
+      // El título se afirma DENTRO del diálogo (fuera hay
+      // otro «Registrar medida»: el botón que lo abre).
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text('Registrar medida')),
+          findsOneWidget,
           reason: 'el diálogo sigue abierto con lo tecleado');
       final filas = await tester.runAsync(() async {
         final db = await LocalDb.instance.db;

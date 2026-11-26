@@ -552,7 +552,10 @@ void main() {
       await _pumps(tester);
       expect(find.text('Pago de mensualidad'), findsOneWidget);
       expect(find.text('Dosis de proteína'), findsNothing);
-      expect(find.text('1 resultado para «2500»'), findsOneWidget);
+      // E1-G3: desde 1.36 H-B1 (136-517) el conteo dice
+      // su ámbito (el filtro activo): «… en Todo».
+      expect(find.text('1 resultado para «2500» en Todo'),
+          findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'zzz');
       await _pumps(tester);

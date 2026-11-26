@@ -395,9 +395,11 @@ void main() {
               .descendant(of: lista0, matching: find.byType(Scrollable))
               .first);
       await _drenar(tester, vueltas: 4, ms: 60);
-      final tarjetaInfo = find.ancestor(
-          of: find.text('Información personal'),
-          matching: find.byType(Tarjeta));
+      // E1-G3: desde 1.38 (G13) «Información personal»
+      // es la tarjeta PLEGABLE de la ficha, no una
+      // Tarjeta: se localiza por su llave estable.
+      final tarjetaInfo = find.byKey(
+          const PageStorageKey<String>('ficha-plegable-info'));
       expect(tarjetaInfo, findsOneWidget);
       expect(find.byType(Resumen360Ficha), findsOneWidget,
           reason: 'precondición: el cliente tiene pagos '
