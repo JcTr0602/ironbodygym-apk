@@ -163,10 +163,15 @@ void main() {
     // — Rechazar (solicitada) —
     // E1-G3: hay varias tarjetas solicitadas con su
     // «Rechazar» (como ya pasaba con «Cancelar»): se
-    // actúa sobre la primera.
+    // actúa sobre la primera. Y el scrollable va
+    // EXPLÍCITO en los tres scrollUntilVisible: la
+    // pantalla tiene varios Scrollable y la resolución
+    // por defecto de la ayuda revienta con «Too many
+    // elements».
     await tester.scrollUntilVisible(
         find.widgetWithText(OutlinedButton, 'Rechazar').first,
-        200);
+        200,
+        scrollable: find.byType(Scrollable).first);
     await tester.pump();
     await tester.tap(
         find.widgetWithText(OutlinedButton, 'Rechazar').first);
@@ -181,7 +186,8 @@ void main() {
 
     // — Cancelar (reservada) —
     await tester.scrollUntilVisible(
-        find.widgetWithText(OutlinedButton, 'Cancelar').first, 200);
+        find.widgetWithText(OutlinedButton, 'Cancelar').first, 200,
+        scrollable: find.byType(Scrollable).first);
     await tester.pump();
     await tester.tap(
         find.widgetWithText(OutlinedButton, 'Cancelar').first);
@@ -197,7 +203,8 @@ void main() {
 
     // — Cobrar (reservada) —
     await tester.scrollUntilVisible(
-        find.widgetWithText(FilledButton, 'Cobrar').first, 200);
+        find.widgetWithText(FilledButton, 'Cobrar').first, 200,
+        scrollable: find.byType(Scrollable).first);
     await tester.pump();
     await tester.tap(
         find.widgetWithText(FilledButton, 'Cobrar').first);

@@ -384,27 +384,34 @@ void main() {
         home: const FichaScreen(clienteId: 501),
       ));
       await _drenar(tester);
-      // La tarjeta es el tercer ítem de la pestaña: hay
-      // que acercarla para que la lista la construya (y
-      // el Resumen 360, su vecino inmediato, con ella).
+      // La tarjeta es un ítem de la pestaña: hay que
+      // acercarla para que la lista la construya (y a su
+      // vecina inmediata con ella).
       final lista0 = find.byKey(
           const PageStorageKey<String>('ficha-pestana-0'));
-      await tester.scrollUntilVisible(
-          find.byType(Resumen360Ficha), 160,
+      // E1-G3: desde 1.38 (G13) «Información personal»
+      // es la tarjeta PLEGABLE de la ficha, no una
+      // Tarjeta: se localiza por su llave estable. Y su
+      // sección siguiente ya no es el Resumen 360: en la
+      // composición vigente (1.39, CAMPO 15:07) tras los
+      // datos personales va la Membresía. El contrato
+      // FC-9 es el aire tras la tarjeta para el
+      // entrenador: se mide contra esa vecina.
+      final tarjetaInfo = find.byKey(
+          const PageStorageKey<String>('ficha-plegable-info'));
+      await tester.scrollUntilVisible(tarjetaInfo, 160,
           scrollable: find
               .descendant(of: lista0, matching: find.byType(Scrollable))
               .first);
       await _drenar(tester, vueltas: 4, ms: 60);
-      // E1-G3: desde 1.38 (G13) «Información personal»
-      // es la tarjeta PLEGABLE de la ficha, no una
-      // Tarjeta: se localiza por su llave estable.
-      final tarjetaInfo = find.byKey(
-          const PageStorageKey<String>('ficha-plegable-info'));
       expect(tarjetaInfo, findsOneWidget);
-      expect(find.byType(Resumen360Ficha), findsOneWidget,
-          reason: 'precondición: el cliente tiene pagos '
-              'y el Resumen 360 se pinta tras la tarjeta');
-      final hueco = tester.getRect(find.byType(Resumen360Ficha)).top -
+      final membresia = find.ancestor(
+          of: find.text('Inscripción'),
+          matching: find.byType(Tarjeta));
+      expect(membresia, findsOneWidget,
+          reason: 'precondición: la Membresía sigue a '
+              'Información personal en la pestaña');
+      final hueco = tester.getRect(membresia).top -
           tester.getRect(tarjetaInfo).bottom;
       expect(hueco, greaterThanOrEqualTo(AppEspacio.md),
           reason: 'el separador (AppEspacio.md = 12) ya '

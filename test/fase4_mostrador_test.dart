@@ -199,19 +199,28 @@ void main() {
     expect(find.byKey(const ValueKey('hoy-bandeja')), findsNothing);
     // M-5: la fila fina de Turnos del dueño existe.
     // E1-G3: en la principal 1.39 el Par Operativo cae
-    // bajo el pliegue del ListView perezoso: se revela
-    // arrastrando la lista (patrón de _revelar de la
-    // casa; scrollUntilVisible revienta aquí).
-    for (var i = 0;
-        i < 10 &&
+    // bajo el pliegue de la lista perezosa: se revela
+    // moviendo la posición de LA lista del mostrador
+    // por pasos (jumpTo) — el arrastre por gesto no
+    // movía esta lista en el arnés (sonda E1-G3).
+    final posPar = tester
+        .state<ScrollableState>(find
+            .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable))
+            .first)
+        .position;
+    for (var paso = 0;
+        paso <= 24 &&
             find
                 .byKey(const ValueKey('hoy-turnos'))
                 .evaluate()
                 .isEmpty;
-        i++) {
-      await tester.drag(
-          find.byType(ListView), const Offset(0, -300));
-      await tester.pump(const Duration(milliseconds: 350));
+        paso++) {
+      posPar.jumpTo(paso * 200.0 > posPar.maxScrollExtent
+          ? posPar.maxScrollExtent
+          : paso * 200.0);
+      await tester.pump(const Duration(milliseconds: 120));
     }
     expect(find.byKey(const ValueKey('hoy-turnos')), findsOneWidget);
     // Campo nº 5: el aire inferior es el respiro mínimo.

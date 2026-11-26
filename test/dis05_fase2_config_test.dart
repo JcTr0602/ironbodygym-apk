@@ -221,13 +221,20 @@ void main() {
     // del arnés cae según la carga de la tanda. La fase
     // vuelve a idle (o error, contra el servidor de mentira)
     // cuando el ciclo cierra.
-    await tester.runAsync(() async {
-      for (var i = 0; i < 120; i++) {
-        final fase = SyncEngine.instance.currentStatus.phase;
-        if (fase == SyncPhase.idle || fase == SyncPhase.error) break;
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+    // E1-G3: el drenaje ENTRELAZA espera real y avance
+    // de la zona falsa — el ciclo mezcla red real (avanza
+    // en runAsync) con temporizadores falsos de backoff
+    // (avanzan con pump); esperar solo en real dejaba el
+    // ciclo dormido en un backoff y su latido pendiente.
+    for (var i = 0; i < 40; i++) {
+      final fase = SyncEngine.instance.currentStatus.phase;
+      if (fase == SyncPhase.idle || fase == SyncPhase.error) {
+        break;
       }
-    });
+      await tester.runAsync(() =>
+          Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump(const Duration(seconds: 10));
+    }
     // E1-G3: tras un push limpio la 1.39 (Fluidez E-2)
     // arma dos barridos diferidos (25 s y 65 s) cuyos
     // Timer quedan pendientes en la zona falsa; la

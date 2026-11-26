@@ -770,6 +770,14 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ActividadScreen()));
       await _esperarVisible(tester, find.text('Filtros'));
+      // E1-G3: el botón «Filtros» vive en la tira
+      // horizontal de filtros rápidos y a 500 dp su
+      // centro cae FUERA del viewport (x≈584): el toque
+      // no lo alcanzaba y la hoja nunca abría (sonda
+      // E1-G3). Se trae a la vista antes de tocarlo.
+      await tester.ensureVisible(
+          find.widgetWithText(OutlinedButton, 'Filtros'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
       await tester.pumpAndSettle();
       expect(find.text('Filtros'), findsWidgets);
@@ -790,8 +798,8 @@ void main() {
       await tester.enterText(maxCampo, '2000');
       // E1-G3: la hoja creció en la 1.39 y el botón
       // «Aplicar» queda bajo el pliegue de su propio
-      // scroll: se revela antes de tocarlo.
-      await tester.scrollUntilVisible(find.text('Aplicar'), 200);
+      // scroll: se trae a la vista antes de tocarlo.
+      await tester.ensureVisible(find.text('Aplicar'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Aplicar'));
       await tester.pumpAndSettle();
@@ -812,12 +820,14 @@ void main() {
       await tester.pumpWidget(
           const MaterialApp(home: ActividadScreen()));
       await _esperarVisible(tester, find.text('Filtros'));
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
+      // E1-G3: el botón «Filtros» va en la tira
+      // horizontal y su centro cae fuera del viewport:
+      // se trae a la vista antes de tocarlo (sonda
+      // E1-G3: sin esto la hoja nunca abría).
+      await tester.ensureVisible(
+          find.widgetWithText(OutlinedButton, 'Filtros'));
       await tester.pumpAndSettle();
-      // E1-G3: el botón vive bajo el pliegue de la hoja
-      // (creció en la 1.39): se revela para afirmar que
-      // la hoja abrió entera.
-      await tester.scrollUntilVisible(find.text('Aplicar'), 200);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
       await tester.pumpAndSettle();
       expect(find.text('Aplicar'), findsOneWidget);
       // Atrás del sistema: cierra la hoja sin aplicar (un tap
