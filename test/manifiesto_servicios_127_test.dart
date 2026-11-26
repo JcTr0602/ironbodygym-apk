@@ -76,8 +76,11 @@ void main() {
       // pull y en el manifiesto (fijada en manifiesto_130).
       // Congelación 0.5: +1 — sync_cliente_congelaciones entra
       // en el pull y en el manifiesto (fijada en m1bc).
+      // 1.39 (E1-G3): +1 — sync_entregas_efectivo_usd (la
+      // gemela USD) entra en el pull y en el manifiesto
+      // (fijada en manifiesto_130).
       expect(SyncEngine.tablasManifiesto.length,
-          historicas.length + esperadasServicios.length + 28);
+          historicas.length + esperadasServicios.length + 29);
     });
 
     test(

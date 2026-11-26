@@ -417,7 +417,9 @@ void main() {
       expect(
           find.descendant(
               of: find.byType(FilaCliente),
-              matching: find.text('2000 CUP')),
+              // E1-G3: la fila pinta el importe con fmtMonto
+              // (punto de miles), no la cifra pelada.
+              matching: find.text('2.000 CUP')),
           findsOneWidget,
           reason: 'una mensualidad estándar en efectivo');
       expect(find.text('tarifa mensual'), findsOneWidget);

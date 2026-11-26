@@ -104,7 +104,8 @@ void main() {
     );
     expect(recibo, contains('Bonos: +500'));
     expect(recibo, isNot(contains('95 clientes')));
-    expect(recibo, contains('Base: 14250'));
+    // E1-G3: el recibo pinta la base con fmtMonto.
+    expect(recibo, contains('Base: 14.250'));
     expect(recibo, contains('NETO ESTIMADO: 13950'));
     final conConteo = textoReciboNomina(
       pref: '2026-10',

@@ -65,7 +65,9 @@ void main() {
     expect(filas[0][5], 'Yennifer');
     expect(filas[0][6], 'Gabriel');
     // Sin total, cae al precio; sin nombre de vendedor, al id.
-    expect(filas[1][3], '1500');
+    // E1-G3: la exportación pinta la cifra con el formato
+    // de la casa (fmtMonto, punto de miles): «1.500».
+    expect(filas[1][3], '1.500');
     expect(filas[1][6], '969869611');
   });
 

@@ -55,7 +55,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nadie vencido ni por vencer'), findsOneWidget);
-    expect(find.text('0 vencido(s) · 0 por vencer en 7 días'),
+    // E1-G3: desde 1.36 H-B3 el resumen usa el plural real
+    // por conteo («0 vencidos»), no «vencido(s)».
+    expect(find.text('0 vencidos · 0 por vencer en 7 días'),
         findsOneWidget);
     expect(find.text('Nadie vencido.'), findsNothing);
     expect(find.text('Ya vencidos (0)'), findsNothing);
@@ -77,7 +79,8 @@ void main() {
         const MaterialApp(home: VencimientosProximosScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.text('1 vencido(s) · 0 por vencer en 7 días'),
+    // E1-G3: plural real por conteo («1 vencido»).
+    expect(find.text('1 vencido · 0 por vencer en 7 días'),
         findsOneWidget);
     expect(find.text('Ya vencidos (1)'), findsOneWidget);
     expect(find.text('Cliente Vencido T121'), findsOneWidget);

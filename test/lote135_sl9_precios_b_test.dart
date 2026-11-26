@@ -261,7 +261,8 @@ void main() {
       expect(lineas, hasLength(1));
       expect(lineas.single, contains('Mensualidad menores'));
       expect(lineas.single, contains('→'));
-      expect(lineas.single, contains('1800'));
+      // E1-G3: el diff pinta con fmtMonto (punto de miles).
+      expect(lineas.single, contains('1.800'));
     });
 
     test('textoDiffTipoPago vacío si el tipo no cambia', () {
@@ -271,7 +272,8 @@ void main() {
       const t2 = TipoPago(
           id: 'mensual', nombre: 'Mensualidad', monto: 2500, dias: 30);
       expect(textoDiffTipoPago(t, t2), contains('→'));
-      expect(textoDiffTipoPago(t, t2), contains('2500'));
+      // E1-G3: el diff pinta con fmtMonto (punto de miles).
+      expect(textoDiffTipoPago(t, t2), contains('2.500'));
     });
 
     test('lineasDiffTipos detecta altas, bajas y cambios', () {

@@ -70,7 +70,9 @@ void main() {
         findsOneWidget);
     expect(find.text('Precio'), findsOneWidget);
     // El importe del lienzo: miles con espacio duro U+00A0.
-    expect(find.text('2\u00A0500\u00A0CUP'), findsOneWidget);
+    // E1-G3: el precio se pinta con fmtMonto (punto de
+    // miles), no con espacios duros.
+    expect(find.text('2.500 CUP'), findsOneWidget);
     // Sin stock en lo compartido (criterio F4-13/T120).
     expect(find.textContaining('disp.'), findsNothing);
     expect(tester.takeException(), isNull);

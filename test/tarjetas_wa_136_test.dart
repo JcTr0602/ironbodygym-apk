@@ -45,9 +45,11 @@ List<Text> _textos(WidgetTester tester) =>
 
 void main() {
   test('importeTarjetaWa: miles con espacio duro y moneda pegada', () {
-    expect(importeTarjetaWa(2000, 'CUP'), '2\u00A0000\u00A0CUP');
-    expect(importeTarjetaWa(4500, 'CUP'), '4\u00A0500\u00A0CUP');
-    expect(importeTarjetaWa(1234567, 'CUP'), '1\u00A0234\u00A0567\u00A0CUP');
+    // E1-G3: los miles van con punto (formato de la casa);
+    // el espacio duro queda solo ante la moneda.
+    expect(importeTarjetaWa(2000, 'CUP'), '2.000\u00A0CUP');
+    expect(importeTarjetaWa(4500, 'CUP'), '4.500\u00A0CUP');
+    expect(importeTarjetaWa(1234567, 'CUP'), '1.234.567\u00A0CUP');
     expect(importeTarjetaWa(999, 'CUP'), '999\u00A0CUP');
     // Sin un solo espacio normal: el bloque no se puede partir.
     expect(importeTarjetaWa(1234567, 'CUP').contains(' '), isFalse);
