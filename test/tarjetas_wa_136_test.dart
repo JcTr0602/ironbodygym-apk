@@ -144,7 +144,8 @@ void main() {
     expect(find.text('PAGADO'), findsOneWidget);
     expect(find.text('Pagado hasta el 21 de diciembre'), findsOneWidget);
     expect(find.text('17 de noviembre'), findsOneWidget);
-    expect(find.text('2\u00A0000\u00A0CUP'), findsOneWidget);
+    // E1-G3: miles con punto (fmtMonto).
+    expect(find.text('2.000\u00A0CUP'), findsOneWidget);
     expect(find.textContaining('58191577'), findsWidgets);
     // La marca sale del asset oficial, no de un glifo.
     expect(find.byType(Image), findsOneWidget);
@@ -186,7 +187,8 @@ void main() {
     expect(tester.takeException(), isNull);
     final importe = tester.widget<Text>(
         find.byKey(const ValueKey('importe_tarjeta_wa')));
-    expect(importe.data, '1\u00A0234\u00A0567\u00A0CUP');
+    // E1-G3: miles con punto (fmtMonto).
+    expect(importe.data, '1.234.567\u00A0CUP');
     expect(importe.softWrap, isFalse);
     expect(importe.overflow, TextOverflow.visible);
     final nombre = _textos(tester)

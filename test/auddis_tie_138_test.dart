@@ -85,7 +85,9 @@ void main() {
         w.style?.fontSize == 18 &&
         w.style?.fontWeight == FontWeight.w700);
     expect(nombreCuerpo, findsOneWidget);
-    expect(find.text('3500.00 CUP'), findsOneWidget);
+    // E1-G3: desde 1.37 (137-23) el precio del cuerpo va
+    // con fmtMonto, no el «.00» crudo.
+    expect(find.text('3.500 CUP'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

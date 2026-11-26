@@ -118,7 +118,8 @@ void main() {
     await toques.tap(tester, find.text('Anular recogida'));
     await jornadaDrenar(tester, vueltas: 6);
     await _esperar(tester, find.text('Entrenador: Gabriel'));
-    expect(find.textContaining('Recogida: 2000 CUP'), findsOneWidget);
+    // E1-G3: las cifras se pintan con fmtMonto.
+    expect(find.textContaining('Recogida: 2.000 CUP'), findsOneWidget);
 
     // 1 toque: confirmar. (A 420×800 el botón del diálogo
     // queda bajo el pliegue: hay que traerlo a la vista —

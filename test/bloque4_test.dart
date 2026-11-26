@@ -545,7 +545,8 @@ void main() {
       expect(txt, contains('2026-10-19 al 2026-10-25'));
       expect(txt, contains('Dosis vendidas: 12'));
       expect(txt, contains('Pomos sueltos: 4'));
-      expect(txt, contains('8400 CUP'));
+      // E1-G3: el resumen pinta con fmtMonto.
+      expect(txt, contains('8.400 CUP'));
     });
 
     test('simulador B6: costo por dosis y márgenes', () {

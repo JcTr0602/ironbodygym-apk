@@ -121,7 +121,9 @@ void main() {
     expect(deco.border, isNull);
     final importe = tester.widget<Text>(
         find.byKey(const ValueKey('importe_tarjeta_wa')));
-    expect(importe.data, '2\u00A0000\u00A0CUP');
+    // E1-G3: el importe del recibo va con fmtMonto
+    // (miles con punto), no con espacios duros.
+    expect(importe.data, '2.000\u00A0CUP');
     expect(importe.style?.color, Colors.white,
         reason: 'la cifra va en blanco sobre la caja sólida');
     final etiqueta = tester.widget<Text>(find.text('Total pagado'));

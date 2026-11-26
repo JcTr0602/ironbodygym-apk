@@ -422,7 +422,8 @@ void main() {
     await _pumpReal(tester, vueltas: 6);
     await _esperarTexto(tester, 'Entrenador: Gabriel');
     expect(find.text('Entrenador: Gabriel'), findsOneWidget);
-    expect(find.textContaining('Recogida: 5000 CUP'),
+    // E1-G3: las cifras se pintan con fmtMonto.
+    expect(find.textContaining('Recogida: 5.000 CUP'),
         findsOneWidget);
     await tester.tap(
         find.widgetWithText(ElevatedButton, 'Anular recogida'));

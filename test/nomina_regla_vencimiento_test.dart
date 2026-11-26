@@ -162,7 +162,8 @@ void main() {
     await _cliente(db, id: 10, pagadoHasta: '${_mesSiguiente(pref)}-05');
     expect(await NominaPrecalc.instance.asegurar(pref), 1);
     final filas = await db.query('nomina_precalc');
-    expect(filas.first['huella'], startsWith('v6|'),
+    // E1-G3: la huella vive en v7 (nomina_precalc).
+    expect(filas.first['huella'], startsWith('v7|'),
         reason: 'toda caché nueva nace con la huella v6 '
             '(1.28 M3-A11: extracción selectiva en SQL, sin decodificar el espejo)');
 

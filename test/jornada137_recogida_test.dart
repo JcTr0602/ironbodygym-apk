@@ -132,7 +132,8 @@ void main() {
     await jornadaDrenar(tester, vueltas: 6);
     await _esperar(tester, find.text('Recogido sin aplicar'));
     expect(find.text('Recogido sin aplicar'), findsOneWidget);
-    expect(find.textContaining('2000 CUP'), findsWidgets);
+    // E1-G3: las cifras se pintan con fmtMonto.
+    expect(find.textContaining('2.000 CUP'), findsWidgets);
     // Lector local: todo lo recogido está sin aplicar (no hay pagos).
     final deltaAntes = await tester
         .runAsync(() => pendienteDeltaC1(_tidGabriel));
