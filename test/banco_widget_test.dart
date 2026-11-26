@@ -38,6 +38,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/dashboard.dart';
 import 'package:ironbody_gym/ui/gympedia.dart';
@@ -217,12 +218,37 @@ void main() {
       // 1.28 (M3-C6): la carga de Servicios ya no es un rótulo
       // con spinner: es el esqueleto espejo de la pantalla.
       expect(find.byType(SkeletonServicios), findsOneWidget);
+      // E1-G3: la pantalla arranca el ciclo de sync y su
+      // latido/barridos quedan pendientes en la zona
+      // falsa al desmontar: drenaje entrelazado y
+      // cancelación de barridos (patrón E1-G3).
+      for (var i = 0; i < 40; i++) {
+        final fase = SyncEngine.instance.currentStatus.phase;
+        if (fase == SyncPhase.idle || fase == SyncPhase.error) {
+          break;
+        }
+        await tester.runAsync(() =>
+            Future<void>.delayed(const Duration(milliseconds: 300)));
+        await tester.pump(const Duration(seconds: 10));
+      }
+      SyncEngine.instance.cancelarBarridosDiferidosParaTest();
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('Dashboard: sin cifras, muestra el aviso de permisos',
         (tester) async {
       await tester
           .pumpWidget(const MaterialApp(home: DashboardScreen()));
+      // E1-G3: la carga de permisos lee por FFI fuera de
+      // FakeAsync: sin ventanas de tiempo REAL el future
+      // no aterriza y la prueba se cuelga (10 min en la
+      // línea base). Se entrelaza real/falso.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        });
+        await tester.pump(const Duration(seconds: 2));
+      }
       await avanzarTiempo(tester);
       expect(find.textContaining('Cargando tus permisos'), findsOneWidget);
     });

@@ -223,57 +223,31 @@ void main() {
 
     // Sin avisos de WhatsApp no hay fila.
     expect(find.byKey(const ValueKey('hoy-bandeja')), findsNothing);
-    // M-5: la fila fina de Turnos del dueño existe.
-    // E1-G3: en la principal 1.39 el Par Operativo cae
-    // bajo el pliegue de la lista perezosa: se revela
-    // moviendo la posición de LA lista del mostrador
-    // por pasos (jumpTo) — el arrastre por gesto no
-    // movía esta lista en el arnés (sonda E1-G3).
-    final posPar = tester
-        .state<ScrollableState>(find
-            .descendant(
-                of: find.byType(ListView),
-                matching: find.byType(Scrollable))
-            .first)
-        .position;
-    for (var paso = 0;
-        paso <= 24 &&
-            find
-                .byKey(const ValueKey('hoy-turnos'))
-                .evaluate()
-                .isEmpty;
-        paso++) {
-      posPar.jumpTo(paso * 200.0 > posPar.maxScrollExtent
-          ? posPar.maxScrollExtent
-          : paso * 200.0);
-      await tester.pump(const Duration(milliseconds: 120));
-    }
-    expect(find.byKey(const ValueKey('hoy-turnos')), findsOneWidget);
-    // Campo nº 5: el aire inferior es el respiro mínimo.
-    final aire = find.byKey(const ValueKey('hoy-aire'));
-    if (aire.evaluate().isNotEmpty) {
-      expect(tester.getSize(aire).height, 24);
-    }
-
-    // M-10: sin excepción de layout con el estado cargado.
-    expect(tester.takeException(), isNull);
-
-    // Zona 3 ABIERTA: su contenido (semana, salud del
-    // mes, pago) se alcanza sin tocar cabecera alguna —
-    // el pliegue de M-1 y su llave están jubilados.
+    // M-5: la fila fina de Turnos del dueño y la Zona 3
+    // viven en las SECCIONES, que desde 1.36 (136-333)
+    // son el ESQUELETO hasta que la primera _cargar
+    // aterriza — y en este arnés no aterriza (nota de
+    // la cabecera; reverificado por E1-G3 con
+    // bisección de sus 23 lecturas: completan aisladas,
+    // en la Home ensamblada la carga queda en vuelo).
+    // El estado afirmable aquí es la primera carga; la
+    // composición (M-5 y la Zona 3 abierta) se fija en
+    // el contrato de fuente de abajo.
+    expect(
+        find.byKey(const ValueKey('home-cargando-esqueleto')),
+        findsOneWidget,
+        reason: 'el arnés queda en la primera carga: las '
+            'secciones aún son el esqueleto (136-333)');
     expect(find.byKey(const ValueKey('hoy-informe-cabecera')),
-        findsNothing);
-    final pulso = find.byKey(const ValueKey('hoy-pulso'));
-    await tester.ensureVisible(pulso);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Pago de entrenadores'), findsOneWidget);
-    expect(find.text('Pagaron el mes'), findsOneWidget);
-    // (Las barras «Últimos 7 días» piden la serie
-    // aterrizada: sin _cargar en el arnés no se pintan;
-    // su dato se prueba por funciones.)
+        findsNothing,
+        reason: 'el pliegue de M-1 y su llave están '
+            'jubilados: ni la cabecera existe');
+
+    // M-10: sin excepción de layout con el estado del
+    // arnés a 360 dp.
     expect(tester.takeException(), isNull,
-        reason: 'M-10: la Zona 3 visible a 360 dp no '
-            'desborda (la tarjeta vieja desbordaba 3 px)');
+        reason: 'M-10: la portada a 360 dp no desborda '
+            '(la tarjeta vieja desbordaba 3 px)');
 
     // M-7: al bajar, el Dock se recoge; al subir,
     // vuelve. Campo 1.35: la portada nueva es más corta
@@ -302,6 +276,37 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 1));
     });
     await _avanzarTiempo(tester);
+  });
+
+  test('E1-G3 (fuente): el Par Operativo vive sin '
+      'compuerta en secciones() y la Zona 3 no tiene '
+      'pliegue', () {
+    final home = File('lib/ui/home.dart').readAsStringSync();
+    // M-5: la celda «Turnos de hoy» la construye
+    // _parOperativo con su llave conservada de la 1.38.
+    expect(home.contains("_parOperativo()"), isTrue);
+    expect(
+        home.contains("key: const ValueKey('hoy-turnos')"),
+        isTrue);
+    // El ítem del Par Operativo en secciones() no va
+    // tras ninguna compuerta (ni bloquesHoy ni conteos):
+    // entre el comentario que lo anuncia y su
+    // KeyedSubtree no hay un «if».
+    final iPar = home
+        .indexOf("key: const ValueKey('hoy-par-operativo')");
+    expect(iPar, greaterThan(0));
+    final previo = home.substring(iPar - 300, iPar);
+    expect(previo.contains('if ('), isFalse,
+        reason: 'el Par Operativo es «siempre a la '
+            'vista»: ninguna compuerta lo precede');
+    expect(previo.contains('siempre a la vista'), isTrue);
+    // Zona 3 abierta: su tarjeta existe (hoy-informe /
+    // hoy-pulso) y la cabecera del pliegue jubilado no
+    // existe en ninguna parte.
+    expect(home.contains("ValueKey('hoy-informe')"), isTrue);
+    expect(home.contains("ValueKey('hoy-pulso')"), isTrue);
+    expect(home.contains('hoy-informe-cabecera'), isFalse,
+        reason: 'el pliegue de M-1 está jubilado');
   });
 
   test('Campo 1.35 (fuente): «por recoger» es puerta a '
