@@ -31,7 +31,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../config.dart';
+import '../version_app.dart';
 import '../entrenador_identidad.dart';
 import '../negocio.dart';
 import '../novedades.dart';
@@ -311,13 +311,16 @@ class _PilarNegocioState extends State<PilarNegocio> {
         // Novedades y la firma, al final del scroll de las
         // listas de destinos del pilar. NO va en el Mostrador
         // (zona operativa, cero ruido). La versión sale de la
-        // misma fuente que usa Ajustes (AppConfig.appVersion).
+        // misma fuente que usa Ajustes (VersionApp: la real
+        // del paquete instalado).
         const SizedBox(height: AppEspacio.lg),
         Center(
-          child: Text(
-            'Versión ${AppConfig.appVersion}',
-            style: AppTexto.metadato.copyWith(
-                color: AppColores.textoSecundario(context)),
+          child: ConVersion(
+            builder: (v) => Text(
+              'Versión $v',
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
+            ),
           ),
         ),
         const SizedBox(height: AppEspacio.xs),

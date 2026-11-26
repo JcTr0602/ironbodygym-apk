@@ -21,7 +21,7 @@ import 'package:uuid/uuid.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../errores_sync.dart' show mensajeErrorAmable;
-import '../config.dart' show AppConfig;
+import '../version_app.dart';
 import '../bloque2_resto.dart';
 import '../conciliacion.dart';
 import '../cliente_protegido.dart';
@@ -2304,11 +2304,13 @@ class _AdminScreenState extends State<AdminScreen> {
                         // instalada, que sí sirve al diagnosticar.
                         Padding(
                           padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
-                          child: Text(
-                            'Gestión v${AppConfig.appVersion} · Solo el '
-                            'dueño ve este panel.',
-                            textAlign: TextAlign.center,
-                            style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                          child: ConVersion(
+                            builder: (v) => Text(
+                              'Gestión v$v · Solo el '
+                              'dueño ve este panel.',
+                              textAlign: TextAlign.center,
+                              style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                            ),
                           ),
                         ),
                       ],

@@ -13,7 +13,7 @@ import 'package:flutter/services.dart';
 import '../auth.dart';
 import '../app_log.dart';
 import '../bloque2_resto.dart';
-import '../config.dart';
+import '../version_app.dart';
 import '../copia_seguridad.dart';
 import '../errores_sync.dart';
 
@@ -935,8 +935,9 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
           excluir: {'borrados'}, esAdmin: esAdminDiag);
       final ss =
           int.tryParse(await db.getMeta('server_seq') ?? '0') ?? 0;
+      final versionInstalada = await VersionApp.leer();
       final datos = <String, String>{
-        'Versión': '${AppConfig.appVersion} (${AuthService().username})',
+        'Versión': '$versionInstalada (${AuthService().username})',
         'Última sync correcta': _fmt(lastOk),
         'Watermark / servidor': '$wm / $ss',
         'Ops pendientes':

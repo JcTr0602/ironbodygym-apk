@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 import '../config.dart';
 import '../novedades.dart';
+import '../version_app.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -103,11 +104,13 @@ class _AyudaScreenState extends State<AyudaScreen> {
       hijos.add(Padding(
         padding:
             const EdgeInsets.symmetric(vertical: AppEspacio.md),
-        child: Text(
-          'Iron Body Gestión · versión ${AppConfig.appVersion}',
-          style: AppTexto.minuscula.copyWith(
-              color: AppColores.textoSecundario(context)),
-          textAlign: TextAlign.center,
+        child: ConVersion(
+          builder: (v) => Text(
+            'Iron Body Gestión · versión $v',
+            style: AppTexto.minuscula.copyWith(
+                color: AppColores.textoSecundario(context)),
+            textAlign: TextAlign.center,
+          ),
         ),
       ));
     }

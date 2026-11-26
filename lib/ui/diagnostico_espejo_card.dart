@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app_log.dart';
 import '../auth.dart';
-import '../config.dart';
+import '../version_app.dart';
 import '../diagnostico_espejo.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
@@ -163,7 +163,7 @@ class _TarjetaDiagnosticoEspejoState
   Future<void> _exportarBitacora() async {
     try {
       final (path, _) =
-          await AppLog.exportar(versionApp: AppConfig.appVersion);
+          await AppLog.exportar(versionApp: await VersionApp.leer());
       await Share.shareXFiles([XFile(path)],
           text: 'Bitácora Iron Body Gym (espejo vacío)');
     } catch (e) {
@@ -188,9 +188,10 @@ class _TarjetaDiagnosticoEspejoState
       icono: Icons.chat_outlined,
     );
     if (confirma != true || !mounted) return;
+    final versionInstalada = await VersionApp.leer();
     final texto = 'Hola, la app Iron Body Gestión muestra los '
         'clientes en cero:\n\n'
-        '• Versión: ${AppConfig.appVersion}\n'
+        '• Versión: $versionInstalada\n'
         '• Usuario: ${AuthService().username}\n'
         '• Clientes que había: ${d.clientesPrevios}\n'
         '• Última sincronización buena: '

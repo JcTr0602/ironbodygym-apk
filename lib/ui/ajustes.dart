@@ -21,7 +21,6 @@ import '../auth.dart';
 import '../app_log.dart';
 import '../comprobantes.dart';
 import '../errores_sync.dart';
-import '../config.dart';
 import '../fotos_cola.dart';
 import '../fotos_foreground.dart';
 import '../localdb.dart';
@@ -30,6 +29,7 @@ import '../novedades.dart';
 import '../perfil.dart';
 import '../sync.dart';
 import '../theme.dart';
+import '../version_app.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
 import 'avisos.dart';
@@ -947,7 +947,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
     try {
       _msg('Generando bitácora…');
       final (path, _) =
-          await AppLog.exportar(versionApp: AppConfig.appVersion);
+          await AppLog.exportar(versionApp: await VersionApp.leer());
       await Share.shareXFiles([XFile(path)],
           text: 'Bitácora Iron Body Gym');
     } catch (e) {
@@ -967,7 +967,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
     try {
       _msg('Generando novedades…');
       final (path, maxId) = await AppLog.exportar(
-          soloNovedades: true, versionApp: AppConfig.appVersion);
+          soloNovedades: true, versionApp: await VersionApp.leer());
       if (maxId == null) {
         _msg('No hay novedades desde la última exportación');
         return;
@@ -1001,7 +1001,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
     if (!ok || !mounted) return;
     try {
       final (path, _) =
-          await AppLog.exportar(versionApp: AppConfig.appVersion);
+          await AppLog.exportar(versionApp: await VersionApp.leer());
       final res = await Share.shareXFiles([XFile(path)],
           text: 'Bitácora Iron Body Gym');
       // G#29 (Hy4): el reinicio solo corre si la
@@ -1519,8 +1519,8 @@ class _AjustesScreenState extends State<AjustesScreen> {
         // GitHub inaccesible (Cuba): se informa sin error alarmante.
         remota = null;
       }
+      final actual = await VersionApp.leer();
       if (!mounted) return;
-      const actual = AppConfig.appVersion;
       final hayNueva = remota != null &&
           remota.isNotEmpty &&
           esVersionMayor(remota, actual);
@@ -1621,8 +1621,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
     try {
       final pendientes =
           await LocalDb.instance.countPendingOps();
+      final versionInstalada = await VersionApp.leer();
       final texto = 'Hola, tengo un problema con la app Iron Body Gestión:\n\n'
-          '• Versión: ${AppConfig.appVersion}\n'
+          '• Versión: $versionInstalada\n'
           '• Usuario: ${_auth.username}\n'
           '• Pendientes por subir: $pendientes\n'
           '• Fecha: ${isoHabana(ahoraHabana()).substring(0, 16)}\n\n'
@@ -2410,21 +2411,26 @@ class _AjustesScreenState extends State<AjustesScreen> {
 
                 // ----- ACERCA DE -----
                 _seccion('Acerca de'),
-                _opcion(
-                  icono: Icons.info_rounded,
-                  titulo: 'Versión',
-                  subtitulo:
-                      '${AppConfig.appVersion} · Toca para buscar actualizaciones',
-                  trailing: _buscandoUpdate
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child:
-                              CircularProgressIndicator(
-                                  strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded),
-                  onTap: _buscarActualizaciones,
+                // E1-G2: el subtítulo enseña la versión
+                // real del paquete (ConVersion repinta
+                // cuando la lectura aterriza en caché).
+                ConVersion(
+                  builder: (v) => _opcion(
+                    icono: Icons.info_rounded,
+                    titulo: 'Versión',
+                    subtitulo:
+                        '$v · Toca para buscar actualizaciones',
+                    trailing: _buscandoUpdate
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child:
+                                CircularProgressIndicator(
+                                    strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded),
+                    onTap: _buscarActualizaciones,
+                  ),
                 ),
                 // 1.28 (M5-B5): releer SOLO lo de mi
                 // versión (la instalada y la anterior) en

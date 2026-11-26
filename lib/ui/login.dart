@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_log.dart';
 import '../auth.dart';
-import '../config.dart';
+import '../version_app.dart';
 import '../perfil.dart';
 import '../sync.dart';
 import 'componentes.dart';
@@ -487,10 +487,12 @@ class _LoginScreenState extends State<LoginScreen>
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      'v${AppConfig.appVersion}',
-                      style: AppTexto.minuscula.copyWith(color: AppColores.textoSobreOscuroMinimo),
-                      textAlign: TextAlign.center,
+                    ConVersion(
+                      builder: (v) => Text(
+                        'v$v',
+                        style: AppTexto.minuscula.copyWith(color: AppColores.textoSobreOscuroMinimo),
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                     const SizedBox(height: AppEspacio.lg),
                   ],
