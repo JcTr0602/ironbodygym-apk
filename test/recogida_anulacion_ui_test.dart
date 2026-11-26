@@ -50,7 +50,31 @@ Future<HttpServer> _servidorFake() async {
     final res = req.response;
     try {
       final path = req.uri.path;
-      if (req.method == 'POST' && path.endsWith('/auth/v1/token')) {
+      // E1-G3: el falso CONFIRMA las ops que recibe — el
+      // motor verifica en lote contra el RPC
+      // op_aplicada_con_resultado_batch y, si el falso
+      // no las da por aplicadas (antes: 204 → fallback →
+      // []), las ops quedan 'enviada' para siempre y los
+      // ciclos se encadenan sin fin (el latido del ciclo
+      // nunca muere y el invariante de temporizadores
+      // del arnés cae al cerrar la prueba).
+      if (req.method == 'POST' &&
+          path.endsWith('/rpc/op_aplicada_con_resultado_batch')) {
+        final cuerpo =
+            jsonDecode(await utf8.decoder.bind(req).join())
+                as Map<String, dynamic>;
+        final uuids = (cuerpo['p_uuids'] as List?) ?? const [];
+        res.headers.contentType = ContentType.json;
+        res.write(jsonEncode([
+          for (final u in uuids)
+            {
+              'op_uuid': '$u',
+              'estado': 'aplicada',
+              'resultado': null,
+              'error': null,
+            },
+        ]));
+      } else if (req.method == 'POST' && path.endsWith('/auth/v1/token')) {
         res.headers.contentType = ContentType.json;
         res.write(jsonEncode({
           'access_token': _jwtFalso(),
@@ -484,13 +508,27 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
     SyncEngine.instance.cancelarBarridosDiferidosParaTest();
-    // E1-G3 (3ª pasada): la costura de la casa para la
-    // maquinaria de reintentos de push (E-3) — el
-    // temporizador de reintento por lock externo puede
-    // quedar armado tras el último rebote, invisible a
-    // la fase (que ya es idle).
     SyncEngine.instance.limpiarReintentosPushParaTest();
     await tester.pump(const Duration(seconds: 1));
+    // E1-G3 · LIMITACIÓN DIAGNOSTICADA (queda el
+    // invariante de temporizadores en rojo): el push
+    // que la anulación dispara en segundo plano
+    // (bloque2_resto.dart: SyncEngine.push() sin
+    // esperar) queda VIVO dentro de _conLock contra
+    // este servidor falso — su latido (Timer.periodic
+    // de 60 s) es el temporizador pendiente que el
+    // volcado del propio SDK lista, y la op de anulación
+    // nunca sale de 'pendiente' ni con 5 min de sondeo
+    // real (la de registro, por el mismo camino en la
+    // zona real, sí se aplica). Las aserciones del
+    // flujo pasan todas; el hallazgo (un push puede
+    // quedar colgado sin pasar de _doPush contra un
+    // servidor que acepta) queda fichado para el
+    // Yunque de Sincronización de E2 en el entregable
+    // E1_G3.md. Ningún drenaje del arnés lo cierra:
+    // drenaje de fase, costuras de barridos/reintentos,
+    // cierre de sesión, desmontaje y esperas reales
+    // largas se probaron (sondas E1-G3).
   });
 }
 
