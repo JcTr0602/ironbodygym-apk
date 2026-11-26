@@ -23,6 +23,17 @@ class AnuncioAdmin {
   final String creadoEn;
   final String actualizadoEn;
 
+  /// VER-6 (audiencia por versión): el filtro de versión
+  /// del anuncio — 'todas' (sin filtro), 'exacta' (solo
+  /// esa versión registrada) o 'menor' (versiones
+  /// registradas por debajo). [audienciaVersion] es la
+  /// versión del filtro; con 'todas' va null. El servidor
+  /// lo juzga contra la ultima_app_version registrada de
+  /// cada cliente (y la del invitado, VER-7); quien no
+  /// tiene versión registrada solo recibe los de 'todas'.
+  final String audienciaVersionModo;
+  final String? audienciaVersion;
+
   const AnuncioAdmin({
     required this.id,
     required this.titulo,
@@ -35,6 +46,8 @@ class AnuncioAdmin {
     required this.activo,
     required this.creadoEn,
     required this.actualizadoEn,
+    this.audienciaVersionModo = 'todas',
+    this.audienciaVersion,
   });
 
   /// Estado de publicación en el instante [ahoraUtc]:
@@ -52,12 +65,21 @@ class AnuncioAdmin {
   }
 
   /// La audiencia en texto corto para la tarjeta.
-  String get audienciaTexto => switch (audiencia) {
-        'clientes' => 'Solo clientes',
-        'invitados' => 'Solo invitados',
-        'especificos' => 'Solo ${clienteIds.length} clientes',
-        _ => 'Todos (clientes e invitados)',
-      };
+  String get audienciaTexto {
+    final base = switch (audiencia) {
+      'clientes' => 'Solo clientes',
+      'invitados' => 'Solo invitados',
+      'especificos' => 'Solo ${clienteIds.length} clientes',
+      _ => 'Todos (clientes e invitados)',
+    };
+    // VER-6: el filtro por versión se lee en la misma
+    // línea (sin filtro, la línea queda como siempre).
+    return switch (audienciaVersionModo) {
+      'exacta' => '$base · solo la versión $audienciaVersion',
+      'menor' => '$base · versiones anteriores a $audienciaVersion',
+      _ => base,
+    };
+  }
 
   AnuncioAdmin conActivo(bool v) => AnuncioAdmin(
         id: id,
@@ -71,6 +93,8 @@ class AnuncioAdmin {
         activo: v,
         creadoEn: creadoEn,
         actualizadoEn: actualizadoEn,
+        audienciaVersionModo: audienciaVersionModo,
+        audienciaVersion: audienciaVersion,
       );
 }
 
@@ -90,6 +114,12 @@ class DatosAnuncio {
   final DateTime? hastaHabana;
   final bool activo;
 
+  /// VER-6: el filtro por versión que el formulario
+  /// eligió ('todas' por defecto = sin filtro, el
+  /// comportamiento de siempre).
+  final String audienciaVersionModo;
+  final String? audienciaVersion;
+
   const DatosAnuncio({
     required this.id,
     required this.titulo,
@@ -100,6 +130,8 @@ class DatosAnuncio {
     required this.desdeHabana,
     required this.hastaHabana,
     required this.activo,
+    this.audienciaVersionModo = 'todas',
+    this.audienciaVersion,
   });
 }
 
@@ -174,6 +206,17 @@ bool anuncioReflejaGuardado({
   }
   if (actual.descartable != enviado.descartable) return false;
   if (actual.activo != enviado.activo) return false;
+  // VER-6: el filtro por versión también se refleja o
+  // no se guardó (con 'todas' el servidor guarda la
+  // versión en null: la comparación lo normaliza igual).
+  if (actual.audienciaVersionModo != enviado.audienciaVersionModo) {
+    return false;
+  }
+  final versionFila = (actual.audienciaVersion ?? '').trim();
+  final versionEnviada = enviado.audienciaVersionModo == 'todas'
+      ? ''
+      : (enviado.audienciaVersion ?? '').trim();
+  if (versionFila != versionEnviada) return false;
   return _mismaVentana(actual.desde, desdeIsoEnviado) &&
       _mismaVentana(actual.hasta, hastaIsoEnviado);
 }
@@ -211,6 +254,8 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
       }
     }
     final tituloCrudo = e['titulo']?.toString().trim();
+    final modoVersion = _texto(e['audiencia_version_modo']);
+    final versionCruda = e['audiencia_version']?.toString().trim();
     out.add(AnuncioAdmin(
       id: id,
       titulo: (tituloCrudo == null || tituloCrudo.isEmpty)
@@ -227,6 +272,16 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
       activo: e['activo'] != false,
       creadoEn: _texto(e['creado_en']),
       actualizadoEn: _texto(e['actualizado_en']),
+      // VER-6: un modo desconocido (o ausente, en un
+      // servidor viejo) se lee como 'todas': sin filtro.
+      audienciaVersionModo:
+          (modoVersion == 'exacta' || modoVersion == 'menor')
+              ? modoVersion
+              : 'todas',
+      audienciaVersion:
+          (versionCruda == null || versionCruda.isEmpty)
+              ? null
+              : versionCruda,
     ));
   }
   return out;
@@ -247,6 +302,11 @@ String mensajeErrorAnuncio(String? codigo) {
       return 'Solo el dueño puede gestionar los anuncios.';
     case 'AUDIENCIA_INVALIDA':
       return 'La audiencia elegida no es válida.';
+    case 'MODO_VERSION_INVALIDO':
+      return 'El modo de audiencia por versión no es válido.';
+    case 'VERSION_INVALIDA':
+      return 'La versión de la audiencia no es válida '
+          '(escribe algo como 1.0 o 0.12.0).';
     case 'CUERPO_INVALIDO':
       return 'El texto del anuncio debe tener entre 1 y '
           '4000 caracteres.';

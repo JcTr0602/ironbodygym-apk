@@ -8,6 +8,7 @@ import '../anuncios_admin.dart';
 import '../auth.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
+import '../version_aviso.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -176,6 +177,12 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             ? null
             : isoHabana(d.hastaHabana!),
         'p_activo': d.activo,
+        // VER-6: la audiencia por versión (con 'todas' la
+        // versión va null: el servidor la guarda en null).
+        'p_audiencia_version_modo': d.audienciaVersionModo,
+        'p_audiencia_version': d.audienciaVersionModo == 'todas'
+            ? null
+            : d.audienciaVersion,
       },
     ).timeout(const Duration(seconds: 12));
     if (res is Map) return Map<String, dynamic>.from(res);
@@ -670,6 +677,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   late final TextEditingController _cuerpoCtrl;
   final _busquedaCtrl = TextEditingController();
   late String _audiencia;
+  // VER-6: el filtro por versión del anuncio.
+  late String _versionModo;
+  late final TextEditingController _versionCtrl;
   late bool _descartable;
   late bool _activo;
   late bool _vistaPrevia;
@@ -692,6 +702,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     _tituloCtrl = TextEditingController(text: a?.titulo ?? '');
     _cuerpoCtrl = TextEditingController(text: a?.cuerpoMd ?? '');
     _audiencia = a?.audiencia ?? 'todos';
+    _versionModo = a?.audienciaVersionModo ?? 'todas';
+    _versionCtrl =
+        TextEditingController(text: a?.audienciaVersion ?? '');
     _descartable = a?.descartable ?? true;
     _activo = a?.activo ?? true;
     _vistaPrevia = false;
@@ -718,6 +731,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     _tituloCtrl.dispose();
     _cuerpoCtrl.dispose();
     _busquedaCtrl.dispose();
+    _versionCtrl.dispose();
     super.dispose();
   }
 
@@ -803,6 +817,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       error = 'El texto no puede pasar de 4000 caracteres.';
     } else if (_audiencia == 'especificos' && _elegidos.isEmpty) {
       error = 'Elige al menos un cliente para este anuncio.';
+    } else if (_versionModo != 'todas' &&
+        !esVersionJuzgable(_versionCtrl.text.trim())) {
+      // VER-6: el filtro por versión exige una versión
+      // válida (la misma regla que valida el servidor).
+      error = 'Escribe la versión del filtro (algo como '
+          '1.0 o 0.12.0) o elige «Sin filtro de versión».';
     } else if (_desde != null &&
         _hasta != null &&
         !_hasta!.isAfter(_desde!)) {
@@ -830,6 +850,10 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         desdeHabana: _desde,
         hastaHabana: _hasta,
         activo: _activo,
+        audienciaVersionModo: _versionModo,
+        audienciaVersion: _versionModo == 'todas'
+            ? null
+            : _versionCtrl.text.trim().split('+').first.trim(),
       ));
       if (!mounted) return;
       if (res['ok'] == true) {
@@ -941,6 +965,57 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ],
               ),
             ),
+            // VER-6: el filtro por versión registrada —
+            // el anuncio solo llega a quienes la app ya
+            // reportó con esa versión (exacta) o por
+            // debajo (menor que). Sin versión registrada,
+            // solo llegan los anuncios sin filtro.
+            const SizedBox(height: 4),
+            const Text('¿Y según su versión de la app?',
+                style: AppTexto.cuerpo),
+            RadioGroup<String>(
+              groupValue: _versionModo,
+              onChanged: (v) {
+                if (v == null) return;
+                setState(() => _versionModo = v);
+              },
+              child: const Column(
+                children: [
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: 'todas',
+                    title: Text('Sin filtro de versión'),
+                  ),
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: 'exacta',
+                    title: Text('Solo esa versión exacta'),
+                  ),
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: 'menor',
+                    title: Text('Solo versiones anteriores a…'),
+                  ),
+                ],
+              ),
+            ),
+            if (_versionModo != 'todas') ...[
+              CampoTexto(
+                controller: _versionCtrl,
+                etiqueta: 'Versión (p. ej. 0.12.0)',
+                onChanged: (_) => setState(() {}),
+              ),
+              const Text(
+                'Solo lo reciben quienes tengan registrada '
+                'esa versión; quien no tenga versión '
+                'registrada solo recibe los anuncios sin '
+                'filtro.',
+                style: AppTexto.secundario,
+              ),
+            ],
             if (_audiencia == 'especificos') ...[
               CampoTexto(
                 controller: _busquedaCtrl,
