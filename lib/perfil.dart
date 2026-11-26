@@ -684,6 +684,15 @@ class PerfilService {
   Future<void> setUltimaVersionVista(String v) async =>
       (await _p).setString('ultima_version_vista', v);
 
+  /// VER-5: la última versión objetivo de Gestión cuya
+  /// ventana de aviso ya se enseñó en este teléfono (la
+  /// ventana sale una vez por objetivo; la banda de la
+  /// principal queda de recordatorio).
+  Future<String?> getVentanaVersionGestion() async =>
+      (await _p).getString('ver_g_ventana_objetivo');
+  Future<void> setVentanaVersionGestion(String v) async =>
+      (await _p).setString('ver_g_ventana_objetivo', v);
+
   /// Nombre visible (item 5): override local del displayName.
   /// Auditoría perfil: antes era clave global y un entrenador
   /// heredaba el alias del anterior en el mismo teléfono. Ahora
