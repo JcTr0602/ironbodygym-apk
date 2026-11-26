@@ -947,7 +947,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
     try {
       _msg('Generando bitácora…');
       final (path, _) =
-          await AppLog.exportar(versionApp: await VersionApp.leer());
+          await AppLog.exportar(versionApp: VersionApp.sello());
       await Share.shareXFiles([XFile(path)],
           text: 'Bitácora Iron Body Gym');
     } catch (e) {
@@ -967,7 +967,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
     try {
       _msg('Generando novedades…');
       final (path, maxId) = await AppLog.exportar(
-          soloNovedades: true, versionApp: await VersionApp.leer());
+          soloNovedades: true, versionApp: VersionApp.sello());
       if (maxId == null) {
         _msg('No hay novedades desde la última exportación');
         return;
@@ -1000,8 +1000,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
         icono: Icons.restart_alt_rounded);
     if (!ok || !mounted) return;
     try {
+      // El sello de versión va síncrono (VersionApp.sello):
+      // esperar la lectura de plataforma aquí dejaba la
+      // exportación — y con ella el reinicio G#29 — sin
+      // completar cuando la plataforma no respondía
+      // (integración E1, misma familia que el diario sync).
       final (path, _) =
-          await AppLog.exportar(versionApp: await VersionApp.leer());
+          await AppLog.exportar(versionApp: VersionApp.sello());
       final res = await Share.shareXFiles([XFile(path)],
           text: 'Bitácora Iron Body Gym');
       // G#29 (Hy4): el reinicio solo corre si la

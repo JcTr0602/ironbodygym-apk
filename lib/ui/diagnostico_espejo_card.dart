@@ -163,7 +163,7 @@ class _TarjetaDiagnosticoEspejoState
   Future<void> _exportarBitacora() async {
     try {
       final (path, _) =
-          await AppLog.exportar(versionApp: await VersionApp.leer());
+          await AppLog.exportar(versionApp: VersionApp.sello());
       await Share.shareXFiles([XFile(path)],
           text: 'Bitácora Iron Body Gym (espejo vacío)');
     } catch (e) {
