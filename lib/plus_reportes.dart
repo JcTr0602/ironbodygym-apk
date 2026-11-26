@@ -177,6 +177,39 @@ class ReportePlus {
   /// 'pendiente', DESACOPLADO de telegram_enviado).
   final String? estadoAtencion;
 
+  /// PLUS-IMPL-5 (contrato PLUS-IMPL-1): el tipo de la
+  /// operación según el servidor, por el activo_hasta del
+  /// invitado AL LISTAR: 'nuevo' | 'extension' |
+  /// 'renovacion'. Null en respuestas anteriores al
+  /// contrato: [tipoEfectivo] lo deriva de la vigencia.
+  final String? tipo;
+
+  /// La vigencia actual del Plus del invitado y la
+  /// proyectada si el dueño confirma (fórmula D1 del
+  /// servidor: se apila sobre el mayor entre la vigencia
+  /// y ahora; en reportes confirmados, la resultante
+  /// guardada). La bandeja pinta la línea «vigente →
+  /// resultante» para que confirmar sea una decisión
+  /// informada y conciliable con la pantalla del
+  /// invitado.
+  final DateTime? activoHasta;
+  final DateTime? activoHastaProyectado;
+
+  /// Compras confirmadas PREVIAS de este invitado: este
+  /// reporte es su compra #[numeroCompra]. Es el
+  /// historial que la bandeja no tenía: la segunda compra
+  /// de un buen pagador y la quinta de uno problemático
+  /// se veían idénticas.
+  final int comprasPrevias;
+
+  /// PLUS-IMPL-5: true si la referencia YA apareció en un
+  /// reporte VENCIDO (re-reporte de una transferencia
+  /// cuya solicitud caducó a las 24 h). Se avisa en la
+  /// fila, no se bloquea: la transferencia hay que
+  /// buscarla en la fecha de la solicitud vencida, no en
+  /// la de este reporte.
+  final bool alertaReferenciaVencida;
+
   const ReportePlus({
     required this.id,
     required this.invitadoId,
@@ -191,11 +224,41 @@ class ReportePlus {
     this.resueltoEn,
     this.alertaReferenciaRechazada = false,
     this.estadoAtencion,
+    this.tipo,
+    this.activoHasta,
+    this.activoHastaProyectado,
+    this.comprasPrevias = 0,
+    this.alertaReferenciaVencida = false,
   });
 
   /// El `reporte_id` del contrato es entero (el id viaja como
   /// texto en la UI; al encolar se convierte).
   int get reporteIdInt => int.tryParse(id) ?? 0;
+
+  /// PLUS-IMPL-5: el número de compra de ESTE reporte
+  /// para el invitado (1 = su primera compra).
+  int get numeroCompra => comprasPrevias + 1;
+
+  /// PLUS-IMPL-5: el tipo efectivo a rotular. Manda el
+  /// del servidor; sin él (respuesta anterior al
+  /// contrato) se deriva de la vigencia contra [ahora]:
+  /// sin vigencia → nuevo; vigente → extensión; vencida
+  /// → renovación.
+  String tipoEfectivo(DateTime ahora) {
+    final t = tipo;
+    if (t == 'nuevo' || t == 'extension' || t == 'renovacion') {
+      return t!;
+    }
+    final h = activoHasta;
+    if (h == null) return 'nuevo';
+    return h.isAfter(ahora) ? 'extension' : 'renovacion';
+  }
+
+  /// El instante en que un reporte VENCIDO cerró su
+  /// ventana: resueltoEn (cuando el servidor lo caducó);
+  /// sin él, creadoEn + 24 h (la ventana que lo cerró).
+  DateTime? get instanteVencimiento =>
+      resueltoEn ?? creadoEn?.add(const Duration(hours: 24));
 
   /// Días que el paquete otorga: la fórmula ÚNICA del diseño
   /// (meses × 30), la misma que el servidor aplica en
@@ -246,8 +309,57 @@ class ReportePlus {
       estadoAtencion: j['estado_atencion'] is String
           ? j['estado_atencion'] as String
           : null,
+      // PLUS-IMPL-5 (contrato PLUS-IMPL-1): campos
+      // aditivos, todos tolerantes — una respuesta
+      // anterior al contrato parsea igual que antes.
+      tipo: j['tipo'] is String ? j['tipo'] as String : null,
+      activoHasta: instanteServidorHabana(j['activo_hasta']),
+      activoHastaProyectado:
+          instanteServidorHabana(j['activo_hasta_proyectado']),
+      comprasPrevias: _enteroTolerante(j['compras_previas']),
+      alertaReferenciaVencida: _banderaTolerante(
+          j['alerta_referencia_vencida']),
     );
   }
+}
+
+/// PLUS-IMPL-5: entero tolerante del contrato (num, texto
+/// numérico o ausente → 0; nunca negativo).
+int _enteroTolerante(dynamic v) {
+  final n = v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
+  return n < 0 ? 0 : n;
+}
+
+/// PLUS-IMPL-5: bandera tolerante del contrato (la misma
+/// lectura laxa que alerta_referencia_rechazada).
+bool _banderaTolerante(dynamic v) =>
+    v == true || v == 1 || v == 'true';
+
+/// Rótulo del chip de tipo de la bandeja (PLUS-IMPL-5).
+String rotuloTipoReportePlus(String tipo) => switch (tipo) {
+      'extension' => 'EXTENSIÓN',
+      'renovacion' => 'RENOVACIÓN',
+      _ => 'COMPRA NUEVA',
+    };
+
+/// PLUS-IMPL-5: los vencidos de los últimos 7 días para
+/// la sección plegada de conciliación de la bandeja, del
+/// vencimiento más reciente al más viejo. Función pura:
+/// el instante de vencimiento es [ReportePlus
+/// .instanteVencimiento]; sin instante legible, la fila
+/// no entra (no se inventa una fecha).
+List<ReportePlus> vencidosRecientesPlus(
+    List<ReportePlus> vencidos, DateTime ahora) {
+  final corte = ahora.subtract(const Duration(days: 7));
+  final recientes = [
+    for (final r in vencidos)
+      if (r.instanteVencimiento != null &&
+          !r.instanteVencimiento!.isBefore(corte))
+        r,
+  ];
+  recientes.sort((a, b) => (b.instanteVencimiento ?? DateTime(0))
+      .compareTo(a.instanteVencimiento ?? DateTime(0)));
+  return recientes;
 }
 
 /// Lee la lista cruda de la RPC y la convierte en reportes
@@ -328,6 +440,24 @@ class PlusReportesService {
     lista.sort((a, b) => (a.creadoEn ?? DateTime(9999))
         .compareTo(b.creadoEn ?? DateTime(9999)));
     return lista;
+  }
+
+  /// Reportes Plus VENCIDOS (la ventana de 24 h cerró sin
+  /// decisión): la materia prima de la sección plegada
+  /// «Vencidos recientes (7 días)» de la bandeja
+  /// (PLUS-IMPL-5, G2). La RPC filtra por estado; el
+  /// recorte a 7 días lo hace la UI con
+  /// [vencidosRecientesPlus]. Lanza si la RPC falla: el
+  /// llamador de la sección lo tolera en silencio (la
+  /// sección simplemente no se pinta).
+  Future<List<ReportePlus>> vencidos() async {
+    const params = {
+      'p_estado': 'vencido',
+      'p_limite': kLimiteReportesPlus,
+      'p_desde': 0,
+    };
+    final res = await _rpcLectura(kRpcListarReportesPlus, params);
+    return parsearReportesPlus(res);
   }
 
   /// Reportes Plus CONFIRMADOS (para la línea propia de C5 en la
