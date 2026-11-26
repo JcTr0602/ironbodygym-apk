@@ -170,7 +170,17 @@ void main() {
     expect(boton, findsOneWidget);
     expect(find.text('Filtros · Todos (4)'), findsOneWidget);
     // La fila permanente de chips ya no existe.
-    expect(find.byType(ChoiceChip), findsNothing);
+    // 1.40 (E1-G-2): el assert se acota al Directorio —
+    // la tira de segmentos del pilar también son
+    // ChoiceChip desde E1-G-2, pero son NAVEGACIÓN del
+    // pilar, no la fila de filtros que G14 jubiló; la
+    // intención (el Directorio sin reguero de chips) se
+    // conserva entera.
+    expect(
+        find.descendant(
+            of: find.byType(BuscarScreen),
+            matching: find.byType(ChoiceChip)),
+        findsNothing);
 
     // La hoja enseña las cinco opciones con sus conteos.
     await tester.tap(boton);
