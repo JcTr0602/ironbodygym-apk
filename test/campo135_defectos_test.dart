@@ -332,7 +332,7 @@ BandejaPorDecidir _bandejaEmbebida({
     alCambiarContenido: reportes.add,
     cargarRemotas: () async => remotasEnCero
         ? const ConteosRemotosPorDecidir(
-            vales: 0, plus: 0, comunidad: 0, solicitudes: 0)
+            vales: 0, plus: 0, comunidad: 0)
         : const ConteosRemotosPorDecidir(),
     cargarCongelaciones: () async => (ok: true, pendientes: 0),
     cargarArqueos: () async => const [],

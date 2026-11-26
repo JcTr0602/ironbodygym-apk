@@ -18,6 +18,13 @@
 /// convierte en «sin verificar» por fuente; su lógica de
 /// marcado y el texto del aviso ya los guardan los tests
 /// puros de SenalAtencion del archivo hermano).
+///
+/// 1.40 (conversión automática): la fuente de solicitudes
+/// (solicitudesPendientes sobre invitados_listar) murió con
+/// la gestión que la alimentaba; la fuente de invitados que
+/// queda viva sobre la misma RPC es la lista general
+/// (listar). El punto del archivo se conserva intacto: el
+/// fallo de CADA fuente propaga por separado.
 library;
 
 import 'dart:convert';
@@ -29,7 +36,7 @@ import 'package:ironbody_gym/plus_reportes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-bool _fallarSolicitudes = false;
+bool _fallarInvitados = false;
 bool _fallarReportes = false;
 
 class _RedirigirFuentes extends HttpOverrides {
@@ -72,7 +79,7 @@ Future<HttpServer> _servidorFuentes() async {
       res.headers.contentType = ContentType.json;
       final path = req.uri.path;
       if (path.endsWith('/rpc/invitados_listar')) {
-        if (_fallarSolicitudes) {
+        if (_fallarInvitados) {
           res.statusCode = 500;
           res.write(jsonEncode(
               {'code': '500', 'message': 'Internal server error'}));
@@ -116,15 +123,14 @@ void main() {
     await server.close(force: true);
   });
 
-  test('cae SOLO solicitudes: invitados_listar lanza y '
+  test('cae SOLO invitados: invitados_listar lanza y '
       'plus_reportes_listar devuelve', () async {
-    _fallarSolicitudes = true;
+    _fallarInvitados = true;
     _fallarReportes = false;
     await expectLater(
-        InvitadosService().solicitudesPendientes(), throwsA(anything),
-        reason: 'el fallo de la fuente de solicitudes PROPAGA '
-            '(no se traga en un cero): es lo que levanta su '
-            '«sin verificar» en _cargarAtencionDueno');
+        InvitadosService().listar(), throwsA(anything),
+        reason: 'el fallo de la fuente de invitados PROPAGA '
+            '(no se traga en un cero)');
     await expectLater(PlusReportesService().pendientes(),
         completion(isEmpty),
         reason: 'la fuente sana devuelve su lista (vacía)');
@@ -132,7 +138,7 @@ void main() {
 
   test('cae SOLO reportes Plus: plus_reportes_listar lanza '
       'e invitados_listar devuelve', () async {
-    _fallarSolicitudes = false;
+    _fallarInvitados = false;
     _fallarReportes = true;
     await expectLater(
         PlusReportesService().pendientes(), throwsA(anything),
@@ -140,17 +146,17 @@ void main() {
             'separado: la bandera de atención es un OR por '
             'fuente, no un todo-o-nada');
     await expectLater(
-        InvitadosService().solicitudesPendientes(),
+        InvitadosService().listar(),
         completion(isEmpty),
         reason: 'la fuente sana devuelve su lista (vacía)');
   });
 
   test('control: con las dos sanas, ninguna fuente lanza',
       () async {
-    _fallarSolicitudes = false;
+    _fallarInvitados = false;
     _fallarReportes = false;
     await expectLater(
-        InvitadosService().solicitudesPendientes(),
+        InvitadosService().listar(),
         completion(isEmpty));
     await expectLater(
         PlusReportesService().pendientes(), completion(isEmpty));

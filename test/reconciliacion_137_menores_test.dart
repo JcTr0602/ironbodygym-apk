@@ -30,7 +30,7 @@ BandejaPorDecidir _bandeja({
     alCambiarContenido: alCambiarContenido,
     cargarRemotas: remotas ??
         () async => const ConteosRemotosPorDecidir(
-            vales: 0, plus: 0, comunidad: 0, solicitudes: 0),
+            vales: 0, plus: 0, comunidad: 0),
     cargarCongelaciones: () async => (ok: true, pendientes: 0),
     cargarArqueos: arqueos ?? () async => const [],
     cargarCatalogo: () async => 0,
@@ -102,7 +102,7 @@ void main() {
     await tester.pump();
     expect(find.text('Verificando bandejas…'), findsOneWidget);
     completer.complete(const ConteosRemotosPorDecidir(
-        vales: 0, plus: 0, comunidad: 0, solicitudes: 0));
+        vales: 0, plus: 0, comunidad: 0));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Verificando bandejas…'), findsNothing);

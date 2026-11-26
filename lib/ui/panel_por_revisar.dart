@@ -43,7 +43,6 @@ enum ModuloPanel {
 /// admin.dart (como hace con DestinoAtencion).
 enum DestinoPorRevisar {
   liquidacion,
-  solicitudesInvitados,
   reportesPlus,
   valesPremios,
   cierreCaja,
@@ -102,9 +101,6 @@ class FotoPendientesModulos {
   /// el resto de roles.
   final int conciliacionesPorComprobar;
 
-  /// Clientes: solicitudes de invitado por atender.
-  final List<({String nombre, DateTime? desde})> solicitudes;
-
   /// Clientes: reportes de pago App Plus por confirmar.
   final List<({String nombre, double monto, String referencia})>
       reportes;
@@ -149,7 +145,6 @@ class FotoPendientesModulos {
   const FotoPendientesModulos({
     this.pendientesLiquidar = const [],
     this.conciliacionesPorComprobar = 0,
-    this.solicitudes = const [],
     this.reportes = const [],
     this.vales = const [],
     this.sinReporteHoy = const [],
@@ -207,17 +202,6 @@ Map<ModuloPanel, List<ItemPorRevisar>> pendientesPorModulo(
   ];
 
   final clientes = <ItemPorRevisar>[
-    for (final s in foto.solicitudes)
-      ItemPorRevisar(
-        modulo: ModuloPanel.clientes,
-        destino: DestinoPorRevisar.solicitudesInvitados,
-        icono: Icons.group_rounded,
-        tinte: AppColores.moduloClientes,
-        titulo: 'Solicitud de ${s.nombre}',
-        detalle: s.desde == null
-            ? 'Quiere sumarse como invitado'
-            : 'Quiere sumarse como invitado · ${hace(s.desde)}',
-      ),
     for (final r in foto.reportes)
       ItemPorRevisar(
         modulo: ModuloPanel.clientes,

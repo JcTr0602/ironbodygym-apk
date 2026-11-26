@@ -1248,9 +1248,10 @@ class _InscribirScreenState extends State<InscribirScreen> {
                           icono: Icons.phone_rounded),
                       // 1.32 (Disparador 2B · Compuerta 2):
                       // si el número tecleado pertenece a un
-                      // invitado de la caché LOCAL, se ofrece
-                      // su ficha para convertirlo en vez de
-                      // duplicarlo. Sin caché o sin
+                      // invitado de la caché LOCAL, se avisa de
+                      // que al guardar su cuenta sube sola a
+                      // cliente (1.40: conversión automática) y
+                      // se ofrece su ficha. Sin caché o sin
                       // coincidencia, no ocupa espacio.
                       if (widget.conversion == null)
                         Builder(builder: (context) {
@@ -1277,9 +1278,13 @@ class _InscribirScreenState extends State<InscribirScreen> {
                                     child: Text(
                                       'Este número pertenece al '
                                       'invitado ${coincide.nombre}. '
-                                      'Si es la misma persona, '
-                                      'conviértelo desde su ficha '
-                                      'para no duplicarlo.',
+                                      'Si es la misma persona, al '
+                                      'guardar su cuenta subirá sola '
+                                      'a cliente, con su misma '
+                                      'clave, sus rutinas y sus '
+                                      'medidas. Si NO es la misma '
+                                      'persona, no uses este número '
+                                      'para inscribirla.',
                                       style: AppTexto.secundario,
                                     ),
                                   ),

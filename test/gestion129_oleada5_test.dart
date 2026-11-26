@@ -234,9 +234,6 @@ void main() {
           (nombre: 'Duany', total: 1400),
           (nombre: 'Gabriel', total: 200),
         ],
-        solicitudes: [
-          (nombre: 'Invitado Uno', desde: null),
-        ],
         reportes: [
           (nombre: 'Invitado Dos', monto: 1000, referencia: 'REF1'),
           (nombre: 'Invitado Tres', monto: 1000, referencia: ''),
@@ -261,12 +258,11 @@ void main() {
           contains('1.400 CUP por entregar'));
       final clientes = items[ModuloPanel.clientes]!;
       expect(clientes.map((i) => i.destino), [
-        DestinoPorRevisar.solicitudesInvitados,
         DestinoPorRevisar.reportesPlus,
         DestinoPorRevisar.reportesPlus,
         DestinoPorRevisar.valesPremios,
       ]);
-      expect(clientes[3].detalle, 'Premio de 7 días por aprobar');
+      expect(clientes[2].detalle, 'Premio de 7 días por aprobar');
       expect(modulos[1].estado, contains('1 vale por aprobar'));
       expect(items[ModuloPanel.suplementos]![0].detalle,
           'Ana Pérez · 2 uds');

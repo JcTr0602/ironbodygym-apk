@@ -25,7 +25,6 @@ import '../version_app.dart';
 import '../bloque2_resto.dart';
 import '../conciliacion.dart';
 import '../cliente_protegido.dart';
-import '../invitados.dart' as invitados_svc;
 import '../localdb.dart';
 import '../plus_reportes.dart';
 import '../entrenador_identidad.dart';
@@ -264,19 +263,11 @@ class _AdminScreenState extends State<AdminScreen> {
   int _tarifasPorRevisar = 0;
   // 1.25 T97: nombres de los que vencen hoy (bandeja única).
   List<String> _vencenHoyNombres = [];
-  // Solicitudes de inscripción de invitados por atender (del
-  // servicio de Invitados). 1.23 (B3): estado SWR — la RPC no
-  // bloquea el pintado (panel 1.6.0) y un fallo ya NO vacía la
-  // bandeja: se conserva el último payload bueno con su sello
-  // (ver panel_dueno_swr.dart).
-  final _swrSolicitudes =
-      BandejaSwr<invitados_svc.InvitadoResumen>();
-  int _solicitudesGen = 0;
   // 1.14 (rediseño): el bloque de atención muestra 5 alertas y
   // despliega el resto (hasta 9) al tocar «Ver más».
   bool _atencionExpandida = false;
-  // G2 (v1.7.0): reportes App Plus pendientes (misma pauta de dos
-  // fases que las solicitudes: la RPC no bloquea el pintado; si
+  // G2 (v1.7.0): reportes App Plus pendientes (pauta de dos
+  // fases: la RPC no bloquea el pintado; si
   // falla, la fila no aparece) y contador de Cuentas a la Casa
   // (consulta local al espejo, en el pase principal).
   final _swrReportes = BandejaSwr<ReportePlus>();
@@ -653,9 +644,6 @@ class _AdminScreenState extends State<AdminScreen> {
         _cargaFrescaLista = true;
       });
     }
-    // La fila de solicitudes se rellena en segundo plano, sin
-    // bloquear el pintado que acaba de ocurrir.
-    unawaited(_cargarSolicitudesInvitados());
     unawaited(_cargarReportesPlus());
     // 1.28 (M5-B1/B2): la foto fresca se guarda para la
     // próxima apertura y los vales se cuentan en segundo
@@ -740,23 +728,6 @@ class _AdminScreenState extends State<AdminScreen> {
     } catch (_) {
       if (!mounted || gen != _reportesPlusGen) return;
       setState(() => _swrReportes.fallo());
-    }
-  }
-
-  /// Segundo pase de _cargar: resuelve la RPC de solicitudes de
-  /// invitados y rellena su fila con un segundo setState. La
-  /// generación descarta el resultado si una recarga más nueva
-  /// ya pidió el suyo. Pauta SWR como los reportes (B3).
-  Future<void> _cargarSolicitudesInvitados() async {
-    final gen = ++_solicitudesGen;
-    try {
-      final lista = await invitados_svc.InvitadosService()
-          .solicitudesPendientes();
-      if (!mounted || gen != _solicitudesGen) return;
-      setState(() => _swrSolicitudes.exito(lista, ahoraHabana()));
-    } catch (_) {
-      if (!mounted || gen != _solicitudesGen) return;
-      setState(() => _swrSolicitudes.fallo());
     }
   }
 
@@ -853,7 +824,6 @@ class _AdminScreenState extends State<AdminScreen> {
       _incidenciasPend = incidenciasPend;
       _cuentasCasa = casa;
     });
-    unawaited(_cargarSolicitudesInvitados());
     unawaited(_cargarReportesPlus());
     // 1.28 (M5-B1/B2): la foto se refresca con los
     // contadores nuevos y los vales se cuentan (el hub
@@ -1159,10 +1129,6 @@ class _AdminScreenState extends State<AdminScreen> {
               total: (e['total'] as num).toDouble(),
             ),
       ],
-      solicitudes: [
-        for (final s in _swrSolicitudes.datos)
-          (nombre: s.nombre, desde: s.solicitudDesde),
-      ],
       reportes: [
         for (final r in _swrReportes.datos)
           (nombre: r.nombre, monto: r.monto, referencia: r.referencia),
@@ -1252,8 +1218,6 @@ class _AdminScreenState extends State<AdminScreen> {
     switch (item.destino) {
       case DestinoPorRevisar.liquidacion:
         _irACajaPilar();
-      case DestinoPorRevisar.solicitudesInvitados:
-        _ir(const InvitadosScreen());
       case DestinoPorRevisar.reportesPlus:
         _ir(const ReportesPlusScreen());
       case DestinoPorRevisar.valesPremios:
@@ -1399,10 +1363,6 @@ class _AdminScreenState extends State<AdminScreen> {
   /// navegación y los reintentos viven aquí).
   void _accionAtencion(DestinoAtencion destino) {
     switch (destino) {
-      case DestinoAtencion.solicitudes:
-        _ir(const InvitadosScreen(filtroInicial: 'solicitudes'));
-      case DestinoAtencion.reintentarSolicitudes:
-        unawaited(_cargarSolicitudesInvitados());
       case DestinoAtencion.reservas:
         _ir(const ReservasScreen());
       case DestinoAtencion.reportes:
@@ -2368,7 +2328,6 @@ class _AdminScreenState extends State<AdminScreen> {
     // envuelve cada dato en su fila y se resuelve la acción.
     final pendientes = <_PendientePanel>[
       for (final d in pendientesAtencion(FotoAtencion(
-        solicitudes: _swrSolicitudes,
         reportes: _swrReportes,
         reservasSolicitadas: _reservasSolicitadas,
         nombreSupl: _nombreSupl,
@@ -2420,11 +2379,9 @@ class _AdminScreenState extends State<AdminScreen> {
           aviso: true),
         // 1.36 H-C2 (136-821): «Todo en orden» solo
         // cuando TODAS las fuentes de atención cargaron
-        // sin fallo — antes bastaba que solicitudes no
-        // estuviera cargando y el verde salía con los
-        // reportes aún sin llegar o los vales en error.
+        // sin fallo — el verde no sale con los reportes
+        // aún sin llegar o los vales en error.
         if (pendientes.isEmpty &&
-            !_swrSolicitudes.cargando &&
             !_swrReportes.cargando &&
             (_valesCargados || !_valesError))
           Container(
@@ -2458,12 +2415,6 @@ class _AdminScreenState extends State<AdminScreen> {
             ),
             child: Column(
               children: [
-                // Panel 1.6.0: mientras la RPC de solicitudes no
-                // resuelve, su fila va en estado «cargando» (sin
-                // conteo) en vez de bloquear todo el bloque.
-                if (_swrSolicitudes.cargando)
-                  _filaSolicitudesCargando(
-                      ultima: visibles.isEmpty && ocultos == 0),
                 for (var i = 0; i < visibles.length; i++)
                   _filaAtencion(visibles[i],
                       ultima: i == visibles.length - 1 && ocultos == 0),
@@ -2494,55 +2445,6 @@ class _AdminScreenState extends State<AdminScreen> {
             ),
           ),
       ],
-    );
-  }
-
-  /// Fila «cargando» de las solicitudes de invitados: mismo cuerpo
-  /// visual que _filaAtencion pero sin conteo ni botón, mientras
-  /// la RPC no resuelve (panel 1.6.0: el panel pinta primero con
-  /// los datos locales; esta fila se sustituye al llegar el dato).
-  Widget _filaSolicitudesCargando({required bool ultima}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppEspacio.lg, vertical: AppEspacio.md),
-      decoration: BoxDecoration(
-        border: ultima
-            ? null
-            : Border(
-                bottom: BorderSide(
-                    color: AppColores.borde(context)
-                        .withValues(alpha: 0.6))),
-      ),
-      child: Row(
-        children: [
-          const IconoModuloBadge(
-            icono: Icons.mark_email_unread_rounded,
-            tinte: AppColores.naranja,
-            iconoOscuro: AppColores.naranja,
-            iconoClaro: AppColores.naranja,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Solicitudes de inscripción',
-                    style: AppTexto.secundario.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 1),
-                Text(
-                  'Cargando…',
-                  style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          const SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ],
-      ),
     );
   }
 
@@ -3216,10 +3118,7 @@ class _AdminScreenState extends State<AdminScreen> {
       _tarjetaFlujo(
         Icons.manage_accounts_rounded,
         'Usuarios',
-        _swrSolicitudes.datos.isEmpty
-            ? 'Entrenadores, clientes e invitados'
-            : 'Entrenadores, clientes e invitados · '
-                '${_swrSolicitudes.datos.length} solicitud(es) por atender',
+        'Entrenadores, clientes e invitados',
         () => _ir(const ControlAccesoScreen()),
       ),
       // 1.21: candado de acceso — pausa temporal de las apps

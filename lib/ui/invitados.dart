@@ -45,8 +45,7 @@ class InvitadosScreen extends StatefulWidget {
   /// AppBar propios; las acciones de la AppBar van en una fila).
   final bool embebido;
 
-  /// Filtro con el que abre la bandeja ('todos' por defecto; el
-  /// Panel del dueño enlaza directo con 'solicitudes').
+  /// Filtro con el que abre la bandeja ('todos' por defecto).
   final String filtroInicial;
 
   const InvitadosScreen(
@@ -77,7 +76,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
   static const _filtros = <({String id, String etiqueta})>[
     (id: 'todos', etiqueta: 'Todos'),
-    (id: 'solicitudes', etiqueta: 'Solicitudes'),
     (id: 'nuevos', etiqueta: 'Nuevos'),
     (id: 'por_expirar', etiqueta: 'Cuenta por expirar'),
     // v1.12.0 (A): filtro de caducados (vía del servidor: mismo
@@ -448,7 +446,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     if (c == null) return f.etiqueta;
     final n = switch (f.id) {
       'todos' => c.total,
-      'solicitudes' => c.solicitudes,
       'nuevos' => c.nuevos,
       'por_expirar' => c.porExpirar,
       'caducados' => c.caducados,
@@ -508,7 +505,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     if (c == null) return null;
     return switch (_filtro) {
       'todos' => c.total,
-      'solicitudes' => c.solicitudes,
       'nuevos' => c.nuevos,
       'por_expirar' => c.porExpirar,
       'caducados' => c.caducados,
@@ -1137,8 +1133,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               children: [
                 const Expanded(
                   child: Text(
-                    'Registros desde la app de clientes: atiende '
-                    'solicitudes y convierte invitados en clientes.',
+                    'Registros desde la app de clientes: convierte '
+                    'invitados en clientes.',
                     style: AppTexto.secundario,
                   ),
                 ),
@@ -1586,9 +1582,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
                       ),
-                      if (inv.tieneSolicitudPendiente)
-                        const Icon(Icons.mark_email_unread_rounded,
-                            color: AppColores.alerta),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -1602,9 +1595,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     spacing: 6,
                     runSpacing: 4,
                     children: [
-                      if (inv.tieneSolicitudPendiente)
-                        _chip('🙋 Quiere inscribirse',
-                            AppColores.alerta),
                       // v1.8.0: pastilla de rango. Jerarquía:
                       // Convertido > En conversión > PLUS > regular
                       // (sin pastilla: la ausencia ES la señal).
@@ -1621,6 +1611,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                             'Caduca en ${inv.diasRestantes} '
                                 '${inv.diasRestantes == 1 ? 'día' : 'días'}',
                             AppColores.alertaOscuro),
+                      // 1.40 (conversión automática): la
+                      // conversión la hizo el sistema al
+                      // inscribirlo el staff con su mismo
+                      // teléfono, no la vía manual de la ficha.
+                      if (inv.autoConvertido)
+                        _chip('🤖 Auto-convertido',
+                            AppColores.infoOscuro),
                       if (badge != null)
                         _chip(badge, AppColores.infoOscuro),
                       // 1.25 T87: las visitas y el
@@ -2493,26 +2490,6 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     }
   }
 
-  Future<void> _atender() async {
-    // v1.12.0 (D5): en caché de solo lectura no hay acciones.
-    if (_offlineCache) {
-      _snack('Sin conexión: el detalle está en solo lectura.');
-      return;
-    }
-    setState(() => _actuando = true);
-    try {
-      final n = await _svc.atenderSolicitud(widget.invitadoId);
-      _snack(n > 0
-          ? 'Solicitud marcada como atendida'
-          : 'La solicitud ya estaba atendida');
-      await _cargar();
-    } on InvitadoError catch (e) {
-      _snack(e.mensaje);
-    } finally {
-      if (mounted) setState(() => _actuando = false);
-    }
-  }
-
   Future<void> _convertir() async {
     final d = _d!;
     // 1.35 (campo nº 14 de Clientes): la conversión es la
@@ -2835,10 +2812,6 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               ),
             ),
           _tarjetaDatos(d),
-          if (d.solicitud != null) ...[
-            const SizedBox(height: AppEspacio.md),
-            _tarjetaSolicitud(d),
-          ],
           if (d.plus != null) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaPlus(d),
@@ -2950,103 +2923,6 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     );
   }
 
-  Widget _tarjetaSolicitud(InvitadoDetalle d) {
-    final s = d.solicitud!;
-    // v1.12.0 (B2): una solicitud rechazada se distingue de una
-    // atendida normal por el resultado que devuelve el servidor.
-    final esRechazo =
-        (s.resultado ?? '').toLowerCase().contains('rechaz');
-    return Tarjeta(
-      color: s.pendiente
-          ? AppColores.alerta.withValues(alpha: 0.10)
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.mark_email_unread_rounded,
-                  color: AppColores.alertaOscuro),
-              SizedBox(width: AppEspacio.sm),
-              Text('Solicitud «Quiero inscribirme»',
-                  style: AppTexto.subtitulo),
-            ],
-          ),
-          const SizedBox(height: AppEspacio.sm),
-          Text(
-            s.pendiente
-                ? 'Pendiente desde ${fechaAbsoluta(s.creadaEn)}'
-                : esRechazo
-                    ? 'Rechazada ${s.atendidaEn != null ? fechaAbsoluta(s.atendidaEn) : ''}'
-                        '${s.atendidoPor != null ? ' por ${s.atendidoPor}' : ''}'
-                        '${s.resultado != null ? ' · ${s.resultado}' : ''}'
-                    : 'Atendida ${s.atendidaEn != null ? fechaAbsoluta(s.atendidaEn) : ''}'
-                        '${s.atendidoPor != null ? ' por ${s.atendidoPor}' : ''}'
-                        '${s.resultado != null ? ' · ${s.resultado}' : ''}',
-            style: AppTexto.cuerpo,
-          ),
-          if (s.pendiente) ...[
-            const SizedBox(height: AppEspacio.md),
-            BotonPrimario(
-              texto: 'Marcar atendida',
-              icono: Icons.done_all_rounded,
-              onPressed: _actuando ? null : _atender,
-            ),
-            // v1.12.0 (B2): rechazar con motivo (solo dueño; la RPC
-            // es rechazar_solicitud_invitado, contrato 59f2ffd).
-            if (AuthService().isOwner) ...[
-              const SizedBox(height: AppEspacio.sm),
-              BotonSecundario(
-                texto: 'Rechazar con motivo',
-                icono: Icons.block_rounded,
-                onPressed: _actuando ? null : _rechazar,
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// v1.12.0 (B2): diálogo de motivo obligatorio → RPC de rechazo.
-  /// 1.29 (Oleada 4, barrido): el diálogo vive en un
-  /// StatefulWidget dueño de su controlador
-  /// (_DialogoRechazarInvitado); antes se disponía al
-  /// resolver el showDialog con el campo aún reconstruyéndose
-  /// en la animación de salida (defecto D-B1-08).
-  Future<void> _rechazar() async {
-    // (1.36 H-A2 136-699) en modo caché el rechazo exige red:
-    // se bloquea con aviso ANTES de abrir el diálogo (antes el
-    // diálogo se llenaba y el fallo caía al confirmar).
-    if (_offlineCache) {
-      _snack('Sin conexión: rechazar la solicitud necesita '
-          'conexión. El detalle está en solo lectura.');
-      return;
-    }
-    final motivo = await showDialog<String>(
-      context: context,
-      builder: (_) => const _DialogoRechazarInvitado(),
-    );
-    if (motivo == null || motivo.isEmpty || !mounted) return;
-    setState(() => _actuando = true);
-    try {
-      final ok =
-          await _svc.rechazarSolicitud(widget.invitadoId, motivo);
-      // 1.39 (Argón M6, nota menor): el servicio puebla el
-      // motivo del «no» (motivoUltimoRechazo) y la UI lo
-      // tragaba con una frase genérica — ahora se enseña.
-      _snack(ok
-          ? 'Solicitud rechazada'
-          : (_svc.motivoUltimoRechazo ??
-              'La solicitud ya estaba atendida'));
-      await _cargar();
-    } on InvitadoError catch (e) {
-      _snack(e.mensaje);
-    } finally {
-      if (mounted) setState(() => _actuando = false);
-    }
-  }
-
   /// Ajuste 5 de Argón: lo sincronizado se ve ANTES de convertir;
   /// lo que siga en el teléfono del invitado se pierde al revocar.
   Widget _tarjetaSync(InvitadoDetalle d) {
@@ -3133,6 +3009,25 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               '${d.clienteId != null ? ' · Cliente #${d.clienteId}' : ''}.',
               style: AppTexto.cuerpo,
             ),
+            // 1.40 (conversión automática): la conversión la
+            // hizo el sistema al inscribirlo el staff con su
+            // mismo teléfono (origen 'auto_inscripcion'), no
+            // la vía manual de esta ficha.
+            if (d.autoConvertido) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _chip('🤖 Auto-convertido',
+                    AppColores.infoOscuro),
+              ),
+              const SizedBox(height: AppEspacio.sm),
+              const Text(
+                'Su cuenta subió a cliente sola cuando el '
+                'equipo lo inscribió con este mismo número de '
+                'teléfono.',
+                style: AppTexto.secundario,
+              ),
+            ],
             if (_estadoConvertido == EstadoConvertido.eliminado) ...[
               const SizedBox(height: AppEspacio.sm),
               Text(
@@ -3893,7 +3788,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     // lo oculta; esto frena un cambio de sesión a mitad).
     if (!AuthService().isOwner && !AuthService().isAdmin) return;
     // Lote 1.35 (SL-1 · A-22): la MISMA guarda offline que sus
-    // hermanas (_atender, _accionUnica, _eliminar). Era la
+    // hermanas (_accionUnica, _eliminar). Era la
     // única acción destructiva del detalle sin ella: con la
     // ficha en caché (datos sin verificar) se podía revocar el
     // acceso del invitado y dejarlo fuera con una clave nueva
@@ -4324,67 +4219,6 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
   }
 }
 
-/// 1.29 (Oleada 4, barrido de diálogos): «Rechazar
-/// solicitud» de invitado como StatefulWidget DUEÑO de su
-/// controlador, dispuesto en dispose() — el patrón de la
-/// casa. Devuelve el motivo recortado; null al cancelar.
-class _DialogoRechazarInvitado extends StatefulWidget {
-  const _DialogoRechazarInvitado();
-
-  @override
-  State<_DialogoRechazarInvitado> createState() =>
-      _DialogoRechazarInvitadoState();
-}
-
-class _DialogoRechazarInvitadoState
-    extends State<_DialogoRechazarInvitado> {
-  final _motivoCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _motivoCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Rechazar solicitud'),
-      content: TextField(
-        controller: _motivoCtrl,
-        onChanged: (_) => setState(() {}),
-        decoration: const InputDecoration(
-          labelText: 'Motivo del rechazo',
-          hintText: 'Ej.: cupo lleno este mes',
-          border: OutlineInputBorder(),
-        ),
-        maxLength: 120,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          // 1.36 H-B2 (136-703): Rechazar queda
-          // deshabilitado hasta escribir el motivo.
-          onPressed: _motivoCtrl.text.trim().isEmpty
-              ? null
-              : () => Navigator.of(context)
-                  .pop(_motivoCtrl.text.trim()),
-          child: const Text('Rechazar'),
-        ),
-      ],
-    );
-  }
-}
-
-/// 1.29 (Oleada 4, barrido de diálogos): «Ajustar acceso del
-/// invitado» como StatefulWidget DUEÑO de su controlador,
-/// dispuesto en dispose() — el patrón de la casa. La regla
-/// anti-fuga no cambia: el botón solo se habilita con la
-/// confirmación marcada y una clave de 6–32 sin espacios.
-/// Devuelve la clave nueva recortada; null al cancelar.
 class _DialogoAjustarClaveInvitado extends StatefulWidget {
   const _DialogoAjustarClaveInvitado({
     required this.nombre,

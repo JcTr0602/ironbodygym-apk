@@ -28,7 +28,7 @@ import 'package:ironbody_gym/ui/por_decidir.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _verificadasCero = ConteosRemotosPorDecidir(
-    vales: 0, plus: 0, comunidad: 0, solicitudes: 0);
+    vales: 0, plus: 0, comunidad: 0);
 
 Widget _arbol(BandejaPorDecidir bandeja) => MaterialApp(
       home: Scaffold(

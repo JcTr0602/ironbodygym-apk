@@ -13,7 +13,6 @@ import 'package:uuid/uuid.dart';
 import '../auth.dart';
 import '../bloque3.dart';
 import '../cliente_protegido.dart';
-import '../invitados.dart' as invitados_svc;
 import '../localdb.dart';
 import '../negocio.dart';
 import '../plus_reportes.dart';
@@ -95,51 +94,42 @@ String claveDescarteSinReporte(String fechaIso, String turno) =>
     'sin_reporte:$fechaIso:$turno';
 
 /// v1.8.0 (pedido de Jc): señal de «personas esperando» del dueño
-/// en Home — (a) solicitudes de inscripción de invitados
-/// («Quiero inscribirme») y (b) reportes App Plus pendientes de
-/// confirmar. Son las dos filas de «Necesita tu atención» del Panel
-/// donde hay una PERSONA esperando respuesta; Jc no debe tener
+/// en Home — reportes App Plus pendientes de confirmar. Es la
+/// fila de «Necesita tu atención» del Panel donde hay una
+/// PERSONA esperando respuesta; Jc no debe tener
 /// que entrar a Administración para enterarse de que existen.
+/// (1.40: las solicitudes de inscripción de invitados murieron
+/// con la conversión automática — inscribir ya enlaza la
+/// cuenta solo, sin gestión que atender.)
 ///
-/// Agregación pura y testeable: los conteos llegan de las MISMAS
+/// Agregación pura y testeable: el conteo llega de la MISMA
 /// RPC que consume el Panel (segundo pase de _cargar en Home,
-/// fail-silent sin conexión); aquí solo se suman y se decide si
+/// fail-silent sin conexión); aquí solo se decide si
 /// la señal se pinta. Un conteo negativo (no debería existir) no
 /// resta: se trata como 0.
 class SenalAtencion {
-  /// Solicitudes de inscripción de invitados por atender.
-  final int solicitudes;
-
   /// Reportes App Plus pendientes de confirmar.
   final int reportesPlus;
 
-  /// SL-3 (G01-2): la consulta de solicitudes FALLÓ en el
+  /// SL-3 (G01-2): la consulta de reportes FALLÓ en el
   /// último pase: su conteo no es un cero verificado, es un
   /// «sin verificar». El cero solo se afirma con lectura
   /// buena (misma disciplina que Por Decidir y que el
   /// BandejaSwr del Panel).
-  final bool solicitudesSinVerificar;
-
-  /// SL-3 (G01-2): ídem para la consulta de reportes Plus.
   final bool reportesSinVerificar;
 
   const SenalAtencion({
-    this.solicitudes = 0,
     this.reportesPlus = 0,
-    this.solicitudesSinVerificar = false,
     this.reportesSinVerificar = false,
   });
 
-  /// ¿Alguna de las dos consultas quedó sin verificar?
-  bool get sinVerificar =>
-      solicitudesSinVerificar || reportesSinVerificar;
+  /// ¿La consulta quedó sin verificar?
+  bool get sinVerificar => reportesSinVerificar;
 
-  /// Qué quedó sin verificar, en palabras («inscripciones
-  /// por confirmar · reportes App Plus»); '' si todo se
-  /// pudo leer.
+  /// Qué quedó sin verificar, en palabras («reportes App
+  /// Plus»); '' si todo se pudo leer.
   String get textoSinVerificar {
     final partes = <String>[
-      if (solicitudesSinVerificar) 'inscripciones por confirmar',
       if (reportesSinVerificar) 'reportes App Plus',
     ];
     return partes.join(' · ');
@@ -148,18 +138,14 @@ class SenalAtencion {
   static int _sano(int n) => n < 0 ? 0 : n;
 
   /// Total de personas esperando atención.
-  int get total => _sano(solicitudes) + _sano(reportesPlus);
+  int get total => _sano(reportesPlus);
 
-  /// 1.25 T116 (F1-09): el desglose en palabras («2
-  /// inscripciones · 1 reporte Plus») para que la fila de
-  /// Home diga QUÉ espera dentro, no solo cuántos.
+  /// 1.25 T116 (F1-09): el desglose en palabras («1 reporte
+  /// Plus») para que la fila de Home diga QUÉ espera dentro,
+  /// no solo cuántos.
   String get desglose {
     final partes = <String>[];
-    final s = _sano(solicitudes);
     final p = _sano(reportesPlus);
-    if (s > 0) {
-      partes.add(s == 1 ? '1 inscripción' : '$s inscripciones');
-    }
     if (p > 0) {
       partes.add(p == 1 ? '1 reporte Plus' : '$p reportes Plus');
     }
@@ -350,8 +336,8 @@ class _HomeScreenState extends State<HomeScreen>
   // de WhatsApp (solo dueño).
   // v1.19 (bandeja): visible si el dueño o con permiso otorgado;
   // el badge cuenta las solicitudes pendientes del espejo.
-  // v1.8.0: señal de atención del dueño (solicitudes de invitados
-  // + reportes Plus). Solo dueño; la rellena el segundo pase de
+  // v1.8.0: señal de atención del dueño (reportes Plus).
+  // Solo dueño; la rellena el segundo pase de
   // _cargar (_cargarAtencionDueno). Sin conexión queda en 0 = sin
   // señal, como las filas del Panel.
   SenalAtencion _atencion = const SenalAtencion();
@@ -1739,36 +1725,25 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
 
-  /// v1.8.0: segundo pase de _cargar (SOLO dueño): trae los conteos
+  /// v1.8.0: segundo pase de _cargar (SOLO dueño): trae el conteo
   /// de personas esperando — la MISMA fuente que el bloque
   /// «Necesita tu atención» del Panel del dueño
-  /// (InvitadosService.solicitudesPendientes + la bandeja
-  /// plus_reportes_listar vía PlusReportesService.pendientes).
-  /// Por fuente, como el Panel: si una RPC falla (sin
-  /// conexión), su conteo conserva el último valor bueno y la
-  /// fuente queda marcada «sin verificar» (SL-3 G01-2: antes
-  /// el fallo dejaba un 0 silencioso); Home sigue
-  /// offline-first. La generación descarta resultados de
-  /// refrescos ya superados.
+  /// (la bandeja plus_reportes_listar vía
+  /// PlusReportesService.pendientes).
+  /// Si la RPC falla (sin conexión), el conteo conserva el
+  /// último valor bueno y la fuente queda marcada «sin
+  /// verificar» (SL-3 G01-2: antes el fallo dejaba un 0
+  /// silencioso); Home sigue offline-first. La generación
+  /// descarta resultados de refrescos ya superados.
   Future<void> _cargarAtencionDueno() async {
     final gen = ++_atencionGen;
-    // SL-3 (G01-2): POR FUENTE — un fallo conserva el último
-    // conteo bueno de ESA fuente y marca su «sin verificar»;
-    // jamás deja el contador en un cero que parezca leído
-    // (antes el catch vacío apagaba la señal en silencio y
-    // el dueño podía no enterarse nunca).
-    var solicitudes = _atencion.solicitudes;
+    // SL-3 (G01-2): un fallo conserva el último conteo bueno
+    // y marca su «sin verificar»; jamás deja el contador en
+    // un cero que parezca leído (antes el catch vacío apagaba
+    // la señal en silencio y el dueño podía no enterarse
+    // nunca).
     var reportes = _atencion.reportesPlus;
-    var solicitudesSinVerificar = _atencion.solicitudesSinVerificar;
     var reportesSinVerificar = _atencion.reportesSinVerificar;
-    try {
-      solicitudes = (await invitados_svc.InvitadosService()
-              .solicitudesPendientes())
-          .length;
-      solicitudesSinVerificar = false;
-    } catch (_) {
-      solicitudesSinVerificar = true;
-    }
     try {
       reportes = (await PlusReportesService().pendientes()).length;
       reportesSinVerificar = false;
@@ -1778,9 +1753,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted || gen != _atencionGen) return;
     setState(() {
       _atencion = SenalAtencion(
-        solicitudes: solicitudes,
         reportesPlus: reportes,
-        solicitudesSinVerificar: solicitudesSinVerificar,
         reportesSinVerificar: reportesSinVerificar,
       );
     });
