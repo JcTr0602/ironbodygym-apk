@@ -1892,6 +1892,15 @@ double suplementoDeInscripcionVentaOp(
 /// Sigue la misma regla de precios que el servidor (_precio_metodo).
 Future<double> montoCobradoCupOp(Map<String, dynamic> op) async {
   final pr = await preciosVigentes();
+  return montoCobradoCupOpConPrecios(op, pr);
+}
+
+/// ACT-IMPL-18: la misma valoración con los precios YA
+/// leídos: quien valora MUCHAS ops seguidas (la fusión de
+/// Actividad) lee los precios UNA vez y los pasa, en vez de
+/// releerlos por op. Mismo cuerpo, mismos resultados.
+Future<double> montoCobradoCupOpConPrecios(
+    Map<String, dynamic> op, Map<String, double> pr) async {
   final tipo = '${op['tipo']}';
   Map<String, dynamic> payload;
   try {
