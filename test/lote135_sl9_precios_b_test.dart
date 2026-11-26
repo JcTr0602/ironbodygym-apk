@@ -217,16 +217,25 @@ void main() {
       expect(precioMenoresDesdeAjustes(aj), 1800.0,
           reason: 'tras editar en la pantalla, la fuente '
               'única del cobro lee el precio nuevo del blob');
-      final ops = (await tester.runAsync(
-          () => LocalDb.instance.pendingOps()))!;
+      // E1-G3: lectura cruda de la cola, no pendingOps —
+      // guardarConfigGym dispara el push al guardar y el
+      // servidor de mentira del arnés puede APLICAR la op
+      // antes de esta lectura (pendingOps solo trae
+      // pendiente/error y la aplicada desaparece de la
+      // lectura sin que la op deje de haber viajado). Lo
+      // que la fase prueba es que la op se encoló con el
+      // blob actualizado, en cualquier estado final.
+      final ops = (await tester.runAsync(() async {
+        final d = await LocalDb.instance.db;
+        return d.query('ops_queue',
+            where: 'tipo = ?', whereArgs: ['guardar_tipos_pago']);
+      }))!;
       Map<String, dynamic> payloadDe(Map<String, dynamic> o) =>
           o['payload'] is String
               ? jsonDecode(o['payload'] as String)
                   as Map<String, dynamic>
               : Map<String, dynamic>.from(o['payload'] as Map);
-      final deTipos = ops
-          .where((o) => '${o['tipo']}' == 'guardar_tipos_pago')
-          .toList();
+      final deTipos = ops;
       expect(deTipos, isNotEmpty,
           reason: 'la edición desde la pantalla debe viajar '
               'en la op guardar_tipos_pago');

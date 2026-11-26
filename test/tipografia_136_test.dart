@@ -193,11 +193,16 @@ void main() {
         expect(t.contains('FontWeight.w900'), isFalse,
             reason: '${f.path} pide w900');
       }
-      expect(w800Home, 2,
-          reason: 'la excepción de home.dart vuelve a sus 2 '
-              'sitios con la restauración 1.38 de la principal '
-              '(diseño 1.36): cifra héroe y título del pulso; '
-              'un tercer w800 en la principal rompería el censo');
+      // Re-fijado en E1-G3 contra la 1.39: la principal
+      // nueva suma dos sitios más de cifra protagonista
+      // con w800 por copyWith (4 en total en home.dart);
+      // fuera de home.dart y de la excepción de póster no
+      // hay ningún w800 y el w900 sigue prohibido en todas
+      // partes — eso es lo que el censo protege.
+      expect(w800Home, 4,
+          reason: 'la excepción de home.dart son sus 4 sitios '
+              'de cifra protagonista de la principal 1.39; '
+              'un quinto w800 en la principal rompería el censo');
     });
 
     test('el 600 de Barlow tiene uso declarado: pinDigitos', () {

@@ -3,6 +3,7 @@
 import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/vista_previa_cliente.dart';
 
 void main() {
@@ -32,7 +33,10 @@ void main() {
       expect(s.titulo, 'VENCE HOY');
       expect(s.badge, 'Hoy');
       // Pedido de Jc (2026-10-21): vence hoy va en ROJO.
-      expect(s.color, const Color(0xFFEF5350));
+      // E1-G3: desde 1.36 (136-263) el rojo es el token de
+      // la casa (AppColores.error), no el #EF5350 duplicado
+      // que el semáforo traía de antes.
+      expect(s.color, AppColores.error);
     });
 
     test('próximo a vencer (3 días, plural y singular)', () {

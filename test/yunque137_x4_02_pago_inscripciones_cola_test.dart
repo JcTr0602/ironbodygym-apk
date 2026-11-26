@@ -98,7 +98,8 @@ void main() {
     // 2000 (solo la mensualidad de la compuesta).
     // E1-G3: fmtMonto.
     expect(find.text('2.000 CUP'), findsWidgets);
-    expect(find.text('2500 CUP'), findsWidgets);
+    // E1-G3: fmtMonto.
+    expect(find.text('2.500 CUP'), findsWidgets);
     // La lista nombra a las dos inscritas (la compuesta,
     // dos veces: un cobro por parte).
     await tester.tap(find.text('Últimos cobros (3)'));

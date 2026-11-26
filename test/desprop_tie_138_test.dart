@@ -69,10 +69,11 @@ void main() {
     expect(find.text('Suero de leche, sabor chocolate'),
         findsOneWidget);
     expect(find.text('Precio'), findsOneWidget);
-    // El importe del lienzo: miles con espacio duro U+00A0.
-    // E1-G3: el precio se pinta con fmtMonto (punto de
-    // miles), no con espacios duros.
-    expect(find.text('2.500 CUP'), findsOneWidget);
+    // El importe del lienzo sale de importeTarjetaWa:
+    // miles con punto y espacio duro U+00A0 ante la
+    // moneda. (E1-G3: antes los miles iban con espacio
+    // duro también.)
+    expect(find.text('2.500\u00A0CUP'), findsOneWidget);
     // Sin stock en lo compartido (criterio F4-13/T120).
     expect(find.textContaining('disp.'), findsNothing);
     expect(tester.takeException(), isNull);

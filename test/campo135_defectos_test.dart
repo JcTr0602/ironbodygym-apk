@@ -548,6 +548,11 @@ void _testsMostrador() {
     expect(find.text('Atención hoy'), findsNothing);
     expect(find.text('Por Decidir'), findsNothing);
     // La fila fina de Turnos del dueño sigue.
+    // E1-G3: en la principal 1.39 el Par Operativo cae
+    // bajo el pliegue del ListView perezoso: hay que
+    // desplazar hasta él para que se construya.
+    await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('hoy-turnos')), 200);
     expect(find.byKey(const ValueKey('hoy-turnos')), findsOneWidget);
     expect(tester.takeException(), isNull);
 

@@ -446,5 +446,23 @@ void main() {
     expect(find.text('Anulada'), findsOneWidget);
     expect(find.text('Anular recogida'), findsNothing);
     expect(find.text('Recogido sin aplicar'), findsNothing);
+
+    // E1-G3: la anulación disparó el ciclo de sync (su
+    // latido es un Timer.periodic que solo se cancela al
+    // cerrar el ciclo): se espera a que la fase vuelva a
+    // idle/error antes de terminar, como hace la fase del
+    // candado de dis05_fase2 — si no, el invariante
+    // «Timer is still pending» del arnés cae según la
+    // carga de la tanda.
+    await tester.runAsync(() async {
+      for (var i = 0; i < 120; i++) {
+        final fase = SyncEngine.instance.currentStatus.phase;
+        if (fase == SyncPhase.idle || fase == SyncPhase.error) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    });
+    await tester.pump(const Duration(seconds: 1));
   });
 }

@@ -257,8 +257,18 @@ void main() {
     await tester.tap(find.text('Guardar'));
     await _asentar(tester);
 
-    final ops = await tester.runAsync(
-        () => LocalDb.instance.opsDeTipo('upsert_aviso_entrenador'));
+    // Lectura cruda, como la fase del candado de este mismo
+    // archivo: el push en segundo plano puede dejar la op
+    // en «error» contra el servidor de mentira y opsDeTipo
+    // la filtraría fuera; lo que la fase prueba es el
+    // payload que el selector produjo. (E1-G3: con la
+    // lectura filtrada la fase caía en vacío según la
+    // carrera del push.)
+    final ops = await tester.runAsync(() async {
+      final d = await LocalDb.instance.db;
+      return d.query('ops_queue',
+          where: 'tipo = ?', whereArgs: ['upsert_aviso_entrenador']);
+    });
     expect(ops, hasLength(1));
     final payload = jsonDecode(ops!.single['payload'] as String)
         as Map<String, dynamic>;

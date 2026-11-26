@@ -79,8 +79,14 @@ void main() {
       // Neto: la misma regla compartida (exito si no es deuda).
       expect(miNomina, contains('colorCifraNomina(_neto)'));
       // Adelantos y deuda: error cuando descuentan de verdad.
-      expect(miNomina,
-          contains('_adelantosMes > 0 ? AppColores.error : null'));
+      // E1-G3: el criterio de adelantos es hoy de tres vías
+      // (> 0 error · < 0 éxito, saldo a favor · 0 neutro) y
+      // el literal va partido en líneas: se fija sobre la
+      // fuente con el espacio colapsado.
+      expect(
+          miNomina.replaceAll(RegExp(r'\s+'), ' '),
+          contains('_adelantosMes > 0 ? AppColores.error '
+              ': _adelantosMes < 0 ? AppColores.exito : null'));
       expect(miNomina,
           contains('_deudaEntrante > 0 ? AppColores.error : null'));
       // Bono y comisión: signo con la regla compartida.

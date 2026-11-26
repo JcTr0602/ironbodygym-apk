@@ -198,6 +198,11 @@ void main() {
     // Sin avisos de WhatsApp no hay fila.
     expect(find.byKey(const ValueKey('hoy-bandeja')), findsNothing);
     // M-5: la fila fina de Turnos del dueño existe.
+    // E1-G3: en la principal 1.39 el Par Operativo cae
+    // bajo el pliegue del ListView perezoso: hay que
+    // desplazar hasta él para que se construya.
+    await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('hoy-turnos')), 200);
     expect(find.byKey(const ValueKey('hoy-turnos')), findsOneWidget);
     // Campo nº 5: el aire inferior es el respiro mínimo.
     final aire = find.byKey(const ValueKey('hoy-aire'));

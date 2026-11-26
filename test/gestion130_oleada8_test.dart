@@ -231,9 +231,20 @@ void main() {
       // salida de suplementos ya venían desviados en la
       // base 0bba410 (deriva previa, no de este carril:
       // ningún literal de esos archivos se tocó aquí).
+      // E1-G3 (reconciliación contra la 1.39): cierre baja
+      // 8→6 (dos literales migraron a constantes del propio
+      // lienzo) y entran dos superficies de lienzo fijo que
+      // nacieron después del último censo: tarjetas_wa (el
+      // póster de WhatsApp, diseño aprobado por Jc: no es
+      // texto de la UI temática, misma doctrina que
+      // cierre_nomina_imagen) y vista_previa_cliente (1:
+      // el surface de la app de Clientes SIMULADA dentro
+      // de Gestión, paleta fija de la otra app).
       expect(conteo, {
-        'lib/ui/cierre_nomina_imagen.dart': 8,
+        'lib/ui/cierre_nomina_imagen.dart': 6,
         'lib/ui/componentes.dart': 2,
+        'lib/ui/tarjetas_wa.dart': 10,
+        'lib/ui/vista_previa_cliente.dart': 1,
       });
     });
 
@@ -269,13 +280,22 @@ void main() {
       // del mapa — su único literal (el 44 del wordmark en
       // texto) desaparece: la marca de arranque pasa a ser
       // el logo del gym, sin texto de wordmark propio.
+      // E1-G3 (reconciliación contra la 1.39): SALEN
+      // ficha_secciones, fotos_progreso_nube_ficha,
+      // capa_candado y cierre_mes (migraron a tokens, a
+      // cero). home 1→2 (la cifra héroe de 36 y el título
+      // de 21 de la principal nueva, tamaños display fuera
+      // de la escala). ENTRAN main (1: el detalle de la
+      // pantalla de fallo de conexión inicial, que pinta
+      // antes de que exista el tema), tarjetas_wa (27: el
+      // lienzo fijo del póster) y vista_previa_cliente (1:
+      // el subtítulo de la vista simulada de la otra app).
       expect(conteo, {
-        'lib/ui/ficha_secciones.dart': 1,
-        'lib/ui/home.dart': 1,
+        'lib/main.dart': 1,
+        'lib/ui/home.dart': 2,
         'lib/ui/panel_comunidad.dart': 1,
-        'lib/ui/fotos_progreso_nube_ficha.dart': 2,
-        'lib/ui/capa_candado.dart': 1,
-        'lib/ui/cierre_mes.dart': 1,
+        'lib/ui/tarjetas_wa.dart': 27,
+        'lib/ui/vista_previa_cliente.dart': 1,
         // 1.32 (E5): entra tarjeta_imagen con 3 — el pie
         // compartido de las tarjetas-imagen (Fase 3,
         // Pieza 2, 9b0d955) pinta su microtexto (11/10.5/11)
