@@ -76,6 +76,25 @@ class VersionApp {
   static void precargar() {
     unawaited(leer());
   }
+
+  /// Sello SÍNCRONO para registros que jamás deben
+  /// bloquear a su llamante (el diario y la huella del
+  /// ciclo de sync): la versión en caché si ya aterrizó;
+  /// si no, dispara la lectura sin esperarla y devuelve
+  /// ''. Corrección de la integración E1: los dos sitios
+  /// del ciclo que esperaban `leer()` dejaban el ciclo
+  /// vivo dentro de `SyncEngine._conLock` cuando la
+  /// respuesta de plataforma no aterrizaba (en los tests
+  /// sin mock, la corrida nunca cerraba y su latido de
+  /// 60 s quedaba pendiente al desmontar); el arranque
+  /// ya precarga la lectura, así que en producción la
+  /// caché está poblada mucho antes del primer ciclo.
+  static String sello() {
+    final v = _valor.value;
+    if (v != null) return v;
+    precargar();
+    return '';
+  }
 }
 
 /// Pinta [builder] con la versión real del paquete: la

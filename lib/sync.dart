@@ -2861,7 +2861,9 @@ class SyncEngine {
         origen: org,
         disparador: disparador,
         rol: _esAdminSeguro ? 'dueno' : 'entrenador',
-        versionApp: await VersionApp.leer(),
+        // Sello síncrono: el diario anota la versión sin
+        // bloquear el ciclo esperándola (ver VersionApp.sello).
+        versionApp: VersionApp.sello(),
       );
       _diarioCronometro = Stopwatch()..start();
     } catch (e) {
@@ -3064,7 +3066,8 @@ class SyncEngine {
         serverSeq: serverSeq,
         watermarkMin: watermarkMin,
         rol: _esAdminSeguro ? 'dueno' : 'entrenador',
-        versionApp: await VersionApp.leer(),
+        // Sello síncrono, como en la apertura de la corrida.
+        versionApp: VersionApp.sello(),
         ahoraEpoch: ahoraUtcReal().millisecondsSinceEpoch ~/ 1000,
         obtenerConteos: () => DiarioSync.instance
             .conteosLocales(tablasEspejoActivasParaRol(_esAdminSeguro)),
