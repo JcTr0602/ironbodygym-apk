@@ -944,6 +944,14 @@ class _FichaScreenState extends State<FichaScreen> {
   List<Map<String, dynamic>> _incidencias = [];
   File? _foto;
 
+  /// FOTO-IMPL-4: estado de confirmación de la foto vigente
+  /// en el servidor ('en_cola' | 'subiendo' | 'confirmando'
+  /// | 'error'); null = confirmada o sin foto en la cola.
+  /// Alimenta la etiqueta sobre la foto de la cabecera: la
+  /// ficha deja de enseñar como definitiva una foto que el
+  /// servidor aún no aplicó.
+  String? _estadoFoto;
+
   /// Etapa 4 · F2: generación de la foto mostrada. La carga en
   /// segundo plano captura el valor y solo aplica su resultado si
   /// no cambió: eliminar o reemplazar la foto lo incrementa y una
@@ -1578,13 +1586,26 @@ class _FichaScreenState extends State<FichaScreen> {
         }
         foto ??= await FotoCache.instance
             .obtener(c['foto_storage'] as String?);
+        // FOTO-IMPL-4: el estado de confirmación de la foto
+        // vigente (proyección de fotos_cola + ops_queue).
+        String? estadoFoto;
+        final fotoUuid = c['foto_uuid'] as String?;
+        if (fotoUuid != null && fotoUuid.isNotEmpty) {
+          try {
+            estadoFoto = await FotosColaService.instance
+                .estadoConfirmacionFoto(fotoUuid);
+          } catch (_) {}
+        }
         // Si mientras descargaba se eliminó o se puso otra foto,
         // el resultado ya es viejo: no resucitarla.
-        if (mounted && gen == _fotoGen && foto != null) {
+        if (mounted && gen == _fotoGen) {
           setState(() {
-            _foto = foto;
-            // 1.29 (FB-04): foto en pantalla = foto verificada.
-            _tieneFotoVerificado = true;
+            _estadoFoto = estadoFoto;
+            if (foto != null) {
+              _foto = foto;
+              // 1.29 (FB-04): foto en pantalla = foto verificada.
+              _tieneFotoVerificado = true;
+            }
           });
         }
       }
@@ -3197,6 +3218,8 @@ class _FichaScreenState extends State<FichaScreen> {
     _fotoGen++;
     setState(() {
       _foto = null;
+      // FOTO-IMPL-4: sin foto no hay confirmación que esperar.
+      _estadoFoto = null;
       // 1.29 (FB-04): eliminada = verificado sin foto.
       _tieneFotoVerificado = false;
     });
@@ -3216,6 +3239,19 @@ class _FichaScreenState extends State<FichaScreen> {
     if (!mounted) return;
     mostrarSnack(context, 'Foto eliminada', significado: SignificadoChip.exito);
     SyncEngine.instance.push();
+  }
+
+  /// FOTO-IMPL-4: reintento de la foto en error desde la
+  /// etiqueta de la cabecera: reactiva sus filas de la cola
+  /// y dispara el push (que drena la cola de fotos).
+  Future<void> _reintentarFoto() async {
+    final n = await FotosColaService.instance
+        .reintentarFotoEntidad(clienteId: widget.clienteId);
+    if (!mounted) return;
+    if (n > 0) {
+      setState(() => _estadoFoto = 'en_cola');
+      SyncEngine.instance.push();
+    }
   }
 
   /// Cambia la foto del cliente: cámara, galería o eliminar (v1.0.15).
@@ -3324,6 +3360,8 @@ class _FichaScreenState extends State<FichaScreen> {
     _fotoGen++;
     setState(() {
       _foto = editada;
+      // FOTO-IMPL-4: la foto nueva nace sin confirmar.
+      _estadoFoto = 'en_cola';
       // 1.29 (FB-04): foto recién puesta = verificado con foto.
       _tieneFotoVerificado = true;
     });
@@ -4636,6 +4674,12 @@ class _FichaScreenState extends State<FichaScreen> {
                             ? () => _verFotoGrande()
                             : null,
                         onCambiarFoto: _cambiarFoto,
+                        // FOTO-IMPL-4: etiqueta de confirmación
+                        // sobre la foto + su reintento en error.
+                        estadoFoto: _estadoFoto,
+                        onReintentarFoto: _estadoFoto == 'error'
+                            ? _reintentarFoto
+                            : null,
                         // 1.25 T117 (F1-47): la cabecera
                         // enseña el candado si el rol no
                         // puede editar fichas (el dueño

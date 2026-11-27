@@ -161,6 +161,19 @@ class CabeceraFicha extends StatelessWidget {
   /// = sin teléfono válido: la celda no se pinta.
   final String? telefonoTexto;
 
+  /// FOTO-IMPL-4: estado de confirmación de la foto en el
+  /// servidor ('en_cola', 'subiendo', 'confirmando',
+  /// 'error'), proyectado por la ficha desde fotos_cola +
+  /// ops_queue. Mientras no es null, una etiqueta compacta
+  /// sobre la foto dice la verdad intermedia; SOLO
+  /// desaparece cuando el servidor confirma (null =
+  /// confirmada o sin foto en la cola).
+  final String? estadoFoto;
+
+  /// FOTO-IMPL-4: reintento de la foto en error (la
+  /// etiqueta «Error · Reintentar» es tocable si viene).
+  final VoidCallback? onReintentarFoto;
+
   const CabeceraFicha(
       {super.key,
       required this.nombre,
@@ -177,7 +190,9 @@ class CabeceraFicha extends StatelessWidget {
       this.fraccionPeriodo,
       this.periodoPausado = false,
       this.pagadoHastaTexto,
-      this.telefonoTexto});
+      this.telefonoTexto,
+      this.estadoFoto,
+      this.onReintentarFoto});
 
   /// La insignia de estado, con los textos de siempre.
   Widget _insignia(BuildContext context) {
@@ -248,7 +263,7 @@ class CabeceraFicha extends StatelessWidget {
   /// vuela desde el avatar de la lista (mismo proveedor
   /// acotado a 720 que el origen: el vuelo no
   /// re-decodifica).
-  Widget _avatar() {
+  Widget _avatar(BuildContext context) {
     const double d = 80;
     final Widget imagen = foto != null
         ? Image(
@@ -287,13 +302,56 @@ class CabeceraFicha extends StatelessWidget {
             placeholderBuilder: placeholderHeroCredencial,
             child: redondo,
           );
-    if (foto == null) return conHero;
+    // FOTO-IMPL-4: la etiqueta compacta de confirmación va
+    // SOBRE la foto, al pie del avatar, y solo desaparece
+    // cuando el servidor confirma (estadoFoto == null).
+    Widget conEtiqueta = conHero;
+    if (foto != null && estadoFoto != null) {
+      final esError = estadoFoto == 'error';
+      final texto = esError
+          ? 'Error · Reintentar'
+          : estadoFoto == 'subiendo'
+              ? 'Subiendo…'
+              : estadoFoto == 'confirmando'
+                  ? 'Confirmando…'
+                  : 'En cola';
+      final chip = Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.sm, vertical: 2),
+        decoration: BoxDecoration(
+          color: esError
+              ? AppColores.error
+              : AppColores.grafitoTactico.withValues(alpha: 0.78),
+          borderRadius: BorderRadius.circular(AppRadio.circular),
+        ),
+        child: Text(texto,
+            style: AppTexto.metadato.copyWith(
+                color: AppColores.textoSobreOscuro,
+                fontWeight: FontWeight.w600),
+            maxLines: 1),
+      );
+      conEtiqueta = Stack(
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
+        children: [
+          conHero,
+          Positioned(
+            bottom: -6,
+            child: esError && onReintentarFoto != null
+                ? GestureDetector(
+                    onTap: onReintentarFoto, child: chip)
+                : chip,
+          ),
+        ],
+      );
+    }
+    if (foto == null) return conEtiqueta;
     // 1.36 H-C1 (136-505): la foto ampliable se anuncia
     // como botón «Ver foto».
     return Semantics(
       button: true,
       label: 'Ver foto',
-      child: GestureDetector(onTap: onFotoTap, child: conHero),
+      child: GestureDetector(onTap: onFotoTap, child: conEtiqueta),
     );
   }
 
@@ -440,7 +498,7 @@ class CabeceraFicha extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _avatar(),
+                _avatar(context),
                 const SizedBox(width: AppEspacio.md),
                 Expanded(
                   child: Column(

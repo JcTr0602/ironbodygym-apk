@@ -11,6 +11,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../comprobantes.dart';
 import '../diario_sync.dart';
+import '../fotos_cola.dart';
 import '../errores_sync.dart';
 import '../fotos_qos.dart';
 import '../bloque3.dart';
@@ -256,10 +257,18 @@ Future<int> reintentarTodasFotosCola(
 /// acciones (reintentar/descartar) sobre la foto entera;
 /// las variantes viven dentro del detalle de la fila.
 class GrupoFotoCola {
-  GrupoFotoCola(this.opUuid, this.variantes);
+  GrupoFotoCola(this.opUuid, this.variantes,
+      {this.confirmadaEnServidor = false});
 
   final String opUuid;
   final List<Map<String, dynamic>> variantes;
+
+  /// FOTO-IMPL-4: la op 'foto' de esta foto consta 'aplicada'
+  /// en ops_queue — el servidor confirmó el enlace. Lo rellena
+  /// quien carga el panel (FotosColaService
+  /// .fotosConfirmadasEnServidor vía [agruparFotosCola]); sin
+  /// ese dato la foto NO se lee «subida» (ver estadoConjunto).
+  final bool confirmadaEnServidor;
 
   int? get clienteId {
     for (final v in variantes) {
@@ -287,21 +296,30 @@ class GrupoFotoCola {
       v['tipo'] == 'display' && v['estado'] == 'completada');
 
   /// Estado conjunto con prioridad: error > subiendo >
-  /// subida > pendiente. Hasta la 1.38 el estado era el
-  /// PEOR de las variantes: con thumb+display arriba y
-  /// vinculadas, la foto se leía «pendiente» mientras la
-  /// 'original' esperaba la puerta QoS — la app
+  /// subida > confirmando > pendiente. Hasta la 1.38 el
+  /// estado era el PEOR de las variantes: con thumb+display
+  /// arriba y vinculadas, la foto se leía «pendiente»
+  /// mientras la 'original' esperaba la puerta QoS — la app
   /// declaraba no-subida una foto que ya se veía en el
-  /// servidor (informe 139_fotos_lentas §5-C1). Ahora,
-  /// con la display vinculada, el estado es 'subida' y
-  /// la espera de la original se muestra como NOTA
-  /// (originalEsperaQos), no como el estado de la foto.
+  /// servidor (informe 139_fotos_lentas §5-C1). La 1.39 lo
+  /// corrigió leyendo 'subida' con la display vinculada.
+  /// FOTO-IMPL-4 (adjudicación §2, Neon D4) afina esa
+  /// corrección: displayVinculada es un hecho LOCAL (bytes
+  /// arriba + op encolada), no la aplicación en el servidor
+  /// — la foto solo se lee 'subida' cuando su op 'foto'
+  /// consta 'aplicada' ([confirmadaEnServidor]); entre la
+  /// vinculación y esa confirmación el estado honesto es
+  /// 'confirmando'. La espera de la original se sigue
+  /// mostrando como NOTA (originalEsperaQos), no como el
+  /// estado de la foto.
   String get estadoConjunto {
     if (variantes.any((v) => v['estado'] == 'error')) return 'error';
     if (variantes.any((v) => v['estado'] == 'subiendo')) {
       return 'subiendo';
     }
-    if (displayVinculada) return 'subida';
+    if (displayVinculada) {
+      return confirmadaEnServidor ? 'subida' : 'confirmando';
+    }
     return 'pendiente';
   }
 
@@ -356,7 +374,8 @@ class GrupoFotoCola {
 /// (CAMPO-9). Las variantes de cada grupo quedan en orden
 /// de presentación (thumb, display, original) y los
 /// grupos, por su instante más antiguo.
-List<GrupoFotoCola> agruparFotosCola(List<Map<String, dynamic>> filas) {
+List<GrupoFotoCola> agruparFotosCola(List<Map<String, dynamic>> filas,
+    {Set<String> confirmadas = const {}}) {
   final porUuid = <String, List<Map<String, dynamic>>>{};
   for (final f in filas) {
     final uuid = '${f['op_uuid'] ?? ''}';
@@ -367,7 +386,8 @@ List<GrupoFotoCola> agruparFotosCola(List<Map<String, dynamic>> filas) {
   final grupos = porUuid.entries.map((e) {
     final variantes = [...e.value]..sort((a, b) => (ordenTipo[a['tipo']] ?? 9)
         .compareTo(ordenTipo[b['tipo']] ?? 9));
-    return GrupoFotoCola(e.key, variantes);
+    return GrupoFotoCola(e.key, variantes,
+        confirmadaEnServidor: confirmadas.contains(e.key));
   }).toList();
   grupos.sort((a, b) => (a.creadoEn ?? '').compareTo(b.creadoEn ?? ''));
   return grupos;
@@ -493,13 +513,19 @@ String textoLineaUltimaSync({
 /// grupo (una foto con la original en error y las demás
 /// subidas es UNA foto con error, no tres pendientes).
 ({int pendientes, int subiendo, int error}) conteosFotosPorFoto(
-    List<Map<String, dynamic>> filas) {
+    List<Map<String, dynamic>> filas,
+    {Set<String> confirmadas = const {}}) {
   var p = 0, s = 0, e = 0;
-  for (final g in agruparFotosCola(filas)) {
+  for (final g in agruparFotosCola(filas, confirmadas: confirmadas)) {
     switch (g.estadoConjunto) {
       case 'error':
         e++;
       case 'subiendo':
+        s++;
+      case 'confirmando':
+        // FOTO-IMPL-4: vinculada en el teléfono y esperando
+        // la confirmación del servidor — está EN CURSO, no
+        // pendiente: cuenta con las que suben.
         s++;
       case 'subida':
         // 1.39 (C1): la foto ya está arriba (display
@@ -1805,7 +1831,23 @@ class _ColaScreenState extends State<ColaScreen> {
     }
     // 1.35 (CAMPO-9): el detalle se agrupa por foto y cada
     // foto se identifica por el nombre de su entidad.
-    final fotosGrupos = agruparFotosCola(fotosVisibles);
+    // FOTO-IMPL-4: el conjunto de fotos cuya op de
+    // vinculación ya consta 'aplicada' (confirmadas en el
+    // servidor): sin ese dato, una foto vinculada solo en el
+    // teléfono se leería «subida» antes de tiempo. Si la
+    // lectura falla, el conjunto queda vacío y las fotos se
+    // leen «Confirmando…» — el lado honesto del error.
+    var confirmadasFotos = const <String>{};
+    try {
+      confirmadasFotos =
+          await FotosColaService.instance.fotosConfirmadasEnServidor({
+        for (final f in fotosVisibles) '${f['op_uuid'] ?? ''}',
+      });
+    } catch (_) {
+      lecturasFallidas++;
+    }
+    final fotosGrupos =
+        agruparFotosCola(fotosVisibles, confirmadas: confirmadasFotos);
     final nombresFotos = await _nombresDeFotos(fotosGrupos);
     // 1.39 (G15-01): el registro de descartes de dinero.
     // 1.39 (Hydrogen H1-02, confirmado en adjudicación): el
@@ -3295,9 +3337,11 @@ class _ColaScreenState extends State<ColaScreen> {
                                       ? 'Subiendo'
                                       : estado == 'subida'
                                           ? 'Subida'
-                                          : soloEsperaLaOriginal
-                                              ? 'En espera'
-                                              : 'Pendiente',
+                                          : estado == 'confirmando'
+                                              ? 'Confirmando…'
+                                              : soloEsperaLaOriginal
+                                                  ? 'En espera'
+                                                  : 'Pendiente',
                               style: AppTexto.metadato.copyWith(color: textoEstado, fontWeight: FontWeight.w600),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

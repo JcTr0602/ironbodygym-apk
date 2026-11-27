@@ -2435,6 +2435,110 @@ class FotosColaService {
   }
 
 
+  /// FOTO-IMPL-4: el op_uuid determinista de la op de
+  /// vinculación de una variante (la misma fórmula v5 de
+  /// _vincularEnTransaccion): con él se pregunta a ops_queue
+  /// si el servidor ya APLICÓ el enlace de la foto.
+  static String opFotoDeterminista(String opUuid, String tipo) =>
+      const Uuid().v5('6ba7b811-9dad-11d1-80b4-00c04fd430c8',
+          'foto:$opUuid:$tipo');
+
+  /// FOTO-IMPL-4 (adjudicación §2, Neon D4): estado de
+  /// confirmación de UNA foto, proyectado de lo que ya existe
+  /// en BD (filas de fotos_cola + la op de vinculación en
+  /// ops_queue) — sin funciones nuevas de servidor:
+  /// - 'error': alguna variante cayó en error.
+  /// - 'subiendo': alguna variante está subiendo ahora.
+  /// - 'confirmando': la variante que vincula ya completó
+  ///   (bytes arriba + op encolada, un hecho LOCAL) pero la
+  ///   op 'foto' aún NO consta 'aplicada' en ops_queue.
+  /// - 'en_cola': la foto espera su turno de subida.
+  /// - null: confirmada en el servidor (la op consta
+  ///   'aplicada') o sin filas en la cola (nada que proyectar).
+  Future<String?> estadoConfirmacionFoto(String opUuid) async {
+    final db = await LocalDb.instance.db;
+    final filas = await db.query('fotos_cola',
+        columns: ['tipo', 'estado'],
+        where: 'op_uuid = ?',
+        whereArgs: [opUuid]);
+    if (filas.isEmpty) return null;
+    if (filas.any((f) => f['estado'] == 'error')) return 'error';
+    if (filas.any((f) => f['estado'] == 'subiendo')) {
+      return 'subiendo';
+    }
+    // La variante que vincula: la display; en fotos legadas
+    // monovariante, la que haya completado.
+    Map<String, dynamic>? vinculante;
+    for (final f in filas) {
+      if (f['tipo'] == 'display' && f['estado'] == 'completada') {
+        vinculante = f;
+        break;
+      }
+    }
+    vinculante ??= filas.cast<Map<String, dynamic>?>().firstWhere(
+        (f) => f!['estado'] == 'completada',
+        orElse: () => null);
+    if (vinculante == null) return 'en_cola';
+    final det = opFotoDeterminista(
+        opUuid, vinculante['tipo'] as String? ?? 'display');
+    final ops = await db.query('ops_queue',
+        columns: ['estado'],
+        where: 'op_uuid = ?',
+        whereArgs: [det],
+        limit: 1);
+    if (ops.isNotEmpty && ops.first['estado'] == 'aplicada') {
+      return null;
+    }
+    return 'confirmando';
+  }
+
+  /// FOTO-IMPL-4: de los [opUuids] dados, cuáles tienen su op
+  /// de vinculación (la de la display) ya 'aplicada' en
+  /// ops_queue — la foto consta confirmada en el servidor.
+  /// Lo usa la pantalla Cola para no decir «subida» antes de
+  /// tiempo (estadoConjunto de GrupoFotoCola).
+  Future<Set<String>> fotosConfirmadasEnServidor(
+      Iterable<String> opUuids) async {
+    final db = await LocalDb.instance.db;
+    final out = <String>{};
+    for (final opUuid in opUuids) {
+      if (opUuid.isEmpty) continue;
+      final det = opFotoDeterminista(opUuid, 'display');
+      final ops = await db.query('ops_queue',
+          columns: ['estado'],
+          where: 'op_uuid = ? AND estado = ?',
+          whereArgs: [det, 'aplicada'],
+          limit: 1);
+      if (ops.isNotEmpty) out.add(opUuid);
+    }
+    return out;
+  }
+
+  /// FOTO-IMPL-4: reactiva las filas en 'error' de la foto
+  /// de una entidad (el reintento de la etiqueta «Error ·
+  /// Reintentar» de la ficha): vuelven a 'pendiente' sin
+  /// intentos ni backoff. Devuelve cuántas filas se
+  /// reactivaron.
+  Future<int> reintentarFotoEntidad(
+      {int? clienteId, int? suplementoId}) async {
+    final db = await LocalDb.instance.db;
+    return db.update(
+      'fotos_cola',
+      {
+        'estado': 'pendiente',
+        'intentos': 0,
+        'proximo_intento_en': null,
+        'ultimo_error': null,
+        'worker_id': null,
+        'lease_hasta': null,
+        'actualizado_en': isoHabana(ahoraHabana()),
+      },
+      where: "estado = 'error' AND cliente_id IS ? "
+          'AND suplemento_id IS ?',
+      whereArgs: [clienteId, suplementoId],
+    );
+  }
+
   /// Cuenta fotos pendientes (para el Foreground Service).
   Future<int> contarPendientes() async {
     final db = await LocalDb.instance.db;

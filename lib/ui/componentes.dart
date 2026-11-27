@@ -3489,6 +3489,16 @@ class AvatarCliente extends StatelessWidget {
   final Color? colorBorde;
   final double grosorBorde;
 
+  /// FOTO-IMPL-4 (adjudicación §2, Neon D4): estado de
+  /// confirmación de la foto en el servidor, proyectado por
+  /// FotosColaService.estadoConfirmacionFoto ('en_cola',
+  /// 'subiendo', 'confirmando', 'error'). Mientras la foto
+  /// no está confirmada, el avatar lleva un microindicador
+  /// SIN texto en la esquina: punto ámbar en curso y punto
+  /// ROJO si la foto cayó en error. null (o confirmada) =
+  /// sin indicador: el avatar limpio de siempre.
+  final String? estadoFoto;
+
   const AvatarCliente({
     super.key,
     required this.nombre,
@@ -3498,6 +3508,7 @@ class AvatarCliente extends StatelessWidget {
     this.heroTag,
     this.colorBorde,
     this.grosorBorde = 1,
+    this.estadoFoto,
   });
 
   double get _diametro => switch (tamano) {
@@ -3577,7 +3588,33 @@ class AvatarCliente extends StatelessWidget {
       ),
       child: interior,
     );
-    if (heroTag == null) return conBorde;
+    // FOTO-IMPL-4: microindicador de confirmación pendiente
+    // (sin texto; rojo solo en error).
+    final Widget avatar = estadoFoto == null
+        ? conBorde
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              conBorde,
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  width: d * 0.28,
+                  height: d * 0.28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: estadoFoto == 'error'
+                        ? AppColores.error
+                        : AppColores.alerta,
+                    border: Border.all(
+                        color: AppColores.fondo(context), width: 1.5),
+                  ),
+                ),
+              ),
+            ],
+          );
+    if (heroTag == null) return avatar;
     // T2 (Bloque 2, ajustes de Argón): placeholder mientras
     // el destino no está listo y shuttle circular que
     // estira el avatar destino al rectángulo interpolado
@@ -3602,7 +3639,7 @@ class AvatarCliente extends StatelessWidget {
           ),
         );
       },
-      child: conBorde,
+      child: avatar,
     );
   }
 }

@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../auth.dart';
 import '../congelaciones_gestion.dart';
 import '../fotos.dart';
+import '../fotos_cola.dart';
 import '../localdb.dart';
 import '../perfil.dart';
 import '../negocio.dart';
@@ -2650,6 +2651,12 @@ class _FilaClienteState extends State<_FilaCliente> {
   File? _foto;
   String? _resueltoPara;
 
+  /// FOTO-IMPL-4: estado de confirmación de la foto en el
+  /// servidor (microindicador del avatar); null = confirmada
+  /// o sin foto en la cola.
+  String? _estadoFoto;
+  String? _estadoResueltoPara;
+
   // 1.31 (campo 2026-11-09): escucha de aterrizajes de la
   // cola de precarga — cuando la foto de ESTA fila llega a
   // la caché, se re-resuelve desde disco y la miniatura
@@ -2663,6 +2670,35 @@ class _FilaClienteState extends State<_FilaCliente> {
       if (ruta == _resueltoPara && _foto == null) _resolverFoto();
     });
     _resolverFoto();
+    _resolverEstadoFoto();
+  }
+
+  /// FOTO-IMPL-4: proyecta el estado de confirmación de la
+  /// foto de esta fila (una consulta pequeña por fila con
+  /// foto en la cola; sin foto_uuid no hay nada que
+  /// proyectar). El resultado alimenta el microindicador
+  /// del avatar: la lista deja de enseñar como definitiva
+  /// una foto que el servidor aún no confirmó.
+  Future<void> _resolverEstadoFoto() async {
+    final uuid = widget.cliente['foto_uuid'] as String?;
+    if (uuid == null || uuid.isEmpty) {
+      if (_estadoFoto != null && mounted) {
+        setState(() => _estadoFoto = null);
+      }
+      _estadoResueltoPara = uuid;
+      return;
+    }
+    if (uuid == _estadoResueltoPara) return;
+    _estadoResueltoPara = uuid;
+    String? estado;
+    try {
+      estado =
+          await FotosColaService.instance.estadoConfirmacionFoto(uuid);
+    } catch (_) {
+      estado = null;
+    }
+    if (!mounted || _estadoResueltoPara != uuid) return;
+    setState(() => _estadoFoto = estado);
   }
 
   @override
@@ -2684,6 +2720,9 @@ class _FilaClienteState extends State<_FilaCliente> {
     if (old.cliente['foto_storage'] != widget.cliente['foto_storage'] ||
         old.cliente['foto_local'] != widget.cliente['foto_local']) {
       _resolverFoto();
+    }
+    if (old.cliente['foto_uuid'] != widget.cliente['foto_uuid']) {
+      _resolverEstadoFoto();
     }
   }
 
@@ -2794,6 +2833,9 @@ class _FilaClienteState extends State<_FilaCliente> {
           : tagHeroCliente(widget.origenHero!, c['id']),
       colorBorde: colorSemaforo,
       grosorBorde: 2.5,
+      // FOTO-IMPL-4: microindicador de confirmación (solo la
+      // rama normal; la protegida no filtra estados).
+      estadoFoto: _estadoFoto,
     );
     final tieneNotas =
         '${c['notas'] ?? ''}'.trim().isNotEmpty;
