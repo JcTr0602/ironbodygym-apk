@@ -2937,7 +2937,7 @@ class _HomeScreenState extends State<HomeScreen>
       // la tarjeta del entrenador no se construye.
       // 1.37 (HOME-D12): en su lugar la vista pinta el
       // estado cero honesto con «Turnos de hoy».
-      finanzas: _miTurnoEnCero ? null : _tarjetaFinanciera(),
+      banda: _miTurnoEnCero ? null : _bandaTurno(),
       alertas: _tiraAlertas(),
       // E3-G (G-A): la rejilla de puertas también es
       // del entrenador (Turnos hoy | Datos para
@@ -3258,46 +3258,29 @@ class _HomeScreenState extends State<HomeScreen>
         estado != 'no_cerrado';
   }
 
-  /// v1.3.3: tarjeta financiera contextual por rol.
-  /// Entrenador: "Mi Turno Hoy" con cobrado hoy + pendiente a
-  /// entregar + botón "Cerrar turno". Rediseño Argón: cabecera
-  /// en una línea con chip de estado + 2x2 + fila nómina/acción.
-  /// Dueño: "Estadísticas Rápidas" (antes "Pulso del Día") con cobrado
-  /// hoy (-> Dashboard) + por recoger (-> Pendiente) + alerta de
-  /// turnos sin reporte.
-  /// v1.4.0 (Jc): ambas tarjetas muestran "Pagaron el mes" (clientes
-  /// únicos del mes, misma definición que la nómina) con su base:
-  /// el entrenador la ve × su tarifa y el dueño ×300.
-  /// v1.8.0 (bug de campo): la tarjeta del entrenador ya NO es un
-  /// solo botón a Mi Turno: cada dato navega a SU detalle, como
-  /// la del dueño — «Cobrado hoy» y «A entregar» a Mi Turno (ahí
-  /// viven su detalle y el desglose de pendiente), «Pagaron el
-  /// mes» al listado PagaronMesScreen y «Mi base del mes» a la
-  /// Nómina (que por rol muestra su resumen). La cabecera
-  /// «Mi Turno Hoy» sigue llevando a Mi Turno.
-  /// 1.35 (M-8): la tarjeta del ENTRENADOR («Mi Turno Hoy»)
-  /// no fue auditada por la pieza del Mostrador y quedó
-  /// como estaba en la 1.35–1.38; la 1.39 la recompone
-  /// (ver el comentario siguiente).
   /// La tarjeta del entrenador «Mi Turno Hoy».
   ///
-  /// 1.39 (principal nueva, híbrido): la composición
-  /// cambia sin tocar un solo dato ni destino —
-  /// (1) la banda de turnos sin cerrar sube ENCIMA de
-  /// la tarjeta (es lo primero que el entrenador debe
-  /// ver, no el pie de su tarjeta); (2) las cuatro
-  /// cifras van en rejilla 2×2 con filetes, con la
-  /// mitigación de Gemini: flecha/superficie SOLO en
-  /// las celdas pulsables — «Cobrado hoy» sigue plano,
-  /// sin flecha ni fondo, como manda T116; «A entregar»
-  /// lleva el tinte ámbar suave de «efectivo
-  /// esperando»; (3) el botón de acción del turno
-  /// (Abrir/Cerrar) sube a la CABECERA, junto al chip
-  /// del turno; (4) «Mi nómina» queda como pie a ancho
-  /// completo; (5) el botón ancho «Turnos de hoy» SALE
-  /// de la tarjeta: esa puerta vive en el Par Operativo
-  /// de debajo, siempre visible también en cero.
-  Widget _tarjetaFinanciera() {
+  /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
+  /// la tarjeta pasa a la BANDA DE DINERO — la misma
+  /// superficie grafito del dueño — con su cobrado y
+  /// su pendiente como cifras de la banda y su mes
+  /// como pie, en la gramática de G-A para el
+  /// entrenador (su tira de alertas y su «Mi Turno
+  /// Hoy» se quedan; las puertas van en la rejilla).
+  /// Sin tocar un solo dato ni destino de la
+  /// composición de la 1.39: (1) la banda de turnos
+  /// sin cerrar sigue ENCIMA de la tarjeta; (2) las
+  /// cuatro cifras van en rejilla 2×2 con filetes —
+  /// «Cobrado hoy» plano, sin flecha ni fondo, como
+  /// manda T116; «A entregar» con el tinte ámbar de
+  /// «efectivo esperando»; (3) el botón de acción del
+  /// turno (Abrir/Cerrar) en su propia fila bajo la
+  /// cabecera (M1-04: en la fila del título lo
+  /// estrangulaba a 360 dp); (4) «Mi nómina» como pie
+  /// a ancho completo, gobernado por can_view_payroll
+  /// como su celda hermana (M1-07/H-08: la puerta
+  /// única del entrenador es MiNominaScreen).
+  Widget _bandaTurno() {
       final chip = _chipTurnoCompacto();
       final accion = _botonAccionTurno();
       // 1.24 Bloque 3 (H-6): can_view_payroll manda la
@@ -3309,6 +3292,7 @@ class _HomeScreenState extends State<HomeScreen>
           alpha: Theme.of(context).brightness == Brightness.dark
               ? 0.10
               : 0.16);
+      final fileteBanda = Colors.white.withValues(alpha: 0.12);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -3316,6 +3300,7 @@ class _HomeScreenState extends State<HomeScreen>
           // tarjeta (devuelve shrink cuando no hay).
           _turnosPendientesCard(),
           Tarjeta(
+            color: AppColores.grafitoTactico,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -3335,21 +3320,24 @@ class _HomeScreenState extends State<HomeScreen>
                           child: Center(
                             child: Row(
                               children: [
-                                Icon(Icons.schedule_rounded,
+                                const Icon(Icons.schedule_rounded,
                                     size: 18,
-                                    color: AppColores.textoSecundario(
-                                        context)),
+                                    color: AppColores.fantasmaBarra),
                                 const SizedBox(width: 8),
-                                const Flexible(
+                                Flexible(
                                   child: Text('Mi Turno Hoy',
                                       maxLines: 1,
                                       overflow:
                                           TextOverflow.ellipsis,
-                                      style: AppTexto.subtitulo),
+                                      style: AppTexto.subtitulo
+                                          .copyWith(
+                                              color: Colors.white)),
                                 ),
                                 const SizedBox(width: 4),
-                                Icon(Icons.chevron_right_rounded,
-                                    color: Colors.grey, size: 18),
+                                const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: AppColores.fantasmaBarra,
+                                    size: 18),
                               ],
                             ),
                           ),
@@ -3363,12 +3351,9 @@ class _HomeScreenState extends State<HomeScreen>
                   ],
                 ),
                 // 1.39 (Argón M1-04): la acción del turno
-                // baja a su PROPIA fila, alineada a la
-                // derecha. En la misma fila que el título,
-                // a 360 dp el título quedaba estrangulado
-                // a ~20 dp entre el chip de estado y el
-                // botón («Mi Turno…» ilegible con el turno
-                // abierto, el estado que más importa).
+                // en su PROPIA fila, alineada a la
+                // derecha: en la fila del título, a
+                // 360 dp el título quedaba estrangulado.
                 if (accion != null) ...[
                   const SizedBox(height: AppEspacio.xs),
                   Align(
@@ -3376,22 +3361,21 @@ class _HomeScreenState extends State<HomeScreen>
                     child: accion,
                   ),
                 ],
-                // 1.39 (Argón M1-03c): la ausencia de turno
-                // no leída se DICE, no se disfraza de «sin
-                // turno» (y sin botón de abrir: ver
-                // _botonAccionTurno).
+                // 1.39 (Argón M1-03c): la ausencia de
+                // turno no leída se DICE, no se disfraza
+                // de «sin turno» (y sin botón de abrir:
+                // ver _botonAccionTurno).
                 if (_turnoSinLeer && _turnoActual == null) ...[
                   const SizedBox(height: AppEspacio.xs),
                   // 1.39 (Hydrogen H-11, adjudicado): la
-                  // línea ofrece su reintento — antes solo
-                  // informaba y el chip de acción se
-                  // suprimía en este estado.
+                  // línea ofrece su reintento.
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'No se pudo leer el turno de hoy.',
-                          style: AppTexto.metadato,
+                          style: AppTexto.metadato.copyWith(
+                              color: AppColores.fantasmaBarra),
                         ),
                       ),
                       TextButton(
@@ -3420,16 +3404,13 @@ class _HomeScreenState extends State<HomeScreen>
                     children: [
                       // T116 (F1-15): «Cobrado hoy» NO es
                       // tocable por separado — plano, sin
-                      // flecha ni superficie (mitigación
-                      // de Gemini).
+                      // flecha ni superficie.
                       Expanded(
-                          child: _datoFinanciero(
+                          child: _datoBanda(
                               'Cobrado hoy',
                               fmtMonto(_cobradoHoy),
-                              AppColores.exitoTexto(context))),
-                      Container(
-                          width: 1,
-                          color: AppColores.borde(context)),
+                              AppColores.esmeralda)),
+                      Container(width: 1, color: fileteBanda),
                       // 1.27 (campo Duany): «A entregar» SÍ
                       // es tocable y abre el detalle de SU
                       // pendiente (no Mi Turno). Sin
@@ -3447,19 +3428,18 @@ class _HomeScreenState extends State<HomeScreen>
                                         BorderRadius.circular(
                                             AppRadio.sm),
                                   ),
-                                  child: _datoFinanciero(
+                                  child: _datoBanda(
                                       'A entregar',
                                       fmtMonto(_pendiente),
-                                      AppColores.alertaTexto(
-                                          context),
+                                      AppColores.ambarTactico,
                                       detalle: _pendienteUsd > 0
                                           ? '+ ${fmtMonto(_pendienteUsd)} USD'
                                           : null),
                                 )
-                              : _datoFinancieroTappable(
+                              : _datoBandaTappable(
                                   'A entregar',
                                   fmtMonto(_pendiente),
-                                  AppColores.alertaTexto(context),
+                                  AppColores.ambarTactico,
                                   () => _ir(DetallePendienteScreen(
                                       trainerId: _auth.telegramId!,
                                       nombre: _auth.displayName)),
@@ -3470,60 +3450,57 @@ class _HomeScreenState extends State<HomeScreen>
                     ],
                   ),
                 ),
-                const Divider(height: AppEspacio.md),
+                Divider(height: AppEspacio.md, color: fileteBanda),
                 IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment:
                         CrossAxisAlignment.stretch,
                     children: [
                       Expanded(
-                          child: _datoFinancieroTappable(
+                          child: _datoBandaTappable(
                               'Pagaron el mes',
                               '$_pagaronMes',
                               AppColores.naranja,
                               () =>
                                   _ir(const PagaronMesScreen()))),
-                      // 1.39 (Argón M1-07): la celda «Mi
-                      // base del mes» navega a la nómina:
-                      // manda el MISMO permiso que el pie
-                      // «Mi nómina» (can_view_payroll). Sin
+                      // 1.39 (Argón M1-07 + Hydrogen H-08):
+                      // la celda «Mi base del mes» manda el
+                      // MISMO permiso que el pie «Mi
+                      // nómina» y abre la MISMA pantalla
+                      // (MiNominaScreen, la suya). Sin
                       // permiso, la fila deja solo «Pagaron
-                      // el mes» a ancho completo — ni la
-                      // puerta muerta ni el hueco de su
-                      // mitad.
-                      // 1.39 (Hydrogen H-08, adjudicado): y
-                      // abre la MISMA pantalla que el pie —
-                      // la celda iba a NominaScreen (la del
-                      // dueño) y el botón «Mi nómina» a
-                      // MiNominaScreen (la suya): dos
-                      // pantallas casi homónimas para el
-                      // mismo dato y el mismo permiso. La
-                      // puerta única del entrenador es la
-                      // suya.
+                      // el mes» a ancho completo.
                       if (puedeNomina) ...[
-                        Container(
-                            width: 1,
-                            color: AppColores.borde(context)),
+                        Container(width: 1, color: fileteBanda),
                         Expanded(
-                            child: _datoFinancieroTappable(
+                            child: _datoBandaTappable(
                                 'Mi base del mes (×$_tarifaMes)',
                                 fmtMonto(_pagaronMes * _tarifaMes),
-                                AppColores.exitoTexto(context),
+                                AppColores.esmeralda,
                                 () =>
                                     _ir(const MiNominaScreen()))),
                       ],
                     ],
                   ),
                 ),
-                // v1.12.0 (B3): vista previa de nómina en
-                // vivo, como pie a ancho completo.
-                // T116 (F1-14): el destino se llama igual
-                // siempre («Mi nómina»).
+                // Vista previa de nómina en vivo, como
+                // pie a ancho completo (T116 F1-14: el
+                // destino se llama igual siempre).
                 if (puedeNomina) ...[
                   const SizedBox(height: AppEspacio.sm),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
+                      // E3-G: sobre la banda grafito el
+                      // botón se declara en su voz clara —
+                      // el estilo del tema (pensado para
+                      // superficies claras en Modo Sol) lo
+                      // dejaba oscuro sobre oscuro.
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(
+                            color: AppColores.fantasmaBarra),
+                      ),
                       icon: const Icon(
                           Icons.account_balance_wallet_rounded,
                           size: 18),
@@ -4421,7 +4398,12 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Dato financiero simple (no tocable).
-  Widget _datoFinanciero(String titulo, String valor, Color color,
+  /// Un dato de la banda grafito (E3-G): la cifra en
+  /// su color, el título y el detalle en la voz
+  /// fantasma sobre marca — los tokens de superficie
+  /// clara de su antecesor _datoFinanciero no se leen
+  /// sobre el grafito.
+  Widget _datoBanda(String titulo, String valor, Color color,
       {String? detalle}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4429,59 +4411,48 @@ class _HomeScreenState extends State<HomeScreen>
         Text(valor,
             style: AppTexto.displayPequeno
                 .copyWith(color: color)),
-        Text(titulo, style: AppTexto.secundario),
+        Text(titulo,
+            style: AppTexto.metadato
+                .copyWith(color: AppColores.fantasmaBarra)),
         if (detalle != null)
           Text(detalle,
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context))),
+              style: AppTexto.metadato
+                  .copyWith(color: AppColores.fantasmaBarra)),
       ],
     );
   }
 
-  /// Dato financiero tocable (navega al detalle). Rediseño
-  /// Argón: cada celda lleva superficie sutil + micro-chevron
-  /// para que se vea que es un botón independiente (antes
-  /// parecían texto estático).
-  Widget _datoFinancieroTappable(String titulo, String valor,
+  /// Dato de la banda tocable (navega a su detalle):
+  /// superficie sutil sobre el grafito + micro-flecha,
+  /// como su hermano de superficie clara.
+  Widget _datoBandaTappable(String titulo, String valor,
       Color color, VoidCallback onTap,
       {String? detalle, Color? fondo}) {
     return InkWell(
-      // 1.39 (GC-15): el radio de la onda = el de la
-      // decoración (sm); con md la onda desbordaba 4 dp
-      // por las esquinas al tocar.
+      // GC-15: el radio de la onda = el de la
+      // decoración (sm); con md la onda desbordaba.
       borderRadius:
           BorderRadius.circular(AppRadio.sm),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(AppEspacio.sm),
         decoration: BoxDecoration(
-          // 1.38 (restauración del diseño): la celda
-          // tocable vuelve a su superficie de la 1.36
-          // (fondo de scaffold translúcido, radio sm) —
-          // la 1.37 (HOME-D11) la había igualado a la
-          // superficie elevada y envuelto las celdas no
-          // tocables en _celdaFinanciera.
-          // 1.39: [fondo] permite el tinte propio de la
-          // celda (el ámbar suave de «A entregar» en la
-          // rejilla de «Mi Turno Hoy»).
           color: fondo ??
-              Theme.of(context)
-                  .scaffoldBackgroundColor
-                  .withValues(alpha: 0.5),
+              Colors.white.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(AppRadio.sm),
         ),
         child: Stack(
           children: [
             Padding(
               padding: const EdgeInsets.only(right: AppEspacio.lg),
-              child: _datoFinanciero(titulo, valor, color,
+              child: _datoBanda(titulo, valor, color,
                   detalle: detalle),
             ),
             const Positioned(
               top: 0,
               right: 0,
               child: Icon(Icons.arrow_outward_rounded,
-                  size: 12, color: Colors.grey),
+                  size: 12, color: AppColores.fantasmaBarra),
             ),
           ],
         ),
@@ -4675,7 +4646,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// apiladas pasan a la tira segmentada (la misma pieza
   /// que la Zona 2 del dueño). (La ruta esDueno de esta
   /// tira quedó sin llamadores en la 1.35: la Zona 2 del
-  /// dueño es _zonaAccion; el parámetro se conserva por
+  /// dueño es _bloqueAccion; el parámetro se conserva por
   /// compatibilidad de la pieza.)
   Widget _tiraAlertas({bool esDueno = false}) {
     final filas = _datosFilasAtencion();
@@ -4735,7 +4706,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// 1.39: ¿el día del dueño está en CERO? Sin dinero,
   /// sin Buzón, sin mes y sin turnos por reportar (la
   /// bandeja, las alertas y la fila de WhatsApp se
-  /// comprueban en _zonaAccion, que es quien las
+  /// comprueban en _bloqueAccion, que es quien las
   /// conoce). NO se excluye la carga inicial: como
   /// todas las zonas de esta portada (que pintan su
   /// forma vacía mientras _cargar aterriza, patrón de
@@ -5031,24 +5002,23 @@ class _HomeScreenState extends State<HomeScreen>
 
 }
 
-/// La vista del Mostrador del DUEÑO (1.30 D2 la ordenó;
-/// la 1.32 la reordena con el veredicto g132; la 1.33 la
-/// reordena por orden de Jc en campo y jubila la zona
-/// del mostrador rápido con su barra de buscar). Recibe
-/// las secciones ya construidas y solo las ordena.
-/// Campo 1.35 (2026-11-17): la composición aprobada
-/// por Jc — el orden ES la clave: Zona 1 «El dinero de
-/// hoy» → buzón si hay → Zona 2 «Requiere tu acción»
-/// (Por Decidir y Atención hoy en una sola tarjeta) →
-/// Zona 3 «Tu semana y tu mes», abierta. Nada
-/// informativo entierra lo que exige la mano, y nada
-/// urgente queda bajo el pulso. (Sustituye al orden de
-/// la 1.35 M-8: titular grafito → Por Decidir → buzón
-/// → Atención hoy → informe plegado.) La tarjeta de
-/// Administración de la 1.30 se jubiló: sus contadores
-/// viven en Por Decidir y sus destinos en el Pilar
-/// Negocio. Las secciones entran en cascada
-/// (fundación de D1) con sus ValueKey estables.
+/// La vista del Mostrador del DUEÑO. Recibe las
+/// secciones ya construidas y solo las ordena.
+/// E3-G (2026-11-27, dirección G-A «Primero la mano,
+/// después el dinero», aprobada por Jc el 2026-11-26
+/// tras rechazar la organización de la 1.39): el
+/// orden ES la clave y cada bloque tiene forma
+/// propia — (1) ACCIÓN: Buzón y «Por Decidir» en una
+/// superficie clara con filete naranja que abre la
+/// pantalla; (2) DINERO: una banda grafito con las
+/// cifras de hoy y el pie del mes; (3) PUERTAS: la
+/// rejilla 2×2 con cada destino una sola vez. Sin
+/// rótulos numerados. (Historia: la 1.30 D2 ordenó la
+/// vista; la 1.35/1.39 compusieron dinero → buzón →
+/// acción → mes en tarjetas iguales, la organización
+/// que Jc rechazó en campo.) Las secciones entran en
+/// cascada (fundación de D1) con sus ValueKey
+/// estables.
 class _VistaHoyDueno extends StatelessWidget {
   final Set<String> bloquesHoy;
   // E3-G (G-A): la banda de dinero (las antiguas Zona
@@ -5210,10 +5180,11 @@ class _VistaHoyDueno extends StatelessWidget {
 /// construye en HomeScreen con lo de siempre.
 class _VistaHoyEntrenador extends StatelessWidget {
   final Set<String> bloquesHoy;
-  // 1.36 (136-1082): null cuando la tarjeta del
-  // entrenador no tiene nada que enseñar (en cero y sin
-  // nada que atender): la sección no existe.
-  final Widget? finanzas;
+  // E3-G (G-A): la banda de dinero del entrenador
+  // («Mi Turno Hoy» sobre grafito). Null cuando no
+  // tiene nada que enseñar (en cero y sin nada que
+  // atender): la sección no existe (136-1082).
+  final Widget? banda;
   final Widget alertas;
   // E3-G (G-A): la rejilla de puertas, siempre
   // visible tras la banda del turno (o tras el estado
@@ -5221,14 +5192,15 @@ class _VistaHoyEntrenador extends StatelessWidget {
   final Widget puertas;
   final VoidCallback onPersonalizar;
   // 1.37 (HOME-D12): la puerta a Turnos del estado cero.
-  // 1.39: la conserva el Par Operativo (su celda
+  // 1.39: la conservaba el Par Operativo; E3-G: la
+  // rejilla de puertas (su celda
   // «Turnos de hoy»); el parámetro queda por si la
   // vista vuelve a necesitar la puerta suelta.
   final VoidCallback onTurnosHoy;
 
   const _VistaHoyEntrenador({
     required this.bloquesHoy,
-    required this.finanzas,
+    required this.banda,
     required this.alertas,
     required this.puertas,
     required this.onPersonalizar,
@@ -5254,7 +5226,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
       // 1.36 (136-1082): con finanzas en null (tarjeta
       // en cero, sin nada que atender) la sección no
       // existe, ni siquiera como hueco.
-      if (finanzas != null && bloquesHoy.contains('finanzas'))
+      if (banda != null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
@@ -5262,7 +5234,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: finanzas!,
+              child: banda!,
             ),
           ),
         ),
@@ -5271,11 +5243,11 @@ class _VistaHoyEntrenador extends StatelessWidget {
       // cero, Hoy ya no abre en un lienzo vacío: un
       // mensaje mínimo que dice el cero. 1.39: el botón
       // «Turnos de hoy» que vivía dentro de esta tarjeta
-      // sale: la puerta vive ahora en el Par Operativo
-      // de justo debajo (siempre presente, también con
-      // la tarjeta de turno montada) — una sola puerta,
-      // no dos al mismo destino.
-      if (finanzas == null && bloquesHoy.contains('finanzas'))
+      // sale: la puerta vive ahora en la rejilla de
+      // puertas de justo debajo (siempre presente,
+      // también con la banda de turno montada) — una
+      // sola puerta, no dos al mismo destino.
+      if (banda == null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-entrenador-cero'),
           child: ItemCascada(
