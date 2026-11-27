@@ -269,6 +269,29 @@ String accionDelMomentoFicha({
   return 'cobrar';
 }
 
+/// E3-F (F-A · «El cliente primero», REDISENO_FICHA_TARJETAS
+/// §1.4): el estado de la membresía EN LLANO para la fila
+/// que abre el bloque de información de la ficha — la
+/// misma verdad que la insignia de la cabecera, dicha en
+/// palabras en el cuerpo de la tarjeta que abre la
+/// pestaña. Pura.
+String textoEstadoLlanoFicha({
+  required bool esCasa,
+  required bool pausado,
+  required int? dias,
+}) {
+  if (esCasa) return 'Cuenta a la Casa';
+  if (pausado) return 'En congelación';
+  if (dias == null) return 'Sin pagos';
+  if (dias == 0) return 'Al día · vence hoy';
+  if (dias > 0) {
+    return dias == 1 ? 'Al día · queda 1 día' : 'Al día · quedan $dias días';
+  }
+  return dias == -1
+      ? 'Vencido hace 1 día'
+      : 'Vencido hace ${-dias} días';
+}
+
 class CacheSeccionesFicha {
   final Map<String, ({Object version, Widget widget})> _cache = {};
 
@@ -2653,20 +2676,10 @@ class _FichaScreenState extends State<FichaScreen> {
   String _telefonoEfectivoVisible(Map<String, dynamic>? c) =>
       telefonoEfectivoLocal(c ?? const {});
 
-  /// ARGON-RESTO-A (A4): el resumen de «Información
-  /// personal» plegada. La pestaña se llama «Pagos y
-  /// Notas»: si el cliente tiene nota guardada, la puerta
-  /// cerrada lo dice («… · con nota») — antes solo salía
-  /// el teléfono, que ya está en la cabecera fija, y una
-  /// nota operativa (lesión, acuerdo de pago) quedaba
-  /// invisible hasta abrir la tarjeta.
-  String _resumenInfoPersonal(Map<String, dynamic> c) {
-    final tel = _telefonoEfectivoWa(c).isNotEmpty
-        ? _telefonoEfectivoVisible(c)
-        : 'Sin teléfono';
-    final notas = '${c['notas'] ?? ''}'.trim();
-    return notas.isNotEmpty ? '$tel · con nota' : tel;
-  }
+  // E3-F (F-A): el resumen de la antigua «Información
+  // personal» plegada se retira con su tarjeta — el bloque
+  // de información va DESPLEGADO y ya no hay puerta que
+  // resumir.
 
   Future<void> _editar() async {
     final c = _c;
@@ -5030,170 +5043,32 @@ class _FichaScreenState extends State<FichaScreen> {
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
-                      // Información personal — 1.38
-                      // (G13): tarjeta PLEGADA. Es dato de
-                      // consulta ocasional (carnet, edad,
-                      // cumpleaños, sexo, inscrito por,
-                      // notas) y ocupaba ~230 dp permanentes
-                      // por delante del Historial; cerrada
-                      // enseña su puerta con el teléfono de
-                      // resumen y abierta despliega las
-                      // filas de siempre, intactas (el
-                      // teléfono abre WhatsApp y las notas
-                      // se editan al toque, igual que hoy).
-                      _TarjetaPlegableFicha(
-                        key: const PageStorageKey<String>(
-                            'ficha-plegable-info'),
-                        icono: Icons.person_outline_rounded,
-                        titulo: 'Información personal',
-                        resumen: _resumenInfoPersonal(c),
-                        hijo: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet'] ?? '—'}'),
-                            if (edadDeCarnet(
-                                    '${c['carnet'] ?? ''}') !=
-                                null)
-                              FilaInfoFicha(icono: Icons.cake_rounded, etiqueta: 'Edad', valor: '${edadDeCarnet('${c['carnet']}')} años'),
-                            // 1.25 T117 (F1-44): el día del
-                            // cumpleaños visible todo el año
-                            // (antes solo salía la edad; la
-                            // fecha solo se infería el día
-                            // exacto por el banner).
-                            if (_textoCumple(c) != null)
-                              FilaInfoFicha(icono: Icons.celebration_rounded, etiqueta: 'Cumpleaños', valor: _textoCumple(c)!),
-                            FilaInfoFicha(icono: Icons.person_rounded, etiqueta: 'Sexo', esUltima: true, valor: etiquetaSexoFicha(c['sexo'])),
-                            // Bloque 1: teléfono tocable para
-                            // WhatsApp (abre wa.me, no registra nada).
-                            InkWell(
-                              onTap: _telefonoEfectivoWa(c).isNotEmpty
-                              ? _abrirWhatsAppTelefono
-                              : null,
-                              borderRadius: BorderRadius.circular(
-                                  AppRadio.sm),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(
-                                        vertical: AppEspacio.sm),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.phone_rounded,
-                                        color: AppColores.textoSecundario(context),
-                                        size: 20),
-                                    const SizedBox(
-                                        width: AppEspacio.md),
-                                    const Expanded(
-                                        child: Text('Teléfono',
-                                            style:
-                                                AppTexto.cuerpo)),
-                                    Expanded(
-                                      flex: 2,
-                                      child: Text(
-                                        _telefonoEfectivoVisible(c),
-                                        style: AppTexto.cuerpo
-                                            .copyWith(
-                                                fontWeight:
-                                                    FontWeight.w600,
-                                                // 136-203: sin teléfono
-                                                // válido, el «—» se
-                                                // pinta como dato
-                                                // ausente (secundario),
-                                                // no en verde de éxito.
-                                                color: _telefonoEfectivoWa(c)
-                                                            .length >=
-                                                        10
-                                                    ? AppColores
-                                                        .exitoTexto(context)
-                                                    : AppColores
-                                                        .textoSecundario(
-                                                            context)),
-                                        textAlign:
-                                            TextAlign.right,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            FilaInfoFicha(icono: Icons.person_add_rounded, etiqueta: 'Inscrito por', valor: _textoInscritoPor(c[
-                                        'registrado_por_nombre']
-                                    as String?)),
-                            InkWell(
-                              onTap: _editarNotas,
-                              borderRadius:
-                                  BorderRadius.circular(
-                                      AppRadio.sm),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(
-                                        vertical:
-                                            AppEspacio.sm),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                        Icons.note_rounded,
-                                        color: AppColores.textoSecundario(context),
-                                        size: 20),
-                                    const SizedBox(
-                                        width:
-                                            AppEspacio.md),
-                                    const Expanded(
-                                        child: Text(
-                                            'Notas',
-                                            style: AppTexto
-                                                .cuerpo)),
-                                    Expanded(
-                                      flex: 2,
-                                      child: Text(
-                                        (c['notas']
-                                                        as String?)
-                                                    ?.isNotEmpty ==
-                                                true
-                                            ? '${c['notas']}'
-                                            : 'Toca para agregar…',
-                                        style: AppTexto.cuerpo
-                                            .copyWith(
-                                                fontWeight:
-                                                    FontWeight
-                                                        .w600),
-                                        textAlign:
-                                            TextAlign.right,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // ARGON-FICHA-COMP (G13): el aire bajo
-                      // «Información personal» es de TODOS
-                      // los roles — antes el SizedBox vivía
-                      // dentro del bloque del dueño y el
-                      // entrenador veía la tarjeta pegada a
-                      // la sección siguiente (Resumen 360 o
-                      // la que siguiera).
-                      const SizedBox(height: AppEspacio.md),
-                      // 1.39 (CAMPO 15:07): la Membresía va AQUÍ,
-                      // tras los datos personales: es consulta
-                      // ocasional (último pago, tipo, inscripción,
-                      // tarifa) y ya no repite la línea de período
-                      // que la cabecera afirma. La transferencia
-                      // por conciliar se sigue anunciando arriba
-                      // en la tarjeta, con su botón.
-                      // Membresía
+                      // E3-F (F-A · «El cliente primero»,
+                      // REDISENO_FICHA_TARJETAS §1.4): el
+                      // BLOQUE DE INFORMACIÓN — UNA tarjeta
+                      // DESPLEGADA que funde la antigua
+                      // «Información personal» (plegada tras
+                      // el Historial desde la 1.38/G13) y la
+                      // «Mensualidad», en orden de lectura:
+                      // (a) estado en llano y pagado hasta
+                      // con la barra del período; (b) último
+                      // pago y tipo, tarifa especial y
+                      // detalle de Casa si aplican, Plus
+                      // residual e inscripción; (c)
+                      // teléfono (tocable a WhatsApp),
+                      // carnet, edad/cumpleaños, sexo,
+                      // inscrito por; (d) notas — solo si
+                      // hay nota: sin nota la fila no existe
+                      // (la edición vive en el icono Editar
+                      // de la cabecera). La transferencia
+                      // por conciliar conserva su aviso
+                      // ARRIBA del bloque: es dinero en el
+                      // aire y manda.
                       Tarjeta(
                         child: Column(
                           crossAxisAlignment:
                               CrossAxisAlignment.start,
                           children: [
-                            const Text('Mensualidad',
-                                style: AppTexto.titulo),
-                            const SizedBox(
-                                height: AppEspacio.sm),
                             // 1.30 (Oleada 10, FICHA-11): la
                             // última transferencia por
                             // conciliar se anuncia ARRIBA en
@@ -5255,16 +5130,40 @@ class _FichaScreenState extends State<FichaScreen> {
                               const SizedBox(
                                   height: AppEspacio.sm),
                             ],
-                            // 1.36 FICHA (136-202): «Pagado
-                            // hasta» y el estado ya los dice
-                            // UNA vez la credencial (insignia
-                            // + tira): Membresía no los
-                            // repite como filas; abre por el
-                            // último pago y el tipo. (La
-                            // línea de período que cerraba la
-                            // tarjeta salió en la 1.39,
-                            // CAMPO 15:07: repetía ese mismo
-                            // estado por tercera vez.)
+                            const Text('Información del cliente',
+                                style: AppTexto.titulo),
+                            const SizedBox(
+                                height: AppEspacio.sm),
+                            // (a) Estado en llano y pagado
+                            // hasta con la barra del período.
+                            FilaInfoFicha(
+                                icono: Icons.info_outline_rounded,
+                                etiqueta: 'Estado',
+                                valor: textoEstadoLlanoFicha(
+                                    esCasa: esCasa,
+                                    pausado: pausado,
+                                    dias: dias)),
+                            FilaInfoFicha(
+                                icono:
+                                    Icons.event_available_rounded,
+                                etiqueta: 'Pagado hasta',
+                                valor: esCasa
+                                    ? 'Sin vencimiento'
+                                    : fmtFecha(c['pagado_hasta']
+                                        as String?)),
+                            if (!esCasa)
+                              BarraMesFicha(
+                                fechaInicioRaw: _ultimoPagoReal ==
+                                        null
+                                    ? null
+                                    : '${_ultimoPagoReal!['fecha'] ?? ''}',
+                                pagadoHastaRaw:
+                                    '${c['pagado_hasta'] ?? ''}',
+                                pausada: pausado,
+                              ),
+                            // (b) La cuenta: último pago,
+                            // tipo, tarifa, Casa, Plus,
+                            // inscripción.
                             // 1.25 T117 (F1-44): el porqué de
                             // la Casa no se pierde de vista —
                             // el espejo ya trae motivo, fecha
@@ -5295,9 +5194,135 @@ class _FichaScreenState extends State<FichaScreen> {
                             if (AuthService().isOwner)
                               FilaPlusResidualFicha(
                                   clienteId: widget.clienteId),
-                            FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', esUltima: true, valor: fmtFecha(c[
+                            FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', valor: fmtFecha(c[
                                         'fecha_inscripcion']
                                     as String?)),
+                            // (c) La persona: teléfono
+                            // tocable para WhatsApp (abre
+                            // wa.me, no registra nada),
+                            // carnet, edad, cumpleaños, sexo,
+                            // inscrito por.
+                            InkWell(
+                              onTap: _telefonoEfectivoWa(c).isNotEmpty
+                              ? _abrirWhatsAppTelefono
+                              : null,
+                              borderRadius: BorderRadius.circular(
+                                  AppRadio.sm),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(
+                                        vertical: AppEspacio.sm),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.phone_rounded,
+                                        color: AppColores.textoSecundario(context),
+                                        size: 20),
+                                    const SizedBox(
+                                        width: AppEspacio.md),
+                                    const Expanded(
+                                        child: Text('Teléfono',
+                                            style:
+                                                AppTexto.cuerpo)),
+                                    Expanded(
+                                      flex: 2,
+                                      child: Text(
+                                        _telefonoEfectivoVisible(c),
+                                        style: AppTexto.cuerpo
+                                            .copyWith(
+                                                fontWeight:
+                                                    FontWeight.w600,
+                                                // 136-203: sin teléfono
+                                                // válido, el «—» se
+                                                // pinta como dato
+                                                // ausente (secundario),
+                                                // no en verde de éxito.
+                                                color: _telefonoEfectivoWa(c)
+                                                            .length >=
+                                                        10
+                                                    ? AppColores
+                                                        .exitoTexto(context)
+                                                    : AppColores
+                                                        .textoSecundario(
+                                                            context)),
+                                        textAlign:
+                                            TextAlign.right,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet'] ?? '—'}'),
+                            if (edadDeCarnet(
+                                    '${c['carnet'] ?? ''}') !=
+                                null)
+                              FilaInfoFicha(icono: Icons.cake_rounded, etiqueta: 'Edad', valor: '${edadDeCarnet('${c['carnet']}')} años'),
+                            // 1.25 T117 (F1-44): el día del
+                            // cumpleaños visible todo el año
+                            // (antes solo salía la edad; la
+                            // fecha solo se infería el día
+                            // exacto por el banner).
+                            if (_textoCumple(c) != null)
+                              FilaInfoFicha(icono: Icons.celebration_rounded, etiqueta: 'Cumpleaños', valor: _textoCumple(c)!),
+                            FilaInfoFicha(icono: Icons.person_rounded, etiqueta: 'Sexo', valor: etiquetaSexoFicha(c['sexo'])),
+                            FilaInfoFicha(
+                                icono: Icons.person_add_rounded,
+                                etiqueta: 'Inscrito por',
+                                esUltima:
+                                    (c['notas'] as String?)
+                                            ?.isNotEmpty !=
+                                        true,
+                                valor: _textoInscritoPor(c[
+                                        'registrado_por_nombre']
+                                    as String?)),
+                            // (d) Notas: solo si hay nota
+                            // (E3-F/F-A: sin nota, la fila no
+                            // existe). El toque sigue
+                            // editando la nota como siempre.
+                            if ((c['notas'] as String?)
+                                    ?.isNotEmpty ==
+                                true)
+                              InkWell(
+                                onTap: _editarNotas,
+                                borderRadius:
+                                    BorderRadius.circular(
+                                        AppRadio.sm),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(
+                                          vertical:
+                                              AppEspacio.sm),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                          Icons.note_rounded,
+                                          color: AppColores.textoSecundario(context),
+                                          size: 20),
+                                      const SizedBox(
+                                          width:
+                                              AppEspacio.md),
+                                      const Expanded(
+                                          child: Text(
+                                              'Notas',
+                                              style: AppTexto
+                                                  .cuerpo)),
+                                      Expanded(
+                                        flex: 2,
+                                        child: Text(
+                                          '${c['notas']}',
+                                          style: AppTexto.cuerpo
+                                              .copyWith(
+                                                  fontWeight:
+                                                      FontWeight
+                                                          .w600),
+                                          textAlign:
+                                              TextAlign.right,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
