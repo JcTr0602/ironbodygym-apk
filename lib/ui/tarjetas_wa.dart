@@ -468,6 +468,8 @@ class TarjetaWaRecibo extends StatelessWidget {
     required this.fechaIso,
     required this.total,
     this.moneda = 'CUP',
+    this.totalSecundario,
+    this.monedaSecundaria = 'USD',
     required this.pagadoHastaIso,
   });
 
@@ -481,6 +483,12 @@ class TarjetaWaRecibo extends StatelessWidget {
   final String fechaIso;
   final double total;
   final String moneda;
+
+  /// ACT-IMPL-14: segundo importe cuando el cobro se pagó
+  /// en DOS monedas (p. ej. parte en CUP y parte en USD):
+  /// el recibo certifica AMBAS, no solo una.
+  final double? totalSecundario;
+  final String monedaSecundaria;
 
   /// El nuevo vencimiento, ISO.
   final String pagadoHastaIso;
@@ -516,6 +524,16 @@ class TarjetaWaRecibo extends StatelessWidget {
           importe: importeTarjetaWa(total, moneda),
           solida: true,
         ),
+        // ACT-IMPL-14: la segunda moneda del cobro también
+        // queda certificada en el recibo.
+        if (totalSecundario != null && totalSecundario! > 0) ...[
+          const SizedBox(height: 8),
+          _FilaTarjetaWa(
+            'También pagó',
+            importeTarjetaWa(totalSecundario!, monedaSecundaria),
+            valorVerde: true,
+          ),
+        ],
         const SizedBox(height: 8),
         _FilaTarjetaWa(
           'Pagado hasta',

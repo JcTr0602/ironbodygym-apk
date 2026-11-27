@@ -12,7 +12,8 @@
 ///    descendente = orden real de aplicación): la
 ///    agrupación no reordena.
 /// 3. Costura a 420×800: la cabecera pegajosa enseña el
-///    total del grupo («N movimientos») y la fila conserva
+///    total del grupo («N mov · subtotal cobrado» desde
+///    ACT-IMPL-6; antes «N movimientos») y la fila conserva
 ///    sus DOS horas («Hecho HH:MM · Subido HH:MM») cuando
 ///    trae captura_ts.
 library;
@@ -213,14 +214,20 @@ void main() {
       ];
       await tester.runAsync(() async {
         await _bdVacia();
-        await _fijarSesion('jc@ironbody.local', 735772141);
+        // ACT-IMPL-5: la pantalla se bifurca por recibir el
+        // feed (isAdmin, fail-closed); la sesión del test es
+        // la del DUEÑO (jctr0602) para ejercitar la vista con
+        // feed que este contrato describe.
+        await _fijarSesion('jctr0602@ironbody.local', 735772141);
         await LocalDb.instance
             .setMeta('sync_estado_actividad', jsonEncode(feed));
       });
       await tester.pumpWidget(
           const MaterialApp(home: ActividadScreen()));
-      expect(await _esperarTexto(tester, '2 movimientos'), isTrue,
-          reason: 'la cabecera de hoy trae el total de su grupo');
+      expect(await _esperarTexto(tester, '2 mov · 2.000 CUP'),
+          isTrue,
+          reason: 'la cabecera de hoy trae el total de su '
+              'grupo (ACT-IMPL-6: conteo + subtotal cobrado)');
       expect(find.text('Hoy'), findsWidgets);
       // Las dos horas de la fila con captura: ni se pierde
       // la de hecho ni la de subida al nivelar la plantilla.
@@ -240,7 +247,7 @@ void main() {
                   of: find.byType(CustomScrollView),
                   matching: find.byType(Scrollable))
               .first);
-      expect(find.text('1 movimiento'), findsOneWidget);
+      expect(find.text('1 mov · 200 CUP'), findsOneWidget);
       expect(tester.takeException(), isNull);
       // Drenar temporizadores de la pantalla antes de salir.
       for (var i = 0; i < 4; i++) {

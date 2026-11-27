@@ -1575,6 +1575,18 @@ double _montoUsdOp(Map<String, dynamic> op) {
   } catch (_) {
     return 0;
   }
+  // ACT-IMPL-8 (H5.5): el saldo de un fiado en USD. El
+  // payload de saldar_fiado_suplemento trae monto y moneda
+  // desde la 1.15 V2 (payloadSaldarFiado), así que la op se
+  // valora sin leer el espejo; antes valía 0 en USD y 0 en
+  // CUP (su gemela CUP exige la fila del espejo) y la fila
+  // en cola salía sin monto hasta sincronizar.
+  if (tipo == 'saldar_fiado_suplemento') {
+    if ('${payload['moneda'] ?? 'CUP'}'.toUpperCase() != 'USD') {
+      return 0;
+    }
+    return (payload['monto'] as num?)?.toDouble() ?? 0;
+  }
   Map<String, dynamic>? venta;
   if (tipo == 'venta_suplemento') {
     venta = payload;
@@ -1880,6 +1892,15 @@ double suplementoDeInscripcionVentaOp(
 /// Sigue la misma regla de precios que el servidor (_precio_metodo).
 Future<double> montoCobradoCupOp(Map<String, dynamic> op) async {
   final pr = await preciosVigentes();
+  return montoCobradoCupOpConPrecios(op, pr);
+}
+
+/// ACT-IMPL-18: la misma valoración con los precios YA
+/// leídos: quien valora MUCHAS ops seguidas (la fusión de
+/// Actividad) lee los precios UNA vez y los pasa, en vez de
+/// releerlos por op. Mismo cuerpo, mismos resultados.
+Future<double> montoCobradoCupOpConPrecios(
+    Map<String, dynamic> op, Map<String, double> pr) async {
   final tipo = '${op['tipo']}';
   Map<String, dynamic> payload;
   try {
@@ -1993,7 +2014,18 @@ Future<double> montoCobradoCupOp(Map<String, dynamic> op) async {
           (c['meses'] as num?)?.toInt() ?? 1,
           metodoPago,
           (c['monto'] as num?)?.toDouble(),
-          c['tipo_id'] as String?);
+          c['tipo_id'] as String?,
+          // ACT-IMPL-8 (H5.6): la rama compuesta ignoraba la
+          // Cuenta a la Casa y sumaba una mensualidad que no
+          // se cobró; pago_mensual e inscribir sí pasan la
+          // marca (payload y espejo), esta también.
+          esCasa: c['cuenta_casa'] == 1 ||
+              c['cuenta_casa'] == true ||
+              c['casa'] == true ||
+              payload['cuenta_casa'] == 1 ||
+              payload['cuenta_casa'] == true ||
+              await _esCuentaCasaEspejo(
+                  c['cliente_id'] ?? payload['cliente_id']));
     }
     final v = payload['venta'];
     if (v is Map<String, dynamic>) {
