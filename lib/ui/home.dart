@@ -1984,86 +1984,47 @@ class _HomeScreenState extends State<HomeScreen>
         DestinoBuzon.conciliaciones => Icons.fact_check_rounded,
       };
 
-  /// 1.29 (Oleada 5, FB-12): la tarjeta del buzón en el
-  /// nivel «Hoy». Sin pendientes no existe.
+  /// La rejilla de las partes del Buzón (1.29 FB-12;
+  /// 1.39: rejilla de 2 columnas, TODO visible sin
+  /// deslizar — el carril horizontal quedó rechazado:
+  /// ningún pendiente puede quedar fuera de pantalla;
+  /// la portada anuncia [ConteoBuzon.partes] entero y
+  /// el ítem impar se expande al 100 % del ancho, cero
+  /// huecos R4. DECISIÓN DE JC 2026-11-22: adelantos y
+  /// rellenos viven SOLO en el Buzón).
   ///
-  /// 1.39 (principal nueva, híbrido): la tarjeta gana su
-  /// identidad propia — filete izquierdo de 3 dp en
-  /// naranja — y pinta las CUATRO partes en rejilla de
-  /// 2 columnas, TODO visible sin deslizar (el carril
-  /// horizontal quedó rechazado: ningún pendiente puede
-  /// quedar fuera de pantalla). La cabecera conserva su
-  /// forma (icono suelto de 20 + título) y suma la
-  /// pastilla con el total. DECISIÓN DE JC (2026-11-22):
-  /// adelantos y rellenos viven SOLO aquí — la portada
-  /// anuncia [ConteoBuzon.partes] entero, no el recorte
-  /// E3 de la 1.35. El ítem impar se expande al 100 %
-  /// del ancho (cero huecos, R4).
-  Widget _tarjetaBuzon() {
+  /// E3-G (G-A, 2026-11-27): la rejilla sale de su
+  /// antigua tarjeta propia y vive como la zona
+  /// «Buzón» del bloque Acción fundido (ver
+  /// _bloqueAccion), bajo su rótulo y dentro de la
+  /// misma superficie con filete naranja. La rejilla
+  /// en sí no cambia.
+  Widget _rejillaBuzon() {
     final partes = _buzon.partes;
-    return Tarjeta(
-      padding: EdgeInsets.zero,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadio.lg),
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: Container(width: 3, color: AppColores.naranja),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                  AppEspacio.md, AppEspacio.lg, AppEspacio.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.markunread_mailbox_rounded,
-                          color: AppColores.naranja, size: 20),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text('Buzón · por responder',
-                            style: AppTexto.subtitulo),
-                      ),
-                      // V6: cantidad → ContadorBadge,
-                      // nunca chip de estado.
-                      ContadorBadge(numero: _buzon.total),
-                    ],
-                  ),
-                  const SizedBox(height: AppEspacio.sm),
-                  for (var f = 0; f < partes.length; f += 2) ...[
-                    if (f > 0) const SizedBox(height: AppEspacio.sm),
-                    // IntrinsicHeight: sin él, el Row con
-                    // stretch dentro del ListView (alto sin
-                    // cota) revienta el layout de la
-                    // tarjeta (cazado en el banco del demo
-                    // de esta misma composición).
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                              child: _celdaBuzon(partes[f])),
-                          if (f + 1 < partes.length) ...[
-                            const SizedBox(width: AppEspacio.sm),
-                            Expanded(
-                                child:
-                                    _celdaBuzon(partes[f + 1])),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var f = 0; f < partes.length; f += 2) ...[
+          if (f > 0) const SizedBox(height: AppEspacio.sm),
+          // IntrinsicHeight: sin él, el Row con
+          // stretch dentro del ListView (alto sin
+          // cota) revienta el layout de la tarjeta
+          // (cazado en el banco del demo de esta misma
+          // composición).
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _celdaBuzon(partes[f])),
+                if (f + 1 < partes.length) ...[
+                  const SizedBox(width: AppEspacio.sm),
+                  Expanded(child: _celdaBuzon(partes[f + 1])),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -2989,27 +2950,22 @@ class _HomeScreenState extends State<HomeScreen>
         // pasa a null, como la del entrenador desde
         // 136-1082: la sección no existe, sin hueco.
         finanzas: _zonaDineroVacia ? null : _zonaDinero(),
-        buzon: _tarjetaBuzon(),
-        // 1.39 (principal nueva — DECISIÓN DE JC,
-        // 2026-11-22): la tarjeta del Buzón existe con
-        // que UNA de sus cuatro partes traiga algo:
-        // adelantos y rellenos salieron de «Por Decidir»
-        // y viven SOLO aquí, así que la compuerta E3 de
-        // la 1.35 (solo reservas y conciliaciones) queda
-        // superada — con ella, un día con solo adelantos
-        // pendientes no enseñaría el Buzón en ninguna
-        // parte. Se conserva la guarda H-C2: solo con
-        // conteo VERIFICADO (alguna fuente leída de
-        // verdad).
-        hayBuzon: _buzon.verificado && _buzon.hay,
-        accion: _zonaAccion(),
-        // 1.39 (Argón M1-08): la Zona 2 solo reserva su
+        // E3-G (G-A): el bloque Acción fundido (bandeja
+        // + Buzón en una superficie) abre la pantalla.
+        // La zona del Buzón dentro del bloque existe con
+        // que UNA de sus cuatro partes traiga algo y el
+        // conteo esté VERIFICADO (guarda H-C2 de la
+        // 1.39: alguna fuente leída de verdad) — esa
+        // decisión vive en _bloqueAccion.
+        accion: _bloqueAccion(),
+        // 1.39 (Argón M1-08): el bloque solo reserva su
         // aire superior cuando de verdad pinta algo (la
-        // bandeja con contenido, el día en cero, las
-        // alertas o el aviso de turnos): en un día limpio
-        // sin nada que atender, el slot no deja los 12 dp
-        // muertos que dejaba el Padding incondicional.
-        accionVisible: _hayAlgoEnZonaAccion,
+        // bandeja con contenido, el Buzón, el día en
+        // cero, las alertas o el aviso de turnos): en un
+        // día limpio sin nada que atender, el slot no
+        // deja los 12 dp muertos que dejaba el Padding
+        // incondicional.
+        accionVisible: _hayAlgoEnBloqueAccion,
         // 1.39: el Par Operativo (Turnos de hoy | Datos
         // para transferir), siempre visible.
         parOperativo: _parOperativo(),
@@ -3626,6 +3582,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// tarjeta de la Zona 2 solo existe si la bandeja o
   /// las filas de atención traen algo.
   bool _bandejaTiene = false;
+
+  /// E3-G (G-A): el total de decisiones verificadas de
+  /// la bandeja (alCambiarConteo de BandejaPorDecidir):
+  /// la cabecera del bloque Acción suma bandeja +
+  /// Buzón + avisos de WhatsApp sin duplicar la foto
+  /// de la bandeja en Home.
+  int _bandejaConteo = 0;
 
   /// Campo 1.35 (2026-11-17): etiqueta de zona de la
   /// composición aprobada por Jc — rótulo breve en
@@ -4882,48 +4845,76 @@ class _HomeScreenState extends State<HomeScreen>
       _turnosSinReporteVisibles.isEmpty;
 
   /// 1.39 (Argón M1-08): ¿la Zona 2 pinta algo visible?
-  /// Espejo de la decisión de _zonaAccion (bandeja con
-  /// contenido, día en cero, filas de atención, fila de
-  /// WhatsApp o aviso de turnos sin reporte) para que su
-  /// slot solo reserve el aire superior cuando la zona
-  /// existe de verdad.
-  bool get _hayAlgoEnZonaAccion {
-    // 1.39 (H-04): espejo de la condición de _zonaAccion
-    // — con todos los bloques ocultos el día en cero ya
-    // no pinta su tarjeta, así que tampoco reserva aire.
-    if (_bandejaTiene ||
-        (_esDiaCeroDueno && _bloquesHoy.isNotEmpty)) {
+  /// E3-G (G-A): espejo de la decisión de _bloqueAccion
+  /// (bandeja con contenido, Buzón con algo verificado,
+  /// día en cero, filas de atención, fila de WhatsApp o
+  /// aviso de turnos sin reporte) para que su slot solo
+  /// reserve el aire superior cuando el bloque existe
+  /// de verdad.
+  bool get _hayAlgoEnBloqueAccion {
+    if (_bandejaTiene || _turnosSinReporteVisibles.isNotEmpty) {
       return true;
     }
-    if (_turnosSinReporteVisibles.isNotEmpty) return true;
+    if (_buzon.verificado && _buzon.hay) return true;
+    // 1.39 (H-04): con todos los bloques ocultos el día
+    // en cero ya no pinta su línea, así que tampoco
+    // reserva aire.
+    if (_esDiaCeroDueno && _bloquesHoy.isNotEmpty) return true;
     if (!_bloquesHoy.contains('alertas')) return false;
     return _datosFilasAtencion().isNotEmpty ||
         (_bloquesHoy.contains('bandeja') && _avisosPendientes > 0);
   }
 
-  /// Zona 2 «Requiere tu acción» del dueño.
-  ///
-  /// Campo 1.35: «Por Decidir» y «Atención hoy» se
-  /// fundieron en UNA tarjeta. 1.39 (principal nueva,
-  /// híbrido): vuelven a ser DOS tarjetas con identidad
-  /// propia — la fusión quedó rechazada en el pliego —
-  /// : «Por Decidir» en su superficie de ancho completo
-  /// (con los arqueos y su «Liquidar Arqueo» abriendo
-  /// la bandeja) y debajo la tarjeta de alertas con la
-  /// TIRA SEGMENTADA y la fila de WhatsApp a ancho
-  /// completo. La bandeja vive montada aunque ninguna
-  /// tarjeta exista (con su GlobalKey conserva el
-  /// estado al reparentarse): es quien carga su foto y
-  /// reporta cuándo aparece algo. La fila fina de
-  /// «Turnos de hoy» SALE de la zona: vive en el Par
-  /// Operativo. En el día en cero absoluto, la zona es
-  /// la tarjeta sobria «Mostrador al día» (la bandeja
-  /// sigue montada e invisible dentro del Column).
-  /// Mapeo de la personalización: las alertas las
-  /// gobierna el bloque 'alertas' y la fila de WhatsApp
-  /// además el 'bandeja', como hasta hoy; la bandeja no
-  /// la gobierna ningún bloque, como hasta hoy.
-  Widget _zonaAccion() {
+  /// E3-G (G-A): el rótulo de zona DENTRO del bloque
+  /// Acción fundido — cuando la superficie trae las
+  /// dos zonas (la mano y el Buzón), la de la mano se
+  /// nombra en voz baja para que no se lean mezcladas
+  /// (la del Buzón conserva su fila de identidad con
+  /// icono y pastilla, como en su tarjeta de la 1.39).
+  Widget _rotuloZonaAccion(String texto) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Text(
+        texto.toUpperCase(),
+        style: AppTexto.metadato.copyWith(
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+          color: AppColores.textoSecundario(context),
+        ),
+      ),
+    );
+  }
+
+  /// E3-G (dirección G-A «Primero la mano, después el
+  /// dinero», aprobada por Jc el 2026-11-26): el BLOQUE
+  /// ACCIÓN del dueño — Buzón y «Por Decidir» fundidos
+  /// en UNA superficie con identidad propia (filete
+  /// naranja de 3 dp y cabecera «Te espera» con el
+  /// conteo total) que ABRE la pantalla. Dentro, dos
+  /// zonas rotuladas y NO mezcladas: primero las filas
+  /// que exigen la mano (la bandeja de hoy; la tira de
+  /// alertas y la fila de WhatsApp como filas del
+  /// bloque, no tarjeta propia) y debajo la rejilla
+  /// del Buzón (Adelantos y Pomos viven solo en su
+  /// zona, como mandó Jc en la 1.39). El conteo de la
+  /// cabecera suma lo que espera la mano: decisiones
+  /// verificadas de la bandeja (su total reportado) +
+  /// partes del Buzón + avisos de WhatsApp pendientes;
+  /// si el bloque existe solo por líneas de error o
+  /// por la tira, la cabecera no inventa un conteo.
+  /// En cero el bloque NO existe (G-A: ni tarjeta «al
+  /// día» — una línea de texto basta). La bandeja vive
+  /// montada aunque el bloque no exista (con su
+  /// GlobalKey conserva el estado al reparentarse): es
+  /// quien carga su foto y reporta cuándo aparece algo
+  /// y su total. El aviso de turnos sin reporte queda
+  /// DEBAJO del bloque, como fila suelta, solo si
+  /// existe (G-A §4). Mapeo de la personalización: las
+  /// alertas las gobierna el bloque 'alertas' y la
+  /// fila de WhatsApp además el 'bandeja', como hasta
+  /// hoy; la bandeja y el Buzón no los gobierna
+  /// ningún bloque, como hasta hoy.
+  Widget _bloqueAccion() {
     final muestraAlertas = _bloquesHoy.contains('alertas');
     final filas = muestraAlertas
         ? _datosFilasAtencion()
@@ -4958,82 +4949,146 @@ class _HomeScreenState extends State<HomeScreen>
           setState(() => _bandejaTiene = v);
         }
       },
+      // E3-G: el total de la bandeja alimenta la
+      // cabecera «N cosas te esperan» del bloque.
+      alCambiarConteo: (n) {
+        if (mounted && n != _bandejaConteo) {
+          setState(() => _bandejaConteo = n);
+        }
+      },
     );
-    final hayAccion = _bandejaTiene || filas.isNotEmpty || hayWhats;
+    final hayBuzon = _buzon.verificado && _buzon.hay;
+    final hayMano = _bandejaTiene || filas.isNotEmpty || hayWhats;
+    final hayBloque = hayMano || hayBuzon;
+    final totalEspera = _bandejaConteo +
+        (hayBuzon ? _buzon.total : 0) +
+        (hayWhats ? _avisosPendientes : 0);
     // 1.39 (Hydrogen H-04, adjudicado): con TODOS los
-    // bloques ocultos, la tarjeta «Mostrador al día» no
-    // se pinta — la vista pinta en su lugar el texto de
-    // vacío de la estación («Ocultaste todos los
-    // bloques…») y ambos textos a la vez se contradecían
-    // (uno dice que el día está en cero; el otro, que no
-    // se ve nada por elección).
+    // bloques ocultos, la línea «al día» no se pinta —
+    // la vista pinta en su lugar el texto de vacío de
+    // la estación («Ocultaste todos los bloques…») y
+    // ambos textos a la vez se contradecían (uno dice
+    // que el día está en cero; el otro, que no se ve
+    // nada por elección).
     final diaCero =
-        _esDiaCeroDueno && !hayAccion && _bloquesHoy.isNotEmpty;
+        _esDiaCeroDueno && !hayBloque && _bloquesHoy.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (diaCero) ...[
-          Tarjeta(
+          // G-A: en cero no hay tarjeta «al día» — una
+          // línea de texto basta.
+          Padding(
             key: const ValueKey('home-dia-cero'),
+            padding: const EdgeInsets.symmetric(
+                vertical: AppEspacio.sm),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.check_circle_rounded,
-                    size: 20,
+                    size: 18,
                     color: AppColores.exitoTexto(context)),
                 const SizedBox(width: AppEspacio.sm),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Mostrador al día',
-                          style: AppTexto.subtitulo),
-                      Text(
-                        'Sin cobros hoy y sin nada por '
-                        'decidir. El día está en cero.',
-                        style: AppTexto.secundario,
-                      ),
-                    ],
-                  ),
-                ),
+                const Text('Mostrador al día',
+                    style: AppTexto.subtitulo),
               ],
             ),
           ),
           // La bandeja, montada e invisible (en cero no
           // pinta nada): conserva su foto y su estado.
           bandeja,
-        ] else if (hayAccion) ...[
-          _etiquetaZona('2 · Requiere tu acción',
-              key: const ValueKey('hoy-zona-accion')),
-          if (_bandejaTiene)
-            Tarjeta(child: bandeja)
-          else
-            bandeja,
-          if (filas.isNotEmpty || hayWhats) ...[
-            const SizedBox(height: AppEspacio.md),
-            Tarjeta(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        ] else if (hayBloque) ...[
+          Tarjeta(
+            padding: EdgeInsets.zero,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadio.lg),
+              child: Stack(
                 children: [
-                  if (filas.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppEspacio.lg,
-                          vertical: AppEspacio.xs),
-                      child: _tiraSegmentadaAlertas(filas),
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: Container(
+                        width: 3, color: AppColores.naranja),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppEspacio.lg, AppEspacio.md,
+                        AppEspacio.lg, AppEspacio.md),
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Text('TE ESPERA',
+                            style: AppTexto.metadato.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.1,
+                              color: AppColores.naranja,
+                            )),
+                        if (totalEspera > 0)
+                          Text(
+                            totalEspera == 1
+                                ? '1 cosa te espera'
+                                : '$totalEspera cosas te esperan',
+                            style: AppTexto.titulo.copyWith(
+                                fontWeight: FontWeight.w800),
+                          ),
+                        // --- Zona de la mano ---
+                        if (hayMano) ...[
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          if (hayBuzon)
+                            _rotuloZonaAccion('Por decidir'),
+                          bandeja,
+                          if (filas.isNotEmpty || hayWhats) ...[
+                            if (_bandejaTiene)
+                              const SizedBox(
+                                  height: AppEspacio.md),
+                            if (filas.isNotEmpty)
+                              _tiraSegmentadaAlertas(filas),
+                            if (filas.isNotEmpty && hayWhats)
+                              const Divider(height: 1),
+                            if (hayWhats) _filaBandejaWhatsapp(),
+                          ],
+                        ] else
+                          bandeja,
+                        // --- Zona del Buzón ---
+                        if (hayBuzon) ...[
+                          if (hayMano) ...[
+                            const SizedBox(
+                                height: AppEspacio.md),
+                            const Divider(height: 1),
+                            const SizedBox(
+                                height: AppEspacio.md),
+                          ] else
+                            const SizedBox(
+                                height: AppEspacio.md),
+                          Row(
+                            children: [
+                              const Icon(
+                                  Icons.markunread_mailbox_rounded,
+                                  color: AppColores.naranja,
+                                  size: 20),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text('Buzón',
+                                    style: AppTexto.subtitulo),
+                              ),
+                              // V6: cantidad → ContadorBadge,
+                              // nunca chip de estado.
+                              ContadorBadge(numero: _buzon.total),
+                            ],
+                          ),
+                          const SizedBox(height: AppEspacio.sm),
+                          _rejillaBuzon(),
+                        ],
+                      ],
                     ),
-                  if (filas.isNotEmpty && hayWhats)
-                    const Divider(height: 1),
-                  if (hayWhats)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppEspacio.lg),
-                      child: _filaBandejaWhatsapp(),
-                    ),
+                  ),
                 ],
               ),
             ),
-          ],
+          ),
         ] else
           bandeja,
         if (_turnosSinReporteVisibles.isNotEmpty) ...[
@@ -5077,8 +5132,8 @@ class _VistaHoyDueno extends StatelessWidget {
   // contenido (doble cero): la sección no existe, como
   // la del entrenador desde 136-1082.
   final Widget? finanzas;
-  final Widget buzon;
-  final bool hayBuzon;
+  // E3-G (G-A): el Buzón ya no es un slot propio — es
+  // la zona baja del bloque Acción fundido ([accion]).
   final Widget accion;
   // 1.39 (Argón M1-08): la Zona 2 pinta algo visible; si
   // no, su slot no reserva el aire superior (la bandeja
@@ -5105,8 +5160,6 @@ class _VistaHoyDueno extends StatelessWidget {
   const _VistaHoyDueno({
     required this.bloquesHoy,
     required this.finanzas,
-    required this.buzon,
-    required this.hayBuzon,
     required this.accion,
     required this.accionVisible,
     required this.parOperativo,
@@ -5117,56 +5170,25 @@ class _VistaHoyDueno extends StatelessWidget {
 
   List<Widget> secciones() {
     return [
-      // Campo 1.35 (2026-11-17): la Zona 1 «El dinero
-      // de hoy» abre la portada. El bloque 'finanzas'
-      // de la personalización la gobierna (y gobierna
-      // también la Zona 3, como gobernaba el titular y
-      // el informe que sustituyen).
-      if (finanzas != null && bloquesHoy.contains('finanzas'))
-        KeyedSubtree(
-          key: const ValueKey('hoy-finanzas'),
-          child: ItemCascada(
-            indice: 0,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: finanzas!,
-            ),
-          ),
-        ),
-      // 1.29 (Oleada 5, FB-12): buzón del dueño — solo
-      // si hay algo por responder. No es un bloque de
-      // la estación personalizable: es un aviso
-      // operativo, con destino por parte. (Campo 1.35:
-      // pasa a ir entre el dinero y la acción.)
-      if (hayBuzon)
-        KeyedSubtree(
-          key: const ValueKey('hoy-buzon'),
-          child: ItemCascada(
-            indice: 1,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: buzon,
-            ),
-          ),
-        ),
-      // Campo 1.35 (2026-11-17): Zona 2 «Requiere tu
-      // acción» — la bandeja «Por Decidir» y las filas
-      // de «Atención hoy» fundidas en una sola tarjeta
-      // (la gobiernan por dentro los bloques 'alertas'
-      // y 'bandeja' y la existencia de contenido; la
-      // bandeja no la gobierna ningún bloque, como
-      // hasta hoy).
+      // E3-G (G-A): el bloque ACCIÓN abre la pantalla —
+      // lo que exige la mano va primero, con su forma
+      // de «pendiente» (superficie clara con filete
+      // naranja). La bandeja «Por Decidir» y el Buzón
+      // viven fundidos dentro (dos zonas rotuladas de
+      // la misma tarjeta); los gobiernan por dentro
+      // los bloques 'alertas' y 'bandeja' y la
+      // existencia de contenido; la bandeja y el Buzón
+      // no los gobierna ningún bloque, como hasta hoy.
       KeyedSubtree(
         key: const ValueKey('hoy-accion'),
         child: ItemCascada(
-          indice: 2,
+          indice: 0,
           child: Padding(
-            // 1.39 (Argón M1-08): sin nada visible en la
-            // zona, el aire superior es 0 — el slot existe
-            // (la bandeja vive montada dentro) pero no
-            // deja hueco muerto, como sus vecinos en cero.
+            // 1.39 (Argón M1-08): sin nada visible en el
+            // bloque, el aire superior es 0 — el slot
+            // existe (la bandeja vive montada dentro)
+            // pero no deja hueco muerto, como sus
+            // vecinos en cero.
             padding: EdgeInsets.fromLTRB(AppEspacio.lg,
                 accionVisible ? AppEspacio.md : 0,
                 AppEspacio.lg, 0),
@@ -5174,13 +5196,31 @@ class _VistaHoyDueno extends StatelessWidget {
           ),
         ),
       ),
+      // El dinero va DESPUÉS de la mano (G-A): la Zona
+      // 1 de la 1.35–1.39 baja a segunda posición. El
+      // bloque 'finanzas' de la personalización la
+      // gobierna (y gobierna también la Zona 3, como
+      // gobernaba el titular y el informe que
+      // sustituyen).
+      if (finanzas != null && bloquesHoy.contains('finanzas'))
+        KeyedSubtree(
+          key: const ValueKey('hoy-finanzas'),
+          child: ItemCascada(
+            indice: 1,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: finanzas!,
+            ),
+          ),
+        ),
       // 1.39: el Par Operativo, entre la acción y el
       // mes — las dos puertas de trabajo diario del
       // mostrador, siempre a la vista.
       KeyedSubtree(
         key: const ValueKey('hoy-par-operativo'),
         child: ItemCascada(
-          indice: 3,
+          indice: 2,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -5197,7 +5237,7 @@ class _VistaHoyDueno extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-informe'),
           child: ItemCascada(
-            indice: 4,
+            indice: 3,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
