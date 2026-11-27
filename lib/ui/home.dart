@@ -1414,7 +1414,17 @@ class _HomeScreenState extends State<HomeScreen>
       // VER-5: el veredicto de versión se reevalúa con
       // los ajustes ya frescos de esta carga (defensivo:
       // su fallo no tumba la carga de la principal).
-      await _evaluarVersionGestion();
+      // INT-GESTION (2026-11-27): SIN await — el veredicto
+      // es cosmético (banda/ventana) y aplica su resultado
+      // con setState al aterrizar; esperarlo serializaba la
+      // carga tras su lectura de ajustes y, en el entorno
+      // de tests, su hueco dejaba la siguiente lectura del
+      // espejo (_computarLineaContexto) detrás de la
+      // transacción del pull hasta agotar el candado
+      // (cazado por e1_g1_navegacion_tira: pasa en la base,
+      // caía solo con este frente; con la llamada fuera de
+      // la cadena de la carga, +4 en ~1 min).
+      unawaited(_evaluarVersionGestion());
       // 1.39 (G-F-06): UNA lectura del padrón activo compartida
       // por los cálculos que la aceptan (vencenHoy, atrasados ×2
       // y el anillo de activos), en vez de releerla ~4 veces por
