@@ -954,8 +954,12 @@ class _FichaScreenState extends State<FichaScreen> {
   // medidas: el pendiente «sin medición» de «qué le
   // falta» desplaza hasta ella (donde la medición se
   // registra) en vez de abrir Progreso — Progreso queda
-  // con una sola puerta, la tarjeta de la última medida.
+  // con una sola puerta, el pie de esta tarjeta (E3-F).
   final GlobalKey _claveSeccionMedidas = GlobalKey();
+  // E3-F (F-A §1.4): llave de la tarjeta de Incidencias —
+  // el aviso ámbar que sube bajo la cabecera desplaza
+  // hasta su detalle, tras el Historial.
+  final GlobalKey _claveSeccionIncidencias = GlobalKey();
   bool _fueAAcesso = false;
   // 1.28 (M4-B3): las mediciones que _cargar ya leyó para
   // el resumen se REUTILIZAN como dato inicial de la
@@ -4888,6 +4892,72 @@ class _FichaScreenState extends State<FichaScreen> {
                       // afirma (vencido / pagado hasta) salió de
                       // la tarjeta (la línea de período) y sus
                       // acciones viven sobre el Historial.
+                      // E3-F (F-A §1.4): si hay incidencias,
+                      // su AVISO sube aquí, como fila ámbar
+                      // bajo la cabecera — es riesgo vivo, no
+                      // fondo de pestaña. El detalle sigue en
+                      // su tarjeta de «El cliente», tras el
+                      // Historial; la fila desplaza hasta él.
+                      if (_incidencias.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                              bottom: AppEspacio.sm),
+                          child: Material(
+                            color: AppColores.alerta
+                                .withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(
+                                AppRadio.md),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(
+                                  AppRadio.md),
+                              onTap: () => _desplazarASeccion(
+                                  _claveSeccionIncidencias,
+                                  pestana: 0),
+                              child: Container(
+                                padding:
+                                    const EdgeInsets.symmetric(
+                                        horizontal: AppEspacio.md,
+                                        vertical: 10),
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadius.circular(
+                                          AppRadio.md),
+                                  border: Border.all(
+                                      color: AppColores.alerta
+                                          .withValues(
+                                              alpha: 0.55)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                        Icons.warning_amber_rounded,
+                                        size: 20,
+                                        color:
+                                            AppColores.alerta),
+                                    const SizedBox(
+                                        width: AppEspacio.sm),
+                                    Expanded(
+                                      child: Text(
+                                        _incidencias.length == 1
+                                            ? 'Tiene 1 incidencia registrada'
+                                            : 'Tiene ${_incidencias.length} incidencias registradas',
+                                        style: AppTexto.cuerpo
+                                            .copyWith(
+                                                fontWeight:
+                                                    FontWeight
+                                                        .w600),
+                                      ),
+                                    ),
+                                    const Icon(
+                                        Icons
+                                            .chevron_right_rounded,
+                                        size: 20),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       // E3-F (F-A · «El cliente primero»,
                       // REDISENO_FICHA_TARJETAS §1.4): el
                       // BLOQUE DE INFORMACIÓN — UNA tarjeta
@@ -5398,6 +5468,7 @@ class _FichaScreenState extends State<FichaScreen> {
                       // caché de secciones.
                       if (_incidencias.isNotEmpty) ...[
                         TarjetaIncidenciasFicha(
+                            key: _claveSeccionIncidencias,
                             incidencias: _incidencias),
                         const SizedBox(
                             height: AppEspacio.md),
