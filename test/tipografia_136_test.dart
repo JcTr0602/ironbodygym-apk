@@ -199,10 +199,19 @@ void main() {
       // fuera de home.dart y de la excepción de póster no
       // hay ningún w800 y el w900 sigue prohibido en todas
       // partes — eso es lo que el censo protege.
-      expect(w800Home, 4,
-          reason: 'la excepción de home.dart son sus 4 sitios '
-              'de cifra protagonista de la principal 1.39; '
-              'un quinto w800 en la principal rompería el censo');
+      // Re-fijado en INT-E3 citando E3-G (dirección G-A):
+      // la reorganización de la principal pinta sus
+      // cifras protagonistas con w800 por copyWith en 5
+      // sitios nombrados de home.dart — el conteo total
+      // del bloque ACCIÓN, los conteos de la rejilla del
+      // Buzón y de la bandeja, la cifra «Cobrado hoy» de
+      // la banda DINERO y la cifra de la fila mini del
+      // mes —; un sexto w800 en la principal rompería
+      // el censo.
+      expect(w800Home, 5,
+          reason: 'la excepción de home.dart son sus 5 sitios '
+              'de cifra protagonista de la principal G-A; '
+              'un sexto w800 en la principal rompería el censo');
     });
 
     test('el 600 de Barlow tiene uso declarado: pinDigitos', () {

@@ -36,7 +36,11 @@ void main() {
     test('el banner del Buzón reintenta su segundo pase',
         () {
       final ini = home.indexOf('Widget _bannerBuzonSinVerificar');
-      final fin = home.indexOf('Widget _tarjetaBuzon', ini);
+      // INT-E3 (cita E3-G, dirección G-A): _tarjetaBuzon
+      // se jubiló — la rejilla del Buzón vive en el
+      // bloque ACCIÓN; el método que sigue al banner es
+      // _rejillaBuzon.
+      final fin = home.indexOf('Widget _rejillaBuzon', ini);
       final cuerpo = home.substring(ini, fin);
       expect(cuerpo, contains('onPressed: () => _cargarBuzonDueno()'));
       expect(cuerpo, contains("Text('Reintentar')"));
@@ -49,8 +53,10 @@ void main() {
           contains('alReintentar: _pagaronMesSinLeer\n'
               '                    ? () => _cargar(forceRefresh: true)\n'
               '                    : null,'));
-      // _filaPulso solo pinta el botón si hay reintento.
-      final ini = home.indexOf('Widget _filaPulso');
+      // _filaMiniMes solo pinta el botón si hay reintento.
+      // (INT-E3, cita E3-G: _filaPulso se jubiló; la fila
+      // del mes de la banda DINERO es _filaMiniMes.)
+      final ini = home.indexOf('Widget _filaMiniMes');
       final fin = home.indexOf('Widget _avisoTurnosSinReporte', ini);
       final cuerpo = home.substring(ini, fin);
       expect(cuerpo, contains('if (alReintentar != null)'));

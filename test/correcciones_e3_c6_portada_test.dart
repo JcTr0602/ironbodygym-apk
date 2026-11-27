@@ -76,8 +76,13 @@ void main() {
     test('la tarjeta del Buzón itera partes entero y su '
         'presencia la manda hay tras el verificado', () {
       expect(home, contains('_buzon.partes'));
+      // Reconciliado en INT-E3 citando E3-G (dirección
+      // G-A): la tarjeta propia del Buzón murió; su rejilla
+      // vive dentro del bloque ACCIÓN y la presencia la
+      // sigue mandando el verificado && hay, ahora como
+      // variable local del bloque.
       expect(home,
-          contains('hayBuzon: _buzon.verificado && _buzon.hay'));
+          contains('final hayBuzon = _buzon.verificado && _buzon.hay;'));
       expect(home, isNot(contains('partesPortada')));
       expect(home, isNot(contains('hayPortada')));
     });

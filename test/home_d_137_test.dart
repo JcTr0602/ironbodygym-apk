@@ -82,11 +82,17 @@ void _testsD2() {
     }
   });
 
-  test('HOME-D2: los 11 usos tonales llevan el estilo '
+  test('HOME-D2: los 10 usos tonales llevan el estilo '
       'de la casa (contrato de fuente)', () {
+    // Reconciliado en INT-E3 citando E3-F (dirección
+    // F-A, pieza P4): la ficha pierde su único tonal —
+    // era el botón de la «Renovación rápida», retirado
+    // porque duplicaba el Renovar de la barra fija (un
+    // solo Renovar en toda la ficha). ficha.dart queda
+    // en 0 y el total baja a 10.
     const sitios = {
       'lib/ui/congelaciones.dart': 1,
-      'lib/ui/ficha.dart': 1,
+      'lib/ui/ficha.dart': 0,
       'lib/ui/ficha_congelacion.dart': 2,
       'lib/ui/listas.dart': 1,
       'lib/ui/por_decidir.dart': 1,
@@ -104,7 +110,7 @@ void _testsD2() {
           'con el estilo de la casa');
       total += n;
     });
-    expect(total, 11);
+    expect(total, 10);
     // Y ningún FilledButton.tonal queda sin estilo en
     // toda lib/ (cada tonal/tonalIcon va acompañado).
     // El censo cuenta CONSTRUCTORES (con paréntesis),

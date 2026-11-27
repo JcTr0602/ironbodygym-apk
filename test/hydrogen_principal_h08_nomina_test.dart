@@ -11,6 +11,13 @@
 ///
 /// Verificación: contratos de fuente sobre la tarjeta
 /// del entrenador.
+///
+/// Reconciliado en INT-E3 citando E3-G (dirección G-A):
+/// la tarjeta financiera del entrenador se jubiló y su
+/// superficie sucesora es la banda grafito _bandaTurno,
+/// con la misma puerta única de nómina y la misma
+/// compuerta M1-07. Los contratos se re-anclan sin
+/// cambiar ninguna garantía.
 library;
 
 import 'dart:io';
@@ -19,7 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final home = File('lib/ui/home.dart').readAsStringSync();
-  final ini = home.indexOf('Widget _tarjetaFinanciera()');
+  final ini = home.indexOf('Widget _bandaTurno()');
   final fin = home.indexOf('final _clavePorDecidir', ini);
   final card = home.substring(ini, fin);
 

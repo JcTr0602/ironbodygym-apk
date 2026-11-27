@@ -13,6 +13,14 @@
 /// que al menos una fila exista.
 ///
 /// Verificación: contratos de fuente sobre _zonaPulso.
+///
+/// Reconciliado en INT-E3 citando E3-G (dirección G-A):
+/// _zonaPulso y _filaPulso se jubilaron; las filas de
+/// «Tu mes» viven ahora como pie de la banda DINERO
+/// (_bandaDinero), con la misma compuerta por fila y el
+/// mismo divisor solo entre dos filas presentes. Los
+/// contratos se re-anclan a la superficie sucesora sin
+/// cambiar ninguna garantía.
 library;
 
 import 'dart:io';
@@ -21,8 +29,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final home = File('lib/ui/home.dart').readAsStringSync();
-  final ini = home.indexOf('Widget _zonaPulso()');
-  final fin = home.indexOf('Widget _filaPulso', ini);
+  final ini = home.indexOf('Widget _bandaDinero()');
+  final fin = home.indexOf('Widget _cifraCobradoBanda', ini);
   final zona = home.substring(ini, fin);
 
   group('H-02: «Tu mes» se parte por fila', () {

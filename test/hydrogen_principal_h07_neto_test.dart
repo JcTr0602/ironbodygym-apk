@@ -37,8 +37,17 @@ void main() {
 
     test('la zona no se esconde por el fallo de lectura',
         () {
-      expect(home, contains('!_pagoEntrenadoresNetoSinLeer\n'
-          '            ? null'));
+      // Reconciliado en INT-E3 citando E3-G (dirección
+      // G-A): la compuerta de vacío de la zona vive en
+      // el getter _bandaDineroVacia — la banda DINERO no
+      // se declara vacía (no se esconde) con el neto
+      // sin leer, igual que con el de «Pagaron el mes».
+      final ini = home.indexOf('bool get _bandaDineroVacia');
+      final fin = home.indexOf('Widget _bandaDinero()', ini);
+      final compuerta = home.substring(ini, fin);
+      expect(compuerta, contains('!_pagaronMesSinLeer &&'));
+      expect(compuerta,
+          contains('!_pagoEntrenadoresNetoSinLeer;'));
     });
 
     test('el día en cero no se afirma con el neto sin '

@@ -12,6 +12,19 @@
 ///
 /// Verificación: contratos de fuente sobre home.dart y
 /// el demo.
+///
+/// Reconciliado en INT-E3 citando E3-G (dirección G-A):
+/// _zonaPulso/_filaPulso se jubilaron y con ellos la
+/// geometría que exigía el radio por posición — las
+/// filas del mes ya no van pegadas a las esquinas de
+/// una tarjeta: son filas mini interiores de la banda
+/// DINERO (_filaMiniMes), separadas de las esquinas de
+/// la banda por su propio padding, y su InkWell se
+/// recorta con un radio propio uniforme (AppRadio.sm).
+/// La garantía de H-15 (la onda nunca ensucia una
+/// esquina redondeada) la cumple el mecanismo sucesor;
+/// el cálculo por posición queda jubilado y este
+/// contrato vigila que no vuelva.
 library;
 
 import 'dart:io';
@@ -24,18 +37,21 @@ void main() {
       File('lib/main_demo_principal_nueva.dart').readAsStringSync();
 
   group('H-15: onda recortada por posición', () {
-    test('_filaPulso lleva el radio a su InkWell', () {
-      final ini = home.indexOf('Widget _filaPulso({');
+    test('_filaMiniMes recorta su onda con radio propio',
+        () {
+      final ini = home.indexOf('Widget _filaMiniMes({');
       final seg = home.substring(ini, ini + 1400);
-      expect(seg, contains('required BorderRadius radio'));
-      expect(seg, contains('borderRadius: radio'));
+      expect(seg, contains('InkWell('));
+      expect(seg,
+          contains('borderRadius: BorderRadius.circular(AppRadio.sm)'));
     });
 
-    test('_zonaPulso calcula el radio por posición', () {
-      expect(home, contains('final radioPagaron = mostrarNeto'));
-      expect(home, contains('final radioNeto = mostrarPagaron'));
-      expect(home, contains('radio: radioPagaron'));
-      expect(home, contains('radio: radioNeto'));
+    test('el radio por posición quedó jubilado con '
+        '_zonaPulso', () {
+      expect(home, isNot(contains('final radioPagaron')));
+      expect(home, isNot(contains('final radioNeto')));
+      expect(home, isNot(contains('Widget _filaPulso')));
+      expect(home, isNot(contains('Widget _zonaPulso')));
     });
 
     test('el TuMesDemo del demo hace lo mismo', () {
