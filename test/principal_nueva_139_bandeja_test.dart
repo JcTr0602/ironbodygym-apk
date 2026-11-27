@@ -85,12 +85,17 @@ void main() {
 
     // Las piezas del híbrido existen en la principal.
     expect(home, contains('_tiraSegmentadaAlertas'));
-    expect(home, contains('_parOperativo()'));
-    expect(home, contains("ValueKey('hoy-par-operativo')"));
+    // E3-G (dirección G-A aprobada por Jc el 2026-11-26):
+    // el Par Operativo se jubiló — sus dos celdas son
+    // puertas de la rejilla, con la llave de su slot.
+    expect(home, contains('_rejillaPuertas('));
+    expect(home, contains("ValueKey('hoy-puertas')"));
+    expect(home, isNot(contains('_parOperativo()')));
+    expect(home, isNot(contains("ValueKey('hoy-par-operativo')")));
     expect(home, contains("ValueKey('home-dia-cero')"));
     expect(home, contains('_buzon.partes'));
     // La puerta suelta de datos al final del Mostrador
-    // se jubiló: vive solo dentro del Par.
+    // se jubiló: vive solo como celda de la rejilla.
     expect(home, isNot(contains('PuertaDatosTransferir(')));
 
     // En la bandeja, el bloque de arqueos precede al

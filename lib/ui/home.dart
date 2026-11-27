@@ -1984,86 +1984,47 @@ class _HomeScreenState extends State<HomeScreen>
         DestinoBuzon.conciliaciones => Icons.fact_check_rounded,
       };
 
-  /// 1.29 (Oleada 5, FB-12): la tarjeta del buzón en el
-  /// nivel «Hoy». Sin pendientes no existe.
+  /// La rejilla de las partes del Buzón (1.29 FB-12;
+  /// 1.39: rejilla de 2 columnas, TODO visible sin
+  /// deslizar — el carril horizontal quedó rechazado:
+  /// ningún pendiente puede quedar fuera de pantalla;
+  /// la portada anuncia [ConteoBuzon.partes] entero y
+  /// el ítem impar se expande al 100 % del ancho, cero
+  /// huecos R4. DECISIÓN DE JC 2026-11-22: adelantos y
+  /// rellenos viven SOLO en el Buzón).
   ///
-  /// 1.39 (principal nueva, híbrido): la tarjeta gana su
-  /// identidad propia — filete izquierdo de 3 dp en
-  /// naranja — y pinta las CUATRO partes en rejilla de
-  /// 2 columnas, TODO visible sin deslizar (el carril
-  /// horizontal quedó rechazado: ningún pendiente puede
-  /// quedar fuera de pantalla). La cabecera conserva su
-  /// forma (icono suelto de 20 + título) y suma la
-  /// pastilla con el total. DECISIÓN DE JC (2026-11-22):
-  /// adelantos y rellenos viven SOLO aquí — la portada
-  /// anuncia [ConteoBuzon.partes] entero, no el recorte
-  /// E3 de la 1.35. El ítem impar se expande al 100 %
-  /// del ancho (cero huecos, R4).
-  Widget _tarjetaBuzon() {
+  /// E3-G (G-A, 2026-11-27): la rejilla sale de su
+  /// antigua tarjeta propia y vive como la zona
+  /// «Buzón» del bloque Acción fundido (ver
+  /// _bloqueAccion), bajo su rótulo y dentro de la
+  /// misma superficie con filete naranja. La rejilla
+  /// en sí no cambia.
+  Widget _rejillaBuzon() {
     final partes = _buzon.partes;
-    return Tarjeta(
-      padding: EdgeInsets.zero,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadio.lg),
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: Container(width: 3, color: AppColores.naranja),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                  AppEspacio.md, AppEspacio.lg, AppEspacio.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.markunread_mailbox_rounded,
-                          color: AppColores.naranja, size: 20),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text('Buzón · por responder',
-                            style: AppTexto.subtitulo),
-                      ),
-                      // V6: cantidad → ContadorBadge,
-                      // nunca chip de estado.
-                      ContadorBadge(numero: _buzon.total),
-                    ],
-                  ),
-                  const SizedBox(height: AppEspacio.sm),
-                  for (var f = 0; f < partes.length; f += 2) ...[
-                    if (f > 0) const SizedBox(height: AppEspacio.sm),
-                    // IntrinsicHeight: sin él, el Row con
-                    // stretch dentro del ListView (alto sin
-                    // cota) revienta el layout de la
-                    // tarjeta (cazado en el banco del demo
-                    // de esta misma composición).
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                              child: _celdaBuzon(partes[f])),
-                          if (f + 1 < partes.length) ...[
-                            const SizedBox(width: AppEspacio.sm),
-                            Expanded(
-                                child:
-                                    _celdaBuzon(partes[f + 1])),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var f = 0; f < partes.length; f += 2) ...[
+          if (f > 0) const SizedBox(height: AppEspacio.sm),
+          // IntrinsicHeight: sin él, el Row con
+          // stretch dentro del ListView (alto sin
+          // cota) revienta el layout de la tarjeta
+          // (cazado en el banco del demo de esta misma
+          // composición).
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _celdaBuzon(partes[f])),
+                if (f + 1 < partes.length) ...[
+                  const SizedBox(width: AppEspacio.sm),
+                  Expanded(child: _celdaBuzon(partes[f + 1])),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -2695,63 +2656,19 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ),
-      // DES-PR-06 (aprobada por Jc 2026-11-21): la
-      // puerta a «Todas las secciones» sube a un sitio
-      // fijo y corto — una fila fina bajo la línea de
-      // contexto, junto a «Personalizar mi día» — sin
-      // tener que bajar todo el Mostrador para consultar
-      // algo sin pendientes (p. ej. Cumpleaños). La
-      // tarjeta del final se conserva.
-      if (esDueno && !(_cargando && _lastFetch == null))
-        KeyedSubtree(
-          key: const ValueKey('home-todas-secciones-fija'),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
-            child: PuertaTodasSeccionesFina(
-                onTap: () => _ir(const IndiceSeccionesScreen())),
-          ),
-        ),
+      // E3-G (G-A): la puerta «Todas las secciones»
+      // deja de vivir DOS veces en la pila (la fila
+      // fina fija de DES-PR-06 bajo la línea de
+      // contexto y la tarjeta del final del scroll):
+      // es una celda de la rejilla de puertas, dentro
+      // de las secciones de cada rol, con su llave de
+      // siempre ('home-todas-secciones'). La puerta
+      // duplicada muere — era uno de los síntomas del
+      // «parche sobre parche» del diagnóstico E3. La
+      // puerta «Datos para transferir» (CAMPO-G16) es
+      // la otra celda histórica de la rejilla, con su
+      // llave conservada ('home-datos-transferir').
       ..._seccionesMostrador(esDueno),
-      // 1.39 (principal nueva): la puerta «Datos para
-      // transferir» (CAMPO-G16, para TODOS los roles)
-      // ya no vive suelta al final del Mostrador: es la
-      // celda derecha del Par Operativo, dentro de las
-      // secciones de cada rol (ver _parOperativo) —
-      // siempre visible junto a «Turnos de hoy», sin
-      // bajar hasta el fondo. Su key
-      // 'home-datos-transferir' se conserva en la celda.
-      // 1.38 (alcance de secciones): la puerta
-      // permanente al índice completo «Todas las
-      // secciones», al final del Mostrador del dueño.
-      // Es la única puerta de CONSULTA de la principal
-      // que no depende de un conteo pendiente: las
-      // zonas de arriba existen solo si hay algo que
-      // atender, y el catálogo consultable vivía tras
-      // el «Panel clásico» o tecleando en la Lupa (Jc
-      // en campo, 2026-11-20: sin forma de consultar
-      // ni los cumpleaños). Solo dueño, como el Panel
-      // del que sale el catálogo; en la primera carga
-      // (esqueleto) no se monta, como el resto de
-      // secciones.
-      if (esDueno && !(_cargando && _lastFetch == null))
-        KeyedSubtree(
-          key: const ValueKey('home-todas-secciones'),
-          child: Padding(
-            // ARGON-138 P1-B2: el espaciado estaba
-            // invertido — encima de la tarjeta se
-            // sumaban el aire de 24 de las secciones y
-            // el md propio (36 dp de hueco) y debajo no
-            // había nada: la tarjeta quedaba pegada al
-            // Dock. Encima manda el aire de las
-            // secciones (24, como en el resto del pie);
-            // debajo, el respiro lg de la casa.
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
-            child: PuertaTodasSecciones(
-                onTap: () => _ir(const IndiceSeccionesScreen())),
-          ),
-        ),
     ];
     return Column(
       children: [
@@ -2985,48 +2902,29 @@ class _HomeScreenState extends State<HomeScreen>
     if (esDueno) {
       return _VistaHoyDueno(
         bloquesHoy: _bloquesHoy,
-        // Yunque 1.36 (C4-02): en doble cero la Zona 1
-        // pasa a null, como la del entrenador desde
-        // 136-1082: la sección no existe, sin hueco.
-        finanzas: _zonaDineroVacia ? null : _zonaDinero(),
-        buzon: _tarjetaBuzon(),
-        // 1.39 (principal nueva — DECISIÓN DE JC,
-        // 2026-11-22): la tarjeta del Buzón existe con
-        // que UNA de sus cuatro partes traiga algo:
-        // adelantos y rellenos salieron de «Por Decidir»
-        // y viven SOLO aquí, así que la compuerta E3 de
-        // la 1.35 (solo reservas y conciliaciones) queda
-        // superada — con ella, un día con solo adelantos
-        // pendientes no enseñaría el Buzón en ninguna
-        // parte. Se conserva la guarda H-C2: solo con
-        // conteo VERIFICADO (alguna fuente leída de
-        // verdad).
-        hayBuzon: _buzon.verificado && _buzon.hay,
-        accion: _zonaAccion(),
-        // 1.39 (Argón M1-08): la Zona 2 solo reserva su
+        // E3-G (G-A): la banda de dinero fundida (hoy +
+        // mes). En cero total pasa a null, como las
+        // zonas 1 y 3 desde C4-02/DES-PR-05: la sección
+        // no existe, sin hueco.
+        dinero: _bandaDineroVacia ? null : _bandaDinero(),
+        // E3-G (G-A): el bloque Acción fundido (bandeja
+        // + Buzón en una superficie) abre la pantalla.
+        // La zona del Buzón dentro del bloque existe con
+        // que UNA de sus cuatro partes traiga algo y el
+        // conteo esté VERIFICADO (guarda H-C2 de la
+        // 1.39: alguna fuente leída de verdad) — esa
+        // decisión vive en _bloqueAccion.
+        accion: _bloqueAccion(),
+        // 1.39 (Argón M1-08): el bloque solo reserva su
         // aire superior cuando de verdad pinta algo (la
-        // bandeja con contenido, el día en cero, las
-        // alertas o el aviso de turnos): en un día limpio
-        // sin nada que atender, el slot no deja los 12 dp
-        // muertos que dejaba el Padding incondicional.
-        accionVisible: _hayAlgoEnZonaAccion,
-        // 1.39: el Par Operativo (Turnos de hoy | Datos
-        // para transferir), siempre visible.
-        parOperativo: _parOperativo(),
-        // DES-PR-05 (aprobada por Jc 2026-11-21): la Zona
-        // 3 no se construye con ambas celdas en cero (la
-        // misma gramática de cero de la Zona 1 y de la
-        // tarjeta del entrenador): un día con cobro pero
-        // mes en cero no enseña una tarjeta de ceros.
-        // 1.39 (Argón M1-03a): si el conteo del mes no se
-        // pudo LEER, la zona no se esconde por el fallo:
-        // se construye y dice que no se pudo leer.
-        informe: _pagaronMes == 0 &&
-                _pagoEntrenadoresNeto <= 0 &&
-                !_pagaronMesSinLeer &&
-                !_pagoEntrenadoresNetoSinLeer
-            ? null
-            : _zonaPulso(),
+        // bandeja con contenido, el Buzón, el día en
+        // cero, las alertas o el aviso de turnos): en un
+        // día limpio sin nada que atender, el slot no
+        // deja los 12 dp muertos que dejaba el Padding
+        // incondicional.
+        accionVisible: _hayAlgoEnBloqueAccion,
+        // E3-G (G-A): la rejilla de puertas del dueño.
+        puertas: _rejillaPuertas(esDueno: true),
         onPersonalizar: _personalizarEstacion,
         // 1.39 (H-04): la foto de la bandeja para que el
         // texto de vacío no afirme una visibilidad falsa.
@@ -3039,13 +2937,12 @@ class _HomeScreenState extends State<HomeScreen>
       // la tarjeta del entrenador no se construye.
       // 1.37 (HOME-D12): en su lugar la vista pinta el
       // estado cero honesto con «Turnos de hoy».
-      finanzas: _miTurnoEnCero ? null : _tarjetaFinanciera(),
+      banda: _miTurnoEnCero ? null : _bandaTurno(),
       alertas: _tiraAlertas(),
-      // 1.39: el Par Operativo también es del
-      // entrenador (Turnos de hoy | Datos para
-      // transferir); en su estado cero la vista lo
-      // pinta dentro de la tarjeta honesta.
-      parOperativo: _parOperativo(),
+      // E3-G (G-A): la rejilla de puertas también es
+      // del entrenador (Turnos hoy | Datos para
+      // transferir).
+      puertas: _rejillaPuertas(esDueno: false),
       onPersonalizar: _personalizarEstacion,
       onTurnosHoy: () => _ir(const HubTurnosScreen()),
     ).secciones();
@@ -3053,79 +2950,117 @@ class _HomeScreenState extends State<HomeScreen>
 
 
 
-  /// 1.39 (principal nueva, híbrido): el PAR OPERATIVO —
-  /// las dos puertas de trabajo diario del mostrador en
-  /// una sola tarjeta dividida por un filete: «Turnos de
-  /// hoy» (el hub de turnos) y «Datos para transferir»
-  /// (CAMPO-G16: el acceso directo del staff a las
-  /// tarjetas, que hasta la 1.38 vivía suelto al final
-  /// del scroll). Siempre visible para ambos roles; sin
-  /// tarjetas configuradas, la celda de datos no existe
-  /// y «Turnos de hoy» ocupa el ancho entero (cero
-  /// huecos, R4). Las keys de ambas puertas se conservan
-  /// de la 1.38 ('hoy-turnos' y 'home-datos-transferir').
-  Widget _parOperativo() {
+  /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
+  /// el BLOQUE PUERTAS — el Par Operativo sube a
+  /// tarjeta de puertas con rejilla 2×2 y absorbe las
+  /// dos puertas que faltaban para que cada destino
+  /// viva UNA sola vez en la principal: «Panel del
+  /// negocio» y «Todas las secciones». Mueren las dos
+  /// copias de «Todas las secciones» (la fila fina
+  /// fija bajo la línea de contexto, DES-PR-06, y la
+  /// tarjeta del final del scroll): la puerta es la
+  /// celda de la rejilla, con su llave de siempre
+  /// ('home-todas-secciones'). Dueño: Turnos hoy ·
+  /// Datos para transferir · Panel del negocio ·
+  /// Todas las secciones. Entrenador: Turnos hoy ·
+  /// Datos para transferir (su gramática de G-A). Sin
+  /// tarjetas configuradas, la celda de datos no
+  /// existe y la celda impar se expande al ancho
+  /// entero (cero huecos, R4). Las llaves 'hoy-turnos'
+  /// y 'home-datos-transferir' se conservan en sus
+  /// celdas.
+  Widget _rejillaPuertas({required bool esDueno}) {
     final hayDatos = hayDatosTransferencia(
         _datosTransferencia['bandec'] ?? '',
         _datosTransferencia['bpa'] ?? '');
-    return Tarjeta(
-      padding: EdgeInsets.zero,
-      // IntrinsicHeight: el Row con stretch vive dentro
-      // del ListView del Mostrador (alto sin cota) —
-      // sin la cota intrínseca el layout revienta.
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: _celdaParOperativo(
-                key: const ValueKey('hoy-turnos'),
-                icono: Icons.schedule_rounded,
-                etiqueta: 'Turnos de hoy',
-                onTap: () => _ir(const HubTurnosScreen()),
-              ),
-            ),
-            if (hayDatos) ...[
-              Container(width: 1, color: AppColores.borde(context)),
-              Expanded(
-                child: _celdaParOperativo(
-                  key: const ValueKey('home-datos-transferir'),
-                  icono: Icons.account_balance_rounded,
-                  etiqueta: 'Datos para transferir',
-                  onTap: _mostrarDatosTransferir,
-                ),
-              ),
-            ],
-          ],
+    final puertas = <Widget>[
+      _puertaRejilla(
+        key: const ValueKey('hoy-turnos'),
+        icono: Icons.schedule_rounded,
+        etiqueta: 'Turnos de hoy',
+        onTap: () => _ir(const HubTurnosScreen()),
+      ),
+      if (hayDatos)
+        _puertaRejilla(
+          key: const ValueKey('home-datos-transferir'),
+          icono: Icons.account_balance_rounded,
+          etiqueta: 'Datos para transferir',
+          onTap: _mostrarDatosTransferir,
         ),
+      if (esDueno)
+        _puertaRejilla(
+          key: const ValueKey('hoy-panel-negocio'),
+          icono: Icons.dashboard_rounded,
+          etiqueta: 'Panel del negocio',
+          onTap: () => _ir(const DashboardScreen()),
+        ),
+      if (esDueno)
+        _puertaRejilla(
+          key: const ValueKey('home-todas-secciones'),
+          icono: Icons.grid_view_rounded,
+          etiqueta: 'Todas las secciones',
+          onTap: () => _ir(const IndiceSeccionesScreen()),
+        ),
+    ];
+    return Tarjeta(
+      key: const ValueKey('hoy-puertas'),
+      padding: const EdgeInsets.all(AppEspacio.sm),
+      child: Column(
+        children: [
+          for (var f = 0; f < puertas.length; f += 2) ...[
+            if (f > 0) const SizedBox(height: AppEspacio.sm),
+            // IntrinsicHeight: el Row con stretch vive
+            // dentro del ListView del Mostrador (alto
+            // sin cota) — sin la cota intrínseca el
+            // layout revienta, como en el Par Operativo.
+            if (f + 1 < puertas.length)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: puertas[f]),
+                    const SizedBox(width: AppEspacio.sm),
+                    Expanded(child: puertas[f + 1]),
+                  ],
+                ),
+              )
+            else
+              puertas[f],
+          ],
+        ],
       ),
     );
   }
 
-  Widget _celdaParOperativo({
-    required Key key,
+  /// Una puerta de la rejilla: icono de marca arriba y
+  /// rótulo debajo, centrados — la forma de «puerta» de
+  /// G-A, distinta de la superficie de acción y de la
+  /// banda de dinero. La celda entera es el toque
+  /// (suelo táctil de la casa sobrado: la celda mide
+  /// ~76 dp de alto).
+  Widget _puertaRejilla({
+    Key? key,
     required IconData icono,
     required String etiqueta,
     required VoidCallback onTap,
   }) {
     return InkWell(
       key: key,
+      borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.md),
-        child: Row(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.sm, vertical: AppEspacio.md),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icono, size: 20, color: AppColores.naranja),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(etiqueta,
-                  style: AppTexto.cuerpo
-                      .copyWith(fontWeight: FontWeight.w600),
-                  maxLines: 2),
-            ),
-            Icon(Icons.chevron_right_rounded,
-                size: 18,
-                color: AppColores.textoSecundario(context)),
+            Icon(icono, size: 26, color: AppColores.naranja),
+            const SizedBox(height: AppEspacio.xs),
+            Text(etiqueta,
+                textAlign: TextAlign.center,
+                style: AppTexto.cuerpo
+                    .copyWith(fontWeight: FontWeight.w600),
+                maxLines: 2),
           ],
         ),
       ),
@@ -3323,46 +3258,29 @@ class _HomeScreenState extends State<HomeScreen>
         estado != 'no_cerrado';
   }
 
-  /// v1.3.3: tarjeta financiera contextual por rol.
-  /// Entrenador: "Mi Turno Hoy" con cobrado hoy + pendiente a
-  /// entregar + botón "Cerrar turno". Rediseño Argón: cabecera
-  /// en una línea con chip de estado + 2x2 + fila nómina/acción.
-  /// Dueño: "Estadísticas Rápidas" (antes "Pulso del Día") con cobrado
-  /// hoy (-> Dashboard) + por recoger (-> Pendiente) + alerta de
-  /// turnos sin reporte.
-  /// v1.4.0 (Jc): ambas tarjetas muestran "Pagaron el mes" (clientes
-  /// únicos del mes, misma definición que la nómina) con su base:
-  /// el entrenador la ve × su tarifa y el dueño ×300.
-  /// v1.8.0 (bug de campo): la tarjeta del entrenador ya NO es un
-  /// solo botón a Mi Turno: cada dato navega a SU detalle, como
-  /// la del dueño — «Cobrado hoy» y «A entregar» a Mi Turno (ahí
-  /// viven su detalle y el desglose de pendiente), «Pagaron el
-  /// mes» al listado PagaronMesScreen y «Mi base del mes» a la
-  /// Nómina (que por rol muestra su resumen). La cabecera
-  /// «Mi Turno Hoy» sigue llevando a Mi Turno.
-  /// 1.35 (M-8): la tarjeta del ENTRENADOR («Mi Turno Hoy»)
-  /// no fue auditada por la pieza del Mostrador y quedó
-  /// como estaba en la 1.35–1.38; la 1.39 la recompone
-  /// (ver el comentario siguiente).
   /// La tarjeta del entrenador «Mi Turno Hoy».
   ///
-  /// 1.39 (principal nueva, híbrido): la composición
-  /// cambia sin tocar un solo dato ni destino —
-  /// (1) la banda de turnos sin cerrar sube ENCIMA de
-  /// la tarjeta (es lo primero que el entrenador debe
-  /// ver, no el pie de su tarjeta); (2) las cuatro
-  /// cifras van en rejilla 2×2 con filetes, con la
-  /// mitigación de Gemini: flecha/superficie SOLO en
-  /// las celdas pulsables — «Cobrado hoy» sigue plano,
-  /// sin flecha ni fondo, como manda T116; «A entregar»
-  /// lleva el tinte ámbar suave de «efectivo
-  /// esperando»; (3) el botón de acción del turno
-  /// (Abrir/Cerrar) sube a la CABECERA, junto al chip
-  /// del turno; (4) «Mi nómina» queda como pie a ancho
-  /// completo; (5) el botón ancho «Turnos de hoy» SALE
-  /// de la tarjeta: esa puerta vive en el Par Operativo
-  /// de debajo, siempre visible también en cero.
-  Widget _tarjetaFinanciera() {
+  /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
+  /// la tarjeta pasa a la BANDA DE DINERO — la misma
+  /// superficie grafito del dueño — con su cobrado y
+  /// su pendiente como cifras de la banda y su mes
+  /// como pie, en la gramática de G-A para el
+  /// entrenador (su tira de alertas y su «Mi Turno
+  /// Hoy» se quedan; las puertas van en la rejilla).
+  /// Sin tocar un solo dato ni destino de la
+  /// composición de la 1.39: (1) la banda de turnos
+  /// sin cerrar sigue ENCIMA de la tarjeta; (2) las
+  /// cuatro cifras van en rejilla 2×2 con filetes —
+  /// «Cobrado hoy» plano, sin flecha ni fondo, como
+  /// manda T116; «A entregar» con el tinte ámbar de
+  /// «efectivo esperando»; (3) el botón de acción del
+  /// turno (Abrir/Cerrar) en su propia fila bajo la
+  /// cabecera (M1-04: en la fila del título lo
+  /// estrangulaba a 360 dp); (4) «Mi nómina» como pie
+  /// a ancho completo, gobernado por can_view_payroll
+  /// como su celda hermana (M1-07/H-08: la puerta
+  /// única del entrenador es MiNominaScreen).
+  Widget _bandaTurno() {
       final chip = _chipTurnoCompacto();
       final accion = _botonAccionTurno();
       // 1.24 Bloque 3 (H-6): can_view_payroll manda la
@@ -3374,6 +3292,7 @@ class _HomeScreenState extends State<HomeScreen>
           alpha: Theme.of(context).brightness == Brightness.dark
               ? 0.10
               : 0.16);
+      final fileteBanda = Colors.white.withValues(alpha: 0.12);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -3381,6 +3300,7 @@ class _HomeScreenState extends State<HomeScreen>
           // tarjeta (devuelve shrink cuando no hay).
           _turnosPendientesCard(),
           Tarjeta(
+            color: AppColores.grafitoTactico,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -3400,21 +3320,24 @@ class _HomeScreenState extends State<HomeScreen>
                           child: Center(
                             child: Row(
                               children: [
-                                Icon(Icons.schedule_rounded,
+                                const Icon(Icons.schedule_rounded,
                                     size: 18,
-                                    color: AppColores.textoSecundario(
-                                        context)),
+                                    color: AppColores.fantasmaBarra),
                                 const SizedBox(width: 8),
-                                const Flexible(
+                                Flexible(
                                   child: Text('Mi Turno Hoy',
                                       maxLines: 1,
                                       overflow:
                                           TextOverflow.ellipsis,
-                                      style: AppTexto.subtitulo),
+                                      style: AppTexto.subtitulo
+                                          .copyWith(
+                                              color: Colors.white)),
                                 ),
                                 const SizedBox(width: 4),
-                                Icon(Icons.chevron_right_rounded,
-                                    color: Colors.grey, size: 18),
+                                const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: AppColores.fantasmaBarra,
+                                    size: 18),
                               ],
                             ),
                           ),
@@ -3428,12 +3351,9 @@ class _HomeScreenState extends State<HomeScreen>
                   ],
                 ),
                 // 1.39 (Argón M1-04): la acción del turno
-                // baja a su PROPIA fila, alineada a la
-                // derecha. En la misma fila que el título,
-                // a 360 dp el título quedaba estrangulado
-                // a ~20 dp entre el chip de estado y el
-                // botón («Mi Turno…» ilegible con el turno
-                // abierto, el estado que más importa).
+                // en su PROPIA fila, alineada a la
+                // derecha: en la fila del título, a
+                // 360 dp el título quedaba estrangulado.
                 if (accion != null) ...[
                   const SizedBox(height: AppEspacio.xs),
                   Align(
@@ -3441,22 +3361,21 @@ class _HomeScreenState extends State<HomeScreen>
                     child: accion,
                   ),
                 ],
-                // 1.39 (Argón M1-03c): la ausencia de turno
-                // no leída se DICE, no se disfraza de «sin
-                // turno» (y sin botón de abrir: ver
-                // _botonAccionTurno).
+                // 1.39 (Argón M1-03c): la ausencia de
+                // turno no leída se DICE, no se disfraza
+                // de «sin turno» (y sin botón de abrir:
+                // ver _botonAccionTurno).
                 if (_turnoSinLeer && _turnoActual == null) ...[
                   const SizedBox(height: AppEspacio.xs),
                   // 1.39 (Hydrogen H-11, adjudicado): la
-                  // línea ofrece su reintento — antes solo
-                  // informaba y el chip de acción se
-                  // suprimía en este estado.
+                  // línea ofrece su reintento.
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'No se pudo leer el turno de hoy.',
-                          style: AppTexto.metadato,
+                          style: AppTexto.metadato.copyWith(
+                              color: AppColores.fantasmaBarra),
                         ),
                       ),
                       TextButton(
@@ -3485,16 +3404,13 @@ class _HomeScreenState extends State<HomeScreen>
                     children: [
                       // T116 (F1-15): «Cobrado hoy» NO es
                       // tocable por separado — plano, sin
-                      // flecha ni superficie (mitigación
-                      // de Gemini).
+                      // flecha ni superficie.
                       Expanded(
-                          child: _datoFinanciero(
+                          child: _datoBanda(
                               'Cobrado hoy',
                               fmtMonto(_cobradoHoy),
-                              AppColores.exitoTexto(context))),
-                      Container(
-                          width: 1,
-                          color: AppColores.borde(context)),
+                              AppColores.esmeralda)),
+                      Container(width: 1, color: fileteBanda),
                       // 1.27 (campo Duany): «A entregar» SÍ
                       // es tocable y abre el detalle de SU
                       // pendiente (no Mi Turno). Sin
@@ -3512,19 +3428,18 @@ class _HomeScreenState extends State<HomeScreen>
                                         BorderRadius.circular(
                                             AppRadio.sm),
                                   ),
-                                  child: _datoFinanciero(
+                                  child: _datoBanda(
                                       'A entregar',
                                       fmtMonto(_pendiente),
-                                      AppColores.alertaTexto(
-                                          context),
+                                      AppColores.ambarTactico,
                                       detalle: _pendienteUsd > 0
                                           ? '+ ${fmtMonto(_pendienteUsd)} USD'
                                           : null),
                                 )
-                              : _datoFinancieroTappable(
+                              : _datoBandaTappable(
                                   'A entregar',
                                   fmtMonto(_pendiente),
-                                  AppColores.alertaTexto(context),
+                                  AppColores.ambarTactico,
                                   () => _ir(DetallePendienteScreen(
                                       trainerId: _auth.telegramId!,
                                       nombre: _auth.displayName)),
@@ -3535,60 +3450,57 @@ class _HomeScreenState extends State<HomeScreen>
                     ],
                   ),
                 ),
-                const Divider(height: AppEspacio.md),
+                Divider(height: AppEspacio.md, color: fileteBanda),
                 IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment:
                         CrossAxisAlignment.stretch,
                     children: [
                       Expanded(
-                          child: _datoFinancieroTappable(
+                          child: _datoBandaTappable(
                               'Pagaron el mes',
                               '$_pagaronMes',
                               AppColores.naranja,
                               () =>
                                   _ir(const PagaronMesScreen()))),
-                      // 1.39 (Argón M1-07): la celda «Mi
-                      // base del mes» navega a la nómina:
-                      // manda el MISMO permiso que el pie
-                      // «Mi nómina» (can_view_payroll). Sin
+                      // 1.39 (Argón M1-07 + Hydrogen H-08):
+                      // la celda «Mi base del mes» manda el
+                      // MISMO permiso que el pie «Mi
+                      // nómina» y abre la MISMA pantalla
+                      // (MiNominaScreen, la suya). Sin
                       // permiso, la fila deja solo «Pagaron
-                      // el mes» a ancho completo — ni la
-                      // puerta muerta ni el hueco de su
-                      // mitad.
-                      // 1.39 (Hydrogen H-08, adjudicado): y
-                      // abre la MISMA pantalla que el pie —
-                      // la celda iba a NominaScreen (la del
-                      // dueño) y el botón «Mi nómina» a
-                      // MiNominaScreen (la suya): dos
-                      // pantallas casi homónimas para el
-                      // mismo dato y el mismo permiso. La
-                      // puerta única del entrenador es la
-                      // suya.
+                      // el mes» a ancho completo.
                       if (puedeNomina) ...[
-                        Container(
-                            width: 1,
-                            color: AppColores.borde(context)),
+                        Container(width: 1, color: fileteBanda),
                         Expanded(
-                            child: _datoFinancieroTappable(
+                            child: _datoBandaTappable(
                                 'Mi base del mes (×$_tarifaMes)',
                                 fmtMonto(_pagaronMes * _tarifaMes),
-                                AppColores.exitoTexto(context),
+                                AppColores.esmeralda,
                                 () =>
                                     _ir(const MiNominaScreen()))),
                       ],
                     ],
                   ),
                 ),
-                // v1.12.0 (B3): vista previa de nómina en
-                // vivo, como pie a ancho completo.
-                // T116 (F1-14): el destino se llama igual
-                // siempre («Mi nómina»).
+                // Vista previa de nómina en vivo, como
+                // pie a ancho completo (T116 F1-14: el
+                // destino se llama igual siempre).
                 if (puedeNomina) ...[
                   const SizedBox(height: AppEspacio.sm),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
+                      // E3-G: sobre la banda grafito el
+                      // botón se declara en su voz clara —
+                      // el estilo del tema (pensado para
+                      // superficies claras en Modo Sol) lo
+                      // dejaba oscuro sobre oscuro.
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(
+                            color: AppColores.fantasmaBarra),
+                      ),
                       icon: const Icon(
                           Icons.account_balance_wallet_rounded,
                           size: 18),
@@ -3627,31 +3539,20 @@ class _HomeScreenState extends State<HomeScreen>
   /// las filas de atención traen algo.
   bool _bandejaTiene = false;
 
-  /// Campo 1.35 (2026-11-17): etiqueta de zona de la
-  /// composición aprobada por Jc — rótulo breve en
-  /// mayúsculas sobre cada tarjeta («1 · EL DINERO DE
-  /// HOY» / «2 · REQUIERE TU ACCIÓN» / «3 · TU SEMANA
-  /// Y TU MES»): el orden de la pantalla dicho en voz
-  /// baja, sin tarjeta propia.
-  /// 1.38 (restauración del diseño): la numeración
-  /// literal vuelve — la 1.37 (HOME-D3) la retiró por
-  /// idea de Argón y Jc pidió de vuelta el diseño
-  /// anterior (2026-11-20).
-  Widget _etiquetaZona(String texto, {Key? key}) {
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.fromLTRB(
-          AppEspacio.xs, 0, AppEspacio.xs, AppEspacio.sm),
-      child: Text(
-        texto.toUpperCase(),
-        style: AppTexto.metadato.copyWith(
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.1,
-          color: AppColores.textoSecundario(context),
-        ),
-      ),
-    );
-  }
+  /// E3-G (G-A): el total de decisiones verificadas de
+  /// la bandeja (alCambiarConteo de BandejaPorDecidir):
+  /// la cabecera del bloque Acción suma bandeja +
+  /// Buzón + avisos de WhatsApp sin duplicar la foto
+  /// de la bandeja en Home.
+  int _bandejaConteo = 0;
+
+  /// E3-G (G-A): los rótulos NUMERADOS de zona («1 ·
+  /// El dinero de hoy» / «2 · Requiere tu acción» /
+  /// «3 · Tu mes») se jubilan con la organización que
+  /// nombraban — G-A manda: sin rótulos numerados; cada
+  /// bloque se nombra por lo que es («Te espera», «El
+  /// dinero») o la forma ya lo dice. _etiquetaZona, su
+  /// pintor desde la 1.35, sale con ellos.
 
   /// Campo 1.35 (2026-11-17): Zona 1 de la composición
   /// aprobada por Jc — «El dinero de hoy». Sustituye al
@@ -3683,257 +3584,99 @@ class _HomeScreenState extends State<HomeScreen>
   bool get _zonaDineroVacia =>
       _cobradoHoy <= 0 && _porRecoger <= 0 && _pendienteUsd <= 0;
 
-  /// 1.39 (principal nueva, híbrido): la Zona 1 pasa de
-  /// UNA tarjeta con divisor a DOS módulos — «Cobrado
-  /// hoy» y «Por recoger» — en mosaico 62/38 cuando el
-  /// pendiente es solo CUP; si el pendiente trae USD
-  /// (dos monedas en el módulo estrecho), el mosaico se
-  /// APILA en dos módulos compactos a ancho completo en
-  /// vez de achicar la fuente (mitigación de Gemini:
-  /// la cifra protagonista nunca se encoge). Con un
-  /// solo dato, su módulo ocupa el ancho entero. Las
-  /// llaves y los destinos no cambian: 'hoy-dinero'
-  /// sobre el módulo de cobrado (→ Panel del negocio) y
-  /// 'hoy-por-recoger' sobre el módulo del pendiente
-  /// (→ Entregas pendientes).
-  Widget _zonaDinero() {
+  /// E3-G (G-A): ¿la banda de dinero no tiene NADA que
+  /// enseñar? Sin cifras de hoy (el predicado de la
+  /// Zona 1) y sin ninguna fila del mes (el predicado
+  /// de la Zona 3: DES-PR-05 con la corrección M1-03a —
+  /// la fila sin leer SÍ cuenta como contenido, un
+  /// fallo de lectura no es un cero). Solo entonces su
+  /// slot va en null y la banda no existe.
+  bool get _bandaDineroVacia =>
+      _zonaDineroVacia &&
+      _pagaronMes == 0 &&
+      _pagoEntrenadoresNeto <= 0 &&
+      !_pagaronMesSinLeer &&
+      !_pagoEntrenadoresNetoSinLeer;
+
+  /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
+  /// el BLOQUE DINERO del dueño — UNA banda ancha
+  /// grafito (la superficie oscura de la casa) con
+  /// «Cobrado hoy» como cifra protagonista, «Por
+  /// recoger» como segunda cifra en ámbar y, como pie
+  /// de la misma banda, las dos filas de «Tu mes» en
+  /// mini. El dinero de hoy y el del mes dejan de ser
+  /// dos tarjetas separadas por tres bloques: son una
+  /// sola superficie de dinero, segunda tras la mano.
+  /// La banda se construye con lo que haya (cero
+  /// huecos): sin cobrado ni pendiente, las cifras de
+  /// hoy no existen y el pie del mes manda; con todo
+  /// en cero la banda no se monta (su slot va en null,
+  /// como las zonas 1 y 3 de la 1.39). Cada cifra toca
+  /// → su pantalla de siempre: cobrado → Panel del
+  /// negocio, pendiente → Entregas pendientes, y las
+  /// filas del pie → PagaronMes y Nómina. Las llaves
+  /// 'hoy-dinero' y 'hoy-por-recoger' se conservan
+  /// sobre sus cifras.
+  Widget _bandaDinero() {
     final hayCobrado = _cobradoHoy > 0;
     final hayPendiente = _porRecoger > 0 || _pendienteUsd > 0;
-    if (!hayCobrado && !hayPendiente) {
-      return const SizedBox.shrink();
-    }
-    Widget moduloCobrado() => Tarjeta(
-          key: const ValueKey('hoy-dinero'),
-          // 1.39 (Argón M1-06): la tarjeta ENTERA es la
-          // puerta al Dashboard, como su hermana
-          // «Por recoger» — antes solo la cifra era
-          // tocable y el resto de la tarjeta era zona
-          // muerta al dedo (la mayoría de su superficie).
-          onTap: () => _ir(const DashboardScreen()),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  const Text('Cobrado hoy',
-                      style: AppTexto.secundario),
-                  const Spacer(),
-                  Icon(Icons.chevron_right_rounded,
-                      size: 22,
-                      color: AppColores.textoSecundario(context)),
-                ],
-              ),
-              // La cifra conserva su forma de la
-              // 1.36/1.38 (36/w800 en naranja) y va
-              // SOLA: con la palabra «cobrados» al
-              // lado, la fila desbordaba 16 px en la
-              // celda del 62 % a 420 dp con una cifra
-              // de 6 dígitos (cazado por la Jornada
-              // S-10 sobre la Home ensamblada con
-              // datos). El rótulo ya dice «Cobrado
-              // hoy» y el desglose de debajo lleva el
-              // contexto (efectivo/transferencia: el
-              // cobrado de hoy es CUP por construcción;
-              // el USD de la casa vive en el pendiente).
-              Text(fmtMonto(_cobradoHoy),
-                  style: AppTexto.display.copyWith(
-                      fontSize: 36,
-                      height: 1.0,
-                      fontWeight: FontWeight.w800,
-                      color: AppColores.naranja)),
-              const SizedBox(height: AppEspacio.xs),
-              Text.rich(
-                TextSpan(
-                  style: AppTexto.secundario,
-                  children: [
-                    if (_cobradoHoyTr <= 0) ...[
-                      const TextSpan(text: 'Todo en '),
-                      TextSpan(
-                          text: 'efectivo',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: AppColores.texto(context))),
-                    ] else if (_cobradoHoyEf <= 0) ...[
-                      const TextSpan(text: 'Todo por '),
-                      TextSpan(
-                          text: 'transferencia',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: AppColores.texto(context))),
-                    ] else ...[
-                      const TextSpan(text: 'En mano '),
-                      TextSpan(
-                          text: fmtMonto(_cobradoHoyEf),
-                          style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: AppColores.texto(context))),
-                      const TextSpan(text: ' · En cuenta '),
-                      TextSpan(
-                          text: fmtMonto(_cobradoHoyTr),
-                          style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: AppColores.texto(context))),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-    Widget moduloPendiente() => Tarjeta(
-          key: const ValueKey('hoy-por-recoger'),
-          // El módulo del pendiente viste el tinte ámbar
-          // suave de la casa: el color significa «efectivo
-          // esperando», como en la fila de arqueo.
-          color: AppColores.alerta.withValues(
-              alpha: Theme.of(context).brightness == Brightness.dark
-                  ? 0.10
-                  : 0.16),
-          // 1.39 (Hydrogen H-03, adjudicado): la tarjeta
-          // ENTERA es la puerta, vía Tarjeta.onTap como su
-          // hermana «Cobrado hoy» (M1-06 se le aplicó a
-          // ella y no a esta) — antes el InkWell vivía
-          // DENTRO del acolchado de la tarjeta y su
-          // perímetro era zona muerta al dedo.
-          onTap: () => _ir(const PendienteScreen()),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Por recoger',
-                        style: AppTexto.secundario),
-                    Text(
-                      _porRecoger > 0
-                          ? '${fmtMonto(_porRecoger)} CUP'
-                          : '${fmtMonto(_pendienteUsd)} USD',
-                      style: AppTexto.subtitulo.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: AppColores.alertaTexto(context)),
-                    ),
-                    // 1.39 (Hydrogen H-03, adjudicado):
-                    // subtítulo CORTO en el mosaico — el
-                    // largo («ver entregas pendientes»)
-                    // envolvía 4-5 líneas en la columna
-                    // del 38 % y estiraba el módulo
-                    // hermano; el detalle vive en su
-                    // pantalla, que es la lista de
-                    // entregas pendientes misma.
-                    Text(
-                      'En mano de entrenadores'
-                      '${_porRecoger > 0 && _pendienteUsd > 0 ? ' · + ${fmtMonto(_pendienteUsd)} USD' : ''}',
-                      style: AppTexto.metadato,
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded,
-                  size: 22,
-                  color: AppColores.textoSecundario(context)),
-            ],
-          ),
-        );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _etiquetaZona('1 · El dinero de hoy',
-            key: const ValueKey('hoy-zona-dinero')),
-        if (hayCobrado && hayPendiente &&
-            (_pendienteUsd > 0 ||
-                MediaQuery.sizeOf(context).width < 380)) ...[
-          // Apilado: el pendiente con USD no cabe honesto
-          // en el 38 % sin achicar la cifra.
-          // 1.39 (Argón M1-06): en pantallas estrechas
-          // (< 380 dp) también se apila: en el 38 % de
-          // 360 dp (~115 dp útiles) la línea «En mano de
-          // los entrenadores · ver entregas pendientes»
-          // quedaba en 4-5 líneas ilegibles.
-          moduloCobrado(),
-          const SizedBox(height: AppEspacio.md),
-          moduloPendiente(),
-        ] else if (hayCobrado && hayPendiente)
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(flex: 62, child: moduloCobrado()),
-                const SizedBox(width: AppEspacio.md),
-                Expanded(flex: 38, child: moduloPendiente()),
-              ],
-            ),
-          )
-        else if (hayCobrado)
-          moduloCobrado()
-        else
-          moduloPendiente(),
-      ],
-    );
-  }
-
-  /// Zona 3 «Tu mes». Campo 1.35: la zona va ARRIBA y
-  /// ABIERTA, sin plegar (M-1 jubilada por veredicto de
-  /// Jc). 1.39 (principal nueva, híbrido — pieza de la
-  /// Propuesta 2 de Gemini): las dos mini-celdas lado a
-  /// lado pasan a TABLA de 2 filas en una sola tarjeta:
-  /// etiqueta y detalle a la izquierda, la cifra a la
-  /// derecha en su forma de siempre (21/w800 naranja),
-  /// chevron al final. Mismos destinos con los mismos
-  /// toques: «Pagaron el mes» → PagaronMesScreen y
-  /// «Pago de entrenadores» → NominaScreen. Sin enlace
-  /// a Actividad (CAMPO-16 sigue: la única puerta es el
-  /// botón de cabecera `marco-actividad`).
-  Widget _zonaPulso() {
     final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
-    // 1.39 (Hydrogen H-02, adjudicado): la zona se parte
-    // POR FILA con la gramática de cero del resto de la
-    // principal — una métrica leída en cero no pinta su
-    // fila como fila de datos solo porque la otra traiga
-    // cifra. La fila sin leer SÍ se pinta: un fallo de
-    // lectura no es un cero (M1-03a) y su detalle lo dice.
-    // La compuerta de la zona (informe) ya exige que al
-    // menos una de las dos filas exista.
+    // La gramática de cero por fila de la 1.39 (H-02):
+    // una métrica del mes leída en cero no pinta su
+    // fila solo porque la otra traiga cifra; la fila
+    // sin leer SÍ se pinta y lo dice (M1-03a).
     final mostrarPagaron = _pagaronMes > 0 || _pagaronMesSinLeer;
     final mostrarNeto =
         _pagoEntrenadoresNeto > 0 || _pagoEntrenadoresNetoSinLeer;
-    // 1.39 (Hydrogen H-15, adjudicado): la onda de cada
-    // fila se recorta con el radio de SU posición en la
-    // tarjeta (la Tarjeta no recorta a sus descendientes
-    // y la onda rectangular se salía por las esquinas
-    // redondeadas): arriba, abajo, o todo el redondo si
-    // la fila va sola.
-    const esquina = Radius.circular(AppRadio.lg);
-    final radioPagaron = mostrarNeto
-        ? const BorderRadius.only(
-            topLeft: esquina, topRight: esquina)
-        : const BorderRadius.all(esquina);
-    final radioNeto = mostrarPagaron
-        ? const BorderRadius.only(
-            bottomLeft: esquina, bottomRight: esquina)
-        : const BorderRadius.all(esquina);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // DES-PR-04 (aprobada por Jc 2026-11-21): la
-        // etiqueta dice lo que la zona ES — tras salir la
-        // mini-gráfica de 7 días solo quedan celdas del
-        // MES: «3 · Tu mes».
-        _etiquetaZona('3 · Tu mes',
-            key: const ValueKey('hoy-zona-pulso')),
-        Tarjeta(
-          key: const ValueKey('hoy-pulso'),
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              if (mostrarPagaron)
-              _filaPulso(
+    final hayMes = mostrarPagaron || mostrarNeto;
+    // El pendiente con USD (dos monedas) no cabe
+    // honesto en el 38 % sin achicar la cifra
+    // protagonista: se apila, como en la 1.39 (y en
+    // pantallas < 380 dp, por la misma razón).
+    final apilado = _pendienteUsd > 0 ||
+        MediaQuery.sizeOf(context).width < 380;
+    return Tarjeta(
+      key: const ValueKey('hoy-banda-dinero'),
+      color: AppColores.grafitoTactico,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('EL DINERO',
+              style: AppTexto.metadato.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.1,
+                color: AppColores.fantasmaBarra,
+              )),
+          const SizedBox(height: AppEspacio.sm),
+          if (hayCobrado && hayPendiente && !apilado)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 62, child: _cifraCobradoBanda()),
+                  const SizedBox(width: AppEspacio.md),
+                  Expanded(flex: 38, child: _cifraPendienteBanda()),
+                ],
+              ),
+            )
+          else ...[
+            if (hayCobrado) _cifraCobradoBanda(),
+            if (hayCobrado && hayPendiente)
+              const SizedBox(height: AppEspacio.sm),
+            if (hayPendiente) _cifraPendienteBanda(),
+          ],
+          if (hayMes) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Divider(
+                height: 1,
+                color: Colors.white.withValues(alpha: 0.12)),
+            if (mostrarPagaron)
+              _filaMiniMes(
                 titulo: 'Pagaron el mes',
                 // 1.39 (Argón M1-03a): si el conteo no se
-                // pudo leer, el detalle lo dice — la cifra
-                // asentada es la última buena y no se
-                // presenta como fresca.
+                // pudo leer, el detalle lo dice — la
+                // cifra asentada es la última buena y no
+                // se presenta como fresca.
                 detalle: _pagaronMesSinLeer
                     ? 'No se pudo leer el conteo del mes'
                     : _activosMes > 0
@@ -3942,23 +3685,24 @@ class _HomeScreenState extends State<HomeScreen>
                 cifra: '$_pagaronMes',
                 alTocar: () => _ir(const PagaronMesScreen()),
                 // 1.39 (Hydrogen H-11, adjudicado): sin
-                // leer, la fila ofrece reintentar la carga
-                // en su propia superficie — antes su toque
-                // solo navegaba a la pantalla del mes.
+                // leer, la fila ofrece reintentar la
+                // carga en su propia superficie.
                 alReintentar: _pagaronMesSinLeer
                     ? () => _cargar(forceRefresh: true)
                     : null,
-                radio: radioPagaron,
               ),
-              if (mostrarPagaron && mostrarNeto)
-                const Divider(height: 1, indent: AppEspacio.lg),
-              if (mostrarNeto)
-              _filaPulso(
+            if (mostrarPagaron && mostrarNeto)
+              Divider(
+                  height: 1,
+                  indent: AppEspacio.lg,
+                  color: Colors.white.withValues(alpha: 0.12)),
+            if (mostrarNeto)
+              _filaMiniMes(
                 titulo: 'Pago de entrenadores',
-                // 1.39 (Hydrogen H-07, adjudicado): si el
-                // neto no se pudo leer, el detalle lo dice
-                // — la cifra asentada es la última buena,
-                // como la fila del conteo (M1-03a).
+                // 1.39 (Hydrogen H-07, adjudicado): si
+                // el neto no se pudo leer, el detalle lo
+                // dice — la cifra asentada es la última
+                // buena, como la fila del conteo.
                 detalle: _pagoEntrenadoresNetoSinLeer
                     ? 'No se pudo leer el neto del mes'
                     : 'Estimado del mes · toca para la nómina',
@@ -3966,38 +3710,155 @@ class _HomeScreenState extends State<HomeScreen>
                     ? '—'
                     : fmtMonto(_pagoEntrenadoresNeto),
                 alTocar: () => _ir(const NominaScreen()),
-                radio: radioNeto,
               ),
-            ],
-          ),
-        ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 
-  /// Una fila de la tabla de «Tu mes»: título y detalle
-  /// a la izquierda, la cifra a la derecha y el chevron
-  /// de puerta. La fila entera es el toque.
-  Widget _filaPulso({
+  /// La cifra protagonista de la banda de dinero:
+  /// «Cobrado hoy» en naranja 36/w800 (su forma de la
+  /// 1.36/1.38, intacta) con su desglose SIN ceros
+  /// debajo, en la voz clara sobre grafito. La cifra
+  /// entera es la puerta al Panel del negocio, como en
+  /// la 1.39 (M1-06).
+  Widget _cifraCobradoBanda() {
+    final estiloDetalle = AppTexto.secundario
+        .copyWith(color: AppColores.fantasmaBarra);
+    final estiloFuerte = TextStyle(
+        fontWeight: FontWeight.w600, color: Colors.white);
+    return InkWell(
+      key: const ValueKey('hoy-dinero'),
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      onTap: () => _ir(const DashboardScreen()),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Text('Cobrado hoy', style: estiloDetalle),
+                const Spacer(),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 22, color: AppColores.fantasmaBarra),
+              ],
+            ),
+            // La cifra va SOLA (con la palabra «cobrados»
+            // al lado desbordaba en la celda del 62 % a
+            // 420 dp con 6 dígitos, cazado en la 1.39):
+            // el rótulo ya dice «Cobrado hoy» y el
+            // desglose lleva el contexto.
+            Text(fmtMonto(_cobradoHoy),
+                style: AppTexto.display.copyWith(
+                    fontSize: 36,
+                    height: 1.0,
+                    fontWeight: FontWeight.w800,
+                    color: AppColores.naranja)),
+            const SizedBox(height: AppEspacio.xs),
+            Text.rich(
+              TextSpan(
+                style: estiloDetalle,
+                children: [
+                  if (_cobradoHoyTr <= 0) ...[
+                    const TextSpan(text: 'Todo en '),
+                    TextSpan(text: 'efectivo', style: estiloFuerte),
+                  ] else if (_cobradoHoyEf <= 0) ...[
+                    const TextSpan(text: 'Todo por '),
+                    TextSpan(
+                        text: 'transferencia', style: estiloFuerte),
+                  ] else ...[
+                    const TextSpan(text: 'En mano '),
+                    TextSpan(
+                        text: fmtMonto(_cobradoHoyEf),
+                        style: estiloFuerte),
+                    const TextSpan(text: ' · En cuenta '),
+                    TextSpan(
+                        text: fmtMonto(_cobradoHoyTr),
+                        style: estiloFuerte),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// La segunda cifra de la banda: «Por recoger» en
+  /// ámbar (el color de «efectivo esperando» de la
+  /// casa), puerta entera al detalle de entregas
+  /// pendientes, como en la 1.39 (H-03).
+  Widget _cifraPendienteBanda() {
+    return InkWell(
+      key: const ValueKey('hoy-por-recoger'),
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      onTap: () => _ir(const PendienteScreen()),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.xs),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Por recoger',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.fantasmaBarra)),
+                  Text(
+                    _porRecoger > 0
+                        ? '${fmtMonto(_porRecoger)} CUP'
+                        : '${fmtMonto(_pendienteUsd)} USD',
+                    style: AppTexto.subtitulo.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColores.ambarTactico),
+                  ),
+                  // Subtítulo CORTO (H-03): el largo
+                  // envolvía 4-5 líneas en la columna del
+                  // 38 %; el detalle vive en su pantalla.
+                  Text(
+                    'En mano de entrenadores'
+                    '${_porRecoger > 0 && _pendienteUsd > 0 ? ' · + ${fmtMonto(_pendienteUsd)} USD' : ''}',
+                    style: AppTexto.metadato
+                        .copyWith(color: AppColores.fantasmaBarra),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded,
+                size: 22, color: AppColores.fantasmaBarra),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Una fila mini del pie de la banda (el «Tu mes» de
+  /// la 1.39 en su forma de pie): título y detalle a la
+  /// izquierda en la voz sobre grafito, la cifra a la
+  /// derecha en naranja y el chevron de puerta. La fila
+  /// entera es el toque, como en _filaPulso.
+  Widget _filaMiniMes({
     required String titulo,
     required String detalle,
     required String cifra,
     required VoidCallback alTocar,
-    // 1.39 (Hydrogen H-11, adjudicado): reintento en la
-    // propia fila cuando su dato no se pudo leer; null
-    // en el estado normal (la fila no crece por un botón
-    // que no hace falta).
+    // Reintento en la propia fila cuando su dato no se
+    // pudo leer (H-11); null en el estado normal.
     VoidCallback? alReintentar,
-    // 1.39 (Hydrogen H-15, adjudicado): el radio de la
-    // onda según la posición de la fila en la tarjeta.
-    required BorderRadius radio,
   }) {
     return InkWell(
       onTap: alTocar,
-      borderRadius: radio,
+      borderRadius: BorderRadius.circular(AppRadio.sm),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-            horizontal: AppEspacio.lg, vertical: AppEspacio.md),
+            vertical: AppEspacio.md),
         child: Row(
           children: [
             Expanded(
@@ -4005,9 +3866,12 @@ class _HomeScreenState extends State<HomeScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(titulo,
-                      style: AppTexto.cuerpo
-                          .copyWith(fontWeight: FontWeight.w600)),
-                  Text(detalle, style: AppTexto.metadato),
+                      style: AppTexto.cuerpo.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white)),
+                  Text(detalle,
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.fantasmaBarra)),
                   if (alReintentar != null)
                     Align(
                       alignment: Alignment.centerLeft,
@@ -4032,9 +3896,8 @@ class _HomeScreenState extends State<HomeScreen>
                     fontWeight: FontWeight.w800,
                     color: AppColores.naranja)),
             const SizedBox(width: AppEspacio.xs),
-            Icon(Icons.chevron_right_rounded,
-                size: 20,
-                color: AppColores.textoSecundario(context)),
+            const Icon(Icons.chevron_right_rounded,
+                size: 20, color: AppColores.fantasmaBarra),
           ],
         ),
       ),
@@ -4535,7 +4398,12 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   /// Dato financiero simple (no tocable).
-  Widget _datoFinanciero(String titulo, String valor, Color color,
+  /// Un dato de la banda grafito (E3-G): la cifra en
+  /// su color, el título y el detalle en la voz
+  /// fantasma sobre marca — los tokens de superficie
+  /// clara de su antecesor _datoFinanciero no se leen
+  /// sobre el grafito.
+  Widget _datoBanda(String titulo, String valor, Color color,
       {String? detalle}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4543,59 +4411,48 @@ class _HomeScreenState extends State<HomeScreen>
         Text(valor,
             style: AppTexto.displayPequeno
                 .copyWith(color: color)),
-        Text(titulo, style: AppTexto.secundario),
+        Text(titulo,
+            style: AppTexto.metadato
+                .copyWith(color: AppColores.fantasmaBarra)),
         if (detalle != null)
           Text(detalle,
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context))),
+              style: AppTexto.metadato
+                  .copyWith(color: AppColores.fantasmaBarra)),
       ],
     );
   }
 
-  /// Dato financiero tocable (navega al detalle). Rediseño
-  /// Argón: cada celda lleva superficie sutil + micro-chevron
-  /// para que se vea que es un botón independiente (antes
-  /// parecían texto estático).
-  Widget _datoFinancieroTappable(String titulo, String valor,
+  /// Dato de la banda tocable (navega a su detalle):
+  /// superficie sutil sobre el grafito + micro-flecha,
+  /// como su hermano de superficie clara.
+  Widget _datoBandaTappable(String titulo, String valor,
       Color color, VoidCallback onTap,
       {String? detalle, Color? fondo}) {
     return InkWell(
-      // 1.39 (GC-15): el radio de la onda = el de la
-      // decoración (sm); con md la onda desbordaba 4 dp
-      // por las esquinas al tocar.
+      // GC-15: el radio de la onda = el de la
+      // decoración (sm); con md la onda desbordaba.
       borderRadius:
           BorderRadius.circular(AppRadio.sm),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(AppEspacio.sm),
         decoration: BoxDecoration(
-          // 1.38 (restauración del diseño): la celda
-          // tocable vuelve a su superficie de la 1.36
-          // (fondo de scaffold translúcido, radio sm) —
-          // la 1.37 (HOME-D11) la había igualado a la
-          // superficie elevada y envuelto las celdas no
-          // tocables en _celdaFinanciera.
-          // 1.39: [fondo] permite el tinte propio de la
-          // celda (el ámbar suave de «A entregar» en la
-          // rejilla de «Mi Turno Hoy»).
           color: fondo ??
-              Theme.of(context)
-                  .scaffoldBackgroundColor
-                  .withValues(alpha: 0.5),
+              Colors.white.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(AppRadio.sm),
         ),
         child: Stack(
           children: [
             Padding(
               padding: const EdgeInsets.only(right: AppEspacio.lg),
-              child: _datoFinanciero(titulo, valor, color,
+              child: _datoBanda(titulo, valor, color,
                   detalle: detalle),
             ),
             const Positioned(
               top: 0,
               right: 0,
               child: Icon(Icons.arrow_outward_rounded,
-                  size: 12, color: Colors.grey),
+                  size: 12, color: AppColores.fantasmaBarra),
             ),
           ],
         ),
@@ -4789,7 +4646,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// apiladas pasan a la tira segmentada (la misma pieza
   /// que la Zona 2 del dueño). (La ruta esDueno de esta
   /// tira quedó sin llamadores en la 1.35: la Zona 2 del
-  /// dueño es _zonaAccion; el parámetro se conserva por
+  /// dueño es _bloqueAccion; el parámetro se conserva por
   /// compatibilidad de la pieza.)
   Widget _tiraAlertas({bool esDueno = false}) {
     final filas = _datosFilasAtencion();
@@ -4849,7 +4706,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// 1.39: ¿el día del dueño está en CERO? Sin dinero,
   /// sin Buzón, sin mes y sin turnos por reportar (la
   /// bandeja, las alertas y la fila de WhatsApp se
-  /// comprueban en _zonaAccion, que es quien las
+  /// comprueban en _bloqueAccion, que es quien las
   /// conoce). NO se excluye la carga inicial: como
   /// todas las zonas de esta portada (que pintan su
   /// forma vacía mientras _cargar aterriza, patrón de
@@ -4882,48 +4739,76 @@ class _HomeScreenState extends State<HomeScreen>
       _turnosSinReporteVisibles.isEmpty;
 
   /// 1.39 (Argón M1-08): ¿la Zona 2 pinta algo visible?
-  /// Espejo de la decisión de _zonaAccion (bandeja con
-  /// contenido, día en cero, filas de atención, fila de
-  /// WhatsApp o aviso de turnos sin reporte) para que su
-  /// slot solo reserve el aire superior cuando la zona
-  /// existe de verdad.
-  bool get _hayAlgoEnZonaAccion {
-    // 1.39 (H-04): espejo de la condición de _zonaAccion
-    // — con todos los bloques ocultos el día en cero ya
-    // no pinta su tarjeta, así que tampoco reserva aire.
-    if (_bandejaTiene ||
-        (_esDiaCeroDueno && _bloquesHoy.isNotEmpty)) {
+  /// E3-G (G-A): espejo de la decisión de _bloqueAccion
+  /// (bandeja con contenido, Buzón con algo verificado,
+  /// día en cero, filas de atención, fila de WhatsApp o
+  /// aviso de turnos sin reporte) para que su slot solo
+  /// reserve el aire superior cuando el bloque existe
+  /// de verdad.
+  bool get _hayAlgoEnBloqueAccion {
+    if (_bandejaTiene || _turnosSinReporteVisibles.isNotEmpty) {
       return true;
     }
-    if (_turnosSinReporteVisibles.isNotEmpty) return true;
+    if (_buzon.verificado && _buzon.hay) return true;
+    // 1.39 (H-04): con todos los bloques ocultos el día
+    // en cero ya no pinta su línea, así que tampoco
+    // reserva aire.
+    if (_esDiaCeroDueno && _bloquesHoy.isNotEmpty) return true;
     if (!_bloquesHoy.contains('alertas')) return false;
     return _datosFilasAtencion().isNotEmpty ||
         (_bloquesHoy.contains('bandeja') && _avisosPendientes > 0);
   }
 
-  /// Zona 2 «Requiere tu acción» del dueño.
-  ///
-  /// Campo 1.35: «Por Decidir» y «Atención hoy» se
-  /// fundieron en UNA tarjeta. 1.39 (principal nueva,
-  /// híbrido): vuelven a ser DOS tarjetas con identidad
-  /// propia — la fusión quedó rechazada en el pliego —
-  /// : «Por Decidir» en su superficie de ancho completo
-  /// (con los arqueos y su «Liquidar Arqueo» abriendo
-  /// la bandeja) y debajo la tarjeta de alertas con la
-  /// TIRA SEGMENTADA y la fila de WhatsApp a ancho
-  /// completo. La bandeja vive montada aunque ninguna
-  /// tarjeta exista (con su GlobalKey conserva el
-  /// estado al reparentarse): es quien carga su foto y
-  /// reporta cuándo aparece algo. La fila fina de
-  /// «Turnos de hoy» SALE de la zona: vive en el Par
-  /// Operativo. En el día en cero absoluto, la zona es
-  /// la tarjeta sobria «Mostrador al día» (la bandeja
-  /// sigue montada e invisible dentro del Column).
-  /// Mapeo de la personalización: las alertas las
-  /// gobierna el bloque 'alertas' y la fila de WhatsApp
-  /// además el 'bandeja', como hasta hoy; la bandeja no
-  /// la gobierna ningún bloque, como hasta hoy.
-  Widget _zonaAccion() {
+  /// E3-G (G-A): el rótulo de zona DENTRO del bloque
+  /// Acción fundido — cuando la superficie trae las
+  /// dos zonas (la mano y el Buzón), la de la mano se
+  /// nombra en voz baja para que no se lean mezcladas
+  /// (la del Buzón conserva su fila de identidad con
+  /// icono y pastilla, como en su tarjeta de la 1.39).
+  Widget _rotuloZonaAccion(String texto) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Text(
+        texto.toUpperCase(),
+        style: AppTexto.metadato.copyWith(
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+          color: AppColores.textoSecundario(context),
+        ),
+      ),
+    );
+  }
+
+  /// E3-G (dirección G-A «Primero la mano, después el
+  /// dinero», aprobada por Jc el 2026-11-26): el BLOQUE
+  /// ACCIÓN del dueño — Buzón y «Por Decidir» fundidos
+  /// en UNA superficie con identidad propia (filete
+  /// naranja de 3 dp y cabecera «Te espera» con el
+  /// conteo total) que ABRE la pantalla. Dentro, dos
+  /// zonas rotuladas y NO mezcladas: primero las filas
+  /// que exigen la mano (la bandeja de hoy; la tira de
+  /// alertas y la fila de WhatsApp como filas del
+  /// bloque, no tarjeta propia) y debajo la rejilla
+  /// del Buzón (Adelantos y Pomos viven solo en su
+  /// zona, como mandó Jc en la 1.39). El conteo de la
+  /// cabecera suma lo que espera la mano: decisiones
+  /// verificadas de la bandeja (su total reportado) +
+  /// partes del Buzón + avisos de WhatsApp pendientes;
+  /// si el bloque existe solo por líneas de error o
+  /// por la tira, la cabecera no inventa un conteo.
+  /// En cero el bloque NO existe (G-A: ni tarjeta «al
+  /// día» — una línea de texto basta). La bandeja vive
+  /// montada aunque el bloque no exista (con su
+  /// GlobalKey conserva el estado al reparentarse): es
+  /// quien carga su foto y reporta cuándo aparece algo
+  /// y su total. El aviso de turnos sin reporte queda
+  /// DEBAJO del bloque, como fila suelta, solo si
+  /// existe (G-A §4). Mapeo de la personalización: las
+  /// alertas las gobierna el bloque 'alertas' y la
+  /// fila de WhatsApp además el 'bandeja', como hasta
+  /// hoy; la bandeja y el Buzón no los gobierna
+  /// ningún bloque, como hasta hoy.
+  Widget _bloqueAccion() {
     final muestraAlertas = _bloquesHoy.contains('alertas');
     final filas = muestraAlertas
         ? _datosFilasAtencion()
@@ -4958,82 +4843,146 @@ class _HomeScreenState extends State<HomeScreen>
           setState(() => _bandejaTiene = v);
         }
       },
+      // E3-G: el total de la bandeja alimenta la
+      // cabecera «N cosas te esperan» del bloque.
+      alCambiarConteo: (n) {
+        if (mounted && n != _bandejaConteo) {
+          setState(() => _bandejaConteo = n);
+        }
+      },
     );
-    final hayAccion = _bandejaTiene || filas.isNotEmpty || hayWhats;
+    final hayBuzon = _buzon.verificado && _buzon.hay;
+    final hayMano = _bandejaTiene || filas.isNotEmpty || hayWhats;
+    final hayBloque = hayMano || hayBuzon;
+    final totalEspera = _bandejaConteo +
+        (hayBuzon ? _buzon.total : 0) +
+        (hayWhats ? _avisosPendientes : 0);
     // 1.39 (Hydrogen H-04, adjudicado): con TODOS los
-    // bloques ocultos, la tarjeta «Mostrador al día» no
-    // se pinta — la vista pinta en su lugar el texto de
-    // vacío de la estación («Ocultaste todos los
-    // bloques…») y ambos textos a la vez se contradecían
-    // (uno dice que el día está en cero; el otro, que no
-    // se ve nada por elección).
+    // bloques ocultos, la línea «al día» no se pinta —
+    // la vista pinta en su lugar el texto de vacío de
+    // la estación («Ocultaste todos los bloques…») y
+    // ambos textos a la vez se contradecían (uno dice
+    // que el día está en cero; el otro, que no se ve
+    // nada por elección).
     final diaCero =
-        _esDiaCeroDueno && !hayAccion && _bloquesHoy.isNotEmpty;
+        _esDiaCeroDueno && !hayBloque && _bloquesHoy.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (diaCero) ...[
-          Tarjeta(
+          // G-A: en cero no hay tarjeta «al día» — una
+          // línea de texto basta.
+          Padding(
             key: const ValueKey('home-dia-cero'),
+            padding: const EdgeInsets.symmetric(
+                vertical: AppEspacio.sm),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.check_circle_rounded,
-                    size: 20,
+                    size: 18,
                     color: AppColores.exitoTexto(context)),
                 const SizedBox(width: AppEspacio.sm),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Mostrador al día',
-                          style: AppTexto.subtitulo),
-                      Text(
-                        'Sin cobros hoy y sin nada por '
-                        'decidir. El día está en cero.',
-                        style: AppTexto.secundario,
-                      ),
-                    ],
-                  ),
-                ),
+                const Text('Mostrador al día',
+                    style: AppTexto.subtitulo),
               ],
             ),
           ),
           // La bandeja, montada e invisible (en cero no
           // pinta nada): conserva su foto y su estado.
           bandeja,
-        ] else if (hayAccion) ...[
-          _etiquetaZona('2 · Requiere tu acción',
-              key: const ValueKey('hoy-zona-accion')),
-          if (_bandejaTiene)
-            Tarjeta(child: bandeja)
-          else
-            bandeja,
-          if (filas.isNotEmpty || hayWhats) ...[
-            const SizedBox(height: AppEspacio.md),
-            Tarjeta(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        ] else if (hayBloque) ...[
+          Tarjeta(
+            padding: EdgeInsets.zero,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadio.lg),
+              child: Stack(
                 children: [
-                  if (filas.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppEspacio.lg,
-                          vertical: AppEspacio.xs),
-                      child: _tiraSegmentadaAlertas(filas),
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: Container(
+                        width: 3, color: AppColores.naranja),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppEspacio.lg, AppEspacio.md,
+                        AppEspacio.lg, AppEspacio.md),
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Text('TE ESPERA',
+                            style: AppTexto.metadato.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.1,
+                              color: AppColores.naranja,
+                            )),
+                        if (totalEspera > 0)
+                          Text(
+                            totalEspera == 1
+                                ? '1 cosa te espera'
+                                : '$totalEspera cosas te esperan',
+                            style: AppTexto.titulo.copyWith(
+                                fontWeight: FontWeight.w800),
+                          ),
+                        // --- Zona de la mano ---
+                        if (hayMano) ...[
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          if (hayBuzon)
+                            _rotuloZonaAccion('Por decidir'),
+                          bandeja,
+                          if (filas.isNotEmpty || hayWhats) ...[
+                            if (_bandejaTiene)
+                              const SizedBox(
+                                  height: AppEspacio.md),
+                            if (filas.isNotEmpty)
+                              _tiraSegmentadaAlertas(filas),
+                            if (filas.isNotEmpty && hayWhats)
+                              const Divider(height: 1),
+                            if (hayWhats) _filaBandejaWhatsapp(),
+                          ],
+                        ] else
+                          bandeja,
+                        // --- Zona del Buzón ---
+                        if (hayBuzon) ...[
+                          if (hayMano) ...[
+                            const SizedBox(
+                                height: AppEspacio.md),
+                            const Divider(height: 1),
+                            const SizedBox(
+                                height: AppEspacio.md),
+                          ] else
+                            const SizedBox(
+                                height: AppEspacio.md),
+                          Row(
+                            children: [
+                              const Icon(
+                                  Icons.markunread_mailbox_rounded,
+                                  color: AppColores.naranja,
+                                  size: 20),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text('Buzón',
+                                    style: AppTexto.subtitulo),
+                              ),
+                              // V6: cantidad → ContadorBadge,
+                              // nunca chip de estado.
+                              ContadorBadge(numero: _buzon.total),
+                            ],
+                          ),
+                          const SizedBox(height: AppEspacio.sm),
+                          _rejillaBuzon(),
+                        ],
+                      ],
                     ),
-                  if (filas.isNotEmpty && hayWhats)
-                    const Divider(height: 1),
-                  if (hayWhats)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppEspacio.lg),
-                      child: _filaBandejaWhatsapp(),
-                    ),
+                  ),
                 ],
               ),
             ),
-          ],
+          ),
         ] else
           bandeja,
         if (_turnosSinReporteVisibles.isNotEmpty) ...[
@@ -5053,46 +5002,44 @@ class _HomeScreenState extends State<HomeScreen>
 
 }
 
-/// La vista del Mostrador del DUEÑO (1.30 D2 la ordenó;
-/// la 1.32 la reordena con el veredicto g132; la 1.33 la
-/// reordena por orden de Jc en campo y jubila la zona
-/// del mostrador rápido con su barra de buscar). Recibe
-/// las secciones ya construidas y solo las ordena.
-/// Campo 1.35 (2026-11-17): la composición aprobada
-/// por Jc — el orden ES la clave: Zona 1 «El dinero de
-/// hoy» → buzón si hay → Zona 2 «Requiere tu acción»
-/// (Por Decidir y Atención hoy en una sola tarjeta) →
-/// Zona 3 «Tu semana y tu mes», abierta. Nada
-/// informativo entierra lo que exige la mano, y nada
-/// urgente queda bajo el pulso. (Sustituye al orden de
-/// la 1.35 M-8: titular grafito → Por Decidir → buzón
-/// → Atención hoy → informe plegado.) La tarjeta de
-/// Administración de la 1.30 se jubiló: sus contadores
-/// viven en Por Decidir y sus destinos en el Pilar
-/// Negocio. Las secciones entran en cascada
-/// (fundación de D1) con sus ValueKey estables.
+/// La vista del Mostrador del DUEÑO. Recibe las
+/// secciones ya construidas y solo las ordena.
+/// E3-G (2026-11-27, dirección G-A «Primero la mano,
+/// después el dinero», aprobada por Jc el 2026-11-26
+/// tras rechazar la organización de la 1.39): el
+/// orden ES la clave y cada bloque tiene forma
+/// propia — (1) ACCIÓN: Buzón y «Por Decidir» en una
+/// superficie clara con filete naranja que abre la
+/// pantalla; (2) DINERO: una banda grafito con las
+/// cifras de hoy y el pie del mes; (3) PUERTAS: la
+/// rejilla 2×2 con cada destino una sola vez. Sin
+/// rótulos numerados. (Historia: la 1.30 D2 ordenó la
+/// vista; la 1.35/1.39 compusieron dinero → buzón →
+/// acción → mes en tarjetas iguales, la organización
+/// que Jc rechazó en campo.) Las secciones entran en
+/// cascada (fundación de D1) con sus ValueKey
+/// estables.
 class _VistaHoyDueno extends StatelessWidget {
   final Set<String> bloquesHoy;
-  // Yunque 1.36 (C4-02): null cuando la Zona 1 no tiene
-  // contenido (doble cero): la sección no existe, como
-  // la del entrenador desde 136-1082.
-  final Widget? finanzas;
-  final Widget buzon;
-  final bool hayBuzon;
+  // E3-G (G-A): la banda de dinero (las antiguas Zona
+  // 1 y Zona 3 fundidas en una sola superficie
+  // grafito). Null cuando no tiene NADA que enseñar
+  // (ni cifras de hoy ni filas del mes): la sección no
+  // existe, como mandaba C4-02/DES-PR-05.
+  final Widget? dinero;
+  // E3-G (G-A): el Buzón ya no es un slot propio — es
+  // la zona baja del bloque Acción fundido ([accion]).
   final Widget accion;
   // 1.39 (Argón M1-08): la Zona 2 pinta algo visible; si
   // no, su slot no reserva el aire superior (la bandeja
   // sigue montada e invisible dentro: es quien reporta
   // cuando aparece algo).
   final bool accionVisible;
-  // 1.39: el Par Operativo (Turnos de hoy | Datos para
-  // transferir), siempre visible entre la acción y el
-  // mes. No lo gobierna ningún bloque: es puerta
-  // permanente, como el cierre.
-  final Widget parOperativo;
-  // DES-PR-05: null cuando el mes va en cero (ambas
-  // celdas) — la Zona 3 no existe, como la Zona 1.
-  final Widget? informe;
+  // E3-G (G-A): la rejilla de puertas, siempre
+  // visible en tercera posición. No la gobierna
+  // ningún bloque: es puerta permanente, como el
+  // cierre.
+  final Widget puertas;
   final VoidCallback onPersonalizar;
   // 1.39 (Hydrogen H-04, adjudicado): ¿la bandeja «Por
   // Decidir» tiene contenido? El texto de vacío de la
@@ -5104,69 +5051,35 @@ class _VistaHoyDueno extends StatelessWidget {
 
   const _VistaHoyDueno({
     required this.bloquesHoy,
-    required this.finanzas,
-    required this.buzon,
-    required this.hayBuzon,
+    required this.dinero,
     required this.accion,
     required this.accionVisible,
-    required this.parOperativo,
-    required this.informe,
+    required this.puertas,
     required this.onPersonalizar,
     required this.porDecidirTiene,
   });
 
   List<Widget> secciones() {
     return [
-      // Campo 1.35 (2026-11-17): la Zona 1 «El dinero
-      // de hoy» abre la portada. El bloque 'finanzas'
-      // de la personalización la gobierna (y gobierna
-      // también la Zona 3, como gobernaba el titular y
-      // el informe que sustituyen).
-      if (finanzas != null && bloquesHoy.contains('finanzas'))
-        KeyedSubtree(
-          key: const ValueKey('hoy-finanzas'),
-          child: ItemCascada(
-            indice: 0,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: finanzas!,
-            ),
-          ),
-        ),
-      // 1.29 (Oleada 5, FB-12): buzón del dueño — solo
-      // si hay algo por responder. No es un bloque de
-      // la estación personalizable: es un aviso
-      // operativo, con destino por parte. (Campo 1.35:
-      // pasa a ir entre el dinero y la acción.)
-      if (hayBuzon)
-        KeyedSubtree(
-          key: const ValueKey('hoy-buzon'),
-          child: ItemCascada(
-            indice: 1,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: buzon,
-            ),
-          ),
-        ),
-      // Campo 1.35 (2026-11-17): Zona 2 «Requiere tu
-      // acción» — la bandeja «Por Decidir» y las filas
-      // de «Atención hoy» fundidas en una sola tarjeta
-      // (la gobiernan por dentro los bloques 'alertas'
-      // y 'bandeja' y la existencia de contenido; la
-      // bandeja no la gobierna ningún bloque, como
-      // hasta hoy).
+      // E3-G (G-A): el bloque ACCIÓN abre la pantalla —
+      // lo que exige la mano va primero, con su forma
+      // de «pendiente» (superficie clara con filete
+      // naranja). La bandeja «Por Decidir» y el Buzón
+      // viven fundidos dentro (dos zonas rotuladas de
+      // la misma tarjeta); los gobiernan por dentro
+      // los bloques 'alertas' y 'bandeja' y la
+      // existencia de contenido; la bandeja y el Buzón
+      // no los gobierna ningún bloque, como hasta hoy.
       KeyedSubtree(
         key: const ValueKey('hoy-accion'),
         child: ItemCascada(
-          indice: 2,
+          indice: 0,
           child: Padding(
-            // 1.39 (Argón M1-08): sin nada visible en la
-            // zona, el aire superior es 0 — el slot existe
-            // (la bandeja vive montada dentro) pero no
-            // deja hueco muerto, como sus vecinos en cero.
+            // 1.39 (Argón M1-08): sin nada visible en el
+            // bloque, el aire superior es 0 — el slot
+            // existe (la bandeja vive montada dentro)
+            // pero no deja hueco muerto, como sus
+            // vecinos en cero.
             padding: EdgeInsets.fromLTRB(AppEspacio.lg,
                 accionVisible ? AppEspacio.md : 0,
                 AppEspacio.lg, 0),
@@ -5174,37 +5087,38 @@ class _VistaHoyDueno extends StatelessWidget {
           ),
         ),
       ),
-      // 1.39: el Par Operativo, entre la acción y el
-      // mes — las dos puertas de trabajo diario del
-      // mostrador, siempre a la vista.
-      KeyedSubtree(
-        key: const ValueKey('hoy-par-operativo'),
-        child: ItemCascada(
-          indice: 3,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-            child: parOperativo,
-          ),
-        ),
-      ),
-      // Campo 1.35 (2026-11-17): Zona 3 «Tu mes»
-      // (DES-PR-04) — el pulso sube a cerrar las zonas,
-      // abierto (antes cerraba la pantalla plegado,
-      // M-1). Lo gobierna 'finanzas', como la Zona 1, y
-      // DES-PR-05: con el mes en cero no se monta.
-      if (informe != null && bloquesHoy.contains('finanzas'))
+      // El dinero va DESPUÉS de la mano (G-A): la
+      // banda grafito con las cifras de hoy y el pie
+      // del mes (las antiguas Zona 1 y Zona 3 fundidas)
+      // baja a segunda posición. El bloque 'finanzas'
+      // de la personalización gobierna la banda entera,
+      // como gobernaba ambas zonas.
+      if (dinero != null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
-          key: const ValueKey('hoy-informe'),
+          key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
-            indice: 4,
+            indice: 1,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: informe!,
+              child: dinero!,
             ),
           ),
         ),
+      // E3-G (G-A): la rejilla de puertas, tercera —
+      // visible sin bajar en un día normal, con cada
+      // destino una sola vez.
+      KeyedSubtree(
+        key: const ValueKey('hoy-puertas-slot'),
+        child: ItemCascada(
+          indice: 2,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+            child: puertas,
+          ),
+        ),
+      ),
       // Panel 19: si la estación quedó vacía por
       // elección, se dice. F02-PB (z06_mostrador-3): en
       // estado vacío queda UN solo acceso a «Personalizar
@@ -5266,27 +5180,29 @@ class _VistaHoyDueno extends StatelessWidget {
 /// construye en HomeScreen con lo de siempre.
 class _VistaHoyEntrenador extends StatelessWidget {
   final Set<String> bloquesHoy;
-  // 1.36 (136-1082): null cuando la tarjeta del
-  // entrenador no tiene nada que enseñar (en cero y sin
-  // nada que atender): la sección no existe.
-  final Widget? finanzas;
+  // E3-G (G-A): la banda de dinero del entrenador
+  // («Mi Turno Hoy» sobre grafito). Null cuando no
+  // tiene nada que enseñar (en cero y sin nada que
+  // atender): la sección no existe (136-1082).
+  final Widget? banda;
   final Widget alertas;
-  // 1.39: el Par Operativo (Turnos de hoy | Datos para
-  // transferir), siempre visible tras la tarjeta del
-  // turno (o tras el estado cero honesto).
-  final Widget parOperativo;
+  // E3-G (G-A): la rejilla de puertas, siempre
+  // visible tras la banda del turno (o tras el estado
+  // cero honesto).
+  final Widget puertas;
   final VoidCallback onPersonalizar;
   // 1.37 (HOME-D12): la puerta a Turnos del estado cero.
-  // 1.39: la conserva el Par Operativo (su celda
+  // 1.39: la conservaba el Par Operativo; E3-G: la
+  // rejilla de puertas (su celda
   // «Turnos de hoy»); el parámetro queda por si la
   // vista vuelve a necesitar la puerta suelta.
   final VoidCallback onTurnosHoy;
 
   const _VistaHoyEntrenador({
     required this.bloquesHoy,
-    required this.finanzas,
+    required this.banda,
     required this.alertas,
-    required this.parOperativo,
+    required this.puertas,
     required this.onPersonalizar,
     required this.onTurnosHoy,
   });
@@ -5310,7 +5226,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
       // 1.36 (136-1082): con finanzas en null (tarjeta
       // en cero, sin nada que atender) la sección no
       // existe, ni siquiera como hueco.
-      if (finanzas != null && bloquesHoy.contains('finanzas'))
+      if (banda != null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
@@ -5318,7 +5234,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-              child: finanzas!,
+              child: banda!,
             ),
           ),
         ),
@@ -5327,11 +5243,11 @@ class _VistaHoyEntrenador extends StatelessWidget {
       // cero, Hoy ya no abre en un lienzo vacío: un
       // mensaje mínimo que dice el cero. 1.39: el botón
       // «Turnos de hoy» que vivía dentro de esta tarjeta
-      // sale: la puerta vive ahora en el Par Operativo
-      // de justo debajo (siempre presente, también con
-      // la tarjeta de turno montada) — una sola puerta,
-      // no dos al mismo destino.
-      if (finanzas == null && bloquesHoy.contains('finanzas'))
+      // sale: la puerta vive ahora en la rejilla de
+      // puertas de justo debajo (siempre presente,
+      // también con la banda de turno montada) — una
+      // sola puerta, no dos al mismo destino.
+      if (banda == null && bloquesHoy.contains('finanzas'))
         KeyedSubtree(
           key: const ValueKey('hoy-entrenador-cero'),
           child: ItemCascada(
@@ -5350,16 +5266,17 @@ class _VistaHoyEntrenador extends StatelessWidget {
             ),
           ),
         ),
-      // 1.39: el Par Operativo del entrenador, tras su
-      // tarjeta (o tras el estado cero).
+      // E3-G (G-A): la rejilla de puertas del
+      // entrenador, tras su banda (o tras el estado
+      // cero).
       KeyedSubtree(
-        key: const ValueKey('hoy-par-operativo'),
+        key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
           indice: 3,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-            child: parOperativo,
+            child: puertas,
           ),
         ),
       ),

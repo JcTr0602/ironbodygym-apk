@@ -247,6 +247,16 @@ class BandejaPorDecidir extends StatefulWidget {
   /// exista solo si hay algo que decir.
   final ValueChanged<bool>? alCambiarContenido;
 
+  /// E3-G (G-A, 2026-11-27): avisa al contenedor el
+  /// TOTAL de decisiones pendientes verificadas (el
+  /// mismo totalPd del titular: locales + arqueos +
+  /// remotas verificadas), para que la cabecera del
+  /// bloque Acción de la principal («N cosas te
+  /// esperan») sume lo que de verdad espera la mano
+  /// sin duplicar la foto de la bandeja en Home. Solo
+  /// avisa en los cambios, como [alCambiarContenido].
+  final ValueChanged<int>? alCambiarConteo;
+
   /// 1.39 (Argón M1-02): canal Home→bandeja para ordenar
   /// una recarga. La bandeja vive anclada con GlobalKey y
   /// su State sobrevive toda la sesión: sin esta orden,
@@ -281,6 +291,7 @@ class BandejaPorDecidir extends StatefulWidget {
     this.cargarCatalogo,
     this.embebida = false,
     this.alCambiarContenido,
+    this.alCambiarConteo,
     this.refrescoTick = 0,
     this.alMutarArqueo,
     this.incidenciasSinVerificar = false,
@@ -311,6 +322,10 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
   // contenedor (alCambiarContenido), para avisar solo
   // en los cambios.
   bool _contenidoReportado = false;
+
+  // E3-G: último total reportado al contenedor
+  // (alCambiarConteo), con la misma disciplina.
+  int _conteoReportado = 0;
 
   @override
   void initState() {
@@ -819,6 +834,15 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       _contenidoReportado = hayContenido;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) reporte(hayContenido);
+      });
+    }
+    // E3-G: el total viaja al contenedor con la misma
+    // disciplina post-frame que el «hay contenido».
+    final reporteConteo = widget.alCambiarConteo;
+    if (reporteConteo != null && totalPd != _conteoReportado) {
+      _conteoReportado = totalPd;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) reporteConteo(totalPd);
       });
     }
     if (widget.embebida) {

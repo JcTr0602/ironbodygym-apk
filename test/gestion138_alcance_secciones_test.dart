@@ -359,19 +359,30 @@ void main() {
   });
 
   group('pie del Mostrador (P1-B2/B3)', () {
-    test('la puerta cierra con respiro inferior y sin '
-        'doble aire encima (fuente)', () {
+    test('la puerta vive en la rejilla, sin aire propio '
+        'encima ni debajo (fuente)', () {
+      // Reconciliación E3-G (dirección G-A aprobada por
+      // Jc el 2026-11-26): la puerta final con su
+      // acolchado propio (P1-B2/B3) se jubiló — la
+      // puerta es una celda de la rejilla de puertas y
+      // el aire lo manda la rejilla (su hueco) y el
+      // slot de la vista, no la celda.
       final fuente = File('lib/ui/home.dart').readAsStringSync();
       final pos =
           fuente.indexOf("ValueKey('home-todas-secciones')");
       expect(pos, greaterThan(-1));
+      final antes = fuente.substring(pos - 200, pos);
+      expect(antes.contains('_puertaRejilla('), isTrue,
+          reason: 'la puerta es una celda de la rejilla '
+              'de puertas de G-A');
       final trozo = fuente.substring(pos, pos + 800);
       expect(
           trozo.contains(
               'AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg'),
-          isTrue,
-          reason: 'encima manda el aire de 24 de las '
-              'secciones; debajo, el respiro lg (P1-B2)');
+          isFalse,
+          reason: 'la celda no lleva el acolchado de la '
+              'puerta final jubilada (P1-B2 queda '
+              'absorbido por la rejilla)');
     });
 
     testWidgets('la diana de 36 solo manda con shrinkWrap '
@@ -440,16 +451,23 @@ void main() {
   });
 
   group('contrato de fuente', () {
-    test('la puerta vive en el Mostrador, tras las secciones', () {
+    test('la puerta vive en el Mostrador, en la rejilla '
+        'de puertas', () {
+      // Reconciliación E3-G (dirección G-A aprobada por
+      // Jc el 2026-11-26): la puerta ya no es una
+      // tarjeta tras las secciones — es la última celda
+      // de la rejilla de puertas, que las vistas montan
+      // como último slot de la pila.
       final fuente = File('lib/ui/home.dart').readAsStringSync();
       final posSecciones = fuente.indexOf('..._seccionesMostrador(esDueno)');
       final posPuerta = fuente.indexOf("ValueKey('home-todas-secciones')");
       expect(posSecciones, greaterThan(-1),
           reason: 'el Mostrador sigue componiendo sus secciones');
       expect(posPuerta, greaterThan(posSecciones),
-          reason: 'la puerta «Todas las secciones» va tras las '
-              'secciones del Mostrador, al final de la principal');
-      expect(fuente.contains('PuertaTodasSecciones('), isTrue);
+          reason: 'la puerta «Todas las secciones» vive '
+              'en la rejilla que el Mostrador compone');
+      expect(fuente.contains('PuertaTodasSecciones('), isFalse,
+          reason: 'la tarjeta-puerta se jubiló en G-A');
       expect(fuente.contains('_ir(const IndiceSeccionesScreen())'),
           isTrue,
           reason: 'la puerta abre el índice con la navegación '

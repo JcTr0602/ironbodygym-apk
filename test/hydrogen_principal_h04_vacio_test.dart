@@ -29,18 +29,29 @@ void main() {
   group('H-04: textos que no se contradicen', () {
     test('el día en cero no se pinta con todo oculto',
         () {
-      expect(
-          home,
-          contains('_esDiaCeroDueno && !hayAccion && '
-              '_bloquesHoy.isNotEmpty'));
+      // E3-G: la condición vive en la variable local
+      // del bloque Acción fundido (misma conjunción de
+      // H-04: día cero, sin bloque de acción y con
+      // bloques visibles); se acota a su declaración
+      // porque la frase quedó envuelta en dos líneas.
+      final i = home.indexOf('final diaCero =');
+      final decl = home.substring(i, home.indexOf(';', i));
+      expect(decl, contains('_esDiaCeroDueno'));
+      expect(decl, contains('!hayBloque'));
+      expect(decl, contains('_bloquesHoy.isNotEmpty'));
     });
 
     test('el espejo de aire sigue la misma condición',
         () {
-      expect(
-          home,
-          contains('(_esDiaCeroDueno && '
-              '_bloquesHoy.isNotEmpty))'));
+      // E3-G: el espejo es _hayAlgoEnBloqueAccion y
+      // suma la misma condición del día en cero a lo
+      // que el bloque pinta (getter con cuerpo: se
+      // acota una ventana desde su firma).
+      final i = home.indexOf('bool get _hayAlgoEnBloqueAccion');
+      final espejo = home.substring(i, i + 800);
+      expect(espejo,
+          contains('_esDiaCeroDueno && _bloquesHoy.isNotEmpty'));
+      expect(espejo, contains('_bandejaTiene'));
     });
 
     test('el texto de vacío se condiciona al contenido '

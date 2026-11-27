@@ -49,40 +49,92 @@ void main() {
 
   group('Principal del dueño', () {
     testWidgets(
-        'DES-PR-05/06 · sin mes en cero no hay Zona 3, y '
-        'la puerta fina a las secciones está arriba',
-        (tester) async {
+        'DES-PR-05/06 · sin mes en cero no hay filas del '
+        'mes, y la puerta a las secciones vive en la '
+        'rejilla (G-A)', (tester) async {
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
       jornadaViewport(tester);
       await tester.pumpWidget(
           const MaterialApp(home: HomeScreen()));
-      await jornadaDrenar(tester, vueltas: 16);
-      // PR-05: BD vacía → mes en cero → la Zona 3 no
-      // se construye.
+      // Se espera a la vista viva (la rejilla solo se
+      // monta cuando _cargar aterriza) y a que las
+      // lecturas del mes se asienten: afirmar antes
+      // cazaba el estado «sin leer», que por M1-03a NO
+      // es un cero y sí monta la superficie.
+      await jornadaEsperar(
+          tester, find.byKey(const ValueKey('home-todas-secciones')));
+      await jornadaDrenar(tester, vueltas: 10);
+      // PR-05: BD vacía → las cifras LOCALES de hoy en
+      // cero no existen (ni cobrado ni por recoger) y
+      // las llaves de la Zona 3 jubilada tampoco.
+      expect(find.byKey(const ValueKey('hoy-dinero')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('hoy-por-recoger')),
+          findsNothing);
       expect(find.byKey(const ValueKey('hoy-pulso')),
           findsNothing);
       expect(find.byKey(const ValueKey('hoy-informe')),
           findsNothing);
-      // PR-06: la fila fina vive bajo la línea de
-      // contexto, sin bajar el Mostrador.
+      // La banda del mes: en este arnés el lote del mes
+      // lee null (no hay servidor), así que por M1-03a
+      // —un fallo de lectura NO es un cero— la banda
+      // puede existir SOLO con su fila honesta de «sin
+      // leer», jamás con cifras presentadas como
+      // frescas. (Paridad medida: sobre la base este
+      // mismo test caía porque «hoy-pulso» SÍ se
+      // montaba, por la misma causa; la ausencia total
+      // con cero VERIFICADO la fija el contrato de
+      // fuente de C4-02: slot anulable sin hueco.)
+      if (find
+          .byKey(const ValueKey('hoy-banda-dinero'))
+          .evaluate()
+          .isNotEmpty) {
+        final honesta = find
+                .text('No se pudo leer el conteo del mes')
+                .evaluate()
+                .isNotEmpty ||
+            find
+                .text('No se pudo leer el neto del mes')
+                .evaluate()
+                .isNotEmpty;
+        expect(honesta, isTrue,
+            reason: 'la banda en este arnés solo puede '
+                'ser la superficie «sin leer» de M1-03a');
+      }
+      // PR-06 (forma G-A): la puerta a las secciones es
+      // una celda de la rejilla de puertas — visible sin
+      // bajar al pie del Mostrador — y la fila fina fija
+      // duplicada está jubilada.
+      expect(
+          find.byKey(
+              const ValueKey('home-todas-secciones')),
+          findsOneWidget);
       expect(
           find.byKey(
               const ValueKey('home-todas-secciones-fija')),
-          findsOneWidget);
+          findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    test('DES-PR-04 · la etiqueta de la Zona 3 es «Tu mes»',
-        () {
+    test('DES-PR-04 · el mes vive en el pie de la banda, '
+        'sin rótulo numerado (G-A)', () {
+      // Reconciliación E3-G (dirección G-A aprobada por
+      // Jc el 2026-11-26, REDISENO_PRINCIPAL_MEDALLAS.md
+      // §3): la Zona 3 «Tu mes» se jubiló como bloque —
+      // sus dos filas son el pie de la banda «EL
+      // DINERO» y los rótulos numerados desaparecen.
       final fuente =
           File('lib/ui/home.dart').readAsStringSync();
-      expect(fuente.contains("_etiquetaZona('3 · Tu mes'"),
+      expect(fuente.contains("titulo: 'Pagaron el mes'"),
           isTrue);
+      expect(fuente.contains('_etiquetaZona('), isFalse);
       expect(
-          fuente.contains(
-              "_etiquetaZona('3 · Tu semana y tu mes'"),
-          isFalse);
+          fuente.contains("_etiquetaZona('3 · Tu mes'"),
+          isFalse,
+          reason: 'el rótulo numerado como LLAMADA murió '
+              '(la frase sobrevive solo en un comentario '
+              'que documenta su jubilación)');
     });
 
     test('DES-PR-08 · el resumen de Auditoría ya no cuenta '

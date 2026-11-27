@@ -236,15 +236,22 @@ void main() {
 
   test('E1-G3 (fuente): la celda «A entregar» de '
       '«Mi Turno Hoy» es tocable y abre su detalle', () {
+    // Reconciliación E3-G (dirección G-A aprobada por
+    // Jc el 2026-11-26): la tarjeta del entrenador es
+    // la banda grafito y su celda tocable es la de la
+    // banda (_datoBandaTappable, heredera de
+    // _datoFinancieroTappable); el contrato —celda
+    // tocable al detalle del propio pendiente— es el
+    // mismo.
     final home = File('lib/ui/home.dart').readAsStringSync();
-    // La tarjeta del entrenador existe con su título.
+    // La banda del entrenador existe con su título.
     expect(home.contains("Text('Mi Turno Hoy'"), isTrue);
     // Su celda «A entregar» es la variante TAPPABLE (no
     // la informativa): navega al detalle completo del
     // pendiente del propio entrenador.
     expect(
-        home.contains('_datoFinancieroTappable('), isTrue);
-    final i = home.indexOf('_datoFinancieroTappable(');
+        home.contains('_datoBandaTappable('), isTrue);
+    final i = home.indexOf('_datoBandaTappable(');
     final tramo = home.substring(i, i + 2600);
     expect(tramo.contains("'A entregar'"), isTrue);
     expect(
