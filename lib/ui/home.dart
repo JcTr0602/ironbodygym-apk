@@ -2656,63 +2656,19 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ),
-      // DES-PR-06 (aprobada por Jc 2026-11-21): la
-      // puerta a «Todas las secciones» sube a un sitio
-      // fijo y corto — una fila fina bajo la línea de
-      // contexto, junto a «Personalizar mi día» — sin
-      // tener que bajar todo el Mostrador para consultar
-      // algo sin pendientes (p. ej. Cumpleaños). La
-      // tarjeta del final se conserva.
-      if (esDueno && !(_cargando && _lastFetch == null))
-        KeyedSubtree(
-          key: const ValueKey('home-todas-secciones-fija'),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
-            child: PuertaTodasSeccionesFina(
-                onTap: () => _ir(const IndiceSeccionesScreen())),
-          ),
-        ),
+      // E3-G (G-A): la puerta «Todas las secciones»
+      // deja de vivir DOS veces en la pila (la fila
+      // fina fija de DES-PR-06 bajo la línea de
+      // contexto y la tarjeta del final del scroll):
+      // es una celda de la rejilla de puertas, dentro
+      // de las secciones de cada rol, con su llave de
+      // siempre ('home-todas-secciones'). La puerta
+      // duplicada muere — era uno de los síntomas del
+      // «parche sobre parche» del diagnóstico E3. La
+      // puerta «Datos para transferir» (CAMPO-G16) es
+      // la otra celda histórica de la rejilla, con su
+      // llave conservada ('home-datos-transferir').
       ..._seccionesMostrador(esDueno),
-      // 1.39 (principal nueva): la puerta «Datos para
-      // transferir» (CAMPO-G16, para TODOS los roles)
-      // ya no vive suelta al final del Mostrador: es la
-      // celda derecha del Par Operativo, dentro de las
-      // secciones de cada rol (ver _parOperativo) —
-      // siempre visible junto a «Turnos de hoy», sin
-      // bajar hasta el fondo. Su key
-      // 'home-datos-transferir' se conserva en la celda.
-      // 1.38 (alcance de secciones): la puerta
-      // permanente al índice completo «Todas las
-      // secciones», al final del Mostrador del dueño.
-      // Es la única puerta de CONSULTA de la principal
-      // que no depende de un conteo pendiente: las
-      // zonas de arriba existen solo si hay algo que
-      // atender, y el catálogo consultable vivía tras
-      // el «Panel clásico» o tecleando en la Lupa (Jc
-      // en campo, 2026-11-20: sin forma de consultar
-      // ni los cumpleaños). Solo dueño, como el Panel
-      // del que sale el catálogo; en la primera carga
-      // (esqueleto) no se monta, como el resto de
-      // secciones.
-      if (esDueno && !(_cargando && _lastFetch == null))
-        KeyedSubtree(
-          key: const ValueKey('home-todas-secciones'),
-          child: Padding(
-            // ARGON-138 P1-B2: el espaciado estaba
-            // invertido — encima de la tarjeta se
-            // sumaban el aire de 24 de las secciones y
-            // el md propio (36 dp de hueco) y debajo no
-            // había nada: la tarjeta quedaba pegada al
-            // Dock. Encima manda el aire de las
-            // secciones (24, como en el resto del pie);
-            // debajo, el respiro lg de la casa.
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
-            child: PuertaTodasSecciones(
-                onTap: () => _ir(const IndiceSeccionesScreen())),
-          ),
-        ),
     ];
     return Column(
       children: [
@@ -2967,9 +2923,8 @@ class _HomeScreenState extends State<HomeScreen>
         // deja los 12 dp muertos que dejaba el Padding
         // incondicional.
         accionVisible: _hayAlgoEnBloqueAccion,
-        // 1.39: el Par Operativo (Turnos de hoy | Datos
-        // para transferir), siempre visible.
-        parOperativo: _parOperativo(),
+        // E3-G (G-A): la rejilla de puertas del dueño.
+        puertas: _rejillaPuertas(esDueno: true),
         onPersonalizar: _personalizarEstacion,
         // 1.39 (H-04): la foto de la bandeja para que el
         // texto de vacío no afirme una visibilidad falsa.
@@ -2984,11 +2939,10 @@ class _HomeScreenState extends State<HomeScreen>
       // estado cero honesto con «Turnos de hoy».
       finanzas: _miTurnoEnCero ? null : _tarjetaFinanciera(),
       alertas: _tiraAlertas(),
-      // 1.39: el Par Operativo también es del
-      // entrenador (Turnos de hoy | Datos para
-      // transferir); en su estado cero la vista lo
-      // pinta dentro de la tarjeta honesta.
-      parOperativo: _parOperativo(),
+      // E3-G (G-A): la rejilla de puertas también es
+      // del entrenador (Turnos hoy | Datos para
+      // transferir).
+      puertas: _rejillaPuertas(esDueno: false),
       onPersonalizar: _personalizarEstacion,
       onTurnosHoy: () => _ir(const HubTurnosScreen()),
     ).secciones();
@@ -2996,79 +2950,117 @@ class _HomeScreenState extends State<HomeScreen>
 
 
 
-  /// 1.39 (principal nueva, híbrido): el PAR OPERATIVO —
-  /// las dos puertas de trabajo diario del mostrador en
-  /// una sola tarjeta dividida por un filete: «Turnos de
-  /// hoy» (el hub de turnos) y «Datos para transferir»
-  /// (CAMPO-G16: el acceso directo del staff a las
-  /// tarjetas, que hasta la 1.38 vivía suelto al final
-  /// del scroll). Siempre visible para ambos roles; sin
-  /// tarjetas configuradas, la celda de datos no existe
-  /// y «Turnos de hoy» ocupa el ancho entero (cero
-  /// huecos, R4). Las keys de ambas puertas se conservan
-  /// de la 1.38 ('hoy-turnos' y 'home-datos-transferir').
-  Widget _parOperativo() {
+  /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
+  /// el BLOQUE PUERTAS — el Par Operativo sube a
+  /// tarjeta de puertas con rejilla 2×2 y absorbe las
+  /// dos puertas que faltaban para que cada destino
+  /// viva UNA sola vez en la principal: «Panel del
+  /// negocio» y «Todas las secciones». Mueren las dos
+  /// copias de «Todas las secciones» (la fila fina
+  /// fija bajo la línea de contexto, DES-PR-06, y la
+  /// tarjeta del final del scroll): la puerta es la
+  /// celda de la rejilla, con su llave de siempre
+  /// ('home-todas-secciones'). Dueño: Turnos hoy ·
+  /// Datos para transferir · Panel del negocio ·
+  /// Todas las secciones. Entrenador: Turnos hoy ·
+  /// Datos para transferir (su gramática de G-A). Sin
+  /// tarjetas configuradas, la celda de datos no
+  /// existe y la celda impar se expande al ancho
+  /// entero (cero huecos, R4). Las llaves 'hoy-turnos'
+  /// y 'home-datos-transferir' se conservan en sus
+  /// celdas.
+  Widget _rejillaPuertas({required bool esDueno}) {
     final hayDatos = hayDatosTransferencia(
         _datosTransferencia['bandec'] ?? '',
         _datosTransferencia['bpa'] ?? '');
-    return Tarjeta(
-      padding: EdgeInsets.zero,
-      // IntrinsicHeight: el Row con stretch vive dentro
-      // del ListView del Mostrador (alto sin cota) —
-      // sin la cota intrínseca el layout revienta.
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: _celdaParOperativo(
-                key: const ValueKey('hoy-turnos'),
-                icono: Icons.schedule_rounded,
-                etiqueta: 'Turnos de hoy',
-                onTap: () => _ir(const HubTurnosScreen()),
-              ),
-            ),
-            if (hayDatos) ...[
-              Container(width: 1, color: AppColores.borde(context)),
-              Expanded(
-                child: _celdaParOperativo(
-                  key: const ValueKey('home-datos-transferir'),
-                  icono: Icons.account_balance_rounded,
-                  etiqueta: 'Datos para transferir',
-                  onTap: _mostrarDatosTransferir,
-                ),
-              ),
-            ],
-          ],
+    final puertas = <Widget>[
+      _puertaRejilla(
+        key: const ValueKey('hoy-turnos'),
+        icono: Icons.schedule_rounded,
+        etiqueta: 'Turnos de hoy',
+        onTap: () => _ir(const HubTurnosScreen()),
+      ),
+      if (hayDatos)
+        _puertaRejilla(
+          key: const ValueKey('home-datos-transferir'),
+          icono: Icons.account_balance_rounded,
+          etiqueta: 'Datos para transferir',
+          onTap: _mostrarDatosTransferir,
         ),
+      if (esDueno)
+        _puertaRejilla(
+          key: const ValueKey('hoy-panel-negocio'),
+          icono: Icons.dashboard_rounded,
+          etiqueta: 'Panel del negocio',
+          onTap: () => _ir(const DashboardScreen()),
+        ),
+      if (esDueno)
+        _puertaRejilla(
+          key: const ValueKey('home-todas-secciones'),
+          icono: Icons.grid_view_rounded,
+          etiqueta: 'Todas las secciones',
+          onTap: () => _ir(const IndiceSeccionesScreen()),
+        ),
+    ];
+    return Tarjeta(
+      key: const ValueKey('hoy-puertas'),
+      padding: const EdgeInsets.all(AppEspacio.sm),
+      child: Column(
+        children: [
+          for (var f = 0; f < puertas.length; f += 2) ...[
+            if (f > 0) const SizedBox(height: AppEspacio.sm),
+            // IntrinsicHeight: el Row con stretch vive
+            // dentro del ListView del Mostrador (alto
+            // sin cota) — sin la cota intrínseca el
+            // layout revienta, como en el Par Operativo.
+            if (f + 1 < puertas.length)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: puertas[f]),
+                    const SizedBox(width: AppEspacio.sm),
+                    Expanded(child: puertas[f + 1]),
+                  ],
+                ),
+              )
+            else
+              puertas[f],
+          ],
+        ],
       ),
     );
   }
 
-  Widget _celdaParOperativo({
-    required Key key,
+  /// Una puerta de la rejilla: icono de marca arriba y
+  /// rótulo debajo, centrados — la forma de «puerta» de
+  /// G-A, distinta de la superficie de acción y de la
+  /// banda de dinero. La celda entera es el toque
+  /// (suelo táctil de la casa sobrado: la celda mide
+  /// ~76 dp de alto).
+  Widget _puertaRejilla({
+    Key? key,
     required IconData icono,
     required String etiqueta,
     required VoidCallback onTap,
   }) {
     return InkWell(
       key: key,
+      borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.md),
-        child: Row(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.sm, vertical: AppEspacio.md),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icono, size: 20, color: AppColores.naranja),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(etiqueta,
-                  style: AppTexto.cuerpo
-                      .copyWith(fontWeight: FontWeight.w600),
-                  maxLines: 2),
-            ),
-            Icon(Icons.chevron_right_rounded,
-                size: 18,
-                color: AppColores.textoSecundario(context)),
+            Icon(icono, size: 26, color: AppColores.naranja),
+            const SizedBox(height: AppEspacio.xs),
+            Text(etiqueta,
+                textAlign: TextAlign.center,
+                style: AppTexto.cuerpo
+                    .copyWith(fontWeight: FontWeight.w600),
+                maxLines: 2),
           ],
         ),
       ),
@@ -5073,11 +5065,11 @@ class _VistaHoyDueno extends StatelessWidget {
   // sigue montada e invisible dentro: es quien reporta
   // cuando aparece algo).
   final bool accionVisible;
-  // 1.39: el Par Operativo (Turnos de hoy | Datos para
-  // transferir), siempre visible entre la acción y el
-  // mes. No lo gobierna ningún bloque: es puerta
-  // permanente, como el cierre.
-  final Widget parOperativo;
+  // E3-G (G-A): la rejilla de puertas, siempre
+  // visible en tercera posición. No la gobierna
+  // ningún bloque: es puerta permanente, como el
+  // cierre.
+  final Widget puertas;
   final VoidCallback onPersonalizar;
   // 1.39 (Hydrogen H-04, adjudicado): ¿la bandeja «Por
   // Decidir» tiene contenido? El texto de vacío de la
@@ -5092,7 +5084,7 @@ class _VistaHoyDueno extends StatelessWidget {
     required this.dinero,
     required this.accion,
     required this.accionVisible,
-    required this.parOperativo,
+    required this.puertas,
     required this.onPersonalizar,
     required this.porDecidirTiene,
   });
@@ -5143,17 +5135,17 @@ class _VistaHoyDueno extends StatelessWidget {
             ),
           ),
         ),
-      // 1.39: el Par Operativo, entre la acción y el
-      // mes — las dos puertas de trabajo diario del
-      // mostrador, siempre a la vista.
+      // E3-G (G-A): la rejilla de puertas, tercera —
+      // visible sin bajar en un día normal, con cada
+      // destino una sola vez.
       KeyedSubtree(
-        key: const ValueKey('hoy-par-operativo'),
+        key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
           indice: 2,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-            child: parOperativo,
+            child: puertas,
           ),
         ),
       ),
@@ -5223,10 +5215,10 @@ class _VistaHoyEntrenador extends StatelessWidget {
   // nada que atender): la sección no existe.
   final Widget? finanzas;
   final Widget alertas;
-  // 1.39: el Par Operativo (Turnos de hoy | Datos para
-  // transferir), siempre visible tras la tarjeta del
-  // turno (o tras el estado cero honesto).
-  final Widget parOperativo;
+  // E3-G (G-A): la rejilla de puertas, siempre
+  // visible tras la banda del turno (o tras el estado
+  // cero honesto).
+  final Widget puertas;
   final VoidCallback onPersonalizar;
   // 1.37 (HOME-D12): la puerta a Turnos del estado cero.
   // 1.39: la conserva el Par Operativo (su celda
@@ -5238,7 +5230,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
     required this.bloquesHoy,
     required this.finanzas,
     required this.alertas,
-    required this.parOperativo,
+    required this.puertas,
     required this.onPersonalizar,
     required this.onTurnosHoy,
   });
@@ -5302,16 +5294,17 @@ class _VistaHoyEntrenador extends StatelessWidget {
             ),
           ),
         ),
-      // 1.39: el Par Operativo del entrenador, tras su
-      // tarjeta (o tras el estado cero).
+      // E3-G (G-A): la rejilla de puertas del
+      // entrenador, tras su banda (o tras el estado
+      // cero).
       KeyedSubtree(
-        key: const ValueKey('hoy-par-operativo'),
+        key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
           indice: 3,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-            child: parOperativo,
+            child: puertas,
           ),
         ),
       ),
