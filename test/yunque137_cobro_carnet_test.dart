@@ -437,10 +437,12 @@ void main() {
         theme: ThemeData(fontFamily: 'Roboto'),
         home: FichaScreen(clienteId: id),
       ));
-      await jornadaEsperar(tester, find.text('Editar'));
-      await tester.scrollUntilVisible(find.text('Editar'), 120,
+      // E3-F: Editar es el icono de la cabecera.
+      final editarCabecera = find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.edit_rounded));
+      await jornadaEsperar(tester, editarCabecera);
+      await tester.scrollUntilVisible(editarCabecera, 120,
           scrollable: find.byType(Scrollable).first);
-      await tester.tap(find.text('Editar'));
+      await tester.tap(editarCabecera);
       await jornadaEsperar(tester, find.text('Editar cliente'));
     }
 

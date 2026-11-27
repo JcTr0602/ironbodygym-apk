@@ -48,9 +48,11 @@ Future<void> _sembrarLegado() async {
 }
 
 Future<void> _abrirEdicion(WidgetTester tester, ContadorToques toques) async {
-  await jornadaEsperar(tester, find.text('Editar'));
-  await toques.scrollHasta(tester, find.text('Editar'));
-  await toques.tap(tester, find.text('Editar'));
+  // E3-F: Editar es el icono de la cabecera (AppBar).
+  final editarCabecera = find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.edit_rounded));
+  await jornadaEsperar(tester, editarCabecera);
+  await toques.scrollHasta(tester, editarCabecera);
+  await toques.tap(tester, editarCabecera);
   // Sin pumpAndSettle: la ficha trae animación continua
   // (indicador de sync) y el settle nunca llega; manda
   // el drenaje del arnés.

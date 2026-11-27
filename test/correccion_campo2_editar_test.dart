@@ -151,7 +151,8 @@ void main() {
       home: const FichaScreen(clienteId: 501),
     ));
     await _drenar(tester);
-    await tester.tap(find.text('Editar'));
+    // E3-F: Editar es el icono de la cabecera.
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.edit_rounded)));
     await _drenar(tester, vueltas: 8, ms: 60);
     expect(find.byType(DialogoApp), findsOneWidget);
     expect(find.text('Editar cliente'), findsOneWidget);
