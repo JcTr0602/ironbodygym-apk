@@ -13515,7 +13515,31 @@ class LocalDb {
   /// en la cola, visible y reintentando por su carril; la
   /// exención se anota en bitácora desde las puertas
   /// (`sync/puerta_ops_exenta`, ver [opsExentasPuerta]).
-  Future<int> countPendingOpsNoFoto() async {
+  Future<int> countPendingOpsNoFoto() =>
+      _countPendingOpsNoFoto(incluirEnviadas: true);
+
+  /// FOTO-IMPL-3 (adjudicación del frente Fotos, §1(d)): el
+  /// conteo de la PUERTA DE FOTOS. Igual que
+  /// [countPendingOpsNoFoto] pero SIN contar las ops en
+  /// 'enviada': 'enviada' significa que el servidor YA recibió
+  /// la op (se marca solo tras el 200/201/204/409 del POST a
+  /// sync_ops) — ya no ocupa la red del teléfono, solo espera
+  /// la aplicación del puente y su confirmación. Contarla
+  /// frenaba las fotos por trabajo que ya no compite por el
+  /// ancho de banda. 'pendiente' y 'error' no exenta SIGUEN
+  /// bloqueando, como siempre.
+  ///
+  /// Alcance: este conteo lo usan la puerta de fotos_cola y la
+  /// sonda por chunk de las subidas de fotos. Los demás
+  /// consumidores del conteo histórico (puerta de
+  /// comprobantes, worker de fotos de incidencias) conservan
+  /// [countPendingOpsNoFoto] sin tocar: la adjudicación juzgó
+  /// la puerta de fotos, no las suyas.
+  Future<int> countPendingOpsBloqueantesFoto() =>
+      _countPendingOpsNoFoto(incluirEnviadas: false);
+
+  Future<int> _countPendingOpsNoFoto(
+      {required bool incluirEnviadas}) async {
     final d = await db;
     // 1.32 (O2F2S, adjudicación F-11): las puertas de fotos y
     // comprobantes (Regla de Hierro) solo se cierran por MIS
@@ -13532,8 +13556,11 @@ class LocalDb {
         ? ' AND (user_id IS NULL OR user_id = ?)'
         : '';
     final argsPropia = uidActivo != null ? [uidActivo] : const [];
+    final estados = incluirEnviadas
+        ? "('pendiente', 'enviada')"
+        : "('pendiente')";
     final r = await d.rawQuery(
-        "SELECT COUNT(*) c FROM ops_queue WHERE estado IN ('pendiente', 'enviada') "
+        "SELECT COUNT(*) c FROM ops_queue WHERE estado IN $estados "
         "AND tipo NOT IN ('foto', 'foto_suplemento')$filtroPropia",
         argsPropia);
     var n = (r.first['c'] as int?) ?? 0;

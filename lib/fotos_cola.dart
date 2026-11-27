@@ -765,14 +765,33 @@ class FotosColaService {
       // clientes) son sagradas y nunca compiten con fotos por ancho de
       // banda. Se verifica al inicio de CADA iteración (no solo al
       // entrar): si el entrenador registra algo a mitad del lote, el
-      // loop cede la red de inmediato. Incluye 'enviada': el push está
-      // usando la red en este momento.
+      // loop cede la red de inmediato.
+      // FOTO-IMPL-3 (adjudicación §1(d)): el conteo de esta
+      // puerta YA NO incluye las ops en 'enviada'. El criterio
+      // anterior («incluye 'enviada': el push está usando la red
+      // en este momento») era cierto del ciclo compartido, pero
+      // no de la red: 'enviada' se marca SOLO tras la respuesta
+      // de éxito del POST a sync_ops — la fila ya está en el
+      // servidor y lo que espera (aplicación del puente y
+      // confirmación) son sondeos ligeros, no subida del
+      // teléfono. El coste de la prudencia vieja era el medido
+      // en el informe 139: fotos esperando a que el puente
+      // confirmara ops que ya no ocupaban el teléfono.
+      // La guarda que hace segura la corrección: la sonda se
+      // reevalúa al inicio de cada iteración y ANTES DE CADA
+      // CHUNK (debePausarPorCobro en _subirUna); si una
+      // 'enviada' se degrada a 'pendiente' — camino que existe
+      // cuando el servidor resulta no conocerla — la foto
+      // pausa a más tardar en el siguiente chunk: el solape
+      // máximo es 1 chunk (≤128 KB), no una subida entera.
+      // 'pendiente' y 'error' no exenta SIGUEN bloqueando.
       // Las ops 'foto'/'foto_suplemento' se EXCLUYEN del conteo: las
       // genera el propio despachador al vincular variantes; contarlas
       // auto-saboteaba la regla (la propia foto reiniciaba la holgura
       // y bloqueaba la cola para siempre). Tampoco reinician
       // _opsVaciaDesde: no son trabajo transaccional del usuario.
-      final opsPendientes = await LocalDb.instance.countPendingOpsNoFoto();
+      final opsPendientes =
+          await LocalDb.instance.countPendingOpsBloqueantesFoto();
       if (opsPendientes > 0) {
         await _guardarOpsVaciaDesde(null); // vuelve a haber trabajo: la holgura se reinicia
         AppLog.aviso('fotos', 'pausa_qos',
@@ -1064,7 +1083,31 @@ class FotosColaService {
                 'op padre rechazada por el servidor');
             continue;
           }
+          // FOTO-IMPL-3 (adjudicación §1, residuo válido del
+          // Atajo 1 de Neon): RESOLUCIÓN ANTICIPADA de ids.
+          // Hasta ahora, con el padre en ops_queue pero aún no
+          // 'aplicada', la foto se difería a ciegas — la
+          // consulta al servidor (clienteDeOp/suplementoDeOp)
+          // solo ocurría cuando el padre NO estaba en
+          // ops_queue (rama B-17 de arriba). Pero el puente
+          // puede haber aplicado ya la inscripción en el
+          // servidor aunque la confirmación local aún no haya
+          // bajado: si la resolución trae un id, la entidad YA
+          // existe en el servidor y la foto sigue al reclamo
+          // (y _subirUna resuelve los ids por la misma vía)
+          // en vez de esperar otro ciclo. Sin evidencia, manda
+          // el diferimiento de siempre. SP-01 y el Network
+          // Lock quedan intactos: la foto solo avanza cuando
+          // el servidor confirma que la entidad existe.
+          var padreResueltoEnServidor = false;
           if (estadoPadre != 'aplicada') {
+            final rcA =
+                await SyncEngine.instance.clienteDeOp(fotoOpUuid);
+            final rsA =
+                await SyncEngine.instance.suplementoDeOp(fotoOpUuid);
+            padreResueltoEnServidor = rcA.id != null || rsA.id != null;
+          }
+          if (estadoPadre != 'aplicada' && !padreResueltoEnServidor) {
             // 1.39 (fotos-inscripción, T1): el diferimiento
             // de +2 min se mantiene, pero ya NO es eterno:
             // el barrido _vencerCandadosInscripcion, al
@@ -1123,7 +1166,9 @@ class FotosColaService {
             );
             continue;
           }
-          // 'aplicada': la entidad ya existe en el servidor; seguir.
+          // 'aplicada', o resuelta contra el servidor por la
+          // resolución anticipada de FOTO-IMPL-3: la entidad
+          // ya existe en el servidor; seguir.
         }
       } // fin if (fotoOpUuid != null)
       final id = f['id'] as int;
@@ -1136,8 +1181,9 @@ class FotosColaService {
       // original dentro del ciclo, sin tocar su fila (la
       // Regla de Hierro manda sobre la rapidez).
       if (viaInmediata) {
+        // FOTO-IMPL-3: la misma puerta de fotos (sin 'enviada').
         final opsAhora =
-            await LocalDb.instance.countPendingOpsNoFoto();
+            await LocalDb.instance.countPendingOpsBloqueantesFoto();
         if (opsAhora > 0) {
           originalesDiferidasEsteCiclo.add(id);
           AppLog.aviso('fotos', 'original_diferida_qos',
@@ -1792,9 +1838,14 @@ class FotosColaService {
         claveTusOffset: claveTusOffset,
         // Argón (sync adaptativa, paso 3): antes de cada chunk,
         // si entró trabajo transaccional, pausar (el cobro manda).
+        // FOTO-IMPL-3: la sonda usa el conteo de la puerta de
+        // fotos (sin 'enviada'); es la guarda de la corrección
+        // de §1(d): si una 'enviada' se degrada a 'pendiente'
+        // a mitad de subida, esta sonda frena la foto en el
+        // siguiente chunk.
         debePausarPorCobro: () async =>
             leasePerdido ||
-            await LocalDb.instance.countPendingOpsNoFoto() > 0,
+            await LocalDb.instance.countPendingOpsBloqueantesFoto() > 0,
       );
       if (tipo == 'display' && res.estado != EstadoSubida.pausadaPorQos) {
         // Una pausa no es una muestra de velocidad (ni rápida ni
@@ -2474,8 +2525,11 @@ class FotosColaService {
     // inmediata — y debe contar aquí: si no, el Foreground
     // Service se apaga tras la 'display' y la original
     // pequeña espera dormida al siguiente ciclo.
+    // FOTO-IMPL-3: contarPendientes decide si hay fotos
+    // reclamables; usa el conteo de la puerta de fotos (sin
+    // 'enviada'), coherente con el reclamo real de procesarCola.
     final opsPendientesNoFoto =
-        await LocalDb.instance.countPendingOpsNoFoto();
+        await LocalDb.instance.countPendingOpsBloqueantesFoto();
     final excepcionPequena = !puedeOriginal && opsPendientesNoFoto == 0
         ? " OR (tamano_bytes > 0 AND tamano_bytes <= 524288)"
         : '';

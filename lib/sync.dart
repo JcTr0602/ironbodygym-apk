@@ -2088,6 +2088,12 @@ class SyncEngine {
   static const duracionBarridoDiferido1 = Duration(seconds: 25);
   static const duracionBarridoDiferido2 = Duration(seconds: 65);
 
+  /// FOTO-IMPL-3: esperas del sondeo corto de confirmación de
+  /// las ops de foto tras el segundo _uploadOps (2 comprobaciones
+  /// dentro de los 2–5 s siguientes a la subida de la op).
+  static const duracionSondeoFoto1 = Duration(seconds: 2);
+  static const duracionSondeoFoto2 = Duration(seconds: 3);
+
   /// 1.39 (Fluidez E-3, adjudicación Neon F-G2): un push en
   /// segundo plano que rebota contra el candado ya no se
   /// pierde. Si el candado es de ESTE isolate, la bandera se
@@ -5043,6 +5049,36 @@ class SyncEngine {
         final resPush2 = await _uploadOps(forzar: forzar, corte: corte);
         totalOps += resPush2.aplicadas;
         uuidsPush.addAll(resPush2.uuids);
+      }
+      // FOTO-IMPL-3 (adjudicación §1(d), Atajo 2b de Neon):
+      // SONDEO CORTO de confirmación de las ops de foto. La op
+      // 'foto'/'foto_suplemento' que la display encoló al
+      // vincular salió en el segundo _uploadOps, pero su
+      // confirmación («aplicada») normalmente se enteraba en
+      // el barrido del ciclo SIGUIENTE: la foto quedaba
+      // «confirmando» minutos. Si quedan ops de foto en
+      // 'enviada', se comprueba 2 veces en los 2–5 s
+      // siguientes si el puente ya las aplicó (el mismo
+      // _syncOpStatus del barrido, en lote). Si no quedan, el
+      // sondeo no cuesta ni un viaje.
+      if (!abortadoPush) {
+        try {
+          if (await _hayOpsFotoEnviadas()) {
+            for (final espera in const [
+              duracionSondeoFoto1,
+              duracionSondeoFoto2,
+            ]) {
+              await Future.delayed(espera);
+              await _syncOpStatus();
+              if (!await _hayOpsFotoEnviadas()) break;
+            }
+          }
+        } catch (e) {
+          // El sondeo es una aceleración, no una condición del
+          // push: su fallo no tumba el ciclo (la confirmación
+          // llega por el barrido de siempre).
+          AppLog.error('sync', 'sondeo_foto_fallo', d: '$e');
+        }
       }
       // 1.24.2 (auditoría sync M1-F3): last_push_ok SOLO si el
       // push no fue un fallo total (había trabajo, no se aplicó
@@ -12263,6 +12299,17 @@ class SyncEngine {
   /// llamada, N+1, y nunca guardaba resultado_servidor. Ahora reutiliza
   /// _resultadosOpsBatch + _aplicarEstadoServidor (igual que el paso 3 de
   /// _uploadOps): un solo viaje por lote y captura del resultado.
+  /// FOTO-IMPL-3: ¿queda alguna op de foto ('foto' o
+  /// 'foto_suplemento') en 'enviada', esperando confirmación
+  /// del servidor? Es la condición del sondeo corto tras el
+  /// segundo _uploadOps: sin ops de foto en vuelo, el sondeo
+  /// no se arma.
+  Future<bool> _hayOpsFotoEnviadas() async {
+    final enviadas = await _db.opsByEstado('enviada');
+    return enviadas.any((o) =>
+        o['tipo'] == 'foto' || o['tipo'] == 'foto_suplemento');
+  }
+
   Future<void> _syncOpStatus() async {
     try {
       final enviadas = await _db.opsByEstado('enviada');
@@ -12309,8 +12356,11 @@ class SyncEngine {
       bytes: comprimida,
       claveTusLoc: 'tus_loc_${opUuid}_supl',
       claveTusOffset: 'tus_offset_${opUuid}_supl',
+      // FOTO-IMPL-3: la sonda por chunk de una subida de foto
+      // usa el conteo de la puerta de fotos (sin 'enviada',
+      // adjudicación §1(d)), igual que en fotos_cola.
       debePausarPorCobro: () async =>
-          await _db.countPendingOpsNoFoto() > 0,
+          await _db.countPendingOpsBloqueantesFoto() > 0,
     );
     if (res.estado == EstadoSubida.subida) return path;
     // Argón P1#2 (adaptado, 2026-10-29): el fallback PUT monolítico
@@ -12323,7 +12373,7 @@ class SyncEngine {
     try {
       final ok = await _subirFotoSimple(path, comprimida,
           debePausarPorCobro: () async =>
-              await _db.countPendingOpsNoFoto() > 0);
+              await _db.countPendingOpsBloqueantesFoto() > 0);
       return ok ? path : null;
     } on _PausaQosSimple {
       // Yunque R3-M3-3: pausa en el PUT de respaldo: null
