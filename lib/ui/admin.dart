@@ -307,6 +307,14 @@ class _AdminScreenState extends State<AdminScreen> {
   int _reportesComunidadNuevos = 0;
   int _reportesComunidadGen = 0;
 
+  // 1.40 (Papelera, pieza 11): clientes inactivos en la
+  // Papelera, contados desde el espejo local para la
+  // insignia de su tarjeta (mismo patrón que los vales
+  // de Premios: conteo en segundo plano y refresco al
+  // volver). Con cero inactivos la insignia NO se pinta.
+  int _inactivosPapelera = 0;
+  int _papeleraGen = 0;
+
   // 1.28 (M5-B1): la foto de cifras de la visita anterior
   // pinta AL INSTANTE al abrir mientras la carga real
   // refresca en segundo plano; _cargaFrescaLista evita
@@ -662,6 +670,7 @@ class _AdminScreenState extends State<AdminScreen> {
     // plano (su RPC no retrasa el pintado).
     unawaited(_guardarCachePanel());
     unawaited(_cargarValesPremios());
+    unawaited(_cargarConteoPapelera());
     unawaited(_cargarReportesComunidad());
   }
 
@@ -860,6 +869,7 @@ class _AdminScreenState extends State<AdminScreen> {
     // de Premios pudo resolver alguno por el camino).
     unawaited(_guardarCachePanel());
     unawaited(_cargarValesPremios());
+    unawaited(_cargarConteoPapelera());
     unawaited(_cargarReportesComunidad());
   }
 
@@ -887,6 +897,24 @@ class _AdminScreenState extends State<AdminScreen> {
         _valesError = true;
       }
     });
+  }
+
+  /// 1.40 (Papelera, pieza 11): cuenta los inactivos de
+  /// la Papelera desde el espejo local (clientesInactivos,
+  /// la misma fuente que alimenta la pantalla). Un fallo
+  /// NO pone el contador a 0: conserva el último conteo
+  /// bueno, como el de vales.
+  Future<void> _cargarConteoPapelera() async {
+    final gen = ++_papeleraGen;
+    List<Map<String, dynamic>> lista;
+    try {
+      lista = await clientesInactivos();
+    } catch (e) {
+      AppLog.error('ui', 'conteo_papelera_fallo', d: '$e');
+      return;
+    }
+    if (!mounted || gen != _papeleraGen) return;
+    setState(() => _inactivosPapelera = lista.length);
   }
 
   /// 1.29 (Comunidad C3): el conteo de reportes
@@ -3247,8 +3275,15 @@ class _AdminScreenState extends State<AdminScreen> {
         'Papelera',
         // 1.25 T121 (F5-25): la pantalla trata de INACTIVOS
         // recuperables, no de eliminados: el título lo dice.
-        'Inactivos y papelera',
+        // 1.40 (pieza 11): con inactivos, el resumen lleva
+        // el conteo, como la tarjeta de Premios con sus vales.
+        _inactivosPapelera > 0
+            ? (_inactivosPapelera == 1
+                ? '1 inactivo en la papelera'
+                : '$_inactivosPapelera inactivos en la papelera')
+            : 'Inactivos y papelera',
         () => _ir(const PapeleraScreen()),
+        conteoInsignia: _inactivosPapelera,
       ),
       _tarjetaFlujo(
         Icons.home_rounded,
@@ -3703,8 +3738,13 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   /// Tarjeta de flujo: badge + título + una línea de resumen.
+  /// 1.40 (Papelera, pieza 11): [conteoInsignia] > 0 pinta la
+  /// insignia numérica de la casa (BadgeModuloPanel) junto a
+  /// la flecha; con 0 no se pinta nada (los contadores en
+  /// cero no aparecen).
   Widget _tarjetaFlujo(
-      IconData icono, String titulo, String resumen, VoidCallback onTap) {
+      IconData icono, String titulo, String resumen, VoidCallback onTap,
+      {int conteoInsignia = 0}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: Tarjeta(
@@ -3728,6 +3768,12 @@ class _AdminScreenState extends State<AdminScreen> {
                 ],
               ),
             ),
+            if (conteoInsignia > 0) ...[
+              BadgeModuloPanel(
+                  key: const ValueKey('insignia-conteo-tarjeta'),
+                  valor: conteoInsignia),
+              const SizedBox(width: 8),
+            ],
             Icon(Icons.chevron_right_rounded,
                 color: AppColores.textoSecundario(context)),
           ],
