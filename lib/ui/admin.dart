@@ -61,6 +61,7 @@ import 'marco.dart';
 import 'recogida.dart';
 import 'admin_secciones.dart';
 import 'salud_sync_screen.dart';
+import 'versiones_apps.dart';
 import 'cola.dart';
 import 'conciliacion.dart';
 import 'arqueo.dart';
@@ -3606,6 +3607,15 @@ class _AdminScreenState extends State<AdminScreen> {
         // cabecera de la app, una sola vez).
         'Diagnóstico y salud de la sincronización',
         () => _irLigera(const SaludSyncScreen()),
+      ),
+      // VER-6: el panel de versiones — umbrales del aviso
+      // (solo notifica, nunca bloquea) y la flota con la
+      // versión registrada de cada cliente.
+      _tarjetaFlujo(
+        Icons.system_update_rounded,
+        'Versiones de las apps',
+        'Umbrales del aviso y la versión de cada cliente',
+        () => _ir(const VersionesAppsScreen()),
       ),
       // Módulo 6 (pendientes + reintento): la pantalla ya existía
       // (detalle por operación, reintento uno/a uno y por lote,

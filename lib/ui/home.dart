@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
@@ -32,6 +33,8 @@ import 'cierre_sesion.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../tiempo.dart';
+import '../version_app.dart';
+import '../version_aviso.dart';
 import '../tipos_pago.dart';
 import 'transferencia.dart';
 import 'buzon_dueno.dart';
@@ -724,6 +727,19 @@ class _HomeScreenState extends State<HomeScreen>
   /// puerta (el mismo valor que usa el cobro).
   String _montoTransferenciaTxt = '';
 
+  /// VER-5 (aviso de versión): el veredicto suave de
+  /// Gestión, calculado en local en cada _cargar con los
+  /// umbrales de los ajustes (gestion_version_*) y la
+  /// versión instalada. Null = mecanismo desarmado o
+  /// instalada aún sin leer: ni banda ni ventana.
+  VeredictoVersionGestion? _veredictoVersion;
+
+  /// VER-5: ya hubo una sync buena en esta sesión — la
+  /// ventana del aviso solo sale tras una sync (nunca
+  /// sobre el primer pintado en frío).
+  bool _syncOcurrioSesion = false;
+  bool _ventanaVersionEnCurso = false;
+
   /// v1.3.3: turnos abiertos sin resolver (fecha/franja anteriores).
   /// Sección "Turnos pendientes" (auditoría ChatGPT #2).
   List<Map<String, dynamic>> _turnosPendientes = [];
@@ -892,6 +908,9 @@ class _HomeScreenState extends State<HomeScreen>
         // retiró en la 1.39, H-13: nadie la leía).
         // H-01 (Argón): una sync que termina ES un cambio de
         // datos, no un evento pasivo: salta la caché de 30 s.
+        // VER-5: esta sync habilita la ventana del aviso de
+        // versión (nunca sale sobre el primer pintado).
+        _syncOcurrioSesion = true;
         _cargar(forceRefresh: true);
       } else if (s.phase == SyncPhase.error) {
         final gen = ++_genFalloSync;
@@ -1406,6 +1425,10 @@ class _HomeScreenState extends State<HomeScreen>
       // _leerDatosTransferencia: la comparten la carga,
       // la apertura de la puerta y el regreso al pilar).
       await _leerDatosTransferencia();
+      // VER-5: el veredicto de versión se reevalúa con
+      // los ajustes ya frescos de esta carga (defensivo:
+      // su fallo no tumba la carga de la principal).
+      await _evaluarVersionGestion();
       // 1.39 (G-F-06): UNA lectura del padrón activo compartida
       // por los cálculos que la aceptan (vencenHoy, atrasados ×2
       // y el anillo de activos), en vez de releerla ~4 veces por
@@ -2261,6 +2284,14 @@ class _HomeScreenState extends State<HomeScreen>
             // franja de cuenta de prueba va fija sobre
             // el contenido, en cualquier pilar y rol.
             if (_auth.esSesionBanco) const FranjaCuentaPrueba(),
+            // VER-5: la banda del aviso de versión, fija
+            // sobre el pilar principal mientras el
+            // veredicto pida aviso (sin veredicto, ni un
+            // píxel — cero espacios muertos).
+            if (_pilarActivo == 0 &&
+                _veredictoVersion != null &&
+                _veredictoVersion!.requiereAviso)
+              _bandaVersionGestion(),
             Expanded(
               // 1.35 (UI-22): el sensor de desplazamiento
               // de los pilares (las notificaciones suben
@@ -2392,6 +2423,123 @@ class _HomeScreenState extends State<HomeScreen>
       AppLog.error('home', 'cargar_datos_transferencia_fallo',
           d: '$e');
     }
+  }
+
+  /// VER-5: reevalúa el veredicto suave de versión con
+  /// los ajustes locales y la instalada. Defensivo como
+  /// la lectura de la puerta: un fallo conserva el
+  /// veredicto anterior y no tumba nada. Si el veredicto
+  /// cambió, repinta (la banda vive sobre el pilar
+  /// principal); si pide aviso y ya hubo una sync en la
+  /// sesión, la ventana de una-vez-por-objetivo se
+  /// intenta (ella misma decide por su marca).
+  Future<void> _evaluarVersionGestion() async {
+    try {
+      final ajustes = await LocalDb.instance.getAjustes();
+      final instalada = VersionApp.enCache ?? await VersionApp.leer();
+      final v = veredictoVersionGestion(
+        instaladaCruda: instalada,
+        ajustes: ajustes,
+        hoyHabana: ahoraHabana(),
+        ahoraReal: DateTime.now().toUtc(),
+      );
+      final cambio = v?.estado != _veredictoVersion?.estado ||
+          v?.versionObjetivo != _veredictoVersion?.versionObjetivo ||
+          v?.instalada != _veredictoVersion?.instalada;
+      _veredictoVersion = v;
+      if (cambio && mounted) setState(() {});
+      if (v != null && v.requiereAviso && _syncOcurrioSesion) {
+        unawaited(_quizasMostrarVentanaVersion(v));
+      }
+    } catch (e) {
+      AppLog.error('home', 'evaluar_version_gestion_fallo', d: '$e');
+    }
+  }
+
+  /// VER-5: la ventana del aviso — una vez por versión
+  /// objetivo en este teléfono (marca en PerfilService).
+  /// La marca se escribe ANTES de enseñar: si el proceso
+  /// muere con la ventana abierta, no se repite; la
+  /// banda queda de recordatorio.
+  Future<void> _quizasMostrarVentanaVersion(
+      VeredictoVersionGestion v) async {
+    if (_ventanaVersionEnCurso || !mounted) return;
+    final objetivo = v.versionObjetivo;
+    if (objetivo == null) return;
+    _ventanaVersionEnCurso = true;
+    try {
+      final perfil = PerfilService.instance;
+      if (await perfil.getVentanaVersionGestion() == objetivo) return;
+      await perfil.setVentanaVersionGestion(objetivo);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      // Sobre DialogoApp, como todos los diálogos de
+      // esta pantalla (contrato D13 de la casa).
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => DialogoApp(
+          titulo: tituloVentanaVersionGestion(v),
+          iconoTitulo: Icons.system_update_rounded,
+          contenido: Text(cuerpoVentanaVersionGestion(v)),
+          acciones: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Luego'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                unawaited(launchUrl(
+                  uriWhatsAppVersionGestion(v),
+                  mode: LaunchMode.externalApplication,
+                ).catchError((_) => false));
+              },
+              child: const Text('Pedir la actualización'),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      // El aviso jamás rompe la principal: la banda sigue.
+    } finally {
+      _ventanaVersionEnCurso = false;
+    }
+  }
+
+  /// VER-5: la banda del aviso sobre el pilar principal
+  /// (franja fija bajo la cabecera, como la de cuenta de
+  /// prueba). Solo existe si el veredicto pide aviso:
+  /// sin veredicto no ocupa ni un píxel.
+  Widget _bandaVersionGestion() {
+    final v = _veredictoVersion!;
+    final color = v.esMinima ? AppColores.error : AppColores.naranja;
+    return Container(
+      width: double.infinity,
+      color: AppColores.superficie(context),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+      child: Row(
+        children: [
+          Icon(Icons.system_update_rounded, size: 18, color: color),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(
+            child: Text(
+              textoBandaVersionGestion(v),
+              style: AppTexto.cuerpo.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: AppColores.texto(context)),
+            ),
+          ),
+          TextButton(
+            onPressed: () => unawaited(launchUrl(
+              uriWhatsAppVersionGestion(v),
+              mode: LaunchMode.externalApplication,
+            ).catchError((_) => false)),
+            child: const Text('Pedir'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 1.38 (CAMPO-G16): el diálogo de la puerta «Datos
