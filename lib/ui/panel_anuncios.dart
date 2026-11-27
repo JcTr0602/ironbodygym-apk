@@ -1082,6 +1082,13 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('El cliente puede descartarlo'),
+              // 1.40 (ADJ-SISG-10): subtítulo de
+              // consecuencias, como el de «Publicado» —
+              // antes este interruptor era el único sin
+              // explicar qué pasa al apagarlo.
+              subtitle: const Text(
+                  'Apagado = el aviso no se puede quitar '
+                  'de su pantalla hasta que venza'),
               value: _descartable,
               onChanged: (v) => setState(() => _descartable = v),
             ),

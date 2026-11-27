@@ -659,15 +659,16 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
             : 'Vitrina apagada (no aparece)';
     final ocupada = _ocupados.contains('p${p.clienteId}') ||
         _ocupados.contains('n${p.clienteId}');
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      // FB-20: tocar la tarjeta abre la ficha del cliente;
-      // los botones de la tarjeta (Ver perfil, Borrar
-      // Nick, Ocultar/Mostrar) siguen siendo suyos y no
-      // disparan la navegación.
-      child: InkWell(
+    // 1.40 (ADJ-SISG-10): Tarjeta de la casa (su InkWell
+    // propio sustituye al Card+InkWell a mano).
+    // FB-20: tocar la tarjeta abre la ficha del cliente;
+    // los botones de la tarjeta (Ver perfil, Borrar
+    // Nick, Ocultar/Mostrar) siguen siendo suyos y no
+    // disparan la navegación.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Tarjeta(
         onTap: () => _abrirFichaDe(p),
-        child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -709,7 +710,6 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
             ),
           ],
         ),
-        ),
       ),
     );
   }
@@ -746,9 +746,11 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
     final ocupado = _ocupados.contains('r${r.id}');
     final nombreReportado = r.reportadoNick ??
         r.reportadoNombreReal;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
+    // 1.40 (ADJ-SISG-10): Tarjeta de la casa; fuera la
+    // Card cruda (la lógica remota no se toca).
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Tarjeta(
         padding: const EdgeInsets.fromLTRB(14, 10, 10, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

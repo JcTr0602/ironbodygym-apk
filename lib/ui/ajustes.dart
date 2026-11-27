@@ -1678,21 +1678,34 @@ class _AjustesScreenState extends State<AjustesScreen> {
 
   // ---------- UI ----------
 
-  Widget _seccion(String titulo) {
-    // 1.25 T113: con búsqueda, la sección solo se
-    // enseña si algún ajuste suyo coincide.
-    // 1.36 H-B3 (136-834): con el rol aplicado por fila.
+  // 1.40 (ADJ-SISG-10): los grupos de Ajustes van en
+  // Tarjeta con EncabezadoSeccion — el mismo dialecto
+  // de admin_secciones (DG-13: Panel y Ajustes dejan de
+  // hablar dos dialectos; antes el grupo era un rótulo
+  // suelto y las filas caían directas en la lista). La
+  // visibilidad por búsqueda sigue mandando (1.25 T113):
+  // sin coincidencia en la sección, el grupo no nace.
+  Widget _grupo(String titulo, List<Widget> hijos) {
     if (!seccionVisibleAjustes(titulo, _busquedaAjustes,
         esDueno: _auth.isOwner)) {
       return const SizedBox.shrink();
     }
     return Padding(
-      // 1.39 (GC-12): horizontal 0 — el ListView anfitrión
-      // ya aporta el eje de 16; los 4 dp extra corrían
-      // todos los rótulos de sección respecto a su contenido.
-      padding: const EdgeInsets.fromLTRB(0, 16, 0, 4),
-      child: Text(titulo,
-          style: AppTexto.secundario.copyWith(color: AppColores.naranja, fontWeight: FontWeight.bold)),
+      padding: const EdgeInsets.only(bottom: AppEspacio.md),
+      child: Tarjeta(
+        // El ritmo vertical de apertura lo pone
+        // EncabezadoSeccion (24 antes / 8 después); la
+        // tarjeta aporta laterales y cierre inferior.
+        padding: const EdgeInsets.fromLTRB(
+            AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            EncabezadoSeccion(titulo: titulo),
+            ...hijos,
+          ],
+        ),
+      ),
     );
   }
 
@@ -1880,599 +1893,607 @@ class _AjustesScreenState extends State<AjustesScreen> {
                         'Prueba con otra palabra: tema, pin, respaldo, bitácora…',
                   ),
                 // ----- PERFIL -----
-                _seccion('Perfil'),
-                if (_busquedaAjustes.isEmpty)
-                Center(
-                  child: GestureDetector(
-                    onTap: _cambiarAvatar,
-                    child: _avatar != null
-                        ? ClipRRect(
-                            borderRadius:
-                                BorderRadius.circular(AppRadio.circular),
-                            child: Image.file(_avatar!,
-                                width: 100,
-                                height: 100,
-                                fit: BoxFit.cover),
-                          )
-                        : CircleAvatar(
-                            radius: 50,
-                            backgroundColor:
-                                AppColores.naranja.withValues(
-                                    alpha: 0.2),
-                            child: Text(_inicial(),
-                                style: AppTexto.display.copyWith(
-                                    color:
-                                        AppColores.naranja)),
-                          ),
-                  ),
-                ),
-                Center(
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.photo_camera_rounded,
-                        size: 16),
-                    label: const Text('Cambiar foto'),
-                    onPressed: _cambiarAvatar,
-                  ),
-                ),
-                _opcion(
-                  icono: Icons.badge_rounded,
-                  titulo: 'Nombre visible',
-                  subtitulo:
-                      _nombreVisible ?? 'Igual que la cuenta',
-                  onTap: () => _editarTexto(
-                    titulo: 'Nombre visible',
-                    valorActual: _nombreVisible,
-                    etiqueta: 'Cómo quieres que te llame la app',
-                    guardar: _perfil.setNombreVisible,
-                  ),
-                ),
-                _opcion(
-                  icono: Icons.person_outline_rounded,
-                  titulo: 'Cuenta',
-                  subtitulo: _auth.displayName,
-                ),
-                _opcion(
-                  icono: Icons.shield_rounded,
-                  titulo: 'Rol',
-                  subtitulo: _rolTexto(),
-                ),
-                _opcion(
-                  icono: Icons.phone_rounded,
-                  titulo: 'Móvil',
-                  subtitulo: _movil ?? 'Sin registrar',
-                  onTap: () => _editarCampo(
-                    titulo: 'Número móvil',
-                    valorActual: _movil,
-                    etiqueta: 'Móvil (8 dígitos)',
-                    validar: validarTelefono,
-                    errorMsg:
-                        'Móvil inválido: 8 dígitos empezando con 5 o 6',
-                    guardar: _perfil.setMovil,
-                  ),
-                ),
-                _opcion(
-                  icono: Icons.credit_card_rounded,
-                  titulo: 'Carnet',
-                  subtitulo: _carnet ?? 'Sin registrar',
-                  onTap: () => _editarCampo(
-                    titulo: 'Carnet de identidad',
-                    valorActual: _carnet,
-                    etiqueta: 'Carnet',
-                    validar: validarCarnet,
-                    errorMsg:
-                        'Carnet inválido: escribe los dígitos del carnet',
-                    guardar: _perfil.setCarnet,
-                  ),
-                ),
-
-                // ----- APARIENCIA -----
-                _seccion('Apariencia'),
-                _opcion(
-                  icono: Icons.palette_rounded,
-                  titulo: 'Tema',
-                  subtitulo: _temaEtiqueta(_tema),
-                  onTap: _elegirTema,
-                ),
-                // 1.25 T113: también pasa por el buscador.
-                if (coincideBusquedaAjuste('Tamaño de letra', _busquedaAjustes))
-                Padding(
-                  padding: const EdgeInsets.only(top: AppEspacio.xs),
-                  child: Tarjeta(
-                    child: Row(
-                      children: [
-                        Icon(Icons.format_size_rounded,
-                            size: 24,
-                            color: AppColores.textoSecundario(context)),
-                        const SizedBox(width: 16),
-                        const Expanded(
-                            child: Text('Tamaño de letra',
-                                style: AppTexto.cuerpo)),
-                        Expanded(
-                          flex: 2,
-                          child: Slider(
-                            value: _tamanoLetra,
-                            min: 0.85,
-                            max: 1.3,
-                            divisions: 9,
-                            // Yunque 3 (K3-4): la burbuja
-                            // anuncia el % EFECTIVO (F-9),
-                            // no el de la app: en la zona de
-                            // clamp la etiqueta ya no promete
-                            // un cambio que no ocurre.
-                            label:
-                                '${anuncioEscalaLetra(_tamanoLetra, _escalaSistema).porcentaje}%',
-                            onChanged: (v) =>
-                                setState(() => _tamanoLetra = v),
-                            // 1.36 H-B3 (136-837): la
-                            // escritura del deslizador también
-                            // va envuelta (fallo = aviso +
-                            // reversión vía _cargar).
-                            onChangeEnd: (v) => _escrituraAjuste(
-                                () => ThemeController.setFontScale(v)),
-                          ),
-                        ),
-                      ],
+                _grupo('Perfil', [
+                  if (_busquedaAjustes.isEmpty)
+                  Center(
+                    child: GestureDetector(
+                      onTap: _cambiarAvatar,
+                      child: _avatar != null
+                          ? ClipRRect(
+                              borderRadius:
+                                  BorderRadius.circular(AppRadio.circular),
+                              child: Image.file(_avatar!,
+                                  width: 100,
+                                  height: 100,
+                                  fit: BoxFit.cover),
+                            )
+                          : CircleAvatar(
+                              radius: 50,
+                              backgroundColor:
+                                  AppColores.naranja.withValues(
+                                      alpha: 0.2),
+                              child: Text(_inicial(),
+                                  style: AppTexto.display.copyWith(
+                                      color:
+                                          AppColores.naranja)),
+                            ),
                     ),
                   ),
-                ),
-                // Yunque 3 (K3-4): aviso de la zona muerta —
-                // cuando app × sistema entra en el techo o el
-                // suelo de F-9, mover el deslizador ya no
-                // cambia la letra; se dice, no se esconde.
-                if (coincideBusquedaAjuste(
-                        'Tamaño de letra', _busquedaAjustes) &&
-                    anuncioEscalaLetra(_tamanoLetra, _escalaSistema)
-                        .limitado)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                        left: AppEspacio.xs, top: AppEspacio.xs),
-                    child: Text(
-                        'Limitado por la escala del sistema',
-                        style: AppTexto.metadato.copyWith(
-                            color: AppColores.textoSecundario(
-                                context))),
+                  Center(
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.photo_camera_rounded,
+                          size: 16),
+                      label: const Text('Cambiar foto'),
+                      onPressed: _cambiarAvatar,
+                    ),
                   ),
+                  _opcion(
+                    icono: Icons.badge_rounded,
+                    titulo: 'Nombre visible',
+                    subtitulo:
+                        _nombreVisible ?? 'Igual que la cuenta',
+                    onTap: () => _editarTexto(
+                      titulo: 'Nombre visible',
+                      valorActual: _nombreVisible,
+                      etiqueta: 'Cómo quieres que te llame la app',
+                      guardar: _perfil.setNombreVisible,
+                    ),
+                  ),
+                  _opcion(
+                    icono: Icons.person_outline_rounded,
+                    titulo: 'Cuenta',
+                    subtitulo: _auth.displayName,
+                  ),
+                  _opcion(
+                    icono: Icons.shield_rounded,
+                    titulo: 'Rol',
+                    subtitulo: _rolTexto(),
+                  ),
+                  _opcion(
+                    icono: Icons.phone_rounded,
+                    titulo: 'Móvil',
+                    subtitulo: _movil ?? 'Sin registrar',
+                    onTap: () => _editarCampo(
+                      titulo: 'Número móvil',
+                      valorActual: _movil,
+                      etiqueta: 'Móvil (8 dígitos)',
+                      validar: validarTelefono,
+                      errorMsg:
+                          'Móvil inválido: 8 dígitos empezando con 5 o 6',
+                      guardar: _perfil.setMovil,
+                    ),
+                  ),
+                  _opcion(
+                    icono: Icons.credit_card_rounded,
+                    titulo: 'Carnet',
+                    subtitulo: _carnet ?? 'Sin registrar',
+                    onTap: () => _editarCampo(
+                      titulo: 'Carnet de identidad',
+                      valorActual: _carnet,
+                      etiqueta: 'Carnet',
+                      validar: validarCarnet,
+                      errorMsg:
+                          'Carnet inválido: escribe los dígitos del carnet',
+                      guardar: _perfil.setCarnet,
+                    ),
+                  ),
+                ]),
 
-                // v1.2.5 (3.2): vibración háptica tras confirmaciones.
-                _switch(
-                  icono: Icons.vibration_rounded,
-                  titulo: 'Vibración',
-                  subtitulo:
-                      'Vibra suave al confirmar una acción',
-                  valor: _vibracion,
-                  onChanged: (v) async {
-                    await _perfil.setVibracion(v);
-                    // 1.35 (UI-02): la capa háptica Tacto
-                    // obedece el ajuste al momento.
-                    Tacto.fijarHabilitado(v);
-                    if (mounted) {
-                      setState(() => _vibracion = v);
-                    }
-                  },
-                ),
-                // v1.2.5 (3.4): alto contraste.
-                _switch(
-                  icono: Icons.contrast_rounded,
-                  titulo: 'Alto contraste',
-                  subtitulo:
-                      'Texto y bordes más marcados',
-                  valor: _altoContraste,
-                  onChanged: (v) async {
-                    await ThemeController.setAltoContraste(v);
-                    if (mounted) {
-                      setState(() => _altoContraste = v);
-                    }
-                  },
-                ),
-                // 1.35 (UI-20): reducir movimiento de la
-                // app, junto al resto de la apariencia.
-                _switch(
-                  icono: Icons.motion_photos_off_rounded,
-                  titulo: 'Reducir movimiento',
-                  subtitulo:
-                      'Menos animaciones en toda la app',
-                  valor: _reducirMovimiento,
-                  onChanged: (v) async {
-                    await ThemeController.setReducirMovimiento(v);
-                    if (mounted) {
-                      setState(() => _reducirMovimiento = v);
-                    }
-                  },
-                ),
+                // ----- APARIENCIA -----
+                _grupo('Apariencia', [
+                  _opcion(
+                    icono: Icons.palette_rounded,
+                    titulo: 'Tema',
+                    subtitulo: _temaEtiqueta(_tema),
+                    onTap: _elegirTema,
+                  ),
+                  // 1.25 T113: también pasa por el buscador.
+                  if (coincideBusquedaAjuste('Tamaño de letra', _busquedaAjustes))
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Tarjeta(
+                      child: Row(
+                        children: [
+                          Icon(Icons.format_size_rounded,
+                              size: 24,
+                              color: AppColores.textoSecundario(context)),
+                          const SizedBox(width: 16),
+                          const Expanded(
+                              child: Text('Tamaño de letra',
+                                  style: AppTexto.cuerpo)),
+                          Expanded(
+                            flex: 2,
+                            child: Slider(
+                              value: _tamanoLetra,
+                              min: 0.85,
+                              max: 1.3,
+                              divisions: 9,
+                              // Yunque 3 (K3-4): la burbuja
+                              // anuncia el % EFECTIVO (F-9),
+                              // no el de la app: en la zona de
+                              // clamp la etiqueta ya no promete
+                              // un cambio que no ocurre.
+                              label:
+                                  '${anuncioEscalaLetra(_tamanoLetra, _escalaSistema).porcentaje}%',
+                              onChanged: (v) =>
+                                  setState(() => _tamanoLetra = v),
+                              // 1.36 H-B3 (136-837): la
+                              // escritura del deslizador también
+                              // va envuelta (fallo = aviso +
+                              // reversión vía _cargar).
+                              onChangeEnd: (v) => _escrituraAjuste(
+                                  () => ThemeController.setFontScale(v)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Yunque 3 (K3-4): aviso de la zona muerta —
+                  // cuando app × sistema entra en el techo o el
+                  // suelo de F-9, mover el deslizador ya no
+                  // cambia la letra; se dice, no se esconde.
+                  if (coincideBusquedaAjuste(
+                          'Tamaño de letra', _busquedaAjustes) &&
+                      anuncioEscalaLetra(_tamanoLetra, _escalaSistema)
+                          .limitado)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                          left: AppEspacio.xs, top: AppEspacio.xs),
+                      child: Text(
+                          'Limitado por la escala del sistema',
+                          style: AppTexto.metadato.copyWith(
+                              color: AppColores.textoSecundario(
+                                  context))),
+                    ),
+
+                  // v1.2.5 (3.2): vibración háptica tras confirmaciones.
+                  _switch(
+                    icono: Icons.vibration_rounded,
+                    titulo: 'Vibración',
+                    subtitulo:
+                        'Vibra suave al confirmar una acción',
+                    valor: _vibracion,
+                    onChanged: (v) async {
+                      await _perfil.setVibracion(v);
+                      // 1.35 (UI-02): la capa háptica Tacto
+                      // obedece el ajuste al momento.
+                      Tacto.fijarHabilitado(v);
+                      if (mounted) {
+                        setState(() => _vibracion = v);
+                      }
+                    },
+                  ),
+                  // v1.2.5 (3.4): alto contraste.
+                  _switch(
+                    icono: Icons.contrast_rounded,
+                    titulo: 'Alto contraste',
+                    subtitulo:
+                        'Texto y bordes más marcados',
+                    valor: _altoContraste,
+                    onChanged: (v) async {
+                      await ThemeController.setAltoContraste(v);
+                      if (mounted) {
+                        setState(() => _altoContraste = v);
+                      }
+                    },
+                  ),
+                  // 1.35 (UI-20): reducir movimiento de la
+                  // app, junto al resto de la apariencia.
+                  _switch(
+                    icono: Icons.motion_photos_off_rounded,
+                    titulo: 'Reducir movimiento',
+                    subtitulo:
+                        'Menos animaciones en toda la app',
+                    valor: _reducirMovimiento,
+                    onChanged: (v) async {
+                      await ThemeController.setReducirMovimiento(v);
+                      if (mounted) {
+                        setState(() => _reducirMovimiento = v);
+                      }
+                    },
+                  ),
+                ]),
                 // Bloque 1: acciones al deslizar en Buscar.
-                _seccion('Buscar cliente'),
-                _selectorAjuste<String>(
-                  icono: Icons.swipe_right_rounded,
-                  titulo: 'Deslizar a la derecha',
-                  valor: _swipeDer,
-                  opciones: [
-                    for (final v in [
-                      'ninguna',
-                      'cobrar',
-                      'diario',
-                      'venta',
-                      'editar'
-                    ])
-                      OpcionSelector(v, _etiquetaSwipe(v)),
-                  ],
-                  alCambiar: (v) async {
-                    if (v == null) return;
-                    await _perfil.setSwipeBuscarDer(v);
-                    if (mounted) setState(() => _swipeDer = v);
-                  },
-                ),
-                _selectorAjuste<String>(
-                  icono: Icons.swipe_left_rounded,
-                  titulo: 'Deslizar a la izquierda',
-                  valor: _swipeIzq,
-                  opciones: [
-                    for (final v in [
-                      'ninguna',
-                      'cobrar',
-                      'diario',
-                      'venta',
-                      'editar'
-                    ])
-                      OpcionSelector(v, _etiquetaSwipe(v)),
-                  ],
-                  alCambiar: (v) async {
-                    if (v == null) return;
-                    await _perfil.setSwipeBuscarIzq(v);
-                    if (mounted) setState(() => _swipeIzq = v);
-                  },
-                ),
-                // ----- NOTIFICACIONES -----
-                _seccion('Notificaciones'),
-                _opcion(
-                  icono: Icons.notifications_rounded,
-                  titulo: 'Mis avisos',
-                  subtitulo:
-                      'Vencimientos, cumpleaños y sincronización',
-                  onTap: () =>
-                      Navigator.of(context).push(
-                          RutaIron(
-                              builder: (_) =>
-                                  const AvisosScreen())),
-                ),
-                _switch(
-                  icono: Icons.sync_rounded,
-                  titulo: 'Avisar si llevo sin sincronizar',
-                  subtitulo:
-                      'Cada $_horasAviso horas sin subir cambios',
-                  valor: _recordatorio,
-                  onChanged: (v) async {
-                    await _perfil.setRecordatorioSync(v);
-                    if (mounted) {
-                      setState(() => _recordatorio = v);
-                    }
-                  },
-                ),
-                if (_recordatorio)
-                  _selectorAjuste<int>(
-                    icono: Icons.schedule_rounded,
-                    titulo: 'Cada cuánto avisar',
-                    valor: _horasAviso,
-                    opciones: const [
-                      OpcionSelector(4, '4 horas'),
-                      OpcionSelector(8, '8 horas'),
-                      OpcionSelector(12, '12 horas'),
-                      OpcionSelector(24, '24 horas'),
+                _grupo('Buscar cliente', [
+                  _selectorAjuste<String>(
+                    icono: Icons.swipe_right_rounded,
+                    titulo: 'Deslizar a la derecha',
+                    valor: _swipeDer,
+                    opciones: [
+                      for (final v in [
+                        'ninguna',
+                        'cobrar',
+                        'diario',
+                        'venta',
+                        'editar'
+                      ])
+                        OpcionSelector(v, _etiquetaSwipe(v)),
                     ],
                     alCambiar: (v) async {
                       if (v == null) return;
-                      await _perfil.setHorasAviso(v);
-                      if (mounted) setState(() => _horasAviso = v);
+                      await _perfil.setSwipeBuscarDer(v);
+                      if (mounted) setState(() => _swipeDer = v);
                     },
                   ),
-                _switch(
-                  icono: Icons.sync_problem_rounded,
-                  titulo: 'Avisar si falla la sincronización',
-                  subtitulo:
-                      'Te alerta en pantalla cuando un ciclo de sync no logra completarse',
-                  valor: _avisoFalloSync,
-                  onChanged: (v) async {
-                    await _perfil.setAvisoFalloSync(v);
-                    if (mounted) {
-                      setState(() => _avisoFalloSync = v);
-                    }
-                  },
-                ),
+                  _selectorAjuste<String>(
+                    icono: Icons.swipe_left_rounded,
+                    titulo: 'Deslizar a la izquierda',
+                    valor: _swipeIzq,
+                    opciones: [
+                      for (final v in [
+                        'ninguna',
+                        'cobrar',
+                        'diario',
+                        'venta',
+                        'editar'
+                      ])
+                        OpcionSelector(v, _etiquetaSwipe(v)),
+                    ],
+                    alCambiar: (v) async {
+                      if (v == null) return;
+                      await _perfil.setSwipeBuscarIzq(v);
+                      if (mounted) setState(() => _swipeIzq = v);
+                    },
+                  ),
+                ]),
+                // ----- NOTIFICACIONES -----
+                _grupo('Notificaciones', [
+                  _opcion(
+                    icono: Icons.notifications_rounded,
+                    titulo: 'Mis avisos',
+                    subtitulo:
+                        'Vencimientos, cumpleaños y sincronización',
+                    onTap: () =>
+                        Navigator.of(context).push(
+                            RutaIron(
+                                builder: (_) =>
+                                    const AvisosScreen())),
+                  ),
+                  _switch(
+                    icono: Icons.sync_rounded,
+                    titulo: 'Avisar si llevo sin sincronizar',
+                    subtitulo:
+                        'Cada $_horasAviso horas sin subir cambios',
+                    valor: _recordatorio,
+                    onChanged: (v) async {
+                      await _perfil.setRecordatorioSync(v);
+                      if (mounted) {
+                        setState(() => _recordatorio = v);
+                      }
+                    },
+                  ),
+                  if (_recordatorio)
+                    _selectorAjuste<int>(
+                      icono: Icons.schedule_rounded,
+                      titulo: 'Cada cuánto avisar',
+                      valor: _horasAviso,
+                      opciones: const [
+                        OpcionSelector(4, '4 horas'),
+                        OpcionSelector(8, '8 horas'),
+                        OpcionSelector(12, '12 horas'),
+                        OpcionSelector(24, '24 horas'),
+                      ],
+                      alCambiar: (v) async {
+                        if (v == null) return;
+                        await _perfil.setHorasAviso(v);
+                        if (mounted) setState(() => _horasAviso = v);
+                      },
+                    ),
+                  _switch(
+                    icono: Icons.sync_problem_rounded,
+                    titulo: 'Avisar si falla la sincronización',
+                    subtitulo:
+                        'Te alerta en pantalla cuando un ciclo de sync no logra completarse',
+                    valor: _avisoFalloSync,
+                    onChanged: (v) async {
+                      await _perfil.setAvisoFalloSync(v);
+                      if (mounted) {
+                        setState(() => _avisoFalloSync = v);
+                      }
+                    },
+                  ),
+                ]),
                 // ----- SEGURIDAD -----
-                _seccion('Seguridad'),
-                _opcion(
-                  icono: Icons.key_rounded,
-                  titulo: 'Cambiar contraseña',
-                  subtitulo:
-                      'La de tu cuenta del gym; se aplica al instante',
-                  onTap: _cambiarClave,
-                ),
-                _switch(
-                  icono: Icons.phonelink_lock_rounded,
-                  titulo: 'Vincular a este dispositivo',
-                  subtitulo:
-                      'Avisa si entras desde otro teléfono',
-                  valor: _vincular,
-                  onChanged: (v) async {
-                    await _perfil
-                        .setVincularDispositivo(v);
-                    if (v) {
-                      final devId =
-                          await _perfil.getDeviceId();
+                _grupo('Seguridad', [
+                  _opcion(
+                    icono: Icons.key_rounded,
+                    titulo: 'Cambiar contraseña',
+                    subtitulo:
+                        'La de tu cuenta del gym; se aplica al instante',
+                    onTap: _cambiarClave,
+                  ),
+                  _switch(
+                    icono: Icons.phonelink_lock_rounded,
+                    titulo: 'Vincular a este dispositivo',
+                    subtitulo:
+                        'Avisa si entras desde otro teléfono',
+                    valor: _vincular,
+                    onChanged: (v) async {
                       await _perfil
-                          .setDispositivoVinculado(
-                              _auth.username, devId);
-                    }
-                    if (mounted) {
-                      setState(() => _vincular = v);
-                    }
-                  },
-                ),
-                _opcion(
-                  icono: Icons.pin_rounded,
-                  titulo: 'PIN rápido',
-                  subtitulo: _tienePin
-                      ? _pinDanado
-                          // Y2 (D-01): el daño se nombra en
-                          // la propia fila, con su salida.
-                          ? 'Dañado — toca para repararlo'
-                          : 'Configurado (4 dígitos)'
-                      : 'Sin configurar',
-                  onTap: _configurarPin,
-                ),
-                _selectorAjuste<int>(
-                  icono: Icons.timer_rounded,
-                  titulo: 'Bloqueo automático',
-                  valor: _bloqueoMinutos,
-                  opciones: [
-                    for (final m in [0, 1, 5, 15, 30])
-                      OpcionSelector(m, _bloqueoEtiqueta(m)),
-                  ],
-                  // Sin PIN no se puede elegir (como antes: la
-                  // fila avisaba «primero configura un PIN»); la
-                  // ayuda lo dice en la propia fila.
-                  textoAyuda:
-                      _tienePin ? null : 'Primero configura un PIN rápido',
-                  alCambiar: _tienePin
-                      ? (v) async {
-                          if (v == null) return;
-                          await _perfil.setBloqueoMinutos(v);
-                          if (mounted) {
-                            setState(() => _bloqueoMinutos = v);
+                          .setVincularDispositivo(v);
+                      if (v) {
+                        final devId =
+                            await _perfil.getDeviceId();
+                        await _perfil
+                            .setDispositivoVinculado(
+                                _auth.username, devId);
+                      }
+                      if (mounted) {
+                        setState(() => _vincular = v);
+                      }
+                    },
+                  ),
+                  _opcion(
+                    icono: Icons.pin_rounded,
+                    titulo: 'PIN rápido',
+                    subtitulo: _tienePin
+                        ? _pinDanado
+                            // Y2 (D-01): el daño se nombra en
+                            // la propia fila, con su salida.
+                            ? 'Dañado — toca para repararlo'
+                            : 'Configurado (4 dígitos)'
+                        : 'Sin configurar',
+                    onTap: _configurarPin,
+                  ),
+                  _selectorAjuste<int>(
+                    icono: Icons.timer_rounded,
+                    titulo: 'Bloqueo automático',
+                    valor: _bloqueoMinutos,
+                    opciones: [
+                      for (final m in [0, 1, 5, 15, 30])
+                        OpcionSelector(m, _bloqueoEtiqueta(m)),
+                    ],
+                    // Sin PIN no se puede elegir (como antes: la
+                    // fila avisaba «primero configura un PIN»); la
+                    // ayuda lo dice en la propia fila.
+                    textoAyuda:
+                        _tienePin ? null : 'Primero configura un PIN rápido',
+                    alCambiar: _tienePin
+                        ? (v) async {
+                            if (v == null) return;
+                            await _perfil.setBloqueoMinutos(v);
+                            if (mounted) {
+                              setState(() => _bloqueoMinutos = v);
+                            }
                           }
-                        }
-                      : null,
-                ),
+                        : null,
+                  ),
+                ]),
 
                 // ----- DATOS -----
-                _seccion('Datos'),
-                _switch(
-                  icono: Icons.cloud_upload_rounded,
-                  titulo: 'Sincronizar al abrir la app',
-                  subtitulo:
-                      'Sube lo pendiente en segundo plano',
-                  valor: _autoSync,
-                  onChanged: (v) async {
-                    await _perfil.setAutoSync(v);
-                    if (mounted) {
-                      setState(() => _autoSync = v);
-                    }
-                  },
-                ),
-                // 1.23 (sync en 2º plano, sello de Argón): la
-                // exención de batería es por PAQUETE y se pide
-                // a mano aquí — nunca tras el login (el diálogo
-                // pausa la app y corta el arranque).
-                _opcion(
-                  icono: Icons.battery_saver_rounded,
-                  titulo: 'Subida en segundo plano',
-                  subtitulo: switch (_exencionBateria) {
-                    null => 'Comprobando la exención de batería…',
-                    EstadoExencionBateria.activa =>
-                      'Exención de batería activa: la subida '
-                          'de fondo no se duerme',
-                    EstadoExencionBateria.inactiva =>
-                      'Sin exención de batería: el sistema '
-                          'puede dormir la subida de fondo. '
-                          'Toca para pedirla',
-                    EstadoExencionBateria.desconocida =>
-                      'No se pudo comprobar la exención de '
-                          'batería. Toca para intentarlo',
-                  },
-                  onTap: _pedirExencionBateria,
-                ),
-                if (_auth.isOwner)
-                  _opcion(
+                _grupo('Datos', [
+                  _switch(
                     icono: Icons.cloud_upload_rounded,
-                    titulo: 'Exportar respaldo',
-                    // 136-836: el subtítulo refleja los
-                    // archivos pendientes REALES.
-                    subtitulo: _archivosSinSubir > 0
-                        ? 'Hay $_archivosSinSubir '
-                            '${_archivosSinSubir == 1 ? 'archivo' : 'archivos'} '
-                            'sin subir que el respaldo no incluye'
-                        : 'Guarda la base de datos para compartirla',
-                    // 1.36 H-B3 (136-844): progreso y
-                    // bloqueo mientras una operación larga
-                    // de Datos corre.
-                    trailing: _trailingOperacion('exportar'),
+                    titulo: 'Sincronizar al abrir la app',
+                    subtitulo:
+                        'Sube lo pendiente en segundo plano',
+                    valor: _autoSync,
+                    onChanged: (v) async {
+                      await _perfil.setAutoSync(v);
+                      if (mounted) {
+                        setState(() => _autoSync = v);
+                      }
+                    },
+                  ),
+                  // 1.23 (sync en 2º plano, sello de Argón): la
+                  // exención de batería es por PAQUETE y se pide
+                  // a mano aquí — nunca tras el login (el diálogo
+                  // pausa la app y corta el arranque).
+                  _opcion(
+                    icono: Icons.battery_saver_rounded,
+                    titulo: 'Subida en segundo plano',
+                    subtitulo: switch (_exencionBateria) {
+                      null => 'Comprobando la exención de batería…',
+                      EstadoExencionBateria.activa =>
+                        'Exención de batería activa: la subida '
+                            'de fondo no se duerme',
+                      EstadoExencionBateria.inactiva =>
+                        'Sin exención de batería: el sistema '
+                            'puede dormir la subida de fondo. '
+                            'Toca para pedirla',
+                      EstadoExencionBateria.desconocida =>
+                        'No se pudo comprobar la exención de '
+                            'batería. Toca para intentarlo',
+                    },
+                    onTap: _pedirExencionBateria,
+                  ),
+                  if (_auth.isOwner)
+                    _opcion(
+                      icono: Icons.cloud_upload_rounded,
+                      titulo: 'Exportar respaldo',
+                      // 136-836: el subtítulo refleja los
+                      // archivos pendientes REALES.
+                      subtitulo: _archivosSinSubir > 0
+                          ? 'Hay $_archivosSinSubir '
+                              '${_archivosSinSubir == 1 ? 'archivo' : 'archivos'} '
+                              'sin subir que el respaldo no incluye'
+                          : 'Guarda la base de datos para compartirla',
+                      // 1.36 H-B3 (136-844): progreso y
+                      // bloqueo mientras una operación larga
+                      // de Datos corre.
+                      trailing: _trailingOperacion('exportar'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos(
+                              'exportar', _exportarRespaldo),
+                    ),
+                  // 1.23 (cierre F-7, regla de Jc 2026-11-04):
+                  // importar NO es solo del dueño (exportar sí):
+                  // la opción se ve para todo el staff y la
+                  // protección es la salvaguarda de material sin
+                  // subir dentro de _importarRespaldo.
+                  _opcion(
+                    icono: Icons.cloud_download_rounded,
+                    titulo: 'Importar respaldo',
+                    subtitulo:
+                        'Restaura los datos desde un archivo',
+                    trailing: _trailingOperacion('importar'),
                     onTap: _datosOcupado
                         ? null
                         : () => _conOperacionDatos(
-                            'exportar', _exportarRespaldo),
+                            'importar', _importarRespaldo),
                   ),
-                // 1.23 (cierre F-7, regla de Jc 2026-11-04):
-                // importar NO es solo del dueño (exportar sí):
-                // la opción se ve para todo el staff y la
-                // protección es la salvaguarda de material sin
-                // subir dentro de _importarRespaldo.
-                _opcion(
-                  icono: Icons.cloud_download_rounded,
-                  titulo: 'Importar respaldo',
-                  subtitulo:
-                      'Restaura los datos desde un archivo',
-                  trailing: _trailingOperacion('importar'),
-                  onTap: _datosOcupado
-                      ? null
-                      : () => _conOperacionDatos(
-                          'importar', _importarRespaldo),
-                ),
-                _opcion(
-                  icono: Icons.storage_rounded,
-                  titulo: 'Espacio usado',
-                  subtitulo: _espacioTexto
-                          ?.split('\n')
-                          .last ??
-                      'Toca para ver el detalle',
-                  onTap: _verEspacio,
-                ),
-                if (_auth.isOwner)
                   _opcion(
-                    icono: Icons.cleaning_services_rounded,
-                    titulo: 'Limpiar caché de fotos',
-                    subtitulo:
-                        'Libera espacio; se descargan al sincronizar',
-                    trailing: _trailingOperacion('limpiar'),
-                    onTap: _datosOcupado
-                        ? null
-                        : () => _conOperacionDatos(
-                            'limpiar', _limpiarCache),
+                    icono: Icons.storage_rounded,
+                    titulo: 'Espacio usado',
+                    subtitulo: _espacioTexto
+                            ?.split('\n')
+                            .last ??
+                        'Toca para ver el detalle',
+                    onTap: _verEspacio,
                   ),
-                // v1.2.3: resincronizar fotos (solo dueño) - implementado
-                if (AuthService().isOwner)
-                  _opcion(
-                    icono: Icons.sync_rounded,
-                    titulo: 'Resincronizar fotos de clientes',
-                    subtitulo:
-                        'Re-sube fotos que no se sincronizaron',
-                    trailing:
-                        _trailingOperacion('resync_clientes'),
-                    onTap: _datosOcupado
-                        ? null
-                        : () => _conOperacionDatos('resync_clientes',
-                            () => _resincronizarFotos('clientes')),
-                  ),
-                if (AuthService().isOwner)
-                  _opcion(
-                    icono: Icons.sync_rounded,
-                    titulo: 'Resincronizar fotos de suplementos',
-                    subtitulo:
-                        'Re-sube fotos que no se sincronizaron',
-                    trailing:
-                        _trailingOperacion('resync_suplementos'),
-                    onTap: _datosOcupado
-                        ? null
-                        : () => _conOperacionDatos(
-                            'resync_suplementos',
-                            () => _resincronizarFotos('suplementos')),
-                  ),
+                  if (_auth.isOwner)
+                    _opcion(
+                      icono: Icons.cleaning_services_rounded,
+                      titulo: 'Limpiar caché de fotos',
+                      subtitulo:
+                          'Libera espacio; se descargan al sincronizar',
+                      trailing: _trailingOperacion('limpiar'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos(
+                              'limpiar', _limpiarCache),
+                    ),
+                  // v1.2.3: resincronizar fotos (solo dueño) - implementado
+                  if (AuthService().isOwner)
+                    _opcion(
+                      icono: Icons.sync_rounded,
+                      titulo: 'Resincronizar fotos de clientes',
+                      subtitulo:
+                          'Re-sube fotos que no se sincronizaron',
+                      trailing:
+                          _trailingOperacion('resync_clientes'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos('resync_clientes',
+                              () => _resincronizarFotos('clientes')),
+                    ),
+                  if (AuthService().isOwner)
+                    _opcion(
+                      icono: Icons.sync_rounded,
+                      titulo: 'Resincronizar fotos de suplementos',
+                      subtitulo:
+                          'Re-sube fotos que no se sincronizaron',
+                      trailing:
+                          _trailingOperacion('resync_suplementos'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos(
+                              'resync_suplementos',
+                              () => _resincronizarFotos('suplementos')),
+                    ),
+                ]),
                 // ----- DIAGNÓSTICO (solo dueño) -----
-                if (AuthService().isOwner) _seccion('Diagnóstico'),
-                // v1.2.9+46 (AppLog): exportar bitácora para diagnóstico.
-                if (AuthService().isOwner)
-                  _opcion(
-                    icono: Icons.bug_report_rounded,
-                    titulo: 'Exportar bitácora',
-                    subtitulo:
-                        'Genera un archivo con el registro de la app',
-                    trailing: _trailingOperacion('bitacora'),
-                    onTap: _datosOcupado
-                        ? null
-                        : () => _conOperacionDatos('bitacora', _exportarBitacora),
-                  ),
-                // 1.21 (Argón 121B): delta y reinicio de bitácora.
-                if (AuthService().isOwner)
-                  _opcion(
-                    icono: Icons.mark_email_unread_rounded,
-                    titulo: 'Exportar novedades de la bitácora',
-                    subtitulo:
-                        'Solo lo nuevo desde la última exportación',
-                    trailing: _trailingOperacion('bitacora'),
-                    onTap: _datosOcupado
-                        ? null
-                        : () => _conOperacionDatos('bitacora', _exportarNovedadesBitacora),
-                  ),
-                if (AuthService().isOwner)
-                  _opcion(
-                    icono: Icons.restart_alt_rounded,
-                    titulo: 'Exportar y reiniciar bitácora',
-                    subtitulo:
-                        'Comparte el archivo completo y empieza de cero',
-                    trailing: _trailingOperacion('bitacora'),
-                    onTap: _datosOcupado
-                        ? null
-                        : () => _conOperacionDatos('bitacora', _exportarYReiniciarBitacora),
-                  ),
-                if (AuthService().isOwner)
-                  _opcion(
-                    icono: Icons.delete_sweep_rounded,
-                    titulo: 'Reiniciar bitácora',
-                    subtitulo:
-                        'Borra el registro sin exportar (irreversible)',
-                    trailing: _trailingOperacion('bitacora'),
-                    onTap: _datosOcupado
-                        ? null
-                        : () => _conOperacionDatos('bitacora', _reiniciarBitacora),
-                  ),
+                if (AuthService().isOwner) _grupo('Diagnóstico', [
+                  // v1.2.9+46 (AppLog): exportar bitácora para diagnóstico.
+                  if (AuthService().isOwner)
+                    _opcion(
+                      icono: Icons.bug_report_rounded,
+                      titulo: 'Exportar bitácora',
+                      subtitulo:
+                          'Genera un archivo con el registro de la app',
+                      trailing: _trailingOperacion('bitacora'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos('bitacora', _exportarBitacora),
+                    ),
+                  // 1.21 (Argón 121B): delta y reinicio de bitácora.
+                  if (AuthService().isOwner)
+                    _opcion(
+                      icono: Icons.mark_email_unread_rounded,
+                      titulo: 'Exportar novedades de la bitácora',
+                      subtitulo:
+                          'Solo lo nuevo desde la última exportación',
+                      trailing: _trailingOperacion('bitacora'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos('bitacora', _exportarNovedadesBitacora),
+                    ),
+                  if (AuthService().isOwner)
+                    _opcion(
+                      icono: Icons.restart_alt_rounded,
+                      titulo: 'Exportar y reiniciar bitácora',
+                      subtitulo:
+                          'Comparte el archivo completo y empieza de cero',
+                      trailing: _trailingOperacion('bitacora'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos('bitacora', _exportarYReiniciarBitacora),
+                    ),
+                  if (AuthService().isOwner)
+                    _opcion(
+                      icono: Icons.delete_sweep_rounded,
+                      titulo: 'Reiniciar bitácora',
+                      subtitulo:
+                          'Borra el registro sin exportar (irreversible)',
+                      trailing: _trailingOperacion('bitacora'),
+                      onTap: _datosOcupado
+                          ? null
+                          : () => _conOperacionDatos('bitacora', _reiniciarBitacora),
+                    ),
+                ]),
 
                 // ----- ACERCA DE -----
-                _seccion('Acerca de'),
-                // E1-G2: el subtítulo enseña la versión
-                // real del paquete (ConVersion repinta
-                // cuando la lectura aterriza en caché).
-                ConVersion(
-                  builder: (v) => _opcion(
-                    icono: Icons.info_rounded,
-                    titulo: 'Versión',
-                    subtitulo:
-                        '$v · Toca para buscar actualizaciones',
-                    trailing: _buscandoUpdate
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child:
-                                CircularProgressIndicator(
-                                    strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh_rounded),
-                    onTap: _buscarActualizaciones,
+                _grupo('Acerca de', [
+                  // E1-G2: el subtítulo enseña la versión
+                  // real del paquete (ConVersion repinta
+                  // cuando la lectura aterriza en caché).
+                  ConVersion(
+                    builder: (v) => _opcion(
+                      icono: Icons.info_rounded,
+                      titulo: 'Versión',
+                      subtitulo:
+                          '$v · Toca para buscar actualizaciones',
+                      trailing: _buscandoUpdate
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child:
+                                  CircularProgressIndicator(
+                                      strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded),
+                      onTap: _buscarActualizaciones,
+                    ),
                   ),
-                ),
-                // 1.28 (M5-B5): releer SOLO lo de mi
-                // versión (la instalada y la anterior) en
-                // la vitrina de tarjetas; «Lo nuevo»
-                // conserva el historial completo.
-                _opcion(
-                  icono: Icons.auto_awesome_rounded,
-                  titulo: 'Novedades de mi versión',
-                  subtitulo:
-                      'Lo que trajo tu versión y la anterior',
-                  onTap: () => mostrarVitrinaNovedades(
-                    context,
-                    novedadesDeMiVersion(),
-                    titulo: 'Novedades de mi versión',
-                  ),
-                ),
-                _opcion(
-                  icono: Icons.new_releases_rounded,
-                  titulo: 'Lo nuevo',
-                  subtitulo:
-                      'Cambios de cada versión',
-                  onTap: _verNovedades,
-                ),
-                _opcion(
-                  icono: Icons.bug_report_rounded,
-                  titulo: 'Reportar problema',
-                  subtitulo: 'Escríbenos por WhatsApp',
-                  onTap: _reportarWhatsApp,
-                ),
-                if (_auth.isOwner)
+                  // 1.28 (M5-B5): releer SOLO lo de mi
+                  // versión (la instalada y la anterior) en
+                  // la vitrina de tarjetas; «Lo nuevo»
+                  // conserva el historial completo.
                   _opcion(
-                    icono: Icons.restart_alt_rounded,
-                    titulo: 'Restablecer ajustes',
+                    icono: Icons.auto_awesome_rounded,
+                    titulo: 'Novedades de mi versión',
                     subtitulo:
-                        'Volver a los valores por defecto',
-                    onTap: _restablecer,
+                        'Lo que trajo tu versión y la anterior',
+                    onTap: () => mostrarVitrinaNovedades(
+                      context,
+                      novedadesDeMiVersion(),
+                      titulo: 'Novedades de mi versión',
+                    ),
                   ),
+                  _opcion(
+                    icono: Icons.new_releases_rounded,
+                    titulo: 'Lo nuevo',
+                    subtitulo:
+                        'Cambios de cada versión',
+                    onTap: _verNovedades,
+                  ),
+                  _opcion(
+                    icono: Icons.bug_report_rounded,
+                    titulo: 'Reportar problema',
+                    subtitulo: 'Escríbenos por WhatsApp',
+                    onTap: _reportarWhatsApp,
+                  ),
+                  if (_auth.isOwner)
+                    _opcion(
+                      icono: Icons.restart_alt_rounded,
+                      titulo: 'Restablecer ajustes',
+                      subtitulo:
+                          'Volver a los valores por defecto',
+                      onTap: _restablecer,
+                    ),
+                ]),
                 const SizedBox(height: 24),
                 Center(
                   child: Text('© Creado por JcTr0602',
