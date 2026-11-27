@@ -5052,7 +5052,7 @@ class _FichaScreenState extends State<FichaScreen> {
                             // (a) Estado en llano y pagado
                             // hasta con la barra del período.
                             FilaInfoFicha(
-                                icono: Icons.info_outline_rounded,
+                                icono: Icons.info_rounded,
                                 etiqueta: 'Estado',
                                 valor: textoEstadoLlanoFicha(
                                     esCasa: esCasa,
