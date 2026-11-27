@@ -210,22 +210,38 @@ void main() {
     test('GC-06/GC-15: eje de la celda plana y radio de la onda',
         () {
       final home = _fuente('lib/ui/home.dart');
-      // 1.39 (integración): la principal nueva re-compuso
-      // la tarjeta del entrenador como rejilla 2×2 con
-      // filetes — la celda plana y la tocable comparten
-      // eje POR CONSTRUCCIÓN y el acolchado quirúrgico de
-      // GC-06 (sobre el layout viejo) ya no existe ni hace
-      // falta. Lo que se guarda ahora es la planitud de
-      // «Cobrado hoy» dentro de la rejilla (F1-15: sin
-      // superficie ni flecha, como fijó la mitigación).
-      expect(
-          home.contains(
-              "child: _datoFinanciero(\n                              'Cobrado hoy'"),
-          isTrue,
-          reason: 'GC-06 en la principal nueva: «Cobrado '
-              'hoy» plano dentro de la rejilla 2×2, en el '
+      // E3-G (dirección G-A aprobada por Jc el
+      // 2026-11-26): la tarjeta del entrenador es ahora
+      // la BANDA grafito — «Cobrado hoy» sigue PLANO
+      // (F1-15: sin superficie ni flecha) con la celda
+      // de la banda (_datoBanda), en el mismo eje que
+      // la tocable, y la celda tocable de la banda
+      // (_datoBandaTappable) conserva la onda al radio
+      // sm de GC-15.
+      final iBanda = home.indexOf('Widget _bandaTurno()');
+      final iFinBanda =
+          home.indexOf('Widget _bandaDinero()', iBanda);
+      final banda = home.substring(iBanda, iFinBanda);
+      // «Cobrado hoy» cuelga de la celda PLANA: los 60
+      // caracteres previos a su rótulo nombran
+      // _datoBanda( y no la variante tocable.
+      final iCob = banda.indexOf("'Cobrado hoy'");
+      final antesCob = banda.substring(iCob - 60, iCob);
+      expect(antesCob.contains('_datoBanda('), isTrue,
+          reason: 'GC-06 en la banda G-A: «Cobrado hoy» '
+              'plano con la celda de la banda, en el '
               'mismo eje que la tocable');
-      final i = home.indexOf('Widget _datoFinancieroTappable');
+      expect(antesCob.contains('Tappable'), isFalse,
+          reason: '«Cobrado hoy» no se vuelve puerta');
+      // Y «A entregar» (su última aparición en la
+      // banda: la rama del turno abierto) cuelga de la
+      // celda TOCABLE.
+      final iEnt = banda.lastIndexOf("'A entregar'");
+      final antesEnt = banda.substring(iEnt - 60, iEnt);
+      expect(antesEnt.contains('_datoBandaTappable('),
+          isTrue,
+          reason: 'la tocable de la banda es «A entregar»');
+      final i = home.indexOf('Widget _datoBandaTappable');
       final cuerpo = home.substring(i, i + 700);
       expect(cuerpo.contains('BorderRadius.circular(AppRadio.sm)'),
           isTrue,

@@ -204,14 +204,27 @@ void _testsContratosFuente() {
     // La principal vuelve al diseño de la 1.36: los
     // rótulos de zona RECUPERAN su numeración literal
     // (revierte HOME-D3 de Argón).
-    expect(home.contains('_etiquetaZona(\'1 · El dinero de hoy\''),
-        isTrue);
-    expect(home.contains('_etiquetaZona(\'2 · Requiere tu acción\''),
-        isTrue);
-    // 1.38 (integración): DES-PR-04 acortó después el
-    // rótulo de la zona 3 a «Tu mes»; la numeración literal
-    // que la restauración garantiza se conserva.
-    expect(home.contains('_etiquetaZona(\'3 · Tu mes\''), isTrue);
+    // E3-G (dirección G-A aprobada por Jc el 2026-11-26,
+    // REDISENO_PRINCIPAL_MEDALLAS.md §3): la
+    // organización nueva JUBILA los rótulos numerados —
+    // cada bloque se nombra por lo que es («TE ESPERA»
+    // el de la acción, «EL DINERO» la banda) y
+    // _etiquetaZona desaparece de la principal.
+    expect(home.contains('_etiquetaZona('), isFalse,
+        reason: 'G-A: fuera los rótulos numerados');
+    // (Las frases sobreviven solo en el comentario que
+    // documenta su jubilación; el contrato es la
+    // LLAMADA al pintor jubilado.)
+    expect(home.contains("_etiquetaZona('1 · El dinero de hoy'"),
+        isFalse);
+    expect(home.contains("_etiquetaZona('2 · Requiere tu acción'"),
+        isFalse);
+    expect(home.contains("_etiquetaZona('3 · Tu mes'"), isFalse);
+    expect(home.contains("'EL DINERO'"), isTrue,
+        reason: 'la banda se nombra por lo que es');
+    expect(home.contains("'TE ESPERA'"), isTrue,
+        reason: 'el bloque de la acción se nombra por '
+            'lo que es');
     // Las cifras vuelven a su forma de la 1.36
     // (36/w800 la del dinero, 21/w800 la del pulso;
     // revierte HOME-D5).
@@ -266,13 +279,25 @@ void _testsContratosFuente() {
     expect(home.contains('Bandeja WhatsApp · Avisos de hoy'),
         isTrue);
     // La cabecera del Buzón vuelve al icono suelto de
-    // 20 (revierte el badge de Buzón B); la clave
-    // hoy-buzon sobrevive.
-    expect(home.contains("ValueKey('hoy-buzon')"), isTrue);
+    // 20 (revierte el badge de Buzón B).
+    // E3-G: la clave hoy-buzon se jubila con la tarjeta
+    // propia — el Buzón es una ZONA del bloque Acción
+    // (su rótulo «Buzón» vive dentro de la tarjeta
+    // fundida, sin llave de tarjeta).
+    expect(home.contains("ValueKey('hoy-buzon')"), isFalse,
+        reason: 'G-A: el Buzón ya no es tarjeta propia');
+    expect(home.contains("Text('Buzón'"), isTrue,
+        reason: 'la zona del Buzón se nombra dentro del '
+            'bloque Acción');
     // Las celdas financieras vuelven a la superficie
     // de la 1.36 (revierte HOME-D11).
+    // E3-G: los filetes internos de la banda grafito
+    // van con el token de la barra (fantasmaBarra), no
+    // con el alfa 0.5 de las tarjetas claras.
     expect(home.contains('Widget _celdaFinanciera('), isFalse);
-    expect(home.contains('withValues(alpha: 0.5)'), isTrue);
+    expect(home.contains('AppColores.fantasmaBarra'), isTrue,
+        reason: 'la voz tenue de la banda es el token '
+            'de la casa sobre grafito');
     // La gráfica de los últimos 7 días SALE de la
     // principal (decisión de Jc, 2026-11-20): ni las
     // barras artesanales de la 1.36 ni la pieza en

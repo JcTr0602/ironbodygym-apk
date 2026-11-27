@@ -44,8 +44,13 @@ void main() {
       expect(s.contains("ValueKey('home-act')"), isTrue);
     });
 
-    test('C4-02: la Zona 1 del dueño es anulable y la vista '
-        'la omite sin hueco', () {
+    test('C4-02: la banda del dinero del dueño es '
+        'anulable y la vista la omite sin hueco', () {
+      // Reconciliación E3-G (dirección G-A aprobada por
+      // Jc el 2026-11-26): la Zona 1 es la banda del
+      // dinero y su slot en la vista se llama «dinero»;
+      // el contrato C4-02 —anulable y omitida sin
+      // hueco— es el mismo.
       final s = _src('lib/ui/home.dart');
       // Acotado a la clase del dueño: la del entrenador ya
       // declara su finanzas anulable desde 136-1082 y un
@@ -55,10 +60,10 @@ void main() {
       expect(i, greaterThanOrEqualTo(0));
       expect(j, greaterThan(i));
       final bloque = s.substring(i, j);
-      expect(bloque.contains('final Widget? finanzas;'), isTrue,
-          reason: '_VistaHoyDueno acepta finanzas nula como '
-              'la del entrenador desde 136-1082');
-      expect(bloque.contains('finanzas != null'), isTrue,
+      expect(bloque.contains('final Widget? dinero;'), isTrue,
+          reason: '_VistaHoyDueno acepta la banda nula '
+              'como la del entrenador desde 136-1082');
+      expect(bloque.contains('dinero != null'), isTrue,
           reason: 'sin contenido no hay KeyedSubtree ni '
               'Padding: la sección no existe');
     });

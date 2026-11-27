@@ -278,33 +278,49 @@ void main() {
     await _avanzarTiempo(tester);
   });
 
-  test('E1-G3 (fuente): el Par Operativo vive sin '
-      'compuerta en secciones() y la Zona 3 no tiene '
+  test('E1-G3 (fuente): la rejilla de puertas vive sin '
+      'compuerta de contenido y la banda no tiene '
       'pliegue', () {
+    // Reconciliación E3-G (dirección G-A aprobada por
+    // Jc el 2026-11-26, REDISENO_PRINCIPAL_MEDALLAS.md
+    // §3): el Par Operativo se jubiló — su celda
+    // «Turnos de hoy» vive en la rejilla de puertas,
+    // siempre a la vista como él; y la Zona 3 se
+    // jubiló como tarjeta: el mes es el pie de la
+    // banda del dinero, sin pliegue.
     final home = File('lib/ui/home.dart').readAsStringSync();
-    // M-5: la celda «Turnos de hoy» la construye
-    // _parOperativo con su llave conservada de la 1.38.
-    expect(home.contains("_parOperativo()"), isTrue);
+    // M-5: la celda «Turnos de hoy» la construye la
+    // rejilla con su llave conservada de la 1.38.
+    expect(home.contains("_rejillaPuertas("), isTrue);
     expect(
         home.contains("key: const ValueKey('hoy-turnos')"),
         isTrue);
-    // El ítem del Par Operativo en secciones() no va
-    // tras ninguna compuerta (ni bloquesHoy ni conteos):
-    // entre el comentario que lo anuncia y su
-    // KeyedSubtree no hay un «if».
-    final iPar = home
-        .indexOf("key: const ValueKey('hoy-par-operativo')");
-    expect(iPar, greaterThan(0));
-    final previo = home.substring(iPar - 300, iPar);
-    expect(previo.contains('if ('), isFalse,
-        reason: 'el Par Operativo es «siempre a la '
-            'vista»: ninguna compuerta lo precede');
-    expect(previo.contains('siempre a la vista'), isTrue);
-    // Zona 3 abierta: su tarjeta existe (hoy-informe /
-    // hoy-pulso) y la cabecera del pliegue jubilado no
-    // existe en ninguna parte.
-    expect(home.contains("ValueKey('hoy-informe')"), isTrue);
-    expect(home.contains("ValueKey('hoy-pulso')"), isTrue);
+    expect(home.contains("_parOperativo()"), isFalse);
+    expect(home.contains("ValueKey('hoy-par-operativo')"),
+        isFalse);
+    // El slot de las puertas en la vista del dueño se
+    // anuncia «visible sin bajar» y va tras el slot
+    // del dinero: ninguna compuerta de contenido
+    // (bloquesHoy/conteos) lo gobierna.
+    final iVista = home.indexOf('class _VistaHoyDueno');
+    final iFinVista =
+        home.indexOf('class _VistaHoyEntrenador', iVista);
+    final vista = home.substring(iVista, iFinVista);
+    expect(vista.contains('visible sin bajar'), isTrue);
+    expect(
+        vista.indexOf("ValueKey('hoy-puertas-slot')") >
+            vista.indexOf("ValueKey('hoy-finanzas')"),
+        isTrue,
+        reason: 'las puertas cierran la pila, tras el '
+            'dinero');
+    // La banda existe con su llave; las llaves de la
+    // tarjeta del mes jubilada no existen, y la
+    // cabecera del pliegue de M-1 sigue sin existir.
+    expect(home.contains("ValueKey('hoy-banda-dinero')"),
+        isTrue);
+    expect(home.contains("ValueKey('hoy-informe')"),
+        isFalse);
+    expect(home.contains("ValueKey('hoy-pulso')"), isFalse);
     expect(home.contains('hoy-informe-cabecera'), isFalse,
         reason: 'el pliegue de M-1 está jubilado');
   });

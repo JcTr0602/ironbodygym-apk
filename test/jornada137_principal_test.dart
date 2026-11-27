@@ -8,6 +8,12 @@
 ///   vive en su módulo propio de la Zona 1 (key
 ///   `hoy-por-recoger`) con la cifra protagonista; las filas en
 ///   cero no aparecen (sin pendiente, el módulo no existe).
+///   (E3-G, dirección G-A aprobada por Jc el 2026-11-26:
+///   el Buzón pasa a ser la zona de mano del bloque Acción
+///   fundido y «Por recoger» la segunda cifra de la banda
+///   del dinero — la llave `hoy-por-recoger` sobrevive
+///   sobre su puerta; las aserciones de abajo fijan la
+///   forma nueva.)
 ///   (La redacción «2000 por recoger» con la cifra primero era
 ///   la voz de la 1.37/1.38; la principal nueva de la 1.39 —
 ///   decisión de Jc 2026-11-22 — la presenta como módulo
@@ -34,9 +40,9 @@ void main() {
   });
 
   testWidgets(
-      'S-10 dueño · Buzón tarjeta propia, Dock de 6 etiquetas '
-      'completas y «Por recoger» en su módulo con la cifra',
-      (tester) async {
+      'S-10 dueño · Buzón zona del bloque Acción, Dock de 6 '
+      'etiquetas completas y «Por recoger» en la banda con '
+      'la cifra', (tester) async {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
     await tester.runAsync(() async {
@@ -48,8 +54,8 @@ void main() {
         'registrado_por': 1403501391,
         'registrado_por_nombre': 'Gabriel',
       }, 9000);
-      // Una reserva SOLICITADA: el Buzón solo existe como
-      // tarjeta si hay algo por responder (hayBuzon) — en
+      // Una reserva SOLICITADA: la zona del Buzón solo
+      // existe si hay algo por responder (hayBuzon) — en
       // cero no se pinta, como manda la regla de la casa.
       await LocalDb.instance.upsertMirror('reservas', 1, {
         'id': 1,
@@ -60,13 +66,22 @@ void main() {
     });
     await jornadaMontarHome(tester);
 
-    // Buzón: tarjeta propia con su clave, presente en la principal.
-    await jornadaEsperar(tester, find.byKey(const ValueKey('hoy-buzon')));
-    expect(find.byKey(const ValueKey('hoy-buzon')), findsOneWidget,
-        reason: 'Buzón B: tarjeta propia, no fundida en la acción');
+    // Buzón (E3-G, dirección G-A aprobada por Jc el
+    // 2026-11-26): ya no es tarjeta propia — es la zona
+    // de mano del bloque Acción fundido, con su rótulo
+    // dentro de la tarjeta que abre la principal.
+    await jornadaEsperar(tester, find.byKey(const ValueKey('hoy-accion')));
+    expect(find.byKey(const ValueKey('hoy-accion')), findsOneWidget,
+        reason: 'el bloque Acción abre la principal (G-A)');
+    expect(find.byKey(const ValueKey('hoy-buzon')), findsNothing,
+        reason: 'G-A: la tarjeta propia del Buzón se jubiló');
+    expect(find.text('Buzón'), findsOneWidget,
+        reason: 'la zona del Buzón se nombra dentro del '
+            'bloque Acción');
 
-    // «Por recoger»: módulo propio de la Zona 1 con
-    // su rótulo y la cifra protagonista (1.39).
+    // «Por recoger»: segunda cifra de la banda del
+    // dinero, con su rótulo y la cifra protagonista
+    // (en la 1.39 era módulo propio de la Zona 1).
     await jornadaEsperar(
         tester, find.byKey(const ValueKey('hoy-por-recoger')));
     expect(find.byKey(const ValueKey('hoy-por-recoger')),
@@ -78,9 +93,9 @@ void main() {
             matching: find.text('2.000 CUP')),
         findsOneWidget,
         reason: 'la cifra del pendiente se lee entera '
-            'en su módulo (la misma cifra vive también '
-            'en la fila de arqueo de la bandeja: por eso '
-            'se busca DENTRO del módulo). La forma '
+            'en su cifra de la banda (la misma cifra vive '
+            'también en la fila de arqueo de la bandeja: '
+            'por eso se busca DENTRO de la cifra). La forma '
             '«2.000» es el formato de la casa de G-E-01 '
             '(miles con punto, en fmtMonto desde la '
             '1.39): la expectativa original «2000 CUP» '

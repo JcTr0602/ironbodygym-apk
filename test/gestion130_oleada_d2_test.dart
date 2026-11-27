@@ -341,9 +341,8 @@ void main() {
           reason: 'primero sus vencimientos de hoy');
     });
 
-    test('el orden del dueño: el dinero abre, la acción '
-        'junta va segunda y el pulso cierra (Campo 1.35)',
-        () {
+    test('el orden del dueño: la acción abre, el dinero '
+        'va segundo y las puertas cierran (G-A)', () {
       final ini = home.indexOf('class _VistaHoyDueno');
       final fin = home.indexOf('class _VistaHoyEntrenador', ini);
       final vista = home.substring(ini, fin);
@@ -355,49 +354,57 @@ void main() {
               'un resto pre-pilares (la búsqueda vive en el '
               'Pilar Clientes y en la lupa de la cabecera) y '
               'las acciones rápidas viven en el Dock');
-      // Campo 1.35 (2026-11-17): la composición aprobada
-      // por Jc — Zona 1 «El dinero de hoy» (finanzas) →
-      // buzón → Zona 2 «Requiere tu acción» (hoy-accion:
-      // Por Decidir y Atención hoy en UNA tarjeta) →
-      // Zona 3 «Tu semana y tu mes» (hoy-informe). El
-      // orden ES la clave: dinero → acción → pulso.
-      // (Sustituye al orden de la 1.33/1.35 M-8: finanzas
-      // → Por Decidir → Atención hoy → informe plegado.)
-      expect(
-          vista.indexOf("ValueKey('hoy-finanzas')") <
-              vista.indexOf("ValueKey('hoy-accion')"),
-          isTrue,
-          reason: 'el dinero de hoy abre la portada y la '
-              'acción junta va justo debajo');
+      // E3-G (dirección G-A «Primero la mano, después
+      // el dinero», aprobada por Jc el 2026-11-26,
+      // REDISENO_PRINCIPAL_MEDALLAS.md §3): el bloque
+      // Acción (hoy-accion) abre, la banda del dinero
+      // (slot hoy-finanzas) va segunda y la rejilla de
+      // puertas (hoy-puertas-slot) cierra. Sustituye al
+      // orden de Campo 1.35 (dinero → acción → pulso),
+      // cuya tarjeta del mes (hoy-informe) se jubiló:
+      // el mes es el pie de la banda.
       expect(
           vista.indexOf("ValueKey('hoy-accion')") <
-              vista.indexOf("ValueKey('hoy-informe')"),
+              vista.indexOf("ValueKey('hoy-finanzas')"),
           isTrue,
-          reason: 'el pulso cierra las zonas, ya abierto '
-              '(el pliegue de M-1 se jubiló)');
+          reason: 'primero la mano: la acción abre la '
+              'portada y el dinero va justo debajo');
+      expect(
+          vista.indexOf("ValueKey('hoy-finanzas')") <
+              vista.indexOf("ValueKey('hoy-puertas-slot')"),
+          isTrue,
+          reason: 'las puertas cierran la pila');
+      expect(vista.contains("ValueKey('hoy-informe')"),
+          isFalse,
+          reason: 'la tarjeta del mes se jubiló: sus '
+              'filas son el pie de la banda del dinero');
       expect(vista.contains("ValueKey('hoy-pordecidir')"),
           isFalse,
           reason: 'la sección «Por Decidir» como tarjeta '
-              'propia se jubiló: vive embebida en la Zona 2');
+              'propia se jubiló: vive embebida en el '
+              'bloque Acción');
       expect(vista.contains("ValueKey('hoy-alertas')"),
           isFalse,
           reason: 'la sección «Atención hoy» del dueño se '
-              'fundió en la Zona 2 (la clave sobrevive '
-              'solo en la vista del entrenador)');
+              'fundió en el bloque Acción (la clave '
+              'sobrevive solo en la vista del entrenador)');
       expect(home.contains("ValueKey('hoy-bandeja')"), isTrue,
           reason: 'la fila de la Bandeja de WhatsApp '
-              'conserva su clave, ahora como fila de la '
-              'Zona 2');
+              'conserva su clave, ahora como fila del '
+              'bloque Acción');
     });
 
     test('las claves de sección se conservan', () {
       for (final k in [
         'hoy-finanzas',
         'hoy-bandeja',
-        'hoy-buzon',
         'hoy-accion',
         'hoy-vacio',
         'hoy-aire',
+        // E3-G: las llaves de la organización nueva.
+        'hoy-banda-dinero',
+        'hoy-puertas',
+        'hoy-puertas-slot',
       ]) {
         expect(home.contains("ValueKey('$k')"), isTrue,
             reason: 'clave $k');
@@ -405,8 +412,12 @@ void main() {
       // Campo 1.35: la clave de la sección «Por Decidir»
       // se jubiló con su tarjeta (la bandeja conserva su
       // GlobalKey de estado, _clavePorDecidir, sin
-      // ValueKey de sección).
+      // ValueKey de sección). E3-G jubila además la del
+      // Buzón como tarjeta (hoy-buzon): el Buzón es una
+      // zona del bloque Acción, sin llave de tarjeta.
       expect(home.contains("ValueKey('hoy-pordecidir')"),
+          isFalse);
+      expect(home.contains("ValueKey('hoy-buzon')"),
           isFalse);
     });
   });
