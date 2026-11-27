@@ -281,7 +281,15 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
             Icon(icono,
                 color: AppColores.textoSecundario(context), size: 20),
             const SizedBox(width: AppEspacio.xs),
-            Text(texto, style: AppTexto.cuerpo),
+            // 1.40 (ADJ-SISG-06): el texto del enlace CEDE
+            // con elipsis antes de sacar la fila del Wrap
+            // a escala grande.
+            Flexible(
+              child: Text(texto,
+                  style: AppTexto.cuerpo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
             if (contador != null) ...[
               const SizedBox(width: AppEspacio.xs),
               ContadorBadge(numero: contador),

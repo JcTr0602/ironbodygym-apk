@@ -1259,14 +1259,21 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
           child: Row(
             children: [
-              Text(
-                hayFiltros
-                    ? '${items.length} de ${_items.length} suplementos'
-                    : '${items.length} suplemento'
-                        '${items.length == 1 ? '' : 's'}',
-                style: AppTexto.metadato,
+              // 1.40 (ADJ-SISG-06): el contador CEDE con
+              // elipsis antes de empujar el conmutador de
+              // vista fuera a escala grande.
+              Flexible(
+                child: Text(
+                  hayFiltros
+                      ? '${items.length} de ${_items.length} suplementos'
+                      : '${items.length} suplemento'
+                          '${items.length == 1 ? '' : 's'}',
+                  style: AppTexto.metadato,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: AppEspacio.sm),
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(
