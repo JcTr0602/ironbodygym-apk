@@ -1420,7 +1420,15 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      const Text('A nombre de:'),
+                      // 1.40 (ADJ-SISG-06): el rótulo CEDE
+                      // con elipsis antes de desbordar la fila
+                      // del diálogo; el selector conserva su
+                      // Expanded (contrato B-4).
+                      const Flexible(
+                        child: Text('A nombre de:',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ),
                       const SizedBox(width: 8),
                       // Corte B de Argón (B-4): el desplegable
                       // va en Expanded con isExpanded — sin
@@ -1453,7 +1461,15 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                       vendedorSel != _miTid)
                     Row(
                       children: [
-                        const Text('Efectivo lo entrega:'),
+                        // 1.40 (ADJ-SISG-06): el rótulo CEDE
+                        // con elipsis antes de desbordar la fila
+                        // del diálogo; el selector conserva su
+                        // Expanded (contrato B-4).
+                        const Flexible(
+                          child: Text('Efectivo lo entrega:',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis),
+                        ),
                         const SizedBox(width: 8),
                         // B-4: Expanded + isExpanded (ver la
                         // fila «A nombre de»).
@@ -2500,130 +2516,52 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     // activo a secas.
     double precioDe(String tipo) =>
         precioBotonVentaServicio(_ajustes, tipo);
-    Widget boton(String tipo, String etiqueta, double precio,
-        IconData icono, Color color,
-        {bool grande = false,
+    // 1.40 (ADJ-SISG-05): los 3 botones de venta los
+    // pinta FilaAccionesVenta (componentes.dart) — suelo
+    // de 48 dp sin densidad compacta, etiqueta corta y
+    // apilado cuando no caben; el parche de la 1.18 #1
+    // (padding reducido + VisualDensity.compact) muere
+    // aquí. En esta pantalla solo se resuelve el ESTADO
+    // de cada botón, como siempre.
+    AccionVenta accionDe(String tipo, String etiqueta,
+        {String? etiquetaCorta,
+        required IconData icono,
+        required Color color,
         bool neutro = false,
         Gradient? degradado,
         Widget? iconoWidget}) {
-      // v1.13.0 (Bloque 4, Argón ajuste 1): bloqueo SEPARADO
-      // dosis vs pomos (nunca un interruptor único) + motivo
-      // visible bajo el botón apagado. El entrenador sigue ciego
-      // al saldo del pomo (ítem 6 de la 1.9.0): solo se le bloquea
-      // por falta de pomo o de pomos (el agua común sí la ve).
+      // v1.13.0 (Bloque 4, Argón ajuste 1): bloqueo
+      // SEPARADO dosis vs pomos (nunca un interruptor
+      // único) + motivo visible bajo el botón apagado.
+      // El entrenador sigue ciego al saldo del pomo
+      // (ítem 6 de la 1.9.0): solo se le bloquea por
+      // falta de pomo o de pomos (el agua común sí la ve).
+      final precio = precioDe(tipo);
       final est = estadoBotonVentaServicio(
         tipo: tipo,
         tienePomo: _pomoActual != null,
-        dosisRestantes: (_pomoActual?['saldo_local'] as num?)?.toInt() ?? 0,
+        dosisRestantes:
+            (_pomoActual?['saldo_local'] as num?)?.toInt() ?? 0,
         pomos: _agua.saldo,
         esDueno: _esDueno,
         precio: precio,
       );
-      // 1.36 H-B3 (136-723): el color del texto se resuelve
-      // por LUMINANCIA del fondo (antes se heredaba onPrimary
-      // sin contraste garantizado sobre naranja/azul propios).
-      final Color colorTextoBoton = neutro
-          ? AppColores.texto(context)
-          : degradado != null
-              ? AppColores.sobreMarca
-              : ThemeData.estimateBrightnessForColor(color) ==
-                      Brightness.light
-                  ? AppColores.sobreMarca
-                  : Colors.white;
-      // 1.19: con degradado, el fondo es el degradado (el color
-      // se ignora) y el deshabilitado también queda transparente
-      // para no taparlo con el velo gris por defecto.
-      // 1.36 H-B3 (136-723): deshabilitado, el degradado se
-      // DESATURA (alpha bajo) — a pleno color parecía activo.
-      final degradadoVisible = degradado == null
-          ? null
-          : est.habilitado
-              ? degradado
-              : degradado is LinearGradient
-                  ? LinearGradient(
-                      colors: [
-                        for (final col in degradado.colors)
-                          col.withValues(alpha: 0.35),
-                      ],
-                      begin: degradado.begin,
-                      end: degradado.end,
-                    )
-                  : degradado;
-      final accion = FilledButton.icon(
-              style: FilledButton.styleFrom(
-                // Servicios 1.18 #2: el neutro ya no usa borde
-                // como fondo (parecía deshabilitado); fondo M3
-                // con borde visible. El deshabilitado sigue
-                // gobernado solo por onPressed: null.
-                backgroundColor: degradado != null
-                    ? Colors.transparent
-                    : neutro
-                        ? Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest
-                        : color,
-                disabledBackgroundColor:
-                    degradado != null ? Colors.transparent : null,
-                foregroundColor: colorTextoBoton,
-                disabledForegroundColor:
-                    colorTextoBoton.withValues(alpha: 0.6),
-                side: neutro
-                    ? BorderSide(color: AppColores.borde(context))
-                    : null,
-                // Servicios 1.18 #1: en 360dp los 3 botones de
-                // venta desbordaban; padding horizontal reducido
-                // y densidad compacta.
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppEspacio.sm, vertical: 10),
-                visualDensity: VisualDensity.compact,
-              ),
-              onPressed:
-                  est.habilitado ? () => _vender(tipo) : null,
-              icon: iconoWidget ?? Icon(icono, size: 20),
-              label: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(etiqueta,
-                      style: AppTexto.secundario
-                          .copyWith(fontWeight: FontWeight.bold)),
-                  Text(
-                    // 1.36 H-B3 (136-723): «sin precio» para
-                    // CUALQUIER tipo con precio <= 0 (antes
-                    // solo el agua; una dosis a 0 se leía
-                    // como precio válido).
-                    precio <= 0
-                        ? 'sin precio'
-                        : '${fmtMonto(precio)} CUP',
-                    style: AppTexto.metadato,
-                  ),
-                ],
-              ),
-            );
-      return Expanded(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (degradado != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(30),
-                child: Container(
-                  decoration: BoxDecoration(gradient: degradadoVisible),
-                  child: accion,
-                ),
-              )
-            else
-              accion,
-            if (!est.habilitado && est.motivo != null)
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.xs),
-                child: Text(
-                  est.motivo!,
-                  style: AppTexto.secundario,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-          ],
-        ),
+      return AccionVenta(
+        etiqueta: etiqueta,
+        etiquetaCorta: etiquetaCorta,
+        // 1.36 H-B3 (136-723): «sin precio» para
+        // CUALQUIER tipo con precio <= 0 (antes solo el
+        // agua; una dosis a 0 se leía como precio válido).
+        subtexto:
+            precio <= 0 ? 'sin precio' : '${fmtMonto(precio)} CUP',
+        icono: icono,
+        iconoWidget: iconoWidget,
+        color: color,
+        degradado: degradado,
+        neutro: neutro,
+        habilitado: est.habilitado,
+        motivo: est.motivo,
+        onPressed: () => _vender(tipo),
       );
     }
 
@@ -2637,31 +2575,28 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            boton('dosis_sin_agua', 'Dosis',
-                precioDe('dosis_sin_agua'), Icons.bolt_rounded, AppColores.naranja,
-                grande: true,
-                // 1.29 (Oleada 4, D-10): la dosis deja el rayo
-                // genérico por el icono propio de la casa
-                // (≥ 22 px, suelo del componente).
+        FilaAccionesVenta(
+          acciones: [
+            accionDe('dosis_sin_agua', 'Dosis',
+                icono: Icons.bolt_rounded,
+                color: AppColores.naranja,
+                // 1.29 (Oleada 4, D-10): la dosis deja el
+                // rayo genérico por el icono propio de la
+                // casa (≥ 22 px, suelo del componente).
                 iconoWidget: const IconoDosis(
                   tamano: 24,
-                  // 1.36 H-B3 (136-723): sobre el naranja, el
-                  // token de marca (como el texto del botón).
+                  // 1.36 H-B3 (136-723): sobre el naranja,
+                  // el token de marca (como el texto).
                   color: AppColores.sobreMarca,
                 )),
-            const SizedBox(width: AppEspacio.sm),
-            boton('dosis_con_agua', 'Dosis con agua',
-                precioDe('dosis_con_agua'), Icons.water_drop_rounded,
-                AppColores.naranja,
-                grande: true, degradado: AppColores.gradienteDosisAgua),
-            const SizedBox(width: AppEspacio.sm),
-            boton('agua_suelta', 'Agua',
-                precioDe('agua_suelta'), Icons.local_drink_rounded,
-                AppColores.azulAgua,
-                grande: true),
+            accionDe('dosis_con_agua', 'Dosis con agua',
+                etiquetaCorta: 'Dosis+agua',
+                icono: Icons.water_drop_rounded,
+                color: AppColores.naranja,
+                degradado: AppColores.gradienteDosisAgua),
+            accionDe('agua_suelta', 'Agua',
+                icono: Icons.local_drink_rounded,
+                color: AppColores.azulAgua),
           ],
         ),
         const SizedBox(height: AppEspacio.sm),
@@ -3549,8 +3484,10 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                     ),
                   ),
                   if (cliente != null)
+                    // 1.40 (ADJ-SISG-05): fuera la densidad
+                    // compacta — el botón de quitar cliente
+                    // vuelve al suelo táctil de 48 dp.
                     IconButton(
-                      visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.close_rounded, size: 18),
                       onPressed: () =>
                           setState(() => cliente = null),
@@ -3613,7 +3550,15 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  const Text('A nombre de:'),
+                  // 1.40 (ADJ-SISG-06): el rótulo CEDE
+                  // con elipsis antes de desbordar la fila
+                  // del diálogo; el selector conserva su
+                  // Expanded (contrato B-4).
+                  const Flexible(
+                    child: Text('A nombre de:',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
                   const SizedBox(width: 8),
                   // Corte B de Argón (B-4): Expanded +
                   // isExpanded — un nombre compuesto largo
@@ -3672,7 +3617,15 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                   vendedorSel != _miTid)
                 Row(
                   children: [
-                    const Text('Efectivo lo entrega:'),
+                    // 1.40 (ADJ-SISG-06): el rótulo CEDE
+                    // con elipsis antes de desbordar la fila
+                    // del diálogo; el selector conserva su
+                    // Expanded (contrato B-4).
+                    const Flexible(
+                      child: Text('Efectivo lo entrega:',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                    ),
                     const SizedBox(width: 8),
                     // B-4: Expanded + isExpanded (ver la
                     // fila «A nombre de»).

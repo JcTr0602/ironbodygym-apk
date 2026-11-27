@@ -1079,13 +1079,20 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                   children: [
                     const Icon(Icons.calendar_today_rounded, size: 18),
                     const SizedBox(width: 8),
-                    Text(
-                      'Pagado el: ${fechaPago.day.toString().padLeft(2, '0')}/'
-                      '${fechaPago.month.toString().padLeft(2, '0')}/'
-                      '${fechaPago.year}',
-                      style: AppTexto.subtitulo,
+                    // 1.40 (ADJ-SISG-06): la fecha CEDE con
+                    // elipsis antes de empujar el lápiz
+                    // fuera del campo (la fila desbordaba
+                    // con la escala y el ancho del diálogo).
+                    Expanded(
+                      child: Text(
+                        'Pagado el: ${fechaPago.day.toString().padLeft(2, '0')}/'
+                        '${fechaPago.month.toString().padLeft(2, '0')}/'
+                        '${fechaPago.year}',
+                        style: AppTexto.subtitulo,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    const Spacer(),
                     Icon(Icons.edit_rounded,
                         size: 16,
                         color: AppColores.textoSecundario(context)),

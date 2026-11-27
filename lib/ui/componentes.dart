@@ -4350,6 +4350,186 @@ class TarjetaDecision extends StatelessWidget {
   }
 }
 
+/// 1.40 (ADJ-SISG-05): una acción de venta para
+/// [FilaAccionesVenta] — etiqueta (y su forma corta),
+/// subtexto de precio, icono, color o degradado, estado
+/// y motivo visible cuando está apagada. La pantalla
+/// resuelve el estado (habilitado/motivo) con su lógica;
+/// el componente solo pinta y cede.
+class AccionVenta {
+  final String etiqueta;
+  final String? etiquetaCorta;
+  final String? subtexto;
+  final IconData? icono;
+  final Widget? iconoWidget;
+  final Color color;
+  final Gradient? degradado;
+  final bool neutro;
+  final bool habilitado;
+  final String? motivo;
+  final VoidCallback? onPressed;
+
+  const AccionVenta({
+    required this.etiqueta,
+    this.etiquetaCorta,
+    this.subtexto,
+    this.icono,
+    this.iconoWidget,
+    required this.color,
+    this.degradado,
+    this.neutro = false,
+    this.habilitado = true,
+    this.motivo,
+    this.onPressed,
+  });
+}
+
+/// 1.40 (ADJ-SISG-05): la fila de acciones de venta de
+/// la casa (hasta 3). Nace para absorber los parches de
+/// Servicios (el padding reducido con densidad compacta
+/// que hacía caber 3 botones a 360 dp): aquí el suelo
+/// táctil manda — cada botón mide 48 dp o más de alto,
+/// SIN VisualDensity.compact jamás — y quien cede es la
+/// etiqueta: forma corta si el ancho es < 380 dp o la
+/// escala de texto supera 1,25; y si ni así cabe
+/// (ancho < 340 dp o escala > 1,6), la fila se APILA en
+/// columna a lo ancho. El motivo de una acción apagada
+/// se lee bajo su botón, como siempre.
+class FilaAccionesVenta extends StatelessWidget {
+  final List<AccionVenta> acciones;
+
+  const FilaAccionesVenta({super.key, required this.acciones});
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final ancho = mq.size.width;
+    final escala = mq.textScaler.scale(1.0);
+    final corta = ancho < 380 || escala > 1.25;
+    final apilar = ancho < 340 || escala > 1.6;
+    final hijos = [
+      for (final a in acciones) _accion(context, a, corta),
+    ];
+    if (apilar) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < hijos.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppEspacio.sm),
+            hijos[i],
+          ],
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < hijos.length; i++) ...[
+          if (i > 0) const SizedBox(width: AppEspacio.sm),
+          Expanded(child: hijos[i]),
+        ],
+      ],
+    );
+  }
+
+  Widget _accion(BuildContext context, AccionVenta a, bool corta) {
+    // El color del texto se resuelve por LUMINANCIA del
+    // fondo (1.36 H-B3 136-723), como hacía Servicios.
+    final Color colorTextoBoton = a.neutro
+        ? AppColores.texto(context)
+        : a.degradado != null
+            ? AppColores.sobreMarca
+            : ThemeData.estimateBrightnessForColor(a.color) ==
+                    Brightness.light
+                ? AppColores.sobreMarca
+                : Colors.white;
+    // Deshabilitado, el degradado se DESATURA (alpha
+    // bajo): a pleno color parecía activo (136-723).
+    final degradadoVisible = a.degradado == null
+        ? null
+        : a.habilitado
+            ? a.degradado
+            : a.degradado is LinearGradient
+                ? LinearGradient(
+                    colors: [
+                      for (final col
+                          in (a.degradado as LinearGradient).colors)
+                        col.withValues(alpha: 0.35),
+                    ],
+                    begin: (a.degradado as LinearGradient).begin,
+                    end: (a.degradado as LinearGradient).end,
+                  )
+                : a.degradado;
+    final boton = FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: a.degradado != null
+            ? Colors.transparent
+            : a.neutro
+                ? Theme.of(context)
+                    .colorScheme
+                    .surfaceContainerHighest
+                : a.color,
+        disabledBackgroundColor:
+            a.degradado != null ? Colors.transparent : null,
+        foregroundColor: colorTextoBoton,
+        disabledForegroundColor:
+            colorTextoBoton.withValues(alpha: 0.6),
+        side: a.neutro
+            ? BorderSide(color: AppColores.borde(context))
+            : null,
+        // Suelo táctil de la casa: 48 dp de alto mínimo,
+        // sin densidad compacta (ADJ-SISG-05).
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppEspacio.sm, vertical: 10),
+      ),
+      onPressed: a.habilitado ? a.onPressed : null,
+      icon: a.iconoWidget ??
+          (a.icono != null
+              ? Icon(a.icono, size: 20)
+              : const SizedBox.shrink()),
+      label: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(corta && a.etiquetaCorta != null
+              ? a.etiquetaCorta!
+              : a.etiqueta,
+              style: AppTexto.secundario
+                  .copyWith(fontWeight: FontWeight.bold)),
+          if (a.subtexto != null)
+            Text(a.subtexto!, style: AppTexto.metadato),
+        ],
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (degradadoVisible != null)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(30),
+            child: Container(
+              decoration:
+                  BoxDecoration(gradient: degradadoVisible),
+              child: boton,
+            ),
+          )
+        else
+          boton,
+        if (!a.habilitado && a.motivo != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppEspacio.xs),
+            child: Text(
+              a.motivo!,
+              style: AppTexto.secundario,
+              textAlign: TextAlign.center,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// 1.25 T65: la línea de corte punteada del ticket,
 /// compartida por el Preview y el Recibo del cobro (el
 /// mismo trazo que el comprobante ya usaba).
