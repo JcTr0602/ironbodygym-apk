@@ -722,12 +722,18 @@ class Tarjeta extends StatelessWidget {
   final Color? color;
   final VoidCallback? onTap;
 
+  /// 1.40 (ADJ-SISG-04): borde a medida — la tarjeta de
+  /// fallo parcial de la casa lo pasa en color de error;
+  /// sin él, el borde es el de siempre.
+  final Color? colorBorde;
+
   const Tarjeta({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(AppEspacio.lg),
     this.color,
     this.onTap,
+    this.colorBorde,
   });
 
   @override
@@ -773,7 +779,8 @@ class Tarjeta extends StatelessWidget {
         decoration: BoxDecoration(
           color: color ?? colorTema ?? AppColores.superficie(context),
           borderRadius: radio,
-          border: Border.all(color: AppColores.borde(context)),
+          border: Border.all(
+              color: colorBorde ?? AppColores.borde(context)),
           boxShadow: [sombra],
         ),
         // Cierre §17 (×30): el contenido va sobre un Material
@@ -823,7 +830,8 @@ class Tarjeta extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: radio,
-              border: Border.all(color: AppColores.borde(context)),
+              border: Border.all(
+              color: colorBorde ?? AppColores.borde(context)),
             ),
             // 1.35 (UX-09): la misma línea de luz de la
             // rama sin toque, bajo la onda del InkWell.

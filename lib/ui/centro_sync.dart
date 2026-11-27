@@ -192,8 +192,12 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
     // (1.36 H-B4 136-896) la misma severidad que Reparar da
     // a una lectura fallida: error, con reintento.
     // UI136-14: la tarjeta de la casa, no Card crudo.
+    // 1.40 (ADJ-SISG-04): el patrón único de fallo parcial —
+    // la tarjeta de la casa con BORDE de error y el
+    // «Reintentar» a 48 dp (el tema deja TextButton en 44).
     return Tarjeta(
       padding: const EdgeInsets.all(AppEspacio.md),
+      colorBorde: AppColores.error,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -210,6 +214,8 @@ class _CentroSyncScreenState extends State<CentroSyncScreen> {
           ),
           TextButton(
             onPressed: _cargar,
+            style: TextButton.styleFrom(
+                minimumSize: const Size(0, 48)),
             child: const Text('Reintentar'),
           ),
         ],
@@ -918,13 +924,43 @@ class _DetalleCorridaSyncScreenState
                           ),
                         )))),
                 ],
-                if (_lecturasFallidas > 0)
-                  Text(
-                    'No se pudo leer el desglose completo de '
-                    'esta corrida: lo que falta puede existir.',
-                    style: AppTexto.cuerpo.copyWith(
-                        color: AppColores.alerta),
+                if (_lecturasFallidas > 0) ...[
+                  const SizedBox(height: 16),
+                  // 1.40 (ADJ-SISG-04): el fallo parcial del
+                  // detalle deja de ser un texto suelto —
+                  // tarjeta de la casa con borde de error y
+                  // «Reintentar» de 48 dp, como el Centro.
+                  Tarjeta(
+                    padding:
+                        const EdgeInsets.all(AppEspacio.md),
+                    colorBorde: AppColores.error,
+                    child: Row(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.error_outline_rounded,
+                            color:
+                                AppColores.errorTexto(context)),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'No se pudo leer el desglose '
+                            'completo de esta corrida: lo que '
+                            'falta puede existir.',
+                            style: AppTexto.cuerpo,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _cargar,
+                          style: TextButton.styleFrom(
+                              minimumSize:
+                                  const Size(0, 48)),
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
                   ),
+                ],
                 if (_tablas.isEmpty && _ops.isEmpty &&
                     _lecturasFallidas == 0)
                   Text(
