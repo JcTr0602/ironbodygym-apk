@@ -36,7 +36,8 @@ bool esTemporalFoto(String ruta) {
   return nombre.contains('.tmp.') || nombre.endsWith('.tmp');
 }
 
-/// Genera thumb + display WebP. Corre directo (sin compute): el plugin
+/// Genera la variante display WebP (FOTO-IMPL-1: única variante).
+/// Corre directo (sin compute): el plugin
 /// ya delega a hilos nativos y compute() no tiene MethodChannels.
 /// v1.2.9+43 (Gemini R3): escritura temporal + rename atómico.
 /// Escribe a temporal y renombra al final. En Android (ext4/f2fs), el
@@ -95,22 +96,23 @@ Future<XFile?> _comprimirVariante({
   required int minAncho,
   required int minAlto,
   required int calidad,
+  CompressFormat formato = CompressFormat.webp,
 }) async {
   try {
     final res = await FlutterImageCompress.compressAndGetFile(
       rutaOriginal, rutaTmp,
       minWidth: minAncho, minHeight: minAlto,
-      quality: calidad, format: CompressFormat.webp,
+      quality: calidad, format: formato,
     );
     if (res == null) {
       AppLog.error('fotos', 'variante_fallo',
-          d: 'tipo=$tipo causa=null formato=webp '
+          d: 'tipo=$tipo causa=null formato=$formato '
               'objetivo=${minAncho}x$minAlto q=$calidad');
     }
     return res;
   } catch (e) {
     AppLog.error('fotos', 'variante_fallo',
-        d: 'tipo=$tipo causa=excepcion formato=webp '
+        d: 'tipo=$tipo causa=excepcion formato=$formato '
             'objetivo=${minAncho}x$minAlto q=$calidad detalle=$e');
     return null;
   }
@@ -120,21 +122,13 @@ Future<Map<String, String>> _generarVariantesInterno(
     String rutaOriginal, String base) async {
   final variantes = <String, String>{};
 
-  // Thumb
-  final thumbTmp = '$base-thumb.tmp.webp';
-  final thumbFinal = '$base-thumb.webp';
-  final thumbRes = await _comprimirVariante(
-    tipo: 'thumb',
-    rutaOriginal: rutaOriginal,
-    rutaTmp: thumbTmp,
-    minAncho: 200, minAlto: 200, calidad: 65,
-  );
-  if (thumbRes != null) {
-    await File(thumbTmp).rename(thumbFinal);
-    variantes['thumb'] = thumbFinal;
-  }
-
-  // Display
+  // FOTO-IMPL-1 (adjudicación del frente Fotos, §1(a) y §1(e)): UNA
+  // sola variante — la display. La thumb no la pedía ningún lector
+  // de red (verificado mecánicamente en la adjudicación) y la
+  // «original» era la misma foto de 800 px del selector inflada a
+  // 1600: ambas costaban viajes TUS delante de la única variante
+  // que vincula. Las filas legadas thumb/original ya encoladas NO
+  // se tocan: siguen su curso por el pipeline de siempre.
   final displayTmp = '$base-display.tmp.webp';
   final displayFinal = '$base-display.webp';
   final displayRes = await _comprimirVariante(
@@ -146,29 +140,34 @@ Future<Map<String, String>> _generarVariantesInterno(
   if (displayRes != null) {
     await File(displayTmp).rename(displayFinal);
     variantes['display'] = displayFinal;
-  }
-
-  // v1.4.0 (Argón, revisión fotos): la 'original' también se comprime
-  // (máx 1600px, WebP q80): una foto de cámara de 4-8 MB baja a
-  // ~180-350 KB sin pérdida visual apreciable. Si la compresión
-  // falla, fallback a la copia sin comprimir (JPG de cámara).
-  final origWebpTmp = '$base-original.tmp.webp';
-  final origWebpFinal = '$base-original.webp';
-  final origRes = await _comprimirVariante(
-    tipo: 'original',
-    rutaOriginal: rutaOriginal,
-    rutaTmp: origWebpTmp,
-    minAncho: 1600, minAlto: 1600, calidad: 80,
-  );
-  if (origRes != null) {
-    await File(origWebpTmp).rename(origWebpFinal);
-    variantes['original'] = origWebpFinal;
   } else {
-    final origTmp = '$base-original.jpg.tmp';
-    final origFinal = '$base-original.jpg';
-    await File(rutaOriginal).copy(origTmp);
-    await File(origTmp).rename(origFinal);
-    variantes['original'] = origFinal;
+    // Respaldo si el WebP falla (Hydrogen 1.2, adoptado): JPEG de
+    // 800 px q75 — NUNCA la copia cruda de cámara, que era el
+    // respaldo anterior y subía megabytes sin comprimir.
+    final jpgTmp = '$base-display.tmp.jpg';
+    final jpgFinal = '$base-display.jpg';
+    final jpgRes = await _comprimirVariante(
+      tipo: 'display',
+      rutaOriginal: rutaOriginal,
+      rutaTmp: jpgTmp,
+      minAncho: 800, minAlto: 800, calidad: 75,
+      formato: CompressFormat.jpeg,
+    );
+    if (jpgRes != null) {
+      await File(jpgTmp).rename(jpgFinal);
+      variantes['display'] = jpgFinal;
+    } else {
+      // Último respaldo: ni WebP ni JPEG respondieron (p. ej. el
+      // plugin no está disponible). La foto NO se pierde: la
+      // fuente se copia como la propia display. Es el mismo
+      // espíritu del respaldo histórico, pero como 'display'
+      // (la única variante que vincula), no como 'original'.
+      final copiaTmp = '$base-display.jpg.tmp';
+      final copiaFinal = '$base-display.jpg';
+      await File(rutaOriginal).copy(copiaTmp);
+      await File(copiaTmp).rename(copiaFinal);
+      variantes['display'] = copiaFinal;
+    }
   }
 
   return variantes;
@@ -306,8 +305,8 @@ class FotosColaService {
     } catch (_) {}
   }
 
-  /// Genera variantes WebP en background y las encola.
-  /// Si la compresión falla, encola solo el original como fallback.
+  /// Genera la variante display (FOTO-IMPL-1) y la encola.
+  /// Si el WebP falla, el respaldo es un JPEG 800 px q75.
   Future<int> encolarFoto({
     required String opUuid,
     int? clienteId,
@@ -334,9 +333,32 @@ class FotosColaService {
       // ya conste como 'variante_fallo'; esto cubre lo que lance
       // fuera del compresor: renombres, disco lleno…).
       AppLog.error('fotos', 'generacion_fallo', d: '$e');
-      // Fallback: solo el original.
-      final copia = await File(rutaOriginal).copy('$base-original.jpg');
-      variantes = {'original': copia.path};
+      // FOTO-IMPL-1: el respaldo también es la display, como JPEG
+      // 800 px q75 (mismo criterio que el respaldo interno de
+      // _generarVariantesInterno). Antes este catch encolaba la
+      // copia cruda de cámara como 'original'. Si incluso el JPEG
+      // falla, se copia la fuente COMO display: la foto no se
+      // pierde y sigue siendo una sola fila.
+      String? rutaRespaldo;
+      try {
+        final jpgTmp = '$base-display.tmp.jpg';
+        final jpgRes = await _comprimirVariante(
+          tipo: 'display',
+          rutaOriginal: rutaOriginal,
+          rutaTmp: jpgTmp,
+          minAncho: 800, minAlto: 800, calidad: 75,
+          formato: CompressFormat.jpeg,
+        );
+        if (jpgRes != null) {
+          await File(jpgTmp).rename('$base-display.jpg');
+          rutaRespaldo = '$base-display.jpg';
+        }
+      } catch (_) {}
+      if (rutaRespaldo == null) {
+        final copia = await File(rutaOriginal).copy('$base-display.jpg');
+        rutaRespaldo = copia.path;
+      }
+      variantes = {'display': rutaRespaldo};
     }
     // v1.2.9+40 (Gemini): validación defensiva — si variantes está vacío,
     // el for no insertaría nada silenciosamente.
