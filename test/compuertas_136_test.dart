@@ -13,7 +13,13 @@
 /// - Card( crudo en lib/ui: 52 (136-267: Tarjeta ya
 ///   consume el cardTheme; la migración de los Card( de
 ///   pantalla queda enrutada con este techo).
-/// - showModalBottomSheet( crudo: 3 (136-276).
+/// - showModalBottomSheet( crudo: 4 (136-276; la 4ª es
+///   excepción NOMBRADA por decisión de Jc 2026-11-27:
+///   la hoja «Resumen» de ACT-IMPL-1 en actividad.dart
+///   —85 % con scroll propio, incompatible con el cromo
+///   HojaAccion—; el censo por archivo de 136-276 la fija
+///   por nombre: una 5ª llamada, en cualquier archivo,
+///   rompe el test).
 library;
 
 import 'dart:io';
@@ -48,7 +54,23 @@ void main() {
   });
 
   test('136-276: ninguna hoja modal cruda nueva', () {
-    expect(_contar('showModalBottomSheet('), lessThanOrEqualTo(3));
+    expect(_contar('showModalBottomSheet('), lessThanOrEqualTo(4));
+    // Excepción nombrada (Jc, 2026-11-27): las 4 llamadas
+    // viven SOLO en estos archivos, y actividad.dart tiene
+    // exactamente 2 (el detalle preexistente y la hoja
+    // «Resumen» de ACT-IMPL-1). Cualquier otra rompe aquí.
+    final porArchivo = <String, int>{};
+    for (final e in Directory('lib').listSync(recursive: true)) {
+      if (e is! File || !e.path.endsWith('.dart')) continue;
+      final n =
+          'showModalBottomSheet('.allMatches(e.readAsStringSync()).length;
+      if (n > 0) porArchivo[e.path] = n;
+    }
+    expect(porArchivo, {
+      'lib/ui/campana_wa.dart': 1,
+      'lib/ui/incidencias/lista_incidencias.dart': 1,
+      'lib/ui/actividad.dart': 2,
+    });
   });
 
   test('136-283: ChipEstado con color libre solo por .libre', () {
