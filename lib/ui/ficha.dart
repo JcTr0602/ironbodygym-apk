@@ -3948,6 +3948,14 @@ class _FichaScreenState extends State<FichaScreen> {
         nombre,
         acciones: [
           if (c != null) ...[
+            // E3-F (F-A §1.4): Editar vive como icono
+            // de la cabecera, junto a «Verificar con
+            // servidor» — ya no es una fila de botones
+            // en espacio permanente de la ficha.
+            IconButton(
+                tooltip: 'Editar',
+                icon: const Icon(Icons.edit_rounded),
+                onPressed: _editar),
             IconButton(
                 tooltip: 'Verificar con servidor',
                 icon: _verificando
@@ -4734,35 +4742,15 @@ class _FichaScreenState extends State<FichaScreen> {
                                 ? _telefonoEfectivoVisible(c)
                                 : null,
                         ),
-                      const SizedBox(
-                          height: AppEspacio.lg),
-                      // Bloque 1: el único botón de cobro es el
-                      // fijo de abajo (bottomNavigationBar); aquí
-                      // quedan Editar y Vender a medias.
-                      // 1.30 (Oleada 10, FICHA-01): Vender abre
-                      // la venta con este cliente ya elegido.
-                      Row(
-                        children: [
-                          Expanded(
-                            child: BotonSecundario(
-                              texto: 'Editar',
-                              icono: Icons.edit_rounded,
-                              onPressed: _editar,
-                            ),
-                          ),
-                          const SizedBox(width: AppEspacio.sm),
-                          Expanded(
-                            child: BotonSecundario(
-                              texto: 'Vender',
-                              icono: Icons.bolt_rounded,
-                              onPressed: _venderDesdeFicha,
-                            ),
-                          ),
-                        ],
-                      ),
-                      // 1.36 FICHA (136-200): fuera los
-                      // 32 dp de aire muerto (doble SizedBox
-                      // lg): queda la separación normal.
+                      // E3-F (F-A §1.4): la cabecera pierde
+                      // la fila Editar | Vender — comía
+                      // ~48 dp fijos en las 3 pestañas.
+                      // Editar sube a ICONO del AppBar
+                      // (junto a «Verificar con servidor»)
+                      // y Vender baja a botón secundario
+                      // compacto al pie del bloque de
+                      // información. La cabecera fija
+                      // adelgaza a identidad + tira.
                       const SizedBox(height: AppEspacio.sm),
                       // 1.34 Campo 2 (B-1): fin de la
                       // cabecera fija — ver
@@ -5179,6 +5167,17 @@ class _FichaScreenState extends State<FichaScreen> {
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
+                      // E3-F (F-A §1.4): Vender baja aquí,
+                      // al pie del bloque de información —
+                      // botón secundario compacto (1.30,
+                      // FICHA-01: abre la venta con este
+                      // cliente ya elegido).
+                      BotonSecundario(
+                        texto: 'Vender',
+                        icono: Icons.bolt_rounded,
+                        onPressed: _venderDesdeFicha,
+                      ),
+                      const SizedBox(height: AppEspacio.md),
                       // 1.39 (CAMPO 15:07, hallazgo de Jc sobre
                       // la 1.38): las acciones de la membresía
                       // (avisar y renovar) ya no viven dentro de su
