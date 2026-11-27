@@ -2524,7 +2524,19 @@ String valorAGuardarInfoPublica(String clave, String valor) {
 /// público contra el ajuste y (re)marca la diferencia. Para
 /// sumar una clave futura basta añadirla aquí si su valor local
 /// vive en los ajustes con el mismo nombre.
-const kClavesInfoPublicaDesdeAjustes = ['precio_app_plus'];
+const kClavesInfoPublicaDesdeAjustes = [
+  'precio_app_plus',
+  // PLUS-TOGGLES (orden de Jc 2026-11-26): los interruptores
+  // de venta del Plus se republican igual que el precio — su
+  // ajuste local homónimo es la verdad y la reconciliación
+  // de fin de sync (re)marca la diferencia contra lo público.
+  // Los ajustes los guardan como números 0/1 y la forma
+  // publicada es su entero en texto ('0'/'1'), la que leen
+  // plus_cotizar y plus_estado.
+  'plus_venta_activa',
+  'plus_venta_transferencia',
+  'plus_venta_cripto',
+];
 
 /// El mapa clave → valor local (en su FORMA PUBLICADA) de las
 /// claves gestionadas que tienen ajuste local. Los ajustes

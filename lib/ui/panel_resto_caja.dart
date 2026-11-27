@@ -919,6 +919,17 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
   // edición que llega mientras otro campo guarda NO se
   // descarta en silencio — se encola y se procesa al terminar.
   final Set<String> _colaAutoguardar = {};
+  // PLUS-TOGGLES (orden de Jc 2026-11-26): interruptores de
+  // venta del App Plus. Nacen con los defaults del
+  // comportamiento vigente (venta y transferencia activas,
+  // cripto dormido); _cargarPrecios los sustituye por los
+  // ajustes guardados. _guardandoVentaPlus = la clave cuyo
+  // guardado está en curso (su interruptor no acepta otro
+  // toque mientras tanto).
+  bool _ventaPlusActiva = true;
+  bool _ventaPlusTransferencia = true;
+  bool _ventaPlusCripto = false;
+  String? _guardandoVentaPlus;
 
   @override
   void dispose() {
@@ -983,6 +994,13 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
       });
       _focos[k] = foco;
     }
+    // PLUS-TOGGLES: los interruptores de venta del Plus se
+    // leen de los mismos ajustes (defaults de la pura si la
+    // clave aún no existe).
+    final ventaPlus = ventaPlusDesdeAjustes(aj);
+    _ventaPlusActiva = ventaPlus.activa;
+    _ventaPlusTransferencia = ventaPlus.transferencia;
+    _ventaPlusCripto = ventaPlus.cripto;
     if (mounted) {
       setState(() {
         _errorCarga = null;
@@ -1060,6 +1078,68 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
     }
   }
 
+  /// PLUS-TOGGLES (orden de Jc 2026-11-26): un interruptor de
+  /// venta del Plus se guarda como el precio — op de
+  /// configuración al servidor (guardarConfigGym) +
+  /// republicación directa a info_publica con reintento
+  /// durable (guardarInfoPublicaConReintento), que es lo que
+  /// plus_cotizar y plus_estado leen. Con la venta apagada o
+  /// sin método activo, la app de Clientes no ofrece comprar
+  /// y el servidor no crea cotizaciones nuevas; los Plus ya
+  /// activos no se tocan. Si el guardado falla, el interruptor
+  /// vuelve a su posición y se dice (patrón _togglePromo).
+  Future<void> _toggleVentaPlus(String clave, bool v) async {
+    if (!AuthService().isOwner) return;
+    if (_guardandoVentaPlus != null) return;
+    final anterior = switch (clave) {
+      'plus_venta_activa' => _ventaPlusActiva,
+      'plus_venta_transferencia' => _ventaPlusTransferencia,
+      _ => _ventaPlusCripto,
+    };
+    if (anterior == v) return;
+    setState(() {
+      _guardandoVentaPlus = clave;
+      _fijarVentaPlus(clave, v);
+    });
+    try {
+      await guardarConfigGym({clave: v ? 1 : 0});
+      unawaited(invitados_svc.InvitadosService()
+          .guardarInfoPublicaConReintento(clave, v ? '1' : '0'));
+      if (mounted) {
+        mostrarSnack(
+            context,
+            clave == 'plus_venta_activa'
+                ? (v
+                    ? 'Venta del App Plus activada (se sincronizará)'
+                    : 'Venta del App Plus desactivada (se sincronizará)')
+                : 'Método de pago del App Plus '
+                    '${v ? 'activado' : 'desactivado'} (se sincronizará)',
+            significado: SignificadoChip.exito);
+      }
+    } catch (e) {
+      AppLog.error('panel_caja', 'venta_plus_toggle_fallo', d: '$e');
+      if (mounted) {
+        setState(() => _fijarVentaPlus(clave, anterior));
+        mostrarSnack(
+            context, 'No se pudo cambiar el interruptor: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      if (mounted) setState(() => _guardandoVentaPlus = null);
+    }
+  }
+
+  void _fijarVentaPlus(String clave, bool v) {
+    switch (clave) {
+      case 'plus_venta_activa':
+        _ventaPlusActiva = v;
+      case 'plus_venta_transferencia':
+        _ventaPlusTransferencia = v;
+      default:
+        _ventaPlusCripto = v;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
@@ -1126,6 +1206,65 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                               : null,
                     ),
                   ),
+                const SizedBox(height: 20),
+                const Divider(),
+                const SizedBox(height: 8),
+                // PLUS-TOGGLES (orden de Jc 2026-11-26): la
+                // venta del App Plus se enciende y se apaga
+                // aquí, junto a su precio — sin actualizar la
+                // app de Clientes.
+                const Text(
+                  'Venta del App Plus',
+                  style: AppTexto.titulo,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Con la venta apagada — o sin ningún método '
+                  'activo — la app de Clientes no ofrece '
+                  'comprar el App Plus y no se crean '
+                  'cotizaciones nuevas. Los Plus ya activos '
+                  'no se tocan: siguen hasta vencerse.',
+                  style: AppTexto.secundario,
+                ),
+                SwitchListTile(
+                  value: _ventaPlusActiva,
+                  activeThumbColor: AppColores.naranja,
+                  title: const Text('Venta del App Plus',
+                      style: AppTexto.cuerpo),
+                  subtitle: const Text(
+                      'Interruptor general de la compra',
+                      style: AppTexto.secundario),
+                  onChanged: _guardandoVentaPlus == null
+                      ? (v) => _toggleVentaPlus('plus_venta_activa', v)
+                      : null,
+                ),
+                SwitchListTile(
+                  value: _ventaPlusTransferencia,
+                  activeThumbColor: AppColores.naranja,
+                  title: const Text('Pago por transferencia',
+                      style: AppTexto.cuerpo),
+                  subtitle: const Text(
+                      'El método de pago vigente del App Plus',
+                      style: AppTexto.secundario),
+                  onChanged: _guardandoVentaPlus == null
+                      ? (v) =>
+                          _toggleVentaPlus('plus_venta_transferencia', v)
+                      : null,
+                ),
+                SwitchListTile(
+                  value: _ventaPlusCripto,
+                  activeThumbColor: AppColores.naranja,
+                  title: const Text('Pago con cripto',
+                      style: AppTexto.cuerpo),
+                  subtitle: const Text(
+                      'Aún no disponible: el interruptor queda '
+                      'listo y dormido hasta que exista el pago '
+                      'con cripto',
+                      style: AppTexto.secundario),
+                  onChanged: _guardandoVentaPlus == null
+                      ? (v) => _toggleVentaPlus('plus_venta_cripto', v)
+                      : null,
+                ),
               ],
             ),
     );
