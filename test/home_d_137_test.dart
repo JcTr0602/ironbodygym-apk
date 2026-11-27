@@ -123,8 +123,10 @@ void _testsD2() {
         .where((f) => f.path.endsWith('.dart'))) {
       tonales += patron.allMatches(f.readAsStringSync()).length;
     }
-    expect(tonales, 11,
-        reason: 'el censo de tonales sigue siendo 11');
+    expect(tonales, 10,
+        reason: 'el censo de tonales baja a 10 con F-A: '
+            'el constructor retirado es el mismo tonal '
+            'de la ficha (la «Renovación rápida»)');
   });
 }
 
