@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_log.dart';
 import '../auth.dart';
+import '../bloque2_resto.dart' show textoEstadoVentaPlus;
 import '../cliente_protegido.dart';
 import '../localdb.dart';
 import 'app_bar.dart';
@@ -270,6 +271,19 @@ const catalogoFuncionesPanel = <FuncionPanel>[
       titulo: 'Reportes App Plus',
       sinonimos: ['cobrar plus', 'confirmar plus', 'pagos del plus'],
       icono: Icons.star_rounded),
+  // 1.40 (ADJ-SISG-08): la puerta RESUMIDA de los
+  // interruptores del Plus (viven enterrados en Precios
+  // por método): el detalle estático lo sustituye en
+  // pantalla el estado vivo (textoEstadoVentaPlus)
+  // en cuanto la pantalla lo lee de los ajustes.
+  FuncionPanel(
+      id: 'venta_plus',
+      titulo: 'Venta y métodos del App Plus',
+      sinonimos: ['vender plus', 'activar venta plus',
+        'métodos del plus', 'interruptores plus',
+        'precio del plus'],
+      icono: Icons.workspace_premium_rounded,
+      detalle: 'Venta, métodos y precio del App Plus'),
   FuncionPanel(
       id: 'reservas',
       titulo: 'Reservas',
@@ -584,6 +598,10 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
   // «Nada con ese nombre» solo se afirma tras cargar bien.
   bool _cargandoClientes = true;
   bool _errorClientes = false;
+  // 1.40 (ADJ-SISG-08): estado vivo de la puerta «Venta
+  // y métodos del App Plus» (null = aún sin leer; la
+  // fila enseña entonces su detalle estático).
+  String? _estadoVentaPlus;
 
   // Argón 1.25 ALTA (segunda capa): el buscador global
   // es del Panel (territorio del dueño); un no-dueño ni
@@ -594,7 +612,10 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
   void initState() {
     super.initState();
     _cargarRecientes();
-    if (_soyDueno) _cargarClientes();
+    if (_soyDueno) {
+      _cargarClientes();
+      _cargarEstadoVentaPlus();
+    }
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _foco.requestFocus());
   }
@@ -604,6 +625,20 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
     _ctrl.dispose();
     _foco.dispose();
     super.dispose();
+  }
+
+  /// ADJ-SISG-08: lee los ajustes UNA vez y resume el
+  /// estado de la venta del Plus para la puerta. Si la
+  /// lectura falla, la fila se queda con su detalle
+  /// estático (la puerta nunca miente un estado).
+  Future<void> _cargarEstadoVentaPlus() async {
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      if (!mounted) return;
+      setState(() => _estadoVentaPlus = textoEstadoVentaPlus(aj));
+    } catch (_) {
+      // Sin estado: detalle estático.
+    }
   }
 
   Future<void> _cargarRecientes() async {
@@ -683,7 +718,13 @@ class _BuscadorPanelScreenState extends State<BuscadorPanelScreen> {
       ListTile(
         leading: Icon(f.icono, color: AppColores.naranja),
         title: Text(f.titulo),
-        subtitle: f.detalle == null ? null : Text(f.detalle!),
+        // ADJ-SISG-08: la puerta del Plus enseña su
+        // estado vivo cuando ya se leyó.
+        subtitle: (f.id == 'venta_plus' && _estadoVentaPlus != null)
+            ? Text(_estadoVentaPlus!)
+            : f.detalle == null
+                ? null
+                : Text(f.detalle!),
         // 136-581: en recientes, la X borra; fuera, el chevron.
         trailing: esReciente
             ? IconButton(

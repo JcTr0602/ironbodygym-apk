@@ -1094,6 +1094,22 @@ const kClavesVentaPlus = [
   );
 }
 
+/// ADJ-SISG-08, PURO: la línea de estado de la puerta
+/// «Venta y métodos del App Plus» del índice/buscador
+/// del Panel, desde los mismos ajustes que leen los
+/// interruptores (panel_resto_caja). La puerta resume;
+/// los interruptores y el precio NO se mueven de sitio.
+String textoEstadoVentaPlus(Map<String, dynamic> ajustes) {
+  final v = ventaPlusDesdeAjustes(ajustes);
+  if (!v.activa) return 'Venta apagada';
+  final metodos = [
+    if (v.transferencia) 'Transferencia',
+    if (v.cripto) 'Cripto',
+  ];
+  if (metodos.isEmpty) return 'Activa · Sin métodos activos';
+  return 'Activa · ${metodos.join(' y ')}';
+}
+
 /// 1.25 T106, PURO: la lista de métodos aceptados desde
 /// los interruptores de Ajustes del gym. La app solo
 /// reconoce 'efectivo' y 'transferencia'

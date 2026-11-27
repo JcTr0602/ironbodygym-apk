@@ -290,6 +290,11 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
       ir(const ServiciosAdminScreen());
     case 'reportes_plus':
       ir(const ReportesPlusScreen());
+    case 'venta_plus':
+      // ADJ-SISG-08: la puerta lleva a la pantalla donde
+      // VIVEN los interruptores y el precio (Precios por
+      // método); nada se mueve de sitio.
+      ir(const PreciosMetodoScreen());
     case 'reservas':
       ir(const ReservasScreen());
     case 'biblioteca':

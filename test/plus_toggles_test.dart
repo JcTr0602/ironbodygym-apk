@@ -97,4 +97,44 @@ void main() {
       expect(pub, isEmpty);
     });
   });
+
+  group('textoEstadoVentaPlus (ADJ-SISG-08)', () {
+    test('sin claves: activa por transferencia (defaults)', () {
+      expect(textoEstadoVentaPlus(const {}),
+          'Activa · Transferencia');
+    });
+
+    test('venta apagada manda sobre los métodos', () {
+      expect(
+          textoEstadoVentaPlus(const {
+            'plus_venta_activa': 0,
+            'plus_venta_transferencia': 1,
+            'plus_venta_cripto': 1,
+          }),
+          'Venta apagada');
+    });
+
+    test('ambos métodos se nombran', () {
+      expect(
+          textoEstadoVentaPlus(const {'plus_venta_cripto': 1}),
+          'Activa · Transferencia y Cripto');
+    });
+
+    test('solo cripto', () {
+      expect(
+          textoEstadoVentaPlus(const {
+            'plus_venta_transferencia': 0,
+            'plus_venta_cripto': 1,
+          }),
+          'Activa · Cripto');
+    });
+
+    test('activa sin métodos activos se dice tal cual', () {
+      expect(
+          textoEstadoVentaPlus(const {
+            'plus_venta_transferencia': 0,
+          }),
+          'Activa · Sin métodos activos');
+    });
+  });
 }

@@ -31,6 +31,8 @@ library;
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../bloque2_resto.dart' show textoEstadoVentaPlus;
+import '../localdb.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -102,6 +104,7 @@ const gruposIndiceSecciones = <GrupoIndiceSecciones>[
     'sin_foto',
     'botes',
     'reportes_plus',
+    'venta_plus',
     'reservas',
   ]),
   GrupoIndiceSecciones('Contenido', [
@@ -317,6 +320,34 @@ class _IndiceSeccionesScreenState
   /// — el pliegue es del lector, no un escondite.
   final Set<int> _plegados = {};
 
+  // 1.40 (ADJ-SISG-08): estado vivo de la puerta «Venta
+  // y métodos del App Plus», leído de los ajustes al
+  // abrir (null = aún sin leer: vale el detalle fijo).
+  String? _estadoVentaPlus;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarEstadoVentaPlus();
+  }
+
+  Future<void> _cargarEstadoVentaPlus() async {
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      if (!mounted) return;
+      setState(() => _estadoVentaPlus = textoEstadoVentaPlus(aj));
+    } catch (_) {
+      // Sin estado: la fila conserva su detalle fijo.
+    }
+  }
+
+  /// El detalle que pinta una fila: la puerta del Plus
+  /// enseña su estado vivo cuando ya se leyó.
+  String? _detalleDe(FuncionPanel f) =>
+      (f.id == 'venta_plus' && _estadoVentaPlus != null)
+          ? _estadoVentaPlus
+          : f.detalle;
+
   @override
   Widget build(BuildContext context) {
     // Defensa propia, como el Hub de Comunicación: el
@@ -414,15 +445,13 @@ class _IndiceSeccionesScreenState
                                             .titulo,
                                         style:
                                             AppTexto.subtitulo),
-                                    if (grupos[gi]
-                                            .funciones[fi]
-                                            .detalle !=
+                                    if (_detalleDe(grupos[gi]
+                                            .funciones[fi]) !=
                                         null) ...[
                                       const SizedBox(height: 2),
                                       Text(
-                                          grupos[gi]
-                                              .funciones[fi]
-                                              .detalle!,
+                                          _detalleDe(grupos[gi]
+                                              .funciones[fi])!,
                                           style: AppTexto
                                               .secundario),
                                     ],
