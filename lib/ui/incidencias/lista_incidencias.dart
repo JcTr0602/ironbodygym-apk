@@ -212,16 +212,8 @@ class _ListaIncidenciasScreenState
         _filtroTipoId != null ||
         _filtroPrioridad != null ||
         _soloMias;
-    // Contadores por estado
-    final nPend = _todas
-        .where((i) => i.estado == 'pendiente')
-        .length;
-    final nProc = _todas
-        .where((i) => i.estado == 'en_proceso')
-        .length;
-    final nBloq = _todas
-        .where((i) => i.estado == 'bloqueada')
-        .length;
+    // Los conteos por estado viven ahora en la hoja del
+    // filtro de estado (ADJ-SISG-03), no en la pantalla.
 
     // v1.3.2 (Argón): el gesto Atrás limpia la selección en vez de
     // cerrar la pantalla cuando el modo selección está activo.
@@ -273,25 +265,34 @@ class _ListaIncidenciasScreenState
               onChanged: (v) => setState(() => _busqueda = v),
             ),
           ),
-          // Chips de estado
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          // 1.40 (ADJ-SISG-03): fuera la fila permanente
+          // de chips de estado — el filtro vive tras dos
+          // botones con su estado resumido («Estado: …» y
+          // «Filtros · N activos»), cada uno con su
+          // HojaAccion. Lo ocasional va plegado.
+          Padding(
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.md),
             child: Row(
               children: [
-                _chipEstado(
-                    null, 'Todas', _todas.length),
-                _chipEstado('pendiente',
-                    'Pendientes', nPend),
-                _chipEstado('en_proceso',
-                    'En proceso', nProc),
-                _chipEstado(
-                    'bloqueada',
-                    'Bloqueadas',
-                    nBloq),
-                _chipEstado('resuelta',
-                    'Resueltas', null),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(
+                        Icons.filter_list_rounded, size: 18),
+                    label: Text(
+                        'Estado: ${_etiquetaFiltroEstado()}'),
+                    onPressed: _mostrarFiltroEstado,
+                  ),
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(IconosCasa.filtros,
+                        size: 18),
+                    label: Text(_etiquetaFiltros()),
+                    onPressed: _mostrarFiltros,
+                  ),
+                ),
               ],
             ),
           ),
@@ -413,27 +414,100 @@ class _ListaIncidenciasScreenState
     );
   }
 
-  Widget _chipEstado(
-      String? estado, String label, int? count) {
-    final sel = _filtroEstado == estado;
-    return Padding(
-      padding: const EdgeInsets.only(right: AppEspacio.sm),
-      child: FilterChip(
-        label: Text(count != null
-            ? '$label ($count)'
-            : label),
-        selected: sel,
-        onSelected: (_) => setState(
-            () => _filtroEstado = estado),
+  /// 1.40 (ADJ-SISG-03): la etiqueta resumida del botón
+  /// de estado («Estado: Pendientes»).
+  String _etiquetaFiltroEstado() {
+    switch (_filtroEstado) {
+      case 'pendiente':
+        return 'Pendientes';
+      case 'en_proceso':
+        return 'En proceso';
+      case 'bloqueada':
+        return 'Bloqueadas';
+      case 'resuelta':
+        return 'Resueltas';
+      default:
+        return 'Todas';
+    }
+  }
+
+  /// 1.40 (ADJ-SISG-03): filtros secundarios activos
+  /// (tipo, prioridad, solo mías) para el resumen del
+  /// botón «Filtros · N activos».
+  int get _filtrosActivos =>
+      (_filtroTipoId != null ? 1 : 0) +
+      (_filtroPrioridad != null ? 1 : 0) +
+      (_soloMias ? 1 : 0);
+
+  String _etiquetaFiltros() {
+    final n = _filtrosActivos;
+    if (n == 0) return 'Filtros';
+    return 'Filtros · $n activo${n == 1 ? '' : 's'}';
+  }
+
+  /// 1.40 (ADJ-SISG-03): la hoja del filtro de estado —
+  /// una opción por fila con su conteo; tocar aplica y
+  /// cierra (sin «Aplicar»: la elección ES la aplicación).
+  void _mostrarFiltroEstado() {
+    final conteos = <String?, int>{
+      null: _todas.length,
+      'pendiente':
+          _todas.where((i) => i.estado == 'pendiente').length,
+      'en_proceso':
+          _todas.where((i) => i.estado == 'en_proceso').length,
+      'bloqueada':
+          _todas.where((i) => i.estado == 'bloqueada').length,
+      'resuelta':
+          _todas.where((i) => i.estado == 'resuelta').length,
+    };
+    const etiquetas = <String?, String>{
+      null: 'Todas',
+      'pendiente': 'Pendientes',
+      'en_proceso': 'En proceso',
+      'bloqueada': 'Bloqueadas',
+      'resuelta': 'Resueltas',
+    };
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => HojaAccion(
+        titulo: 'Estado',
+        icono: Icons.filter_list_rounded,
+        cuerpo: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final e in etiquetas.entries)
+              ListTile(
+                leading: Icon(
+                  _filtroEstado == e.key
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  color: _filtroEstado == e.key
+                      ? AppColores.naranja
+                      : null,
+                ),
+                title: Text(e.value),
+                trailing: Text('${conteos[e.key] ?? 0}',
+                    style: AppTexto.secundario),
+                onTap: () {
+                  setState(() => _filtroEstado = e.key);
+                  Navigator.pop(ctx);
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
 
-  void _mostrarFiltros() {
+  Future<void> _mostrarFiltros() async {
     // Argón A4: filtros por tipo, prioridad y "solo mías".
     // 1.30 (D3, UI130-15): la hoja pasa a la superficie
     // única HojaAccion; controles y estado no cambian.
-    showModalBottomSheet(
+    // 1.40 (ADJ-SISG-03): sin botón «Aplicar» — los
+    // cambios ya viven en el estado al tocarlos; al
+    // cerrar la hoja, la lista se refiltra.
+    await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
@@ -501,13 +575,9 @@ class _ListaIncidenciasScreenState
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        setState(() {});
-                        Navigator.pop(ctx);
-                      },
-                      child:
-                          const Text('Aplicar'),
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Listo'),
                     ),
                   ),
                 ],
@@ -515,6 +585,9 @@ class _ListaIncidenciasScreenState
         ),
       ),
     );
+    // Al cerrar (Listo, asa o gesto), la lista se
+    // refiltra con lo elegido en la hoja.
+    if (mounted) setState(() {});
   }
 
   void _irDetalle(Incidencia inc) {
