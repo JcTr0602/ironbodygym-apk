@@ -119,7 +119,7 @@ void main() {
     expect(find.text('No se pudo cargar la ficha'), findsNothing);
 
     // La tarjeta de medidas vive en «Progreso y Marcas».
-    await tester.tap(find.text('Progreso y Marcas'));
+    await tester.tap(find.text('Progreso'));
     await _drenar(tester);
 
     // La tarjeta de medidas recibió null y cargó por sí

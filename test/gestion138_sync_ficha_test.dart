@@ -544,46 +544,51 @@ void main() {
       expect(altoLista, greaterThanOrEqualTo(240),
           reason: 'la zona de datos recupera el alto que '
               'se comían la banda gigante y el cartel');
-      // La primera sección (el Historial, en la
-      // composición vigente) se ve en la primera
-      // pantalla: está construida sin bajar la lista.
-      expect(find.byType(TarjetaHistorialFicha),
+      // E3-F (F-A §1.4): la primera sección es el BLOQUE
+      // DE INFORMACIÓN, desplegado: está construido sin
+      // bajar la lista y su título se ve al abrir. (En la
+      // composición G13/1.39 abría el Historial y la
+      // Membresía iba tras «Información personal»; F-A lo
+      // sustituye: la información del cliente abre.)
+      expect(find.text('Información del cliente'),
           findsOneWidget,
           reason: 'la primera pantalla abre con el '
-              'Historial, entero a la vista');
-      // (La composición vigente ya no abre con la
-      // Membresía — va tras «Información personal»,
-      // como consulta ocasional: se alcanza bajando,
-      // con su título y su último pago.)
-      await bajarHasta(tester, find.text('Mensualidad'));
-      expect(find.text('Mensualidad'), findsOneWidget);
+              'bloque de información');
+      expect(find.text('Estado'), findsOneWidget);
       expect(find.text('Último pago'), findsOneWidget);
       // El primario de la ficha es «Cobrar», fijo.
       expect(find.text('Cobrar'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('jerarquía: el Historial va antes que '
-        'Información personal, y esta vive plegada',
-        (tester) async {
+    testWidgets('jerarquía E3-F: el bloque de '
+        'información abre DESPLEGADO y el Historial va '
+        'después', (tester) async {
       await montarFicha(tester);
-      await bajarHasta(tester, find.text('Información personal'));
-      // Cerrada por defecto: su contenido no se pinta.
-      expect(find.text('Carnet'), findsNothing,
-          reason: 'plegada: el carnet no ocupa la '
-              'pantalla hasta abrir su puerta');
+      // El bloque abre la pestaña: su título está sin
+      // bajar la lista.
+      expect(find.text('Información del cliente'),
+          findsOneWidget);
+      // Desplegado: el dato se lee sin abrir puerta
+      // alguna (la antigua «Información personal» plegada
+      // de G13 ya no existe).
+      await bajarHasta(tester, find.text('Carnet'));
+      expect(find.text('Carnet'), findsOneWidget,
+          reason: 'desplegado: el carnet se lee sin '
+              'tocar ninguna puerta');
+      expect(find.text('Sexo'), findsOneWidget);
+      expect(find.text('Información personal'), findsNothing,
+          reason: 'la tarjeta plegada se fundió en el '
+              'bloque (F-A)');
+      // Y el Historial va DESPUÉS del bloque.
+      final topInfo =
+          tester.getTopLeft(find.text('Información del cliente')).dy;
+      await bajarHasta(tester, find.byType(TarjetaHistorialFicha));
       final topHistorial =
           tester.getTopLeft(find.byType(TarjetaHistorialFicha)).dy;
-      final topInfo =
-          tester.getTopLeft(find.text('Información personal')).dy;
-      expect(topHistorial, lessThan(topInfo),
-          reason: 'la consulta diaria (Historial) precede '
-              'a la ocasional (Información personal)');
-      // La puerta abre y el dato está, intacto.
-      await tester.tap(find.text('Información personal'));
-      await _drenar(tester, vueltas: 4, ms: 60);
-      expect(find.text('Carnet'), findsOneWidget);
-      expect(find.text('Sexo'), findsOneWidget);
+      expect(topInfo, lessThan(topHistorial),
+          reason: 'la información del cliente precede a '
+              'la consulta (Historial) — F-A §1.4');
       expect(tester.takeException(), isNull);
     });
 
@@ -616,15 +621,17 @@ void main() {
       await _drenar(tester, vueltas: 4, ms: 60);
       expect(find.text('Regalar mensualidad'), findsOneWidget);
       expect(find.text('Tarifa especial'), findsOneWidget);
-      // De vuelta a Pagos y Notas.
+      // De vuelta a «El cliente» (la antigua «Pagos y
+      // Notas»).
       await tester.tap(find.byKey(const ValueKey('ficha-tab-pagos')));
       await _drenar(tester, vueltas: 6, ms: 60);
-      // E1-G3: en la composición vigente la Membresía va
-      // tras «Información personal» (CAMPO 15:07): se
-      // alcanza bajando la pestaña, como los demás
-      // destinos de esta costura.
-      await bajarHasta(tester, find.text('Mensualidad'));
-      expect(find.text('Mensualidad'), findsOneWidget);
+      // E3-F (F-A): la pestaña abre con el bloque de
+      // información y el Historial se alcanza bajando,
+      // como los demás destinos de esta costura.
+      expect(find.text('Información del cliente'),
+          findsOneWidget);
+      await bajarHasta(tester, find.byType(TarjetaHistorialFicha));
+      expect(find.byType(TarjetaHistorialFicha), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

@@ -125,9 +125,16 @@ void main() {
         home: const FichaScreen(clienteId: 20),
       ));
       await tester.pumpAndSettle();
+      // E3-F (F-A §1.4): la Congelación vive en la
+      // pestaña «App y gestión», no en la del cliente.
+      await tester.tap(find.byKey(const ValueKey('ficha-tab-app')));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
           find.textContaining('Congelación aprobada'), 120,
-          scrollable: find.byType(Scrollable).first);
+          scrollable: find.descendant(
+              of: find.byKey(
+                  const PageStorageKey<String>('ficha-pestana-2')),
+              matching: find.byType(Scrollable)));
       await tester.pumpAndSettle();
       expect(find.textContaining('Congelación aprobada'),
           findsWidgets);

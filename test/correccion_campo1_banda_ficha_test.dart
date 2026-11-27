@@ -228,6 +228,13 @@ void main() {
     expect(find.text('Pago — Ada Aragon Herrera'), findsNothing);
 
     // Al volver arriba, la banda reaparece entera.
+    // E3-F: la pestaña cambió de altura y el gesto de
+    // 600 ya no llega al tope (la cabecera completa
+    // vuelve con offset ~0, por diseño): se arrastra
+    // hasta el tope de verdad.
+    await tester.drag(
+        find.byKey(const PageStorageKey<String>('ficha-pestana-0')),
+        const Offset(0, 600));
     await tester.drag(
         find.byKey(const PageStorageKey<String>('ficha-pestana-0')),
         const Offset(0, 600));

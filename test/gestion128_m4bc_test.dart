@@ -265,10 +265,13 @@ void main() {
       // B4: sin foto y sin mediciones, la sección de
       // pendientes aparece con sus dos chips (el teléfono
       // es válido y el acceso no se evalúa sin dueño).
-      await tester.scrollUntilVisible(find.text('Qué le falta'), 250,
+      // E3-F (F-A §1.4): «Qué le falta» ya no es una
+      // tarjeta con título: es una fila de pastillas sin
+      // cabecera. Se navega hasta su primer chip y los
+      // chips son la aserción.
+      await tester.scrollUntilVisible(find.text('Sin foto'), 250,
           scrollable: find.byType(Scrollable).first);
       await tester.pump();
-      expect(find.text('Qué le falta'), findsOneWidget);
       expect(find.text('Sin foto'), findsOneWidget);
       expect(find.text('Sin mediciones'), findsOneWidget);
       expect(find.text('Sin acceso a la app'), findsNothing);

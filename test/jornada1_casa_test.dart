@@ -95,7 +95,7 @@ void main() {
 
       // Otorgar: el Panel del dueño vive en la pestaña
       // «App Clientes» de la ficha.
-      await toques.tap(tester, find.text('App Clientes'));
+      await toques.tap(tester, find.text('App y gestión'));
       await tester.pumpAndSettle();
       await toques.scrollHasta(
           tester, find.text('Pasar a Cuenta a la Casa'));
@@ -184,7 +184,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Reversa: quitar la Casa → rige su fecha real.
-      await toques.tap(tester, find.text('App Clientes'));
+      await toques.tap(tester, find.text('App y gestión'));
       await tester.pumpAndSettle();
       await toques.scrollHasta(
           tester, find.text('Quitar Cuenta a la Casa'));

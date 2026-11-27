@@ -585,7 +585,11 @@ void main() {
               key: ValueKey(id),
               clienteId: id,
               editarAlAbrir: editarAlAbrir)));
-      await _esperarVisible(tester, find.text('Mensualidad'));
+      // E3-F (F-A §1.4): la señal de «ficha cargada» es
+      // el bloque que abre la pestaña (la tarjeta
+      // «Mensualidad» se fundió en él).
+      await _esperarVisible(
+          tester, find.text('Información del cliente'));
     }
 
     testWidgets('FICHA-10: el editor enseña el teléfono '
@@ -712,7 +716,10 @@ void main() {
 
       // Vencido sin teléfono: no hay botón.
       await abrirFicha(tester, 73);
-      await tester.scrollUntilVisible(find.text('Mensualidad'), 200,
+      // E3-F: se baja hasta el Historial — la fila de
+      // la acción del momento (donde viviría «Avisar
+      // por WhatsApp») queda construida por el camino.
+      await tester.scrollUntilVisible(find.text('Historial'), 200,
           scrollable: find.byType(Scrollable).first);
       await _drenar(tester, vueltas: 3);
       expect(find.text('Avisar por WhatsApp'), findsNothing);
@@ -720,7 +727,10 @@ void main() {
 
       // Al día con teléfono: no hay botón.
       await abrirFicha(tester, 74);
-      await tester.scrollUntilVisible(find.text('Mensualidad'), 200,
+      // E3-F: se baja hasta el Historial — la fila de
+      // la acción del momento (donde viviría «Avisar
+      // por WhatsApp») queda construida por el camino.
+      await tester.scrollUntilVisible(find.text('Historial'), 200,
           scrollable: find.byType(Scrollable).first);
       await _drenar(tester, vueltas: 3);
       expect(find.text('Avisar por WhatsApp'), findsNothing);

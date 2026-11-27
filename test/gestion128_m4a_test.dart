@@ -469,13 +469,38 @@ void main() {
         }
       }
 
-      await arrastrarHasta('Información personal', -250);
+      // E3-F (F-A §1.4): «Información personal» ya no es
+      // una sección al fondo — su contenido ABRE la
+      // pestaña fundido en el bloque «Información del
+      // cliente», y las demás secciones tardías son
+      // condicionales (Resumen 360 exige pagos; Foto,
+      // dueño; Incidencias, incidencias). El arco de la
+      // pereza se caza con las dos secciones
+      // incondicionales: el Historial se construye al
+      // bajar…
+      await arrastrarHasta('Historial', -250);
       await tester.pump();
-      expect(find.text('Información personal'), findsOneWidget);
-      // «Historial» quedó ARRIBA en la jerarquía nueva: al
-      // bajar hasta «Información personal» salió de la
-      // ventana y se descartó; se reconstruye al subir.
-      await arrastrarHasta('Historial', 250);
+      expect(find.text('Historial'), findsOneWidget);
+      // …se DESCARTA al volver arriba del todo (el
+      // bloque que abre la pestaña vuelve a existir y
+      // el Historial sale de la ventana de caché)…
+      await arrastrarHasta('Información del cliente', 250);
+      // Hasta el TOPE de la lista (el título entra en la
+      // ventana de caché mucho antes de llegar arriba).
+      for (var i = 0; i < 6; i++) {
+        await tester.drag(
+            find.byType(Scrollable).first, const Offset(0, 250));
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await tester.pump();
+      expect(find.text('Información del cliente'),
+          findsOneWidget);
+      expect(find.text('Historial'), findsNothing,
+          reason: 'fuera de la ventana de caché, la '
+              'sección se descarta (construcción perezosa '
+              'en los dos sentidos)');
+      // …y se RECONSTRUYE al bajar de nuevo.
+      await arrastrarHasta('Historial', -250);
       await tester.pump();
       expect(find.text('Historial'), findsOneWidget);
       // Drenaje final: (1) la sección «Acceso App» se

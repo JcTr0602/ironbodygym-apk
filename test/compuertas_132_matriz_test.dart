@@ -794,9 +794,13 @@ void main() {
       expect(find.byType(FichaScreen), findsOneWidget);
       // Las 3 pestañas de la Ficha particionada responden.
       for (final pestana in [
-        'Progreso y Marcas',
-        'App Clientes',
-        'Pagos y Notas',
+        // E3-F (F-A §1.4): pestañas honestas — la 0 ya
+        // no es «Pagos y Notas» (la información del
+        // cliente abre la pestaña), la 1 es «Progreso»
+        // y la 2 «App y gestión».
+        'Progreso',
+        'App y gestión',
+        'El cliente',
       ]) {
         await tester.tap(find.text(pestana));
         await _drenar(tester, vueltas: 4, ms: 80);

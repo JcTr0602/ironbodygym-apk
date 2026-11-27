@@ -680,7 +680,10 @@ void main() {
       await tester.pumpWidget(
           MaterialApp(home: FichaScreen(clienteId: id)));
       await _esperarVisible(tester, find.text(nombre));
-      await tester.scrollUntilVisible(find.text('Qué le falta'), 250,
+      // E3-F (F-A §1.4): «Qué le falta» es una fila de
+      // pastillas sin título; se navega hasta un chip
+      // presente en ambos casos («Sin mediciones»).
+      await tester.scrollUntilVisible(find.text('Sin mediciones'), 250,
           scrollable: find.byType(Scrollable).first);
       await _drenar(tester, vueltas: 4);
     }
@@ -699,7 +702,6 @@ void main() {
         }, 1);
       });
       await abrirFicha(tester, 62, 'Cliente Con Foto Nube');
-      expect(find.text('Qué le falta'), findsOneWidget);
       expect(find.text('Sin foto'), findsNothing,
           reason: 'la foto existe en el servidor aunque este '
               'teléfono no la haya descargado');

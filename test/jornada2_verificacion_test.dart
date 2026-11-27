@@ -91,15 +91,17 @@ void main() {
       _viewport360(tester);
       await tester.pumpWidget(_app(const FichaScreen(clienteId: 20)));
       await tester.pumpAndSettle();
-      await jornadaEsperar(tester, find.text('Editar'));
+      // E3-F: Editar es el icono de la cabecera.
+      final editarCabecera = find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.edit_rounded));
+      await jornadaEsperar(tester, editarCabecera);
       expect(tester.takeException(), isNull,
           reason: 'la ficha a 360 dp + 1.3 no desborda al abrir');
 
       // Abrir el diálogo de edición en sitio.
-      await tester.scrollUntilVisible(find.text('Editar'), 120,
+      await tester.scrollUntilVisible(editarCabecera, 120,
           scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Editar'));
+      await tester.tap(editarCabecera);
       await tester.pumpAndSettle();
       // Jornada 1.35: CAMPO-2 (d13c8fc) rehecho el diálogo
       // con los campos de la casa y la etiqueta pasó de
@@ -108,19 +110,24 @@ void main() {
       // desborde a 360 dp + 1.3 y chips alcanzables) no
       // cambia.
       await jornadaEsperar(tester, find.text('Sexo:'));
-      expect(find.text('Masculino'), findsOneWidget);
-      expect(find.text('Femenino'), findsOneWidget);
+      // E3-F: tras el diálogo se ve el bloque desplegado
+      // de la ficha, que también lee «Masculino» (la fila
+      // Sexo): los chips se cazan DENTRO del diálogo.
+      final enDialogo = (String t) => find.descendant(
+          of: find.byType(Dialog), matching: find.text(t));
+      expect(enDialogo('Masculino'), findsOneWidget);
+      expect(enDialogo('Femenino'), findsOneWidget);
       expect(tester.takeException(), isNull,
           reason: 'el diálogo con la fila Wrap de Sexo no '
               'desborda a 360 dp + texto 1.3');
 
       // Controles alcanzables: tocar el chip Femenino lo
       // selecciona y Cancelar cierra el diálogo.
-      await tester.tap(find.text('Femenino'));
+      await tester.tap(enDialogo('Femenino'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final chip = tester.widget<ChoiceChip>(find
-          .ancestor(of: find.text('Femenino'),
+          .ancestor(of: enDialogo('Femenino'),
               matching: find.byType(ChoiceChip))
           .first);
       expect(chip.selected, isTrue,

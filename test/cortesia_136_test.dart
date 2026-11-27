@@ -113,23 +113,35 @@ Future<void> _abrirFicha(WidgetTester tester, int id) async {
 /// Va a la pestaña «App Clientes» (donde vive el Panel del
 /// dueño) y deja la fila de cortesía a la vista y tocable.
 Future<void> _irAlPanel(WidgetTester tester) async {
-  await jornadaEsperar(tester, find.text('App Clientes'));
-  await tester.tap(find.text('App Clientes'));
+  await jornadaEsperar(tester, find.text('App y gestión'));
+  await tester.tap(find.text('App y gestión'));
   await _asentar(tester);
   // 1.38 (G13, ajuste de integración): el Panel del
   // dueño nace PLEGADO en su tarjeta — sus filas
   // (cortesía incluida) no existen en el árbol hasta
   // abrirlo, como fija la costura de la propia pieza
   // (gestion138_sync_ficha_test).
+  // E3-F: el scrollable que manda es el de la pestaña
+  // abierta («App y gestión», llave ficha-pestana-2);
+  // Scrollable.first bajo IndexedStack no es fiable.
+  final scrollable2 = find.descendant(
+      of: find.byKey(const PageStorageKey<String>('ficha-pestana-2')),
+      matching: find.byType(Scrollable));
   await tester.scrollUntilVisible(find.text('Panel del dueño'), 120,
-      scrollable: find.byType(Scrollable).first);
+      scrollable: scrollable2);
+  // El Panel nace al filo inferior, bajo la barra de
+  // cobro (su centro cae tras ella y el toque no
+  // llega): un arrastre más antes de tocar, como ya
+  // hacía este helper con la fila de cortesía.
+  await tester.drag(scrollable2, const Offset(0, -200));
+  await _asentar(tester);
   await tester.tap(find.text('Panel del dueño'));
   await _asentar(tester);
   await tester.scrollUntilVisible(find.text('Mes de cortesía'), 120,
-      scrollable: find.byType(Scrollable).first);
+      scrollable: scrollable2);
   // Como la fila de la Casa en la Jornada S17: nace al filo
   // inferior, bajo la barra de cobro — un arrastre más.
-  await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+  await tester.drag(scrollable2, const Offset(0, -200));
   await _asentar(tester);
 }
 
@@ -248,15 +260,24 @@ void main() {
       await _sembrarCliente(64,
           pagadoHasta: _sumarDias(hoy, 10), cuentaCasa: 1);
       await _abrirFicha(tester, 64);
-      await jornadaEsperar(tester, find.text('App Clientes'));
-      await tester.tap(find.text('App Clientes'));
+      await jornadaEsperar(tester, find.text('App y gestión'));
+      await tester.tap(find.text('App y gestión'));
       await jornadaDrenar(tester, vueltas: 6);
 
       // 1.38 (G13): el Panel del dueño nace plegado; se
       // despliega antes de buscar la fila vecina (mismo
-      // paso que _irAlPanel).
+      // paso que _irAlPanel). E3-F: el scrollable es el
+      // de la pestaña abierta y el Panel se destapa de
+      // la barra de cobro con un arrastre antes de
+      // tocarlo (como en _irAlPanel).
+      final scrollable2Casa = find.descendant(
+          of: find.byKey(
+              const PageStorageKey<String>('ficha-pestana-2')),
+          matching: find.byType(Scrollable));
       await tester.scrollUntilVisible(find.text('Panel del dueño'), 120,
-          scrollable: find.byType(Scrollable).first);
+          scrollable: scrollable2Casa);
+      await tester.drag(scrollable2Casa, const Offset(0, -200));
+      await _asentar(tester);
       await tester.tap(find.text('Panel del dueño'));
       await _asentar(tester);
 
@@ -264,7 +285,7 @@ void main() {
       // se contrasta con una fila vecina que sí vive ahí.
       await tester.scrollUntilVisible(
           find.text('Quitar Cuenta a la Casa'), 120,
-          scrollable: find.byType(Scrollable).first);
+          scrollable: scrollable2Casa);
       expect(find.text('Panel del dueño'), findsWidgets);
       expect(find.text('Mes de cortesía'), findsNothing);
       await _cerrar(tester);
@@ -280,8 +301,8 @@ void main() {
       await _abrirFicha(tester, 65);
       // La ficha del eliminado puede ni abrir la pestaña;
       // si la abre, la fila tampoco debe estar.
-      if (find.text('App Clientes').evaluate().isNotEmpty) {
-        await tester.tap(find.text('App Clientes'));
+      if (find.text('App y gestión').evaluate().isNotEmpty) {
+        await tester.tap(find.text('App y gestión'));
         await jornadaDrenar(tester, vueltas: 6);
       }
       expect(find.text('Mes de cortesía'), findsNothing);

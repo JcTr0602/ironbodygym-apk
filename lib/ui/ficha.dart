@@ -269,6 +269,29 @@ String accionDelMomentoFicha({
   return 'cobrar';
 }
 
+/// E3-F (F-A · «El cliente primero», REDISENO_FICHA_TARJETAS
+/// §1.4): el estado de la membresía EN LLANO para la fila
+/// que abre el bloque de información de la ficha — la
+/// misma verdad que la insignia de la cabecera, dicha en
+/// palabras en el cuerpo de la tarjeta que abre la
+/// pestaña. Pura.
+String textoEstadoLlanoFicha({
+  required bool esCasa,
+  required bool pausado,
+  required int? dias,
+}) {
+  if (esCasa) return 'Cuenta a la Casa';
+  if (pausado) return 'En congelación';
+  if (dias == null) return 'Sin pagos';
+  if (dias == 0) return 'Al día · vence hoy';
+  if (dias > 0) {
+    return dias == 1 ? 'Al día · queda 1 día' : 'Al día · quedan $dias días';
+  }
+  return dias == -1
+      ? 'Vencido hace 1 día'
+      : 'Vencido hace ${-dias} días';
+}
+
 class CacheSeccionesFicha {
   final Map<String, ({Object version, Widget widget})> _cache = {};
 
@@ -286,18 +309,20 @@ class CacheSeccionesFicha {
 }
 
 /// 1.32 «Mostrador Táctico»: la pestaña de cada sección de la
-/// ficha — 0 «Pagos y Notas» · 1 «Progreso y Marcas» · 2 «App
-/// Clientes» (plano consolidado §4.2, con los destinos del
-/// inventario: G-17 Notas va con Pagos — vive como fila de la
-/// tarjeta «Información personal» —; G-19/G-20 con Progreso;
-/// G-21/G-22/G-24 con App Clientes). Las tarjetas con clase
-/// propia se reconocen por tipo; las genéricas, por su rótulo
-/// (la composición de _seccionesCrudas es fija y los rótulos
-/// son estables). La foto personal va como sección suelta
-/// tras «Información personal» y viaja con ella a Pagos y
-/// Notas; la galería de Fotos de Progreso (G-23) es sección
-/// propia tras las medidas y va a Progreso y Marcas (Oleada
-/// 2, Fase 1 — desviación 2 de Argón).
+/// ficha (plano consolidado §4.2). E3-F (F-A ·
+/// REDISENO_FICHA_TARJETAS §1.4): las pestañas se renombran
+/// a lo que contienen — 0 «El cliente» · 1 «Progreso» ·
+/// 2 «App y gestión» — y lo administrativo (Congelación,
+/// Acciones, Panel del dueño) vive en la 2, junto al Acceso
+/// App; la pestaña 0 abre con el bloque de información.
+/// Las tarjetas con clase propia se reconocen por tipo;
+/// las genéricas, por su rótulo (la composición de
+/// _seccionesCrudas es fija y los rótulos son estables).
+/// La foto personal va como sección suelta tras el bloque
+/// de información y viaja con él a «El cliente»; la
+/// galería de Fotos de Progreso (G-23) es sección propia
+/// tras las medidas y va a Progreso (Oleada 2, Fase 1 —
+/// desviación 2 de Argón).
 /// 1.34 Campo 2 (B-1): marcador de fin de la cabecera fija
 /// de la ficha. Separa lo siempre visible (identidad +
 /// Editar/Vender) de las secciones de las pestañas; no
@@ -668,11 +693,11 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
 
 int pestanaDeSeccionFicha(Widget w) {
   // 1.36 FICHA (136-194): reparto EXPLÍCITO por tipo para
-  // toda sección con clase propia — Congelación y
-  // Acciones van a «Pagos y Notas» POR DECISIÓN (dinero y
-  // estado de la membresía), no por caída por defecto.
-  // Solo las tarjetas genéricas sin clase (Panel del
-  // dueño, Marcas) siguen resolviéndose por su rótulo.
+  // toda sección con clase propia, no por caída por
+  // defecto. E3-F (F-A): Congelación y Acciones van a
+  // «App y gestión» (2) — ver su rama abajo. Solo las
+  // tarjetas genéricas sin clase (Panel del dueño,
+  // Marcas) siguen resolviéndose por su rótulo.
   if (w is TarjetaMedidas) return 1;
   if (w is SeccionFotosProgresoNube) return 1;
   if (w is SeccionAccesoAppFicha) return 2;
@@ -680,8 +705,13 @@ int pestanaDeSeccionFicha(Widget w) {
   // pestaña (el Panel del dueño plegado ya no es una
   // Tarjeta a este nivel y su rótulo no se busca).
   if (w is _TarjetaPlegableFicha) return w.pestana;
-  if (w is SeccionCongelacionFicha) return 0;
-  if (w is TarjetaAccionesCliente) return 0;
+  // E3-F (F-A §1.4): Congelación y Acciones (con «A
+  // papelera») SALEN de la pestaña del dinero: viven en
+  // «App y gestión» (2), con lo administrativo — su
+  // naturaleza. Hasta aquí iban a la 0 «por decisión»
+  // (136-194); la decisión F-A la sustituye.
+  if (w is SeccionCongelacionFicha) return 2;
+  if (w is TarjetaAccionesCliente) return 2;
   if (w is SeccionQueFaltaFicha) return 0;
   if (w is SeccionFotoPersonal) return 0;
   if (w is TarjetaHistorialFicha) return 0;
@@ -691,7 +721,9 @@ int pestanaDeSeccionFicha(Widget w) {
     if (_subarbolDice(w.child, 'Marcas en la app')) return 1;
     return 0;
   }
-  if (w is Padding && _subarbolDice(w, 'Última medida:')) return 1;
+  // E3-F (F-A): la regla del Padding «Última medida:» se
+  // retira con su tarjeta (la puerta a Progreso es el pie
+  // de TarjetaMedidas, que ya clasifica a la 1 por tipo).
   return 0;
 }
 
@@ -922,8 +954,12 @@ class _FichaScreenState extends State<FichaScreen> {
   // medidas: el pendiente «sin medición» de «qué le
   // falta» desplaza hasta ella (donde la medición se
   // registra) en vez de abrir Progreso — Progreso queda
-  // con una sola puerta, la tarjeta de la última medida.
+  // con una sola puerta, el pie de esta tarjeta (E3-F).
   final GlobalKey _claveSeccionMedidas = GlobalKey();
+  // E3-F (F-A §1.4): llave de la tarjeta de Incidencias —
+  // el aviso ámbar que sube bajo la cabecera desplaza
+  // hasta su detalle, tras el Historial.
+  final GlobalKey _claveSeccionIncidencias = GlobalKey();
   bool _fueAAcesso = false;
   // 1.28 (M4-B3): las mediciones que _cargar ya leyó para
   // el resumen se REUTILIZAN como dato inicial de la
@@ -1007,9 +1043,9 @@ class _FichaScreenState extends State<FichaScreen> {
   // sin cortesías) para el mini-gráfico del Resumen.
   List<double> _seriePagos = const [];
 
-  // 1.25 T57: última medida con peso (del espejo local)
-  // para la fila-resumen sobre las acciones.
-  ({double peso, double? delta, String fecha})? _ultimaMedida;
+  // E3-F (F-A §1.4): el campo _ultimaMedida (1.25 T57) se
+  // retira con su tarjeta — la última medida vive en la
+  // tarjeta de Medidas, que abre la pestaña «Progreso».
 
   ({int n, double total, String metodoTop}) _resumenPagos =
       (n: 0, total: 0, metodoTop: '');
@@ -1329,7 +1365,6 @@ class _FichaScreenState extends State<FichaScreen> {
     // el dato inicial de la tarjeta de medidas (que ya no
     // reescanea el espejo) y de ella sale la fecha de la
     // medición más reciente para «qué le falta».
-    ({double peso, double? delta, String fecha})? ultimaMedida;
     // 1.39 (Argón M2-08): si la lectura falla, queda null
     // (no []): la tarjeta de medidas recibe null y carga
     // por sí misma en vez de afirmar «Sin medidas».
@@ -1339,7 +1374,6 @@ class _FichaScreenState extends State<FichaScreen> {
       final lista =
           await medicionesClienteLocal(widget.clienteId);
       medicionesFicha = lista;
-      ultimaMedida = resumenUltimaMedida(lista);
       for (final m in lista) {
         final f =
             DateTime.tryParse('${m['fecha_medicion'] ?? ''}');
@@ -1449,7 +1483,6 @@ class _FichaScreenState extends State<FichaScreen> {
         // 1.29 (FB-04): foto verificada de esta foto de datos.
         _tieneFotoVerificado = tieneFotoVerificado;
         _regaloAnio = regaloAnio;
-        _ultimaMedida = ultimaMedida;
         _medicionesFicha = medicionesFicha;
         _ultimaMedicionFecha = ultimaMedicionFecha;
         _fiadoPendiente = fiadoPend;
@@ -2653,20 +2686,10 @@ class _FichaScreenState extends State<FichaScreen> {
   String _telefonoEfectivoVisible(Map<String, dynamic>? c) =>
       telefonoEfectivoLocal(c ?? const {});
 
-  /// ARGON-RESTO-A (A4): el resumen de «Información
-  /// personal» plegada. La pestaña se llama «Pagos y
-  /// Notas»: si el cliente tiene nota guardada, la puerta
-  /// cerrada lo dice («… · con nota») — antes solo salía
-  /// el teléfono, que ya está en la cabecera fija, y una
-  /// nota operativa (lesión, acuerdo de pago) quedaba
-  /// invisible hasta abrir la tarjeta.
-  String _resumenInfoPersonal(Map<String, dynamic> c) {
-    final tel = _telefonoEfectivoWa(c).isNotEmpty
-        ? _telefonoEfectivoVisible(c)
-        : 'Sin teléfono';
-    final notas = '${c['notas'] ?? ''}'.trim();
-    return notas.isNotEmpty ? '$tel · con nota' : tel;
-  }
+  // E3-F (F-A): el resumen de la antigua «Información
+  // personal» plegada se retira con su tarjeta — el bloque
+  // de información va DESPLEGADO y ya no hay puerta que
+  // resumir.
 
   Future<void> _editar() async {
     final c = _c;
@@ -3935,6 +3958,14 @@ class _FichaScreenState extends State<FichaScreen> {
         nombre,
         acciones: [
           if (c != null) ...[
+            // E3-F (F-A §1.4): Editar vive como icono
+            // de la cabecera, junto a «Verificar con
+            // servidor» — ya no es una fila de botones
+            // en espacio permanente de la ficha.
+            IconButton(
+                tooltip: 'Editar',
+                icon: const Icon(Icons.edit_rounded),
+                onPressed: _editar),
             IconButton(
                 tooltip: 'Verificar con servidor',
                 icon: _verificando
@@ -4387,9 +4418,9 @@ class _FichaScreenState extends State<FichaScreen> {
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
       child: Row(
         children: [
-          pestana(0, 'Pagos y Notas', 'ficha-tab-pagos'),
-          pestana(1, 'Progreso y Marcas', 'ficha-tab-progreso'),
-          pestana(2, 'App Clientes', 'ficha-tab-app'),
+          pestana(0, 'El cliente', 'ficha-tab-pagos'),
+          pestana(1, 'Progreso', 'ficha-tab-progreso'),
+          pestana(2, 'App y gestión', 'ficha-tab-app'),
         ],
       ),
     );
@@ -4721,35 +4752,15 @@ class _FichaScreenState extends State<FichaScreen> {
                                 ? _telefonoEfectivoVisible(c)
                                 : null,
                         ),
-                      const SizedBox(
-                          height: AppEspacio.lg),
-                      // Bloque 1: el único botón de cobro es el
-                      // fijo de abajo (bottomNavigationBar); aquí
-                      // quedan Editar y Vender a medias.
-                      // 1.30 (Oleada 10, FICHA-01): Vender abre
-                      // la venta con este cliente ya elegido.
-                      Row(
-                        children: [
-                          Expanded(
-                            child: BotonSecundario(
-                              texto: 'Editar',
-                              icono: Icons.edit_rounded,
-                              onPressed: _editar,
-                            ),
-                          ),
-                          const SizedBox(width: AppEspacio.sm),
-                          Expanded(
-                            child: BotonSecundario(
-                              texto: 'Vender',
-                              icono: Icons.bolt_rounded,
-                              onPressed: _venderDesdeFicha,
-                            ),
-                          ),
-                        ],
-                      ),
-                      // 1.36 FICHA (136-200): fuera los
-                      // 32 dp de aire muerto (doble SizedBox
-                      // lg): queda la separación normal.
+                      // E3-F (F-A §1.4): la cabecera pierde
+                      // la fila Editar | Vender — comía
+                      // ~48 dp fijos en las 3 pestañas.
+                      // Editar sube a ICONO del AppBar
+                      // (junto a «Verificar con servidor»)
+                      // y Vender baja a botón secundario
+                      // compacto al pie del bloque de
+                      // información. La cabecera fija
+                      // adelgaza a identidad + tira.
                       const SizedBox(height: AppEspacio.sm),
                       // 1.34 Campo 2 (B-1): fin de la
                       // cabecera fija — ver
@@ -4881,319 +4892,98 @@ class _FichaScreenState extends State<FichaScreen> {
                       // afirma (vencido / pagado hasta) salió de
                       // la tarjeta (la línea de período) y sus
                       // acciones viven sobre el Historial.
-                      // 1.36 FICHA (136-193): tras Membresía suben
-                      // los PENDIENTES («Qué le falta»).
-                      // 1.38 (G13): el HISTORIAL va tras los
-                      // pendientes — es la consulta diaria de
-                      // pagos y ventas — y los datos personales
-                      // bajan PLEGADOS tras él, con la
-                      // estadística de por vida (Resumen 360)
-                      // después: lo diario primero y grande,
-                      // lo ocasional tras su puerta.
-                      // 1.28 (M4-B4): «qué le falta» a este
-                      // cliente, accionable, bajo la cabecera.
-                      // Sin pendientes, la sección no ocupa
-                      // espacio (se decide dentro del widget,
-                      // que además verifica el acceso por su
-                      // cuenta sin afirmar lo no verificado).
-                      SeccionQueFaltaFicha(
-                        clienteId: widget.clienteId,
-                        // 1.29 (FB-04): foto VERIFICADA (criterio
-                        // completo), no solo el archivo en memoria.
-                        tieneFoto: _tieneFotoVerificado,
-                        telefonoValido:
-                            _telefonoEfectivoWa(c).isNotEmpty,
-                        ultimaMedicionEn: _ultimaMedicionFecha,
-                        puedeGestionarAcceso:
-                            AuthService().isOwner ||
-                                PermisosEntrenador().canGeneratePin,
-                        onFoto: _cambiarFoto,
-                        onTelefono: () => _editar(),
-                        onAcceso: () => _irASeccionAcceso(),
-                        // 1.30 (Oleada 10, FICHA-12): el
-                        // pendiente «sin medición» ya NO
-                        // abre Progreso: desplaza a la
-                        // tarjeta de medidas de la propia
-                        // ficha, donde la medición se
-                        // registra. Progreso queda con
-                        // una sola puerta (la última
-                        // medida).
-                        onMedicion: () => _desplazarASeccion(
-                            _claveSeccionMedidas,
-                            pestana: 1),
-                      ),
-                      // 1.39 (CAMPO 15:07, hallazgo de Jc sobre
-                      // la 1.38): las acciones de la membresía
-                      // (avisar y renovar) ya no viven dentro de su
-                      // tarjeta — que bajó tras «Información
-                      // personal» — sino AQUÍ, al abrir la pestaña
-                      // tras los pendientes: los mismos toques o
-                      // menos que cuando abrían la pestaña dentro
-                      // de la tarjeta (y «Renovar» sigue además en
-                      // la barra fija inferior). Sus condiciones y
-                      // sus widgets son los de siempre, verbatim.
-                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty) ||
-                          (vencido)) ...[
-                            // 1.30 FICHA-02 (FIJO de Jc): vencido
-                            // o por vencer (la ventana de la
-                            // casa: 3 días, la de porVencer y la
-                            // bandeja), la tarjeta ofrece avisar
-                            // por WhatsApp con EL mensaje de la
-                            // bandeja sin salir de la ficha.
-                            // Solo si hay teléfono efectivo (el
-                            // 44 % de la cartera no tiene: sin
-                            // número el botón no aparece). La
-                            // Casa no vence y el congelado no
-                            // corre vencimiento: fuera.
-                            if (!esCasa &&
-                                !pausado &&
-                                (vencido ||
-                                    (dias != null && dias <= 3)) &&
-                                _telefonoEfectivoWa(c).isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                    top: AppEspacio.sm),
-                                child: TextButton.icon(
-                                  onPressed:
-                                      _avisarVencimientoWhatsApp,
-                                  icon: const Icon(
-                                      Icons.chat_rounded,
-                                      size: 18),
-                                  label: const Text(
-                                      'Avisar por WhatsApp'),
-                                ),
-                              ),
-                            // 1.30 (Oleada 10, FICHA-12): la
-                            // renovación rápida vive JUNTO a
-                            // la Membresía cuando el cliente
-                            // está vencido — donde se mira su
-                            // estado — y ya no al fondo en
-                            // «Acciones». Misma renovación
-                            // de siempre (1 mes, con su
-                            // preview y su recibo).
-                            if (vencido)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                    top: AppEspacio.sm),
-                                // 1.36 H-C1 (136-474): la
-                                // renovación es la acción
-                                // principal junto al aviso —
-                                // botón tonal con peso, no
-                                // otro TextButton gemelo.
-                                child: FilledButton.tonalIcon(
-                                  // 1.37 (HOME-D2): tonal de verdad.
-                                  style:
-                                      AppTema.estiloBotonTonal(context),
-                                  onPressed: _renovar,
-                                  icon: const Icon(
-                                      Icons.refresh_rounded,
-                                      size: 18),
-                                  label: const Text(
-                                      'Renovación rápida (1 mes)'),
-                                ),
-                              ),
-                        const SizedBox(height: AppEspacio.md),
-                      ],
-                      // Bloque 1: línea de tiempo única (pagos +
-                      // ventas de suplementos y servicios) con
-                      // filtros. Absorbe las 3 tarjetas sueltas
-                      // anteriores (C4 fuera: no más tarjetas
-                      // sueltas de historial).
-                      // 1.38 (G13): el Historial SUBE a este
-                      // sitio (hasta la 1.37.1 vivía bajo
-                      // Información personal, la foto personal
-                      // y el Resumen 360: la consulta diaria
-                      // quedaba enterrada bajo ~500 dp de
-                      // consulta ocasional).
-                      TarjetaHistorialFicha(
-                        entradas: _entradasCache,
-                        filtro: _filtroHistorial,
-                        onFiltro: (v) {
-                          if (mounted) {
-                            setState(() => _filtroHistorial = v);
-                          }
-                        },
-                        serviciosHist: _serviciosHist,
-                        clienteId: widget.clienteId,
-                        esAdmin: AuthService().isAdmin,
-                        esOwner: AuthService().isOwner,
-                        onReenviarRecibo: _reenviarRecibo,
-                        onVerComprobante: _verComprobante,
-                        onCorregirPago: _corregirPago,
-                        onConciliar: _conciliarDesdeHistorial,
-                        // 1.29 (FB-03): pie con «Ver pagos
-                        // anteriores» mientras el historial
-                        // enseñe la muestra reciente.
-                        onVerAnteriores: _historialCompleto
-                            ? null
-                            : _verHistorialCompleto,
-                      ),
-                      const SizedBox(
-                          height: AppEspacio.md),
-                      // Información personal — 1.38
-                      // (G13): tarjeta PLEGADA. Es dato de
-                      // consulta ocasional (carnet, edad,
-                      // cumpleaños, sexo, inscrito por,
-                      // notas) y ocupaba ~230 dp permanentes
-                      // por delante del Historial; cerrada
-                      // enseña su puerta con el teléfono de
-                      // resumen y abierta despliega las
-                      // filas de siempre, intactas (el
-                      // teléfono abre WhatsApp y las notas
-                      // se editan al toque, igual que hoy).
-                      _TarjetaPlegableFicha(
-                        key: const PageStorageKey<String>(
-                            'ficha-plegable-info'),
-                        icono: Icons.person_outline_rounded,
-                        titulo: 'Información personal',
-                        resumen: _resumenInfoPersonal(c),
-                        hijo: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet'] ?? '—'}'),
-                            if (edadDeCarnet(
-                                    '${c['carnet'] ?? ''}') !=
-                                null)
-                              FilaInfoFicha(icono: Icons.cake_rounded, etiqueta: 'Edad', valor: '${edadDeCarnet('${c['carnet']}')} años'),
-                            // 1.25 T117 (F1-44): el día del
-                            // cumpleaños visible todo el año
-                            // (antes solo salía la edad; la
-                            // fecha solo se infería el día
-                            // exacto por el banner).
-                            if (_textoCumple(c) != null)
-                              FilaInfoFicha(icono: Icons.celebration_rounded, etiqueta: 'Cumpleaños', valor: _textoCumple(c)!),
-                            FilaInfoFicha(icono: Icons.person_rounded, etiqueta: 'Sexo', esUltima: true, valor: etiquetaSexoFicha(c['sexo'])),
-                            // Bloque 1: teléfono tocable para
-                            // WhatsApp (abre wa.me, no registra nada).
-                            InkWell(
-                              onTap: _telefonoEfectivoWa(c).isNotEmpty
-                              ? _abrirWhatsAppTelefono
-                              : null,
+                      // E3-F (F-A §1.4): si hay incidencias,
+                      // su AVISO sube aquí, como fila ámbar
+                      // bajo la cabecera — es riesgo vivo, no
+                      // fondo de pestaña. El detalle sigue en
+                      // su tarjeta de «El cliente», tras el
+                      // Historial; la fila desplaza hasta él.
+                      if (_incidencias.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                              bottom: AppEspacio.sm),
+                          child: Material(
+                            color: AppColores.alerta
+                                .withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(
+                                AppRadio.md),
+                            child: InkWell(
                               borderRadius: BorderRadius.circular(
-                                  AppRadio.sm),
-                              child: Padding(
+                                  AppRadio.md),
+                              onTap: () => _desplazarASeccion(
+                                  _claveSeccionIncidencias,
+                                  pestana: 0),
+                              child: Container(
                                 padding:
                                     const EdgeInsets.symmetric(
-                                        vertical: AppEspacio.sm),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.phone_rounded,
-                                        color: AppColores.textoSecundario(context),
-                                        size: 20),
-                                    const SizedBox(
-                                        width: AppEspacio.md),
-                                    const Expanded(
-                                        child: Text('Teléfono',
-                                            style:
-                                                AppTexto.cuerpo)),
-                                    Expanded(
-                                      flex: 2,
-                                      child: Text(
-                                        _telefonoEfectivoVisible(c),
-                                        style: AppTexto.cuerpo
-                                            .copyWith(
-                                                fontWeight:
-                                                    FontWeight.w600,
-                                                // 136-203: sin teléfono
-                                                // válido, el «—» se
-                                                // pinta como dato
-                                                // ausente (secundario),
-                                                // no en verde de éxito.
-                                                color: _telefonoEfectivoWa(c)
-                                                            .length >=
-                                                        10
-                                                    ? AppColores
-                                                        .exitoTexto(context)
-                                                    : AppColores
-                                                        .textoSecundario(
-                                                            context)),
-                                        textAlign:
-                                            TextAlign.right,
-                                      ),
-                                    ),
-                                  ],
+                                        horizontal: AppEspacio.md,
+                                        vertical: 10),
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadius.circular(
+                                          AppRadio.md),
+                                  border: Border.all(
+                                      color: AppColores.alerta
+                                          .withValues(
+                                              alpha: 0.55)),
                                 ),
-                              ),
-                            ),
-                            FilaInfoFicha(icono: Icons.person_add_rounded, etiqueta: 'Inscrito por', valor: _textoInscritoPor(c[
-                                        'registrado_por_nombre']
-                                    as String?)),
-                            InkWell(
-                              onTap: _editarNotas,
-                              borderRadius:
-                                  BorderRadius.circular(
-                                      AppRadio.sm),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(
-                                        vertical:
-                                            AppEspacio.sm),
                                 child: Row(
                                   children: [
-                                    Icon(
-                                        Icons.note_rounded,
-                                        color: AppColores.textoSecundario(context),
-                                        size: 20),
+                                    const Icon(
+                                        Icons.warning_amber_rounded,
+                                        size: 20,
+                                        color:
+                                            AppColores.alerta),
                                     const SizedBox(
-                                        width:
-                                            AppEspacio.md),
-                                    const Expanded(
-                                        child: Text(
-                                            'Notas',
-                                            style: AppTexto
-                                                .cuerpo)),
+                                        width: AppEspacio.sm),
                                     Expanded(
-                                      flex: 2,
                                       child: Text(
-                                        (c['notas']
-                                                        as String?)
-                                                    ?.isNotEmpty ==
-                                                true
-                                            ? '${c['notas']}'
-                                            : 'Toca para agregar…',
+                                        _incidencias.length == 1
+                                            ? 'Tiene 1 incidencia registrada'
+                                            : 'Tiene ${_incidencias.length} incidencias registradas',
                                         style: AppTexto.cuerpo
                                             .copyWith(
                                                 fontWeight:
                                                     FontWeight
                                                         .w600),
-                                        textAlign:
-                                            TextAlign.right,
                                       ),
                                     ),
+                                    const Icon(
+                                        Icons
+                                            .chevron_right_rounded,
+                                        size: 20),
                                   ],
                                 ),
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                      // ARGON-FICHA-COMP (G13): el aire bajo
-                      // «Información personal» es de TODOS
-                      // los roles — antes el SizedBox vivía
-                      // dentro del bloque del dueño y el
-                      // entrenador veía la tarjeta pegada a
-                      // la sección siguiente (Resumen 360 o
-                      // la que siguiera).
-                      const SizedBox(height: AppEspacio.md),
-                      // 1.39 (CAMPO 15:07): la Membresía va AQUÍ,
-                      // tras los datos personales: es consulta
-                      // ocasional (último pago, tipo, inscripción,
-                      // tarifa) y ya no repite la línea de período
-                      // que la cabecera afirma. La transferencia
-                      // por conciliar se sigue anunciando arriba
-                      // en la tarjeta, con su botón.
-                      // Membresía
+                      // E3-F (F-A · «El cliente primero»,
+                      // REDISENO_FICHA_TARJETAS §1.4): el
+                      // BLOQUE DE INFORMACIÓN — UNA tarjeta
+                      // DESPLEGADA que funde la antigua
+                      // «Información personal» (plegada tras
+                      // el Historial desde la 1.38/G13) y la
+                      // «Mensualidad», en orden de lectura:
+                      // (a) estado en llano y pagado hasta
+                      // con la barra del período; (b) último
+                      // pago y tipo, tarifa especial y
+                      // detalle de Casa si aplican, Plus
+                      // residual e inscripción; (c)
+                      // teléfono (tocable a WhatsApp),
+                      // carnet, edad/cumpleaños, sexo,
+                      // inscrito por; (d) notas — solo si
+                      // hay nota: sin nota la fila no existe
+                      // (la edición vive en el icono Editar
+                      // de la cabecera). La transferencia
+                      // por conciliar conserva su aviso
+                      // ARRIBA del bloque: es dinero en el
+                      // aire y manda.
                       Tarjeta(
                         child: Column(
                           crossAxisAlignment:
                               CrossAxisAlignment.start,
                           children: [
-                            const Text('Mensualidad',
-                                style: AppTexto.titulo),
-                            const SizedBox(
-                                height: AppEspacio.sm),
                             // 1.30 (Oleada 10, FICHA-11): la
                             // última transferencia por
                             // conciliar se anuncia ARRIBA en
@@ -5255,16 +5045,40 @@ class _FichaScreenState extends State<FichaScreen> {
                               const SizedBox(
                                   height: AppEspacio.sm),
                             ],
-                            // 1.36 FICHA (136-202): «Pagado
-                            // hasta» y el estado ya los dice
-                            // UNA vez la credencial (insignia
-                            // + tira): Membresía no los
-                            // repite como filas; abre por el
-                            // último pago y el tipo. (La
-                            // línea de período que cerraba la
-                            // tarjeta salió en la 1.39,
-                            // CAMPO 15:07: repetía ese mismo
-                            // estado por tercera vez.)
+                            const Text('Información del cliente',
+                                style: AppTexto.titulo),
+                            const SizedBox(
+                                height: AppEspacio.sm),
+                            // (a) Estado en llano y pagado
+                            // hasta con la barra del período.
+                            FilaInfoFicha(
+                                icono: Icons.info_outline_rounded,
+                                etiqueta: 'Estado',
+                                valor: textoEstadoLlanoFicha(
+                                    esCasa: esCasa,
+                                    pausado: pausado,
+                                    dias: dias)),
+                            FilaInfoFicha(
+                                icono:
+                                    Icons.event_available_rounded,
+                                etiqueta: 'Pagado hasta',
+                                valor: esCasa
+                                    ? 'Sin vencimiento'
+                                    : fmtFecha(c['pagado_hasta']
+                                        as String?)),
+                            if (!esCasa)
+                              BarraMesFicha(
+                                fechaInicioRaw: _ultimoPagoReal ==
+                                        null
+                                    ? null
+                                    : '${_ultimoPagoReal!['fecha'] ?? ''}',
+                                pagadoHastaRaw:
+                                    '${c['pagado_hasta'] ?? ''}',
+                                pausada: pausado,
+                              ),
+                            // (b) La cuenta: último pago,
+                            // tipo, tarifa, Casa, Plus,
+                            // inscripción.
                             // 1.25 T117 (F1-44): el porqué de
                             // la Casa no se pierde de vista —
                             // el espejo ya trae motivo, fecha
@@ -5295,12 +5109,282 @@ class _FichaScreenState extends State<FichaScreen> {
                             if (AuthService().isOwner)
                               FilaPlusResidualFicha(
                                   clienteId: widget.clienteId),
-                            FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', esUltima: true, valor: fmtFecha(c[
+                            FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', valor: fmtFecha(c[
                                         'fecha_inscripcion']
                                     as String?)),
+                            // (c) La persona: teléfono
+                            // tocable para WhatsApp (abre
+                            // wa.me, no registra nada),
+                            // carnet, edad, cumpleaños, sexo,
+                            // inscrito por.
+                            InkWell(
+                              onTap: _telefonoEfectivoWa(c).isNotEmpty
+                              ? _abrirWhatsAppTelefono
+                              : null,
+                              borderRadius: BorderRadius.circular(
+                                  AppRadio.sm),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(
+                                        vertical: AppEspacio.sm),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.phone_rounded,
+                                        color: AppColores.textoSecundario(context),
+                                        size: 20),
+                                    const SizedBox(
+                                        width: AppEspacio.md),
+                                    const Expanded(
+                                        child: Text('Teléfono',
+                                            style:
+                                                AppTexto.cuerpo)),
+                                    Expanded(
+                                      flex: 2,
+                                      child: Text(
+                                        _telefonoEfectivoVisible(c),
+                                        style: AppTexto.cuerpo
+                                            .copyWith(
+                                                fontWeight:
+                                                    FontWeight.w600,
+                                                // 136-203: sin teléfono
+                                                // válido, el «—» se
+                                                // pinta como dato
+                                                // ausente (secundario),
+                                                // no en verde de éxito.
+                                                color: _telefonoEfectivoWa(c)
+                                                            .length >=
+                                                        10
+                                                    ? AppColores
+                                                        .exitoTexto(context)
+                                                    : AppColores
+                                                        .textoSecundario(
+                                                            context)),
+                                        textAlign:
+                                            TextAlign.right,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet'] ?? '—'}'),
+                            if (edadDeCarnet(
+                                    '${c['carnet'] ?? ''}') !=
+                                null)
+                              FilaInfoFicha(icono: Icons.cake_rounded, etiqueta: 'Edad', valor: '${edadDeCarnet('${c['carnet']}')} años'),
+                            // 1.25 T117 (F1-44): el día del
+                            // cumpleaños visible todo el año
+                            // (antes solo salía la edad; la
+                            // fecha solo se infería el día
+                            // exacto por el banner).
+                            if (_textoCumple(c) != null)
+                              FilaInfoFicha(icono: Icons.celebration_rounded, etiqueta: 'Cumpleaños', valor: _textoCumple(c)!),
+                            FilaInfoFicha(icono: Icons.person_rounded, etiqueta: 'Sexo', valor: etiquetaSexoFicha(c['sexo'])),
+                            FilaInfoFicha(
+                                icono: Icons.person_add_rounded,
+                                etiqueta: 'Inscrito por',
+                                esUltima:
+                                    (c['notas'] as String?)
+                                            ?.isNotEmpty !=
+                                        true,
+                                valor: _textoInscritoPor(c[
+                                        'registrado_por_nombre']
+                                    as String?)),
+                            // (d) Notas: solo si hay nota
+                            // (E3-F/F-A: sin nota, la fila no
+                            // existe). El toque sigue
+                            // editando la nota como siempre.
+                            if ((c['notas'] as String?)
+                                    ?.isNotEmpty ==
+                                true)
+                              InkWell(
+                                onTap: _editarNotas,
+                                borderRadius:
+                                    BorderRadius.circular(
+                                        AppRadio.sm),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(
+                                          vertical:
+                                              AppEspacio.sm),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                          Icons.note_rounded,
+                                          color: AppColores.textoSecundario(context),
+                                          size: 20),
+                                      const SizedBox(
+                                          width:
+                                              AppEspacio.md),
+                                      const Expanded(
+                                          child: Text(
+                                              'Notas',
+                                              style: AppTexto
+                                                  .cuerpo)),
+                                      Expanded(
+                                        flex: 2,
+                                        child: Text(
+                                          '${c['notas']}',
+                                          style: AppTexto.cuerpo
+                                              .copyWith(
+                                                  fontWeight:
+                                                      FontWeight
+                                                          .w600),
+                                          textAlign:
+                                              TextAlign.right,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
+                      const SizedBox(
+                          height: AppEspacio.md),
+                      // E3-F (F-A §1.4): Vender baja aquí,
+                      // al pie del bloque de información —
+                      // botón secundario compacto (1.30,
+                      // FICHA-01: abre la venta con este
+                      // cliente ya elegido).
+                      BotonSecundario(
+                        texto: 'Vender',
+                        icono: Icons.bolt_rounded,
+                        onPressed: _venderDesdeFicha,
+                      ),
+                      const SizedBox(height: AppEspacio.md),
+                      // 1.39 (CAMPO 15:07) → E3-F (F-A): la
+                      // acción del momento (avisar) vive tras
+                      // el bloque de información, al abrir la
+                      // pestaña «El cliente» — no dentro de
+                      // ninguna tarjeta. «Renovar» NO vive
+                      // aquí: solo en la barra fija inferior.
+                      // E3-F (F-A §1.4): la acción del
+                      // momento es SOLO «Avisar por
+                      // WhatsApp» — la «Renovación rápida»
+                      // sale de la pestaña: era el segundo
+                      // «Renovar» de la misma pantalla
+                      // (duplicidad §1.3.3); el único
+                      // Renovar es el secundario de la
+                      // barra fija, junto a «Cobrar».
+                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty)) ...[
+                            // 1.30 FICHA-02 (FIJO de Jc): vencido
+                            // o por vencer (la ventana de la
+                            // casa: 3 días, la de porVencer y la
+                            // bandeja), la tarjeta ofrece avisar
+                            // por WhatsApp con EL mensaje de la
+                            // bandeja sin salir de la ficha.
+                            // Solo si hay teléfono efectivo (el
+                            // 44 % de la cartera no tiene: sin
+                            // número el botón no aparece). La
+                            // Casa no vence y el congelado no
+                            // corre vencimiento: fuera.
+                            if (!esCasa &&
+                                !pausado &&
+                                (vencido ||
+                                    (dias != null && dias <= 3)) &&
+                                _telefonoEfectivoWa(c).isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                    top: AppEspacio.sm),
+                                child: TextButton.icon(
+                                  onPressed:
+                                      _avisarVencimientoWhatsApp,
+                                  icon: const Icon(
+                                      Icons.chat_rounded,
+                                      size: 18),
+                                  label: const Text(
+                                      'Avisar por WhatsApp'),
+                                ),
+                              ),
+                        const SizedBox(height: AppEspacio.md),
+                      ],
+                      // 1.36 FICHA (136-193): tras Membresía suben
+                      // los PENDIENTES («Qué le falta»).
+                      // 1.38 (G13): el HISTORIAL va tras los
+                      // pendientes — es la consulta diaria de
+                      // pagos y ventas — y los datos personales
+                      // bajan PLEGADOS tras él, con la
+                      // estadística de por vida (Resumen 360)
+                      // después: lo diario primero y grande,
+                      // lo ocasional tras su puerta.
+                      // 1.28 (M4-B4): «qué le falta» a este
+                      // cliente, accionable, bajo la cabecera.
+                      // Sin pendientes, la sección no ocupa
+                      // espacio (se decide dentro del widget,
+                      // que además verifica el acceso por su
+                      // cuenta sin afirmar lo no verificado).
+                      SeccionQueFaltaFicha(
+                        clienteId: widget.clienteId,
+                        // 1.29 (FB-04): foto VERIFICADA (criterio
+                        // completo), no solo el archivo en memoria.
+                        tieneFoto: _tieneFotoVerificado,
+                        telefonoValido:
+                            _telefonoEfectivoWa(c).isNotEmpty,
+                        ultimaMedicionEn: _ultimaMedicionFecha,
+                        puedeGestionarAcceso:
+                            AuthService().isOwner ||
+                                PermisosEntrenador().canGeneratePin,
+                        onFoto: _cambiarFoto,
+                        onTelefono: () => _editar(),
+                        onAcceso: () => _irASeccionAcceso(),
+                        // 1.30 (Oleada 10, FICHA-12): el
+                        // pendiente «sin medición» ya NO
+                        // abre Progreso: desplaza a la
+                        // tarjeta de medidas de la propia
+                        // ficha, donde la medición se
+                        // registra. Progreso queda con
+                        // una sola puerta (la última
+                        // medida).
+                        onMedicion: () => _desplazarASeccion(
+                            _claveSeccionMedidas,
+                            pestana: 1),
+                      ),
+                      // Bloque 1: línea de tiempo única (pagos +
+                      // ventas de suplementos y servicios) con
+                      // filtros. Absorbe las 3 tarjetas sueltas
+                      // anteriores (C4 fuera: no más tarjetas
+                      // sueltas de historial).
+                      // 1.38 (G13): el Historial SUBE a este
+                      // sitio (hasta la 1.37.1 vivía bajo
+                      // Información personal, la foto personal
+                      // y el Resumen 360: la consulta diaria
+                      // quedaba enterrada bajo ~500 dp de
+                      // consulta ocasional).
+                      TarjetaHistorialFicha(
+                        entradas: _entradasCache,
+                        filtro: _filtroHistorial,
+                        onFiltro: (v) {
+                          if (mounted) {
+                            setState(() => _filtroHistorial = v);
+                          }
+                        },
+                        serviciosHist: _serviciosHist,
+                        clienteId: widget.clienteId,
+                        esAdmin: AuthService().isAdmin,
+                        esOwner: AuthService().isOwner,
+                        onReenviarRecibo: _reenviarRecibo,
+                        onVerComprobante: _verComprobante,
+                        onCorregirPago: _corregirPago,
+                        onConciliar: _conciliarDesdeHistorial,
+                        // 1.29 (FB-03): pie con «Ver pagos
+                        // anteriores» mientras el historial
+                        // enseñe la muestra reciente.
+                        onVerAnteriores: _historialCompleto
+                            ? null
+                            : _verHistorialCompleto,
+                      ),
+                      const SizedBox(
+                          height: AppEspacio.md),
+                      // Resumen 360
+                      if (_pagos.isNotEmpty)
+                        Resumen360Ficha(
+                            resumen: _resumenPagos,
+                            serieMontos: _seriePagos,
+                            compradoVida: _compradoVida),
+                      // (El Historial subió tras «Qué le
+                      // falta» — 1.38, G13: ver su bloque.)
                       const SizedBox(
                           height: AppEspacio.md),
                       // 1.25 T117 (F1-45): la foto personal del
@@ -5325,14 +5409,8 @@ class _FichaScreenState extends State<FichaScreen> {
                       // la pestaña «Progreso y Marcas». La
                       // foto personal se queda con
                       // Información personal.
-                      // Resumen 360
-                      if (_pagos.isNotEmpty)
-                        Resumen360Ficha(
-                            resumen: _resumenPagos,
-                            serieMontos: _seriePagos,
-                            compradoVida: _compradoVida),
-                      // (El Historial subió tras «Qué le
-                      // falta» — 1.38, G13: ver su bloque.)
+                      const SizedBox(
+                          height: AppEspacio.md),
                       // v1.13.0 (D4): medidas del entrenador (filas
                       // inmutables, op registrar_medicion_cliente).
                       // 1.28 (M4-B3): dato inicial = la lectura
@@ -5346,12 +5424,18 @@ class _FichaScreenState extends State<FichaScreen> {
                         clienteId: widget.clienteId,
                         medidasIniciales: _medicionesFicha,
                         // 1.39 (Argón M2-14): al registrar
-                        // una medida, la ficha recarga (su
-                        // «Última medida» y el chip de «Qué
-                        // le falta» son estado suyo).
+                        // una medida, la ficha recarga (el
+                        // chip de «Qué le falta» y las
+                        // mediciones iniciales son estado
+                        // suyo).
                         onMedidaRegistrada: () {
                           if (mounted) _cargar();
                         },
+                        // E3-F (F-A §1.4): la puerta a
+                        // Progreso es el pie de esta
+                        // tarjeta («Ver progreso
+                        // completo ›»).
+                        onVerProgreso: _abrirProgreso,
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
@@ -5384,6 +5468,7 @@ class _FichaScreenState extends State<FichaScreen> {
                       // caché de secciones.
                       if (_incidencias.isNotEmpty) ...[
                         TarjetaIncidenciasFicha(
+                            key: _claveSeccionIncidencias,
                             incidencias: _incidencias),
                         const SizedBox(
                             height: AppEspacio.md),
@@ -5461,47 +5546,13 @@ class _FichaScreenState extends State<FichaScreen> {
                       // condiciones y mismos callbacks.
                       // (Progreso: Argón, archivo separado para no
                       // saturar ficha.dart.)
-                      // 1.25 T57: la última medida, sin
-                      // abrir Progreso: peso y variación
-                      // contra la anterior, enlazando a la
-                      // misma pantalla que la acción.
-                      if (_ultimaMedida != null)
-                        Padding(
-                          padding: const EdgeInsets.only(
-                              bottom: AppEspacio.md),
-                          child: Tarjeta(
-                            child: ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(
-                                  Icons.monitor_weight_rounded,
-                                  color: AppColores.naranja),
-                              title: Text(
-                                  'Última medida: '
-                                  '${_ultimaMedida!.peso.toStringAsFixed(1).replaceAll('.', ',')} kg',
-                                  style: AppTexto.subtitulo),
-                              subtitle: Text(
-                                [
-                                  if (_ultimaMedida!.fecha
-                                      .isNotEmpty)
-                                    fmtFecha(
-                                        _ultimaMedida!.fecha),
-                                  if (_ultimaMedida!.delta !=
-                                          null &&
-                                      _ultimaMedida!.delta != 0)
-                                    '${_ultimaMedida!.delta! > 0 ? '▲' : '▼'} '
-                                        '${_ultimaMedida!.delta!.abs().toStringAsFixed(1).replaceAll('.', ',')} kg '
-                                        'desde la anterior',
-                                  if (_ultimaMedida!.delta == 0)
-                                    'Sin cambio desde la anterior',
-                                ].join(' · '),
-                                style: AppTexto.secundario,
-                              ),
-                              trailing: const Icon(
-                                  Icons.chevron_right_rounded),
-                              onTap: _abrirProgreso,
-                            ),
-                          ),
-                        ),
+                      // E3-F (F-A §1.4): la tarjeta «Última
+                      // medida: …» MUERE — repetía el último
+                      // dato de la tarjeta de Medidas de la
+                      // misma pestaña disfrazada de puerta.
+                      // La puerta a Progreso es ahora el pie
+                      // de la propia tarjeta de Medidas
+                      // («Ver progreso completo ›»).
                       // 1.30 (Oleada 10, FICHA-12): la
                       // tarjeta ya no trae Progreso (su
                       // única puerta es la última medida)

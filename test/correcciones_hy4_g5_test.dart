@@ -157,7 +157,8 @@ void main() {
     await _drenar(tester);
     expect(find.byType(FichaScreen), findsOneWidget);
 
-    await tester.tap(find.text('Editar').first);
+    // E3-F: Editar es el icono de la cabecera.
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.edit_rounded)));
     await _drenar(tester, vueltas: 8, ms: 60);
     expect(find.text('Editar cliente'), findsOneWidget,
         reason: 'el diálogo de edición se abre');

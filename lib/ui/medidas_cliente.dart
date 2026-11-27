@@ -54,11 +54,20 @@ class TarjetaMedidas extends StatefulWidget {
   /// ficha y quedaban viejos hasta salir y volver).
   final VoidCallback? onMedidaRegistrada;
 
+  /// E3-F (F-A · REDISENO_FICHA_TARJETAS §1.4): la puerta
+  /// a la pantalla de Progreso vive al PIE de esta
+  /// tarjeta («Ver progreso completo ›»). Sustituye a la
+  /// antigua tarjeta «Última medida: …», que repetía el
+  /// último dato de esta misma tarjeta disfrazada de
+  /// puerta. Null = sin pie (la tarjeta se usa igual).
+  final VoidCallback? onVerProgreso;
+
   const TarjetaMedidas(
       {super.key,
       required this.clienteId,
       this.medidasIniciales,
-      this.onMedidaRegistrada});
+      this.onMedidaRegistrada,
+      this.onVerProgreso});
 
   @override
   State<TarjetaMedidas> createState() => _TarjetaMedidasState();
@@ -436,6 +445,42 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
                     : 'Ver todo (${_medidas.length} mediciones)'),
               ),
             ),
+            // E3-F (F-A §1.4): el pie de la tarjeta es la
+            // puerta a Progreso — una fila-puerta al pie,
+            // no otra tarjeta con el último dato repetido.
+            if (widget.onVerProgreso != null)
+              Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                        color: AppColores.borde(context)
+                            .withValues(alpha: 0.5)),
+                  ),
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: widget.onVerProgreso,
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(minHeight: 48),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text('Ver progreso completo',
+                                style: AppTexto.cuerpo),
+                          ),
+                          Icon(Icons.chevron_right_rounded,
+                              size: 20,
+                              color: AppColores.textoSecundario(
+                                  context)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ],
       ),
