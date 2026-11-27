@@ -905,7 +905,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               'USD a entregar', _miPendUsd, 'USD'),
                         ],
                         if (_miPendCup <= 0 && _miPendUsd <= 0)
-                          const Text('Nada pendiente. Todo entregado.',
+                          // 1.40 (ADJ-SISG-07): con la lectura
+                          // caída el cero NO se afirma — la
+                          // tarjeta dice «sin verificar», como
+                          // manda la fórmula común del cero
+                          // (qué se revisó + cero afirmado o
+                          // fuente sin verificar + qué sigue).
+                          Text(
+                              _falloCarga
+                                  ? 'Pendiente sin verificar: la última lectura falló.'
+                                  : 'Nada pendiente. Todo entregado.',
                               style: AppTexto.secundario),
                       ],
                     ),
