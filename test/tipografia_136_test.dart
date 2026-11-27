@@ -221,26 +221,50 @@ void main() {
   });
 
   group('136-316 · frontera de familias en el tema', () {
-    test('el tema declara fontFamilyFallback con la red elegida', () {
+    test('el tema fija la familia de cuerpo y su red de '
+        'rescate (ADJ-TIPO-02)', () {
       // El SDK no expone getter de fontFamilyFallback en
       // ThemeData: el sello es sobre la declaración.
+      // 1.40 (ADJ-TIPO-02): el tema FIJA fontFamily en la
+      // familia de cuerpo y la red de rescate del cuerpo
+      // es [Barlow, Roboto] — Condensed ya NO rescata el
+      // cuerpo (era la mezcla de familias en una línea).
       final fuente = _fuente('lib/ui/diseno.dart');
+      expect(fuente, contains('fontFamily: AppTexto.familiaCuerpo'));
       expect(fuente, contains('fontFamilyFallback: const ['));
-      expect(fuente, contains('AppTexto.familiaDisplay'));
-      expect(fuente, contains('AppTexto.familiaRespaldo'));
+      expect(
+          fuente,
+          contains('AppTexto.familiaCuerpo,\n'
+              '        AppTexto.familiaRespaldo,'));
       expect(AppTema.sol(), isNotNull);
+      // La frontera sigue declarada: Condensed existe
+      // como familia de marca para las cifras grandes.
+      expect(AppTexto.familiaDisplay, 'Barlow Condensed');
+      expect(AppTexto.familiaCuerpo, 'Barlow');
     });
 
-    test('los roles Barlow declaran su red de rescate por glifo', () {
+    test('todos los roles de AppTexto declaran su red de '
+        'rescate por glifo', () {
       for (final rol in [
         AppTexto.display,
         AppTexto.displayPequeno,
         AppTexto.tituloPagina,
         AppTexto.metrica,
+        AppTexto.pinDigitos,
+        AppTexto.titulo,
+        AppTexto.subtitulo,
+        AppTexto.cuerpo,
+        AppTexto.secundario,
+        AppTexto.etiqueta,
+        AppTexto.metadato,
+        AppTexto.minuscula,
+        AppTexto.cifraFila,
+        AppTexto.cabeceraSeccion,
+        AppTexto.cabeceraPanel,
       ]) {
         expect(rol.fontFamilyFallback,
             contains(AppTexto.familiaRespaldo),
-            reason: 'rol Barlow sin fallback declarado: $rol');
+            reason: 'rol sin fallback declarado: $rol');
       }
     });
 

@@ -70,13 +70,36 @@ flutter:
   # cifras: es la única candidata con cifras tabulares
   # reales (`tnum`: los 10 dígitos al mismo ancho exacto
   # con la feature activa); Oswald y Saira Condensed no
-  # las traen y las columnas de dinero bailarían. El
-  # cuerpo de texto sigue en la fuente del sistema: la
-  # familia se aplica SOLO en los roles grandes de
-  # AppTexto (display, displayPequeno, metrica,
-  # tituloPagina) y, por herencia de `display`, en el
-  # wordmark del login.
+  # las traen y las columnas de dinero bailarían.
+  # 1.40 (ADJ-TIPO-01/02): el cuerpo TAMBIÉN es de la
+  # casa — la familia «Barlow» completa (400/400i/500/
+  # 600/700/800, los mismos 6 TTF de Clientes) viste los
+  # roles de cuerpo de AppTexto y, vía ThemeData, todo
+  # widget Material. La decisión 1.35 de dejar el cuerpo
+  # en la fuente del sistema quedó DEROGADA por Jc
+  # (2026-11-27: «la fuente de las letras en gestión se
+  # ve fatal» — cada teléfono pintaba un cuerpo distinto
+  # y los glifos rescatados caían en Condensed dentro de
+  # la misma línea). Condensed queda SOLO en las cifras
+  # grandes (display, displayPequeno, metrica,
+  # pinDigitos) y en el nombre de la ficha; por herencia
+  # de `display`, también en el wordmark del login.
   fonts:
+    - family: Barlow
+      fonts:
+        - asset: assets/fonts/Barlow-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Barlow-Italic.ttf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/Barlow-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Barlow-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Barlow-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Barlow-ExtraBold.ttf
+          weight: 800
     - family: Barlow Condensed
       fonts:
         - asset: assets/fonts/BarlowCondensed-SemiBold.ttf

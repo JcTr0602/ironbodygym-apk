@@ -1,12 +1,15 @@
 /// 1.35 (UI-25) — la fuente de marca en los titulares.
+/// 1.40 (ADJ-TIPO-01/02) — el cuerpo también es Barlow.
 ///
 /// Lo que se fija:
-/// - Los cuatro roles grandes de `AppTexto` (display,
-///   displayPequeno, metrica, tituloPagina) llevan la
-///   familia embebida «Barlow Condensed»; el cuerpo NO
-///   (secundario/etiqueta siguen en la del sistema).
-/// - La familia está declarada en pubspec.yaml con sus
-///   dos pesos y los archivos viven en assets/fonts/.
+/// - Los roles de cifra grande de `AppTexto` (display,
+///   displayPequeno, metrica, pinDigitos) llevan la
+///   familia embebida «Barlow Condensed»; tituloPagina
+///   y TODOS los roles de cuerpo llevan «Barlow» (la
+///   familia completa). La frontera 1.35 «el cuerpo en
+///   la fuente del sistema» quedó derogada por Jc.
+/// - Las familias están declaradas en pubspec.yaml con
+///   sus pesos y los archivos viven en assets/fonts/.
 /// - La fuente REAL del paquete se carga y se usa: el
 ///   mismo importe pintado con `display` mide distinto
 ///   que con la fuente de test por defecto (si la
@@ -34,17 +37,35 @@ import 'package:ironbody_gym/ui/diseno.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('los cuatro roles grandes llevan la familia de '
-      'marca y el cuerpo no', () {
+  test('las cifras grandes llevan Condensed y el '
+      'cuerpo lleva Barlow (ADJ-TIPO-02)', () {
     expect(AppTexto.display.fontFamily, 'Barlow Condensed');
     expect(
         AppTexto.displayPequeno.fontFamily, 'Barlow Condensed');
     expect(AppTexto.metrica.fontFamily, 'Barlow Condensed');
-    expect(
-        AppTexto.tituloPagina.fontFamily, 'Barlow Condensed');
-    // El cuerpo sigue en la fuente del sistema.
-    expect(AppTexto.secundario.fontFamily, isNull);
-    expect(AppTexto.etiqueta.fontFamily, isNull);
+    expect(AppTexto.pinDigitos.fontFamily, 'Barlow Condensed');
+    expect(AppTexto.display.fontFamily, AppTexto.familiaDisplay);
+    expect(AppTexto.familiaCuerpo, 'Barlow');
+    // tituloPagina y los roles de cuerpo: familia Barlow.
+    expect(AppTexto.tituloPagina.fontFamily, 'Barlow');
+    for (final rol in [
+      AppTexto.titulo,
+      AppTexto.subtitulo,
+      AppTexto.cuerpo,
+      AppTexto.secundario,
+      AppTexto.etiqueta,
+      AppTexto.metadato,
+      AppTexto.minuscula,
+      AppTexto.cifraFila,
+      AppTexto.cabeceraSeccion,
+      AppTexto.cabeceraPanel,
+    ]) {
+      expect(rol.fontFamily, AppTexto.familiaCuerpo,
+          reason: 'rol de cuerpo sin la familia de la casa: $rol');
+      expect(rol.fontFamilyFallback,
+          contains(AppTexto.familiaRespaldo),
+          reason: 'rol de cuerpo sin red de rescate: $rol');
+    }
     // Las cifras de los roles de dinero conservan la
     // feature tabular (con Barlow es real, no decorativa).
     expect(AppTexto.display.fontFeatures,
@@ -77,6 +98,34 @@ void main() {
                 .lengthSync();
     expect(total, lessThan(200 * 1024));
     expect(total, greaterThan(100 * 1024));
+  });
+
+  test('pubspec declara la familia Barlow con sus 6 '
+      'archivos (ADJ-TIPO-01)', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('family: Barlow'));
+    var totalBarlow = 0;
+    for (final ruta in [
+      'assets/fonts/Barlow-Regular.ttf',
+      'assets/fonts/Barlow-Italic.ttf',
+      'assets/fonts/Barlow-Medium.ttf',
+      'assets/fonts/Barlow-SemiBold.ttf',
+      'assets/fonts/Barlow-Bold.ttf',
+      'assets/fonts/Barlow-ExtraBold.ttf',
+    ]) {
+      expect(pubspec, contains(ruta), reason: ruta);
+      expect(File(ruta).existsSync(), isTrue, reason: ruta);
+      totalBarlow += File(ruta).lengthSync();
+    }
+    // Presupuesto de la pieza: ~251 KB los 6 TTF.
+    expect(totalBarlow, greaterThan(200 * 1024));
+    expect(totalBarlow, lessThan(300 * 1024));
+    // NO se empaqueta Condensed ExtraBold: ningún rol
+    // de Gestión pide w800 en Condensed.
+    expect(
+        File('assets/fonts/BarlowCondensed-ExtraBold.ttf')
+            .existsSync(),
+        isFalse);
   });
 
   testWidgets('la fuente real del paquete pinta las '

@@ -649,20 +649,31 @@ class AppTexto {
 
   /// 1.35 (UI-25): la familia de marca de los roles
   /// grandes — Barlow Condensed, embebida en dos pesos
-  /// (600/700, declarada en pubspec.yaml). SOLO los
-  /// cuatro roles de abajo la llevan; el cuerpo sigue en
-  /// la fuente del sistema, que rinde mejor en tamaños
-  /// pequeños. El wordmark del login hereda la familia
-  /// por salir de `display`.
+  /// (600/700, declarada en pubspec.yaml). El wordmark
+  /// del login hereda la familia por salir de `display`.
+  /// 1.40 (ADJ-TIPO-02): Condensed queda SOLO en las
+  /// cifras grandes (display, displayPequeno, metrica,
+  /// pinDigitos) y en el nombre del cliente en su ficha.
   static const familiaDisplay = 'Barlow Condensed';
 
-  /// 1.36 (136-316): RED DE RESCATE declarada de la familia
-  /// de marca: si un glifo no está en el cmap de Barlow
-  /// (→, ✓, ★…), el rescate por glifo cae en esta fuente
-  /// ELEGIDA, no en la que el OEM decida. Frontera de
-  /// familias: Barlow Condensed = titulares grandes, cifras
-  /// protagonistas y el nombre del cliente en su ficha
-  /// (dato «de marca», 136-303); el sistema = cuerpo.
+  /// 1.40 (ADJ-TIPO-02): la familia del CUERPO — Barlow
+  /// completa (400/400i/500/600/700/800, los 6 TTF de
+  /// Clientes, declarada en pubspec.yaml). La llevan los
+  /// roles de cuerpo de abajo y, vía `ThemeData`, todo
+  /// widget Material. Sustituye a la decisión 1.35/1.36
+  /// de dejar el cuerpo en la fuente del sistema,
+  /// DEROGADA por Jc (2026-11-27): cada teléfono pintaba
+  /// un cuerpo distinto y «se ve fatal».
+  static const familiaCuerpo = 'Barlow';
+
+  /// 1.36 (136-316): RED DE RESCATE declarada de las
+  /// familias de la casa: si un glifo no está en el cmap
+  /// de Barlow (→, ✓, ★…), el rescate por glifo cae en
+  /// esta fuente ELEGIDA, no en la que el OEM decida.
+  /// Frontera de familias: Barlow Condensed = cifras
+  /// grandes y el nombre del cliente en su ficha (dato
+  /// «de marca», 136-303); Barlow = cuerpo; Roboto =
+  /// solo rescate de glifos ausentes en Barlow.
   static const familiaRespaldo = 'Roboto';
 
   /// 1.36 (136-316): la familia mono del editor de
@@ -699,9 +710,11 @@ class AppTexto {
     fontFeatures: [FontFeature.tabularFigures()],
   );
 
-  /// Título de página (P0 1.20).
+  /// Título de página (P0 1.20). 1.40 (ADJ-TIPO-02):
+  /// pasa a la familia de cuerpo (Barlow); las cifras
+  /// grandes de dinero siguen en Condensed vía display.
   static const tituloPagina = TextStyle(
-    fontFamily: familiaDisplay,
+    fontFamily: familiaCuerpo,
     fontFamilyFallback: [familiaRespaldo],
     fontSize: 20,
     fontWeight: FontWeight.bold,
@@ -723,27 +736,46 @@ class AppTexto {
     fontFeatures: [FontFeature.tabularFigures()],
   );
 
-  /// Títulos de sección.
+  /// Títulos de sección. 1.40 (ADJ-TIPO-02): los roles
+  /// de cuerpo declaran la familia de la casa (Barlow)
+  /// y su red de rescate; antes no declaraban familia y
+  /// caían a la fuente del sistema de cada teléfono.
   static const titulo = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
     fontSize: 18,
     fontWeight: FontWeight.bold,
     height: 1.25,
   );
 
   static const subtitulo = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
     fontSize: 15,
     fontWeight: FontWeight.w600,
     height: 1.3,
   );
 
   /// Cuerpo normal.
-  static const cuerpo = TextStyle(fontSize: 14, height: 1.5);
+  static const cuerpo = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
+    fontSize: 14,
+    height: 1.5,
+  );
 
   /// Texto secundario / hints.
-  static const secundario = TextStyle(fontSize: 13, height: 1.4);
+  static const secundario = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
+    fontSize: 13,
+    height: 1.4,
+  );
 
   /// Etiquetas pequeñas (badges, captions).
   static const etiqueta = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
     fontSize: 12,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.3,
@@ -751,9 +783,19 @@ class AppTexto {
   );
 
   /// Metadato: fecha, autor, detalle secundario en filas (12, regular).
-  static const metadato = TextStyle(fontSize: 12, height: 1.4);
+  static const metadato = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
+    fontSize: 12,
+    height: 1.4,
+  );
 
-  static const minuscula = TextStyle(fontSize: 11, height: 1.4);
+  static const minuscula = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
+    fontSize: 11,
+    height: 1.4,
+  );
 
   /// 1.36 (136-313/314): CIFRA DE FILA — el escalón que le
   /// faltaba a las filas de informe y de libro: cuerpo 14
@@ -761,6 +803,8 @@ class AppTexto {
   /// pinta con este rol (o con [conTabulares]); un importe
   /// con el rol de su rótulo es el defecto 136-300.
   static const cifraFila = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
     fontSize: 14,
     fontWeight: FontWeight.bold,
     height: 1.4,
@@ -771,6 +815,8 @@ class AppTexto {
   /// (15, negrita, tracking leve declarado): la escalera
   /// re-nivelada — pantalla 20 · tarjeta 18 · sección 15.
   static const cabeceraSeccion = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
     fontSize: 15,
     fontWeight: FontWeight.bold,
     letterSpacing: 0.3,
@@ -780,9 +826,13 @@ class AppTexto {
   /// 1.36 (136-306/313): cabecera de PANEL como rol propio:
   /// su tracking 1.6 era un token practicado en 3 sitios y
   /// declarado en ninguno; aquí queda declarado UNA vez.
-  /// Peso 700 (136-315: el 800 no existe en la fuente del
-  /// sistema estática).
+  /// Peso 700 por la escalera declarada (136-315 lo fijó
+  /// cuando el cuerpo era la fuente del sistema, sin 800
+  /// estático; con Barlow el 800 sí existe — ADJ-TIPO-01
+  /// lo empaqueta — pero el rol se queda en 700).
   static const cabeceraPanel = TextStyle(
+    fontFamily: familiaCuerpo,
+    fontFamilyFallback: [familiaRespaldo],
     fontSize: 12,
     fontWeight: FontWeight.bold,
     letterSpacing: 1.6,
@@ -1371,12 +1421,16 @@ class AppTema {
 
     return ThemeData(
       useMaterial3: true,
-      // 1.36 (136-316): frontera de familias declarada en
-      // el tema — el cuerpo sigue en la fuente del sistema
-      // y su red de rescate es la familia de marca y luego
-      // la elegida, no la del OEM.
+      // 1.36 (136-316) declaró la frontera de familias en
+      // el tema; 1.40 (ADJ-TIPO-02) la invierte: el tema
+      // FIJA la familia de cuerpo (Barlow) para que todo
+      // widget Material herede la de la casa, y la red de
+      // rescate del cuerpo cae primero en Barlow y luego
+      // en la elegida (Roboto) — NUNCA en Condensed, que
+      // era el rescate que mezclaba familias en una línea.
+      fontFamily: AppTexto.familiaCuerpo,
       fontFamilyFallback: const [
-        AppTexto.familiaDisplay,
+        AppTexto.familiaCuerpo,
         AppTexto.familiaRespaldo,
       ],
       brightness: b,
