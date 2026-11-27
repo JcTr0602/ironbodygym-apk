@@ -559,7 +559,12 @@ void main() {
             .setMeta('sync_estado_actividad', jsonEncode(feed));
       });
       await tester.pumpWidget(const MaterialApp(home: ActividadScreen()));
-      expect(await _esperarTexto(tester, '1 movimiento'), isTrue,
+      // INT-GESTION (2026-11-27): ACT-IMPL-6 abrevió el
+      // conteo de la cabecera de grupo a «1 mov» / «N mov»
+      // (antes «1 movimiento»): la presencia del ítem se
+      // sigue fijando por el conteo de su grupo, con la
+      // etiqueta nueva.
+      expect(await _esperarTexto(tester, '1 mov'), isTrue,
           reason: 'primera carga sana: el ítem está en pantalla');
       expect(find.text('No se pudo actualizar la actividad'),
           findsNothing);
@@ -573,7 +578,7 @@ void main() {
       await _pumps(tester);
       // Los datos viejos NO se presentan como corrientes:
       // siguen visibles, pero con el aviso y su reintento.
-      expect(find.text('1 movimiento'), findsWidgets,
+      expect(find.textContaining('1 mov'), findsWidgets,
           reason: 'la lista en caché se queda visible');
       expect(find.text('No se pudo actualizar la actividad'),
           findsOneWidget,

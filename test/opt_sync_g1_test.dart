@@ -304,6 +304,16 @@ bool get _seriePedida => registro.any((r) =>
 Future<void> _sembrarCicloPrevio({required bool conFeed}) async {
   final db = LocalDb.instance;
   await db.setMeta('sync_estado_actividad_seq', '7');
+  // INT-GESTION (2026-11-27): ACT-IMPL-12 añadió la red de
+  // las 24 h al salto del feed (selloActividadPermiteSalto):
+  // sin marca de avance fresca, la igualdad de sellos ya no
+  // basta y se fuerza una bajada que rearma la ventana. El
+  // ciclo previo que este cazador siembra SÍ avanzó (bajó el
+  // feed y guardó el sello), así que su marca va con él; sin
+  // sembrarla, G1-02/G1-03 medían la red de seguridad y no
+  // el salto.
+  await db.setMeta('sync_estado_actividad_seq_ts',
+      ahoraHabana().toIso8601String());
   if (conFeed) {
     await db.setMeta(
         'sync_estado_actividad', jsonEncode(_feedServido));

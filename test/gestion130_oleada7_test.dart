@@ -763,22 +763,30 @@ void main() {
     testWidgets('abrir, teclear el rango de monto y aplicar '
         'no rompe y cierra la hoja', (tester) async {
       await _bdVaciaEnTest(tester);
-      await _fijarSesion('jc@ironbody.local', 735772141);
+      // INT-GESTION (2026-11-27): la sesión se fija como
+      // DUEÑO (jctr0602 → isAdmin). Con el alias anterior
+      // la pantalla cae en la vista del entrenador
+      // (_sinFeed) y ACT-IMPL-5 dejó esa vista sin filtros
+      // por diseño («sin feed: solo la barra de
+      // pendientes»); en la 1.30 la tira vieja enseñaba el
+      // botón también ahí. La hoja que fija esta pieza es
+      // la del feed, y se monta como su dueño.
+      await _fijarSesion('jctr0602@ironbody.gym', 735772141);
       tester.view.physicalSize = const Size(500, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
           const MaterialApp(home: ActividadScreen()));
-      await _esperarVisible(tester, find.text('Filtros'));
-      // E1-G3: el botón «Filtros» vive en la tira
-      // horizontal de filtros rápidos y a 500 dp su
-      // centro cae FUERA del viewport (x≈584): el toque
-      // no lo alcanzaba y la hoja nunca abría (sonda
-      // E1-G3). Se trae a la vista antes de tocarlo.
-      await tester.ensureVisible(
-          find.widgetWithText(OutlinedButton, 'Filtros'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
+      await _esperarVisible(tester, find.byTooltip('Filtros'));
+      // INT-GESTION (2026-11-27): ACT-IMPL-1 cambió la
+      // entrada de la hoja — ya no es el OutlinedButton
+      // «Filtros» de la tira de la 1.30 (el que E1-G3 traía
+      // a la vista por caer fuera del viewport), sino el
+      // botón de icono de la cabecera nueva, con tooltip
+      // «Filtros» e insignia de activos. La hoja y su
+      // contenido (chips «Rango…», campos de monto,
+      // «Aplicar») son los que esta pieza sigue fijando.
+      await tester.tap(find.byTooltip('Filtros'));
       await tester.pumpAndSettle();
       expect(find.text('Filtros'), findsWidgets);
       // La sección de monto: elegir «Rango…» enseña los dos
@@ -813,21 +821,21 @@ void main() {
     testWidgets('cerrar la hoja tocando fuera no rompe',
         (tester) async {
       await _bdVaciaEnTest(tester);
-      await _fijarSesion('jc@ironbody.local', 735772141);
+      // INT-GESTION: sesión de dueño, como la pieza
+      // hermana de arriba (la vista del entrenador ya no
+      // lleva filtros por ACT-IMPL-5).
+      await _fijarSesion('jctr0602@ironbody.gym', 735772141);
       tester.view.physicalSize = const Size(500, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
           const MaterialApp(home: ActividadScreen()));
-      await _esperarVisible(tester, find.text('Filtros'));
-      // E1-G3: el botón «Filtros» va en la tira
-      // horizontal y su centro cae fuera del viewport:
-      // se trae a la vista antes de tocarlo (sonda
-      // E1-G3: sin esto la hoja nunca abría).
-      await tester.ensureVisible(
-          find.widgetWithText(OutlinedButton, 'Filtros'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Filtros'));
+      await _esperarVisible(tester, find.byTooltip('Filtros'));
+      // INT-GESTION (2026-11-27): la entrada es el botón
+      // de icono de la cabecera de ACT-IMPL-1 (tooltip
+      // «Filtros»), no el OutlinedButton de la tira de la
+      // 1.30 que E1-G3 traía a la vista.
+      await tester.tap(find.byTooltip('Filtros'));
       await tester.pumpAndSettle();
       expect(find.text('Aplicar'), findsOneWidget);
       // Atrás del sistema: cierra la hoja sin aplicar (un tap
