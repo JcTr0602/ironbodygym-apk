@@ -21,7 +21,6 @@ import 'package:flutter/material.dart';
 import '../acceso_app_cache.dart';
 import '../auth.dart';
 import '../tiempo.dart';
-import 'componentes.dart';
 import 'diseno.dart';
 
 /// Pendientes posibles de la ficha (B4).
@@ -174,49 +173,38 @@ class _SeccionQueFaltaFichaState extends State<SeccionQueFaltaFicha> {
     if (pendientes.isEmpty && !verificandoAcceso) {
       return const SizedBox.shrink();
     }
+    // E3-F (F-A · REDISENO_FICHA_TARJETAS §1.4): «Qué le
+    // falta» se degrada a lo que es — una FILA DE PASTILLAS
+    // al pie del bloque de información. Deja de ser tarjeta
+    // protagonista con título propio que abría la pestaña:
+    // las mismas pastillas accionables de siempre, sin la
+    // caja ni el rótulo; en cero, no existe (shrink arriba).
     return AnimatedSize(
       duration: AppMovimiento.resuelta(context, AppMovimiento.corta),
       alignment: Alignment.topCenter,
       child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.checklist_rounded,
-                      size: 18,
-                      color: AppColores.textoSecundario(context)),
-                  const SizedBox(width: AppEspacio.sm),
-                  const Text('Qué le falta',
-                      style: AppTexto.subtitulo),
-                ],
+        Wrap(
+          spacing: AppEspacio.sm,
+          runSpacing: AppEspacio.sm,
+          children: [
+            if (verificandoAcceso)
+              const Chip(
+                avatar: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                label: Text('Verificando acceso…'),
               ),
-              const SizedBox(height: AppEspacio.sm),
-              Wrap(
-                spacing: AppEspacio.sm,
-                runSpacing: AppEspacio.sm,
-                children: [
-                  if (verificandoAcceso)
-                    const Chip(
-                      avatar: SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      label: Text('Verificando acceso…'),
-                    ),
-                  for (final p in pendientes)
-                    ActionChip(
-                      avatar: Icon(_icono(p), size: 18),
-                      label: Text(_etiqueta(p)),
-                      onPressed: _accion(p),
-                    ),
-                ],
+            for (final p in pendientes)
+              ActionChip(
+                avatar: Icon(_icono(p), size: 18),
+                label: Text(_etiqueta(p)),
+                onPressed: _accion(p),
               ),
-            ],
-          ),
+          ],
         ),
         const SizedBox(height: AppEspacio.md),
       ],

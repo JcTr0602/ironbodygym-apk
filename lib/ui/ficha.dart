@@ -5178,18 +5178,21 @@ class _FichaScreenState extends State<FichaScreen> {
                         onPressed: _venderDesdeFicha,
                       ),
                       const SizedBox(height: AppEspacio.md),
-                      // 1.39 (CAMPO 15:07, hallazgo de Jc sobre
-                      // la 1.38): las acciones de la membresía
-                      // (avisar y renovar) ya no viven dentro de su
-                      // tarjeta — que bajó tras «Información
-                      // personal» — sino AQUÍ, al abrir la pestaña
-                      // tras los pendientes: los mismos toques o
-                      // menos que cuando abrían la pestaña dentro
-                      // de la tarjeta (y «Renovar» sigue además en
-                      // la barra fija inferior). Sus condiciones y
-                      // sus widgets son los de siempre, verbatim.
-                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty) ||
-                          (vencido)) ...[
+                      // 1.39 (CAMPO 15:07) → E3-F (F-A): la
+                      // acción del momento (avisar) vive tras
+                      // el bloque de información, al abrir la
+                      // pestaña «El cliente» — no dentro de
+                      // ninguna tarjeta. «Renovar» NO vive
+                      // aquí: solo en la barra fija inferior.
+                      // E3-F (F-A §1.4): la acción del
+                      // momento es SOLO «Avisar por
+                      // WhatsApp» — la «Renovación rápida»
+                      // sale de la pestaña: era el segundo
+                      // «Renovar» de la misma pantalla
+                      // (duplicidad §1.3.3); el único
+                      // Renovar es el secundario de la
+                      // barra fija, junto a «Cobrar».
+                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty)) ...[
                             // 1.30 FICHA-02 (FIJO de Jc): vencido
                             // o por vencer (la ventana de la
                             // casa: 3 días, la de porVencer y la
@@ -5217,35 +5220,6 @@ class _FichaScreenState extends State<FichaScreen> {
                                       size: 18),
                                   label: const Text(
                                       'Avisar por WhatsApp'),
-                                ),
-                              ),
-                            // 1.30 (Oleada 10, FICHA-12): la
-                            // renovación rápida vive JUNTO a
-                            // la Membresía cuando el cliente
-                            // está vencido — donde se mira su
-                            // estado — y ya no al fondo en
-                            // «Acciones». Misma renovación
-                            // de siempre (1 mes, con su
-                            // preview y su recibo).
-                            if (vencido)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                    top: AppEspacio.sm),
-                                // 1.36 H-C1 (136-474): la
-                                // renovación es la acción
-                                // principal junto al aviso —
-                                // botón tonal con peso, no
-                                // otro TextButton gemelo.
-                                child: FilledButton.tonalIcon(
-                                  // 1.37 (HOME-D2): tonal de verdad.
-                                  style:
-                                      AppTema.estiloBotonTonal(context),
-                                  onPressed: _renovar,
-                                  icon: const Icon(
-                                      Icons.refresh_rounded,
-                                      size: 18),
-                                  label: const Text(
-                                      'Renovación rápida (1 mes)'),
                                 ),
                               ),
                         const SizedBox(height: AppEspacio.md),
