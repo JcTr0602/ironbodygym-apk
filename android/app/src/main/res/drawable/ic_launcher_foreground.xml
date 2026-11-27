@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Icono de Gestión (opción B, elección de Jc 2026-11-26): el rayo de la
+  marca como protagonista dentro del triángulo invertido del emblema,
+  sobre el grafito #1A1A1A (color ic_launcher_background).
+
+  La geometría del rayo NO es un polígono genérico: es la silueta real
+  del rayo del arte de marca de la casa (assets/arte_marca_rayo.jpg,
+  2048x2048), trazada por contorno y simplificada a 7 vértices
+  (bbox fuente x 778-1264, y 405-1567) y mapeada a este lienzo.
+  Composición y colores medidos de la propuesta B aprobada por Jc.
+  Fuente editable: plan_caza/iconos/icono_gestion_rayo.svg
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#727272"
+        android:fillType="evenOdd"
+        android:pathData="M13.0,27.6 L95.0,27.6 L54.0,89.2 Z M19.7,31.2 L88.3,31.2 L54.0,82.7 Z" />
+    <path
+        android:fillColor="#EB8928"
+        android:pathData="M58.3,31.2 L55.1,47.0 L61.9,47.2 L50.1,68.4 L53.3,52.6 L46.3,52.5 Z" />
+</vector>

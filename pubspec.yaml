@@ -49,6 +49,11 @@ dev_dependencies:
   # el paquete es solo transitivo y no se puede importar en tests.
   flutter_image_compress_common: 1.1.1
 
+# 1.40 (opción B de iconos): el foreground adaptive que usa la app es el
+# VECTOR res/drawable/ic_launcher_foreground.xml (rayo de la marca),
+# mantenido a mano; esta config queda como aproximación raster por si se
+# regenera con flutter_launcher_icons (regenerar sustituye el vector por
+# los PNG de assets/ y pierde la capa monochrome: revisar tras regenerar).
 flutter_launcher_icons:
   android: true
   ios: false
