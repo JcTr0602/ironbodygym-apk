@@ -257,9 +257,15 @@ Future<XFile?> _selectorReal(ImageSource origen) => ImagePicker().pickImage(
 Future<XFile?> elegirFotoSegura(
   BuildContext context, {
   required ImageSource origen,
-  double? maxWidth,
-  double? maxHeight,
-  int? imageQuality,
+  // FOTO-IMPL-7 (adjudicación §2, Hydrogen 1.3): cotas POR
+  // DEFECTO — ningún flujo futuro hereda una foto de cámara
+  // sin acotar por olvido del llamador (hoy el comprobante
+  // de pago entraba sin ninguna cota; los flujos actuales
+  // re-comprimen después, pero el defecto era de la firma).
+  // Un llamador puede seguir pidiendo las suyas.
+  double? maxWidth = 1280,
+  double? maxHeight = 1280,
+  int? imageQuality = 80,
   SelectorFoto? selector,
   RecuperadorFotoPerdida? recuperador,
   // 1.32 (Compuerta 5): el contexto de la petición, para
