@@ -86,7 +86,7 @@ void main() {
           onIr: (_) {},
           cargarRemotas: () async =>
               const ConteosRemotosPorDecidir(
-                  vales: 1, plus: 1, comunidad: 1, solicitudes: 1),
+                  vales: 1, plus: 1, comunidad: 1),
           cargarCongelaciones: () async =>
               (ok: true, pendientes: 1),
           cargarArqueos: () async => const [],
@@ -113,9 +113,11 @@ void main() {
           tester.getTopLeft(find.text(titulo)).dy;
       // 1º incidencias + conversiones · 2º Plus ·
       // 3º congelaciones · 4º vales · 5º catálogo.
+      // 1.40 (conversión automática): la fila de
+      // solicitudes de inscripción ya no existe.
+      expect(find.text('Solicitudes de inscripción'),
+          findsNothing);
       expect(y('Incidencias de sincronización'),
-          lessThan(y('Solicitudes de inscripción')));
-      expect(y('Solicitudes de inscripción'),
           lessThan(y('Reportes App Plus por confirmar')));
       expect(y('Reportes App Plus por confirmar'),
           lessThan(y('Congelaciones por decidir')));
@@ -135,10 +137,11 @@ void main() {
           findsNothing);
       // La fila de catálogo enseña su conteo (2) y el
       // titular suma todo: 1 local +1 congelaciones +2
-      // catálogo +4 remotas = 8 decisiones.
+      // catálogo +3 remotas = 7 decisiones (1.40: las
+      // solicitudes de inscripción ya no son una fila).
       expect(find.text('Alertas de catálogo (stock o precio)'),
           findsOneWidget);
-      expect(find.textContaining('8 decisiones'), findsOneWidget);
+      expect(find.textContaining('7 decisiones'), findsOneWidget);
       expect(find.textContaining('Todo al día'), findsNothing);
     });
 

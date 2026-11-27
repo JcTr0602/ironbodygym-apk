@@ -156,7 +156,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(_envolver(_bandeja(
         remotas: () async => const ConteosRemotosPorDecidir(
-            vales: 0, plus: 0, comunidad: 0, solicitudes: 0),
+            vales: 0, plus: 0, comunidad: 0),
       )));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -175,7 +175,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(_envolver(_bandeja(
         remotas: () async => const ConteosRemotosPorDecidir(
-            vales: 0, plus: 0, comunidad: 0, solicitudes: 0),
+            vales: 0, plus: 0, comunidad: 0),
         arqueos: arqueos,
       )));
       for (var i = 0; i < 5; i++) {

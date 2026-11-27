@@ -42,7 +42,7 @@ void main() {
             onIr: (_) {},
             cargarRemotas: () async =>
                 const ConteosRemotosPorDecidir(
-                    vales: 0, plus: 0, comunidad: 0, solicitudes: 0),
+                    vales: 0, plus: 0, comunidad: 0),
             cargarCongelaciones: () async =>
                 (ok: true, pendientes: 0),
             cargarArqueos: () async => [

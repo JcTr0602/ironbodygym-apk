@@ -4,7 +4,7 @@
 /// lee y actúa por RPC de staff (`invitados_listar`,
 /// `invitado_detalle`, `invitado_preparar_conversion`,
 /// `invitado_confirmar_conversion`, `invitado_cancelar_conversion`,
-/// `invitado_atender_solicitud`, `invitado_ajustar_clave`,
+/// `invitado_ajustar_clave`,
 /// `invitado_eliminar`, `info_publica_guardar/listar`) con el
 /// cliente Supabase de la sesión, el patrón de la casa
 /// (ficha.dart, panel_permisos.dart, control_acceso.dart).
@@ -98,7 +98,7 @@ double? _num(dynamic v) {
 /// lanzaban con una fila sucia y tumbaban la lista ENTERA.
 /// 1.36 (136-325): la migración queda TERMINADA en este
 /// archivo — Conteos, PlusDetalle/PlusHistorialItem,
-/// ResultadoLote/ItemLote, SolicitudInvitado,
+/// ResultadoLote/ItemLote,
 /// ConversionServidor/ConversionInvitado y
 /// ResultadoMedidasInvitado ya parsean solo con estos
 /// helpers; ningún `as num?`/`as String?` queda sobre datos
@@ -238,10 +238,14 @@ class InvitadoResumen {
   final DateTime? creadoEn;
   final DateTime? caducaEn;
   final int diasRestantes;
-  final bool tieneSolicitudPendiente;
-  final DateTime? solicitudDesde;
   final DateTime? convertidoEn;
   final int? clienteId;
+  // 1.40 (conversión automática): origen de la conversión
+  // confirmada ('manual' | 'auto_inscripcion'), leído de
+  // `invitado_conversiones.origen` vía la RPC. Con la RPC
+  // anterior a la oleada llega ausente → null y el invitado
+  // se pinta como siempre, sin insignia.
+  final String? conversionOrigen;
   // v1.8.0 (Invitados desarrollados): bloque Plus de la lista.
   // Con la RPC vieja (sin la oleada SQL) llegan ausentes → el
   // invitado se pinta como regular, sin romper nada.
@@ -259,10 +263,9 @@ class InvitadoResumen {
     this.creadoEn,
     this.caducaEn,
     this.diasRestantes = 0,
-    this.tieneSolicitudPendiente = false,
-    this.solicitudDesde,
     this.convertidoEn,
     this.clienteId,
+    this.conversionOrigen,
     this.plusActivo = false,
     this.plusHasta,
     this.plusDiasRestantes,
@@ -279,10 +282,9 @@ class InvitadoResumen {
       creadoEn: _ts(j['creado_en']),
       caducaEn: _ts(j['caduca_en']),
       diasRestantes: _enteroTolerante(j['dias_restantes']) ?? 0,
-      tieneSolicitudPendiente: j['tiene_solicitud_pendiente'] == true,
-      solicitudDesde: _ts(j['solicitud_desde']),
       convertidoEn: _ts(j['convertido_en']),
       clienteId: _enteroTolerante(j['cliente_id']),
+      conversionOrigen: _textoTolerante(j['conversion_origen']),
       plusActivo: j['plus_activo'] == true,
       plusHasta: _ts(j['plus_hasta']),
       plusDiasRestantes: _enteroTolerante(j['plus_dias_restantes']),
@@ -299,10 +301,9 @@ class InvitadoResumen {
         'creado_en': creadoEn?.toIso8601String(),
         'caduca_en': caducaEn?.toIso8601String(),
         'dias_restantes': diasRestantes,
-        'tiene_solicitud_pendiente': tieneSolicitudPendiente,
-        'solicitud_desde': solicitudDesde?.toIso8601String(),
         'convertido_en': convertidoEn?.toIso8601String(),
         'cliente_id': clienteId,
+        'conversion_origen': conversionOrigen,
         'plus_activo': plusActivo,
         'plus_hasta': plusHasta?.toIso8601String(),
         'plus_dias_restantes': plusDiasRestantes,
@@ -311,6 +312,13 @@ class InvitadoResumen {
       };
 
   bool get convertido => estado == 'convertido';
+
+  /// 1.40 (conversión automática): la conversión la hizo el
+  /// sistema al inscribirlo el staff con su mismo teléfono
+  /// (origen 'auto_inscripcion' de CONV-IMPL-1), no la vía
+  /// manual de la ficha. Sin el campo de la RPC, false.
+  bool get autoConvertido =>
+      convertido && conversionOrigen == 'auto_inscripcion';
   bool get enConversion => estado == 'en_conversion';
   bool get caducaPronto => !convertido && diasRestantes <= 7;
   bool get caducado => !convertido && diasRestantes <= 0;
@@ -334,7 +342,6 @@ class InvitadosConteos {
   final int total;
   final int plus;
   final int plusPorVencer;
-  final int solicitudes;
   final int porExpirar;
   final int nuevos;
 
@@ -349,7 +356,6 @@ class InvitadosConteos {
     this.total = 0,
     this.plus = 0,
     this.plusPorVencer = 0,
-    this.solicitudes = 0,
     this.porExpirar = 0,
     this.nuevos = 0,
     this.caducados,
@@ -360,7 +366,6 @@ class InvitadosConteos {
         total: _enteroTolerante(j['total']) ?? 0,
         plus: _enteroTolerante(j['plus']) ?? 0,
         plusPorVencer: _enteroTolerante(j['plus_por_vencer']) ?? 0,
-        solicitudes: _enteroTolerante(j['solicitudes']) ?? 0,
         porExpirar: _enteroTolerante(j['por_expirar']) ?? 0,
         nuevos: _enteroTolerante(j['nuevos']) ?? 0,
         caducados: _enteroTolerante(j['caducados']),
@@ -370,7 +375,6 @@ class InvitadosConteos {
         'total': total,
         'plus': plus,
         'plus_por_vencer': plusPorVencer,
-        'solicitudes': solicitudes,
         'por_expirar': porExpirar,
         'nuevos': nuevos,
         if (caducados != null) 'caducados': caducados,
@@ -537,32 +541,6 @@ class ResultadoLote {
   }
 }
 
-/// Solicitud «Quiero inscribirme» vigente o última del invitado.
-class SolicitudInvitado {
-  final String estado; // pendiente | atendida
-  final DateTime? creadaEn;
-  final DateTime? atendidaEn;
-  final String? atendidoPor;
-  final String? resultado;
-  const SolicitudInvitado({
-    required this.estado,
-    this.creadaEn,
-    this.atendidaEn,
-    this.atendidoPor,
-    this.resultado,
-  });
-  factory SolicitudInvitado.fromJson(Map<String, dynamic> j) {
-    return SolicitudInvitado(
-      estado: '${j['estado'] ?? ''}',
-      creadaEn: _ts(j['creada_en']),
-      atendidaEn: _ts(j['atendida_en']),
-      atendidoPor: _textoTolerante(j['atendido_por']),
-      resultado: _textoTolerante(j['resultado']),
-    );
-  }
-  bool get pendiente => estado == 'pendiente';
-}
-
 /// Conversión 'preparada' que el servidor ve (puede ser de OTRO
 /// teléfono: sin registro local no se puede reanudar desde aquí).
 class ConversionServidor {
@@ -610,8 +588,12 @@ class InvitadoDetalle {
   final DateTime? ultimaSync;
   final int medicionesSincronizadas;
   final List<MedidaInvitado> mediciones;
-  final SolicitudInvitado? solicitud;
   final ConversionServidor? conversionPreparada;
+  // 1.40 (conversión automática): origen de la conversión
+  // confirmada ('manual' | 'auto_inscripcion'). La RPC lo
+  // expone desde la oleada de CONV-IMPL-1; antes llega
+  // ausente → null, sin insignia.
+  final String? conversionOrigen;
   // v1.8.0 (detalle v2): Plus con estado, acciones de staff y
   // aviso de teléfono compartido con un cliente. Con la RPC vieja
   // llegan ausentes (plus = null, listas vacías).
@@ -634,8 +616,8 @@ class InvitadoDetalle {
     this.ultimaSync,
     this.medicionesSincronizadas = 0,
     this.mediciones = const [],
-    this.solicitud,
     this.conversionPreparada,
+    this.conversionOrigen,
     this.plus,
     this.staffAcciones = const [],
     this.telefonoYaCliente = false,
@@ -650,7 +632,6 @@ class InvitadoDetalle {
     // SL-X2 (BG-01 residual): guardas de tipo reales.
     final medsRaw = j['mediciones'];
     final meds = medsRaw is List ? medsRaw : const [];
-    final sol = j['solicitud'];
     final conv = j['conversion_preparada'];
     final plusJ = j['plus'];
     final staffRaw = j['staff_acciones'];
@@ -675,10 +656,8 @@ class InvitadoDetalle {
           if (m is Map)
             MedidaInvitado.fromJson(m.map((k, v) => MapEntry('$k', v))),
       ],
-      solicitud: sol is Map
-          ? SolicitudInvitado.fromJson(
-              sol.map((k, v) => MapEntry('$k', v)))
-          : null,
+      conversionOrigen: _textoTolerante(
+          invM['conversion_origen'] ?? j['conversion_origen']),
       conversionPreparada: conv is Map
           ? ConversionServidor.fromJson(
               conv.map((k, v) => MapEntry('$k', v)))
@@ -697,6 +676,11 @@ class InvitadoDetalle {
   }
 
   bool get convertido => estado == 'convertido';
+
+  /// 1.40 (conversión automática): convertido por el sistema
+  /// al inscribirlo el staff con su mismo teléfono.
+  bool get autoConvertido =>
+      convertido && conversionOrigen == 'auto_inscripcion';
   bool get enConversion => estado == 'en_conversion';
 }
 
@@ -1492,8 +1476,6 @@ class InvitadosService {
   /// Motivo legible del último [purgarVencidos] sin éxito.
   String? motivoUltimoPurgar;
 
-  /// Motivo legible del último [rechazarSolicitud] sin éxito.
-  String? motivoUltimoRechazo;
 
   /// Serialización de las operaciones sobre las marcas de info
   /// pública pendiente (v1.7.0, delta del panel): guardar y
@@ -1580,13 +1562,6 @@ class InvitadosService {
     omitidasUltimaLista = crudas.length - limpias.length;
     return limpias;
   }
-
-  /// Solicitudes de inscripción pendientes de atender: la MISMA
-  /// fuente que la bandeja (filtro 'solicitudes'). La usa el Panel
-  /// del dueño (v1.6.0) para el bloque «Necesita tu atención» y el
-  /// distintivo de Usuarios; no crea un canal nuevo.
-  Future<List<InvitadoResumen>> solicitudesPendientes() =>
-      listar(filtro: 'solicitudes');
 
   /// Dashboard 1.19 (Q6 Argón): cuántos invitados tienen Plus
   /// vigente. El Plus NO vive en ningún espejo local (solo en la
@@ -1776,50 +1751,6 @@ class InvitadosService {
     } catch (_) {
       return null;
     }
-  }
-
-  /// Devuelve cuántas solicitudes pendientes se atendieron.
-  Future<int> atenderSolicitud(String invitadoId) async {
-    final res = await _rpc(
-        'invitado_atender_solicitud', {'p_invitado_id': invitadoId});
-    return res is Map ? (_enteroTolerante(res['atendidas']) ?? 0) : 0;
-  }
-
-  /// B2 (Bloque 3): rechazar la solicitud con motivo registrado.
-  /// RPC `invitado_rechazar_solicitud` (vía del servidor: columna
-  /// motivo_rechazo + rechazado_en; p_motivo TEXT DEFAULT NULL para
-  /// no romper versiones viejas). Devuelve true si el servidor
-  /// marcó la solicitud como rechazada.
-  /// v1.12.0 (B2): rechazar una solicitud con motivo. RPC del dueño
-  /// (contrato servidor 59f2ffd): `rechazar_solicitud_invitado`
-  /// (p_solicitud_id bigint, p_invitado_id uuid, p_motivo text)
-  /// → {ok, rechazadas: 0|1, solicitud_id}. La solicitud del
-  /// detalle no trae su id numérico, así que se rechaza por
-  /// invitado (el servidor resuelve la solicitud pendiente).
-  Future<bool> rechazarSolicitud(
-      String invitadoId, String motivo) async {
-    final res = await _rpc('rechazar_solicitud_invitado', {
-      'p_invitado_id': invitadoId,
-      'p_motivo': motivo.trim(),
-    });
-    // 1.36 H-B3 (136-711): el false lleva su motivo legible.
-    if (res is! Map) {
-      motivoUltimoRechazo =
-          'El servidor no devolvió una respuesta válida.';
-      return false;
-    }
-    if (res['ok'] == false) {
-      motivoUltimoRechazo = _textoTolerante(
-              res['motivo'] ?? res['error'] ?? res['mensaje']) ??
-          'El servidor rechazó la operación.';
-      return false;
-    }
-    final n = _enteroTolerante(res['rechazadas']);
-    // Sin contador en la respuesta, una respuesta sin error es éxito.
-    final ok = n == null ? true : n > 0;
-    motivoUltimoRechazo =
-        ok ? null : 'No quedaba ninguna solicitud pendiente.';
-    return ok;
   }
 
   /// v1.12.0 (F1): limpiar caducados en un toque. RPC del dueño

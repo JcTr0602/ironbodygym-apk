@@ -12,18 +12,14 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../invitados.dart' as invitados_svc;
 import '../negocio.dart';
 import '../plus_reportes.dart';
 import '../sync.dart';
-import '../tiempo.dart';
 import 'diseno.dart';
 import 'panel_dueno_swr.dart';
 
 /// A dónde lleva tocar una fila de atención (o qué reintenta).
 enum DestinoAtencion {
-  solicitudes,
-  reintentarSolicitudes,
   reservas,
   reportes,
   reintentarReportes,
@@ -83,7 +79,6 @@ class PendienteAtencionDato {
 
 /// La foto del estado del panel que alimenta el bloque.
 class FotoAtencion {
-  final BandejaSwr<invitados_svc.InvitadoResumen> solicitudes;
   final BandejaSwr<ReportePlus> reportes;
   final List<Map<String, dynamic>> reservasSolicitadas;
   final Map<String, String> nombreSupl;
@@ -107,7 +102,6 @@ class FotoAtencion {
   final bool valesSinCargar;
 
   const FotoAtencion({
-    required this.solicitudes,
     required this.reportes,
     required this.reservasSolicitadas,
     required this.nombreSupl,
@@ -132,66 +126,6 @@ class FotoAtencion {
 List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
   final pendientes = <PendienteAtencionDato>[];
 
-  // Solicitudes de inscripción de invitados (pedido de Jc,
-  // 2026-10-22): decisión del dueño con acción en 1 toque; el
-  // botón abre la bandeja YA filtrada en solicitudes. Misma
-  // fuente que la pantalla de Invitados (InvitadosService).
-  if (f.solicitudes.datos.isNotEmpty) {
-    final n = f.solicitudes.datos.length;
-    final s = f.solicitudes.datos.first;
-    var detalle = s.nombre;
-    if (s.solicitudDesde != null) {
-      detalle += ' · ${hace(s.solicitudDesde)}';
-    }
-    // B3: si son caché por fallo de red, se dice con su hora.
-    if (f.solicitudes.notaSinRed.isNotEmpty) {
-      detalle += ' · ${f.solicitudes.notaSinRed}';
-    }
-    pendientes.add(PendienteAtencionDato(
-      destino: DestinoAtencion.solicitudes,
-      icono: Icons.mark_email_unread_rounded,
-      tinte: AppColores.naranja,
-      titulo: n == 1
-          ? '1 solicitud de inscripción por atender'
-          : '$n solicitudes de inscripción por atender',
-      detalle: detalle,
-      boton: 'Atender',
-      primario: true,
-    ));
-  }
-
-  // B3: fallo de red SIN caché — la bandeja se declara sin
-  // cargar, con reintento; jamás «todo en orden» a ciegas.
-  // (Panel B3: «sin caché» se mide por el sello — un éxito
-  // vacío anterior ES caché, no ausencia de carga.)
-  if (f.solicitudes.sinCargar) {
-    pendientes.add(const PendienteAtencionDato(
-      destino: DestinoAtencion.reintentarSolicitudes,
-      icono: Icons.cloud_off_rounded,
-      tinte: AppColores.error,
-      titulo: 'Solicitudes de inscripción sin cargar',
-      detalle: 'Sin conexión para consultar la bandeja',
-      boton: 'Reintentar',
-      primario: true,
-      gravedad: 0,
-    ));
-  }
-
-  // B3: vacío confirmado que no se pudo revalidar — no se
-  // afirma «todo en orden» sin decir que el dato es de antes.
-  if (f.solicitudes.vacioSinRevalidar) {
-    pendientes.add(PendienteAtencionDato(
-      destino: DestinoAtencion.reintentarSolicitudes,
-      icono: Icons.cloud_off_rounded,
-      tinte: AppColores.alerta,
-      titulo: 'Solicitudes sin revalidar',
-      detalle: f.solicitudes.notaSinRed,
-      boton: 'Reintentar',
-      primario: false,
-      gravedad: 3,
-    ));
-  }
-
   // Reservas por confirmar (bandeja FIFO; la primera manda el detalle).
   if (f.reservasSolicitadas.isNotEmpty) {
     final n = f.reservasSolicitadas.length;
@@ -209,11 +143,9 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
       titulo: n == 1 ? '1 reserva por confirmar' : '$n reservas por confirmar',
       detalle: detalle,
       boton: 'Revisar',
-      // Botón lleno solo si es la primera fila (sin solicitudes
-      // y ya sin su carga en curso).
-      primario: f.solicitudes.datos.isEmpty &&
-          !f.solicitudes.cargando &&
-          !f.solicitudes.error,
+      // Botón lleno solo si es la primera fila que lo merece
+      // (la normalización del final conserva un solo primario).
+      primario: true,
     ));
   }
 

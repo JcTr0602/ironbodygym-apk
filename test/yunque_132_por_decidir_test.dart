@@ -34,7 +34,7 @@ BandejaPorDecidir _bandeja({
     onIr: (_) {},
     cargarRemotas: remotas ??
         () async => const ConteosRemotosPorDecidir(
-            vales: 0, plus: 0, comunidad: 0, solicitudes: 0),
+            vales: 0, plus: 0, comunidad: 0),
     cargarCongelaciones: () async => (ok: true, pendientes: 0),
     cargarArqueos: () async => const [],
     // 1.32 (Fase 3): la bandeja sumó la fuente local de
@@ -56,7 +56,7 @@ void main() {
       final t = titularPorDecidir(
         locales: 0,
         remotasEfectivas: const ConteosRemotosPorDecidir(
-            vales: 0, plus: 0, comunidad: 0, solicitudes: 0),
+            vales: 0, plus: 0, comunidad: 0),
         remotasVerificadasAhora: true,
       );
       expect(t.todoAlDia, isTrue);
@@ -78,7 +78,7 @@ void main() {
       final t = titularPorDecidir(
         locales: 2,
         remotasEfectivas: const ConteosRemotosPorDecidir(
-            vales: 1, plus: 0, comunidad: 0, solicitudes: 0),
+            vales: 1, plus: 0, comunidad: 0),
         remotasVerificadasAhora: true,
       );
       expect(t.todoAlDia, isFalse);
@@ -89,13 +89,12 @@ void main() {
   group('foto persistida de remotas', () {
     test('guardar y leer devuelve los mismos conteos', () async {
       await guardarFotoPorDecidir(const ConteosRemotosPorDecidir(
-          vales: 3, plus: null, comunidad: 1, solicitudes: 0));
+          vales: 3, plus: null, comunidad: 1));
       final foto = await leerFotoPorDecidir();
       expect(foto, isNotNull);
       expect(foto!.conteos.vales, 3);
       expect(foto.conteos.plus, isNull);
       expect(foto.conteos.comunidad, 1);
-      expect(foto.conteos.solicitudes, 0);
     });
 
     test('sin foto guardada, leer devuelve null (no un cero)',

@@ -30,7 +30,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../congelaciones_gestion.dart';
-import '../invitados.dart' as invitados_svc;
 import '../localdb.dart';
 import '../negocio.dart';
 import '../plus_reportes.dart';
@@ -41,7 +40,6 @@ import 'diseno.dart';
 import 'hoja_liquidar.dart';
 import 'hoja_liquidar_arqueo.dart';
 import 'incidencias/lista_incidencias.dart';
-import 'marco.dart';
 import 'panel_comunidad.dart';
 import 'panel_premios.dart';
 import 'panel_premios_hub.dart';
@@ -54,22 +52,18 @@ class ConteosRemotosPorDecidir {
   final int? vales;
   final int? plus;
   final int? comunidad;
-  final int? solicitudes;
 
-  const ConteosRemotosPorDecidir(
-      {this.vales, this.plus, this.comunidad, this.solicitudes});
+  const ConteosRemotosPorDecidir({this.vales, this.plus, this.comunidad});
 
   bool get todasVerificadas =>
-      vales != null && plus != null && comunidad != null && solicitudes != null;
+      vales != null && plus != null && comunidad != null;
 
-  int get sumaVerificada =>
-      (vales ?? 0) + (plus ?? 0) + (comunidad ?? 0) + (solicitudes ?? 0);
+  int get sumaVerificada => (vales ?? 0) + (plus ?? 0) + (comunidad ?? 0);
 
   Map<String, dynamic> aJson() => {
         if (vales != null) 'v': vales,
         if (plus != null) 'p': plus,
         if (comunidad != null) 'c': comunidad,
-        if (solicitudes != null) 's': solicitudes,
       };
 
   static ConteosRemotosPorDecidir desdeJson(Map<String, dynamic> j) {
@@ -78,7 +72,6 @@ class ConteosRemotosPorDecidir {
       vales: n('v'),
       plus: n('p'),
       comunidad: n('c'),
-      solicitudes: n('s'),
     );
   }
 }
@@ -161,8 +154,8 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
 /// la Oleada 1 que pide el veredicto de g132dis_): cada
 /// fuente conserva SU último valor verificado en la foto
 /// persistida hasta que ESA fuente vuelva a verificar: un
-/// éxito parcial (1 de 4) actualiza esa 1 y jamás machaca
-/// las otras 3 con null/0. [verificadoAhora] dice si la
+/// éxito parcial (1 de 3) actualiza esa 1 y jamás machaca
+/// las otras 2 con null/0. [verificadoAhora] dice si la
 /// corrida trajo al menos un valor nuevo: SOLO entonces la
 /// foto se renueva — con 0 verificadas, ni los valores ni
 /// la HORA de la foto se tocan (una hora fresca sobre una
@@ -172,14 +165,12 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
         ConteosRemotosPorDecidir? previa, ConteosRemotosPorDecidir ahora) {
   final verificadoAhora = ahora.vales != null ||
       ahora.plus != null ||
-      ahora.comunidad != null ||
-      ahora.solicitudes != null;
+      ahora.comunidad != null;
   return (
     conteos: ConteosRemotosPorDecidir(
       vales: ahora.vales ?? previa?.vales,
       plus: ahora.plus ?? previa?.plus,
       comunidad: ahora.comunidad ?? previa?.comunidad,
-      solicitudes: ahora.solicitudes ?? previa?.solicitudes,
     ),
     verificadoAhora: verificadoAhora,
   );
@@ -209,12 +200,9 @@ Future<ConteosRemotosPorDecidir> cargarRemotasPorDecidir() async {
     tolerante(() async =>
         (await PlusReportesService().pendientes()).length),
     tolerante(() => contarReportesComunidadNuevos()),
-    tolerante(() async =>
-        (await invitados_svc.InvitadosService().solicitudesPendientes())
-            .length),
   ]);
   return ConteosRemotosPorDecidir(
-      vales: r[0], plus: r[1], comunidad: r[2], solicitudes: r[3]);
+      vales: r[0], plus: r[1], comunidad: r[2]);
 }
 
 class BandejaPorDecidir extends StatefulWidget {
@@ -442,12 +430,10 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     final vVales = _efectivo(ahora?.vales, foto?.vales);
     final vPlus = _efectivo(ahora?.plus, foto?.plus);
     final vCom = _efectivo(ahora?.comunidad, foto?.comunidad);
-    final vSol = _efectivo(ahora?.solicitudes, foto?.solicitudes);
     final efectivas = ConteosRemotosPorDecidir(
       vales: vVales.valor,
       plus: vPlus.valor,
       comunidad: vCom.valor,
-      solicitudes: vSol.valor,
     );
     // 1.39: rellenos y adelantos ya no suman aquí —
     // su conteo vive en el Buzón (decisión de Jc).
@@ -470,7 +456,7 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     // la línea de la bandeja las nombra en conjunto. Y si
     // alguna fila SÍ pinta un valor de la foto, la línea
     // lo dice (la foto manda en su redacción).
-    final sinVerificarRemotas = [vVales, vPlus, vCom, vSol]
+    final sinVerificarRemotas = [vVales, vPlus, vCom]
         .where((v) => v.valor == null)
         .length;
     // 1.39 (Argón M1-09): la línea de «sin conexión» NO se
@@ -481,7 +467,7 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     // la verificación sin verificar, la línea vuelve.
     final sinVerificarParaLinea = algunaSinVerificar &&
         !(_verificandoRemotas && _remotasAhora == null);
-    final hayValoresDeFoto = [vVales, vPlus, vCom, vSol]
+    final hayValoresDeFoto = [vVales, vPlus, vCom]
         .any((v) => v.deFoto && (v.valor ?? 0) > 0);
     // 1.39 (Argón M1-03e): los arqueos suman al total de
     // decisiones, como en el titular (antes el total de la
@@ -716,15 +702,6 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
               'Incidencias: no se pudo leer el espejo local.',
               style: AppTexto.metadato,
             ),
-          fila(
-            icono: Icons.person_add_rounded,
-            titulo: 'Solicitudes de inscripción',
-            valor: vSol.valor,
-            deFoto: vSol.deFoto,
-            localOk: false,
-            onTap: () => MarcoNav.irAClientes(
-                const DestinoClientes(segmento: 'invitados')),
-          ),
           fila(
             icono: Icons.workspace_premium_rounded,
             titulo: 'Reportes App Plus por confirmar',

@@ -5,19 +5,21 @@
 /// Panel (panel_dueno_atencion.dart) YA declara «sin cargar»
 /// vía BandejaSwr cuando su consulta falla. El tragado vivo
 /// está en la señal de la Home (home.dart,
-/// _cargarAtencionDueno): las dos mismas consultas
-/// (solicitudes de inscripción de invitados y reportes App
-/// Plus) iban con `catch (_) {}` dejando el conteo en 0, y
-/// como la señal solo se pinta con total > 0, el fallo era
-/// invisible — el cero se afirmaba sin lectura buena.
+/// _cargarAtencionDueno): la consulta (reportes App Plus
+/// pendientes) iba con `catch (_) {}` dejando el conteo en
+/// 0, y como la señal solo se pinta con total > 0, el fallo
+/// era invisible — el cero se afirmaba sin lectura buena.
+/// (1.40: la otra consulta histórica, las solicitudes de
+/// inscripción de invitados, murió con la conversión
+/// automática; la señal quedó con una sola fuente.)
 ///
-/// Corregido: SenalAtencion lleva el «sin verificar» POR
+/// Corregido: SenalAtencion lleva el «sin verificar» de la
 /// consulta; el cero solo se afirma con lectura buena, y la
 /// Home pinta el aviso (key home-atencion-sin-verificar).
 ///
 /// Camino real del widget: sesión de dueño contra el
-/// servidor muerto del arnés (127.0.0.1:9) — ambas RPC
-/// lanzan — y la cáscara debe nombrar el «sin verificar».
+/// servidor muerto del arnés (127.0.0.1:9) — la RPC lanza —
+/// y la cáscara debe nombrar el «sin verificar».
 library;
 
 import 'package:flutter/material.dart';
@@ -35,26 +37,17 @@ void main() {
       expect(s.textoSinVerificar, isEmpty);
     });
 
-    test('una consulta fallida marca SOLO su «sin verificar»', () {
-      const s = SenalAtencion(solicitudesSinVerificar: true);
+    test('la consulta fallida marca su «sin verificar» y el '
+        'texto la nombra', () {
+      const s = SenalAtencion(reportesSinVerificar: true);
       expect(s.sinVerificar, isTrue);
-      expect(s.textoSinVerificar, contains('inscripciones'));
-      expect(s.textoSinVerificar, isNot(contains('Plus')));
-    });
-
-    test('ambas fallidas: el texto nombra las dos', () {
-      const s = SenalAtencion(
-          solicitudesSinVerificar: true, reportesSinVerificar: true);
-      expect(s.textoSinVerificar, contains('inscripciones'));
       expect(s.textoSinVerificar, contains('Plus'));
     });
 
     test('el fallo no inventa conteo: el total sigue siendo '
         'el de las lecturas buenas', () {
       const s = SenalAtencion(
-          solicitudes: 2,
-          solicitudesSinVerificar: false,
-          reportesSinVerificar: true);
+          reportesPlus: 2, reportesSinVerificar: true);
       expect(s.total, 2);
       expect(s.sinVerificar, isTrue);
     });

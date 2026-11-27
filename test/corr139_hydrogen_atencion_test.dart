@@ -9,7 +9,6 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ironbody_gym/invitados.dart' as invitados_svc;
 import 'package:ironbody_gym/plus_reportes.dart';
 import 'package:ironbody_gym/ui/panel_dueno_atencion.dart';
 import 'package:ironbody_gym/ui/panel_dueno_swr.dart';
@@ -19,8 +18,6 @@ void main() {
 
   FotoAtencion foto(List<Map<String, dynamic>> pend) {
     return FotoAtencion(
-      solicitudes: BandejaSwr<invitados_svc.InvitadoResumen>()
-        ..exito(const [], sello),
       reportes: BandejaSwr<ReportePlus>()..exito(const [], sello),
       reservasSolicitadas: const [],
       nombreSupl: const {},

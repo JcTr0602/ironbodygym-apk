@@ -109,12 +109,9 @@ void main() {
       expect(svc.motivoUltimoPurgar, isNotEmpty);
     });
 
-    test('rechazar con ok:false deja el motivo del servidor', () async {
-      final svc = InvitadosService(rpc: (nombre, params) async {
-        return {'ok': false, 'motivo': 'ya fue atendida'};
-      });
-      expect(await svc.rechazarSolicitud('x', 'duplicada'), isFalse);
-      expect(svc.motivoUltimoRechazo, 'ya fue atendida');
-    });
+    // 1.40 (conversión automática): el test de «rechazar con
+    // ok:false deja el motivo» murió con rechazarSolicitud;
+    // la disciplina del motivo legible la sigue guardando el
+    // test de purgar de este mismo grupo.
   });
 }

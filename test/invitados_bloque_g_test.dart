@@ -209,15 +209,34 @@ void main() {
         'creado_en': '2026-10-20T10:00:00-04:00',
         'caduca_en': '2027-01-18T10:00:00-04:00',
         'dias_restantes': 3,
-        'tiene_solicitud_pendiente': true,
-        'solicitud_desde': '2026-10-21T09:00:00-04:00',
         'convertido_en': null,
         'cliente_id': null,
       });
       expect(r.nombre, 'Ana Barbara Duran');
-      expect(r.tieneSolicitudPendiente, isTrue);
       expect(r.caducaPronto, isTrue);
       expect(r.convertido, isFalse);
+      expect(r.autoConvertido, isFalse);
+    });
+
+    test('InvitadoResumen: el origen automático se parsea '
+        '(insignia «Auto-convertido»)', () {
+      Map<String, dynamic> base(String? origen) => {
+            'id': 'inv-2',
+            'nombre': 'Luis Perez',
+            'telefono': '53112233',
+            'estado': 'convertido',
+            'convertido_en': '2026-10-22T09:00:00-04:00',
+            'cliente_id': 77,
+            'conversion_origen': origen,
+          };
+      expect(InvitadoResumen.fromJson(base('auto_inscripcion'))
+          .autoConvertido, isTrue);
+      expect(InvitadoResumen.fromJson(base('manual'))
+          .autoConvertido, isFalse);
+      // Sin la columna (servidor aún sin exponerla): no se
+      // afirma el origen, la insignia no se enciende.
+      expect(InvitadoResumen.fromJson(base(null)).autoConvertido,
+          isFalse);
     });
 
     test('InvitadoDetalle.fromJson con medidas y conversión', () {
@@ -229,12 +248,13 @@ void main() {
           'telefono': '53112233',
           'telefono_verificado': false,
           'fecha_nac': '2012-03-23',
-          'estado': 'en_conversion',
+          'estado': 'convertido',
           'creado_en': '2026-10-20T10:00:00-04:00',
           'caduca_en': '2027-01-18T10:00:00-04:00',
           'caducado': false,
-          'convertido_en': null,
-          'cliente_id': null,
+          'convertido_en': '2026-10-22T09:00:00-04:00',
+          'cliente_id': 77,
+          'conversion_origen': 'auto_inscripcion',
         },
         'ultima_sync': '2026-10-22T08:30:00-04:00',
         'mediciones_sincronizadas': 1,
@@ -253,13 +273,6 @@ void main() {
             'actualizado_en': '2026-10-22T08:30:00-04:00',
           },
         ],
-        'solicitud': {
-          'estado': 'pendiente',
-          'creada_en': '2026-10-21T09:00:00-04:00',
-          'atendida_en': null,
-          'atendido_por': null,
-          'resultado': null,
-        },
         'conversion_preparada': {
           'conversion_uuid': 'conv-1',
           'preparada_por': 'gabriel@ironbody.gym',
@@ -270,7 +283,8 @@ void main() {
       });
       expect(d.medicionesSincronizadas, 1);
       expect(d.mediciones.single.pesoKg, 55.0);
-      expect(d.solicitud!.pendiente, isTrue);
+      expect(d.convertido, isTrue);
+      expect(d.autoConvertido, isTrue);
       expect(d.conversionPreparada!.lockVigente, isTrue);
       expect(d.ultimaSync, isNotNull);
     });

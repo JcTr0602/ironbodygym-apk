@@ -2,7 +2,7 @@
 ///
 /// - C1 ★: los 6 módulos estrenan los NOMBRES CORTOS
 ///   definitivos, cada contador SIGUE en su módulo (el
-///   de Clientes suma solicitudes + reportes + vales de
+///   de Clientes suma reportes + vales de
 ///   Premios, B2) y la línea bajo el título es el estado
 ///   vivo, no el resumen estático.
 /// - B1: la foto de cifras del Panel se codifica y se
@@ -34,7 +34,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:ironbody_gym/comunidad_panel.dart';
-import 'package:ironbody_gym/invitados.dart' as invitados_svc;
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/novedades.dart';
 import 'package:ironbody_gym/version_app.dart';
@@ -52,12 +51,9 @@ import 'package:ironbody_gym/ui/pin_lock.dart';
 import 'package:ironbody_gym/ui/skeleton.dart';
 
 FotoAtencion _foto({int vales = 0, bool valesSinCargar = false}) {
-  final sol = BandejaSwr<invitados_svc.InvitadoResumen>()
-    ..exito(const [], DateTime(2026, 11, 7, 8));
   final rep = BandejaSwr<ReportePlus>()
     ..exito(const [], DateTime(2026, 11, 7, 8));
   return FotoAtencion(
-    solicitudes: sol,
     reportes: rep,
     reservasSolicitadas: const [],
     nombreSupl: const {},
@@ -94,7 +90,6 @@ List<DatoModuloPanel> _modulos({
   int pendCaja = 0,
   double pendCajaTotal = 0,
   double cajaHoyTotal = 0,
-  int solicitudes = 0,
   int reportes = 0,
   int vales = 0,
   int clientesActivos = 0,
@@ -111,8 +106,6 @@ List<DatoModuloPanel> _modulos({
         ModuloPanel.caja: _fab(
             ModuloPanel.caja, DestinoPorRevisar.liquidacion, pendCaja),
         ModuloPanel.clientes: [
-          ..._fab(ModuloPanel.clientes,
-              DestinoPorRevisar.solicitudesInvitados, solicitudes),
           ..._fab(ModuloPanel.clientes,
               DestinoPorRevisar.reportesPlus, reportes),
           ..._fab(ModuloPanel.clientes,
@@ -162,7 +155,6 @@ void main() {
     test('cada contador sigue en SU módulo', () {
       final m = _modulos(
         pendCaja: 2,
-        solicitudes: 1,
         reportes: 2,
         vales: 3,
         sinReporteHoy: 1,
@@ -172,8 +164,8 @@ void main() {
         incidencias: 6,
       );
       expect(m[0].badge, 2, reason: 'Caja: entrenadores por liquidar');
-      expect(m[1].badge, 6,
-          reason: 'Clientes: solicitudes + reportes + vales (B2)');
+      expect(m[1].badge, 5,
+          reason: 'Clientes: reportes + vales (B2)');
       expect(m[2].badge, 3, reason: 'Equipo: cierres hoy + ayer');
       expect(m[3].badge, 4, reason: 'Suplementos: reservas');
       expect(m[4].badge, 5, reason: 'Configuración: precios sin fijar');

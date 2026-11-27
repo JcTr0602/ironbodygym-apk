@@ -405,12 +405,12 @@ void main() {
     final bandeja = BandejaPorDecidir(
       incidencias: 2,
       onIr: (_) {},
-      // Mezcla honesta: dos remotas con algo que atender
-      // (Plus 3, solicitudes 1) y dos verificadas en CERO
+      // Mezcla honesta: una remota con algo que atender
+      // (Plus 3) y dos verificadas en CERO
       // (vales y comunidad) — en la base saturan la
       // bandeja; en el tip no aparecen.
       cargarRemotas: () async => const ConteosRemotosPorDecidir(
-          vales: 0, plus: 3, comunidad: 0, solicitudes: 1),
+          vales: 0, plus: 3, comunidad: 0),
       cargarCongelaciones: () async => (ok: true, pendientes: 0),
       cargarArqueos: () async => [
         {

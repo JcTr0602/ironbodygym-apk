@@ -227,7 +227,6 @@ void main() {
           telefono: '51234567',
           estado: 'activo',
           diasRestantes: 20,
-          tieneSolicitudPendiente: false,
           plusActivo: false,
           telefonoYaCliente: false,
         ),
