@@ -72,7 +72,10 @@ import 'negocio.dart'
 import 'invitados.dart' as invitados_svc;
 import 'sync.dart' show SyncEngine;
 import 'tipos_pago.dart'
-    show blobTiposConPrecioMenores, montoAjusteTolerante;
+    show
+        blobTiposConPrecioMenores,
+        flagAjusteTolerante,
+        montoAjusteTolerante;
 import 'tiempo.dart';
 
 // ---------------------------------------------------------------------------
@@ -1055,6 +1058,41 @@ List<String> clavesPrecioSinFijar(Map<String, dynamic> ajustes) {
 /// Claves que H1 edita SIN duplicar C6: métodos aceptados y textos
 /// base. Los precios y períodos viven solo en C6 (Argón ajuste 3).
 const kClavesAjustesH1 = ['metodos_aceptados', 'textos_base'];
+
+/// PLUS-TOGGLES (orden de Jc 2026-11-26): claves de ajustes de
+/// los interruptores de venta del App Plus — el general y uno
+/// por método (transferencia; cripto). Viajan como el precio:
+/// op `actualizar_config_gym` al servidor (que los guarda como
+/// flags 0/1), republicación a `info_publica` con el MISMO
+/// nombre (Gestión directo + puente) y lectura en el servidor
+/// por plus_cotizar/plus_estado. El cripto nace listo y
+/// DORMIDO: su interruptor existe y se publica, pero ningún
+/// flujo de pago cripto existe aún que lo consulte.
+const kClavesVentaPlus = [
+  'plus_venta_activa',
+  'plus_venta_transferencia',
+  'plus_venta_cripto',
+];
+
+/// PLUS-TOGGLES, PURO: el estado de los interruptores de venta
+/// del Plus desde los ajustes, con los defaults del
+/// comportamiento vigente cuando la clave aún no existe
+/// (venta y transferencia ACTIVAS; cripto APAGADO/dormido).
+/// Con la clave presente manda su valor con el lector
+/// tolerante de flags de la casa.
+({bool activa, bool transferencia, bool cripto}) ventaPlusDesdeAjustes(
+    Map<String, dynamic> ajustes) {
+  bool flag(String clave, bool defecto) {
+    final v = ajustes[clave];
+    return v == null ? defecto : flagAjusteTolerante(v);
+  }
+
+  return (
+    activa: flag('plus_venta_activa', true),
+    transferencia: flag('plus_venta_transferencia', true),
+    cripto: flag('plus_venta_cripto', false),
+  );
+}
 
 /// 1.25 T106, PURO: la lista de métodos aceptados desde
 /// los interruptores de Ajustes del gym. La app solo
