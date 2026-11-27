@@ -79,11 +79,18 @@ void main() {
   });
 
   group('136-699: Invitados offline — Rechazar bloqueado antes del diálogo', () {
-    test('_rechazar y _cancelarConversion guardan el modo caché', () {
+    test('_cancelarConversion guarda el modo caché', () {
       final s = _src('lib/ui/invitados.dart');
-      final i = s.indexOf('Future<void> _rechazar()');
-      expect(s.substring(i, i + 400), contains('_offlineCache'));
+      // INT-GESTION (2026-11-27): la mitad de _rechazar()
+      // quedó sin objeto — CONV-IMPL-5 retiró por
+      // adjudicación la maquinaria de solicitudes de
+      // inscripción (el botón «Rechazar con motivo», su
+      // diálogo y el handler _rechazar, cuya guarda offline
+      // fijaba esta pieza) al pasar a la conversión
+      // automática. La guarda viva es la de
+      // _cancelarConversion, que se sigue fijando aquí.
       final j = s.indexOf('Future<void> _cancelarConversion()');
+      expect(j, greaterThan(0));
       expect(s.substring(j, j + 500), contains('!local.nacidaOffline'));
     });
   });

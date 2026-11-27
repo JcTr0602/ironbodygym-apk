@@ -269,12 +269,20 @@ void main() {
     });
 
     test('GC-09: Actividad sin la familia de 12 citada', () {
-      final s = _fuente('lib/ui/actividad.dart');
-      expect(s.contains('fromLTRB(12, 8, 12, 0)'), isFalse);
-      expect(s.contains('fromLTRB(12, 0, 12, 4)'), isFalse);
-      expect(s.contains('fromLTRB(12, 0, 12, 8)'), isFalse);
+      // INT-GESTION (2026-11-27): la comparación se hace sin
+      // espacios. ACT-IMPL partió el literal del eje 16 en dos
+      // líneas al reescribir Actividad y el contains crudo
+      // dejó de verlo con el VALOR intacto (lg, 8, lg, 0). La
+      // guarda fija las mismas secuencias de tokens (la
+      // familia de 12 prohibida, el eje 16 presente); solo
+      // deja de depender del ajuste de línea de cada frente.
+      final s = _fuente('lib/ui/actividad.dart')
+          .replaceAll(RegExp(r'\s+'), '');
+      expect(s.contains('fromLTRB(12,8,12,0)'), isFalse);
+      expect(s.contains('fromLTRB(12,0,12,4)'), isFalse);
+      expect(s.contains('fromLTRB(12,0,12,8)'), isFalse);
       expect(
-          s.contains('fromLTRB(AppEspacio.lg, 8, AppEspacio.lg, 0)'),
+          s.contains('fromLTRB(AppEspacio.lg,8,AppEspacio.lg,0)'),
           isTrue);
     });
 
