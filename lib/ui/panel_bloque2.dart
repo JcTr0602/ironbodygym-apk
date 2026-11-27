@@ -216,18 +216,39 @@ class _CuentasCasaScreenState extends State<CuentasCasaScreen> {
                     ),
                     const SizedBox(height: 12),
                     for (final c in _casas)
-                      Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.home_rounded,
-                              color: AppColores.casaIcono),
-                          title: Text('${c['nombre'] ?? ''}'),
-                          subtitle: Text('${c['telefono'] ?? ''}'),
-                          onTap: () => Navigator.push(
-                              context,
-                              RutaIron(
-                                  builder: (_) => FichaScreen(
-                                      clienteId:
-                                          (c['id'] as num).toInt()))),
+                      // 1.40 (ADJ-SISG-09): la fila de la Casa
+                      // va en la Tarjeta de la casa teñida con
+                      // sus tokens (casaFondo/casaTexto,
+                      // invariantes por tema) y con su chip;
+                      // fuera la Card cruda. El Padding inferior
+                      // conserva la separación que daba el
+                      // margen del cardTheme.
+                      Padding(
+                        padding: const EdgeInsets.only(
+                            bottom: AppEspacio.sm),
+                        child: Tarjeta(
+                          color: AppColores.casaFondo,
+                          padding: EdgeInsets.zero,
+                          child: ListTile(
+                            leading: const Icon(Icons.home_rounded,
+                                color: AppColores.casaIcono),
+                            title: Text('${c['nombre'] ?? ''}',
+                                style: AppTexto.subtitulo.copyWith(
+                                    color: AppColores.casaTexto)),
+                            subtitle: Text('${c['telefono'] ?? ''}',
+                                style: AppTexto.secundario.copyWith(
+                                    color: AppColores.casaTexto)),
+                            trailing: const ChipEstado.libre(
+                                texto: 'Casa',
+                                color: AppColores.casaTexto,
+                                icono: Icons.home_rounded),
+                            onTap: () => Navigator.push(
+                                context,
+                                RutaIron(
+                                    builder: (_) => FichaScreen(
+                                        clienteId:
+                                            (c['id'] as num).toInt()))),
+                          ),
                         ),
                       ),
                   ],
@@ -326,22 +347,34 @@ class _SinFotoPrecioScreenState extends State<SinFotoPrecioScreen> {
                   padding: const EdgeInsets.all(AppEspacio.lg),
                   children: [
                     for (final s in _mal)
-                      Card(
-                        child: ListTile(
-                          // 1.23 (Delta Argón 6ª): naranja de la
-                          // casa en vez de Colors.orange.
-                          leading: const Icon(Icons.warning_amber_rounded,
-                              color: AppColores.naranja),
-                          title: Text('${s['nombre'] ?? 'Producto'}'),
-                          subtitle: Text(_motivo(s)),
-                          // P2#7: tocar abre la edición del producto.
-                          onTap: () => Navigator.push(
-                              context,
-                              RutaIron(
-                                  builder: (_) =>
-                                      EditarSuplementoScreen(
-                                          suplemento: s))).then(
-                              (_) => _cargar()),
+                      // 1.40 (ADJ-SISG-09): Tarjeta de la casa
+                      // y el motivo en el token de alerta de
+                      // texto; fuera la Card cruda.
+                      Padding(
+                        padding: const EdgeInsets.only(
+                            bottom: AppEspacio.sm),
+                        child: Tarjeta(
+                          padding: EdgeInsets.zero,
+                          child: ListTile(
+                            // 1.23 (Delta Argón 6ª): naranja de la
+                            // casa en vez de Colors.orange.
+                            leading: const Icon(
+                                Icons.warning_amber_rounded,
+                                color: AppColores.naranja),
+                            title: Text('${s['nombre'] ?? 'Producto'}'),
+                            subtitle: Text(_motivo(s),
+                                style: AppTexto.secundario.copyWith(
+                                    color:
+                                        AppColores.alertaTexto(context))),
+                            // P2#7: tocar abre la edición del producto.
+                            onTap: () => Navigator.push(
+                                context,
+                                RutaIron(
+                                    builder: (_) =>
+                                        EditarSuplementoScreen(
+                                            suplemento: s))).then(
+                                (_) => _cargar()),
+                          ),
                         ),
                       ),
                   ],
@@ -509,22 +542,40 @@ class _VencimientosProximosScreenState
     );
   }
 
-  Widget _filaCliente(Map<String, dynamic> c, bool vencido) => Card(
-        child: ListTile(
-          leading: Icon(
-              vencido ? Icons.warning_amber_rounded : Icons.event_rounded,
-              // 1.36 H-B3 (136-857): token de error de la
-              // casa, no Colors.red crudo.
-              color: vencido ? AppColores.error : AppColores.naranja),
-          title: Text('${c['nombre'] ?? ''}'),
-          subtitle: Text(
-              'Vence: ${fmtFecha('${c['pagado_hasta']}'.substring(0, 10))}'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => Navigator.push(
-              context,
-              RutaIron(
-                  builder: (_) =>
-                      FichaScreen(clienteId: (c['id'] as num).toInt()))),
+  // 1.40 (ADJ-SISG-09): la fila va en la Tarjeta de la
+  // casa con su ChipEstado (Vencido/Por vencer); fuera
+  // la Card cruda.
+  Widget _filaCliente(Map<String, dynamic> c, bool vencido) => Padding(
+        padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+        child: Tarjeta(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            leading: Icon(
+                vencido ? Icons.warning_amber_rounded : Icons.event_rounded,
+                // 1.36 H-B3 (136-857): token de error de la
+                // casa, no Colors.red crudo.
+                color: vencido ? AppColores.error : AppColores.naranja),
+            title: Text('${c['nombre'] ?? ''}'),
+            subtitle: Text(
+                'Vence: ${fmtFecha('${c['pagado_hasta']}'.substring(0, 10))}'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ChipEstado.semantico(
+                  texto: vencido ? 'Vencido' : 'Por vencer',
+                  significado: vencido
+                      ? SignificadoChip.error
+                      : SignificadoChip.alerta,
+                ),
+                const Icon(Icons.chevron_right_rounded),
+              ],
+            ),
+            onTap: () => Navigator.push(
+                context,
+                RutaIron(
+                    builder: (_) =>
+                        FichaScreen(clienteId: (c['id'] as num).toInt()))),
+          ),
         ),
       );
 }

@@ -319,6 +319,10 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
     );
   }
 
+  // 1.40 (ADJ-SISG-11): las 4 secciones de esta ficha
+  // van en la Tarjeta de la casa, no en Card cruda (el
+  // cardTheme ya las vestía casi igual; es mantenimiento
+  // de sistema, sin cambio de contenido).
   Widget _seccionDatos() {
     final a = _acceso!;
     // 1.28 (M4-A14/R1M4-M13): el bloqueo manual vigente
@@ -335,97 +339,94 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
             : a['activo'] != true
                 ? 'Inactivo'
                 : 'Activo';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Text('Datos del acceso',
-                    style: AppTexto.subtitulo),
-                const Spacer(),
-                // 1.36 H-B1 (136-519): chip del sistema por
-                // significado — Revocado (error) se
-                // distingue de Inactivo (neutral); antes
-                // ambos caían en el mismo gris crudo.
-                ChipEstado.semantico(
-                  texto: estado,
-                  significado: estado == 'Activo'
-                      ? SignificadoChip.exito
-                      : estado == 'Bloqueado'
-                          ? SignificadoChip.alerta
-                          : estado == 'Revocado'
-                              ? SignificadoChip.error
-                              : SignificadoChip.neutral,
-                ),
-              ],
-            ),
-            _dato('Teléfono', '${a['telefono'] ?? '—'}'),
-            _dato('Último acceso',
-                '${tiempoRelativo(a['ultimo_acceso_en']?.toString())} (${_fmtFecha(a['ultimo_acceso_en'])})'),
-            _dato('Total de accesos', '${a['total_accesos'] ?? 0}'),
-            _dato('Dispositivo', '${a['ultimo_dispositivo'] ?? '—'}'),
-            _dato('Versión de la app', '${a['ultima_app_version'] ?? '—'}'),
-            _dato('Acceso creado',
-                '${_fmtFecha(a['created_at'])} · por ${a['creado_por'] ?? '—'}'),
-            _dato('PIN cambiado', _fmtFecha(a['pin_cambiado_en'])),
-            _dato('PIN temporal sin cambiar',
-                a['debe_cambiar_pin'] == true ? 'Sí' : 'No'),
-            _dato('Cambio de PIN forzado',
-                a['forzar_cambio_pin'] == true ? 'Sí' : 'No'),
-            _dato('Intentos fallidos',
-                '${a['intentos_fallidos'] ?? 0} · último: ${_fmtFecha(a['ultimo_intento_fallido_en'])}'),
-            if (a['motivo_bloqueo'] != null)
-              _dato('Motivo de bloqueo', '${a['motivo_bloqueo']}'),
-            if (a['bloqueado_hasta'] != null)
-              _dato('Bloqueado hasta', _fmtFecha(a['bloqueado_hasta'])),
-            if (a['revocado_en'] != null)
-              _dato('Revocado el', _fmtFecha(a['revocado_en'])),
-            // 1.36 H-B1 (136-518): desde el caché el
-            // vencimiento de la sesión NO viene (null):
-            // se dice «vencimiento desconocido», no
-            // «vence —».
-            _dato(
-                'Sesión abierta',
-                a['tiene_sesion'] != true
-                    ? 'No'
-                    : a['sesion_expira_en'] == null
-                        ? 'Sí (vencimiento desconocido)'
-                        : 'Sí · vence '
-                            '${_fmtFecha(a['sesion_expira_en'])}',
-                ultima: true),
-            // F3-25: fuera «Versión de sesión» (el token_version
-            // crudo): jerga sin uso en la ficha — los cierres y
-            // reseteos ya se ven en el historial de abajo.
-            const SizedBox(height: AppEspacio.sm),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.person_rounded, size: 18),
-              // 1.39 (Argón M2-13): el rótulo dice lo que
-              // el botón HACE según el origen (ver
-              // [desdeFicha]): desde la ficha, pop de
-              // vuelta a ella (136-230: abrir otra
-              // FichaScreen duplicaba la pila); desde
-              // Control de Acceso, navegación a la ficha.
-              label: Text(widget.desdeFicha
-                  ? 'Volver a la ficha del cliente'
-                  : 'Ir a la ficha del cliente'),
-              onPressed: () {
-                if (widget.desdeFicha) {
-                  Navigator.of(context).pop();
-                } else {
-                  Navigator.of(context).push(
-                    RutaIron(
-                      builder: (_) =>
-                          FichaScreen(clienteId: widget.clienteId),
-                    ),
-                  );
-                }
-              },
-            ),
-          ],
-        ),
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('Datos del acceso',
+                  style: AppTexto.subtitulo),
+              const Spacer(),
+              // 1.36 H-B1 (136-519): chip del sistema por
+              // significado — Revocado (error) se
+              // distingue de Inactivo (neutral); antes
+              // ambos caían en el mismo gris crudo.
+              ChipEstado.semantico(
+                texto: estado,
+                significado: estado == 'Activo'
+                    ? SignificadoChip.exito
+                    : estado == 'Bloqueado'
+                        ? SignificadoChip.alerta
+                        : estado == 'Revocado'
+                            ? SignificadoChip.error
+                            : SignificadoChip.neutral,
+              ),
+            ],
+          ),
+          _dato('Teléfono', '${a['telefono'] ?? '—'}'),
+          _dato('Último acceso',
+              '${tiempoRelativo(a['ultimo_acceso_en']?.toString())} (${_fmtFecha(a['ultimo_acceso_en'])})'),
+          _dato('Total de accesos', '${a['total_accesos'] ?? 0}'),
+          _dato('Dispositivo', '${a['ultimo_dispositivo'] ?? '—'}'),
+          _dato('Versión de la app', '${a['ultima_app_version'] ?? '—'}'),
+          _dato('Acceso creado',
+              '${_fmtFecha(a['created_at'])} · por ${a['creado_por'] ?? '—'}'),
+          _dato('PIN cambiado', _fmtFecha(a['pin_cambiado_en'])),
+          _dato('PIN temporal sin cambiar',
+              a['debe_cambiar_pin'] == true ? 'Sí' : 'No'),
+          _dato('Cambio de PIN forzado',
+              a['forzar_cambio_pin'] == true ? 'Sí' : 'No'),
+          _dato('Intentos fallidos',
+              '${a['intentos_fallidos'] ?? 0} · último: ${_fmtFecha(a['ultimo_intento_fallido_en'])}'),
+          if (a['motivo_bloqueo'] != null)
+            _dato('Motivo de bloqueo', '${a['motivo_bloqueo']}'),
+          if (a['bloqueado_hasta'] != null)
+            _dato('Bloqueado hasta', _fmtFecha(a['bloqueado_hasta'])),
+          if (a['revocado_en'] != null)
+            _dato('Revocado el', _fmtFecha(a['revocado_en'])),
+          // 1.36 H-B1 (136-518): desde el caché el
+          // vencimiento de la sesión NO viene (null):
+          // se dice «vencimiento desconocido», no
+          // «vence —».
+          _dato(
+              'Sesión abierta',
+              a['tiene_sesion'] != true
+                  ? 'No'
+                  : a['sesion_expira_en'] == null
+                      ? 'Sí (vencimiento desconocido)'
+                      : 'Sí · vence '
+                          '${_fmtFecha(a['sesion_expira_en'])}',
+              ultima: true),
+          // F3-25: fuera «Versión de sesión» (el token_version
+          // crudo): jerga sin uso en la ficha — los cierres y
+          // reseteos ya se ven en el historial de abajo.
+          const SizedBox(height: AppEspacio.sm),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.person_rounded, size: 18),
+            // 1.39 (Argón M2-13): el rótulo dice lo que
+            // el botón HACE según el origen (ver
+            // [desdeFicha]): desde la ficha, pop de
+            // vuelta a ella (136-230: abrir otra
+            // FichaScreen duplicaba la pila); desde
+            // Control de Acceso, navegación a la ficha.
+            label: Text(widget.desdeFicha
+                ? 'Volver a la ficha del cliente'
+                : 'Ir a la ficha del cliente'),
+            onPressed: () {
+              if (widget.desdeFicha) {
+                Navigator.of(context).pop();
+              } else {
+                Navigator.of(context).push(
+                  RutaIron(
+                    builder: (_) =>
+                        FichaScreen(clienteId: widget.clienteId),
+                  ),
+                );
+              }
+            },
+          ),
+        ],
       ),
     );
   }
@@ -562,181 +563,172 @@ class _FichaAccesoScreenState extends State<FichaAccesoScreen> {
                   )),
         ),
     ];
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Acciones', style: AppTexto.subtitulo),
-            const SizedBox(height: AppEspacio.sm),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Acciones', style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.sm),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              principal,
+              if (botonBloqueo != null) botonBloqueo,
+            ],
+          ),
+          if (ocasionales.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                  'Más acciones (${ocasionales.length})',
+                  style: AppTexto.cuerpo),
               children: [
-                principal,
-                if (botonBloqueo != null) botonBloqueo,
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: ocasionales,
+                  ),
+                ),
               ],
             ),
-            if (ocasionales.isNotEmpty)
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text(
-                    'Más acciones (${ocasionales.length})',
-                    style: AppTexto.cuerpo),
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: ocasionales,
-                    ),
-                  ),
-                ],
+          // 1.36 H-B1 (136-522): lo DESTRUCTIVO vive en
+          // su propio bloque final, fuera de «Más
+          // acciones» — revocar no es una acción más
+          // entre las ocasionales.
+          if (!revocado) ...[
+            const SizedBox(height: AppEspacio.md),
+            const Divider(height: 1),
+            const SizedBox(height: AppEspacio.sm),
+            Text('Zona delicada',
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.errorTexto(context),
+                    fontWeight: FontWeight.w600)),
+            const SizedBox(height: AppEspacio.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.block_rounded, size: 18),
+                label: const Text('Revocar acceso'),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor:
+                        AppColores.errorTexto(context)),
+                onPressed: _ocupado
+                    ? null
+                    : () => _conOcupado(() => accionSimpleAcceso(
+                          context,
+                          clienteId: widget.clienteId,
+                          rpc: 'revocar_acceso_cliente',
+                          mensajeOk: 'Acceso revocado.',
+                          confirmarAntes: true,
+                          titulo: 'Revocar acceso',
+                          texto:
+                              'El cliente ya no podrá entrar a la app. Puedes reactivarlo cuando quieras.',
+                          peligro: true,
+                          alTerminar: _refrescarTodo,
+                        )),
               ),
-            // 1.36 H-B1 (136-522): lo DESTRUCTIVO vive en
-            // su propio bloque final, fuera de «Más
-            // acciones» — revocar no es una acción más
-            // entre las ocasionales.
-            if (!revocado) ...[
-              const SizedBox(height: AppEspacio.md),
-              const Divider(height: 1),
-              const SizedBox(height: AppEspacio.sm),
-              Text('Zona delicada',
-                  style: AppTexto.cuerpo.copyWith(
-                      color: AppColores.errorTexto(context),
-                      fontWeight: FontWeight.w600)),
-              const SizedBox(height: AppEspacio.sm),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.block_rounded, size: 18),
-                  label: const Text('Revocar acceso'),
-                  style: OutlinedButton.styleFrom(
-                      foregroundColor:
-                          AppColores.errorTexto(context)),
-                  onPressed: _ocupado
-                      ? null
-                      : () => _conOcupado(() => accionSimpleAcceso(
-                            context,
-                            clienteId: widget.clienteId,
-                            rpc: 'revocar_acceso_cliente',
-                            mensajeOk: 'Acceso revocado.',
-                            confirmarAntes: true,
-                            titulo: 'Revocar acceso',
-                            texto:
-                                'El cliente ya no podrá entrar a la app. Puedes reactivarlo cuando quieras.',
-                            peligro: true,
-                            alTerminar: _refrescarTodo,
-                          )),
-                ),
-              ),
-            ],
-            if (_ocupado)
-              const Padding(
-                padding: EdgeInsets.only(top: AppEspacio.md),
-                child: LinearProgressIndicator(),
-              ),
+            ),
           ],
-        ),
+          if (_ocupado)
+            const Padding(
+              padding: EdgeInsets.only(top: AppEspacio.md),
+              child: LinearProgressIndicator(),
+            ),
+        ],
       ),
     );
   }
 
   Widget _seccionHistorial() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Historial de ingresos (últimos 20)',
-                style: AppTexto.subtitulo),
-            const SizedBox(height: AppEspacio.sm),
-            // 1.39 (Argón M2-13): bajo caché, la lista
-            // vacía NO es «sin ingresos»: es «no cargado»
-            // — el historial solo viaja en la RPC.
-            if (_historial.isEmpty && _desdeCache)
-              const EstadoVacio(
-                icono: Icons.cloud_off_rounded,
-                titulo: 'Historial sin cargar',
-                subtitulo:
-                    'Necesita conexión: abre esta pantalla '
-                    'con conexión para ver los ingresos.',
-                sinMarco: true,
-              )
-            else if (_historial.isEmpty)
-              const EstadoVacio(
-                icono: Icons.login_rounded,
-                titulo: 'Sin ingresos registrados todavía',
-                subtitulo:
-                    'Cuando el cliente entre a su app, salen aquí.',
-                sinMarco: true,
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Historial de ingresos (últimos 20)',
+              style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.sm),
+          // 1.39 (Argón M2-13): bajo caché, la lista
+          // vacía NO es «sin ingresos»: es «no cargado»
+          // — el historial solo viaja en la RPC.
+          if (_historial.isEmpty && _desdeCache)
+            const EstadoVacio(
+              icono: Icons.cloud_off_rounded,
+              titulo: 'Historial sin cargar',
+              subtitulo:
+                  'Necesita conexión: abre esta pantalla '
+                  'con conexión para ver los ingresos.',
+              sinMarco: true,
+            )
+          else if (_historial.isEmpty)
+            const EstadoVacio(
+              icono: Icons.login_rounded,
+              titulo: 'Sin ingresos registrados todavía',
+              subtitulo:
+                  'Cuando el cliente entre a su app, salen aquí.',
+              sinMarco: true,
+            ),
+          for (final h in _historial)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.login_rounded, size: 18),
+              title: Text(_fmtFecha((h as Map)['ingresado_en'])),
+              subtitle: Text(
+                [
+                  if (h['dispositivo'] != null) '${h['dispositivo']}',
+                  if (h['app_version'] != null) 'v${h['app_version']}',
+                ].join(' · '),
+                style: AppTexto.secundario,
               ),
-            for (final h in _historial)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.login_rounded, size: 18),
-                title: Text(_fmtFecha((h as Map)['ingresado_en'])),
-                subtitle: Text(
-                  [
-                    if (h['dispositivo'] != null) '${h['dispositivo']}',
-                    if (h['app_version'] != null) 'v${h['app_version']}',
-                  ].join(' · '),
-                  style: AppTexto.secundario,
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
 
   Widget _seccionAuditoria() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Auditoría de este acceso',
-                style: AppTexto.subtitulo),
-            const SizedBox(height: AppEspacio.sm),
-            // 1.39 (Argón M2-13): idem historial — bajo
-            // caché, vacío = no cargado, no «sin acciones».
-            if (_auditoria.isEmpty && _desdeCache)
-              const EstadoVacio(
-                icono: Icons.cloud_off_rounded,
-                titulo: 'Auditoría sin cargar',
-                subtitulo:
-                    'Necesita conexión: abre esta pantalla '
-                    'con conexión para ver las acciones.',
-                sinMarco: true,
-              )
-            else if (_auditoria.isEmpty)
-              const EstadoVacio(
-                icono: Icons.history_rounded,
-                titulo: 'Sin acciones registradas',
-                subtitulo:
-                    'Los bloqueos, reseteos y revocaciones salen aquí.',
-                sinMarco: true,
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Auditoría de este acceso',
+              style: AppTexto.subtitulo),
+          const SizedBox(height: AppEspacio.sm),
+          // 1.39 (Argón M2-13): idem historial — bajo
+          // caché, vacío = no cargado, no «sin acciones».
+          if (_auditoria.isEmpty && _desdeCache)
+            const EstadoVacio(
+              icono: Icons.cloud_off_rounded,
+              titulo: 'Auditoría sin cargar',
+              subtitulo:
+                  'Necesita conexión: abre esta pantalla '
+                  'con conexión para ver las acciones.',
+              sinMarco: true,
+            )
+          else if (_auditoria.isEmpty)
+            const EstadoVacio(
+              icono: Icons.history_rounded,
+              titulo: 'Sin acciones registradas',
+              subtitulo:
+                  'Los bloqueos, reseteos y revocaciones salen aquí.',
+              sinMarco: true,
+            ),
+          for (final u in _auditoria)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.history_rounded, size: 18),
+              title: Text(
+                  etiquetaAccionAcceso((u as Map)['accion'])),
+              subtitle: Text(
+                '${u['actor'] ?? 'sistema'} · ${_fmtFecha(u['creado_en'])}',
+                style: AppTexto.secundario,
               ),
-            for (final u in _auditoria)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.history_rounded, size: 18),
-                title: Text(
-                    etiquetaAccionAcceso((u as Map)['accion'])),
-                subtitle: Text(
-                  '${u['actor'] ?? 'sistema'} · ${_fmtFecha(u['creado_en'])}',
-                  style: AppTexto.secundario,
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

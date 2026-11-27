@@ -37,6 +37,7 @@ import 'detalle_suplemento.dart';
 import 'diseno.dart';
 import 'historial_ventas.dart';
 import 'hoja_accion.dart';
+import 'primitivas.dart';
 import 'reservas.dart';
 import 'servicios.dart';
 import 'servicios_admin.dart';
@@ -818,12 +819,18 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
         // fila de filtros con scroll horizontal (categoría y
         // disponibilidad): antes eran dos filas fijas que
         // empujaban el catálogo media pantalla hacia abajo.
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(
-              AppEspacio.md, 0, AppEspacio.md, 0),
-          child: Row(
-            children: [
+        // 1.40 (ADJ-SISG-12, opcional de Hydrogen P3.2; NO
+        // toca DG-08: los chips se quedan): la fila va en
+        // ScrollHorizontalConPista para que se VEA que hay
+        // más categorías fuera de pantalla (degradado +
+        // chevron), como en Listas.
+        ScrollHorizontalConPista(
+          colorFondo: Theme.of(context).scaffoldBackgroundColor,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.md, 0, AppEspacio.md, 0),
+            child: Row(
+              children: [
               if (_categorias.isNotEmpty) ...[
                 ChoiceChip(
                   // 1.36 H-B3 (136-769): la etiqueta sigue
@@ -870,7 +877,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               // (una siempre vacía, la otra idéntica a
               // «Todos»).
               if (_esDueno) _botonStock(),
-            ],
+              ],
+            ),
           ),
         ),
       ],
