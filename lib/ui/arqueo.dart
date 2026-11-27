@@ -222,6 +222,47 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
   /// DES-NE-08: enlace-puerta compacto (icono, texto,
   /// contador opcional y chevron) de la fila de puertas
   /// bajo el título del arqueo.
+  /// 1.40 (ADJ-SISG-01): la banda grafito protagonista
+  /// del Arqueo — el total pendiente por liquidar (la
+  /// cifra que el dueño va a recoger) en display naranja
+  /// tabular, sumado de la misma lista de entrenadores
+  /// que la pantalla detalla debajo. El USD acompaña
+  /// solo si hay pendiente en USD.
+  Widget _bandaPendienteTotal() {
+    final cupTotal = _entrenadores.fold<double>(
+        0, (s, e) => s + (e['cup'] as num).toDouble());
+    final usdTotal = _entrenadores.fold<double>(
+        0, (s, e) => s + (e['usd'] as num).toDouble());
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(AppEspacio.lg),
+        decoration: BoxDecoration(
+          color: AppColores.grafitoTactico,
+          borderRadius: BorderRadius.circular(AppRadio.lg),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('PENDIENTE POR LIQUIDAR',
+                style: AppTexto.cabeceraPanel
+                    .copyWith(color: AppColores.textoSobreOscuroSuave)),
+            const SizedBox(height: AppEspacio.xs),
+            Text('${fmtMonto(cupTotal)} CUP',
+                style: AppTexto.display
+                    .copyWith(color: AppColores.naranja)),
+            if (usdTotal > 0)
+              Text('${fmtMonto(usdTotal)} USD',
+                  style: AppTexto.displayPequeno
+                      .copyWith(color: AppColores.naranja)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _enlacePuerta({
     required IconData icono,
     required String texto,
@@ -334,6 +375,10 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
               ],
             ),
           ),
+          // 1.40 (ADJ-SISG-01): la banda grafito del total
+          // pendiente por liquidar abre la pantalla.
+          if (!_cargando && !_falloCarga && _entrenadores.isNotEmpty)
+            _bandaPendienteTotal(),
           Expanded(
             child: RefrescoIron(
               onRefresh: _cargar,
@@ -1017,9 +1062,15 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                           children: [
                             Row(
                               children: [
-                                const Text('Pendiente confirmado',
-                                    style: AppTexto.subtitulo),
-                                const Spacer(),
+                                // 1.40 (ADJ-SISG-06): el título
+                                // cede y se pliega antes de
+                                // empujar el sello fuera de la
+                                // tarjeta (con Barlow la fila
+                                // desbordaba a 360 dp).
+                                const Expanded(
+                                  child: Text('Pendiente confirmado',
+                                      style: AppTexto.subtitulo),
+                                ),
                                 if (_uuidEnCola != null)
                                   // (M2-BC C4) sello con
                                   // micro-animación (escala +
@@ -1696,8 +1747,13 @@ class _DialogoConfirmarLiquidacionState
                 Icon(Icons.receipt_long_rounded,
                     color: AppColores.naranja),
                 SizedBox(width: AppEspacio.sm),
-                Text('Confirmar liquidación',
-                    style: AppTexto.titulo),
+                // 1.40 (ADJ-SISG-06): el título del diálogo
+                // se pliega antes de desbordar la hoja
+                // (con Barlow desbordaba 27 px a 360 dp).
+                Expanded(
+                  child: Text('Confirmar liquidación',
+                      style: AppTexto.titulo),
+                ),
               ],
             ),
             const SizedBox(height: AppEspacio.md),

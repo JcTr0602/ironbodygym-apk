@@ -778,6 +778,107 @@ class _NominaScreenState extends State<NominaScreen> {
     );
   }
 
+  /// El desglose de UN entrenador: cifras vivas o las
+  /// de su foto de liquidación, y su neto. Lo consumen
+  /// la tarjeta del entrenador y la banda del neto
+  /// total (ADJ-SISG-01): UNA sola fórmula
+  /// (NominaCalc.totalVivo) para las dos superficies.
+  /// 1.32 (H-DIN-1, cerrojo (b) del Corte A): si el mes
+  /// está liquidado y su foto trae importes, mandan las
+  /// cifras CONGELADAS con las que se pagó, no el
+  /// cálculo vivo; foto sin importes (fila legada con
+  /// NULLs) → cálculo vivo, como manda N-5.
+  ({
+    double base,
+    double bono,
+    double comision,
+    int dosis,
+    double adelantos,
+    double deuda,
+    double total,
+    ({
+      double? base,
+      double? tarifa,
+      double bonos,
+      double comisiones,
+      double adelantos,
+      double deudaEntrante,
+      double? neto,
+    })? foto,
+  }) _desgloseEntrenador(String ent, double base) {
+    // 'mi' solo como respaldo si el username no es de un
+    // entrenador conocido: en ese caso únicamente los
+    // bonos generales ('ambos'), contados UNA sola vez.
+    final bono = ent == 'mi' ? _bonoSoloAmbos() : _bonoPara(ent);
+    // v1.8.0: la comisión por dosis se suma a la nómina
+    // del mes; los adelantos y la deuda arrastrada
+    // DESCUENTAN (el exceso queda como deuda, nunca un
+    // neto negativo: lo fija totalVivo).
+    final comision = _comisionDosis[ent] ?? (dosis: 0, total: 0.0);
+    final libro = _libroMes[ent];
+    final liquidada = _nominaLiquidadaMes[ent] ?? false;
+    final imp = liquidada
+        ? AdelantosService.importesDeFotoLiquidacion(
+            _fotosLiquidadas[ent])
+        : null;
+    final baseF = imp?.base ?? base;
+    final bonoF = imp?.bonos ?? bono;
+    final comisionF = imp?.comisiones ?? comision.total;
+    final adelantosF = imp?.adelantos ?? (libro?.adelantos ?? 0);
+    final deudaF = imp?.deudaEntrante ?? (libro?.deudaEntrante ?? 0);
+    // 1.14 (M5.1): la fórmula vive en NominaCalc.totalVivo.
+    final total = imp?.neto ??
+        NominaCalc.totalVivo(
+          base: baseF,
+          bono: bonoF,
+          comision: comisionF,
+          adelantos: adelantosF,
+          deudaEntrante: deudaF,
+        );
+    return (
+      base: baseF,
+      bono: bonoF,
+      comision: comisionF,
+      dosis: comision.dosis,
+      adelantos: adelantosF,
+      deuda: deudaF,
+      total: total,
+      foto: imp,
+    );
+  }
+
+  /// 1.40 (ADJ-SISG-01): la banda grafito protagonista
+  /// de Nómina — el NETO TOTAL del mes (la suma de los
+  /// netos por entrenador, por la misma fórmula de sus
+  /// tarjetas) en display naranja tabular. Es cifra
+  /// global: solo se monta con permiso de cifras.
+  Widget _bandaNetoNomina(BuildContext context, double base) {
+    var total = 0.0;
+    for (final ent in _clavesEntrenadoresNomina()) {
+      total += _desgloseEntrenador(ent, base).total;
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      decoration: BoxDecoration(
+        color: AppColores.grafitoTactico,
+        borderRadius: BorderRadius.circular(AppRadio.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('NETO TOTAL DEL MES',
+              style: AppTexto.cabeceraPanel
+                  .copyWith(color: AppColores.textoSobreOscuroSuave)),
+          const SizedBox(height: AppEspacio.xs),
+          Text('${fmtMonto(total)} CUP',
+              style: AppTexto.display
+                  .copyWith(color: AppColores.naranja)),
+        ],
+      ),
+    );
+  }
+
   /// (1.30 D4 · UI130-12) Una tarjeta por entrenador:
   /// base, bonos, comisión, adelantos y deuda en filas
   /// de libro (FilaLibro), el neto protagonista con su
@@ -794,46 +895,18 @@ class _NominaScreenState extends State<NominaScreen> {
         : ent == 'gabriel'
             ? 'Gabriel'
             : 'Pago por entrenador';
-    // 'mi' solo como respaldo si el username no es de un
-    // entrenador conocido: en ese caso únicamente los
-    // bonos generales ('ambos'), contados UNA sola vez.
-    final bono = ent == 'mi' ? _bonoSoloAmbos() : _bonoPara(ent);
-    // v1.8.0: la comisión por dosis se suma a la nómina
-    // del mes; los adelantos y la deuda arrastrada
-    // DESCUENTAN (el exceso queda como deuda, nunca un
-    // neto negativo: lo fija totalVivo).
-    final comision = _comisionDosis[ent] ?? (dosis: 0, total: 0.0);
-    final libro = _libroMes[ent];
-    final adelantosMes = libro?.adelantos ?? 0;
-    final deudaEntrante = libro?.deudaEntrante ?? 0;
+    // Las cifras salen del desglose compartido (la
+    // misma fórmula alimenta la banda del neto total).
+    final d = _desgloseEntrenador(ent, base);
     final liquidada = _nominaLiquidadaMes[ent] ?? false;
-    // 1.32 (H-DIN-1, cerrojo (b) del Corte A): si el mes está
-    // liquidado y su foto trae importes, la tarjeta pinta las
-    // cifras CONGELADAS con las que se pagó (base, bonos,
-    // comisiones, adelantos, deuda y neto de la foto), no el
-    // cálculo vivo: hasta hoy la tarjeta recomponía el neto en
-    // vivo y un pago del mes siguiente o un cambio de tarifa
-    // reescribían el «✓ nómina pagada» con otra cifra. Foto
-    // sin importes (fila legada con NULLs) → cálculo vivo,
-    // como manda N-5 (no se inventa la foto ni se pinta cero).
-    final imp = liquidada
-        ? AdelantosService.importesDeFotoLiquidacion(
-            _fotosLiquidadas[ent])
-        : null;
-    final baseF = imp?.base ?? base;
-    final bonoF = imp?.bonos ?? bono;
-    final comisionF = imp?.comisiones ?? comision.total;
-    final adelantosF = imp?.adelantos ?? adelantosMes;
-    final deudaF = imp?.deudaEntrante ?? deudaEntrante;
-    // 1.14 (M5.1): la fórmula vive en NominaCalc.totalVivo.
-    final total = imp?.neto ??
-        NominaCalc.totalVivo(
-          base: baseF,
-          bono: bonoF,
-          comision: comisionF,
-          adelantos: adelantosF,
-          deudaEntrante: deudaF,
-        );
+    final imp = d.foto;
+    final baseF = d.base;
+    final bonoF = d.bono;
+    final comisionF = d.comision;
+    final adelantosF = d.adelantos;
+    final deudaF = d.deuda;
+    final total = d.total;
+    final comision = (dosis: d.dosis, total: d.comision);
     // El detalle de la base: de la foto (conteo derivado de
     // su base ÷ su tarifa) o el vivo de siempre.
     final tarifaImp = imp?.tarifa;
@@ -937,7 +1010,11 @@ class _NominaScreenState extends State<NominaScreen> {
               valorAnimado: total,
               formatoAnimado: (v) => '${fmtMonto(v)} CUP',
               estiloConcepto: AppTexto.subtitulo,
-              estiloMonto: AppTexto.tituloPagina
+              // 1.40 (ADJ-SISG-01): el neto por
+              // entrenador es bloque destacado en el rol
+              // metrica (antes tituloPagina), con el
+              // color de cifra de nómina de siempre.
+              estiloMonto: AppTexto.metrica
                   .copyWith(color: colorCifraNomina(total)),
             ),
             const SizedBox(height: AppEspacio.sm),
@@ -982,6 +1059,22 @@ class _NominaScreenState extends State<NominaScreen> {
   }
 
   /// Fila de bono con nota y botón eliminar.
+  /// 1.40 (ADJ-SISG-02): el resumen con cifra del
+  /// plegable de bonos — conteo y suma de los bonos que
+  /// SÍ cuentan (los rechazados no suman, como en los
+  /// totales de NominaCalc); en cero, la fórmula común.
+  String _resumenBonos() {
+    if (_bonos.isEmpty) return 'Sin movimientos este mes';
+    var total = 0.0;
+    for (final b in _bonos) {
+      if (b['rechazado'] == true) continue;
+      total += (b['monto'] as num?)?.toDouble() ?? 0;
+    }
+    final n = _bonos.length;
+    return '$n ${n == 1 ? 'bono' : 'bonos'} · '
+        '${total >= 0 ? '+' : '−'}${fmtMonto(total.abs())} CUP';
+  }
+
   Widget _buildFilaBono(
       BuildContext context, Map<String, dynamic> b) {
     final monto = (b['monto'] as num?)?.toDouble() ?? 0;
@@ -1231,6 +1324,13 @@ class _NominaScreenState extends State<NominaScreen> {
                   ),
                   const SizedBox(height: AppEspacio.lg),
                 ],
+                // 1.40 (ADJ-SISG-01): la banda grafito
+                // del neto total abre la pantalla (solo
+                // con permiso de cifras, como el resumen).
+                if (esDueno || PermisosEntrenador().canVerCifras) ...[
+                  _bandaNetoNomina(context, base),
+                  const SizedBox(height: 16),
+                ],
                 // (1.30 D4 · UI130-12) la megatarjeta se
                 // parte en tres piezas: resumen breve,
                 // una tarjeta por entrenador y las
@@ -1240,24 +1340,32 @@ class _NominaScreenState extends State<NominaScreen> {
                 for (final ent in _clavesEntrenadoresNomina())
                   _tarjetaEntrenadorNomina(context, ent, base),
                 // v1.3.9: bonos por entrenador (solo dueño)
+                // 1.40 (ADJ-SISG-02): el desglose de bonos
+                // nace PLEGADO (ExpansionTile del tema) con
+                // su resumen con cifra en el subtítulo.
                 if (esDueno) ...[
                   Tarjeta(
                     padding: const EdgeInsets.all(AppEspacio.lg),
-                    child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Bonos del mes',
+                        style: AppTexto.titulo,
+                      ),
+                      subtitle: Text(_resumenBonos(),
+                          style: AppTexto.secundario),
                       children: [
-                        const Text(
-                          'Bonos del mes',
-                          style: AppTexto.titulo,
-                        ),
                         const SizedBox(height: 8),
                         if (_bonos.isEmpty)
-                          Text(
-                            'Sin bonos este mes.',
-                            style: AppTexto.cuerpo.copyWith(
-                              color: AppColores
-                                  .textoSecundario(context),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Sin bonos este mes.',
+                              style: AppTexto.cuerpo.copyWith(
+                                color: AppColores
+                                    .textoSecundario(context),
+                              ),
                             ),
                           ),
                         for (final b in _bonos)
@@ -1296,17 +1404,23 @@ class _NominaScreenState extends State<NominaScreen> {
                   ),
                   const SizedBox(height: 16),
                   // Tarifa por cliente (movido desde Administración)
+                  // 1.40 (ADJ-SISG-02): también nace
+                  // plegada, con la tarifa vigente en el
+                  // subtítulo.
                   Tarjeta(
                     padding: const EdgeInsets.all(AppEspacio.lg),
-                    child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Tarifa por cliente',
+                        style: AppTexto.titulo,
+                      ),
+                      subtitle: Text(
+                          '${fmtMonto(_tarifa)} CUP por cada '
+                          'cliente que pagó',
+                          style: AppTexto.secundario),
                       children: [
-                        Text(
-                          'Tarifa por cliente',
-                          style: AppTexto.cuerpo
-                              .copyWith(fontWeight: FontWeight.bold),
-                        ),
                         const SizedBox(height: 8),
                         // UI136-08: Wrap en vez de Row — a
                         // 1,45× etiqueta + campo + botón no
@@ -1404,52 +1518,66 @@ class _NominaScreenState extends State<NominaScreen> {
     };
     final esDueno = AuthService().isOwner;
     final liquidada = _nominaLiquidadaMes[ent] ?? false;
+    // 1.40 (ADJ-SISG-02): la sección de adelantos nace
+    // PLEGADA dentro de la tarjeta del entrenador, con
+    // su resumen con cifra en el subtítulo (la suma con
+    // signo del mes: adelanto resta, devolución suma).
+    final adelantosMes = libro?.adelantos ?? 0;
     return Padding(
       padding: const EdgeInsets.only(top: AppEspacio.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Divider(),
-          Row(
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            leading: Icon(Icons.payments_rounded,
+                size: 18, color: AppColores.textoSecundario(context)),
+            title: Text('Adelantos de ${persona.nombre}',
+                style: AppTexto.subtitulo),
+            subtitle: Text(
+              items.isEmpty
+                  ? 'Sin movimientos este mes'
+                  : '${items.length} '
+                      '${items.length == 1 ? 'movimiento' : 'movimientos'} · '
+                      '${adelantosMes >= 0 ? '−' : '+'}'
+                      '${fmtMonto(adelantosMes.abs())} CUP',
+              style: AppTexto.secundario,
+            ),
             children: [
-              Icon(Icons.payments_rounded,
-                  size: 18, color: AppColores.textoSecundario(context)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text('Adelantos de ${persona.nombre}',
-                    style: AppTexto.subtitulo),
-              ),
-              if (esDueno)
-                TextButton.icon(
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Registrar'),
-                  onPressed: () =>
-                      _dialogoRegistrarAdelanto(context, ent),
-                ),
-            ],
-          ),
-          if (items.isEmpty)
-            // 1.28 (M3-C6): el vacío con su salida al lado
-            // (registrar el primer adelanto sin subir a la
-            // cabecera de la sección).
-            Row(
-              children: [
-                const Text('Sin adelantos este mes.',
-                    style: AppTexto.cuerpo),
-                if (esDueno && !liquidada)
-                  TextButton(
+              if (esDueno && !liquidada)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Registrar'),
                     onPressed: () =>
                         _dialogoRegistrarAdelanto(context, ent),
-                    child: const Text('Registrar adelanto'),
                   ),
-              ],
-            )
-          else
-            for (final e in items)
-              _filaAdelanto(context, e, anulados, esDueno,
-                  liquidada: liquidada,
-                  entrenadorId: persona.id,
-                  mesNomina: pref),
+                ),
+              if (items.isEmpty)
+                // 1.28 (M3-C6): el vacío con su salida al
+                // lado (registrar el primer adelanto sin
+                // subir a la cabecera de la sección).
+                Row(
+                  children: [
+                    const Text('Sin adelantos este mes.',
+                        style: AppTexto.cuerpo),
+                    if (esDueno && !liquidada)
+                      TextButton(
+                        onPressed: () =>
+                            _dialogoRegistrarAdelanto(context, ent),
+                        child: const Text('Registrar adelanto'),
+                      ),
+                  ],
+                )
+              else
+                for (final e in items)
+                  _filaAdelanto(context, e, anulados, esDueno,
+                      liquidada: liquidada,
+                      entrenadorId: persona.id,
+                      mesNomina: pref),
           if (libro != null && libro.deudaSaliente > 0)
             Padding(
               padding: const EdgeInsets.only(top: AppEspacio.xs),
@@ -1855,6 +1983,8 @@ class _NominaScreenState extends State<NominaScreen> {
                 },
               ),
             ),
+            ],
+          ),
         ],
       ),
     );

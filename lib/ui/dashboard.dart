@@ -1134,6 +1134,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// así cada bloque suma exactamente la tarjeta «Este mes».
   /// Antes el denominador era ef+tr y los suplementos no tenían
   /// fila: las filas no sumaban el mes y los % salían inflados.
+  /// 1.40 (ADJ-SISG-01): la banda grafito protagonista
+  /// del Panel — el balance neto del mes en display
+  /// naranja tabular, con la etiqueta HONESTA de
+  /// [filaUtilidadBalance] (si la nómina proyectada no
+  /// está calculada, la banda dice «antes de nómina»,
+  /// como el desglose). La cifra es la misma que el
+  /// Bloque B detalla debajo: una sola fuente.
+  Widget _bandaBalance() {
+    final utilidad = filaUtilidadBalance(
+        ingresos: _mes, gastos: _gastosMes, nominaProy: _nominaProy);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      decoration: BoxDecoration(
+        color: AppColores.grafitoTactico,
+        borderRadius: BorderRadius.circular(AppRadio.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(utilidad.etiqueta.toUpperCase(),
+              style: AppTexto.cabeceraPanel
+                  .copyWith(color: AppColores.textoSobreOscuroSuave)),
+          const SizedBox(height: AppEspacio.xs),
+          Text('${fmtMonto(utilidad.valor)} CUP',
+              style: AppTexto.display
+                  .copyWith(color: AppColores.naranja)),
+        ],
+      ),
+    );
+  }
+
   /// Dashboard 1.19 (Q2 Argón): el bloque es «Balance y desglose
   /// del mes»: Bloque A (método/tipo, lo de antes) + Bloque B
   /// (balance: brutos / gastos / nómina proyectada / utilidad
@@ -2024,6 +2056,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   // Q2 (Argón): balance y desglose unificados.
                   const EncabezadoSeccion(
                       titulo: 'Balance y desglose del mes'),
+                  // 1.40 (ADJ-SISG-01): la banda del balance
+                  // neto abre el bloque.
+                  _bandaBalance(),
+                  const SizedBox(height: AppEspacio.md),
                   _desgloses(),
                   const SizedBox(height: AppEspacio.lg),
                   // Fila Plus/Casa (propuesta punto 9, solo conteos).
