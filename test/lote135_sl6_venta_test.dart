@@ -67,6 +67,14 @@ void main() {
     // barra inferior fija para que el toque aterrice.
     await tester.drag(find.byType(ListView), const Offset(0, -260));
     await tester.pump(const Duration(milliseconds: 250));
+    // 1.40 (ADJ-TIPO-01/02): con el cuerpo en Barlow las
+    // filas miden distinto y el empujón fijo dejaba la
+    // fila medio fuera por arriba (el toque caía en la
+    // barra superior): se asegura visible la FILA misma
+    // justo antes de tocarla.
+    await tester.ensureVisible(find.ancestor(
+        of: externo, matching: find.byType(RadioListTile<String>)));
+    await tester.pump(const Duration(milliseconds: 250));
     await tester.tap(find.ancestor(
         of: externo, matching: find.byType(RadioListTile<String>)));
     await jornadaDrenar(tester, vueltas: 3);
