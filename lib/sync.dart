@@ -987,11 +987,90 @@ class ResultadoSubidaFoto {
   final String? storagePath;
   final String? error;
 
+  /// FOTO-IMPL-2 (adjudicación del frente Fotos, §1(b) y §1(f)):
+  /// medición de velocidad SOLO de los PATCH de datos — bytes
+  /// confirmados por la cabecera Upload-Offset de respuesta y
+  /// milisegundos acumulados exclusivamente dentro de _patchAuth.
+  /// La creación de la sesión TUS (_tusCrear) y la medición del
+  /// offset (_tusOffset) quedan FUERA: incluirlos era la causa C3
+  /// del informe 139 (una display con RTT ~1 s nacía «lenta»
+  /// aunque el PATCH volara). 0/0 = sin medición (p. ej. la vía
+  /// simple de respaldo, que no usa PATCH).
+  final int bytesPatchConfirmados;
+  final int msPatch;
+
   const ResultadoSubidaFoto({
     required this.estado,
     this.storagePath,
     this.error,
+    this.bytesPatchConfirmados = 0,
+    this.msPatch = 0,
   });
+
+  /// Velocidad medida solo en PATCH (bytes/segundo), o null si
+  /// no hubo PATCH medible en esta subida.
+  double? get velocidadPatchBytesPorSeg =>
+      (msPatch > 0 && bytesPatchConfirmados > 0)
+          ? bytesPatchConfirmados * 1000 / msPatch
+          : null;
+}
+
+/// FOTO-IMPL-2: escalera de tamaño de chunk TUS — adaptativa A
+/// LA BAJA (adjudicación §1(b); la propuesta contraria, subir a
+/// 512 KB, quedó refutada por aritmética: el chunk es por archivo
+/// y ninguna variante supera 256 KB, así que no ahorraba ni un
+/// PATCH y sí multiplicaba el riesgo de timeout).
+///
+/// - Techo 128 KB; piso 32 KB.
+/// - Inicial según la última velocidad medida solo en PATCH:
+///   ≥10 KB/s → 128 KB; 5–<10 KB/s → 64 KB; <5 KB/s → 32 KB;
+///   sin medición → 128 KB.
+/// - Degradación en vuelo: un PATCH que agota el timeout o corta
+///   el socket baja el chunk a la mitad ANTES del siguiente
+///   reintento sobre el mismo offset.
+/// - Recuperación: 2 PATCH consecutivos a ≥12 KB/s suben un
+///   peldaño, hasta el techo.
+class EscaleraChunkFoto {
+  static const int techo = 128 * 1024;
+  static const int piso = 32 * 1024;
+  static const int medio = 64 * 1024;
+  static const double velocidadRecuperacionBytesSeg = 12 * 1024;
+
+  static int inicial(double? bytesPorSeg) {
+    if (bytesPorSeg == null) return techo;
+    if (bytesPorSeg >= 10 * 1024) return techo;
+    if (bytesPorSeg >= 5 * 1024) return medio;
+    return piso;
+  }
+
+  static int trasFallo(int actual) {
+    final mitad = actual ~/ 2;
+    return mitad < piso ? piso : mitad;
+  }
+
+  static int trasRecuperacion(int actual) {
+    if (actual >= techo) return techo;
+    final doble = actual * 2;
+    return doble > techo ? techo : doble;
+  }
+}
+
+/// FOTO-IMPL-2: ¿este fallo de un PATCH degrada el chunk? Solo
+/// los que hablan de un enlace que no sostiene el trozo: timeout
+/// agotado o socket cortado (incluye el HttpException/
+/// ClientException con que package:http envuelve el corte).
+bool esFalloQueDegradaChunk(Object e) =>
+    e is TimeoutException ||
+    e is SocketException ||
+    e is HttpException ||
+    e is http.ClientException;
+
+/// FOTO-IMPL-2: acumulador de la medición solo-PATCH que
+/// _subirFotoTusCola rellena y subirFotoCola vuelca en el
+/// [ResultadoSubidaFoto].
+class MedicionPatchTus {
+  int bytesConfirmados = 0;
+  int ms = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1982,6 +2061,13 @@ class SyncEngine {
   /// v1.3.4 Ítem 4 (Argón): tamaño de lote adaptativo del push.
   /// Vive en memoria durante la sesión (no persiste).
   final _loteAdaptativo = LoteAdaptativo();
+
+  /// FOTO-IMPL-2: última velocidad medida SOLO en PATCH
+  /// (bytes/segundo) de una subida TUS de foto; alimenta el
+  /// tamaño inicial de la escalera de chunk de la siguiente
+  /// subida. En memoria: sin medición (arranque) la escalera
+  /// nace en el techo de 128 KB.
+  double? _ultimaVelocidadPatchBytesSeg;
 
   /// 1.39 (Fluidez E-2, adjudicación Neon F-G1): barridos de
   /// confirmación DIFERIDOS tras un push limpio. El barrido
@@ -12268,6 +12354,18 @@ class SyncEngine {
         error: 'archivo vacío',
       );
     }
+    // FOTO-IMPL-2: la medición solo-PATCH de esta subida; se
+    // vuelca en el resultado y alimenta la escalera de chunk
+    // de la siguiente (misma señal, dos consumidores: la
+    // escalera y la puerta QoS de fotos_cola).
+    final medicion = MedicionPatchTus();
+    void registrarMedicion() {
+      if (medicion.ms > 0 && medicion.bytesConfirmados > 0) {
+        _ultimaVelocidadPatchBytesSeg =
+            medicion.bytesConfirmados * 1000 / medicion.ms;
+      }
+    }
+
     try {
       final tus = await _subirFotoTusCola(
         claveTusLoc: claveTusLoc,
@@ -12275,7 +12373,9 @@ class SyncEngine {
         objectPath: objectPath,
         bytes: bytes,
         debePausarPorCobro: debePausarPorCobro,
+        medicion: medicion,
       );
+      registrarMedicion();
       if (tus == true) {
         // Corrección Gemini #6: limpiar claves TUS exactas tras éxito.
         await _db.setMeta(claveTusLoc, '');
@@ -12284,6 +12384,8 @@ class SyncEngine {
         return ResultadoSubidaFoto(
           estado: EstadoSubida.subida,
           storagePath: objectPath,
+          bytesPatchConfirmados: medicion.bytesConfirmados,
+          msPatch: medicion.ms,
         );
       }
       // tus == false: fallo reintentable (el offset quedó guardado).
@@ -12322,9 +12424,11 @@ class SyncEngine {
           error: 'TUS no disponible y PUT falló',
         );
       }
-      return const ResultadoSubidaFoto(
+      return ResultadoSubidaFoto(
         estado: EstadoSubida.reintentable,
         error: 'TUS falló, se reintentará',
+        bytesPatchConfirmados: medicion.bytesConfirmados,
+        msPatch: medicion.ms,
       );
     } on _PausaQos {
       // Argón (sync adaptativa, paso 3): pausa, no error. NO se
@@ -12387,6 +12491,8 @@ class SyncEngine {
     required String objectPath,
     required Uint8List bytes,
     Future<bool> Function()? debePausarPorCobro,
+    // FOTO-IMPL-2: acumulador de la medición solo-PATCH.
+    MedicionPatchTus? medicion,
   }) async {
     // Luna #11: atar las claves al objectPath.
     // 1.32 (O2F2S, adjudicación F-27): la clave guarda
@@ -12472,10 +12578,17 @@ class SyncEngine {
       }
     }
 
-    // v1.3.2 (Argón): chunk fijo de 128 KB. 32 KB generaba demasiados
-    // round-trips en conexiones decentes; el chunk adaptativo se
-    // sabotearía con el timeout en redes lentas.
-    const chunk = 128 * 1024;
+    // FOTO-IMPL-2 (adjudicación §1(b)): chunk adaptativo A LA
+    // BAJA con techo de 128 KB — el tamaño inicial sale de la
+    // última velocidad medida solo en PATCH y el tamaño se
+    // mueve en vuelo (degradación por timeout/socket y
+    // recuperación por PATCH rápidos seguidos). Sustituye al
+    // chunk fijo de 128 KB de la v1.3.2: en un enlace de menos
+    // de ~6,4 KB/s un chunk entero no cabía en el plazo viejo
+    // de 20 s y la subida moría sin avanzar ni un trozo.
+    var chunk =
+        EscaleraChunkFoto.inicial(_ultimaVelocidadPatchBytesSeg);
+    var patchRapidosSeguidos = 0;
     while (offset < bytes.length) {
       // Argón (sync adaptativa, paso 3): preempción por cobro.
       // Antes de cada chunk de 128 KB, si entró trabajo
@@ -12499,14 +12612,22 @@ class SyncEngine {
         }
         if (pausar) throw _PausaQos();
       }
-      final fin =
-          (offset + chunk < bytes.length) ? offset + chunk : bytes.length;
       var okChunk = false;
       for (var intento = 0; intento < 3 && !okChunk; intento++) {
         // Fix Gemini: delay entre reintentos (caídas de torre en Cuba).
         if (intento > 0) {
           await Future.delayed(Duration(milliseconds: 400 * intento));
         }
+        // FOTO-IMPL-2: el fin se calcula POR INTENTO con el
+        // chunk vigente: si el intento anterior degradó la
+        // escalera, el reintento sale con el trozo ya achicado
+        // sobre el MISMO offset.
+        final fin =
+            (offset + chunk < bytes.length) ? offset + chunk : bytes.length;
+        // FOTO-IMPL-2: el cronómetro envuelve SOLO el PATCH —
+        // ni la creación de la sesión ni el HEAD de offset
+        // contaminan la velocidad (causa C3 del informe 139).
+        final relojPatch = Stopwatch()..start();
         try {
           final r = await _patchAuth(
             Uri.parse(location!),
@@ -12516,11 +12637,16 @@ class SyncEngine {
               'Upload-Offset': '$offset',
             },
             body: bytes.sublist(offset, fin),
-            // v1.3.2 (Argón): 20s por chunk. 120s colgaba el worker en
-            // conexiones moribundas; 15s cortaría chunks de 128 KB
-            // a ~85 KB/s (típico en datos móviles lentos de Cuba).
-            timeout: const Duration(seconds: 20),
+            // FOTO-IMPL-2: 30 s fijos por chunk. Con 32 KB a
+            // 2,5 KB/s el trozo tarda 12,8 s + RTT (holgado);
+            // con 128 KB exige ~4,4 KB/s, cubierto por la
+            // degradación en vuelo. (El comentario histórico
+            // de la v1.3.2 decía que 15 s «cortaría chunks de
+            // 128 KB a ~85 KB/s»: yerra 10× — 131.072/15 son
+            // ≈8,5 KB/s; corregido por la adjudicación §1(b).)
+            timeout: const Duration(seconds: 30),
           );
+          relojPatch.stop();
           if (r.statusCode == 204 || r.statusCode == 200) {
             // Luna #5: validación estricta del offset de respuesta.
             final nuevoOffset =
@@ -12530,7 +12656,31 @@ class SyncEngine {
                 nuevoOffset > bytes.length) {
               // Respuesta inválida: tratar como error de chunk.
               okChunk = false;
+              patchRapidosSeguidos = 0;
             } else {
+              // FOTO-IMPL-2: medición solo-PATCH — bytes
+              // confirmados por el Upload-Offset de respuesta
+              // y tiempo exclusivo del PATCH.
+              final confirmados = nuevoOffset - offset;
+              final msPatch = relojPatch.elapsedMilliseconds;
+              if (medicion != null && confirmados > 0) {
+                medicion.bytesConfirmados += confirmados;
+                medicion.ms += msPatch;
+              }
+              // Recuperación de la escalera: 2 PATCH
+              // consecutivos a ≥12 KB/s suben un peldaño.
+              final velPatch = confirmados * 1000 /
+                  (msPatch < 1 ? 1 : msPatch);
+              if (velPatch >=
+                  EscaleraChunkFoto.velocidadRecuperacionBytesSeg) {
+                patchRapidosSeguidos++;
+                if (patchRapidosSeguidos >= 2) {
+                  chunk = EscaleraChunkFoto.trasRecuperacion(chunk);
+                  patchRapidosSeguidos = 0;
+                }
+              } else {
+                patchRapidosSeguidos = 0;
+              }
               offset = nuevoOffset;
               okChunk = true;
             }
@@ -12558,7 +12708,16 @@ class SyncEngine {
             throw _TusPermanente('403 Forbidden en subida TUS');
           }
         } catch (e) {
+          relojPatch.stop();
           if (e is SessionExpired || e is _TusPermanente) rethrow;
+          // FOTO-IMPL-2: degradación en vuelo — si el PATCH
+          // agotó el timeout o el socket se cortó, el chunk
+          // baja a la mitad (piso 32 KB) ANTES del siguiente
+          // reintento sobre el mismo offset.
+          if (esFalloQueDegradaChunk(e)) {
+            chunk = EscaleraChunkFoto.trasFallo(chunk);
+          }
+          patchRapidosSeguidos = 0;
           okChunk = false;
         }
       }

@@ -1775,15 +1775,14 @@ class FotosColaService {
       // (heurística de QoS agnóstica a VPN; sin connectivity_plus).
       // Solo cuenta si la subida fue exitosa: un fallo descalifica al
       // 'original' (red degradada → la variante pesada espera).
-      // 1.28 (M4-A16/R1M4-B10): el offset TUS previo — la
-      // medición «display rápido» solo puede acreditar los
-      // bytes del TRAMO subido en esta pasada; antes
-      // acreditaba el archivo ENTERO aunque TUS reanudara
-      // al 90 % (el tiempo era del tramo, los bytes no).
-      final offsetInicial = int.tryParse(
-              await LocalDb.instance.getMeta(claveTusOffset) ?? '') ??
-          0;
-      final inicioChunk = ahoraHabana();
+      // FOTO-IMPL-2 (adjudicación §1(f), causa C3 del informe
+      // 139): la medición ya NO se cronometra aquí envolviendo
+      // la llamada entera — ese reloj incluía la creación de la
+      // sesión TUS y el HEAD de offset, y una display con RTT
+      // ~1 s nacía «lenta» aunque el PATCH volara. La señal
+      // viene DENTRO del resultado: velocidad medida solo en
+      // los PATCH, con bytes confirmados por Upload-Offset
+      // (la misma señal que alimenta la escalera de chunk).
       final res = await SyncEngine.instance.subirFotoCola(
         opUuid: opUuid,
         tipo: tipo,
@@ -1797,14 +1796,11 @@ class FotosColaService {
             leasePerdido ||
             await LocalDb.instance.countPendingOpsNoFoto() > 0,
       );
-      final finChunk = ahoraHabana();
       if (tipo == 'display' && res.estado != EstadoSubida.pausadaPorQos) {
         // Una pausa no es una muestra de velocidad (ni rápida ni
         // lenta): no toca la medición.
-        final bytesTramo = bytes.length - offsetInicial;
         await _guardarDisplayRapido(res.estado == EstadoSubida.subida &&
-            chunkDisplayRapido(
-                bytesTramo < 0 ? 0 : bytesTramo, inicioChunk, finChunk));
+            chunkDisplayRapidoMedido(res.velocidadPatchBytesPorSeg));
       }
 
       switch (res.estado) {
