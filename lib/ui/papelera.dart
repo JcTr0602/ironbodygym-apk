@@ -551,6 +551,10 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
   }
 
   /// v1.3.9 (Argón): filtra inactivos por nombre, carnet o teléfono.
+  /// 1.40 (Papelera, pieza 10): también por la columna `movil`,
+  /// normalizada igual que `telefono` — un cliente cuyo número
+  /// vive solo en `movil` no aparecía al buscarlo (espejo de lo
+  /// que ya hacen posiblesDuplicados y el bot).
   List<Map<String, dynamic>> _filtrarInactivos(
       List<Map<String, dynamic>> inactivos) {
     final q = _normalizar(_filtro);
@@ -563,9 +567,12 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
           .replaceAll(RegExp(r'[\s\-]'), '');
       final telefono = _normalizar(c['telefono']?.toString())
           .replaceAll(RegExp(r'[\s\-]'), '');
+      final movil = _normalizar(c['movil']?.toString())
+          .replaceAll(RegExp(r'[\s\-]'), '');
       return nombre.contains(q) ||
           (qNumerico.isNotEmpty && carnet.contains(qNumerico)) ||
-          (qNumerico.isNotEmpty && telefono.contains(qNumerico));
+          (qNumerico.isNotEmpty && telefono.contains(qNumerico)) ||
+          (qNumerico.isNotEmpty && movil.contains(qNumerico));
     }).toList();
   }
 
@@ -875,10 +882,16 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                                             .symmetric(
                                                 horizontal: 8,
                                                 vertical: 2),
-                                        minimumSize: Size.zero,
+                                        // 1.40 (Papelera, pieza
+                                        // 10): suelo táctil de la
+                                        // casa — 48 dp de alto
+                                        // efectivo (antes ~28 dp
+                                        // con shrinkWrap).
+                                        minimumSize:
+                                            const Size(0, 48),
                                         tapTargetSize:
                                             MaterialTapTargetSize
-                                                .shrinkWrap,
+                                                .padded,
                                       ),
                                       onPressed: () =>
                                           _recuperar(c),
