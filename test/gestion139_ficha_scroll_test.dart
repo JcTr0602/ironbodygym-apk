@@ -223,7 +223,7 @@ void main() {
       'captura) deja bajar: el «Panel del dueño» se alcanza '
       'y se sostiene', (tester) async {
     await montarFicha(tester);
-    await tester.tap(find.text('App Clientes'));
+    await tester.tap(find.text('App y gestión')); // E3-F (F-A): la pestaña 2 se llama «App y gestión»
     await _drenar(tester);
     debugPrint('SCROLL-INICIO t2: ${_fotoScroll(tester)}');
     // Cadencia de campo: deslizar, dejar asentar
@@ -274,7 +274,7 @@ void main() {
       'CAMPO 15:05 · la pestaña «Progreso y Marcas» también '
       'se desplaza con el gesto', (tester) async {
     await montarFicha(tester);
-    await tester.tap(find.text('Progreso y Marcas'));
+    await tester.tap(find.text('Progreso')); // E3-F (F-A): la pestaña 1 se llama «Progreso»
     await _drenar(tester);
     debugPrint('SCROLL-INICIO t1: ${_fotoScroll(tester)}');
     await _arrastrarSubir(tester, find.byType(ListView).first);
@@ -309,7 +309,7 @@ void main() {
       home: const FichaScreen(clienteId: 501),
     ));
     await _drenar(tester);
-    await tester.tap(find.text('Editar'));
+    await tester.tap(find.byTooltip('Editar')); // E3-F (F-A): Editar es icono del AppBar
     await _drenar(tester);
     expect(find.text('Editar cliente'), findsOneWidget);
     tester.view.viewInsets = const FakeViewPadding(bottom: 240);
@@ -417,90 +417,76 @@ void main() {
   // «Membresía» y fallaba contra código correcto. Era un
   // fallo del TEST, no de la UI.
   testWidgets(
-      'CAMPO 15:07 · «Pagos y Notas» abre con su información '
-      'principal: el Historial primero y la Mensualidad '
-      'después de las notas, sin repetir la cabecera',
-      (tester) async {
+      'E3-F · «El cliente» abre con el bloque de '
+      'información: la información primero y el Historial '
+      'después; sin tarjetas «Mensualidad» ni «Información '
+      'personal»', (tester) async {
     await montarFicha(tester);
-    // Al abrir, la Membresía NO está: ya no abre la
-    // pestaña (en la base era el primer bloque y se
-    // construía de inmediato).
-    expect(find.text('Mensualidad'), findsNothing,
-        reason: 'la Membresía ya no abre la pestaña: '
-            'vive más abajo, tras las notas');
-    // Lo que la cabecera ya afirma no se repite: al
-    // abrir, «Vencido hace 8 días» vive UNA vez (la
-    // cabecera) — en la base, la línea de período de
-    // la Membresía (primer bloque, construido al
-    // abrir) lo decía por segunda vez.
-    expect(find.textContaining('Vencido hace 8'), findsOneWidget,
-        reason: '«Vencido hace 8 días» debe decirse una '
-            'sola vez en la ficha (la cabecera)');
-    // El orden se recorre con saltos de 100 dp (la
-    // lista es perezosa y su caché es corto: saltos
-    // grandes se saltan bloques enteros sin
-    // construirlos). Se anota el primer salto en el
-    // que aparece cada bloque.
+    // Al abrir, el bloque de información YA está: es la
+    // apertura de la pestaña (F-A §1.4). Las tarjetas que
+    // funde no existen como títulos.
+    expect(find.text('Información del cliente'), findsOneWidget,
+        reason: 'el bloque de información abre la pestaña');
+    // La tarjeta «Mensualidad» se fundió en el bloque:
+    // ningún TÍTULO dice «Mensualidad» (la palabra sí
+    // vive como VALOR de la fila «Tipo»: es la etiqueta
+    // del período del último pago).
+    final titulosMensualidad = tester
+        .widgetList<Text>(find.text('Mensualidad'))
+        .where((t) => t.style == AppTexto.titulo)
+        .length;
+    expect(titulosMensualidad, 0,
+        reason: 'la Mensualidad-tarjeta se fundió en el '
+            'bloque; queda solo como valor de «Tipo»');
+    expect(find.text('Información personal'), findsNothing,
+        reason: 'la Información personal se fundió en el bloque');
+    // El orden se recorre con saltos de 100 dp (la lista
+    // es perezosa): primer salto en que aparece cada
+    // bloque. F-A: información (0) → acción del momento →
+    // Historial.
     final pos = tester
         .state<ScrollableState>(find.byType(Scrollable))
         .position;
     var saltoHistorial = -1;
-    var saltoInfo = -1;
-    var saltoMembresia = -1;
-    var saltoAcciones = -1;
+    var saltoAvisar = -1;
+    var aparecioRenovacionRapida = false;
     for (var s = 0; s <= 30; s++) {
       pos.jumpTo(s * 100.0);
       await tester.pump();
       await _drenar(tester, vueltas: 2, ms: 30);
-      if (saltoAcciones < 0 &&
-          find.text('Avisar por WhatsApp').evaluate().isNotEmpty &&
-          find.text('Renovación rápida (1 mes)').evaluate().isNotEmpty) {
-        saltoAcciones = s;
+      if (find.text('Renovación rápida (1 mes)')
+          .evaluate()
+          .isNotEmpty) {
+        aparecioRenovacionRapida = true;
+      }
+      if (saltoAvisar < 0 &&
+          find.text('Avisar por WhatsApp').evaluate().isNotEmpty) {
+        saltoAvisar = s;
       }
       if (saltoHistorial < 0 &&
           find.text('Historial').evaluate().isNotEmpty) {
         saltoHistorial = s;
-      }
-      if (saltoInfo < 0 &&
-          find.text('Información personal').evaluate().isNotEmpty) {
-        saltoInfo = s;
-      }
-      if (find.text('Mensualidad').evaluate().isNotEmpty) {
-        saltoMembresia = s;
         break;
       }
     }
-    debugPrint('ORDEN saltos: acciones=$saltoAcciones '
-        'historial=$saltoHistorial info=$saltoInfo '
-        'membresia=$saltoMembresia');
-    expect(saltoMembresia, greaterThan(0),
-        reason: 'la Membresía no apareció al bajar la '
-            'pestaña');
-    // Las acciones de la membresía quedan arriba, con
-    // la apertura de la pestaña (salto 1 en la práctica:
-    // tras «Qué le falta»), antes que el Historial.
-    expect(saltoAcciones, greaterThanOrEqualTo(0),
-        reason: 'las acciones (avisar y renovar) no '
-            'aparecieron al bajar');
-    expect(saltoAcciones, lessThanOrEqualTo(2),
-        reason: 'las acciones deben quedar al abrir la '
-            'pestaña (salto $saltoAcciones), no enterradas');
+    debugPrint('ORDEN E3-F saltos: avisar=$saltoAvisar '
+        'historial=$saltoHistorial');
+    expect(aparecioRenovacionRapida, isFalse,
+        reason: 'un solo Renovar por pantalla (F-A): la '
+            '«Renovación rápida» no existe en la pestaña');
+    expect(saltoAvisar, greaterThanOrEqualTo(0),
+        reason: 'la acción del momento no apareció al bajar');
     expect(saltoHistorial, greaterThanOrEqualTo(0),
         reason: 'el Historial no apareció al bajar');
-    expect(saltoHistorial, lessThan(saltoMembresia),
-        reason: 'el Historial (salto $saltoHistorial) '
-            'debe ir ANTES que la Membresía '
-            '(salto $saltoMembresia)');
-    expect(saltoInfo, greaterThanOrEqualTo(0),
-        reason: '«Información personal» no apareció al bajar');
-    expect(saltoInfo, lessThan(saltoMembresia),
-        reason: '«Información personal» — las notas — '
-            '(salto $saltoInfo) debe ir ANTES que la '
-            'Membresía (salto $saltoMembresia)');
-    // Ni siquiera con la Membresía ya construida se
-    // repite el «Vencido hace 8 días» de la cabecera.
-    expect(find.textContaining('Vencido hace 8'), findsOneWidget,
-        reason: 'con la Membresía visible, «Vencido hace '
-            '8 días» sigue diciéndose una sola vez');
+    expect(saltoAvisar, lessThan(saltoHistorial),
+        reason: 'la acción del momento (salto $saltoAvisar) '
+            'va ANTES que el Historial (salto $saltoHistorial), '
+            'tras el bloque de información (F-A)');
+    // Nota de reconciliación: el «Vencido hace 8 días» de
+    // CAMPO 15:07 se decía UNA vez (la cabecera) porque la
+    // Membresía repetía la línea de período; F-A §1.4 (a)
+    // manda el estado EN LLANO dentro del bloque que abre
+    // — la repetición cabecera/bloque es el diseño
+    // aprobado, no el defecto de 15:07.
   });
 }

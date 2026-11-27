@@ -112,13 +112,14 @@ void main() {
         findsNothing);
   });
 
-  test('136-194 · reparto explícito: Congelación va a '
-      '«Pagos y Notas» por decisión (0), no por defecto',
+  test('136-194 · reparto explícito: Congelación iba a '
+      '«Pagos y Notas» por decisión (0) — E3-F (F-A §1.4) '
+      'la muda a «App y gestión» (2), con lo administrativo',
       () {
     expect(
         pestanaDeSeccionFicha(
             const SeccionCongelacionFicha(clienteId: 1)),
-        0);
+        2);
     expect(
         pestanaDeSeccionFicha(const Resumen360Ficha(
             resumen: (n: 1, total: 2000.0, metodoTop: 'efectivo'))),

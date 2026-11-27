@@ -192,9 +192,18 @@ void main() {
   });
 
   testWidgets('A2+A4 · cabecera de la tarjeta a 360×800: '
-      'título en una línea, ≥48 dp, resumen con nota y '
-      'despliegue que sobrevive al reciclaje',
-      (tester) async {
+      'título en una línea, ≥48 dp, resumen y despliegue '
+      'que sobrevive al reciclaje', (tester) async {
+    // E3-F (F-A §1.4) — reconciliación: la tarjeta
+    // plegable de «Información personal» ya no existe (su
+    // contenido vive DESPLEGADO en el bloque que abre la
+    // pestaña «El cliente»; la nota se lee en el bloque,
+    // cazado por la batería e3_f). La clase plegable de
+    // A2/A4 sigue viva con su única usuaria: el «Panel
+    // del dueño» de «App y gestión». El contrato de la
+    // cabecera (título en una línea, ≥48 dp, resumen bajo
+    // el título, despliegue con PageStorage) se caza
+    // sobre ella, con la misma vara.
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -206,25 +215,23 @@ void main() {
     ));
     await _drenar(tester);
 
-    // La tarjeta es el TERCER ítem de la pestaña (tras
-    // «Qué le falta» y el Historial, que G13 subió): la
-    // lista perezosa no la construye hasta acercarla.
-    final lista0 =
-        find.byKey(const PageStorageKey<String>('ficha-pestana-0'));
-    expect(lista0, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ficha-tab-app')));
+    await _drenar(tester, vueltas: 6, ms: 60);
+    final lista2 =
+        find.byKey(const PageStorageKey<String>('ficha-pestana-2'));
+    expect(lista2, findsOneWidget);
     await tester.scrollUntilVisible(
-        find.text('Información personal'), 160,
+        find.text('Panel del dueño'), 160,
         scrollable: find
-            .descendant(of: lista0, matching: find.byType(Scrollable))
+            .descendant(of: lista2, matching: find.byType(Scrollable))
             .first);
     await _drenar(tester, vueltas: 4, ms: 60);
 
-    final titulo = find.text('Información personal');
+    final titulo = find.text('Panel del dueño');
     expect(titulo, findsOneWidget);
-    // A4: el resumen plegado anuncia la nota.
-    expect(find.textContaining('con nota'), findsOneWidget,
-        reason: 'la puerta cerrada dice que hay una nota '
-            'guardada dentro');
+    // El resumen de la puerta se lee bajo el título.
+    expect(find.text('Regalos · Casa · Permisos'), findsOneWidget,
+        reason: 'la puerta cerrada resume su contenido');
     // A2: el título cabe en UNA línea a 360 dp.
     final altoTitulo = tester.getSize(titulo).height;
     expect(altoTitulo, lessThan(30),
@@ -243,16 +250,18 @@ void main() {
     // A4: abrir la tarjeta enseña su contenido…
     await tester.tap(titulo);
     await _drenar(tester, vueltas: 6, ms: 60);
-    expect(find.text('Carnet'), findsOneWidget,
+    expect(find.text('Regalar mensualidad'), findsOneWidget,
         reason: 'la tarjeta abierta enseña sus filas');
 
     // …arrastrar la lista hasta SACAR la tarjeta del
-    // árbol (si no sale, este test no prueba nada)…
+    // árbol (si no sale, este test no prueba nada). El
+    // Panel es el ÚLTIMO ítem de su pestaña: sale
+    // arrastrando de vuelta al inicio de la lista.
     final lista =
-        find.byKey(const PageStorageKey<String>('ficha-pestana-0'));
+        find.byKey(const PageStorageKey<String>('ficha-pestana-2'));
     expect(lista, findsOneWidget);
     for (var i = 0; i < 6 && titulo.evaluate().isNotEmpty; i++) {
-      await tester.drag(lista, const Offset(0, -700));
+      await tester.drag(lista, const Offset(0, 700));
       await tester.pump(const Duration(milliseconds: 120));
     }
     expect(titulo, findsNothing,
@@ -261,12 +270,12 @@ void main() {
 
     // …y al volver, la tarjeta SIGUE abierta sin tocarla.
     for (var i = 0; i < 6 && titulo.evaluate().isEmpty; i++) {
-      await tester.drag(lista, const Offset(0, 700));
+      await tester.drag(lista, const Offset(0, -700));
       await tester.pump(const Duration(milliseconds: 120));
     }
     await _drenar(tester, vueltas: 6, ms: 60);
     expect(titulo, findsOneWidget);
-    expect(find.text('Carnet'), findsOneWidget,
+    expect(find.text('Regalar mensualidad'), findsOneWidget,
         reason: 'el despliegue sobrevivió al reciclaje '
             'de la fila (PageStorage)');
     expect(tester.takeException(), isNull);
@@ -371,8 +380,15 @@ void main() {
     });
 
     testWidgets('FC-9 · el entrenador también tiene '
-        'aire entre «Información personal» y la '
+        'aire entre el bloque de información y la '
         'sección siguiente', (tester) async {
+      // E3-F (F-A §1.4) — reconciliación: la tarjeta de
+      // datos personales ya no es plegable ni va seguida
+      // de la Membresía: es el BLOQUE que abre la pestaña
+      // y su vecina inmediata es «Vender». El contrato
+      // FC-9 (el separador tras los datos no vive solo en
+      // el bloque del dueño) se mide ahí, con la sesión
+      // del entrenador.
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -384,40 +400,31 @@ void main() {
         home: const FichaScreen(clienteId: 501),
       ));
       await _drenar(tester);
-      // La tarjeta es un ítem de la pestaña: hay que
-      // acercarla para que la lista la construya (y a su
-      // vecina inmediata con ella).
       final lista0 = find.byKey(
           const PageStorageKey<String>('ficha-pestana-0'));
-      // E1-G3: desde 1.38 (G13) «Información personal»
-      // es la tarjeta PLEGABLE de la ficha, no una
-      // Tarjeta: se localiza por su llave estable. Y su
-      // sección siguiente ya no es el Resumen 360: en la
-      // composición vigente (1.39, CAMPO 15:07) tras los
-      // datos personales va la Membresía. El contrato
-      // FC-9 es el aire tras la tarjeta para el
-      // entrenador: se mide contra esa vecina.
-      final tarjetaInfo = find.byKey(
-          const PageStorageKey<String>('ficha-plegable-info'));
-      await tester.scrollUntilVisible(tarjetaInfo, 160,
-          scrollable: find
-              .descendant(of: lista0, matching: find.byType(Scrollable))
-              .first);
+      final vender = find.byType(BotonSecundario);
+      // Arrastre acotado (como la batería e3_f):
+      // scrollUntilVisible se pasa de largo en esta
+      // lista y el bloque sale de la caché.
+      for (var i = 0; i < 6 && vender.evaluate().isEmpty; i++) {
+        await tester.drag(lista0, const Offset(0, -300));
+        await tester.pump(const Duration(milliseconds: 80));
+      }
       await _drenar(tester, vueltas: 4, ms: 60);
-      expect(tarjetaInfo, findsOneWidget);
-      final membresia = find.ancestor(
-          of: find.text('Inscripción'),
+      expect(vender, findsOneWidget);
+      final bloque = find.ancestor(
+          of: find.text('Información del cliente'),
           matching: find.byType(Tarjeta));
-      expect(membresia, findsOneWidget,
-          reason: 'precondición: la Membresía sigue a '
-              'Información personal en la pestaña');
-      final hueco = tester.getRect(membresia).top -
-          tester.getRect(tarjetaInfo).bottom;
+      expect(bloque, findsOneWidget,
+          reason: 'precondición: el bloque de '
+              'información abre la pestaña');
+      final hueco = tester.getRect(vender).top -
+          tester.getRect(bloque).bottom;
       expect(hueco, greaterThanOrEqualTo(AppEspacio.md),
-          reason: 'el separador (AppEspacio.md = 12) ya '
-              'no vive solo en el bloque del dueño: '
-              'medido $hueco dp; antes del arreglo el '
-              'entrenador medía 0');
+          reason: 'el separador (AppEspacio.md = 12) tras '
+              'el bloque es de TODOS los roles: medido '
+              '$hueco dp; el defecto FC-9 medía 0 para el '
+              'entrenador');
       expect(tester.takeException(), isNull);
     });
 
