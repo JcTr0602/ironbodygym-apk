@@ -4894,155 +4894,6 @@ class _FichaScreenState extends State<FichaScreen> {
                       // afirma (vencido / pagado hasta) salió de
                       // la tarjeta (la línea de período) y sus
                       // acciones viven sobre el Historial.
-                      // 1.36 FICHA (136-193): tras Membresía suben
-                      // los PENDIENTES («Qué le falta»).
-                      // 1.38 (G13): el HISTORIAL va tras los
-                      // pendientes — es la consulta diaria de
-                      // pagos y ventas — y los datos personales
-                      // bajan PLEGADOS tras él, con la
-                      // estadística de por vida (Resumen 360)
-                      // después: lo diario primero y grande,
-                      // lo ocasional tras su puerta.
-                      // 1.28 (M4-B4): «qué le falta» a este
-                      // cliente, accionable, bajo la cabecera.
-                      // Sin pendientes, la sección no ocupa
-                      // espacio (se decide dentro del widget,
-                      // que además verifica el acceso por su
-                      // cuenta sin afirmar lo no verificado).
-                      SeccionQueFaltaFicha(
-                        clienteId: widget.clienteId,
-                        // 1.29 (FB-04): foto VERIFICADA (criterio
-                        // completo), no solo el archivo en memoria.
-                        tieneFoto: _tieneFotoVerificado,
-                        telefonoValido:
-                            _telefonoEfectivoWa(c).isNotEmpty,
-                        ultimaMedicionEn: _ultimaMedicionFecha,
-                        puedeGestionarAcceso:
-                            AuthService().isOwner ||
-                                PermisosEntrenador().canGeneratePin,
-                        onFoto: _cambiarFoto,
-                        onTelefono: () => _editar(),
-                        onAcceso: () => _irASeccionAcceso(),
-                        // 1.30 (Oleada 10, FICHA-12): el
-                        // pendiente «sin medición» ya NO
-                        // abre Progreso: desplaza a la
-                        // tarjeta de medidas de la propia
-                        // ficha, donde la medición se
-                        // registra. Progreso queda con
-                        // una sola puerta (la última
-                        // medida).
-                        onMedicion: () => _desplazarASeccion(
-                            _claveSeccionMedidas,
-                            pestana: 1),
-                      ),
-                      // 1.39 (CAMPO 15:07, hallazgo de Jc sobre
-                      // la 1.38): las acciones de la membresía
-                      // (avisar y renovar) ya no viven dentro de su
-                      // tarjeta — que bajó tras «Información
-                      // personal» — sino AQUÍ, al abrir la pestaña
-                      // tras los pendientes: los mismos toques o
-                      // menos que cuando abrían la pestaña dentro
-                      // de la tarjeta (y «Renovar» sigue además en
-                      // la barra fija inferior). Sus condiciones y
-                      // sus widgets son los de siempre, verbatim.
-                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty) ||
-                          (vencido)) ...[
-                            // 1.30 FICHA-02 (FIJO de Jc): vencido
-                            // o por vencer (la ventana de la
-                            // casa: 3 días, la de porVencer y la
-                            // bandeja), la tarjeta ofrece avisar
-                            // por WhatsApp con EL mensaje de la
-                            // bandeja sin salir de la ficha.
-                            // Solo si hay teléfono efectivo (el
-                            // 44 % de la cartera no tiene: sin
-                            // número el botón no aparece). La
-                            // Casa no vence y el congelado no
-                            // corre vencimiento: fuera.
-                            if (!esCasa &&
-                                !pausado &&
-                                (vencido ||
-                                    (dias != null && dias <= 3)) &&
-                                _telefonoEfectivoWa(c).isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                    top: AppEspacio.sm),
-                                child: TextButton.icon(
-                                  onPressed:
-                                      _avisarVencimientoWhatsApp,
-                                  icon: const Icon(
-                                      Icons.chat_rounded,
-                                      size: 18),
-                                  label: const Text(
-                                      'Avisar por WhatsApp'),
-                                ),
-                              ),
-                            // 1.30 (Oleada 10, FICHA-12): la
-                            // renovación rápida vive JUNTO a
-                            // la Membresía cuando el cliente
-                            // está vencido — donde se mira su
-                            // estado — y ya no al fondo en
-                            // «Acciones». Misma renovación
-                            // de siempre (1 mes, con su
-                            // preview y su recibo).
-                            if (vencido)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                    top: AppEspacio.sm),
-                                // 1.36 H-C1 (136-474): la
-                                // renovación es la acción
-                                // principal junto al aviso —
-                                // botón tonal con peso, no
-                                // otro TextButton gemelo.
-                                child: FilledButton.tonalIcon(
-                                  // 1.37 (HOME-D2): tonal de verdad.
-                                  style:
-                                      AppTema.estiloBotonTonal(context),
-                                  onPressed: _renovar,
-                                  icon: const Icon(
-                                      Icons.refresh_rounded,
-                                      size: 18),
-                                  label: const Text(
-                                      'Renovación rápida (1 mes)'),
-                                ),
-                              ),
-                        const SizedBox(height: AppEspacio.md),
-                      ],
-                      // Bloque 1: línea de tiempo única (pagos +
-                      // ventas de suplementos y servicios) con
-                      // filtros. Absorbe las 3 tarjetas sueltas
-                      // anteriores (C4 fuera: no más tarjetas
-                      // sueltas de historial).
-                      // 1.38 (G13): el Historial SUBE a este
-                      // sitio (hasta la 1.37.1 vivía bajo
-                      // Información personal, la foto personal
-                      // y el Resumen 360: la consulta diaria
-                      // quedaba enterrada bajo ~500 dp de
-                      // consulta ocasional).
-                      TarjetaHistorialFicha(
-                        entradas: _entradasCache,
-                        filtro: _filtroHistorial,
-                        onFiltro: (v) {
-                          if (mounted) {
-                            setState(() => _filtroHistorial = v);
-                          }
-                        },
-                        serviciosHist: _serviciosHist,
-                        clienteId: widget.clienteId,
-                        esAdmin: AuthService().isAdmin,
-                        esOwner: AuthService().isOwner,
-                        onReenviarRecibo: _reenviarRecibo,
-                        onVerComprobante: _verComprobante,
-                        onCorregirPago: _corregirPago,
-                        onConciliar: _conciliarDesdeHistorial,
-                        // 1.29 (FB-03): pie con «Ver pagos
-                        // anteriores» mientras el historial
-                        // enseñe la muestra reciente.
-                        onVerAnteriores: _historialCompleto
-                            ? null
-                            : _verHistorialCompleto,
-                      ),
-                      const SizedBox(
-                          height: AppEspacio.md),
                       // E3-F (F-A · «El cliente primero»,
                       // REDISENO_FICHA_TARJETAS §1.4): el
                       // BLOQUE DE INFORMACIÓN — UNA tarjeta
@@ -5328,6 +5179,165 @@ class _FichaScreenState extends State<FichaScreen> {
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
+                      // 1.39 (CAMPO 15:07, hallazgo de Jc sobre
+                      // la 1.38): las acciones de la membresía
+                      // (avisar y renovar) ya no viven dentro de su
+                      // tarjeta — que bajó tras «Información
+                      // personal» — sino AQUÍ, al abrir la pestaña
+                      // tras los pendientes: los mismos toques o
+                      // menos que cuando abrían la pestaña dentro
+                      // de la tarjeta (y «Renovar» sigue además en
+                      // la barra fija inferior). Sus condiciones y
+                      // sus widgets son los de siempre, verbatim.
+                      if ((!esCasa && !pausado && (vencido || (dias != null && dias <= 3)) && _telefonoEfectivoWa(c).isNotEmpty) ||
+                          (vencido)) ...[
+                            // 1.30 FICHA-02 (FIJO de Jc): vencido
+                            // o por vencer (la ventana de la
+                            // casa: 3 días, la de porVencer y la
+                            // bandeja), la tarjeta ofrece avisar
+                            // por WhatsApp con EL mensaje de la
+                            // bandeja sin salir de la ficha.
+                            // Solo si hay teléfono efectivo (el
+                            // 44 % de la cartera no tiene: sin
+                            // número el botón no aparece). La
+                            // Casa no vence y el congelado no
+                            // corre vencimiento: fuera.
+                            if (!esCasa &&
+                                !pausado &&
+                                (vencido ||
+                                    (dias != null && dias <= 3)) &&
+                                _telefonoEfectivoWa(c).isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                    top: AppEspacio.sm),
+                                child: TextButton.icon(
+                                  onPressed:
+                                      _avisarVencimientoWhatsApp,
+                                  icon: const Icon(
+                                      Icons.chat_rounded,
+                                      size: 18),
+                                  label: const Text(
+                                      'Avisar por WhatsApp'),
+                                ),
+                              ),
+                            // 1.30 (Oleada 10, FICHA-12): la
+                            // renovación rápida vive JUNTO a
+                            // la Membresía cuando el cliente
+                            // está vencido — donde se mira su
+                            // estado — y ya no al fondo en
+                            // «Acciones». Misma renovación
+                            // de siempre (1 mes, con su
+                            // preview y su recibo).
+                            if (vencido)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                    top: AppEspacio.sm),
+                                // 1.36 H-C1 (136-474): la
+                                // renovación es la acción
+                                // principal junto al aviso —
+                                // botón tonal con peso, no
+                                // otro TextButton gemelo.
+                                child: FilledButton.tonalIcon(
+                                  // 1.37 (HOME-D2): tonal de verdad.
+                                  style:
+                                      AppTema.estiloBotonTonal(context),
+                                  onPressed: _renovar,
+                                  icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 18),
+                                  label: const Text(
+                                      'Renovación rápida (1 mes)'),
+                                ),
+                              ),
+                        const SizedBox(height: AppEspacio.md),
+                      ],
+                      // 1.36 FICHA (136-193): tras Membresía suben
+                      // los PENDIENTES («Qué le falta»).
+                      // 1.38 (G13): el HISTORIAL va tras los
+                      // pendientes — es la consulta diaria de
+                      // pagos y ventas — y los datos personales
+                      // bajan PLEGADOS tras él, con la
+                      // estadística de por vida (Resumen 360)
+                      // después: lo diario primero y grande,
+                      // lo ocasional tras su puerta.
+                      // 1.28 (M4-B4): «qué le falta» a este
+                      // cliente, accionable, bajo la cabecera.
+                      // Sin pendientes, la sección no ocupa
+                      // espacio (se decide dentro del widget,
+                      // que además verifica el acceso por su
+                      // cuenta sin afirmar lo no verificado).
+                      SeccionQueFaltaFicha(
+                        clienteId: widget.clienteId,
+                        // 1.29 (FB-04): foto VERIFICADA (criterio
+                        // completo), no solo el archivo en memoria.
+                        tieneFoto: _tieneFotoVerificado,
+                        telefonoValido:
+                            _telefonoEfectivoWa(c).isNotEmpty,
+                        ultimaMedicionEn: _ultimaMedicionFecha,
+                        puedeGestionarAcceso:
+                            AuthService().isOwner ||
+                                PermisosEntrenador().canGeneratePin,
+                        onFoto: _cambiarFoto,
+                        onTelefono: () => _editar(),
+                        onAcceso: () => _irASeccionAcceso(),
+                        // 1.30 (Oleada 10, FICHA-12): el
+                        // pendiente «sin medición» ya NO
+                        // abre Progreso: desplaza a la
+                        // tarjeta de medidas de la propia
+                        // ficha, donde la medición se
+                        // registra. Progreso queda con
+                        // una sola puerta (la última
+                        // medida).
+                        onMedicion: () => _desplazarASeccion(
+                            _claveSeccionMedidas,
+                            pestana: 1),
+                      ),
+                      // Bloque 1: línea de tiempo única (pagos +
+                      // ventas de suplementos y servicios) con
+                      // filtros. Absorbe las 3 tarjetas sueltas
+                      // anteriores (C4 fuera: no más tarjetas
+                      // sueltas de historial).
+                      // 1.38 (G13): el Historial SUBE a este
+                      // sitio (hasta la 1.37.1 vivía bajo
+                      // Información personal, la foto personal
+                      // y el Resumen 360: la consulta diaria
+                      // quedaba enterrada bajo ~500 dp de
+                      // consulta ocasional).
+                      TarjetaHistorialFicha(
+                        entradas: _entradasCache,
+                        filtro: _filtroHistorial,
+                        onFiltro: (v) {
+                          if (mounted) {
+                            setState(() => _filtroHistorial = v);
+                          }
+                        },
+                        serviciosHist: _serviciosHist,
+                        clienteId: widget.clienteId,
+                        esAdmin: AuthService().isAdmin,
+                        esOwner: AuthService().isOwner,
+                        onReenviarRecibo: _reenviarRecibo,
+                        onVerComprobante: _verComprobante,
+                        onCorregirPago: _corregirPago,
+                        onConciliar: _conciliarDesdeHistorial,
+                        // 1.29 (FB-03): pie con «Ver pagos
+                        // anteriores» mientras el historial
+                        // enseñe la muestra reciente.
+                        onVerAnteriores: _historialCompleto
+                            ? null
+                            : _verHistorialCompleto,
+                      ),
+                      const SizedBox(
+                          height: AppEspacio.md),
+                      // Resumen 360
+                      if (_pagos.isNotEmpty)
+                        Resumen360Ficha(
+                            resumen: _resumenPagos,
+                            serieMontos: _seriePagos,
+                            compradoVida: _compradoVida),
+                      // (El Historial subió tras «Qué le
+                      // falta» — 1.38, G13: ver su bloque.)
+                      const SizedBox(
+                          height: AppEspacio.md),
                       // 1.25 T117 (F1-45): la foto personal del
                       // cliente también vive en la ficha principal,
                       // bajo Información personal (antes solo en la
@@ -5350,14 +5360,8 @@ class _FichaScreenState extends State<FichaScreen> {
                       // la pestaña «Progreso y Marcas». La
                       // foto personal se queda con
                       // Información personal.
-                      // Resumen 360
-                      if (_pagos.isNotEmpty)
-                        Resumen360Ficha(
-                            resumen: _resumenPagos,
-                            serieMontos: _seriePagos,
-                            compradoVida: _compradoVida),
-                      // (El Historial subió tras «Qué le
-                      // falta» — 1.38, G13: ver su bloque.)
+                      const SizedBox(
+                          height: AppEspacio.md),
                       // v1.13.0 (D4): medidas del entrenador (filas
                       // inmutables, op registrar_medicion_cliente).
                       // 1.28 (M4-B3): dato inicial = la lectura
