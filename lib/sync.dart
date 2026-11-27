@@ -12680,7 +12680,7 @@ class SyncEngine {
         final relojPatch = Stopwatch()..start();
         try {
           final r = await _patchAuth(
-            Uri.parse(location!),
+            Uri.parse(location),
             headers: {
               'Tus-Resumable': '1.0.0',
               'Content-Type': 'application/offset+octet-stream',
