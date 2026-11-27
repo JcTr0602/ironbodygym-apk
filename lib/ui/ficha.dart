@@ -309,18 +309,20 @@ class CacheSeccionesFicha {
 }
 
 /// 1.32 «Mostrador Táctico»: la pestaña de cada sección de la
-/// ficha — 0 «Pagos y Notas» · 1 «Progreso y Marcas» · 2 «App
-/// Clientes» (plano consolidado §4.2, con los destinos del
-/// inventario: G-17 Notas va con Pagos — vive como fila de la
-/// tarjeta «Información personal» —; G-19/G-20 con Progreso;
-/// G-21/G-22/G-24 con App Clientes). Las tarjetas con clase
-/// propia se reconocen por tipo; las genéricas, por su rótulo
-/// (la composición de _seccionesCrudas es fija y los rótulos
-/// son estables). La foto personal va como sección suelta
-/// tras «Información personal» y viaja con ella a Pagos y
-/// Notas; la galería de Fotos de Progreso (G-23) es sección
-/// propia tras las medidas y va a Progreso y Marcas (Oleada
-/// 2, Fase 1 — desviación 2 de Argón).
+/// ficha (plano consolidado §4.2). E3-F (F-A ·
+/// REDISENO_FICHA_TARJETAS §1.4): las pestañas se renombran
+/// a lo que contienen — 0 «El cliente» · 1 «Progreso» ·
+/// 2 «App y gestión» — y lo administrativo (Congelación,
+/// Acciones, Panel del dueño) vive en la 2, junto al Acceso
+/// App; la pestaña 0 abre con el bloque de información.
+/// Las tarjetas con clase propia se reconocen por tipo;
+/// las genéricas, por su rótulo (la composición de
+/// _seccionesCrudas es fija y los rótulos son estables).
+/// La foto personal va como sección suelta tras el bloque
+/// de información y viaja con él a «El cliente»; la
+/// galería de Fotos de Progreso (G-23) es sección propia
+/// tras las medidas y va a Progreso (Oleada 2, Fase 1 —
+/// desviación 2 de Argón).
 /// 1.34 Campo 2 (B-1): marcador de fin de la cabecera fija
 /// de la ficha. Separa lo siempre visible (identidad +
 /// Editar/Vender) de las secciones de las pestañas; no
@@ -691,11 +693,11 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
 
 int pestanaDeSeccionFicha(Widget w) {
   // 1.36 FICHA (136-194): reparto EXPLÍCITO por tipo para
-  // toda sección con clase propia — Congelación y
-  // Acciones van a «Pagos y Notas» POR DECISIÓN (dinero y
-  // estado de la membresía), no por caída por defecto.
-  // Solo las tarjetas genéricas sin clase (Panel del
-  // dueño, Marcas) siguen resolviéndose por su rótulo.
+  // toda sección con clase propia, no por caída por
+  // defecto. E3-F (F-A): Congelación y Acciones van a
+  // «App y gestión» (2) — ver su rama abajo. Solo las
+  // tarjetas genéricas sin clase (Panel del dueño,
+  // Marcas) siguen resolviéndose por su rótulo.
   if (w is TarjetaMedidas) return 1;
   if (w is SeccionFotosProgresoNube) return 1;
   if (w is SeccionAccesoAppFicha) return 2;
@@ -703,8 +705,13 @@ int pestanaDeSeccionFicha(Widget w) {
   // pestaña (el Panel del dueño plegado ya no es una
   // Tarjeta a este nivel y su rótulo no se busca).
   if (w is _TarjetaPlegableFicha) return w.pestana;
-  if (w is SeccionCongelacionFicha) return 0;
-  if (w is TarjetaAccionesCliente) return 0;
+  // E3-F (F-A §1.4): Congelación y Acciones (con «A
+  // papelera») SALEN de la pestaña del dinero: viven en
+  // «App y gestión» (2), con lo administrativo — su
+  // naturaleza. Hasta aquí iban a la 0 «por decisión»
+  // (136-194); la decisión F-A la sustituye.
+  if (w is SeccionCongelacionFicha) return 2;
+  if (w is TarjetaAccionesCliente) return 2;
   if (w is SeccionQueFaltaFicha) return 0;
   if (w is SeccionFotoPersonal) return 0;
   if (w is TarjetaHistorialFicha) return 0;
@@ -4407,9 +4414,9 @@ class _FichaScreenState extends State<FichaScreen> {
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
       child: Row(
         children: [
-          pestana(0, 'Pagos y Notas', 'ficha-tab-pagos'),
-          pestana(1, 'Progreso y Marcas', 'ficha-tab-progreso'),
-          pestana(2, 'App Clientes', 'ficha-tab-app'),
+          pestana(0, 'El cliente', 'ficha-tab-pagos'),
+          pestana(1, 'Progreso', 'ficha-tab-progreso'),
+          pestana(2, 'App y gestión', 'ficha-tab-app'),
         ],
       ),
     );
