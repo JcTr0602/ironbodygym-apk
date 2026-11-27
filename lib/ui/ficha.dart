@@ -714,7 +714,9 @@ int pestanaDeSeccionFicha(Widget w) {
     if (_subarbolDice(w.child, 'Marcas en la app')) return 1;
     return 0;
   }
-  if (w is Padding && _subarbolDice(w, 'Última medida:')) return 1;
+  // E3-F (F-A): la regla del Padding «Última medida:» se
+  // retira con su tarjeta (la puerta a Progreso es el pie
+  // de TarjetaMedidas, que ya clasifica a la 1 por tipo).
   return 0;
 }
 
@@ -1030,9 +1032,9 @@ class _FichaScreenState extends State<FichaScreen> {
   // sin cortesías) para el mini-gráfico del Resumen.
   List<double> _seriePagos = const [];
 
-  // 1.25 T57: última medida con peso (del espejo local)
-  // para la fila-resumen sobre las acciones.
-  ({double peso, double? delta, String fecha})? _ultimaMedida;
+  // E3-F (F-A §1.4): el campo _ultimaMedida (1.25 T57) se
+  // retira con su tarjeta — la última medida vive en la
+  // tarjeta de Medidas, que abre la pestaña «Progreso».
 
   ({int n, double total, String metodoTop}) _resumenPagos =
       (n: 0, total: 0, metodoTop: '');
@@ -1352,7 +1354,6 @@ class _FichaScreenState extends State<FichaScreen> {
     // el dato inicial de la tarjeta de medidas (que ya no
     // reescanea el espejo) y de ella sale la fecha de la
     // medición más reciente para «qué le falta».
-    ({double peso, double? delta, String fecha})? ultimaMedida;
     // 1.39 (Argón M2-08): si la lectura falla, queda null
     // (no []): la tarjeta de medidas recibe null y carga
     // por sí misma en vez de afirmar «Sin medidas».
@@ -1362,7 +1363,6 @@ class _FichaScreenState extends State<FichaScreen> {
       final lista =
           await medicionesClienteLocal(widget.clienteId);
       medicionesFicha = lista;
-      ultimaMedida = resumenUltimaMedida(lista);
       for (final m in lista) {
         final f =
             DateTime.tryParse('${m['fecha_medicion'] ?? ''}');
@@ -1472,7 +1472,6 @@ class _FichaScreenState extends State<FichaScreen> {
         // 1.29 (FB-04): foto verificada de esta foto de datos.
         _tieneFotoVerificado = tieneFotoVerificado;
         _regaloAnio = regaloAnio;
-        _ultimaMedida = ultimaMedida;
         _medicionesFicha = medicionesFicha;
         _ultimaMedicionFecha = ultimaMedicionFecha;
         _fiadoPendiente = fiadoPend;
@@ -5348,12 +5347,18 @@ class _FichaScreenState extends State<FichaScreen> {
                         clienteId: widget.clienteId,
                         medidasIniciales: _medicionesFicha,
                         // 1.39 (Argón M2-14): al registrar
-                        // una medida, la ficha recarga (su
-                        // «Última medida» y el chip de «Qué
-                        // le falta» son estado suyo).
+                        // una medida, la ficha recarga (el
+                        // chip de «Qué le falta» y las
+                        // mediciones iniciales son estado
+                        // suyo).
                         onMedidaRegistrada: () {
                           if (mounted) _cargar();
                         },
+                        // E3-F (F-A §1.4): la puerta a
+                        // Progreso es el pie de esta
+                        // tarjeta («Ver progreso
+                        // completo ›»).
+                        onVerProgreso: _abrirProgreso,
                       ),
                       const SizedBox(
                           height: AppEspacio.md),
@@ -5463,47 +5468,13 @@ class _FichaScreenState extends State<FichaScreen> {
                       // condiciones y mismos callbacks.
                       // (Progreso: Argón, archivo separado para no
                       // saturar ficha.dart.)
-                      // 1.25 T57: la última medida, sin
-                      // abrir Progreso: peso y variación
-                      // contra la anterior, enlazando a la
-                      // misma pantalla que la acción.
-                      if (_ultimaMedida != null)
-                        Padding(
-                          padding: const EdgeInsets.only(
-                              bottom: AppEspacio.md),
-                          child: Tarjeta(
-                            child: ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(
-                                  Icons.monitor_weight_rounded,
-                                  color: AppColores.naranja),
-                              title: Text(
-                                  'Última medida: '
-                                  '${_ultimaMedida!.peso.toStringAsFixed(1).replaceAll('.', ',')} kg',
-                                  style: AppTexto.subtitulo),
-                              subtitle: Text(
-                                [
-                                  if (_ultimaMedida!.fecha
-                                      .isNotEmpty)
-                                    fmtFecha(
-                                        _ultimaMedida!.fecha),
-                                  if (_ultimaMedida!.delta !=
-                                          null &&
-                                      _ultimaMedida!.delta != 0)
-                                    '${_ultimaMedida!.delta! > 0 ? '▲' : '▼'} '
-                                        '${_ultimaMedida!.delta!.abs().toStringAsFixed(1).replaceAll('.', ',')} kg '
-                                        'desde la anterior',
-                                  if (_ultimaMedida!.delta == 0)
-                                    'Sin cambio desde la anterior',
-                                ].join(' · '),
-                                style: AppTexto.secundario,
-                              ),
-                              trailing: const Icon(
-                                  Icons.chevron_right_rounded),
-                              onTap: _abrirProgreso,
-                            ),
-                          ),
-                        ),
+                      // E3-F (F-A §1.4): la tarjeta «Última
+                      // medida: …» MUERE — repetía el último
+                      // dato de la tarjeta de Medidas de la
+                      // misma pestaña disfrazada de puerta.
+                      // La puerta a Progreso es ahora el pie
+                      // de la propia tarjeta de Medidas
+                      // («Ver progreso completo ›»).
                       // 1.30 (Oleada 10, FICHA-12): la
                       // tarjeta ya no trae Progreso (su
                       // única puerta es la última medida)
