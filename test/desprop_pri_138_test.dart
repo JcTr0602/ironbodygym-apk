@@ -106,6 +106,17 @@ void main() {
       // una celda de la rejilla de puertas — visible sin
       // bajar al pie del Mostrador — y la fila fina fija
       // duplicada está jubilada.
+      // Reconciliado con ADJ-TIPO-02 (1.40): con el
+      // cuerpo en Barlow, la principal crece unos dp y al
+      // asentar la rejilla queda fuera del tramo
+      // construido de la lista perezosa (en producción se
+      // llega bajando, como siempre); la garantía — la
+      // puerta vive EN la rejilla — se afirma trayéndola
+      // a la vista antes de contar.
+      await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('home-todas-secciones')),
+          120);
+      await tester.pump();
       expect(
           find.byKey(
               const ValueKey('home-todas-secciones')),
