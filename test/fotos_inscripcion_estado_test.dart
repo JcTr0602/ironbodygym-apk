@@ -14,6 +14,13 @@
 /// conjunto es 'subida' y la espera de la original queda
 /// como nota (originalEsperaQos); los conteos del panel
 /// dejan de contarla como pendiente.
+///
+/// FOTO-IMPL-4 (adjudicación del frente Fotos) afina el
+/// contrato: 'subida' exige que la op 'foto' conste
+/// APLICADA en el servidor (confirmadaEnServidor); con la
+/// display vinculada pero la op sin confirmar, el estado
+/// es 'confirmando' — ese caso vive en
+/// foto_impl4_estado_honesto_test.dart.
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -35,11 +42,15 @@ void main() {
   test('C1 · display arriba y vinculada con la original '
       'en espera QoS: la foto se lee SUBIDA, no '
       'pendiente', () {
+    // FOTO-IMPL-4: «subida» exige además que la op 'foto'
+    // conste APLICADA en el servidor (confirmadaEnServidor);
+    // la vinculación local sola ya no basta (ver el cazador
+    // nuevo de foto_impl4_estado_honesto_test.dart).
     final g = GrupoFotoCola('op-estado', [
       _variante('thumb', 'completada'),
       _variante('display', 'completada'),
       _variante('original', 'pendiente'),
-    ]);
+    ], confirmadaEnServidor: true);
     expect(g.displayVinculada, isTrue);
     expect(g.estadoConjunto, 'subida',
         reason: 'en la base el estado conjunto era el '
@@ -58,12 +69,20 @@ void main() {
       _variante('display', 'completada'),
       _variante('original', 'pendiente'),
     ];
-    final c = conteosFotosPorFoto(filas);
+    final c = conteosFotosPorFoto(filas, confirmadas: {'op-estado'});
     expect(c.pendientes, 0,
         reason: 'el héroe del panel decía «1 por subir» '
             'de una foto que ya estaba en el servidor');
     expect(c.subiendo, 0);
     expect(c.error, 0);
+    // FOTO-IMPL-4: la misma foto SIN la confirmación del
+    // servidor cuenta como en curso (confirmando), no como
+    // subida ni como pendiente.
+    final c2 = conteosFotosPorFoto(filas);
+    expect(c2.pendientes, 0);
+    expect(c2.subiendo, 1,
+        reason: 'confirmando = en curso de confirmación');
+    expect(c2.error, 0);
   });
 
   test('C1 · sin display vinculada la foto sigue '

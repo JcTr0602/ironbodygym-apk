@@ -178,6 +178,25 @@ void main() {
           isFalse);
     });
 
+    test('aplicarRecorteFoto: sin recorte real (marco '
+        'completo) conserva los bytes tal cual (FOTO-IMPL-7)',
+        () async {
+      final src = File('${tmp.path}/origen.jpg');
+      final im = img.Image(width: 120, height: 80);
+      img.fill(im, color: img.ColorRgb8(40, 40, 200));
+      final bytesOriginales = img.encodeJpg(im, quality: 95);
+      await src.writeAsBytes(bytesOriginales);
+      final out = await aplicarRecorteFoto(
+        trabajo: src,
+        recorte: const Rect.fromLTRB(0, 0, 120, 80),
+        rutaDestino: '${tmp.path}/salida.jpg',
+      );
+      expect(out, isNotNull);
+      expect(await out!.readAsBytes(), bytesOriginales,
+          reason: 'sin recorte real no hay re-codificación: '
+              'los bytes salen idénticos a los que entraron');
+    });
+
     test('aplicarRecorteFoto: destino en directorio inexistente '
         '-> null y sin temporales', () async {
       final src = File('${tmp.path}/origen.jpg');

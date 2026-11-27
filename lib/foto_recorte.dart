@@ -177,7 +177,14 @@ class FotoTrabajo {
         : im;
     final tmp = File('$ruta.tmp');
     try {
-      tmp.writeAsBytesSync(img.encodeJpg(orientada, quality: 92),
+      // FOTO-IMPL-7 (adjudicación §2): la copia de trabajo se
+      // exporta a q80 — antes q92 re-guardaba la foto POR
+      // ENCIMA de la calidad que el selector ya entregó
+      // (q75), inflando la fuente sin ganar nada visible.
+      // (Aquí no cabe «conservar los bytes»: la orientación
+      // EXIF debe quedar horneada en los píxeles, que es el
+      // contrato de prepararFotoTrabajo.)
+      tmp.writeAsBytesSync(img.encodeJpg(orientada, quality: 80),
           flush: true);
       tmp.renameSync(ruta);
     } catch (_) {
@@ -201,12 +208,23 @@ bool _aplicarRecorteEnIsolate(
   try {
     final im = img.decodeImage(bytes);
     if (im == null) return false;
-    final cortada =
-        img.copyCrop(im, x: x, y: y, width: ancho, height: alto);
+    // FOTO-IMPL-7: sin recorte REAL (el rectángulo es el
+    // marco completo) se CONSERVAN los bytes tal cual —
+    // re-codificar solo degradaría la foto. Con recorte, la
+    // exportación va a q80 (antes q88, por encima de lo que
+    // el selector entregó).
+    final sinRecorteReal =
+        x == 0 && y == 0 && ancho == im.width && alto == im.height;
     final tmp = File('$ruta.tmp');
     try {
-      tmp.writeAsBytesSync(img.encodeJpg(cortada, quality: 88),
-          flush: true);
+      if (sinRecorteReal) {
+        tmp.writeAsBytesSync(bytes, flush: true);
+      } else {
+        final cortada =
+            img.copyCrop(im, x: x, y: y, width: ancho, height: alto);
+        tmp.writeAsBytesSync(img.encodeJpg(cortada, quality: 80),
+            flush: true);
+      }
       tmp.renameSync(ruta);
     } catch (_) {
       try {

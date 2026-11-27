@@ -36,7 +36,8 @@ bool esTemporalFoto(String ruta) {
   return nombre.contains('.tmp.') || nombre.endsWith('.tmp');
 }
 
-/// Genera thumb + display WebP. Corre directo (sin compute): el plugin
+/// Genera la variante display WebP (FOTO-IMPL-1: única variante).
+/// Corre directo (sin compute): el plugin
 /// ya delega a hilos nativos y compute() no tiene MethodChannels.
 /// v1.2.9+43 (Gemini R3): escritura temporal + rename atómico.
 /// Escribe a temporal y renombra al final. En Android (ext4/f2fs), el
@@ -95,22 +96,23 @@ Future<XFile?> _comprimirVariante({
   required int minAncho,
   required int minAlto,
   required int calidad,
+  CompressFormat formato = CompressFormat.webp,
 }) async {
   try {
     final res = await FlutterImageCompress.compressAndGetFile(
       rutaOriginal, rutaTmp,
       minWidth: minAncho, minHeight: minAlto,
-      quality: calidad, format: CompressFormat.webp,
+      quality: calidad, format: formato,
     );
     if (res == null) {
       AppLog.error('fotos', 'variante_fallo',
-          d: 'tipo=$tipo causa=null formato=webp '
+          d: 'tipo=$tipo causa=null formato=$formato '
               'objetivo=${minAncho}x$minAlto q=$calidad');
     }
     return res;
   } catch (e) {
     AppLog.error('fotos', 'variante_fallo',
-        d: 'tipo=$tipo causa=excepcion formato=webp '
+        d: 'tipo=$tipo causa=excepcion formato=$formato '
             'objetivo=${minAncho}x$minAlto q=$calidad detalle=$e');
     return null;
   }
@@ -120,21 +122,13 @@ Future<Map<String, String>> _generarVariantesInterno(
     String rutaOriginal, String base) async {
   final variantes = <String, String>{};
 
-  // Thumb
-  final thumbTmp = '$base-thumb.tmp.webp';
-  final thumbFinal = '$base-thumb.webp';
-  final thumbRes = await _comprimirVariante(
-    tipo: 'thumb',
-    rutaOriginal: rutaOriginal,
-    rutaTmp: thumbTmp,
-    minAncho: 200, minAlto: 200, calidad: 65,
-  );
-  if (thumbRes != null) {
-    await File(thumbTmp).rename(thumbFinal);
-    variantes['thumb'] = thumbFinal;
-  }
-
-  // Display
+  // FOTO-IMPL-1 (adjudicación del frente Fotos, §1(a) y §1(e)): UNA
+  // sola variante — la display. La thumb no la pedía ningún lector
+  // de red (verificado mecánicamente en la adjudicación) y la
+  // «original» era la misma foto de 800 px del selector inflada a
+  // 1600: ambas costaban viajes TUS delante de la única variante
+  // que vincula. Las filas legadas thumb/original ya encoladas NO
+  // se tocan: siguen su curso por el pipeline de siempre.
   final displayTmp = '$base-display.tmp.webp';
   final displayFinal = '$base-display.webp';
   final displayRes = await _comprimirVariante(
@@ -146,29 +140,34 @@ Future<Map<String, String>> _generarVariantesInterno(
   if (displayRes != null) {
     await File(displayTmp).rename(displayFinal);
     variantes['display'] = displayFinal;
-  }
-
-  // v1.4.0 (Argón, revisión fotos): la 'original' también se comprime
-  // (máx 1600px, WebP q80): una foto de cámara de 4-8 MB baja a
-  // ~180-350 KB sin pérdida visual apreciable. Si la compresión
-  // falla, fallback a la copia sin comprimir (JPG de cámara).
-  final origWebpTmp = '$base-original.tmp.webp';
-  final origWebpFinal = '$base-original.webp';
-  final origRes = await _comprimirVariante(
-    tipo: 'original',
-    rutaOriginal: rutaOriginal,
-    rutaTmp: origWebpTmp,
-    minAncho: 1600, minAlto: 1600, calidad: 80,
-  );
-  if (origRes != null) {
-    await File(origWebpTmp).rename(origWebpFinal);
-    variantes['original'] = origWebpFinal;
   } else {
-    final origTmp = '$base-original.jpg.tmp';
-    final origFinal = '$base-original.jpg';
-    await File(rutaOriginal).copy(origTmp);
-    await File(origTmp).rename(origFinal);
-    variantes['original'] = origFinal;
+    // Respaldo si el WebP falla (Hydrogen 1.2, adoptado): JPEG de
+    // 800 px q75 — NUNCA la copia cruda de cámara, que era el
+    // respaldo anterior y subía megabytes sin comprimir.
+    final jpgTmp = '$base-display.tmp.jpg';
+    final jpgFinal = '$base-display.jpg';
+    final jpgRes = await _comprimirVariante(
+      tipo: 'display',
+      rutaOriginal: rutaOriginal,
+      rutaTmp: jpgTmp,
+      minAncho: 800, minAlto: 800, calidad: 75,
+      formato: CompressFormat.jpeg,
+    );
+    if (jpgRes != null) {
+      await File(jpgTmp).rename(jpgFinal);
+      variantes['display'] = jpgFinal;
+    } else {
+      // Último respaldo: ni WebP ni JPEG respondieron (p. ej. el
+      // plugin no está disponible). La foto NO se pierde: la
+      // fuente se copia como la propia display. Es el mismo
+      // espíritu del respaldo histórico, pero como 'display'
+      // (la única variante que vincula), no como 'original'.
+      final copiaTmp = '$base-display.jpg.tmp';
+      final copiaFinal = '$base-display.jpg';
+      await File(rutaOriginal).copy(copiaTmp);
+      await File(copiaTmp).rename(copiaFinal);
+      variantes['display'] = copiaFinal;
+    }
   }
 
   return variantes;
@@ -306,8 +305,8 @@ class FotosColaService {
     } catch (_) {}
   }
 
-  /// Genera variantes WebP en background y las encola.
-  /// Si la compresión falla, encola solo el original como fallback.
+  /// Genera la variante display (FOTO-IMPL-1) y la encola.
+  /// Si el WebP falla, el respaldo es un JPEG 800 px q75.
   Future<int> encolarFoto({
     required String opUuid,
     int? clienteId,
@@ -334,9 +333,32 @@ class FotosColaService {
       // ya conste como 'variante_fallo'; esto cubre lo que lance
       // fuera del compresor: renombres, disco lleno…).
       AppLog.error('fotos', 'generacion_fallo', d: '$e');
-      // Fallback: solo el original.
-      final copia = await File(rutaOriginal).copy('$base-original.jpg');
-      variantes = {'original': copia.path};
+      // FOTO-IMPL-1: el respaldo también es la display, como JPEG
+      // 800 px q75 (mismo criterio que el respaldo interno de
+      // _generarVariantesInterno). Antes este catch encolaba la
+      // copia cruda de cámara como 'original'. Si incluso el JPEG
+      // falla, se copia la fuente COMO display: la foto no se
+      // pierde y sigue siendo una sola fila.
+      String? rutaRespaldo;
+      try {
+        final jpgTmp = '$base-display.tmp.jpg';
+        final jpgRes = await _comprimirVariante(
+          tipo: 'display',
+          rutaOriginal: rutaOriginal,
+          rutaTmp: jpgTmp,
+          minAncho: 800, minAlto: 800, calidad: 75,
+          formato: CompressFormat.jpeg,
+        );
+        if (jpgRes != null) {
+          await File(jpgTmp).rename('$base-display.jpg');
+          rutaRespaldo = '$base-display.jpg';
+        }
+      } catch (_) {}
+      if (rutaRespaldo == null) {
+        final copia = await File(rutaOriginal).copy('$base-display.jpg');
+        rutaRespaldo = copia.path;
+      }
+      variantes = {'display': rutaRespaldo};
     }
     // v1.2.9+40 (Gemini): validación defensiva — si variantes está vacío,
     // el for no insertaría nada silenciosamente.
@@ -743,14 +765,33 @@ class FotosColaService {
       // clientes) son sagradas y nunca compiten con fotos por ancho de
       // banda. Se verifica al inicio de CADA iteración (no solo al
       // entrar): si el entrenador registra algo a mitad del lote, el
-      // loop cede la red de inmediato. Incluye 'enviada': el push está
-      // usando la red en este momento.
+      // loop cede la red de inmediato.
+      // FOTO-IMPL-3 (adjudicación §1(d)): el conteo de esta
+      // puerta YA NO incluye las ops en 'enviada'. El criterio
+      // anterior («incluye 'enviada': el push está usando la red
+      // en este momento») era cierto del ciclo compartido, pero
+      // no de la red: 'enviada' se marca SOLO tras la respuesta
+      // de éxito del POST a sync_ops — la fila ya está en el
+      // servidor y lo que espera (aplicación del puente y
+      // confirmación) son sondeos ligeros, no subida del
+      // teléfono. El coste de la prudencia vieja era el medido
+      // en el informe 139: fotos esperando a que el puente
+      // confirmara ops que ya no ocupaban el teléfono.
+      // La guarda que hace segura la corrección: la sonda se
+      // reevalúa al inicio de cada iteración y ANTES DE CADA
+      // CHUNK (debePausarPorCobro en _subirUna); si una
+      // 'enviada' se degrada a 'pendiente' — camino que existe
+      // cuando el servidor resulta no conocerla — la foto
+      // pausa a más tardar en el siguiente chunk: el solape
+      // máximo es 1 chunk (≤128 KB), no una subida entera.
+      // 'pendiente' y 'error' no exenta SIGUEN bloqueando.
       // Las ops 'foto'/'foto_suplemento' se EXCLUYEN del conteo: las
       // genera el propio despachador al vincular variantes; contarlas
       // auto-saboteaba la regla (la propia foto reiniciaba la holgura
       // y bloqueaba la cola para siempre). Tampoco reinician
       // _opsVaciaDesde: no son trabajo transaccional del usuario.
-      final opsPendientes = await LocalDb.instance.countPendingOpsNoFoto();
+      final opsPendientes =
+          await LocalDb.instance.countPendingOpsBloqueantesFoto();
       if (opsPendientes > 0) {
         await _guardarOpsVaciaDesde(null); // vuelve a haber trabajo: la holgura se reinicia
         AppLog.aviso('fotos', 'pausa_qos',
@@ -1042,7 +1083,31 @@ class FotosColaService {
                 'op padre rechazada por el servidor');
             continue;
           }
+          // FOTO-IMPL-3 (adjudicación §1, residuo válido del
+          // Atajo 1 de Neon): RESOLUCIÓN ANTICIPADA de ids.
+          // Hasta ahora, con el padre en ops_queue pero aún no
+          // 'aplicada', la foto se difería a ciegas — la
+          // consulta al servidor (clienteDeOp/suplementoDeOp)
+          // solo ocurría cuando el padre NO estaba en
+          // ops_queue (rama B-17 de arriba). Pero el puente
+          // puede haber aplicado ya la inscripción en el
+          // servidor aunque la confirmación local aún no haya
+          // bajado: si la resolución trae un id, la entidad YA
+          // existe en el servidor y la foto sigue al reclamo
+          // (y _subirUna resuelve los ids por la misma vía)
+          // en vez de esperar otro ciclo. Sin evidencia, manda
+          // el diferimiento de siempre. SP-01 y el Network
+          // Lock quedan intactos: la foto solo avanza cuando
+          // el servidor confirma que la entidad existe.
+          var padreResueltoEnServidor = false;
           if (estadoPadre != 'aplicada') {
+            final rcA =
+                await SyncEngine.instance.clienteDeOp(fotoOpUuid);
+            final rsA =
+                await SyncEngine.instance.suplementoDeOp(fotoOpUuid);
+            padreResueltoEnServidor = rcA.id != null || rsA.id != null;
+          }
+          if (estadoPadre != 'aplicada' && !padreResueltoEnServidor) {
             // 1.39 (fotos-inscripción, T1): el diferimiento
             // de +2 min se mantiene, pero ya NO es eterno:
             // el barrido _vencerCandadosInscripcion, al
@@ -1101,7 +1166,9 @@ class FotosColaService {
             );
             continue;
           }
-          // 'aplicada': la entidad ya existe en el servidor; seguir.
+          // 'aplicada', o resuelta contra el servidor por la
+          // resolución anticipada de FOTO-IMPL-3: la entidad
+          // ya existe en el servidor; seguir.
         }
       } // fin if (fotoOpUuid != null)
       final id = f['id'] as int;
@@ -1114,8 +1181,9 @@ class FotosColaService {
       // original dentro del ciclo, sin tocar su fila (la
       // Regla de Hierro manda sobre la rapidez).
       if (viaInmediata) {
+        // FOTO-IMPL-3: la misma puerta de fotos (sin 'enviada').
         final opsAhora =
-            await LocalDb.instance.countPendingOpsNoFoto();
+            await LocalDb.instance.countPendingOpsBloqueantesFoto();
         if (opsAhora > 0) {
           originalesDiferidasEsteCiclo.add(id);
           AppLog.aviso('fotos', 'original_diferida_qos',
@@ -1753,15 +1821,14 @@ class FotosColaService {
       // (heurística de QoS agnóstica a VPN; sin connectivity_plus).
       // Solo cuenta si la subida fue exitosa: un fallo descalifica al
       // 'original' (red degradada → la variante pesada espera).
-      // 1.28 (M4-A16/R1M4-B10): el offset TUS previo — la
-      // medición «display rápido» solo puede acreditar los
-      // bytes del TRAMO subido en esta pasada; antes
-      // acreditaba el archivo ENTERO aunque TUS reanudara
-      // al 90 % (el tiempo era del tramo, los bytes no).
-      final offsetInicial = int.tryParse(
-              await LocalDb.instance.getMeta(claveTusOffset) ?? '') ??
-          0;
-      final inicioChunk = ahoraHabana();
+      // FOTO-IMPL-2 (adjudicación §1(f), causa C3 del informe
+      // 139): la medición ya NO se cronometra aquí envolviendo
+      // la llamada entera — ese reloj incluía la creación de la
+      // sesión TUS y el HEAD de offset, y una display con RTT
+      // ~1 s nacía «lenta» aunque el PATCH volara. La señal
+      // viene DENTRO del resultado: velocidad medida solo en
+      // los PATCH, con bytes confirmados por Upload-Offset
+      // (la misma señal que alimenta la escalera de chunk).
       final res = await SyncEngine.instance.subirFotoCola(
         opUuid: opUuid,
         tipo: tipo,
@@ -1771,18 +1838,20 @@ class FotosColaService {
         claveTusOffset: claveTusOffset,
         // Argón (sync adaptativa, paso 3): antes de cada chunk,
         // si entró trabajo transaccional, pausar (el cobro manda).
+        // FOTO-IMPL-3: la sonda usa el conteo de la puerta de
+        // fotos (sin 'enviada'); es la guarda de la corrección
+        // de §1(d): si una 'enviada' se degrada a 'pendiente'
+        // a mitad de subida, esta sonda frena la foto en el
+        // siguiente chunk.
         debePausarPorCobro: () async =>
             leasePerdido ||
-            await LocalDb.instance.countPendingOpsNoFoto() > 0,
+            await LocalDb.instance.countPendingOpsBloqueantesFoto() > 0,
       );
-      final finChunk = ahoraHabana();
       if (tipo == 'display' && res.estado != EstadoSubida.pausadaPorQos) {
         // Una pausa no es una muestra de velocidad (ni rápida ni
         // lenta): no toca la medición.
-        final bytesTramo = bytes.length - offsetInicial;
         await _guardarDisplayRapido(res.estado == EstadoSubida.subida &&
-            chunkDisplayRapido(
-                bytesTramo < 0 ? 0 : bytesTramo, inicioChunk, finChunk));
+            chunkDisplayRapidoMedido(res.velocidadPatchBytesPorSeg));
       }
 
       switch (res.estado) {
@@ -2366,6 +2435,110 @@ class FotosColaService {
   }
 
 
+  /// FOTO-IMPL-4: el op_uuid determinista de la op de
+  /// vinculación de una variante (la misma fórmula v5 de
+  /// _vincularEnTransaccion): con él se pregunta a ops_queue
+  /// si el servidor ya APLICÓ el enlace de la foto.
+  static String opFotoDeterminista(String opUuid, String tipo) =>
+      const Uuid().v5('6ba7b811-9dad-11d1-80b4-00c04fd430c8',
+          'foto:$opUuid:$tipo');
+
+  /// FOTO-IMPL-4 (adjudicación §2, Neon D4): estado de
+  /// confirmación de UNA foto, proyectado de lo que ya existe
+  /// en BD (filas de fotos_cola + la op de vinculación en
+  /// ops_queue) — sin funciones nuevas de servidor:
+  /// - 'error': alguna variante cayó en error.
+  /// - 'subiendo': alguna variante está subiendo ahora.
+  /// - 'confirmando': la variante que vincula ya completó
+  ///   (bytes arriba + op encolada, un hecho LOCAL) pero la
+  ///   op 'foto' aún NO consta 'aplicada' en ops_queue.
+  /// - 'en_cola': la foto espera su turno de subida.
+  /// - null: confirmada en el servidor (la op consta
+  ///   'aplicada') o sin filas en la cola (nada que proyectar).
+  Future<String?> estadoConfirmacionFoto(String opUuid) async {
+    final db = await LocalDb.instance.db;
+    final filas = await db.query('fotos_cola',
+        columns: ['tipo', 'estado'],
+        where: 'op_uuid = ?',
+        whereArgs: [opUuid]);
+    if (filas.isEmpty) return null;
+    if (filas.any((f) => f['estado'] == 'error')) return 'error';
+    if (filas.any((f) => f['estado'] == 'subiendo')) {
+      return 'subiendo';
+    }
+    // La variante que vincula: la display; en fotos legadas
+    // monovariante, la que haya completado.
+    Map<String, dynamic>? vinculante;
+    for (final f in filas) {
+      if (f['tipo'] == 'display' && f['estado'] == 'completada') {
+        vinculante = f;
+        break;
+      }
+    }
+    vinculante ??= filas.cast<Map<String, dynamic>?>().firstWhere(
+        (f) => f!['estado'] == 'completada',
+        orElse: () => null);
+    if (vinculante == null) return 'en_cola';
+    final det = opFotoDeterminista(
+        opUuid, vinculante['tipo'] as String? ?? 'display');
+    final ops = await db.query('ops_queue',
+        columns: ['estado'],
+        where: 'op_uuid = ?',
+        whereArgs: [det],
+        limit: 1);
+    if (ops.isNotEmpty && ops.first['estado'] == 'aplicada') {
+      return null;
+    }
+    return 'confirmando';
+  }
+
+  /// FOTO-IMPL-4: de los [opUuids] dados, cuáles tienen su op
+  /// de vinculación (la de la display) ya 'aplicada' en
+  /// ops_queue — la foto consta confirmada en el servidor.
+  /// Lo usa la pantalla Cola para no decir «subida» antes de
+  /// tiempo (estadoConjunto de GrupoFotoCola).
+  Future<Set<String>> fotosConfirmadasEnServidor(
+      Iterable<String> opUuids) async {
+    final db = await LocalDb.instance.db;
+    final out = <String>{};
+    for (final opUuid in opUuids) {
+      if (opUuid.isEmpty) continue;
+      final det = opFotoDeterminista(opUuid, 'display');
+      final ops = await db.query('ops_queue',
+          columns: ['estado'],
+          where: 'op_uuid = ? AND estado = ?',
+          whereArgs: [det, 'aplicada'],
+          limit: 1);
+      if (ops.isNotEmpty) out.add(opUuid);
+    }
+    return out;
+  }
+
+  /// FOTO-IMPL-4: reactiva las filas en 'error' de la foto
+  /// de una entidad (el reintento de la etiqueta «Error ·
+  /// Reintentar» de la ficha): vuelven a 'pendiente' sin
+  /// intentos ni backoff. Devuelve cuántas filas se
+  /// reactivaron.
+  Future<int> reintentarFotoEntidad(
+      {int? clienteId, int? suplementoId}) async {
+    final db = await LocalDb.instance.db;
+    return db.update(
+      'fotos_cola',
+      {
+        'estado': 'pendiente',
+        'intentos': 0,
+        'proximo_intento_en': null,
+        'ultimo_error': null,
+        'worker_id': null,
+        'lease_hasta': null,
+        'actualizado_en': isoHabana(ahoraHabana()),
+      },
+      where: "estado = 'error' AND cliente_id IS ? "
+          'AND suplemento_id IS ?',
+      whereArgs: [clienteId, suplementoId],
+    );
+  }
+
   /// Cuenta fotos pendientes (para el Foreground Service).
   Future<int> contarPendientes() async {
     final db = await LocalDb.instance.db;
@@ -2456,8 +2629,11 @@ class FotosColaService {
     // inmediata — y debe contar aquí: si no, el Foreground
     // Service se apaga tras la 'display' y la original
     // pequeña espera dormida al siguiente ciclo.
+    // FOTO-IMPL-3: contarPendientes decide si hay fotos
+    // reclamables; usa el conteo de la puerta de fotos (sin
+    // 'enviada'), coherente con el reclamo real de procesarCola.
     final opsPendientesNoFoto =
-        await LocalDb.instance.countPendingOpsNoFoto();
+        await LocalDb.instance.countPendingOpsBloqueantesFoto();
     final excepcionPequena = !puedeOriginal && opsPendientesNoFoto == 0
         ? " OR (tamano_bytes > 0 AND tamano_bytes <= 524288)"
         : '';

@@ -58,12 +58,25 @@ bool originalPermitido({
       const Duration(minutes: kHolguraOpsMinutos);
 }
 
+/// FOTO-IMPL-2 (adjudicación §1(f)): ¿la velocidad medida SOLO
+/// en los PATCH de datos acredita «display rápido»? Es la señal
+/// que consume la puerta QoS desde la pieza: la medición ya no
+/// envuelve la llamada entera a subirFotoCola (creación de la
+/// sesión TUS y HEAD de offset incluidos), que era la causa C3
+/// del informe 139. null = sin medición → no rápido
+/// (conservador, como siempre).
+bool chunkDisplayRapidoMedido(double? bytesPorSeg) =>
+    bytesPorSeg != null && bytesPorSeg >= kVelocidadMinBytesPorSeg;
+
 /// ¿El chunk de [bytes] transferido entre [inicio] y [fin] subió rápido?
 /// Rápido = velocidad efectiva >= 128 KB / 5 s (≈25.6 KB/s).
+/// Se conserva para los consumidores que miden un tramo con
+/// reloj propio; la subida de fotos usa ya la señal solo-PATCH
+/// ([chunkDisplayRapidoMedido]).
 bool chunkDisplayRapido(int bytes, DateTime inicio, DateTime fin) {
   final ms = fin.difference(inicio).inMilliseconds;
   if (ms <= 0 || bytes <= 0) return false;
-  return (bytes * 1000 / ms) >= kVelocidadMinBytesPorSeg;
+  return chunkDisplayRapidoMedido(bytes * 1000 / ms);
 }
 
 /// v1.3.4 (veredicto de Argón, Bug A1.3): ¿puede reclamarse la variante

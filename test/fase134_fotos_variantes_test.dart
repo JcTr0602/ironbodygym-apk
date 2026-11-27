@@ -15,12 +15,15 @@
 ///
 ///  1. Causa raíz: el nombre viejo muere en el validador; el nuevo
 ///     (`.tmp.webp`) atraviesa y produce archivo.
-///  2. Generación: encolarFoto encola las 3 variantes WebP, sin
+///  2. Generación: encolarFoto encola la display WebP, sin
 ///     temporales sueltos y con foto_local en la display.
-///     (En la base este test da 1 fila `.jpg`: el A/B del arreglo.)
-///  3. Registro del fallo: un null del plugin y una excepción por
-///     variante quedan asentados en la bitácora (variante_fallo)
-///     con tipo y causa, y el resto de variantes sigue su curso.
+///     (Actualizado por FOTO-IMPL-1: desde la adjudicación del
+///     frente Fotos solo nace la display; thumb y «original» se
+///     dejaron de generar y de subir.)
+///  3. Registro del fallo: un null del plugin y una excepción en
+///     la display quedan asentados en la bitácora (variante_fallo)
+///     con tipo y causa, y el respaldo JPEG 800 q75 sostiene la
+///     única fila.
 library;
 
 import 'dart:convert';
@@ -157,8 +160,8 @@ void main() {
     expect(await File(destino).exists(), isTrue);
   });
 
-  test('generación: encolarFoto encola thumb+display+original WebP',
-      () async {
+  test('generación: encolarFoto encola SOLO la display WebP '
+      '(FOTO-IMPL-1)', () async {
     final db = await _preparar();
     await db.insert('clientes', {
       'id': 5,
@@ -168,20 +171,18 @@ void main() {
     final origen = await fotoOrigen();
     final n = await FotosColaService.instance.encolarFoto(
         opUuid: 'op-134', clienteId: 5, rutaOriginal: origen.path);
-    expect(n, 3, reason: 'las tres variantes nacen');
+    expect(n, 1, reason: 'una sola variante nace: la display');
     final filas = await db.query('fotos_cola',
         where: 'op_uuid = ?', whereArgs: ['op-134']);
-    expect(filas, hasLength(3));
-    final porTipo = {for (final f in filas) f['tipo'] as String: f};
-    expect(porTipo.keys, containsAll(['thumb', 'display', 'original']));
-    for (final tipo in ['thumb', 'display', 'original']) {
-      final ruta = porTipo[tipo]!['ruta_local'] as String;
-      expect(ruta, endsWith('-$tipo.webp'),
-          reason: 'la variante $tipo es WebP de verdad');
-      expect(await File(ruta).exists(), isTrue);
-      expect(porTipo[tipo]!['tamano_bytes'], isNotNull);
-      expect((porTipo[tipo]!['tamano_bytes'] as int), greaterThan(0));
-    }
+    expect(filas, hasLength(1));
+    final fila = filas.single;
+    expect(fila['tipo'], 'display');
+    final ruta = fila['ruta_local'] as String;
+    expect(ruta, endsWith('-display.webp'),
+        reason: 'la display es WebP de verdad');
+    expect(await File(ruta).exists(), isTrue);
+    expect(fila['tamano_bytes'], isNotNull);
+    expect((fila['tamano_bytes'] as int), greaterThan(0));
     // Sin temporales sueltos en el directorio de fotos.
     final fotosDir = Directory('${docs.path}/fotos');
     final nombres =
@@ -196,18 +197,24 @@ void main() {
     expect(data['foto_local'], endsWith('-display.webp'));
   });
 
-  test('registro: el null de una variante queda en bitácora con su '
-      'causa y las demás variantes siguen', () async {
+  test('respaldo: si el WebP de la display devuelve null, nace el '
+      'JPEG 800 q75 y el fallo queda en bitácora (FOTO-IMPL-1)',
+      () async {
     final db = await _preparar();
-    _falloNullEn = '-display.';
+    _falloNullEn = '-display.tmp.webp';
     final origen = await fotoOrigen();
     final n = await FotosColaService.instance.encolarFoto(
         opUuid: 'op-134-null', clienteId: null,
         rutaOriginal: origen.path);
-    expect(n, 2, reason: 'thumb y original nacen; display, no');
+    expect(n, 1, reason: 'solo la display, en su respaldo JPEG');
     final filas = await db.query('fotos_cola',
         where: 'op_uuid = ?', whereArgs: ['op-134-null']);
-    expect(filas.map((f) => f['tipo']), containsAll(['thumb', 'original']));
+    expect(filas, hasLength(1));
+    expect(filas.single['tipo'], 'display');
+    expect(filas.single['ruta_local'] as String,
+        endsWith('-display.jpg'),
+        reason: 'el respaldo es JPEG, no la copia cruda de cámara '
+            'como variante original');
     final fallos = await _esperarFallosVariante(db, 1);
     expect(fallos, isNotEmpty,
         reason: 'el fallo ya no es silencioso: queda asiento');
@@ -216,25 +223,25 @@ void main() {
     expect(detalle, contains('causa=null'));
   });
 
-  test('registro: la excepción de una variante queda en bitácora '
-      'con su causa y no arrastra a las demás', () async {
+  test('respaldo: la excepción del WebP queda en bitácora y el '
+      'JPEG sostiene la display (FOTO-IMPL-1)', () async {
     final db = await _preparar();
-    _falloErrorEn = '-thumb.';
+    _falloErrorEn = '-display.tmp.webp';
     final origen = await fotoOrigen();
     final n = await FotosColaService.instance.encolarFoto(
         opUuid: 'op-134-exc', clienteId: null,
         rutaOriginal: origen.path);
-    expect(n, 2,
-        reason: 'display y original nacen aunque thumb lance: '
-            'antes la excepción de la primera abortaba las tres');
+    expect(n, 1, reason: 'la display nace por el respaldo JPEG');
     final filas = await db.query('fotos_cola',
         where: 'op_uuid = ?', whereArgs: ['op-134-exc']);
-    expect(
-        filas.map((f) => f['tipo']), containsAll(['display', 'original']));
+    expect(filas, hasLength(1));
+    expect(filas.single['tipo'], 'display');
+    expect(filas.single['ruta_local'] as String,
+        endsWith('-display.jpg'));
     final fallos = await _esperarFallosVariante(db, 1);
     expect(fallos, isNotEmpty);
     final detalle = fallos.map((f) => '${f['detalle']}').join(' | ');
-    expect(detalle, contains('tipo=thumb'));
+    expect(detalle, contains('tipo=display'));
     expect(detalle, contains('causa=excepcion'));
   });
 }
