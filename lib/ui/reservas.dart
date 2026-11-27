@@ -139,6 +139,14 @@ class BandejaReservas {
 }
 
 int _entero(dynamic v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+
+/// VIT-NEON-ADJ: texto útil o null — una cadena VACÍA no
+/// vale como nombre (con `??` colaba y la tarjeta salía
+/// con el título en blanco).
+String? _textoNoVacio(dynamic v) {
+  final s = v?.toString().trim() ?? '';
+  return s.isEmpty ? null : s;
+}
 double _doble(dynamic v) =>
     v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
@@ -191,8 +199,8 @@ BandejaReservas construirBandeja(
       // genérico que esconde qué se había reservado. El
       // último recurso conserva el patrón G06-4 (sin ids
       // crudos a pantalla).
-      suplementoNombre: supl?['nombre']?.toString() ??
-          r['suplemento_nombre']?.toString() ??
+      suplementoNombre: _textoNoVacio(supl?['nombre']) ??
+          _textoNoVacio(r['suplemento_nombre']) ??
           'Suplemento sin nombre',
       suplementoEnEspejo: supl != null,
       cantidad: _entero(r['cantidad']),
@@ -332,23 +340,10 @@ Map<int, String> erroresOpsReserva(List<Map<String, dynamic>> ops) {
   return errores;
 }
 
-/// VIT-IMPL-6: motivo legible del rechazo de UNA op
-/// `confirmar_reserva`. El código viaja en el
-/// `resultado_servidor` que el push guardó (JSON con la
-/// clave `error`); sin JSON o sin código conocido, manda
-/// el texto de error de la cola y, en última instancia,
-/// un genérico honesto — nunca el código crudo.
-String motivoConfirmacionRechazada(Map<String, dynamic> op) {
-  var codigo = '';
-  final crudo = op['resultado_servidor'];
-  if (crudo is String && crudo.isNotEmpty) {
-    try {
-      final dec = jsonDecode(crudo);
-      if (dec is Map) codigo = '${dec['error'] ?? ''}'.trim();
-    } catch (_) {
-      // Resultado ilegible: se sigue con el error de la cola.
-    }
-  }
+/// VIT-IMPL-6: el motivo legible de un código de rechazo
+/// de `confirmar_reserva`; null si el código no es de los
+/// conocidos.
+String? _motivoDeCodigoConfirmacion(String codigo) {
   switch (codigo) {
     case 'STOCK_INSUFICIENTE':
       return 'Sin stock al confirmar';
@@ -359,9 +354,86 @@ String motivoConfirmacionRechazada(Map<String, dynamic> op) {
     case 'RESERVA_NO_DISPONIBLE':
       return 'La reserva ya no existe en el servidor';
   }
+  return null;
+}
+
+/// VIT-NEON-ADJ: ¿[texto] tiene forma de CÓDIGO crudo
+/// (MAYÚSCULAS_CON_GUIONES, solo o como cabeza de un
+/// «CODIGO: detalle»)? Un código jamás se pinta tal cual
+/// en la tarjeta.
+bool _pareceCodigoCrudo(String texto) =>
+    RegExp(r'^[A-Z][A-Z0-9_]{2,}(:|$)').hasMatch(texto);
+
+/// VIT-NEON-ADJ: el código de rechazo de UNA op, venga en
+/// el `resultado_servidor` (JSON con `error`) o, si aquel
+/// falta o es ilegible, en el error de la cola. Devuelve
+/// la CABEZA si el valor viene compuesto («CODIGO: …»).
+/// Cadena vacía si no hay código en ninguna parte.
+String codigoDeOpConfirmacion(Map<String, dynamic> op) {
+  final crudo = op['resultado_servidor'];
+  if (crudo is String && crudo.isNotEmpty) {
+    try {
+      final dec = jsonDecode(crudo);
+      if (dec is Map) {
+        final c = '${dec['error'] ?? ''}'.trim();
+        if (c.isNotEmpty) return c.split(':').first.trim();
+      }
+    } catch (_) {
+      // Resultado ilegible: se sigue con el error de la cola.
+    }
+  }
+  final e = '${op['error'] ?? ''}'.trim();
+  // Del error de la cola solo se toma código si TIENE forma
+  // de código; un error humano («timeout») no es un código.
+  return (e.isEmpty || !_pareceCodigoCrudo(e))
+      ? ''
+      : e.split(':').first.trim();
+}
+
+/// VIT-IMPL-6: motivo legible del rechazo de UNA op
+/// `confirmar_reserva`. El código viaja en el
+/// `resultado_servidor` que el push guardó (JSON con la
+/// clave `error`); sin JSON o sin código conocido, manda
+/// el texto de error de la cola y, en última instancia,
+/// un genérico honesto — nunca el código crudo.
+/// VIT-NEON-ADJ: el error de la cola TAMBIÉN pasa por el
+/// mapa de códigos (antes, sin `resultado_servidor`, un
+/// error «STOCK_INSUFICIENTE» de la cola llegaba crudo a
+/// la tarjeta) y un código desconocido jamás se pinta.
+String motivoConfirmacionRechazada(Map<String, dynamic> op) {
+  final codigo = codigoDeOpConfirmacion(op);
+  final porCodigo = _motivoDeCodigoConfirmacion(codigo);
+  if (porCodigo != null) return porCodigo;
+  // Sin código conocido: el error de la cola solo se pinta
+  // si es texto humano; si tiene forma de código (conocido
+  // o no), jamás sale crudo — genérico honesto.
   final detalle = '${op['error'] ?? ''}'.trim();
-  if (detalle.isNotEmpty && detalle != codigo) return detalle;
+  if (detalle.isNotEmpty && !_pareceCodigoCrudo(detalle)) {
+    return detalle;
+  }
   return 'La confirmación no se pudo aplicar';
+}
+
+/// VIT-NEON-ADJ: el CÓDIGO del rechazo por reserva (la
+/// última op `confirmar_reserva` rechazada), para que la
+/// UI decida por código tipado y no comparando el texto
+/// visible del motivo (la precarga de «Rechazar» colgaba
+/// de un string de pantalla).
+Map<int, String> codigosConfirmacionRechazada(
+    List<Map<String, dynamic>> ops) {
+  final codigos = <int, String>{};
+  for (final op in ops) {
+    if ('${op['tipo'] ?? ''}' != 'confirmar_reserva') continue;
+    if ('${op['estado'] ?? ''}' != 'rechazada') continue;
+    try {
+      final payload = jsonDecode(op['payload'] as String) as Map;
+      final rid = _entero(payload['reserva_id']);
+      if (rid > 0) codigos[rid] = codigoDeOpConfirmacion(op);
+    } catch (_) {
+      // Payload ilegible: sin código, como sin motivo.
+    }
+  }
+  return codigos;
 }
 
 /// VIT-IMPL-6: la ÚLTIMA palabra de `confirmar_reserva`
@@ -576,6 +648,11 @@ class _ReservasScreenState extends State<ReservasScreen> {
   // tarjeta lo muestra; antes volvía en silencio al
   // estado normal y el staff no sabía por qué no cuajó).
   Map<int, String> _confirmRechazada = {};
+
+  /// VIT-NEON-ADJ: el código tipado junto al motivo, para
+  /// decidir la precarga de «Rechazar» por código y no por
+  /// el texto visible.
+  Map<int, String> _confirmCodigos = {};
   // 1.36 H-B3 (136-749): refresco en curso (spinner + bloqueo
   // de toques múltiples), hora de la última sincronización
   // buena y búsqueda/filtro de la bandeja.
@@ -641,6 +718,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
       _conOpPendiente = reservasConOpPendiente(ops);
       _erroresOp = erroresOpsReserva(ops);
       _confirmRechazada = confirmacionesRechazadas(opsConfirmar);
+      _confirmCodigos = codigosConfirmacionRechazada(opsConfirmar);
       _errorCarga = null;
       _cargando = false;
     });
@@ -918,10 +996,11 @@ class _ReservasScreenState extends State<ReservasScreen> {
           suplementoNombre: r.suplementoNombre,
           // VIT-IMPL-6: desde el aviso de confirmación sin
           // stock, el motivo sale precargado (editable).
-          notaInicial:
-              _confirmRechazada[r.id] == 'Sin stock al confirmar'
-                  ? 'Sin stock disponible'
-                  : null,
+          // VIT-NEON-ADJ: la decisión cuelga del CÓDIGO
+          // tipado, no del texto visible del motivo.
+          notaInicial: _confirmCodigos[r.id] == 'STOCK_INSUFICIENTE'
+              ? 'Sin stock disponible'
+              : null,
         ),
       );
       if (nota != null && mounted) {
@@ -1822,10 +1901,15 @@ class TarjetaReserva extends StatelessWidget {
             if (solicitada &&
                 motivoConfirmRechazada != null &&
                 errorSync == null &&
-                !bloqueada)
+                !bloqueada &&
+                r.suplementoEnEspejo)
               // VIT-IMPL-6: la confirmación anterior volvió
               // rechazada del servidor: el motivo queda a
               // la vista y «Rechazar» precarga la nota.
+              // VIT-NEON-ADJ: si el producto ya no está en
+              // el espejo, el aviso de «Producto eliminado»
+              // de arriba manda y este sobra (la vía de
+              // confirmar está muerta de todos modos).
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.xs),
                 child: Text(

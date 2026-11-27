@@ -178,6 +178,22 @@ void main() {
       expect(r.suplementoNombre, 'Suplemento sin nombre');
       expect(r.suplementoEnEspejo, isFalse);
     });
+
+    test('VIT-NEON-ADJ: nombre VACÍO en el espejo cae a la '
+        'foto; foto vacía cae al genérico', () {
+      final suplVacio = [
+        {..._suplementos.first, 'nombre': ''},
+      ];
+      final b = construirBandeja([
+        _reserva(1, suplementoNombre: 'Foto Guardada'),
+      ], _clientes, suplVacio);
+      expect(b.solicitadas.single.suplementoNombre, 'Foto Guardada');
+      final b2 = construirBandeja([
+        _reserva(1, suplementoNombre: ''),
+      ], _clientes, suplVacio);
+      expect(b2.solicitadas.single.suplementoNombre,
+          'Suplemento sin nombre');
+    });
   });
 
   group('confirmacionesRechazadas · VIT-IMPL-6', () {
@@ -238,6 +254,51 @@ void main() {
         },
       ]);
       expect(m, isEmpty);
+    });
+
+    test('VIT-NEON-ADJ: sin resultado_servidor, el código '
+        'del error de la cola se traduce (no llega crudo)',
+        () {
+      final m = confirmacionesRechazadas([
+        opConfirmar(5, error: 'STOCK_INSUFICIENTE'),
+        opConfirmar(6, error: 'RESERVA_EXPIRADA'),
+      ]);
+      expect(m[5], 'Sin stock al confirmar');
+      expect(m[6], 'La solicitud venció antes de confirmarse');
+    });
+
+    test('VIT-NEON-ADJ: resultado compuesto «CODIGO: '
+        'detalle» se traduce por la cabeza', () {
+      final m = confirmacionesRechazadas([
+        opConfirmar(5,
+            resultado: jsonEncode(
+                {'error': 'STOCK_INSUFICIENTE: sin unidades'})),
+      ]);
+      expect(m[5], 'Sin stock al confirmar');
+    });
+
+    test('VIT-NEON-ADJ: un código DESCONOCIDO jamás se '
+        'pinta crudo: cae al genérico', () {
+      final m = confirmacionesRechazadas([
+        opConfirmar(5, error: 'CODIGO_RARO_123'),
+        opConfirmar(6,
+            resultado: jsonEncode({'error': 'OTRO_CODIGO'}),
+            error: 'OTRO_CODIGO'),
+      ]);
+      expect(m[5], 'La confirmación no se pudo aplicar');
+      expect(m[6], 'La confirmación no se pudo aplicar');
+    });
+
+    test('VIT-NEON-ADJ: codigosConfirmacionRechazada '
+        'extrae el código tipado de la última rechazada',
+        () {
+      final c = codigosConfirmacionRechazada([
+        opConfirmar(5,
+            resultado: jsonEncode({'error': 'RESERVA_EXPIRADA'})),
+        opConfirmar(5, error: 'STOCK_INSUFICIENTE'),
+        opConfirmar(6, estado: 'aplicada'),
+      ]);
+      expect(c, {5: 'STOCK_INSUFICIENTE'});
     });
   });
 
