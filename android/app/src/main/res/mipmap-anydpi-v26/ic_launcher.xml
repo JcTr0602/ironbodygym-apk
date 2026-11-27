@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Icono adaptive de Gestión (opción B, 2026-11-26): foreground vectorial
+     del rayo (res/drawable/ic_launcher_foreground.xml), ya compuesto en el
+     lienzo 108 con sus márgenes: sin inset. El monochrome reutiliza el
+     mismo vector: el sistema tiñe por su silueta alfa. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
   <background android:drawable="@color/ic_launcher_background"/>
-  <foreground>
-      <inset
-          android:drawable="@drawable/ic_launcher_foreground"
-          android:inset="16%" />
-  </foreground>
+  <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+  <monochrome android:drawable="@drawable/ic_launcher_foreground"/>
 </adaptive-icon>
