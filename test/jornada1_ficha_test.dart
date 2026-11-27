@@ -124,7 +124,14 @@ void main() {
       await jornadaEsperar(tester, find.text('Buscar Jornada Pérez'));
       await toques.tap(tester, find.text('Buscar Jornada Pérez'));
       await tester.pumpAndSettle();
-      await jornadaEsperar(tester, find.text('Editar'));
+      // E3-F (F-A §1.4): Editar es el icono de la
+      // cabecera (AppBar), ya no un botón con texto en
+      // la ficha. Se caza por su icono dentro del
+      // AppBar (byTooltip caza el botón y su Tooltip).
+      final editarCabecera = find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.edit_rounded));
+      await jornadaEsperar(tester, editarCabecera);
       expect(toques.n, 2,
           reason: 'buscador (campo) + fila = 2 interacciones '
               'hasta la ficha (objetivo del guión: ≤3)');
@@ -132,8 +139,8 @@ void main() {
       // Editar en sitio: el botón Editar de la ficha abre un
       // DIÁLOGO con los datos, no un formulario completo.
       final toquesEdicion = ContadorToques();
-      await toquesEdicion.scrollHasta(tester, find.text('Editar'));
-      await toquesEdicion.tap(tester, find.text('Editar'));
+      await toquesEdicion.scrollHasta(tester, editarCabecera);
+      await toquesEdicion.tap(tester, editarCabecera);
       await tester.pumpAndSettle();
       await jornadaEsperar(
           tester, find.text('Teléfono (8 dígitos)'));
@@ -183,8 +190,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
       }
       await tester.pumpAndSettle();
+      // E3-F: el teléfono se lee DOS veces (la línea de
+      // contacto de la cabecera y la fila tocable del
+      // bloque desplegado); el scroll apunta a la
+      // primera — la aserción de abajo ya pide «alguna».
       await tester.scrollUntilVisible(
-          find.textContaining('58998877'), 200,
+          find.textContaining('58998877').first, 200,
           scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       expect(find.textContaining('58998877'), findsWidgets);

@@ -324,8 +324,8 @@ void main() {
       // El Panel del dueño vive en el segmento «App
       // Clientes» de la ficha (la misma ruta que cortesia_136
       // usa para el «Mes de cortesía»).
-      await jornadaEsperar(tester, find.text('App Clientes'));
-      await tester.tap(find.text('App Clientes'));
+      await jornadaEsperar(tester, find.text('App y gestión'));
+      await tester.tap(find.text('App y gestión'));
       await jornadaDrenar(tester, vueltas: 24, ms: 100);
       // 1.38 (G13, ajuste de integración): el Panel del
       // dueño nace PLEGADO en su tarjeta — «Regalar
