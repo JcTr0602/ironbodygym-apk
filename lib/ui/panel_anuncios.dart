@@ -1034,6 +1034,17 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                     value: 'menor',
                     title: Text('Solo versiones anteriores a…'),
                   ),
+                  // ANUNCIOS P-03: «mayor o igual» — si el
+                  // servidor aún no lo acepta, la RPC
+                  // devuelve MODO_VERSION_INVALIDO y el
+                  // editor lo traduce con mensajeErrorAnuncio
+                  // (degradación honesta, sin fingir guardado).
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: 'mayor_o_igual',
+                    title: Text('Esa versión o posteriores'),
+                  ),
                 ],
               ),
             ),

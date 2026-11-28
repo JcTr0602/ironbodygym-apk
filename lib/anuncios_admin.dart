@@ -87,6 +87,10 @@ class AnuncioAdmin {
     return switch (audienciaVersionModo) {
       'exacta' => '$base · solo la versión $audienciaVersion',
       'menor' => '$base · versiones anteriores a $audienciaVersion',
+      // ANUNCIOS P-03: modo «mayor o igual» (el SQL lo
+      // juzga con version_comparar(...) >= 0).
+      'mayor_o_igual' =>
+        '$base · versión $audienciaVersion o posteriores',
       _ => base,
     };
   }
@@ -312,10 +316,13 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
       actualizadoEn: _texto(e['actualizado_en']),
       // VER-6: un modo desconocido (o ausente, en un
       // servidor viejo) se lee como 'todas': sin filtro.
-      audienciaVersionModo:
-          (modoVersion == 'exacta' || modoVersion == 'menor')
-              ? modoVersion
-              : 'todas',
+      audienciaVersionModo: (modoVersion == 'exacta' ||
+              modoVersion == 'menor' ||
+              // ANUNCIOS P-03: el modo nuevo entra en la
+              // lista conocida; sin esto se leía 'todas'.
+              modoVersion == 'mayor_o_igual')
+          ? modoVersion
+          : 'todas',
       audienciaVersion:
           (versionCruda == null || versionCruda.isEmpty)
               ? null
