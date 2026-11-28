@@ -4491,6 +4491,26 @@ class SyncEngine {
         cortadoScope = true;
         _diarioVeredicto(EstadoCorrida.cortada, bajados: bajadosScope);
         _emit(SyncPhase.idle);
+      } on SessionExpired {
+        // SYNC-1 A-08: el alcance NO capturaba la expiración
+        // que VUELA (la de _doPush/_uploadOps o la de los
+        // pulls de incidencias vía _getAuth): caía en el
+        // catch genérico, que la traducía como error
+        // desconocido y — lo grave — nunca llamaba a
+        // _sesionVencida(): la sesión muerta no cerraba la
+        // sesión local ni mandaba al login. La vía de la
+        // bandera _sinSesionEnCorrida cubre la muerte SIN
+        // lanzar (la bajada que vuelve 0/0); esta rama es su
+        // espejo para la que lanza, igual que en run().
+        errorEnCiclo = true;
+        _sesionVencida();
+        await _persistirErrorCorrida(
+            codigo: 'sesion_invalida', pierna: 'sesion');
+        _emit(SyncPhase.idle);
+        _diarioVeredicto(EstadoCorrida.fallida,
+            bajados: bajadosScope,
+            motivo: mensajeSesionInvalida,
+            error: mensajeSesionInvalida);
       } catch (e) {
         errorEnCiclo = true;
         final errSync = await _describeErrorVisible(e);
