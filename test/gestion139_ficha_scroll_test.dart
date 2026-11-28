@@ -116,6 +116,26 @@ Future<void> _sembrarClienteVencido(WidgetTester tester) async {
         'registrado_por': 735772141,
       }, 20 + i);
     }
+    // 1.40 (ADJ-TIPO-01/02): la pestaña «Progreso» se
+    // siembra con historial de medidas (fixture a
+    // escala real): con la métrica Barlow el contenido
+    // sin historial cabía entero a 800 dp y el gesto
+    // no tenía nada que desplazar.
+    for (var i = 0; i < 3; i++) {
+      await LocalDb.instance
+          .upsertMirror('cliente_mediciones', 9000 + i, {
+        'id': 9000 + i,
+        'cliente_id': 501,
+        'fecha': '2026-${(9 + i).toString().padLeft(2, '0')}-15',
+        'peso_kg': 98.0 - i * 1.5,
+        'grasa_pct': 24.0 - i,
+        'pecho_cm': 108 + i,
+        'brazo_cm': 41 + i,
+        'cintura_cm': 100 - i * 2,
+        'cadera_cm': 104,
+        'muslo_cm': 61 + i,
+      }, 40 + i);
+    }
   });
 }
 
@@ -327,10 +347,20 @@ void main() {
       home: const FichaScreen(clienteId: 501),
     ));
     await _drenar(tester);
+    // 1.40 (ADJ-TIPO-01/02): con la métrica Barlow el
+    // formulario es más corto y recrear el desborde
+    // pide un teclado mayor (400 dp); pero con la
+    // cabecera de la ficha DESPLEGADA detrás, ese
+    // teclado también exprime la columna de la ficha
+    // hasta desbordarla. La secuencia de campo se
+    // completa como la haría la mano: primero se baja
+    // en la ficha (la cabecera se pliega a su barra
+    // compacta) y desde ahí se edita.
+    await _arrastrarSubir(tester, find.byType(ListView).first);
     await tester.tap(find.byTooltip('Editar')); // E3-F (F-A): Editar es icono del AppBar
     await _drenar(tester);
     expect(find.text('Editar cliente'), findsOneWidget);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 400);
     await tester.pump();
     await _drenar(tester, vueltas: 4, ms: 50);
     final dialogo = find.byType(AlertDialog);

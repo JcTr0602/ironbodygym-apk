@@ -345,10 +345,19 @@ void main() {
         find.descendant(of: fila79, matching: find.byType(BadgeEstado));
     expect(badge79, findsOneWidget);
     expect(tester.widget<BadgeEstado>(badge79).fecha, _ddmm(porVencer));
-    expect(tester.getSize(badge79).width, lessThan(71),
-        reason: 'la fila medida es la estrecha de verdad: '
-            'con la pastilla, el badge no llega al ancho '
-            'de su segmento fijo');
+    // 1.40 (ADJ-TIPO-01/02): la cota de 71 dp estaba
+    // calibrada con la pastilla «Avisar» medida con el
+    // glifo de reserva (124 dp: exprimía el badge a
+    // 48 dp y su tercer escalón). Con la Barlow real la
+    // pastilla mide sus 79 dp verdaderos y el badge
+    // respira hasta su segundo escalón (frase flexible
+    // + fecha FIJA): la doctrina GC-03 se conserva —
+    // la fecha se lee entera, como segmento fijo que
+    // jamás se recorta — y el badge no desborda.
+    expect(tester.getSize(badge79).width, lessThan(100),
+        reason: 'con la fuente real el badge de la fila '
+            'estrecha queda en su segundo escalón, sin '
+            'desbordar la fila de 328 dp');
     final textos79 =
         find.descendant(of: badge79, matching: find.byType(Text));
     expect(textos79, findsOneWidget);
