@@ -104,6 +104,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   bool get _resolviendoAlguno => _resolviendoIds.isNotEmpty;
   bool _editando = false;
   List<AnuncioAdmin> _anuncios = const [];
+  // ANUNCIOS P-16: filtro del panel (Activos / Histórico)
+  // y guarda de generación de _cargar.
+  bool _verHistorico = false;
+  int _genCarga = 0;
 
   /// 1.32 (Fase 3, Compuerta 3): la copia local pintada
   /// al abrir. [_horaCopia] != null = lo pintado salió
@@ -260,6 +264,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// caso, el comportamiento es el histórico: spinner y
   /// error declarado (error ≠ vacío, jamás).
   Future<void> _cargar({bool desdeArranque = false}) async {
+    // ANUNCIOS P-16 (adjudicación AN-11c): guarda de
+    // generación — si otra carga más nueva ya aterrizó,
+    // esta respuesta vieja se descarta y no la pisa.
+    final gen = ++_genCarga;
     final conCopia = desdeArranque && _horaCopia != null;
     if (conCopia) {
       setState(() => _revalidando = true);
@@ -281,7 +289,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
 
     try {
       final json = await (widget.cargarAnuncios ?? _cargarReal)();
-      if (!mounted) return;
+      if (!mounted || gen != _genCarga) return;
       if (json['ok'] != true) {
         setState(fallo);
         return;
@@ -295,7 +303,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         _horaCopia = null;
       });
     } catch (_) {
-      if (mounted) setState(fallo);
+      if (mounted && gen == _genCarga) setState(fallo);
     }
   }
 
@@ -604,44 +612,93 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         onAccion: _cargar,
       );
     }
+    // ANUNCIOS P-16: el listado se construye con
+    // ListView.builder (antes ListView(children:) armaba
+    // TODAS las tarjetas con su MarkdownBody de golpe) y
+    // el filtro Activos / Histórico separa lo vigente de
+    // lo retirado o expirado.
+    final ahora = ahoraUtcReal();
+    bool esHistorico(AnuncioAdmin a) =>
+        !a.activo || a.estadoEn(ahora) == 'expirado';
+    final visibles = [
+      for (final a in _anuncios)
+        if (esHistorico(a) == _verHistorico) a,
+    ];
     return RefrescoIron(
       onRefresh: _cargar,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
-          // 1.32 (Fase 3): el sello de la copia — solo
-          // mientras lo pintado es la copia sin
-          // revalidar; con el dato fresco desaparece.
-          if (_copiaSinRevalidar && _horaCopia != null) ...[
-            SelloCopiaPublicador(
-              hora: _horaCopia!,
-              actualizando: _revalidando,
-            ),
-            const SizedBox(height: 12),
-          ],
-          const Text(
-            'El anuncio aparece en la pantalla principal '
-            'de la app de Clientes, tal como se ve en cada '
-            'tarjeta. Se guarda en el servidor al momento: '
-            'sin conexión no se puede crear ni cambiar.',
-            style: AppTexto.secundario,
-          ),
-          const SizedBox(height: 12),
-          if (_anuncios.isEmpty)
-            const EstadoVacio(
-              icono: Icons.campaign_rounded,
-              titulo: 'Sin anuncios todavía.',
-              subtitulo: 'Crea el primero con «Nuevo '
-                  'anuncio»: mantenimiento, novedades, '
-                  'avisos del gym.',
-            )
-          else
-            for (final a in _anuncios) ...[
-              _tarjetaAnuncio(a),
-              const SizedBox(height: 12),
-            ],
-          const SizedBox(height: 64),
-        ],
+        itemCount: visibles.length + 2,
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1.32 (Fase 3): el sello de la copia —
+                // solo mientras lo pintado es la copia sin
+                // revalidar; con el dato fresco desaparece.
+                if (_copiaSinRevalidar && _horaCopia != null) ...[
+                  SelloCopiaPublicador(
+                    hora: _horaCopia!,
+                    actualizando: _revalidando,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                const Text(
+                  'El anuncio aparece en la pantalla principal '
+                  'de la app de Clientes, tal como se ve en cada '
+                  'tarjeta. Se guarda en el servidor al momento: '
+                  'sin conexión no se puede crear ni cambiar.',
+                  style: AppTexto.secundario,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Activos'),
+                      selected: !_verHistorico,
+                      onSelected: (_) =>
+                          setState(() => _verHistorico = false),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('Histórico'),
+                      selected: _verHistorico,
+                      onSelected: (_) =>
+                          setState(() => _verHistorico = true),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (visibles.isEmpty)
+                  EstadoVacio(
+                    icono: Icons.campaign_rounded,
+                    titulo: _anuncios.isEmpty
+                        ? 'Sin anuncios todavía.'
+                        : (_verHistorico
+                            ? 'Sin anuncios en el histórico.'
+                            : 'Sin anuncios activos.'),
+                    subtitulo: _anuncios.isEmpty
+                        ? 'Crea el primero con «Nuevo '
+                            'anuncio»: mantenimiento, novedades, '
+                            'avisos del gym.'
+                        : (_verHistorico
+                            ? 'Aquí caen los retirados y los '
+                                'que ya expiraron.'
+                            : 'Los retirados y expirados están '
+                                'en «Histórico».'),
+                  ),
+              ],
+            );
+          }
+          if (i == visibles.length + 1) {
+            return const SizedBox(height: 64);
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _tarjetaAnuncio(visibles[i - 1]),
+          );
+        },
       ),
     );
   }
@@ -994,12 +1051,24 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _busquedaCtrl.text.trim().toLowerCase();
+    // ANUNCIOS P-16: búsqueda insensible a tildes y
+    // mayúsculas (plegarTextoBusqueda en ambos lados).
+    final q = plegarTextoBusqueda(_busquedaCtrl.text.trim());
     final clientesVisibles = q.isEmpty
         ? _clientes
         : _clientes
-            .where((c) => c.nombre.toLowerCase().contains(q))
+            .where((c) =>
+                plegarTextoBusqueda(c.nombre).contains(q))
             .toList();
+    // ANUNCIOS P-16 (adjudicación AN-10.3): destinatarios
+    // fantasma — IDs elegidos que ya no están en la lista
+    // de clientes (eliminados o de prueba): se muestran
+    // como chips eliminables para que el contador y lo
+    // visible coincidan y se puedan desmarcar.
+    final idsEnLista = {for (final c in _clientes) c.id};
+    final fantasmas = (_clientes.isNotEmpty && !_cargandoClientes)
+        ? _elegidos.where((id) => !idsEnLista.contains(id)).toList()
+        : const <int>[];
     return DialogoApp(
       titulo: widget.inicial == null
           ? 'Nuevo anuncio'
@@ -1207,15 +1276,46 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                     ],
                   ),
                 )
-              else
-                // Columna, no ListView: el contenido del
-                // diálogo ya se desplaza con el
-                // SingleChildScrollView exterior y un
-                // viewport shrinkWrap revienta los
-                // intrínsecos del AlertDialog.
+              else ...[
+                // ANUNCIOS P-16: los destinatarios que ya
+                // no están en la lista, como chips
+                // eliminables (antes quedaban contados en
+                // «N clientes elegidos» sin fila visible
+                // ni forma de desmarcarlos).
+                if (fantasmas.isNotEmpty) ...[
+                  const Text(
+                    'Elegidos que ya no están en la lista:',
+                    style: AppTexto.secundario,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final id in fantasmas)
+                        Chip(
+                          label: Text('Cliente #$id'),
+                          onDeleted: () => setState(() {
+                            _elegidos.remove(id);
+                            unawaited(_actualizarAlcance());
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                ],
+                // ANUNCIOS P-16: construcción ACOTADA de
+                // la lista (antes una Column con TODO el
+                // padrón reconstruida por tecla). Un
+                // ListView anidado no puede vivir aquí:
+                // el SingleChildScrollView de DialogoApp
+                // pide intrínsecos y el viewport revienta
+                // el AlertDialog (verificado en test). Se
+                // pintan las primeras 50 coincidencias y
+                // la búsqueda refina el resto.
                 Column(
                   children: [
-                    for (final c in clientesVisibles)
+                    for (final c in clientesVisibles.take(50))
                       CheckboxListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
@@ -1229,8 +1329,16 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                           }
                         }),
                       ),
+                    if (clientesVisibles.length > 50)
+                      Text(
+                        'Y ${clientesVisibles.length - 50} más: '
+                        'escribe en «Buscar cliente» para '
+                        'refinar la lista.',
+                        style: AppTexto.secundario,
+                      ),
                   ],
                 ),
+              ],
             ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

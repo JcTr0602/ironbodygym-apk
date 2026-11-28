@@ -232,6 +232,26 @@ AlcanceAnuncio? parseAlcanceAnuncio(Object? json) {
   );
 }
 
+/// ANUNCIOS P-16: pliega un texto para buscar sin
+/// sensibilidad a tildes ni mayúsculas («José» se
+/// encuentra escribiendo «jose»). Cubre las vocales
+/// acentuadas, la ü y la ñ del padrón.
+String plegarTextoBusqueda(String s) {
+  const mapa = {
+    'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a',
+    'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e',
+    'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i',
+    'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o',
+    'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
+    'ñ': 'n',
+  };
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    b.write(mapa[ch] ?? ch);
+  }
+  return b.toString();
+}
+
 int _enteroPos(Object? v) {
   if (v is num) return v.toInt();
   if (v is String) return int.tryParse(v) ?? 0;
