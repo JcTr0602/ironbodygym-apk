@@ -1023,16 +1023,20 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             style: AppTexto.secundario,
           ),
           Text(_ventanaTexto(a), style: AppTexto.secundario),
-          // ANUNCIOS J-05: conteos agregados, SOLO si el
-          // servidor los expone (sin el SQL, no se pinta
-          // nada: degradación limpia).
-          if (a.vistosClientes != null ||
-              a.vistosInvitados != null ||
-              a.cerrados != null)
+          // ANUNCIOS J-05 (contrato SQL final): conteos
+          // agregados de la revisión actual, del mapa
+          // `acuses` de listar; SOLO si el servidor los
+          // expone (sin el SQL, no se pinta nada:
+          // degradación limpia).
+          if (a.vistoClientes != null ||
+              a.vistoInvitados != null ||
+              a.descartadoClientes != null ||
+              a.descartadoInvitados != null)
             Text(
-              'Visto por ${a.vistosClientes ?? 0} clientes · '
-              '${a.vistosInvitados ?? 0} invitados · '
-              'cerrado por ${a.cerrados ?? 0}',
+              'Visto por ${a.vistoClientes ?? 0} clientes · '
+              '${a.vistoInvitados ?? 0} invitados · '
+              'descartado por '
+              '${(a.descartadoClientes ?? 0) + (a.descartadoInvitados ?? 0)}',
               style: AppTexto.secundario,
             ),
           const SizedBox(height: 6),

@@ -58,9 +58,20 @@ class AnuncioAdmin {
   final String? ctaDestino;
   final String? ctaMensaje;
   final String? imagenPath;
-  final int? vistosClientes;
-  final int? vistosInvitados;
-  final int? cerrados;
+
+  /// RECONCILIA J-04/J-05 (contrato SQL final):
+  /// [publicacionRevision] es la revisión de
+  /// publicación vigente del anuncio; los conteos de
+  /// acuses de ESA revisión bajan en la clave `acuses`
+  /// de admin_anuncios_listar con las claves exactas
+  /// visto_clientes / visto_invitados /
+  /// descartado_clientes / descartado_invitados. Null
+  /// si el servidor no los expone (sin el SQL).
+  final int? publicacionRevision;
+  final int? vistoClientes;
+  final int? vistoInvitados;
+  final int? descartadoClientes;
+  final int? descartadoInvitados;
   final bool traeCamposNuevos;
 
   const AnuncioAdmin({
@@ -84,9 +95,11 @@ class AnuncioAdmin {
     this.ctaDestino,
     this.ctaMensaje,
     this.imagenPath,
-    this.vistosClientes,
-    this.vistosInvitados,
-    this.cerrados,
+    this.publicacionRevision,
+    this.vistoClientes,
+    this.vistoInvitados,
+    this.descartadoClientes,
+    this.descartadoInvitados,
     this.traeCamposNuevos = false,
   });
 
@@ -156,9 +169,11 @@ class AnuncioAdmin {
         ctaDestino: ctaDestino,
         ctaMensaje: ctaMensaje,
         imagenPath: imagenPath,
-        vistosClientes: vistosClientes,
-        vistosInvitados: vistosInvitados,
-        cerrados: cerrados,
+        publicacionRevision: publicacionRevision,
+        vistoClientes: vistoClientes,
+        vistoInvitados: vistoInvitados,
+        descartadoClientes: descartadoClientes,
+        descartadoInvitados: descartadoInvitados,
         traeCamposNuevos: traeCamposNuevos,
       );
 }
@@ -260,9 +275,14 @@ Map<String, dynamic> anuncioAdminAJson(AnuncioAdmin a) => {
         'cta_destino': a.ctaDestino,
         'cta_mensaje': a.ctaMensaje,
         'imagen_path': a.imagenPath,
-        'vistos_clientes': a.vistosClientes,
-        'vistos_invitados': a.vistosInvitados,
-        'cerrados': a.cerrados,
+        if (a.publicacionRevision != null)
+          'publicacion_revision': a.publicacionRevision,
+        'acuses': {
+          'visto_clientes': a.vistoClientes,
+          'visto_invitados': a.vistoInvitados,
+          'descartado_clientes': a.descartadoClientes,
+          'descartado_invitados': a.descartadoInvitados,
+        },
       },
     };
 
@@ -674,10 +694,20 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
       return (v == null || v.isEmpty) ? null : v;
     }
 
-    int? conteoOpcional(String clave, [String? claveCorta]) {
-      final conteos = e['conteos'];
-      final v = e[clave] ??
-          (conteos is Map ? conteos[claveCorta ?? clave] : null);
+    // RECONCILIA J-05: los conteos viven SOLO en el
+    // mapa `acuses` del contrato, con sus 4 claves
+    // exactas; sin el mapa, todos null (sin línea).
+    int? acuseOpcional(String clave) {
+      final acuses = e['acuses'];
+      if (acuses is! Map) return null;
+      final v = acuses[clave];
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v);
+      return null;
+    }
+
+    int? enteroOpcional(String clave) {
+      final v = e[clave];
       if (v is num) return v.toInt();
       if (v is String) return int.tryParse(v);
       return null;
@@ -688,8 +718,8 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
         e.containsKey('cta_tipo') ||
         e.containsKey('imagen_path') ||
         e.containsKey('imagen_url') ||
-        e.containsKey('vistos_clientes') ||
-        e.containsKey('conteos');
+        e.containsKey('publicacion_revision') ||
+        e.containsKey('acuses');
     final categoriaCruda = textoOpcional('categoria');
     out.add(AnuncioAdmin(
       id: id,
@@ -735,11 +765,11 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
       // compatibilidad con copias locales viejas.
       imagenPath:
           textoOpcional('imagen_path') ?? textoOpcional('imagen_url'),
-      vistosClientes:
-          conteoOpcional('vistos_clientes', 'clientes'),
-      vistosInvitados:
-          conteoOpcional('vistos_invitados', 'invitados'),
-      cerrados: conteoOpcional('cerrados'),
+      publicacionRevision: enteroOpcional('publicacion_revision'),
+      vistoClientes: acuseOpcional('visto_clientes'),
+      vistoInvitados: acuseOpcional('visto_invitados'),
+      descartadoClientes: acuseOpcional('descartado_clientes'),
+      descartadoInvitados: acuseOpcional('descartado_invitados'),
       traeCamposNuevos: traeNuevos,
     ));
   }
@@ -771,6 +801,26 @@ String mensajeErrorAnuncio(String? codigo) {
           '4000 caracteres.';
     case 'SIN_DESTINATARIOS':
       return 'Elige al menos un cliente para este anuncio.';
+    case 'CATEGORIA_INVALIDA':
+      // RECONCILIA (contrato SQL final): la categoría
+      // debe ser aviso, oferta o urgente.
+      return 'La categoría elegida no es válida '
+          '(debe ser aviso, oferta o urgente).';
+    case 'CTA_INVALIDO':
+      // El botón no cumple el contrato: texto de 1 a 40
+      // caracteres, web solo https://, WhatsApp un
+      // número de 8 a 15 dígitos y pantalla sin
+      // espacios; o falta alguna de sus tres partes.
+      return 'El botón del anuncio no es válido: revisa '
+          'su texto (1 a 40 caracteres) y su destino '
+          '(web: un enlace https://…; WhatsApp: un '
+          'número de 8 a 15 dígitos).';
+    case 'IMAGEN_INVALIDA':
+      return 'La foto del anuncio no es válida: su '
+          'referencia en el servidor está mal formada.';
+    case 'FILTRO_INVALIDO':
+      return 'El filtro de la lista de anuncios no es '
+          'válido.';
     case 'VENTANA_INVALIDA':
       return 'La fecha «hasta» debe ser posterior a «desde».';
     case 'NO_EXISTE':
