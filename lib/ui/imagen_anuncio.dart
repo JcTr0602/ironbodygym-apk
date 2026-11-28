@@ -2,13 +2,16 @@
 /// compresión con presupuesto estricto (WebP, ≤960 px
 /// de ancho y ≤150 KB) y subida al bucket del sistema.
 ///
-/// ACOPLAMIENTO («espera contrato SQL»): el nombre del
-/// bucket vive en sql/BUCKET_IMAGENES.md del carril SQL,
-/// que aún no existe; [bucketImagenesAnuncios] es el
-/// valor provisional y TODA la subida/borrado pasa por
-/// los adaptadores de este archivo — si la RPC/bucket
-/// no existen, las funciones devuelven null/no hacen
-/// nada y el editor degrada con mensaje honesto.
+/// CONTRATO SQL FINAL (impl_tmp/SQL.md §3 y
+/// sql/08_BUCKET_IMAGENES.md): el bucket público es
+/// `anuncios-imagenes` y lo que viaja a la RPC y se
+/// guarda en la fila es el PATH dentro del bucket
+/// (`anuncio-<id>.webp`), nunca la URL: la URL pública
+/// la construye cada app al pintar. TODA la
+/// subida/borrado pasa por los adaptadores de este
+/// archivo — si el bucket no existe aún, las funciones
+/// devuelven null/no hacen nada y el editor degrada con
+/// mensaje honesto.
 library;
 
 import 'dart:typed_data';
@@ -17,9 +20,24 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Bucket de las imágenes de anuncios («espera
-/// contrato SQL»: sql/BUCKET_IMAGENES.md).
-const bucketImagenesAnuncios = 'anuncios';
+import '../config.dart' show AppConfig;
+
+/// Bucket de las imágenes de anuncios (contrato SQL
+/// final: sql/08_BUCKET_IMAGENES.md).
+const bucketImagenesAnuncios = 'anuncios-imagenes';
+
+/// URL pública de la foto a partir de su path dentro
+/// del bucket (lo que pintan la tarjeta y el editor).
+/// Un valor que ya es URL http(s) se respeta tal cual
+/// (copias locales viejas del panel guardaban la URL).
+String? urlPublicaImagenAnuncioGestion(String? path) {
+  final p = path?.trim() ?? '';
+  if (p.isEmpty) return null;
+  if (p.startsWith('http://') || p.startsWith('https://')) return p;
+  final limpio = p.startsWith('/') ? p.substring(1) : p;
+  return '${AppConfig.supabaseUrl}/storage/v1/object/public/'
+      '$bucketImagenesAnuncios/$limpio';
+}
 
 /// Presupuesto de la foto de un anuncio (J-07a).
 const anchoMaxImagenAnuncio = 960;
@@ -77,8 +95,9 @@ Future<({Uint8List bytes, String ext})?> comprimirImagenAnuncio(
 }
 
 /// Adaptador de subida real: sube al bucket y devuelve
-/// la URL pública; cualquier fallo (bucket inexistente
-/// — «espera contrato SQL» — o sin red) ⇒ null.
+/// el PATH dentro del bucket (contrato SQL final: es
+/// lo que viaja en p_imagen_path); cualquier fallo
+/// (bucket aún no creado o sin red) ⇒ null.
 Future<String?> subirImagenAnuncioReal(
     Uint8List bytes, String ext) async {
   try {
@@ -94,24 +113,26 @@ Future<String?> subirImagenAnuncioReal(
         upsert: true,
       ),
     );
-    return storage.getPublicUrl(nombre);
+    return nombre;
   } catch (_) {
     return null;
   }
 }
 
 /// Al borrar un anuncio con imagen, intenta borrar
-/// también el objeto del bucket (si la URL es de ese
-/// bucket). Los fallos se tragan: el anuncio ya se
-/// borró y un objeto huérfano no bloquea al dueño.
-Future<void> borrarImagenAnuncioReal(String url) async {
+/// también el objeto del bucket. Acepta el path del
+/// contrato o una URL pública vieja (extrae el path).
+/// Los fallos se tragan: el anuncio ya se borró y un
+/// objeto huérfano no bloquea al dueño.
+Future<void> borrarImagenAnuncioReal(String pathOUrl) async {
   try {
+    var ruta = pathOUrl.trim();
     final marca = '/$bucketImagenesAnuncios/';
-    final i = url.indexOf(marca);
-    if (i < 0) return;
-    final ruta = Uri.decodeComponent(url.substring(i + marca.length));
+    final i = ruta.indexOf(marca);
+    if (i >= 0) ruta = ruta.substring(i + marca.length);
+    if (ruta.isEmpty || ruta.contains('://')) return;
     await Supabase.instance.client.storage
         .from(bucketImagenesAnuncios)
-        .remove([ruta]);
+        .remove([Uri.decodeComponent(ruta)]);
   } catch (_) {}
 }

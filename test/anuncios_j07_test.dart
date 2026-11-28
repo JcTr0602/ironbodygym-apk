@@ -50,7 +50,7 @@ void main() {
           'ok': true,
           'anuncios': [
             filaAnuncio(extra: const {
-              'imagen_url': 'https://ejemplo.cu/anuncios/foto.webp',
+              'imagen_path': 'anuncio-9.webp',
             }),
           ],
         },
@@ -60,8 +60,7 @@ void main() {
         },
         borrarAnuncio: (_) async => const {'ok': true},
         buscarClientes: () async => const [],
-        subirImagenAnuncio: (bytes, ext) async =>
-            'https://ejemplo.cu/anuncios/nueva.webp',
+        subirImagenAnuncio: (bytes, ext) async => 'anuncio-nuevo.webp',
       ),
     ));
     await asentarHastaAnuncios(
@@ -90,6 +89,6 @@ void main() {
     expect(find.text('Añadir imagen'), findsOneWidget);
     await tester.tap(find.text('Guardar anuncio'));
     await asentarHastaAnuncios(tester, () => capturado != null);
-    expect(capturado!.imagenUrl, isNull);
+    expect(capturado!.imagenPath, isNull);
   });
 }

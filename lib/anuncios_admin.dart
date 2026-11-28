@@ -40,19 +40,24 @@ class AnuncioAdmin {
   /// valor neutro y nada cambia). [fijado] = el anuncio
   /// fijado arriba (máximo 1); [categoria] =
   /// aviso|oferta|urgente; el botón CTA (J-02) viaja en
-  /// ctaTipo/ctaTexto/ctaDestino/ctaMensaje; [imagenUrl]
-  /// es la foto controlada (J-07); los conteos de J-05
-  /// (vistos/cerrados) van null si el servidor no los
-  /// expone. [traeCamposNuevos] marca que la fila SÍ
-  /// traía alguna de estas claves: solo entonces
-  /// anuncioReflejaGuardado las compara.
+  /// ctaTipo/ctaTexto/ctaDestino/ctaMensaje — ctaTipo en
+  /// el vocabulario del EDITOR ('pantalla'|'whatsapp'|
+  /// 'web'); la traducción al vocabulario del contrato
+  /// SQL ('ruta_interna'|'url_https') vive en la
+  /// frontera (parseo y _guardarReal); [imagenPath] es
+  /// el path de la foto dentro del bucket
+  /// anuncios-imagenes (J-07, clave `imagen_path`); los
+  /// conteos de J-05 (vistos/cerrados) van null si el
+  /// servidor no los expone. [traeCamposNuevos] marca
+  /// que la fila SÍ traía alguna de estas claves: solo
+  /// entonces anuncioReflejaGuardado las compara.
   final bool fijado;
   final String? categoria;
   final String? ctaTipo;
   final String? ctaTexto;
   final String? ctaDestino;
   final String? ctaMensaje;
-  final String? imagenUrl;
+  final String? imagenPath;
   final int? vistosClientes;
   final int? vistosInvitados;
   final int? cerrados;
@@ -78,7 +83,7 @@ class AnuncioAdmin {
     this.ctaTexto,
     this.ctaDestino,
     this.ctaMensaje,
-    this.imagenUrl,
+    this.imagenPath,
     this.vistosClientes,
     this.vistosInvitados,
     this.cerrados,
@@ -150,7 +155,7 @@ class AnuncioAdmin {
         ctaTexto: ctaTexto,
         ctaDestino: ctaDestino,
         ctaMensaje: ctaMensaje,
-        imagenUrl: imagenUrl,
+        imagenPath: imagenPath,
         vistosClientes: vistosClientes,
         vistosInvitados: vistosInvitados,
         cerrados: cerrados,
@@ -193,7 +198,7 @@ class DatosAnuncio {
   final String? ctaTexto;
   final String? ctaDestino;
   final String? ctaMensaje;
-  final String? imagenUrl;
+  final String? imagenPath;
   final bool republicar;
 
   const DatosAnuncio({
@@ -214,7 +219,7 @@ class DatosAnuncio {
     this.ctaTexto,
     this.ctaDestino,
     this.ctaMensaje,
-    this.imagenUrl,
+    this.imagenPath,
     this.republicar = false,
   });
 
@@ -224,7 +229,7 @@ class DatosAnuncio {
       fijado ||
       categoria != null ||
       ctaTipo != null ||
-      imagenUrl != null ||
+      imagenPath != null ||
       republicar;
 }
 
@@ -254,7 +259,7 @@ Map<String, dynamic> anuncioAdminAJson(AnuncioAdmin a) => {
         'cta_texto': a.ctaTexto,
         'cta_destino': a.ctaDestino,
         'cta_mensaje': a.ctaMensaje,
-        'imagen_url': a.imagenUrl,
+        'imagen_path': a.imagenPath,
         'vistos_clientes': a.vistosClientes,
         'vistos_invitados': a.vistosInvitados,
         'cerrados': a.cerrados,
@@ -336,6 +341,39 @@ const rutasCtaAnuncio = [
   'gympedia',
   'suplementos',
 ];
+
+/// ANUNCIOS RECONCILIA (contrato SQL final, §3 J-02):
+/// el vocabulario de cta_tipo del SERVIDOR es
+/// 'ruta_interna'|'whatsapp'|'url_https' (CHECK de la
+/// tabla y validación de admin_anuncio_guardar); el
+/// editor trabaja con 'pantalla'|'whatsapp'|'web'. La
+/// traducción vive SOLO en la frontera: al parsear lo
+/// que baja y al armar lo que sube. Un tipo del
+/// servidor desconocido se conserva tal cual (el
+/// editor lo tratará como inválido al guardar, no se
+/// inventa equivalencia).
+String? ctaTipoEditorDesdeServidor(String? tipo) {
+  switch (tipo) {
+    case 'ruta_interna':
+      return 'pantalla';
+    case 'url_https':
+      return 'web';
+    default:
+      return tipo;
+  }
+}
+
+/// La inversa: tipo del editor → tipo del contrato SQL.
+String? ctaTipoServidorDesdeEditor(String? tipo) {
+  switch (tipo) {
+    case 'pantalla':
+      return 'ruta_interna';
+    case 'web':
+      return 'url_https';
+    default:
+      return tipo;
+  }
+}
 
 /// ANUNCIOS J-02: valida el botón CTA del editor.
 /// Devuelve el mensaje de error o null si está bien (o
@@ -583,7 +621,7 @@ bool anuncioReflejaGuardado({
     if (actual.ctaTipo != enviado.ctaTipo) return false;
     if (actual.ctaTexto != enviado.ctaTexto) return false;
     if (actual.ctaDestino != enviado.ctaDestino) return false;
-    if (actual.imagenUrl != enviado.imagenUrl) return false;
+    if (actual.imagenPath != enviado.imagenPath) return false;
   }
   return _mismaVentana(actual.desde, desdeIsoEnviado) &&
       _mismaVentana(actual.hasta, hastaIsoEnviado);
@@ -644,6 +682,7 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
     final traeNuevos = e.containsKey('fijado') ||
         e.containsKey('categoria') ||
         e.containsKey('cta_tipo') ||
+        e.containsKey('imagen_path') ||
         e.containsKey('imagen_url') ||
         e.containsKey('vistos_clientes') ||
         e.containsKey('conteos');
@@ -683,11 +722,15 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
               categoriaCruda == 'urgente')
           ? categoriaCruda
           : null,
-      ctaTipo: textoOpcional('cta_tipo'),
+      ctaTipo: ctaTipoEditorDesdeServidor(textoOpcional('cta_tipo')),
       ctaTexto: textoOpcional('cta_texto'),
       ctaDestino: textoOpcional('cta_destino'),
       ctaMensaje: textoOpcional('cta_mensaje'),
-      imagenUrl: textoOpcional('imagen_url'),
+      // Contrato SQL final: la clave es imagen_path
+      // (path en el bucket); imagen_url queda como
+      // compatibilidad con copias locales viejas.
+      imagenPath:
+          textoOpcional('imagen_path') ?? textoOpcional('imagen_url'),
       vistosClientes:
           conteoOpcional('vistos_clientes', 'clientes'),
       vistosInvitados:

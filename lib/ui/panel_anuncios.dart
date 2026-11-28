@@ -220,20 +220,29 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               : d.audienciaVersion,
           // ANUNCIOS J-01/J-02/J-04/J-07: parámetros
           // extendidos SOLO si el formulario usa alguna
-          // opción nueva («espera contrato SQL» —
-          // impl_tmp/SQL.md). Con el SQL sin desplegar,
-          // PostgREST no encuentra la función con esa
-          // firma (PGRST202) y se traduce a
+          // opción nueva (contrato SQL final,
+          // impl_tmp/SQL.md §3). Con el SQL sin
+          // desplegar, PostgREST no encuentra la función
+          // con esa firma (PGRST202) y se traduce a
           // SERVIDOR_SIN_SOPORTE en vez de fingir un
-          // fallo de conexión.
+          // fallo de conexión. RECONCILIA: el contrato
+          // usa p_imagen_path (path en el bucket; '' =
+          // limpiar la foto — aquí solo se manda cuando
+          // el formulario trae path, y NULL conserva) y
+          // NO existe p_cta_mensaje: el mensaje
+          // prellenado de WhatsApp que recoge el editor
+          // NO se persiste con este contrato (se queda
+          // fuera del envío; la app de Clientes compone
+          // su propio texto al abrir wa.me). El tipo CTA
+          // viaja en el vocabulario del contrato
+          // (ruta_interna|url_https|whatsapp).
           if (d.usaCamposNuevos) ...{
             'p_fijado': d.fijado,
             'p_categoria': d.categoria,
-            'p_cta_tipo': d.ctaTipo,
+            'p_cta_tipo': ctaTipoServidorDesdeEditor(d.ctaTipo),
             'p_cta_texto': d.ctaTexto,
             'p_cta_destino': d.ctaDestino,
-            'p_cta_mensaje': d.ctaMensaje,
-            'p_imagen_url': d.imagenUrl,
+            'p_imagen_path': d.imagenPath,
             'p_republicar': d.republicar,
           },
         },
@@ -640,9 +649,9 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         // ANUNCIOS J-07: si el anuncio tenía foto, se
         // intenta borrar también el objeto del bucket
         // (el adaptador traga sus propios fallos).
-        if (a.imagenUrl != null) {
+        if (a.imagenPath != null) {
           unawaited((widget.borrarImagenAnuncio ??
-              borrarImagenAnuncioReal)(a.imagenUrl!));
+              borrarImagenAnuncioReal)(a.imagenPath!));
         }
         await _cargar();
       } else {
@@ -686,7 +695,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       ctaTexto: a.ctaTexto,
       ctaDestino: a.ctaDestino,
       ctaMensaje: a.ctaMensaje,
-      imagenUrl: a.imagenUrl,
+      imagenPath: a.imagenPath,
     );
   }
 
@@ -962,8 +971,9 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           // control y enlaces tocables validados.
           CuerpoAnuncioGestion(titulo: null, cuerpoMd: a.cuerpoMd),
           // ANUNCIOS J-07: la foto controlada, en su
-          // hueco fijo de la tarjeta.
-          if (a.imagenUrl != null) ...[
+          // hueco fijo de la tarjeta (la URL se construye
+          // desde el path del bucket).
+          if (a.imagenPath != null) ...[
             const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(AppRadio.md),
@@ -971,7 +981,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                 height: 160,
                 width: double.infinity,
                 child: Image.network(
-                  a.imagenUrl!,
+                  urlPublicaImagenAnuncioGestion(a.imagenPath)!,
                   fit: BoxFit.cover,
                   errorBuilder: (context, error, stack) => Container(
                     color: Theme.of(context)
@@ -1139,9 +1149,10 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // ANUNCIOS J-04: volver a mostrar a quienes ya lo
   // cerraron (apagado por defecto; solo al editar).
   bool _republicar = false;
-  // ANUNCIOS J-07: la foto del anuncio — URL ya subida
-  // (del anuncio editado) o bytes pendientes de subir.
-  String? _imagenUrl;
+  // ANUNCIOS J-07: la foto del anuncio — path dentro
+  // del bucket ya subido (del anuncio editado) o bytes
+  // pendientes de subir.
+  String? _imagenPath;
   Uint8List? _imagenPendiente;
   String _imagenPendienteExt = 'webp';
   // ANUNCIOS J-02: el botón CTA opcional.
@@ -1199,7 +1210,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         text: a?.ctaDestino ?? b?.ctaDestino ?? '');
     _ctaMensajeCtrl = TextEditingController(
         text: a?.ctaMensaje ?? b?.ctaMensaje ?? '');
-    _imagenUrl = a?.imagenUrl ?? b?.imagenUrl;
+    _imagenPath = a?.imagenPath ?? b?.imagenPath;
     _vistaPrevia = false;
     _desde = _habanaDeIso(a?.desde) ?? b?.desdeHabana;
     _hasta = _habanaDeIso(a?.hasta) ?? b?.hastaHabana;
@@ -1298,9 +1309,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       // SQL desplegado el guardado degrada vía
       // usaCamposNuevos/SERVIDOR_SIN_SOPORTE si se activa.
       republicar: _republicar,
-      // ANUNCIOS J-07: la foto (URL ya subida o la que
+      // ANUNCIOS J-07: la foto (path ya subido o el que
       // _enviar acaba de subir).
-      imagenUrl: _imagenUrl,
+      imagenPath: _imagenPath,
     );
   }
 
@@ -1494,11 +1505,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       // silencio.
       if (_imagenPendiente != null) {
         final subir = widget.subirImagen;
-        final url = subir == null
+        final path = subir == null
             ? null
             : await subir(_imagenPendiente!, _imagenPendienteExt);
         if (!mounted) return;
-        if (url == null) {
+        if (path == null) {
           setState(() {
             _guardando = false;
             _error = 'No se pudo subir la imagen del '
@@ -1508,7 +1519,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
           });
           return;
         }
-        _imagenUrl = url;
+        _imagenPath = path;
         _imagenPendiente = null;
       }
       final res = await widget.guardar(_datosDelFormulario());
@@ -2008,7 +2019,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             const Text('Foto del anuncio (opcional)',
                 style: AppTexto.cuerpo),
             const SizedBox(height: 4),
-            if (_imagenPendiente != null || _imagenUrl != null) ...[
+            if (_imagenPendiente != null || _imagenPath != null) ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(AppRadio.md),
                 child: SizedBox(
@@ -2017,7 +2028,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   child: _imagenPendiente != null
                       ? Image.memory(_imagenPendiente!,
                           fit: BoxFit.cover)
-                      : Image.network(_imagenUrl!,
+                      : Image.network(
+                          urlPublicaImagenAnuncioGestion(_imagenPath)!,
                           fit: BoxFit.cover,
                           errorBuilder: (context, error, stack) => Container(
                                 color: Theme.of(context)
@@ -2035,7 +2047,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 child: TextButton(
                   onPressed: () => setState(() {
                     _imagenPendiente = null;
-                    _imagenUrl = null;
+                    _imagenPath = null;
                   }),
                   child: const Text('Quitar imagen'),
                 ),
