@@ -269,6 +269,36 @@ ErrorSync _clasificarErrorSync(Object error,
   // al fallback «desconocido» con datosGuardadosLocalmente en
   // false — la app decía que los datos podían no estar
   // guardados por un simple corte de red.
+  // SYNC-1 A-10: la respuesta CORRUPTA del servidor no es
+  // «sin conexión»: una FormatException de jsonDecode
+  // («Unexpected character», «Unexpected end of input»,
+  // «Unterminated string») significa que el servidor
+  // RESPONDIÓ y su cuerpo no se pudo leer — decir «No hay
+  // conexión a internet» mentía y escondía un problema de
+  // servidor/contrato tras el diagnóstico de red. Rama
+  // propia, transitoria (un reintento puede recibir el
+  // cuerpo íntegro) y con los datos a salvo. OJO: la
+  // FormatException GENÉRICA sigue en el bloque de red de
+  // abajo (GS-08: «invalid port» del portal cautivo es un
+  // fallo de transporte al construir la petición, no un
+  // cuerpo corrupto): esta rama solo caza las firmas de
+  // decodificación JSON.
+  if (raw.contains('formatexception') &&
+      (raw.contains('unexpected character') ||
+          raw.contains('unexpected end of input') ||
+          raw.contains('unterminated string'))) {
+    return ErrorSync(
+      codigo: 'respuesta_invalida',
+      tipo: TipoErrorSync.transitorio,
+      mensaje: 'El servidor respondió con datos que no se '
+          'pudieron leer.',
+      accionTexto: 'Tus datos están guardados en el teléfono. '
+          'Se reintentará solo.',
+      accionBoton: AccionBoton.reintentar,
+      datosGuardadosLocalmente: true,
+      detalleTecnicoOculto: error.toString(),
+    );
+  }
   if (raw.contains('socketexception') ||
       raw.contains('socket') && raw.contains('exception') ||
       raw.contains('failed host lookup') ||
@@ -394,6 +424,21 @@ ErrorSync _clasificarErrorSync(Object error,
         accionBoton: AccionBoton.refrescarTodo,
         datosGuardadosLocalmente: false,
         detalleTecnicoOculto: 'HTTP 409',
+      );
+    }
+    if (httpStatus == 400) {
+      // SYNC-1 A-10: el 400 no tenía rama y caía al
+      // «desconocido» genérico, aunque es el rechazo de
+      // validación canónico de PostgREST (el 422 de abajo
+      // ya se juzgaba así): mismo veredicto que el 422.
+      return ErrorSync(
+        codigo: 'validacion_negocio',
+        tipo: TipoErrorSync.validacion,
+        mensaje: 'Los datos no son válidos.',
+        accionTexto: 'Corrige los campos marcados e inténtalo de nuevo.',
+        accionBoton: AccionBoton.corregir,
+        datosGuardadosLocalmente: false,
+        detalleTecnicoOculto: 'HTTP 400',
       );
     }
     if (httpStatus == 422) {
@@ -793,6 +838,9 @@ const Set<String> codigosErrorSyncConocidos = {
   'validacion_negocio',
   'no_encontrado',
   'desconocido',
+  // SYNC-1 A-10: la respuesta corrupta del servidor, con
+  // su causa corta en _causaCortaErrorSync.
+  'respuesta_invalida',
   // De desenlace de corrida (los fija el motor, no salen de
   // una excepción suelta).
   'sesion_invalida',
@@ -885,6 +933,9 @@ String _causaCortaErrorSync(String codigo, {bool? hayInternet}) {
       return 'no se encontró esta información en el servidor';
     case 'validacion_negocio':
       return 'los datos no son válidos';
+    case 'respuesta_invalida':
+      return 'el servidor respondió con datos que no se '
+          'pudieron leer';
     case 'desfase_servidor':
       return 'hay información nueva del servidor por descargar';
     case 'foto_subida_fallida':

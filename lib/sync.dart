@@ -4792,6 +4792,24 @@ class SyncEngine {
         _diarioVeredicto(EstadoCorrida.cortada,
             subidos: subidos, bajados: bajados);
         return;
+      } on SessionExpired {
+        // SYNC-1 A-10: la propagación al llamador se conserva
+        // (WorkManager reintenta: «COMO ANTES»), pero el error
+        // de la corrida SÍ se persiste antes de relanzar —
+        // hasta hoy esta vía no dejaba rastro en el registro
+        // y la píldora/héroe no veían la sesión muerta que el
+        // push horario acababa de sufrir.
+        await _persistirErrorCorrida(
+            codigo: 'sesion_invalida', pierna: 'sesion');
+        rethrow;
+      } catch (e) {
+        // SYNC-1 A-10: ídem para el fallo genérico de la
+        // subida: persistir su código (pierna 'subida') y
+        // relanzar sin cambiar la propagación de siempre.
+        await _persistirErrorCorrida(
+            codigo: (await _describeErrorVisible(e)).codigo,
+            pierna: 'subida');
+        rethrow;
       }
       // v1.0.17: pull silencioso tras el push para actualizar el watermark.
       // Sin esto, el server_seq avanza por las ops propias y el banner
