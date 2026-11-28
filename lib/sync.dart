@@ -3893,7 +3893,23 @@ class SyncEngine {
           // en movimiento: divergencias falsas y re-descargas
           // caras). Dentro del ciclo, el espejo está quieto y el
           // latido mantiene el lock vivo; es 1 vez al día.
-          await manifiestoDiarioSiToca();
+          // SYNC-1 B-01: pero NO en el arranque ni en la sync
+          // manual interactiva (forzar): la pasada completa
+          // son 44 tablas × 8 buckets = 352 POST a la RPC
+          // dentro del candado, y en esas dos vías el usuario
+          // está ESPERANDO el ciclo (el arranque con su
+          // presupuesto de 60 s lo quemaba entero en hashes).
+          // La diaria sigue corriendo en los run() ordinarios
+          // (el ciclo programado/de fondo), y la vía bajo
+          // demanda queda viva en comprobarManifiestoAhora
+          // (Salud/Reparar). Compromiso asumido: si un
+          // teléfono solo sincronizara a mano, la diaria se
+          // retrasa hasta su próximo ciclo ordinario — la
+          // semanal forzada de verificarManifiesto y el
+          // botón de Salud cubren ese hueco.
+          if (!esArranque && !forzar) {
+            await manifiestoDiarioSiToca();
+          }
           _diarioVeredicto(EstadoCorrida.completa,
               subidos: subidos, bajados: bajados);
         } else if (completo) {
