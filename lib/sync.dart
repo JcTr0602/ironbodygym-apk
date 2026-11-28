@@ -12781,7 +12781,20 @@ class SyncEngine {
               okChunk = true;
             }
           } else if (r.statusCode == 401) {
-            throw SessionExpired();
+            // SYNC-1 A-01 (auditoría Neon 4, CONFIRMADA): un 401
+            // que DEVUELVE _patchAuth es, por construcción de
+            // _reqAuth, el caso «sin refresco posible»
+            // (tokenTras401 null): _reqAuth lo devuelve tal cual
+            // a propósito y el cierre de sesión real lo decide
+            // SOLO él (lanza SessionExpired cuando el refresco
+            // funcionó y el reintento da 401; esa excepción se
+            // propaga por el catch de abajo vía rethrow).
+            // Convertir este 401 en SessionExpired expulsaba al
+            // login en mitad del turno cuando el refresco fallaba
+            // por RED, no por sesión muerta. Aquí: foto
+            // reintentable con las claves TUS conservadas; el
+            // próximo ciclo reanuda la subida.
+            return false;
           } else if (r.statusCode == 404 || r.statusCode == 410) {
             // v1.3.1 (Argón r2): limpiar también claveTusPath para no
             // dejar estado huérfano.
