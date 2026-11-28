@@ -706,7 +706,17 @@ class FotosColaService {
           await LocalDb.instance.getMeta('fotos_ultima_limpieza');
       final ultimaVez = ultima == null ? null : DateTime.tryParse(ultima);
       if (ultimaVez == null ||
-          ahoraHabana().difference(ultimaVez) >
+          // SYNC-1 A-09: la resta va contra el reloj UTC real.
+          // ultimaVez se parsea de un isoHabana CON offset
+          // (instante exacto); ahoraHabana() es un DateTime
+          // naive con los campos de pared de La Habana, y su
+          // instante solo coincide con el real si el teléfono
+          // está en la zona de La Habana — fuera de ella la
+          // ventana de 24 h se movía con la diferencia de
+          // zona (hasta ±5 h). Precedente en este archivo:
+          // la edad del padre de _descartarHuerfana usa
+          // ahoraUtcReal().difference(...).
+          ahoraUtcReal().difference(ultimaVez) >
               const Duration(hours: 24)) {
         await limpiarHuerfanos();
         await LocalDb.instance
@@ -1052,7 +1062,9 @@ class FotosColaService {
             // trata como JOVEN (se difiere): ante la ausencia
             // se falla al lado seguro, como B-20.
             final joven = creada == null ||
-                ahoraHabana().difference(creada) <
+                // SYNC-1 A-09: instante real contra instante
+                // parseado (ver la nota en procesarCola).
+                ahoraUtcReal().difference(creada) <
                     const Duration(hours: 24);
             final hayCerteza = rc.ok && rs.ok;
             if (hayCerteza && !joven) {
@@ -1400,7 +1412,8 @@ class FotosColaService {
           final creadaEn =
               DateTime.tryParse('${fFresco['creado_en'] ?? ''}');
           if (creadaEn != null &&
-              ahoraHabana().difference(creadaEn) >
+              // SYNC-1 A-09: instante real (ver procesarCola).
+              ahoraUtcReal().difference(creadaEn) >
                   const Duration(hours: 24)) {
             final aError = await db.update(
               'fotos_cola',
@@ -2015,7 +2028,8 @@ class FotosColaService {
             DateTime.tryParse('${fila['o_creada'] ?? ''}') ??
                 DateTime.tryParse('${fila['f_creada'] ?? ''}');
         if (creada == null ||
-            ahoraHabana().difference(creada) <=
+            // SYNC-1 A-09: instante real (ver procesarCola).
+            ahoraUtcReal().difference(creada) <=
                 const Duration(hours: 24)) {
           continue;
         }
