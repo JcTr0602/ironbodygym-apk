@@ -25,7 +25,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:sqflite/sqflite.dart';
@@ -327,6 +326,15 @@ class SyncStatus {
   final String? avisoSyncCorto;
   final DateTime? avisoSyncTs;
 
+  /// SYNC-1 B-06 (pata 3): el CÓDIGO del error de corrida
+  /// persistido del que nació [avisoSyncCorto] (null si el
+  /// aviso vino del semáforo de bajada o de un legado sin
+  /// código). Sin él, los consumidores solo veían la frase
+  /// y pintaban TODO aviso como error — también
+  /// `presupuesto_agotado`, que es una parada por
+  /// presupuesto (ámbar de atención), no un fallo.
+  final String? avisoSyncCodigo;
+
   /// 1.36 (136-142, E-01/C-3): trabajo vivo FUERA de la cola
   /// de subida al calcular esta foto (ops en revisión o
   /// rechazadas sin reconocer, fotos pendientes/en error,
@@ -374,7 +382,8 @@ class SyncStatus {
       this.tablaAtrasada,
       this.tablaSinVerificar,
       this.avisoSyncCorto,
-      this.avisoSyncTs});
+      this.avisoSyncTs,
+      this.avisoSyncCodigo});
 
   /// v1.2.5 (D11): frase en lenguaje humano según las 3 dimensiones.
   ///
@@ -1156,7 +1165,7 @@ class LoteAdaptativo {
 /// Argón (sync adaptativa, paso 4, 2026-10-27): escalera de tamaño
 /// de página para el pull, análoga a [LoteAdaptativo]. Arranca en
 /// 100 (el piso histórico seguro); una página rápida (≥ 8 KB en
-/// < 1,5 s, incluyendo TTFB) sube al siguiente nivel (100 → 250 →
+/// < 3 s, incluyendo TTFB) sube al siguiente nivel (100 → 250 →
 /// 500); cualquier fallo (timeout, error de socket, 429, 5xx)
 /// vuelve a 100. Una página lenta o pequeña NO baja ni sube: se
 /// queda. La medición usa r.body.length (caracteres tras
@@ -1167,7 +1176,13 @@ class EscaleraPaginas {
   static const int intermedio = 250;
   static const int maximo = 500;
   static const int minBytesParaMedir = 8000;
-  static const int maxMsRapida = 1500;
+  // SYNC-1 B-07: el techo de «rápida» sube de 1,5 s a 3 s:
+  // en la red real del campo (3G cubano) una página sana
+  // aterriza a menudo entre 1,5 y 3 s, y con el techo viejo
+  // la escalera no subía NUNCA — cada pull entero caminaba
+  // a 100 filas por página. La caída ante fallo sigue
+  // siendo al piso (100) a la primera.
+  static const int maxMsRapida = 3000;
 
   int _limite = inicial;
   int get limite => _limite;
@@ -1957,7 +1972,21 @@ class SyncEngine {
   /// expire para existir.
   Future<void> Function()? onArrancarSegundoPlano;
 
+  /// SYNC-1 A-05 (pata c): aviso de éxito pedido DENTRO de
+  /// un ciclo que aún no soltó el candado. El gancho
+  /// (main.dart: confirmar conversiones + copia automática)
+  /// no puede correr dentro: la copia en frío toma el candado
+  /// de BD con reintentos de ~15 s contra el ciclo que aún lo
+  /// retiene — su propia documentación lo prohíbe. Se anota
+  /// y el finally de _conLock lo dispara al soltar, una sola
+  /// vez aunque el ciclo lo pida varias.
+  bool _avisoExitoPendienteAlSoltar = false;
+
   void _avisarSyncExitoso() {
+    if (_running) {
+      _avisoExitoPendienteAlSoltar = true;
+      return;
+    }
     final g = onSyncExitoso;
     if (g == null) return;
     unawaited(() async {
@@ -1965,6 +1994,14 @@ class SyncEngine {
         await g();
       } catch (_) {}
     }());
+  }
+
+  /// Lo invoca el finally de [_conLock] con el candado YA
+  /// liberado y `_running` ya en false.
+  void _dispararAvisoExitoPendiente() {
+    if (!_avisoExitoPendienteAlSoltar) return;
+    _avisoExitoPendienteAlSoltar = false;
+    _avisarSyncExitoso();
   }
 
   final _auth = AuthService();
@@ -2104,6 +2141,11 @@ class SyncEngine {
   /// el pull/run de siempre barre las 'enviada' que queden.
   Timer? _timerBarridoDiferido1;
   Timer? _timerBarridoDiferido2;
+  // SYNC-1 B-03: temporizadores del sondeo diferido de
+  // confirmación de fotos (los de FOTO-IMPL-3, antes
+  // síncronos dentro de _doPush).
+  Timer? _timerSondeoFoto1;
+  Timer? _timerSondeoFoto2;
 
   /// Duraciones de los barridos diferidos de E-2 (adjudicación:
   /// dos barridos, 25 s y 65 s — con el puente actual, uno solo
@@ -2194,7 +2236,25 @@ class SyncEngine {
   /// reintento sigue dando 401 se declara la sesión vencida. Si el
   /// refresh falla (p. ej. sin internet), se devuelve la respuesta
   /// original: un fallo de red nunca expulsa al login.
+  /// SYNC-1 B-06 (pata 2): TODA petición autenticada del
+  /// motor pasa por aquí y deja constancia de línea en
+  /// [_enLineaUltimaPeticion]: cualquier respuesta HTTP (del
+  /// estado que sea) prueba que el servidor respondió; solo
+  /// la excepción de transporte prueba corte. SessionExpired
+  /// nace de un 401 RECIBIDO: es línea, no corte.
   Future<http.Response> _reqAuth(
+      Future<http.Response> Function(String token) hacer) async {
+    try {
+      final r = await _reqAuthInterno(hacer);
+      _enLineaUltimaPeticion = true;
+      return r;
+    } catch (e) {
+      _enLineaUltimaPeticion = e is SessionExpired;
+      rethrow;
+    }
+  }
+
+  Future<http.Response> _reqAuthInterno(
       Future<http.Response> Function(String token) hacer) async {
     final tokenInicial = _auth.session?.accessToken ?? '';
     var r = await hacer(tokenInicial);
@@ -2559,7 +2619,9 @@ class SyncEngine {
     // línea queda null («sin verificar»), no un true fingido.
     bool? enLinea;
     try {
-      enLinea = await _hayInternet();
+      // SYNC-1 B-06 (pata 2): la evidencia de la última
+      // petición manda; el lookup solo se paga una vez.
+      enLinea = await _enLineaParaFoto();
     } catch (_) {}
     DateTime? guardado;
     DateTime? sincronizado;
@@ -2580,10 +2642,15 @@ class SyncEngine {
     // corrida fallida de verdad.
     String? avisoCortoObs;
     DateTime? avisoTsObs;
+    // SYNC-1 B-06 (pata 3): el código viaja con la frase
+    // para que el consumidor distinga una parada por
+    // presupuesto (ámbar) de un fallo (rojo).
+    String? avisoCodigoObs;
     try {
       final codPersistido = await _db.getMeta('last_sync_error');
       if (codPersistido != null && codPersistido.isNotEmpty) {
         if (esCodigoErrorSync(codPersistido)) {
+          avisoCodigoObs = codPersistido;
           final piernaPersistida =
               await _db.getMeta('last_sync_error_pierna') ?? '';
           avisoCortoObs = textoCortoErrorCorrida(
@@ -2629,7 +2696,8 @@ class SyncEngine {
         tablaAtrasada: atrasadaObs,
         tablaSinVerificar: sinVerificarObs,
         avisoSyncCorto: avisoCortoObs,
-        avisoSyncTs: avisoTsObs);
+        avisoSyncTs: avisoTsObs,
+        avisoSyncCodigo: avisoCodigoObs);
   }
 
   /// 1.28 (M1-B5): cálculo de foto en curso, compartido por
@@ -2695,6 +2763,28 @@ class SyncEngine {
       await _db.setMeta(
           'ultimo_sincronizado', isoHabana(ahoraHabana()));
     } catch (_) {}
+  }
+
+  /// SYNC-1 B-06 (pata 2): la línea según la ÚLTIMA petición
+  /// real del motor (la alimenta [_reqAuth]): true si el
+  /// servidor respondió, false si la petición cayó por
+  /// transporte. null = en esta sesión de la app aún no se
+  /// ha hecho ninguna petición.
+  bool? _enLineaUltimaPeticion;
+
+  /// La línea para la foto del estado: si el motor ya habló
+  /// con el servidor en esta sesión, ESA es la evidencia —
+  /// fresca y gratis. El lookup DNS de [_hayInternet]
+  /// (hasta 5 s) solo se paga UNA vez, antes de la primera
+  /// petición, y su resultado se memoiza en el mismo campo.
+  /// Antes CADA emisión de foto pagaba el lookup: con
+  /// emisiones en ráfaga la UI respiraba a golpes de DNS.
+  Future<bool?> _enLineaParaFoto() async {
+    final memo = _enLineaUltimaPeticion;
+    if (memo != null) return memo;
+    final r = await _hayInternet();
+    _enLineaUltimaPeticion = r;
+    return r;
   }
 
   /// Verifica si hay internet real resolviendo un dominio confiable.
@@ -3532,6 +3622,29 @@ class SyncEngine {
   /// devolvía solo las reactivadas y tragaba el «no corrió» del
   /// lock: la UI rellenaba el hueco con contadores meta viejos y
   /// anunciaba «Todo estaba al día» sin haber sincronizado.
+  /// SYNC-1 B-02: sonda de SOLO LECTURA del lock de SQLite
+  /// entre isolates: true si la meta `sync_lock` trae un
+  /// sello vigente (la misma regla de adquirirSyncLock:
+  /// menos de [LocalDb.syncLockTimeoutMs] de edad y no más
+  /// de esa ventana en el futuro). La usa la espera del
+  /// run(forzar) para no rebotar contra un ciclo del
+  /// Foreground Service que está a punto de soltar. Un
+  /// error de lectura se lee como «no ocupado»: la espera
+  /// es una cortesía, no una compuerta.
+  Future<bool> _syncLockOcupadoPorOtro() async {
+    try {
+      final v = await _db.getMeta('sync_lock');
+      if (v == null || v.isEmpty) return false;
+      final ts = int.tryParse(v.split(':').first);
+      if (ts == null) return false;
+      final ahora = ahoraUtcReal().millisecondsSinceEpoch;
+      return ahora - ts < LocalDb.syncLockTimeoutMs &&
+          ts - ahora <= LocalDb.syncLockTimeoutMs;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<SyncResultado> run({
     bool forzar = false,
     void Function(SyncProgress)? onProgreso,
@@ -3577,9 +3690,18 @@ class SyncEngine {
     final cortePull = corteArranque ?? corteManual;
     var corteAgotadoCorrida = false;
     // v1.3.1 (E1): si es manual y hay un ciclo en curso, esperar hasta 30s.
+    // SYNC-1 B-02: la espera mira TAMBIÉN el lock de SQLite:
+    // _running es una bandera EN RAM de ESTE isolate — un
+    // ciclo del Foreground Service (otro isolate) la dejaba
+    // en false y el «Sincronizar ahora» entraba directo a
+    // _conLock, rebotaba «en curso» y el usuario se quedaba
+    // sin su sync aunque el otro ciclo terminara a los dos
+    // segundos. La sonda lee la meta sync_lock (la misma
+    // vigencia de 3 min de adquirirSyncLock), sin tocarla.
     if (forzar) {
       var espera = 0;
-      while (_running && espera < 30) {
+      while (espera < 30 &&
+          (_running || await _syncLockOcupadoPorOtro())) {
         await Future.delayed(const Duration(seconds: 1));
         espera++;
       }
@@ -3871,7 +3993,23 @@ class SyncEngine {
           // en movimiento: divergencias falsas y re-descargas
           // caras). Dentro del ciclo, el espejo está quieto y el
           // latido mantiene el lock vivo; es 1 vez al día.
-          await manifiestoDiarioSiToca();
+          // SYNC-1 B-01: pero NO en el arranque ni en la sync
+          // manual interactiva (forzar): la pasada completa
+          // son 44 tablas × 8 buckets = 352 POST a la RPC
+          // dentro del candado, y en esas dos vías el usuario
+          // está ESPERANDO el ciclo (el arranque con su
+          // presupuesto de 60 s lo quemaba entero en hashes).
+          // La diaria sigue corriendo en los run() ordinarios
+          // (el ciclo programado/de fondo), y la vía bajo
+          // demanda queda viva en comprobarManifiestoAhora
+          // (Salud/Reparar). Compromiso asumido: si un
+          // teléfono solo sincronizara a mano, la diaria se
+          // retrasa hasta su próximo ciclo ordinario — la
+          // semanal forzada de verificarManifiesto y el
+          // botón de Salud cubren ese hueco.
+          if (!esArranque && !forzar) {
+            await manifiestoDiarioSiToca();
+          }
           _diarioVeredicto(EstadoCorrida.completa,
               subidos: subidos, bajados: bajados);
         } else if (completo) {
@@ -3902,16 +4040,32 @@ class SyncEngine {
           // B-8: el fallo es de la SUBIDA de ops ya encoladas:
           // los datos están guardados en el teléfono por
           // construcción — se declara la persistencia real.
+          // SYNC-1 A-05 (pata a): se emite el error YA
+          // clasificado (errPushSync, el ErrorSync de la
+          // descripción del push): antes se RE-traducía el
+          // mensaje humano (errPush es descPush.mensaje, un
+          // texto ya traducido) y la fase de error podía decir
+          // otra cosa que el registro persistido de arriba,
+          // como si fueran dos fallos distintos. La traducción
+          // queda solo de respaldo para el caso sin clasificar.
           _emit(SyncPhase.error,
-              error: traducirErrorSync(errPush,
-                  persistenciaConfirmada: true));
+              error: errPushSync ??
+                  traducirErrorSync(errPush,
+                      persistenciaConfirmada: true));
           errorCorrida = errPush;
           _diarioVeredicto(EstadoCorrida.fallida,
               subidos: subidos,
               bajados: bajados,
               motivo: errPush,
               error: errPush);
-          return;
+          // SYNC-1 A-05 (pata b): ya NO hay return temprano —
+          // como el catch genérico, el error se deja ver 2 s y
+          // la corrida cae a la cola común de abajo (idle con
+          // resumen, pull protegido y refresco sin-escritura).
+          // El return saltaba los tres: un rechazo que pedía
+          // pull protegido en una corrida con la subida rota
+          // no se pisaba hasta el ciclo siguiente.
+          await Future.delayed(const Duration(seconds: 2));
         } else if (errPull != null) {
           await _persistirErrorCorrida(
               codigo: errPullSync?.codigo ?? 'desconocido',
@@ -4453,6 +4607,26 @@ class SyncEngine {
         cortadoScope = true;
         _diarioVeredicto(EstadoCorrida.cortada, bajados: bajadosScope);
         _emit(SyncPhase.idle);
+      } on SessionExpired {
+        // SYNC-1 A-08: el alcance NO capturaba la expiración
+        // que VUELA (la de _doPush/_uploadOps o la de los
+        // pulls de incidencias vía _getAuth): caía en el
+        // catch genérico, que la traducía como error
+        // desconocido y — lo grave — nunca llamaba a
+        // _sesionVencida(): la sesión muerta no cerraba la
+        // sesión local ni mandaba al login. La vía de la
+        // bandera _sinSesionEnCorrida cubre la muerte SIN
+        // lanzar (la bajada que vuelve 0/0); esta rama es su
+        // espejo para la que lanza, igual que en run().
+        errorEnCiclo = true;
+        _sesionVencida();
+        await _persistirErrorCorrida(
+            codigo: 'sesion_invalida', pierna: 'sesion');
+        _emit(SyncPhase.idle);
+        _diarioVeredicto(EstadoCorrida.fallida,
+            bajados: bajadosScope,
+            motivo: mensajeSesionInvalida,
+            error: mensajeSesionInvalida);
       } catch (e) {
         errorEnCiclo = true;
         final errSync = await _describeErrorVisible(e);
@@ -4627,6 +4801,11 @@ class SyncEngine {
       // en segundo plano que rebotó contra ESTA corrida se
       // re-dispara (a 200 ms) como corrida independiente.
       _consumirPushPendienteTrasLock();
+      // SYNC-1 A-05 (pata c): el aviso de éxito que el ciclo
+      // pidió dentro del candado sale AHORA, ya liberado —
+      // el gancho (conversiones + copia automática) jamás
+      // corre reteniendo el sync_lock.
+      _dispararAvisoExitoPendiente();
     }
   }
 
@@ -4729,6 +4908,24 @@ class SyncEngine {
         _diarioVeredicto(EstadoCorrida.cortada,
             subidos: subidos, bajados: bajados);
         return;
+      } on SessionExpired {
+        // SYNC-1 A-10: la propagación al llamador se conserva
+        // (WorkManager reintenta: «COMO ANTES»), pero el error
+        // de la corrida SÍ se persiste antes de relanzar —
+        // hasta hoy esta vía no dejaba rastro en el registro
+        // y la píldora/héroe no veían la sesión muerta que el
+        // push horario acababa de sufrir.
+        await _persistirErrorCorrida(
+            codigo: 'sesion_invalida', pierna: 'sesion');
+        rethrow;
+      } catch (e) {
+        // SYNC-1 A-10: ídem para el fallo genérico de la
+        // subida: persistir su código (pierna 'subida') y
+        // relanzar sin cambiar la propagación de siempre.
+        await _persistirErrorCorrida(
+            codigo: (await _describeErrorVisible(e)).codigo,
+            pierna: 'subida');
+        rethrow;
       }
       // v1.0.17: pull silencioso tras el push para actualizar el watermark.
       // Sin esto, el server_seq avanza por las ops propias y el banner
@@ -4989,15 +5186,24 @@ class SyncEngine {
       // fotos, no duplicar el trabajo (carrera entre isolates).
       int fotosSubidas = 0;
       try {
-        final fgCorriendo =
-            await FlutterForegroundTask.isRunningService;
         // 1.23 (sello de Argón): si el que corre ES el propio
         // FGS (desdeForeground), la guarda no salta el drenado
         // — saltarlo dejaba al servicio girando sin hacer su
         // trabajo principal.
         // 1.32 (F-9): con el push abortado por auth, tampoco.
         // 1.39 (M4A-12): ni abortado por transporte.
-        if (!abortadoPush && (!fgCorriendo || desdeForeground)) {
+        // SYNC-1 B-02: la guarda del FGS (v1.3.2, Argón #18)
+        // se RETIRA: si el Foreground Service estaba vivo, el
+        // ciclo de la UI saltaba el drenado «porque ya lo
+        // hace el servicio» — pero el servicio puede estar
+        // vivo sin drenar (reposo entre ciclos), y las fotos
+        // esperaban sin que nadie las subiera. La guarda ya
+        // no hace falta: procesarCola trabaja con LEASE por
+        // fila (worker_id/lease_hasta), así que dos isolates
+        // drenando a la vez se reparten las filas sin
+        // duplicar subidas. Queda solo la condición de
+        // siempre: push no abortado.
+        if (!abortadoPush) {
           try {
             // 1.32 (F-25): la cola recibe el punto de
             // control del ciclo (lock vivo) por iteración.
@@ -5007,7 +5213,15 @@ class SyncEngine {
             // push/pull contra una red en negro.
             fotosSubidas = await FotosColaService.instance
                 .procesarCola(
-                    lockVivo: () => !_lockPerdido, corte: corte);
+                    lockVivo: () => !_lockPerdido,
+                    corte: corte,
+                    // SYNC-1 B-03: este drenado corre DENTRO
+                    // del push que acaba de hablar con el
+                    // servidor (y abortadoPush ya lo salta
+                    // ante aborto auth/transporte): la red
+                    // está verificada por el propio ciclo y
+                    // la cola no paga el HEAD de _hayRed.
+                    redYaVerificada: true);
           } catch (e) {
             debugPrint('ERROR procesarCola falló: $e');
             AppLog.error('sync', 'cola_fotos_fallo', d: '$e');
@@ -5088,14 +5302,16 @@ class SyncEngine {
       if (!abortadoPush) {
         try {
           if (await _hayOpsFotoEnviadas()) {
-            for (final espera in const [
-              duracionSondeoFoto1,
-              duracionSondeoFoto2,
-            ]) {
-              await Future.delayed(espera);
-              await _syncOpStatus();
-              if (!await _hayOpsFotoEnviadas()) break;
-            }
+            // SYNC-1 B-03: el sondeo ya NO espera dentro del
+            // ciclo — los 2+3 s síncronos retenían el candado
+            // y alargaban cada push con fotos en confirmación.
+            // Las mismas dos sondas (a los 2 s y a los 5 s)
+            // se arman como temporizadores diferidos y corren
+            // por la vía con candado de A-02: si un ciclo está
+            // en curso al disparar, la sonda no corre (ese
+            // ciclo confirma por su cauce) y si toma el
+            // candado, aplica _syncOpStatus como antes.
+            _armarSondeoFotoDiferido();
           }
         } catch (e) {
           // El sondeo es una aceleración, no una condición del
@@ -5944,10 +6160,10 @@ class SyncEngine {
             'sync_incidencias_comentarios', 'incidencias_comentarios') ||
         await marcada('sync_incidencias_fotos', 'incidencias_fotos')) {
       if (corte != null && corte.agotado) return 0;
-      bajados += await _pullTiposIncidencia();
-      bajados += await _pullIncidencias();
-      bajados += await _pullIncidenciasComentarios();
-      bajados += await _pullIncidenciasFotos();
+      bajados += await _pullTiposIncidencia(corte: corte);
+      bajados += await _pullIncidencias(corte: corte);
+      bajados += await _pullIncidenciasComentarios(corte: corte);
+      bajados += await _pullIncidenciasFotos(corte: corte);
     }
     return bajados;
   }
@@ -6062,11 +6278,11 @@ class SyncEngine {
       }
       try {
         if (incidenciasOk) {
-        await _pullTiposIncidencia();
-        await _pullIncidencias();
+        await _pullTiposIncidencia(corte: corte);
+        await _pullIncidencias(corte: corte);
         // Argón A2: pull de tablas hijas de incidencias.
-        await _pullIncidenciasComentarios();
-        await _pullIncidenciasFotos();
+        await _pullIncidenciasComentarios(corte: corte);
+        await _pullIncidenciasFotos(corte: corte);
         // Argón 1.21 (pregunta 1): sin _pullIncidenciasHistorial
         // (tabla inexistente en Supabase, 404 perpetuo).
         await _db.setMeta('last_pull_incidencias_ok',
@@ -6300,12 +6516,112 @@ class SyncEngine {
   /// aplica estados de ops vía [barridoConfirmacion].
   void _armarBarridosDiferidosConfirmacion() {
     _armarBarridosDiferidos(
-      accion: () async {
-        await barridoSiHayEnviadas();
-      },
+      accion: _barridoDiferidoConfirmacion,
       primero: duracionBarridoDiferido1,
       segundo: duracionBarridoDiferido2,
     );
+  }
+
+  /// SYNC-1 A-02 (auditoría Neon 4, CONFIRMADA): el barrido
+  /// diferido corría FUERA del candado — a los 25/65 s del
+  /// push, sus timers aplicaban estados del servidor y
+  /// escribían en la BD mientras un run/pull del ciclo de
+  /// 2 min podía estar a mitad de camino (dos escritores sin
+  /// serializar sobre las mismas filas). Ahora corre POR
+  /// _conLock sin abrir corrida en el Diario (precedente
+  /// GS-09a): si un ciclo está en curso, el barrido no corre
+  /// (ese ciclo barre solo al confirmar) y si toma el
+  /// candado, tras el barrido consume también el pull
+  /// protegido y el refresco sin-escritura pendientes — el
+  /// barrido puede ser justo el desenlace que los pidió.
+  Future<void> _barridoDiferidoConfirmacion() async {
+    await _conLock(() async {
+      await barridoSiHayEnviadas();
+      await _pullSiProtegidoPendiente();
+      await _refrescarClientesSinEscrituraPendientes();
+    }, registrarEnDiario: false);
+  }
+
+  /// Costura de test (SYNC-1 A-02): arma los barridos
+  /// diferidos con la acción REAL de producción y duraciones
+  /// cortas inyectadas (las de producción, 25/65 s, harían el
+  /// test inviable; la costura E-2 inyecta la acción entera y
+  /// no prueba la de producción).
+  @visibleForTesting
+  void armarBarridosDiferidosConfirmacionParaTest({
+    Duration primero = const Duration(milliseconds: 60),
+    Duration segundo = const Duration(milliseconds: 200),
+  }) {
+    _armarBarridosDiferidos(
+      accion: _barridoDiferidoConfirmacion,
+      primero: primero,
+      segundo: segundo,
+    );
+  }
+
+  /// SYNC-1 B-03: arma las dos sondas diferidas de
+  /// confirmación de las ops de foto (a los 2 s y a los
+  /// 5 s del push, las duraciones de FOTO-IMPL-3).
+  /// Coalescido como los barridos: un push nuevo con fotos
+  /// en confirmación re-arma las sondas.
+  void _armarSondeoFotoDiferido() {
+    _armarSondeoFoto(
+      primero: duracionSondeoFoto1,
+      segundo: duracionSondeoFoto1 + duracionSondeoFoto2,
+    );
+  }
+
+  void _armarSondeoFoto({
+    required Duration primero,
+    required Duration segundo,
+  }) {
+    _timerSondeoFoto1?.cancel();
+    _timerSondeoFoto2?.cancel();
+    Future<void> disparar() async {
+      try {
+        await _sondeoFotoDiferido();
+      } catch (_) {
+        // Silencioso por diseño (como los barridos): la
+        // confirmación llega por el barrido de siempre.
+      }
+    }
+
+    _timerSondeoFoto1 = Timer(primero, () => unawaited(disparar()));
+    _timerSondeoFoto2 = Timer(segundo, () => unawaited(disparar()));
+  }
+
+  /// SYNC-1 B-03: la sonda diferida corre POR _conLock sin
+  /// Diario (la vía de A-02): si un ciclo está en curso, no
+  /// corre — ese ciclo confirma por su cauce — y si toma el
+  /// candado, comprueba primero en local si quedan ops de
+  /// foto 'enviada' (sin red si ya confirmaron) y aplica
+  /// _syncOpStatus como hacía el sondeo síncrono.
+  Future<void> _sondeoFotoDiferido() async {
+    await _conLock(() async {
+      if (!await _hayOpsFotoEnviadas()) return;
+      await _syncOpStatus();
+    }, registrarEnDiario: false);
+  }
+
+  /// Costura de test (SYNC-1 B-03): arma las sondas con la
+  /// acción REAL y duraciones cortas inyectadas.
+  @visibleForTesting
+  void armarSondeoFotoDiferidoParaTest({
+    Duration primero = const Duration(milliseconds: 60),
+    Duration segundo = const Duration(milliseconds: 200),
+  }) {
+    _armarSondeoFoto(primero: primero, segundo: segundo);
+  }
+
+  /// SYNC-1 B-03: cancela las sondas de foto armadas (la
+  /// pérdida de sesión las cancela con los barridos: son
+  /// optimizaciones de confirmación de la sesión que
+  /// empujó).
+  void cancelarSondeoFoto() {
+    _timerSondeoFoto1?.cancel();
+    _timerSondeoFoto2?.cancel();
+    _timerSondeoFoto1 = null;
+    _timerSondeoFoto2 = null;
   }
 
   void _armarBarridosDiferidos({
@@ -6355,6 +6671,9 @@ class SyncEngine {
     _timerBarridoDiferido2?.cancel();
     _timerBarridoDiferido1 = null;
     _timerBarridoDiferido2 = null;
+    // SYNC-1 B-03: las sondas de foto son la misma clase de
+    // optimización de la sesión que empujó: caen con ella.
+    cancelarSondeoFoto();
   }
 
   /// Costura de test (Fluidez E-2): cancela los barridos
@@ -7063,7 +7382,7 @@ class SyncEngine {
               await _bumpConReversion(op, 'HTTP ${r.statusCode}',
                   httpStatus: r.statusCode);
             }
-          } else if (await _uploadUnaPorUna(lote) > 0) {
+          } else if (await _uploadUnaPorUna(lote, corte: corte) > 0) {
             // error de cliente: reintenta op por op para aislar la
             // culpable en vez de atascar el lote entero
             // Yunque R3-M1-4: si el fallback aceptó ALGUNA op, el
@@ -7334,12 +7653,32 @@ class SyncEngine {
   /// eso la contabilidad del lote adaptativo. Antes el
   /// éxito del fallback no se contabilizaba y el tamaño de
   /// lote caía a 10 aunque todas las individuales salieran.
-  Future<int> _uploadUnaPorUna(List<Map<String, dynamic>> lote) async {
+  Future<int> _uploadUnaPorUna(List<Map<String, dynamic>> lote,
+      {CorteManifiesto? corte}) async {
     var aceptadas = 0;
     // F-13: el corte de ESTA pasada nace limpio.
     _corteUnaPorUna = null;
     final tag = await deviceTag();
     for (final op in lote) {
+      // SYNC-1 A-04 (auditoría Neon 4, CONFIRMADA): el camino
+      // op a op era el único tramo del push sin guarda de lock
+      // vivo ni corte de manifiesto: con el lock perdido a
+      // mitad de un fallback largo, seguía POSTeando y marcando
+      // ops fuera del ciclo dueño del candado, y con el corte
+      // agotado quemaba el presupuesto op a op. El corte se
+      // anota en _corteUnaPorUna ('corte'/'lock': el llamador
+      // aborta el push sin etiquetarlo auth/transporte) y la
+      // SessionExpired del POST sigue su curso por el catch.
+      if (corte != null && corte.agotado) {
+        _corteUnaPorUna = 'corte';
+        break;
+      }
+      try {
+        _exigirLockVivo();
+      } on _CicloSinLock {
+        _corteUnaPorUna = 'lock';
+        break;
+      }
       final uuid = op['op_uuid'] as String;
       // SA-02: el cuerpo se construye DENTRO del try: un payload
       // corrupto marca solo a su op, no aborta el resto del lote.
@@ -7451,6 +7790,25 @@ class SyncEngine {
               // procesará: la restauración de la purga se marca
               // aquí.
               await _marcarRestauracionSuplemento();
+            }
+            // SYNC-1 A-04: los dos remedios que esta rama NO
+            // tenía y los otros dos caminos sí (AT-04 en
+            // _aplicarEstadoServidor y H-MUERTE-3/M4A-03 en
+            // _bumpConReversion): el rechazo 4xx de una
+            // MUTACIÓN sobre cliente existente pide el pull
+            // protegido de fin de ciclo que pisa el espejo con
+            // la verdad del servidor — sin la bandera, el
+            // cambio optimista (limpiarOptimista solo borra
+            // filas temporales id<0) quedaba pintado para
+            // siempre — y el subconjunto sin otro remedio pide
+            // además la re-descarga forzada de clientes.
+            if (_tiposMutacionClienteExistente
+                .contains('${op['tipo']}')) {
+              _pullProtegidoPendiente = true;
+            }
+            if (_tiposMutacionClienteRedescargaForzada
+                .contains('${op['tipo']}')) {
+              await _marcarRestauracionClientes();
             }
             // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL.
             // YS-3 (H2 de la revisión de Argón): si la op es de
@@ -7913,6 +8271,21 @@ class SyncEngine {
         incidenciaId: incidenciaId,
         tablaOptimista: tablaOptimista,
       );
+      // SYNC-1 B-03: si la op confirmada CREA la entidad
+      // (cliente o suplemento), sus fotos pueden estar
+      // dormidas en un diferimiento (+2 min / escalera del
+      // candado) aunque la entidad ya existe en el
+      // servidor: se despiertan en el acto y el drenado
+      // sale disparado (ver FotosColaService
+      // .despertarFotosDeOp). Es una aceleración sobre la
+      // confirmación ya sellada: su fallo no la toca.
+      final tipoOpConfirmada = '${op['tipo']}';
+      if (tipoOpConfirmada == 'crear_cliente' ||
+          tipoOpConfirmada == 'crear_suplemento') {
+        try {
+          await FotosColaService.instance.despertarFotosDeOp(uuid);
+        } catch (_) {}
+      }
       return true;
     }
     if (rec.estado == 'rechazada' ||
@@ -11753,19 +12126,46 @@ class SyncEngine {
   /// tablas divergentes (con su bandera ya puesta) o -1 si
   /// NINGUNA concluyó. Solo lee y marca banderas: curar es
   /// trabajo del próximo pull (que las consume).
-  Future<int> comprobarManifiestoAhora() =>
-      verificarManifiesto(forzarCompleta: true);
+  /// SYNC-1 A-11: corre BAJO EL CANDADO, como la de
+  /// Reparar (GS-09a solo había envuelto aquella y esta
+  /// quedaba a pelo): solapada con un pull en vuelo, su
+  /// foto (rid, sseq) puede salir a mitad de página y
+  /// declarar una divergencia falsa que se «cura»
+  /// re-descargando la tabla. Si el candado está tomado
+  /// (o no hay sesión), NO corre solapada: devuelve -1, el
+  /// «no concluyente» que Salud ya entiende; y si el
+  /// candado se pierde A MITAD de la pasada, la guarda por
+  /// tabla de verificarManifiesto la corta y también sale
+  /// -1.
+  Future<int> comprobarManifiestoAhora() async {
+    var divergentes = -1;
+    final noCorrio = await _conLock(
+      () async {
+        try {
+          divergentes =
+              await verificarManifiesto(forzarCompleta: true);
+        } on _CicloSinLock {
+          divergentes = -1;
+        }
+      },
+      registrarEnDiario: false,
+    );
+    if (noCorrio != null) {
+      AppLog.aviso('sync', 'salud_manifiesto_difiere',
+          d: 'candado no disponible ($noCorrio): la '
+              'comprobación no corre solapada con un ciclo');
+      return -1;
+    }
+    return divergentes;
+  }
 
   /// 1.39 (Argón GSYNC-TOTAL GS-09a): la comprobación que
-  /// invoca Reparar, bajo el candado del ciclo. La de
-  /// [comprobarManifiestoAhora] corre a pelo: solapada con
-  /// un pull en vuelo, su foto (rid, sseq) puede salir a
-  /// mitad de página y declarar una divergencia falsa que
-  /// se «cura» re-descargando la tabla (coste de datos,
-  /// no corrupción — por eso la adjudicación la rebajó a
-  /// BAJA, pero la higiene es barata). Si el candado está
-  /// tomado (u no hay sesión), NO corre solapada: devuelve
-  /// -1, el «no concluyente» que Reparar ya entiende.
+  /// invoca Reparar, bajo el candado del ciclo. (La de
+  /// [comprobarManifiestoAhora] corría a pelo hasta SYNC-1
+  /// A-11, que la envolvió igual que esta.) Si el candado
+  /// está tomado (u no hay sesión), NO corre solapada:
+  /// devuelve -1, el «no concluyente» que Reparar ya
+  /// entiende.
   Future<int> comprobarManifiestoParaReparar() async {
     var divergentes = -1;
     final noCorrio = await _conLock(
@@ -11845,6 +12245,12 @@ class SyncEngine {
     // puede quedar esperando por su culpa.
     final corte = CorteManifiesto();
     for (final entry in tablas.entries) {
+      // SYNC-1 A-11: guarda de lock vivo por tabla. Fuera
+      // de un ciclo (_lockPerdido en false) es inocua; dentro
+      // de uno, una pasada que perdió el candado deja de
+      // fotografiar espejos que otro proceso está moviendo
+      // en vez de declarar divergencias falsas tabla a tabla.
+      _exigirLockVivo();
       if (!esAdmin &&
           LocalDb.tablasProhibidasEntrenador.contains(entry.value)) {
         continue;
@@ -12781,7 +13187,20 @@ class SyncEngine {
               okChunk = true;
             }
           } else if (r.statusCode == 401) {
-            throw SessionExpired();
+            // SYNC-1 A-01 (auditoría Neon 4, CONFIRMADA): un 401
+            // que DEVUELVE _patchAuth es, por construcción de
+            // _reqAuth, el caso «sin refresco posible»
+            // (tokenTras401 null): _reqAuth lo devuelve tal cual
+            // a propósito y el cierre de sesión real lo decide
+            // SOLO él (lanza SessionExpired cuando el refresco
+            // funcionó y el reintento da 401; esa excepción se
+            // propaga por el catch de abajo vía rethrow).
+            // Convertir este 401 en SessionExpired expulsaba al
+            // login en mitad del turno cuando el refresco fallaba
+            // por RED, no por sesión muerta. Aquí: foto
+            // reintentable con las claves TUS conservadas; el
+            // próximo ciclo reanuda la subida.
+            return false;
           } else if (r.statusCode == 404 || r.statusCode == 410) {
             // v1.3.1 (Argón r2): limpiar también claveTusPath para no
             // dejar estado huérfano.
@@ -12789,9 +13208,38 @@ class SyncEngine {
             await _db.setMeta(claveTusOffset, '0');
             await _db.setMeta(claveTusPath, '');
             return false;
-          } else if (r.statusCode == 400 ||
-              r.statusCode == 409 ||
-              r.statusCode == 412) {
+          } else if (r.statusCode == 409) {
+            // SYNC-1 A-07 (auditoría Neon 4, CONFIRMADA): un 409
+            // NO prueba que la sesión TUS esté muerta: tras un
+            // timeout, el chunk anterior pudo aterrizar entero
+            // y el conflicto es de OFFSET (el reintento salió
+            // con el offset viejo), no de sesión. Antes se
+            // limpiaban las claves sin preguntar y la subida
+            // volvía a cero — con fotos grandes en 3G, nunca
+            // terminaba. Se consulta el offset remoto y se
+            // adopta: la sesión solo se descarta si el servidor
+            // dice que no existe (-1) o si su offset es
+            // imposible (> total); si no se pudo averiguar
+            // (-2), reintentable SIN limpiar (filosofía SA-06).
+            final remoto409 = await _tusOffset(location);
+            if (remoto409 == -1 || remoto409 > bytes.length) {
+              await _db.setMeta(claveTusLoc, '');
+              await _db.setMeta(claveTusOffset, '0');
+              await _db.setMeta(claveTusPath, '');
+              return false;
+            }
+            if (remoto409 == -2) return false;
+            if (remoto409 == offset) {
+              // El servidor confirma el offset que acabamos de
+              // enviar y aun así conflicta: adoptar no mueve
+              // nada y el bucle giraría en vacío. Reintentable
+              // sin limpiar (no es muerte probada).
+              return false;
+            }
+            offset = remoto409;
+            patchRapidosSeguidos = 0;
+            okChunk = true;
+          } else if (r.statusCode == 400 || r.statusCode == 412) {
             // v1.3.1 (Argón): URL TUS muerta (offset inválido, precondición
             // fallida). Limpiar claves para que el próximo ciclo empiece
             // desde 0 en vez de reintentar contra la URL muerta en bucle.
@@ -12813,8 +13261,32 @@ class SyncEngine {
           if (esFalloQueDegradaChunk(e)) {
             chunk = EscaleraChunkFoto.trasFallo(chunk);
           }
+          // SYNC-1 A-07 (segunda pata): tras un timeout/socket,
+          // el chunk pudo aterrizar ENTERO en el servidor
+          // aunque la respuesta se perdiera — reintentar a
+          // ciegas sobre el offset local provoca el 409 de la
+          // rama de arriba. Si quedan reintentos, se consulta
+          // el offset remoto y se adopta (misma regla que en
+          // el 409: -1 o imposible ⇒ sesión muerta, claves
+          // fuera; -2 ⇒ se reintenta con el offset local).
           patchRapidosSeguidos = 0;
           okChunk = false;
+          if (esFalloQueDegradaChunk(e) && intento < 2) {
+            final remotoTrasFallo = await _tusOffset(location);
+            if (remotoTrasFallo == -1 ||
+                remotoTrasFallo > bytes.length) {
+              await _db.setMeta(claveTusLoc, '');
+              await _db.setMeta(claveTusOffset, '0');
+              await _db.setMeta(claveTusPath, '');
+              return false;
+            }
+            if (remotoTrasFallo >= 0) {
+              offset = remotoTrasFallo;
+              // El chunk «perdido» había aterrizado entero:
+              // no queda nada por enviar de esta foto.
+              if (offset >= bytes.length) okChunk = true;
+            }
+          }
         }
       }
       if (!okChunk) {
@@ -13034,7 +13506,7 @@ class SyncEngine {
     return rows.length;
   }
 
-  Future<int> _pullTiposIncidencia() async {
+  Future<int> _pullTiposIncidencia({CorteManifiesto? corte}) async {
     var wm =
         await _db.getWatermarkTabla('incidencias_tipos');
     var total = 0;
@@ -13052,6 +13524,14 @@ class SyncEngine {
       // (uniforme en los 4 pulls de incidencias).
       var cursorCorrida = wm;
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página
+      // (la misma en los 4 pulls de incidencias: paginaban
+      // sin ningún punto de control — con el lock perdido a
+      // mitad de pasada seguían escribiendo espejos fuera del
+      // ciclo dueño, y sin corte quemaban el presupuesto
+      // página a página).
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias_tipos?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));
@@ -13277,7 +13757,7 @@ class SyncEngine {
         finDeFlujo: finDeFlujo);
   }
 
-  Future<int> _pullIncidencias() async {
+  Future<int> _pullIncidencias({CorteManifiesto? corte}) async {
     var wm =
         await _db.getWatermarkTabla('incidencias');
     // 1.39 (Argón M4A-08): consumidor de la bandera del
@@ -13312,10 +13792,21 @@ class SyncEngine {
     // encima de la retenida y su copia jamás bajaría).
     var cursorCorrida = wm;
     var huboConflictoCorrida = false;
+    // SYNC-1 A-06: ids que el servidor muestra en ESTA pasada.
+    // Solo se consumen si la pasada es la forzada completa
+    // (wm=0) y llega limpia al fin del flujo: alimentan la
+    // purga de fantasmas del espejo (ver la cola del método).
+    final vistosServidor = <Object?>{};
     try {
       // 1.28 (M1-A8/R1M1-H4): paginación real (ver
       // _pullTiposIncidencia): seguir hasta página corta/vacía.
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página.
+      // Al cortar por corte, finDeFlujo queda en false y la
+      // bandera de re-descarga sobrevive sola para el próximo
+      // ciclo (su disciplina de siempre).
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));
@@ -13340,6 +13831,10 @@ class SyncEngine {
               Map<String, dynamic>.from(row as Map);
           final seq =
               (m['sync_seq'] as num?)?.toInt() ?? 0;
+          // SYNC-1 A-06: toda fila que el servidor enseña
+          // cuenta como vista (también las privadas saltadas
+          // y las retenidas: existen en el servidor).
+          vistosServidor.add(m['id']);
           if (seq > maxSeqPagina) maxSeqPagina = seq;
           // Argón 1.21 AR-C01 (defensa en profundidad, mismo
           // criterio que _pullIncidenciasComentarios v1.3.1
@@ -13599,7 +14094,23 @@ class SyncEngine {
       // limpia solo con la re-descarga consumida hasta el
       // fin del flujo; si la pasada se cortó (conflicto,
       // página retenida), sobrevive para el próximo ciclo.
-      if (forzarCompletaIncidencias && finDeFlujo) {
+      // SYNC-1 A-06: la condición gana !huboConflictoCorrida
+      // — su propio comentario ya lo prometía («si la pasada
+      // se cortó (conflicto…)») pero el código limpiaba la
+      // bandera también con conflicto: la re-descarga se daba
+      // por consumida sin haber visto el flujo entero limpio.
+      if (forzarCompletaIncidencias &&
+          finDeFlujo &&
+          !huboConflictoCorrida) {
+        // SYNC-1 A-06 (purga de fantasmas): el pull solo hace
+        // upsert — una incidencia BORRADA en el servidor no
+        // desaparecía jamás del espejo local. Con la pasada
+        // forzada completa limpia (desde 0, fin del flujo,
+        // sin conflictos), lo que el espejo tenga y el
+        // servidor ya no enseñe es un fantasma: se borra,
+        // protegiendo las filas con trabajo local pendiente
+        // (su op manda, no el espejo).
+        await _purgarFantasmasIncidencias(vistosServidor);
         await _db.setMeta(
             'forzar_redescarga_incidencias_mirror', '');
       }
@@ -13630,8 +14141,38 @@ class SyncEngine {
     }
   }
 
+  /// SYNC-1 A-06: purga de fantasmas de `incidencias_mirror`
+  /// tras una pasada forzada completa limpia de
+  /// [_pullIncidencias]: borra del espejo las filas que el
+  /// servidor ya no enseña (borradas aguas arriba), salvo las
+  /// que tengan trabajo local 'pending' en `incidencias_local`
+  /// (su op manda y su copia no es un fantasma). Con el
+  /// conjunto visto vacío, el espejo entero es fantasma
+  /// (misma protección). Nunca lanza: la purga es autocura,
+  /// no un paso del que dependa la pasada.
+  Future<void> _purgarFantasmasIncidencias(
+      Set<Object?> vistosServidor) async {
+    try {
+      final d = await _db.db;
+      const protegePendientes = 'id NOT IN (SELECT id FROM '
+          "incidencias_local WHERE sync_estado = 'pending')";
+      if (vistosServidor.isEmpty) {
+        await d.delete('incidencias_mirror',
+            where: protegePendientes);
+        return;
+      }
+      final marcas =
+          List.filled(vistosServidor.length, '?').join(',');
+      await d.delete('incidencias_mirror',
+          where: 'id NOT IN ($marcas) AND $protegePendientes',
+          whereArgs: vistosServidor.toList());
+    } catch (e) {
+      AppLog.error('sync', 'purga_fantasmas_incidencias', d: '$e');
+    }
+  }
+
   /// Argón A2: descarga comentarios de incidencias desde Supabase.
-  Future<int> _pullIncidenciasComentarios() async {
+  Future<int> _pullIncidenciasComentarios({CorteManifiesto? corte}) async {
     var wm = await _db.getWatermarkTabla(
         'incidencias_comentarios');
     var total = 0;
@@ -13649,6 +14190,9 @@ class SyncEngine {
       // 1.28 (M1-A8/R1M1-H4): paginación real (ver
       // _pullTiposIncidencia): seguir hasta página corta/vacía.
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página.
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias_comentarios?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));
@@ -13822,7 +14366,7 @@ class SyncEngine {
   /// Mismo patrón que comentarios: padre ausente = incidencia no
   /// visible en este teléfono (no-dueño descarta y avanza; dueño
   /// retiene el cursor para no perderla).
-  Future<int> _pullIncidenciasFotos() async {
+  Future<int> _pullIncidenciasFotos({CorteManifiesto? corte}) async {
     var wm =
         await _db.getWatermarkTabla('incidencias_fotos');
     var total = 0;
@@ -13839,6 +14383,9 @@ class SyncEngine {
       // 1.28 (M1-A8/R1M1-H4): paginación real (ver
       // _pullTiposIncidencia): seguir hasta página corta/vacía.
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página.
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias_fotos?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));

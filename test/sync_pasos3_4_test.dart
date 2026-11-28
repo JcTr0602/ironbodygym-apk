@@ -60,7 +60,10 @@ void main() {
 
   test('página lenta o pequeña no sube ni baja', () {
     final e = EscaleraPaginas();
-    e.exito(9000, 2000);
+    // SYNC-1 B-07: el techo de «rápida» subió de 1,5 s a
+    // 3 s — «lenta» aquí es ya 5 s (los 2 s de antes ahora
+    // SÍ suben; ver corr_sync1_b07_test.dart).
+    e.exito(9000, 5000);
     expect(e.limite, 100);
     e.exito(100, 100);
     expect(e.limite, 100);
@@ -70,12 +73,14 @@ void main() {
     expect(e.limite, 250);
   });
 
-  test('bordes: 8000 bytes y 1499 ms sube; 1500 ms o 7999 bytes no', () {
+  test('bordes: 8000 bytes y 2999 ms sube; 3000 ms o 7999 bytes no', () {
+    // SYNC-1 B-07: bordes re-fijados al techo nuevo (3 s);
+    // antes eran 1499/1500 con el techo de 1,5 s.
     final a = EscaleraPaginas();
-    a.exito(8000, 1499);
+    a.exito(8000, 2999);
     expect(a.limite, 250);
     final b = EscaleraPaginas();
-    b.exito(8000, 1500);
+    b.exito(8000, 3000);
     expect(b.limite, 100);
     final c = EscaleraPaginas();
     c.exito(7999, 100);

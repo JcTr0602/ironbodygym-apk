@@ -609,13 +609,61 @@ class FotosColaService {
     return n;
   }
 
+  /// SYNC-1 B-03: despierta las fotos de una op de creación
+  /// (crear_cliente/crear_suplemento) que el servidor acaba
+  /// de confirmar 'aplicada'. Las filas dormían en su
+  /// diferimiento (+2 min o la escalera Y-05 del padre en
+  /// 'error') aunque la entidad YA existía: la confirmación
+  /// les limpia el proximo_intento_en en el acto y, si
+  /// despertó alguna, dispara el drenado — el lease global
+  /// de procesarCola hace seguras las llamadas espurias
+  /// (un segundo worker encuentra el lease tomado y sale).
+  /// Devuelve cuántas filas despertó. Nunca lanza: es una
+  /// aceleración sobre la confirmación, no parte de ella.
+  Future<int> despertarFotosDeOp(String opUuid) async {
+    try {
+      final db = await LocalDb.instance.db;
+      final n = await db.update(
+        'fotos_cola',
+        {
+          'proximo_intento_en': null,
+          'actualizado_en': isoHabana(ahoraHabana()),
+        },
+        where: "op_uuid = ? AND estado = 'pendiente' "
+            'AND proximo_intento_en IS NOT NULL',
+        whereArgs: [opUuid],
+      );
+      if (n > 0) {
+        AppLog.info('fotos', 'despertar_por_confirmacion',
+            d: 'op=$opUuid despertadas=$n');
+        unawaited(() async {
+          try {
+            await procesarCola();
+          } catch (_) {}
+        }());
+      }
+      return n;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// Despachador con Network Lock.
   /// Correcciones Luna:
   /// - worker_id para reclamo exclusivo (verifica filas afectadas).
   /// - Crash recovery con lease (no reset incondicional).
   /// - Backoff exponencial con proximo_intento_en.
   Future<int> procesarCola(
-      {bool Function()? lockVivo, CorteManifiesto? corte}) async {
+      {bool Function()? lockVivo,
+      CorteManifiesto? corte,
+      // SYNC-1 B-03: quien llama DESDE un ciclo que acaba
+      // de hablar con el servidor (el _doPush del motor: la
+      // subida entera es la prueba de red, y su aborto por
+      // auth/transporte ya salta este drenado) declara la
+      // red verificada y ahorra el HEAD de _hayRed por
+      // lote — un HttpClient nuevo y hasta 5 s contra una
+      // red que el propio ciclo acaba de usar.
+      bool redYaVerificada = false}) async {
     int subidas = 0;
     final db = await LocalDb.instance.db;
     // YS-2 (H1-residual de la revisión de Argón): la
@@ -706,7 +754,17 @@ class FotosColaService {
           await LocalDb.instance.getMeta('fotos_ultima_limpieza');
       final ultimaVez = ultima == null ? null : DateTime.tryParse(ultima);
       if (ultimaVez == null ||
-          ahoraHabana().difference(ultimaVez) >
+          // SYNC-1 A-09: la resta va contra el reloj UTC real.
+          // ultimaVez se parsea de un isoHabana CON offset
+          // (instante exacto); ahoraHabana() es un DateTime
+          // naive con los campos de pared de La Habana, y su
+          // instante solo coincide con el real si el teléfono
+          // está en la zona de La Habana — fuera de ella la
+          // ventana de 24 h se movía con la diferencia de
+          // zona (hasta ±5 h). Precedente en este archivo:
+          // la edad del padre de _descartarHuerfana usa
+          // ahoraUtcReal().difference(...).
+          ahoraUtcReal().difference(ultimaVez) >
               const Duration(hours: 24)) {
         await limpiarHuerfanos();
         await LocalDb.instance
@@ -714,7 +772,7 @@ class FotosColaService {
       }
     } catch (_) {}
 
-    var redVerificada = false;
+    var redVerificada = redYaVerificada;
     // 1.33 (rapidez de fotos): 'original' elegidas en ESTE ciclo que
     // no pasan ni la puerta QoS ni la vía inmediata (las grandes):
     // se excluyen de las selecciones siguientes del ciclo para no
@@ -1038,6 +1096,27 @@ class FotosColaService {
           final rs =
               await SyncEngine.instance.suplementoDeOp(fotoOpUuid);
           final hayEvidencia = rc.id != null || rs.id != null;
+          if (hayEvidencia) {
+            // SYNC-1 B-03: el id resuelto se PERSISTE en la
+            // fila (y en el mapa de esta pasada) en vez de
+            // descartarse: _subirUna lo volvía a resolver
+            // entero (otra ronda de lecturas por foto y por
+            // ciclo). Es el espejo de la persistencia que
+            // _subirUna ya hace tras resolver.
+            // (Solo se escribe el carril resuelto: el otro
+            // conserva lo que la fila ya supiera.)
+            await db.update(
+              'fotos_cola',
+              {
+                'cliente_id': rc.id ?? f['cliente_id'],
+                'suplemento_id': rs.id ?? f['suplemento_id'],
+              },
+              where: 'id = ?',
+              whereArgs: [f['id']],
+            );
+            f['cliente_id'] = rc.id ?? f['cliente_id'];
+            f['suplemento_id'] = rs.id ?? f['suplemento_id'];
+          }
           if (!hayEvidencia) {
             final creada =
                 DateTime.tryParse('${f['creado_en'] ?? ''}');
@@ -1052,7 +1131,9 @@ class FotosColaService {
             // trata como JOVEN (se difiere): ante la ausencia
             // se falla al lado seguro, como B-20.
             final joven = creada == null ||
-                ahoraHabana().difference(creada) <
+                // SYNC-1 A-09: instante real contra instante
+                // parseado (ver la nota en procesarCola).
+                ahoraUtcReal().difference(creada) <
                     const Duration(hours: 24);
             final hayCerteza = rc.ok && rs.ok;
             if (hayCerteza && !joven) {
@@ -1106,6 +1187,23 @@ class FotosColaService {
             final rsA =
                 await SyncEngine.instance.suplementoDeOp(fotoOpUuid);
             padreResueltoEnServidor = rcA.id != null || rsA.id != null;
+            if (padreResueltoEnServidor) {
+              // SYNC-1 B-03: como en la rama B-17, el id
+              // resuelto se persiste en la fila y en el mapa
+              // en vez de descartarse y re-resolverse en
+              // _subirUna.
+              await db.update(
+                'fotos_cola',
+                {
+                  'cliente_id': rcA.id ?? f['cliente_id'],
+                  'suplemento_id': rsA.id ?? f['suplemento_id'],
+                },
+                where: 'id = ?',
+                whereArgs: [f['id']],
+              );
+              f['cliente_id'] = rcA.id ?? f['cliente_id'];
+              f['suplemento_id'] = rsA.id ?? f['suplemento_id'];
+            }
           }
           if (estadoPadre != 'aplicada' && !padreResueltoEnServidor) {
             // 1.39 (fotos-inscripción, T1): el diferimiento
@@ -1400,7 +1498,8 @@ class FotosColaService {
           final creadaEn =
               DateTime.tryParse('${fFresco['creado_en'] ?? ''}');
           if (creadaEn != null &&
-              ahoraHabana().difference(creadaEn) >
+              // SYNC-1 A-09: instante real (ver procesarCola).
+              ahoraUtcReal().difference(creadaEn) >
                   const Duration(hours: 24)) {
             final aError = await db.update(
               'fotos_cola',
@@ -1663,15 +1762,24 @@ class FotosColaService {
     // lecturaIdsSinEvidencia) y difiere SIN quemar.
     var clienteOk = true;
     var suplementoOk = true;
-    if (clienteId == null) {
+    // SYNC-1 B-03: guarda ÚNICA de resolución. Antes, una
+    // foto de cliente con el id ya resuelto pagaba igualmente
+    // la consulta de suplemento en CADA intento (y viceversa):
+    // la op es de UN tipo, y sabido uno, el otro no puede
+    // existir. Sin ningún id se resuelve cliente primero y
+    // suplemento solo si el cliente no resolvió (la evidencia
+    // triestado de sinEvidencia queda intacta: una lectura
+    // fallida deja el id en null y la otra vía se consulta
+    // igual que antes).
+    if (clienteId == null && suplementoId == null) {
       final r = await SyncEngine.instance.clienteDeOp(opUuid);
       clienteId = r.id;
       clienteOk = r.ok;
-    }
-    if (suplementoId == null) {
-      final r = await SyncEngine.instance.suplementoDeOp(opUuid);
-      suplementoId = r.id;
-      suplementoOk = r.ok;
+      if (clienteId == null) {
+        final r2 = await SyncEngine.instance.suplementoDeOp(opUuid);
+        suplementoId = r2.id;
+        suplementoOk = r2.ok;
+      }
     }
     bool sinEvidencia() => lecturaIdsSinEvidencia(
         clienteOk: clienteOk,
@@ -2015,7 +2123,8 @@ class FotosColaService {
             DateTime.tryParse('${fila['o_creada'] ?? ''}') ??
                 DateTime.tryParse('${fila['f_creada'] ?? ''}');
         if (creada == null ||
-            ahoraHabana().difference(creada) <=
+            // SYNC-1 A-09: instante real (ver procesarCola).
+            ahoraUtcReal().difference(creada) <=
                 const Duration(hours: 24)) {
           continue;
         }
@@ -2207,6 +2316,31 @@ class FotosColaService {
     }
   }
 
+  /// SYNC-1 A-03: ¿la op determinista de vinculación ya tiene
+  /// un desenlace terminal de RECHAZO del servidor
+  /// ('rechazada' o 'necesita_revision')? Con 'aplicada' no se
+  /// bloquea nada (el replace histórico es idempotente) y con
+  /// 'pendiente'/'enviada' tampoco (la vinculación sigue su
+  /// curso). Ante un error de lectura se devuelve false
+  /// (fail-open): bloquear una vinculación legítima por un
+  /// fallo local sería peor que el bucle que se evita, y el
+  /// bucle además queda cortado por _fotoConfirmadaOBorrada.
+  Future<bool> _opVinculacionRechazada(
+      dynamic db, String opUuidDeterminista) async {
+    try {
+      final rows = await db.query('ops_queue',
+          columns: ['estado'],
+          where: 'op_uuid = ?',
+          whereArgs: [opUuidDeterminista],
+          limit: 1);
+      if (rows.isEmpty) return false;
+      final est = '${rows.first['estado'] ?? ''}';
+      return est == 'rechazada' || est == 'necesita_revision';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 1.35 (SP-01): devuelve el desenlace de la vinculación
   /// ([ResultadoVinculacion]) en vez de tragar los no-op: quien
   /// marca 'completada' decide con ese dato.
@@ -2261,6 +2395,25 @@ class FotosColaService {
     final opUuidDeterminista = const Uuid().v5(
         '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
         'foto:${f['op_uuid']}:$tipoVariante');
+
+    // SYNC-1 A-03 (auditoría Neon 4, CONFIRMADA): si la op
+    // determinista de ESTA foto ya recibió un desenlace
+    // terminal de rechazo del servidor ('rechazada' o
+    // 'necesita_revision'), NO se reinserta: el insert con
+    // ConflictAlgorithm.replace la resucitaba a 'pendiente',
+    // el servidor la volvía a rechazar y la autocura SP-01 la
+    // volvía a vincular — bucle infinito de resurrección con
+    // su tráfico y sus reintentos. La foto se completa sin
+    // vincular (como una superada: la subida fue real, el
+    // enlace quedó decidido en contra). Una foto NUEVA trae
+    // otro op_uuid y otro determinista: no queda bloqueada.
+    if (await _opVinculacionRechazada(txn, opUuidDeterminista)) {
+      AppLog.info('fotos', 'vinculacion_rechazada_terminal',
+          d: 'id=$fotoId op=$opUuid: la op de vinculación ya '
+              'fue rechazada o quedó en revisión en el '
+              'servidor; no se resucita');
+      return ResultadoVinculacion.superada;
+    }
 
     if (clienteId != null) {
       return _vincularFotoCliente(
@@ -2763,6 +2916,15 @@ class FotosColaService {
       if (ops.isNotEmpty) {
         final est = '${ops.first['estado'] ?? ''}';
         if (est == 'aplicada' || est == 'enviada') return true;
+        // SYNC-1 A-03: 'rechazada'/'necesita_revision' también
+        // son desenlace CERRADO a efectos del rescate: el
+        // servidor ya decidió sobre ese enlace y resucitar la
+        // foto solo re-enciende el ciclo rechazo→resurrección.
+        // (La guarda gemela al vincular vive en
+        // _vincularEnTransaccion vía _opVinculacionRechazada.)
+        if (est == 'rechazada' || est == 'necesita_revision') {
+          return true;
+        }
         creadaOpFoto = ops.first['creada_ts'] as String?;
       }
       final borrados = await db.query('ops_queue',

@@ -182,9 +182,14 @@ void main() {
       // El invariante G-10a se conserva y se refuerza: la
       // rama limpia el optimista, revierte el vencimiento,
       // deshace la entrega y marca 'rechazada'.
+      // Re-fijado (SYNC-1 A-04): la rama ganó los dos remedios
+      // que le faltaban (pull protegido AT-04 y re-descarga
+      // forzada M4A-03, pedidos antes del marcado terminal) y
+      // el marcado salió de la ventana de 3400: se amplía a
+      // 4600 sin tocar el invariante.
       final i = sync.indexOf("'El servidor la rechazó (HTTP");
       expect(i, isNonNegative, reason: 'rama 4xx no encontrada');
-      final rama = sync.substring(i, i + 3400);
+      final rama = sync.substring(i, i + 4600);
       expect(rama, contains('_limpiarOptimistaDeOp(op)'));
       expect(rama, contains('_revertirVencimientoOptimista(op)'));
       expect(rama, contains('eliminarEntregaEfectivoPorOp(uuid)'));

@@ -129,7 +129,9 @@ void main() {
       // abortadoPorAuth) quedó en +16861.
       final cuerpo = sync.substring(i, i + 20000);
       final iAuth = cuerpo.indexOf('Decision4xxPush.bumpAuth');
-      final iFallback = cuerpo.indexOf('_uploadUnaPorUna(lote)');
+      // SYNC-1 A-04: la llamada pasa ahora el corte del ciclo.
+      final iFallback =
+          cuerpo.indexOf('_uploadUnaPorUna(lote, corte: corte)');
       expect(iAuth, isNonNegative,
           reason: 'el camino en lote ya no detecta el auth');
       expect(iFallback, isNonNegative);

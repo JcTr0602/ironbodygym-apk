@@ -23,6 +23,7 @@ import 'recordatorios.dart';
 import 'refresco.dart';
 import 'sync.dart';
 import 'tarifa_especial.dart';
+import 'tiempo.dart';
 import 'version_app.dart';
 import 'fotos_foreground.dart';
 import 'theme.dart';
@@ -394,8 +395,19 @@ class _PantallaErrorArranqueState extends State<PantallaErrorArranque> {
 /// exactamente por el mismo camino).
 Future<void> _seguirArranque() async {
   // v1.2.9+46 (AppLog): arranque con versión para forense.
-  AppLog.info('app', 'inicio',
-      d: 'IronBody Gym ${await VersionApp.leer()}');
+  // SYNC-1 B-07: la línea NO espera a la versión —
+  // precargar() ya disparó la lectura en main y leer()
+  // comparte ese futuro cacheado; si la caché ya trae el
+  // valor se anota al momento y, si no, se anota cuando
+  // aterrice. El arranque no se queda parado por un dato
+  // que solo alimenta un registro.
+  final versionEnCache = VersionApp.enCache;
+  if (versionEnCache != null) {
+    AppLog.info('app', 'inicio', d: 'IronBody Gym $versionEnCache');
+  } else {
+    unawaited(VersionApp.leer().then(
+        (v) => AppLog.info('app', 'inicio', d: 'IronBody Gym $v')));
+  }
   await _pasoArranqueDegradable('tema', ThemeController.load);
   // Subida en segundo plano (punto 21): aunque cierren la app.
   // 1.31 (campo 2026-11-09): el registro de WorkManager SALE
@@ -611,10 +623,34 @@ class _IronBodyAppState extends State<IronBodyApp>
       // se rearmaban los timers y lo pendiente podía esperar
       // hasta 60 min con la app abierta.
       unawaited(_pushSiReclamablesAlVolver());
+      // SYNC-1 B-04: y pull si la bajada está vieja — la
+      // vuelta empujaba lo reclamable pero no bajaba nada:
+      // los cambios de los demás entrenadores esperaban al
+      // pull temporizado (2 min) o al ciclo horario aunque
+      // el usuario acabara de volver tras un rato fuera.
+      unawaited(_pullSiBajadaViejaAlVolver());
       // 1.23: el aviso de pendientes que el cortacircuitos
       // del FGS hubiera dejado marcado se muestra ahora.
       unawaited(AvisoPendientesSync.mostrarSiPendiente());
     }
+  }
+
+  /// SYNC-1 B-04: pull suelto al volver a primer plano si
+  /// la última bajada real tiene más de 60 s (o no hubo
+  /// ninguna). El pull toma su propio candado: si hay un
+  /// ciclo en curso devuelve «en curso» sin tocar nada, así
+  /// que dispararlo es seguro aunque coincida con el push
+  /// de arriba o con el pull temporizado. Con la bajada
+  /// fresca no toca la red (el temporizado de 2 min sigue
+  /// cubriendo el régimen continuo; eso no se toca).
+  Future<void> _pullSiBajadaViejaAlVolver() async {
+    try {
+      final ultima = await SyncEngine.instance.ultimaBajadaReal();
+      final fresca = syncEsFresca(ultima, ahoraUtcReal(),
+          ventana: const Duration(seconds: 60));
+      if (fresca) return;
+      await SyncEngine.instance.pull();
+    } catch (_) {}
   }
 
   /// Push inmediato al volver a primer plano cuando hay
