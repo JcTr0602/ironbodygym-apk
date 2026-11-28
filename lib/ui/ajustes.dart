@@ -1989,10 +1989,15 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   ),
                   // 1.25 T113: también pasa por el buscador.
                   if (coincideBusquedaAjuste('Tamaño de letra', _busquedaAjustes))
+                  // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                  // esta fila vivía en su PROPIA Tarjeta dentro
+                  // de la Tarjeta del grupo «Apariencia» (doble
+                  // borde, doble sombra y doble margen que
+                  // estrechaba el deslizador). La fila va
+                  // directa en el grupo, como las demás.
                   Padding(
                     padding: const EdgeInsets.only(top: AppEspacio.xs),
-                    child: Tarjeta(
-                      child: Row(
+                    child: Row(
                         children: [
                           Icon(Icons.format_size_rounded,
                               size: 24,
@@ -2026,7 +2031,6 @@ class _AjustesScreenState extends State<AjustesScreen> {
                             ),
                           ),
                         ],
-                      ),
                     ),
                   ),
                   // Yunque 3 (K3-4): aviso de la zona muerta —
