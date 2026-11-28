@@ -1590,6 +1590,31 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               child: Text('${_cuerpoCtrl.text.length} / 4000',
                   style: AppTexto.secundario),
             ),
+            // ANUNCIOS J-10: avisos NO bloqueantes sobre
+            // el contenido (tablas / imágenes por enlace),
+            // visibles antes de guardar; publicar sigue
+            // siendo decisión del dueño.
+            for (final aviso
+                in avisosContenidoAnuncio(_cuerpoCtrl.text))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        size: 16,
+                        color: AppColores.alertaOscuro),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        aviso,
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.alertaOscuro),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Vista previa'),

@@ -413,6 +413,39 @@ const plantillasAnuncio = [
   ),
 ];
 
+/// ANUNCIOS J-10 (decisión de Jc: avisar, no bloquear):
+/// detecta en el cuerpo lo que se verá mal o pesará en
+/// el teléfono del cliente — tablas Markdown (se
+/// aplastan en pantallas estrechas) e imágenes por
+/// enlace (se descargan sin control). Devuelve los
+/// avisos a mostrar en el editor ANTES de guardar; el
+/// dueño puede publicar igual.
+List<String> avisosContenidoAnuncio(String cuerpo) {
+  final avisos = <String>[];
+  final lineas = cuerpo.split('\n');
+  var hayTabla = false;
+  for (var i = 0; i < lineas.length && !hayTabla; i++) {
+    final l = lineas[i].trim();
+    if (l.startsWith('|') &&
+        i + 1 < lineas.length &&
+        RegExp(r'^\|?[\s:\-|]+\|?$')
+            .hasMatch(lineas[i + 1].trim()) &&
+        lineas[i + 1].contains('-')) {
+      hayTabla = true;
+    }
+  }
+  if (hayTabla) {
+    avisos.add('El texto lleva una tabla: se verá '
+        'aplastada en pantallas estrechas.');
+  }
+  if (RegExp(r'!\[[^\]]*\]\([^)]+\)').hasMatch(cuerpo)) {
+    avisos.add('El texto lleva una imagen por enlace: '
+        'pesará en el teléfono del cliente al abrir '
+        'su pantalla principal.');
+  }
+  return avisos;
+}
+
 /// ANUNCIOS P-16: pliega un texto para buscar sin
 /// sensibilidad a tildes ni mayúsculas («José» se
 /// encuentra escribiendo «jose»). Cubre las vocales
