@@ -392,6 +392,10 @@ void main() {
       // buscar el botón de registrar.
       await toques.scrollHasta(tester, find.text('Adelantos de Gabriel'),
           scrollable: find.byType(Scrollable).first);
+      toques.n++;
+      await tester.drag(
+          find.byType(Scrollable).first, const Offset(0, -140));
+      await tester.pumpAndSettle();
       await toques.tap(tester, find.text('Adelantos de Gabriel'));
       await tester.pumpAndSettle();
       await toques.scrollHasta(tester, find.text('Registrar adelanto'),
@@ -425,11 +429,11 @@ void main() {
       expect(p['monto'], 500);
       expect(p['metodo'], 'efectivo');
       expect(p['descuenta_a'], 1403501391);
-      expect(toques.n, 11,
-          reason: 'desplazar a Adelantos + abrir el pliegue '
-              '(SISG-02) + desplazar + Registrar adelanto + '
-              'abrir pad + 3 dígitos + Aceptar + Registrar '
-              '= 11');
+      expect(toques.n, 12,
+          reason: 'desplazar a Adelantos + asentar + abrir '
+              'el pliegue (SISG-02) + desplazar + Registrar '
+              'adelanto + abrir pad + 3 dígitos + Aceptar + '
+              'Registrar = 12');
       await jornadaCerrarCascara(tester);
     });
 

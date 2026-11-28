@@ -107,6 +107,10 @@ void main() {
       // buscar el botón de registrar.
       await toques.scrollHasta(tester, find.text('Adelantos de Gabriel'),
           scrollable: find.byType(Scrollable).first);
+      toques.n++;
+      await tester.drag(
+          find.byType(Scrollable).first, const Offset(0, -140));
+      await tester.pumpAndSettle();
       await toques.tap(tester, find.text('Adelantos de Gabriel'));
       await tester.pumpAndSettle();
       await toques.scrollHasta(tester, find.text('Registrar adelanto'),
@@ -153,11 +157,11 @@ void main() {
           reason: 'sale de la gaveta de Gabriel');
       expect(p['fecha'], hoyHabanaIso());
 
-      expect(toques.n, 11,
-          reason: 'desplazar a Adelantos + abrir el pliegue '
-              '(SISG-02) + desplazar a su sección + Registrar '
-              'adelanto + abrir pad + 3 dígitos + Aceptar + '
-              'Registrar = 11 toques/gestos');
+      expect(toques.n, 12,
+          reason: 'desplazar a Adelantos + asentar + abrir '
+              'el pliegue (SISG-02) + desplazar a su sección '
+              '+ Registrar adelanto + abrir pad + 3 dígitos '
+              '+ Aceptar + Registrar = 12 toques/gestos');
       await jornadaCerrarCascara(tester);
     });
 

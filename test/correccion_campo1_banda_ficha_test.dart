@@ -263,6 +263,13 @@ void main() {
     expect(find.byType(SyncBanner), findsOneWidget,
         reason: 'al desplegar, la banda vuelve a ser la voz '
             'de sync de la ficha');
+    // 1.40 (ADJ-TIPO-01/02): con la métrica nueva la
+    // banda se remonta más tarde y el temporizador de
+    // 30 s de la píldora (retira el resumen; se cancela
+    // al desmontar, no es fuga) queda pendiente al
+    // cerrar el cuerpo del test: se deja correr antes
+    // de la invariante de temporizadores del arnés.
+    await tester.pump(const Duration(seconds: 31));
     expect(tester.takeException(), isNull);
   });
 }
