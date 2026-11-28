@@ -1064,15 +1064,24 @@ class _NominaScreenState extends State<NominaScreen> {
   /// SÍ cuentan (los rechazados no suman, como en los
   /// totales de NominaCalc); en cero, la fórmula común.
   String _resumenBonos() {
-    if (_bonos.isEmpty) return 'Sin movimientos este mes';
+    // Corrección ronda 3 (Neon, gestion-tipo-sis): el
+    // CONTEO también es solo de los que cuentan — antes
+    // n = _bonos.length incluía los rechazados y un mes
+    // con un único bono rechazado rezaba «1 bono · +0
+    // CUP». Si ninguno cuenta, la fórmula común del cero.
+    final queCuentan = [
+      for (final b in _bonos)
+        if (b['rechazado'] != true) b,
+    ];
+    if (queCuentan.isEmpty) return 'Sin movimientos este mes';
     var total = 0.0;
-    for (final b in _bonos) {
-      if (b['rechazado'] == true) continue;
+    for (final b in queCuentan) {
       total += (b['monto'] as num?)?.toDouble() ?? 0;
     }
-    final n = _bonos.length;
+    final n = queCuentan.length;
     return '$n ${n == 1 ? 'bono' : 'bonos'} · '
-        '${total >= 0 ? '+' : '−'}${fmtMonto(total.abs())} CUP';
+        '${total == 0 ? '' : (total > 0 ? '+' : '−')}'
+        '${fmtMonto(total.abs())} CUP';
   }
 
   Widget _buildFilaBono(
