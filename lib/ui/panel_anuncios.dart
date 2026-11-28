@@ -836,6 +836,18 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             style: AppTexto.secundario,
           ),
           Text(_ventanaTexto(a), style: AppTexto.secundario),
+          // ANUNCIOS J-05: conteos agregados, SOLO si el
+          // servidor los expone (sin el SQL, no se pinta
+          // nada: degradación limpia).
+          if (a.vistosClientes != null ||
+              a.vistosInvitados != null ||
+              a.cerrados != null)
+            Text(
+              'Visto por ${a.vistosClientes ?? 0} clientes · '
+              '${a.vistosInvitados ?? 0} invitados · '
+              'cerrado por ${a.cerrados ?? 0}',
+              style: AppTexto.secundario,
+            ),
           const SizedBox(height: 6),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
