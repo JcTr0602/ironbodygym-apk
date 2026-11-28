@@ -61,6 +61,16 @@ DateTime? _habanaDeIso(String? iso) {
 /// copia, el fallo se declara como error, como siempre.
 class PanelAnunciosScreen extends StatefulWidget {
   final Future<Map<String, dynamic>> Function()? cargarAnuncios;
+
+  /// ANUNCIOS RECONCILIA P-16 (contrato SQL final):
+  /// carga con el filtro del servidor de
+  /// admin_anuncios_listar ('activos'|'historico').
+  /// Null = la real; en tests, si solo se inyecta
+  /// [cargarAnuncios], el cambio de filtro reusa esa
+  /// costura (la lista inyectada ya viene filtrada por
+  /// el propio test).
+  final Future<Map<String, dynamic>> Function(String filtro)?
+      cargarAnunciosConFiltro;
   final Future<Map<String, dynamic>> Function(DatosAnuncio datos)?
       guardarAnuncio;
   final Future<Map<String, dynamic>> Function(int id)? borrarAnuncio;
@@ -99,6 +109,7 @@ class PanelAnunciosScreen extends StatefulWidget {
   const PanelAnunciosScreen({
     super.key,
     this.cargarAnuncios,
+    this.cargarAnunciosConFiltro,
     this.guardarAnuncio,
     this.borrarAnuncio,
     this.buscarClientes,
@@ -130,6 +141,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   // y guarda de generación de _cargar.
   bool _verHistorico = false;
   int _genCarga = 0;
+
+  /// RECONCILIA P-16 (contrato SQL final): el filtro
+  /// que se pide al servidor en admin_anuncios_listar
+  /// (p_filtro): 'activos' al abrir (la vista por
+  /// defecto del panel) y 'historico' al tocar el chip.
+  /// El servidor acota esos dos filtros a 200 por
+  /// defecto; el corte local por estado/expiración de
+  /// P-16 sigue aplicando sobre lo bajado.
+  String _filtroServidor = 'activos';
 
   /// 1.32 (Fase 3, Compuerta 3): la copia local pintada
   /// al abrir. [_horaCopia] != null = lo pintado salió
@@ -183,15 +203,55 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     } catch (_) {}
   }
 
-  Future<Map<String, dynamic>> _cargarReal() async {
-    final res = await Supabase.instance.client
-        .rpc('admin_anuncios_listar')
-        .timeout(const Duration(seconds: 12));
-    if (res is Map) return Map<String, dynamic>.from(res);
+  Future<Map<String, dynamic>> _cargarReal() =>
+      _cargarRealConFiltro(_filtroServidor);
+
+  /// RECONCILIA P-16: admin_anuncios_listar(p_filtro,
+  /// p_limite) del contrato SQL final. Contra un
+  /// servidor SIN el SQL (firma vieja sin parámetros),
+  /// PostgREST responde PGRST202: se reintenta SIN
+  /// parámetros (el comportamiento de siempre) y el
+  /// corte local separa las vistas — degradación sin
+  /// romper el panel en campo.
+  Future<Map<String, dynamic>> _cargarRealConFiltro(
+      String filtro) async {
+    try {
+      final res = await Supabase.instance.client
+          .rpc('admin_anuncios_listar',
+              params: {'p_filtro': filtro, 'p_limite': null})
+          .timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+      final res = await Supabase.instance.client
+          .rpc('admin_anuncios_listar')
+          .timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+    }
     // Una respuesta que no es un mapa es un fallo, no
     // «sin anuncios» (misma regla que Premios/Comunidad).
     throw StateError(
         'admin_anuncios_listar: respuesta no es un mapa');
+  }
+
+  /// La carga que usa _cargar: la costura con filtro si
+  /// está inyectada; si no, la inyectada simple (tests) o
+  /// la real con el filtro vigente.
+  Future<Map<String, dynamic>> _cargarSegunCostura() {
+    final conFiltro = widget.cargarAnunciosConFiltro;
+    if (conFiltro != null) return conFiltro(_filtroServidor);
+    final simple = widget.cargarAnuncios;
+    if (simple != null) return simple();
+    return _cargarReal();
+  }
+
+  /// Cambio de vista Activos/Histórico: fija el filtro
+  /// del servidor y recarga pidiéndolo (la guarda de
+  /// generación de _cargar descarta respuestas viejas).
+  void _recargarConFiltro(String filtro) {
+    _filtroServidor = filtro;
+    setState(() => _verHistorico = filtro == 'historico');
+    unawaited(_cargar());
   }
 
   Future<Map<String, dynamic>> _guardarReal(DatosAnuncio d) async {
@@ -445,7 +505,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     }
 
     try {
-      final json = await (widget.cargarAnuncios ?? _cargarReal)();
+      final json = await _cargarSegunCostura();
       if (!mounted || gen != _genCarga) return;
       if (json['ok'] != true) {
         setState(fallo);
@@ -864,15 +924,14 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                     ChoiceChip(
                       label: const Text('Activos'),
                       selected: !_verHistorico,
-                      onSelected: (_) =>
-                          setState(() => _verHistorico = false),
+                      onSelected: (_) => _recargarConFiltro('activos'),
                     ),
                     const SizedBox(width: 8),
                     ChoiceChip(
                       label: const Text('Histórico'),
                       selected: _verHistorico,
                       onSelected: (_) =>
-                          setState(() => _verHistorico = true),
+                          _recargarConFiltro('historico'),
                     ),
                   ],
                 ),
