@@ -11908,19 +11908,46 @@ class SyncEngine {
   /// tablas divergentes (con su bandera ya puesta) o -1 si
   /// NINGUNA concluyó. Solo lee y marca banderas: curar es
   /// trabajo del próximo pull (que las consume).
-  Future<int> comprobarManifiestoAhora() =>
-      verificarManifiesto(forzarCompleta: true);
+  /// SYNC-1 A-11: corre BAJO EL CANDADO, como la de
+  /// Reparar (GS-09a solo había envuelto aquella y esta
+  /// quedaba a pelo): solapada con un pull en vuelo, su
+  /// foto (rid, sseq) puede salir a mitad de página y
+  /// declarar una divergencia falsa que se «cura»
+  /// re-descargando la tabla. Si el candado está tomado
+  /// (o no hay sesión), NO corre solapada: devuelve -1, el
+  /// «no concluyente» que Salud ya entiende; y si el
+  /// candado se pierde A MITAD de la pasada, la guarda por
+  /// tabla de verificarManifiesto la corta y también sale
+  /// -1.
+  Future<int> comprobarManifiestoAhora() async {
+    var divergentes = -1;
+    final noCorrio = await _conLock(
+      () async {
+        try {
+          divergentes =
+              await verificarManifiesto(forzarCompleta: true);
+        } on _CicloSinLock {
+          divergentes = -1;
+        }
+      },
+      registrarEnDiario: false,
+    );
+    if (noCorrio != null) {
+      AppLog.aviso('sync', 'salud_manifiesto_difiere',
+          d: 'candado no disponible ($noCorrio): la '
+              'comprobación no corre solapada con un ciclo');
+      return -1;
+    }
+    return divergentes;
+  }
 
   /// 1.39 (Argón GSYNC-TOTAL GS-09a): la comprobación que
-  /// invoca Reparar, bajo el candado del ciclo. La de
-  /// [comprobarManifiestoAhora] corre a pelo: solapada con
-  /// un pull en vuelo, su foto (rid, sseq) puede salir a
-  /// mitad de página y declarar una divergencia falsa que
-  /// se «cura» re-descargando la tabla (coste de datos,
-  /// no corrupción — por eso la adjudicación la rebajó a
-  /// BAJA, pero la higiene es barata). Si el candado está
-  /// tomado (u no hay sesión), NO corre solapada: devuelve
-  /// -1, el «no concluyente» que Reparar ya entiende.
+  /// invoca Reparar, bajo el candado del ciclo. (La de
+  /// [comprobarManifiestoAhora] corría a pelo hasta SYNC-1
+  /// A-11, que la envolvió igual que esta.) Si el candado
+  /// está tomado (u no hay sesión), NO corre solapada:
+  /// devuelve -1, el «no concluyente» que Reparar ya
+  /// entiende.
   Future<int> comprobarManifiestoParaReparar() async {
     var divergentes = -1;
     final noCorrio = await _conLock(
@@ -12000,6 +12027,12 @@ class SyncEngine {
     // puede quedar esperando por su culpa.
     final corte = CorteManifiesto();
     for (final entry in tablas.entries) {
+      // SYNC-1 A-11: guarda de lock vivo por tabla. Fuera
+      // de un ciclo (_lockPerdido en false) es inocua; dentro
+      // de uno, una pasada que perdió el candado deja de
+      // fotografiar espejos que otro proceso está moviendo
+      // en vez de declarar divergencias falsas tabla a tabla.
+      _exigirLockVivo();
       if (!esAdmin &&
           LocalDb.tablasProhibidasEntrenador.contains(entry.value)) {
         continue;
