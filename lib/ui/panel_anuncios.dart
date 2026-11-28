@@ -1,17 +1,23 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../anuncios_admin.dart';
 import '../auth.dart';
+import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import '../version_aviso.dart';
+import 'dart:typed_data';
+
+import 'package:image_picker/image_picker.dart';
+
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'imagen_anuncio.dart';
+import 'markdown_anuncios.dart';
 import 'publicador_cache.dart';
 
 /// Corrección A2-D3 (auditorías 1.28): parseo tolerante
@@ -55,11 +61,41 @@ DateTime? _habanaDeIso(String? iso) {
 /// copia, el fallo se declara como error, como siempre.
 class PanelAnunciosScreen extends StatefulWidget {
   final Future<Map<String, dynamic>> Function()? cargarAnuncios;
+
+  /// ANUNCIOS RECONCILIA P-16 (contrato SQL final):
+  /// carga con el filtro del servidor de
+  /// admin_anuncios_listar ('activos'|'historico').
+  /// Null = la real; en tests, si solo se inyecta
+  /// [cargarAnuncios], el cambio de filtro reusa esa
+  /// costura (la lista inyectada ya viene filtrada por
+  /// el propio test).
+  final Future<Map<String, dynamic>> Function(String filtro)?
+      cargarAnunciosConFiltro;
   final Future<Map<String, dynamic>> Function(DatosAnuncio datos)?
       guardarAnuncio;
   final Future<Map<String, dynamic>> Function(int id)? borrarAnuncio;
   final Future<List<({int id, String nombre})>> Function()?
       buscarClientes;
+
+  /// ANUNCIOS P-04: estimador de alcance del editor.
+  /// Null = el real (RPC de conteo del carril SQL tras
+  /// adaptador fino: si la RPC no existe en el servidor,
+  /// devuelve null y el editor no muestra alcance).
+  final Future<AlcanceAnuncio?> Function(DatosAnuncio datos)?
+      estimarAlcance;
+
+  /// ANUNCIOS J-07: adaptadores de la foto del anuncio.
+  /// Null = los reales de imagen_anuncio.dart (bucket
+  /// «espera contrato SQL»).
+  final Future<String?> Function(Uint8List bytes, String ext)?
+      subirImagenAnuncio;
+  final Future<void> Function(String url)? borrarImagenAnuncio;
+
+  /// ANUNCIOS J-03: productos con stock para el borrador
+  /// de «Anunciar llegada». Null = el real (espejo local
+  /// de suplementos).
+  final Future<List<({String nombre, String precioTexto})>>
+      Function()? cargarSuplementosAnuncio;
 
   /// Se monta dentro del Publicador Unificado.
   final bool embebida;
@@ -73,9 +109,14 @@ class PanelAnunciosScreen extends StatefulWidget {
   const PanelAnunciosScreen({
     super.key,
     this.cargarAnuncios,
+    this.cargarAnunciosConFiltro,
     this.guardarAnuncio,
     this.borrarAnuncio,
     this.buscarClientes,
+    this.estimarAlcance,
+    this.subirImagenAnuncio,
+    this.borrarImagenAnuncio,
+    this.cargarSuplementosAnuncio,
     this.embebida = false,
     this.leerCopia,
     this.guardarCopia,
@@ -96,6 +137,19 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   bool get _resolviendoAlguno => _resolviendoIds.isNotEmpty;
   bool _editando = false;
   List<AnuncioAdmin> _anuncios = const [];
+  // ANUNCIOS P-16: filtro del panel (Activos / Histórico)
+  // y guarda de generación de _cargar.
+  bool _verHistorico = false;
+  int _genCarga = 0;
+
+  /// RECONCILIA P-16 (contrato SQL final): el filtro
+  /// que se pide al servidor en admin_anuncios_listar
+  /// (p_filtro): 'activos' al abrir (la vista por
+  /// defecto del panel) y 'historico' al tocar el chip.
+  /// El servidor acota esos dos filtros a 200 por
+  /// defecto; el corte local por estado/expiración de
+  /// P-16 sigue aplicando sobre lo bajado.
+  String _filtroServidor = 'activos';
 
   /// 1.32 (Fase 3, Compuerta 3): la copia local pintada
   /// al abrir. [_horaCopia] != null = lo pintado salió
@@ -149,44 +203,149 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     } catch (_) {}
   }
 
-  Future<Map<String, dynamic>> _cargarReal() async {
-    final res = await Supabase.instance.client
-        .rpc('admin_anuncios_listar')
-        .timeout(const Duration(seconds: 12));
-    if (res is Map) return Map<String, dynamic>.from(res);
+  Future<Map<String, dynamic>> _cargarReal() =>
+      _cargarRealConFiltro(_filtroServidor);
+
+  /// RECONCILIA P-16: admin_anuncios_listar(p_filtro,
+  /// p_limite) del contrato SQL final. Contra un
+  /// servidor SIN el SQL (firma vieja sin parámetros),
+  /// PostgREST responde PGRST202: se reintenta SIN
+  /// parámetros (el comportamiento de siempre) y el
+  /// corte local separa las vistas — degradación sin
+  /// romper el panel en campo.
+  Future<Map<String, dynamic>> _cargarRealConFiltro(
+      String filtro) async {
+    try {
+      final res = await Supabase.instance.client
+          .rpc('admin_anuncios_listar',
+              params: {'p_filtro': filtro, 'p_limite': null})
+          .timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+      final res = await Supabase.instance.client
+          .rpc('admin_anuncios_listar')
+          .timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+    }
     // Una respuesta que no es un mapa es un fallo, no
     // «sin anuncios» (misma regla que Premios/Comunidad).
     throw StateError(
         'admin_anuncios_listar: respuesta no es un mapa');
   }
 
+  /// La carga que usa _cargar: la costura con filtro si
+  /// está inyectada; si no, la inyectada simple (tests) o
+  /// la real con el filtro vigente.
+  Future<Map<String, dynamic>> _cargarSegunCostura() {
+    final conFiltro = widget.cargarAnunciosConFiltro;
+    if (conFiltro != null) return conFiltro(_filtroServidor);
+    final simple = widget.cargarAnuncios;
+    if (simple != null) return simple();
+    return _cargarReal();
+  }
+
+  /// Cambio de vista Activos/Histórico: fija el filtro
+  /// del servidor y recarga pidiéndolo (la guarda de
+  /// generación de _cargar descarta respuestas viejas).
+  void _recargarConFiltro(String filtro) {
+    _filtroServidor = filtro;
+    setState(() => _verHistorico = filtro == 'historico');
+    unawaited(_cargar());
+  }
+
   Future<Map<String, dynamic>> _guardarReal(DatosAnuncio d) async {
-    final res = await Supabase.instance.client.rpc(
-      'admin_anuncio_guardar',
-      params: {
-        'p_id': d.id,
-        'p_titulo': d.titulo,
-        'p_cuerpo_md': d.cuerpoMd,
-        'p_audiencia': d.audiencia,
-        'p_cliente_ids': d.clienteIds,
-        'p_descartable': d.descartable,
-        'p_desde': d.desdeHabana == null
-            ? null
-            : isoHabana(d.desdeHabana!),
-        'p_hasta': d.hastaHabana == null
-            ? null
-            : isoHabana(d.hastaHabana!),
-        'p_activo': d.activo,
-        // VER-6: la audiencia por versión (con 'todas' la
-        // versión va null: el servidor la guarda en null).
-        'p_audiencia_version_modo': d.audienciaVersionModo,
-        'p_audiencia_version': d.audienciaVersionModo == 'todas'
-            ? null
-            : d.audienciaVersion,
-      },
-    ).timeout(const Duration(seconds: 12));
-    if (res is Map) return Map<String, dynamic>.from(res);
-    return {};
+    try {
+      final res = await Supabase.instance.client.rpc(
+        'admin_anuncio_guardar',
+        params: {
+          'p_id': d.id,
+          'p_titulo': d.titulo,
+          'p_cuerpo_md': d.cuerpoMd,
+          'p_audiencia': d.audiencia,
+          'p_cliente_ids': d.clienteIds,
+          'p_descartable': d.descartable,
+          'p_desde': d.desdeHabana == null
+              ? null
+              : isoHabana(d.desdeHabana!),
+          'p_hasta': d.hastaHabana == null
+              ? null
+              : isoHabana(d.hastaHabana!),
+          'p_activo': d.activo,
+          // VER-6: la audiencia por versión (con 'todas' la
+          // versión va null: el servidor la guarda en null).
+          'p_audiencia_version_modo': d.audienciaVersionModo,
+          'p_audiencia_version': d.audienciaVersionModo == 'todas'
+              ? null
+              : d.audienciaVersion,
+          // ANUNCIOS J-01/J-02/J-04/J-07: parámetros
+          // extendidos SOLO si el formulario usa alguna
+          // opción nueva (contrato SQL final,
+          // impl_tmp/SQL.md §3). Con el SQL sin
+          // desplegar, PostgREST no encuentra la función
+          // con esa firma (PGRST202) y se traduce a
+          // SERVIDOR_SIN_SOPORTE en vez de fingir un
+          // fallo de conexión. RECONCILIA: el contrato
+          // usa p_imagen_path (path en el bucket; '' =
+          // limpiar la foto — aquí solo se manda cuando
+          // el formulario trae path, y NULL conserva) y
+          // NO existe p_cta_mensaje: el mensaje
+          // prellenado de WhatsApp que recoge el editor
+          // NO se persiste con este contrato (se queda
+          // fuera del envío; la app de Clientes compone
+          // su propio texto al abrir wa.me). El tipo CTA
+          // viaja en el vocabulario del contrato
+          // (ruta_interna|url_https|whatsapp).
+          if (d.usaCamposNuevos) ...{
+            'p_fijado': d.fijado,
+            'p_categoria': d.categoria,
+            'p_cta_tipo': ctaTipoServidorDesdeEditor(d.ctaTipo),
+            'p_cta_texto': d.ctaTexto,
+            'p_cta_destino': d.ctaDestino,
+            'p_imagen_path': d.imagenPath,
+            'p_republicar': d.republicar,
+          },
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+      return {};
+    } on PostgrestException catch (e) {
+      if (d.usaCamposNuevos && e.code == 'PGRST202') {
+        return {'ok': false, 'error': 'SERVIDOR_SIN_SOPORTE'};
+      }
+      rethrow;
+    }
+  }
+
+  /// ANUNCIOS P-04 — adaptador fino del alcance:
+  /// «espera contrato SQL» (impl_tmp/SQL.md). Llama a la
+  /// RPC de conteo admin_anuncio_alcance; CUALQUIER
+  /// fallo (la RPC aún no existe, sin red) devuelve
+  /// null: el editor no muestra el alcance y no se
+  /// rompe nada.
+  Future<AlcanceAnuncio?> _estimarAlcanceReal(DatosAnuncio d) async {
+    try {
+      // SIN .timeout a propósito: una estimación colgada
+      // simplemente no se muestra (la guarda de
+      // generación del editor descarta lo viejo) y un
+      // Timer de timeout quedaba pendiente en los tests
+      // de zona fake-async que abren el editor sin la
+      // costura del estimador (gestion128/correccion_a4).
+      final res = await Supabase.instance.client.rpc(
+        'admin_anuncio_alcance',
+        params: {
+          'p_audiencia': d.audiencia,
+          'p_cliente_ids': d.clienteIds,
+          'p_audiencia_version_modo': d.audienciaVersionModo,
+          'p_audiencia_version': d.audienciaVersionModo == 'todas'
+              ? null
+              : d.audienciaVersion,
+        },
+      );
+      return parseAlcanceAnuncio(res);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> _borrarReal(int id) async {
@@ -196,6 +355,101 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     ).timeout(const Duration(seconds: 12));
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
+  }
+
+  /// ANUNCIOS J-03: los suplementos con stock del espejo
+  /// local, para el borrador de llegada.
+  Future<List<({String nombre, String precioTexto})>>
+      _suplementosReal() async {
+    final filas = await LocalDb.instance.allMirror('suplementos');
+    final out = <({String nombre, String precioTexto})>[];
+    for (final s in filas) {
+      final stock = (s['stock'] as num?)?.toInt() ?? 0;
+      if (stock <= 0) continue;
+      final precio = (s['precio_oficial'] as num?)?.toDouble() ??
+          (s['precio'] as num?)?.toDouble() ??
+          0;
+      final moneda = LocalDb.monedaDe(s);
+      final precioTexto = precio == precio.roundToDouble()
+          ? '${precio.toInt()} $moneda'
+          : '${precio.toStringAsFixed(2)} $moneda';
+      out.add((
+        nombre: '${s['nombre'] ?? 'Suplemento'}',
+        precioTexto: precioTexto,
+      ));
+    }
+    out.sort((a, b) => a.nombre.compareTo(b.nombre));
+    return out;
+  }
+
+  /// ANUNCIOS J-03 (decisión de Jc: borrador en 1 toque):
+  /// elige los productos que llegaron y abre el editor
+  /// PRELLENADO como BORRADOR (no publicado, ventana de
+  /// 7 días, botón a la Vitrina). NADA se publica hasta
+  /// que el dueño confirma y guarda en el editor.
+  ///
+  /// DECISIÓN DE CARRIL (con evidencia): el botón vive
+  /// en el Panel de Anuncios y no en la ficha del
+  /// suplemento — el editor y su guardado verificado
+  /// son privados de esta pantalla; el flujo de
+  /// entradas (ajuste de stock en detalle_suplemento)
+  /// no tiene acceso a ellos sin duplicar la ruta de
+  /// guardado RPC.
+  Future<void> _anunciarLlegada() async {
+    if (_editando) return;
+    final elegidos = await showDialog<
+        List<({String nombre, String precioTexto})>>(
+      context: context,
+      builder: (_) => _DialogoAnunciarLlegada(
+        cargar: widget.cargarSuplementosAnuncio ?? _suplementosReal,
+      ),
+    );
+    if (elegidos == null || elegidos.isEmpty || !mounted) return;
+    final cuerpo = StringBuffer(
+        'Ya llegó mercancía nueva al gym:\n');
+    for (final p in elegidos) {
+      cuerpo.writeln('\n- **${p.nombre}** — ${p.precioTexto}');
+    }
+    cuerpo.write('\nPasa por la Vitrina de la app o por '
+        'el gym y reserva el tuyo: el stock es limitado.');
+    final borrador = DatosAnuncio(
+      id: null,
+      titulo: '¡Llegó mercancía nueva!',
+      cuerpoMd: cuerpo.toString(),
+      audiencia: 'todos',
+      clienteIds: const [],
+      descartable: true,
+      desdeHabana: null,
+      hastaHabana: ahoraHabana().add(const Duration(days: 7)),
+      // Borrador: nace NO publicado; el dueño confirma.
+      activo: false,
+      ctaTipo: 'pantalla',
+      ctaTexto: 'Ver en la Vitrina',
+      ctaDestino: 'vitrina',
+    );
+    _editando = true;
+    try {
+      final hecho = await showDialog<bool>(
+        context: context,
+        builder: (_) => _DialogoEditorAnuncio(
+          inicial: null,
+          borrador: borrador,
+          buscarClientes: widget.buscarClientes ?? _buscarReal,
+          guardar: _guardarVerificado,
+          estimarAlcance:
+              widget.estimarAlcance ?? _estimarAlcanceReal,
+          subirImagen:
+              widget.subirImagenAnuncio ?? subirImagenAnuncioReal,
+        ),
+      );
+      if (hecho == true && mounted) {
+        mostrarSnack(context, 'Anuncio guardado',
+            significado: SignificadoChip.exito);
+        await _cargar();
+      }
+    } finally {
+      _editando = false;
+    }
   }
 
   /// Los clientes elegibles para la audiencia
@@ -227,6 +481,10 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// caso, el comportamiento es el histórico: spinner y
   /// error declarado (error ≠ vacío, jamás).
   Future<void> _cargar({bool desdeArranque = false}) async {
+    // ANUNCIOS P-16 (adjudicación AN-11c): guarda de
+    // generación — si otra carga más nueva ya aterrizó,
+    // esta respuesta vieja se descarta y no la pisa.
+    final gen = ++_genCarga;
     final conCopia = desdeArranque && _horaCopia != null;
     if (conCopia) {
       setState(() => _revalidando = true);
@@ -247,8 +505,8 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     }
 
     try {
-      final json = await (widget.cargarAnuncios ?? _cargarReal)();
-      if (!mounted) return;
+      final json = await _cargarSegunCostura();
+      if (!mounted || gen != _genCarga) return;
       if (json['ok'] != true) {
         setState(fallo);
         return;
@@ -262,7 +520,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         _horaCopia = null;
       });
     } catch (_) {
-      if (mounted) setState(fallo);
+      if (mounted && gen == _genCarga) setState(fallo);
     }
   }
 
@@ -336,16 +594,38 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     return lista.any((a) => !previos.contains(a.id) && refleja(a));
   }
 
-  Future<void> _editar(AnuncioAdmin? inicial) async {
+  /// [comoCopia] (ANUNCIOS J-08, «Duplicar»): el editor
+  /// se abre prellenado con el anuncio pero guarda como
+  /// uno NUEVO (sin publicar nada hasta que el dueño
+  /// guarda).
+  Future<void> _editar(AnuncioAdmin? inicial,
+      {bool comoCopia = false}) async {
     if (_editando) return;
     _editando = true;
     try {
+      // ANUNCIOS J-01: el otro fijado (máximo 1), si lo
+      // hay y no es el que se está editando.
+      AnuncioAdmin? otroFijado;
+      for (final x in _anuncios) {
+        if (x.fijado && x.id != inicial?.id) {
+          otroFijado = x;
+          break;
+        }
+      }
       final hecho = await showDialog<bool>(
         context: context,
         builder: (_) => _DialogoEditorAnuncio(
           inicial: inicial,
           buscarClientes: widget.buscarClientes ?? _buscarReal,
           guardar: _guardarVerificado,
+          estimarAlcance:
+              widget.estimarAlcance ?? _estimarAlcanceReal,
+          otroFijadoTitulo: otroFijado == null
+              ? null
+              : (otroFijado.titulo ?? 'Sin título'),
+          subirImagen:
+              widget.subirImagenAnuncio ?? subirImagenAnuncioReal,
+          esCopia: comoCopia,
         ),
       );
       if (hecho == true && mounted) {
@@ -363,6 +643,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// con la foto completa del anuncio.
   Future<void> _alternarActivo(AnuncioAdmin a) async {
     if (_resolviendoIds.contains(a.id)) return;
+    // ANUNCIOS P-02: con la ventana guardada ilegible,
+    // alternar la pisaría con null en silencio. Se
+    // bloquea con aviso: se corrige desde el editor.
+    if (_ventanaIlegible(a)) {
+      _avisar('La ventana de este anuncio tiene una fecha '
+          'no válida: edítalo para corregirla antes de '
+          '${a.activo ? 'retirarlo' : 'reactivarlo'}.');
+      return;
+    }
     setState(() => _resolviendoIds.add(a.id));
     try {
       final res =
@@ -375,6 +664,11 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               if (x.id == a.id) x.conActivo(!a.activo) else x,
           ];
         });
+        // ANUNCIOS P-02: la copia local del panel también
+        // se actualiza (antes quedaba con el estado
+        // anterior hasta la próxima revalidación).
+        unawaited(
+            _persistirCopia(jsonListaAnunciosAdmin(_anuncios)));
         mostrarSnack(
             context,
             !a.activo ? 'Anuncio publicado' : 'Anuncio retirado',
@@ -412,6 +706,13 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       if (res['ok'] == true) {
         mostrarSnack(context, 'Anuncio borrado',
             significado: SignificadoChip.exito);
+        // ANUNCIOS J-07: si el anuncio tenía foto, se
+        // intenta borrar también el objeto del bucket
+        // (el adaptador traga sus propios fallos).
+        if (a.imagenPath != null) {
+          unawaited((widget.borrarImagenAnuncio ??
+              borrarImagenAnuncioReal)(a.imagenPath!));
+        }
         await _cargar();
       } else {
         _avisar(mensajeErrorAnuncio(res['error']?.toString()));
@@ -436,8 +737,35 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       desdeHabana: _habanaDeIso(a.desde),
       hastaHabana: _habanaDeIso(a.hasta),
       activo: activo,
+      // ANUNCIOS P-02 (adjudicación AN-01, ALTA): el
+      // filtro por versión TAMBIÉN viaja. Sin esto,
+      // Retirar/Reactivar re-guardaba el anuncio con el
+      // modelo por defecto ('todas'/null) y la RPC
+      // sobrescribía el filtro en la fila: un aviso
+      // «solo versiones antiguas» pasaba a llegar a
+      // TODOS mientras el panel seguía mostrando el
+      // filtro viejo (conActivo sí lo conservaba).
+      audienciaVersionModo: a.audienciaVersionModo,
+      audienciaVersion: a.audienciaVersion,
+      // ANUNCIOS J-01/J-02/J-07: Retirar/Reactivar tampoco
+      // pisa los campos nuevos que la fila ya trae.
+      fijado: a.fijado,
+      categoria: a.categoria,
+      ctaTipo: a.ctaTipo,
+      ctaTexto: a.ctaTexto,
+      ctaDestino: a.ctaDestino,
+      ctaMensaje: a.ctaMensaje,
+      imagenPath: a.imagenPath,
     );
   }
+
+  /// ANUNCIOS P-02: ¿la ventana guardada es ilegible?
+  /// Alternar con una ventana corrupta la pisaría con
+  /// null en silencio (_habanaDeIso degrada a null):
+  /// se bloquea y se avisa, como hace el editor.
+  bool _ventanaIlegible(AnuncioAdmin a) =>
+      (a.desde != null && _habanaDeIso(a.desde) == null) ||
+      (a.hasta != null && _habanaDeIso(a.hasta) == null);
 
   void _avisar(String texto) {
     mostrarSnack(context, texto,
@@ -537,44 +865,106 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         onAccion: _cargar,
       );
     }
+    // ANUNCIOS P-16: el listado se construye con
+    // ListView.builder (antes ListView(children:) armaba
+    // TODAS las tarjetas con su MarkdownBody de golpe) y
+    // el filtro Activos / Histórico separa lo vigente de
+    // lo retirado o expirado.
+    final ahora = ahoraUtcReal();
+    bool esHistorico(AnuncioAdmin a) =>
+        !a.activo || a.estadoEn(ahora) == 'expirado';
+    final visibles = [
+      for (final a in _anuncios)
+        if (esHistorico(a) == _verHistorico) a,
+    ];
     return RefrescoIron(
       onRefresh: _cargar,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.all(AppEspacio.lg),
-        children: [
-          // 1.32 (Fase 3): el sello de la copia — solo
-          // mientras lo pintado es la copia sin
-          // revalidar; con el dato fresco desaparece.
-          if (_copiaSinRevalidar && _horaCopia != null) ...[
-            SelloCopiaPublicador(
-              hora: _horaCopia!,
-              actualizando: _revalidando,
-            ),
-            const SizedBox(height: 12),
-          ],
-          const Text(
-            'El anuncio aparece en la pantalla principal '
-            'de la app de Clientes, tal como se ve en cada '
-            'tarjeta. Se guarda en el servidor al momento: '
-            'sin conexión no se puede crear ni cambiar.',
-            style: AppTexto.secundario,
-          ),
-          const SizedBox(height: 12),
-          if (_anuncios.isEmpty)
-            const EstadoVacio(
-              icono: Icons.campaign_rounded,
-              titulo: 'Sin anuncios todavía.',
-              subtitulo: 'Crea el primero con «Nuevo '
-                  'anuncio»: mantenimiento, novedades, '
-                  'avisos del gym.',
-            )
-          else
-            for (final a in _anuncios) ...[
-              _tarjetaAnuncio(a),
-              const SizedBox(height: 12),
-            ],
-          const SizedBox(height: 64),
-        ],
+        itemCount: visibles.length + 2,
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1.32 (Fase 3): el sello de la copia —
+                // solo mientras lo pintado es la copia sin
+                // revalidar; con el dato fresco desaparece.
+                if (_copiaSinRevalidar && _horaCopia != null) ...[
+                  SelloCopiaPublicador(
+                    hora: _horaCopia!,
+                    actualizando: _revalidando,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                const Text(
+                  'El anuncio aparece en la pantalla principal '
+                  'de la app de Clientes, tal como se ve en cada '
+                  'tarjeta. Se guarda en el servidor al momento: '
+                  'sin conexión no se puede crear ni cambiar.',
+                  style: AppTexto.secundario,
+                ),
+                const SizedBox(height: 8),
+                // ANUNCIOS J-03: borrador de llegada en
+                // 1 toque (abre el editor prellenado, sin
+                // publicar nada por sí solo).
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        _resolviendoAlguno ? null : _anunciarLlegada,
+                    icon: const Icon(Icons.inventory_2_rounded,
+                        size: 18),
+                    label: const Text('Anunciar llegada'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Activos'),
+                      selected: !_verHistorico,
+                      onSelected: (_) => _recargarConFiltro('activos'),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('Histórico'),
+                      selected: _verHistorico,
+                      onSelected: (_) =>
+                          _recargarConFiltro('historico'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (visibles.isEmpty)
+                  EstadoVacio(
+                    icono: Icons.campaign_rounded,
+                    titulo: _anuncios.isEmpty
+                        ? 'Sin anuncios todavía.'
+                        : (_verHistorico
+                            ? 'Sin anuncios en el histórico.'
+                            : 'Sin anuncios activos.'),
+                    subtitulo: _anuncios.isEmpty
+                        ? 'Crea el primero con «Nuevo '
+                            'anuncio»: mantenimiento, novedades, '
+                            'avisos del gym.'
+                        : (_verHistorico
+                            ? 'Aquí caen los retirados y los '
+                                'que ya expiraron.'
+                            : 'Los retirados y expirados están '
+                                'en «Histórico».'),
+                  ),
+              ],
+            );
+          }
+          if (i == visibles.length + 1) {
+            return const SizedBox(height: 64);
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _tarjetaAnuncio(visibles[i - 1]),
+          );
+        },
       ),
     );
   }
@@ -583,6 +973,9 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     final estado = a.estadoEn(ahoraUtcReal());
     final (chipTexto, chipSignificado) = switch (estado) {
       'visible' => ('Visible ahora', SignificadoChip.exito),
+      // ANUNCIOS P-19: ventana corrupta = alerta, no verde.
+      'ventana_invalida' =>
+        ('Ventana no válida', SignificadoChip.alerta),
       'programado' => ('Programado', SignificadoChip.alerta),
       'expirado' => ('Expirado', SignificadoChip.neutral),
       _ => ('Retirado', SignificadoChip.error),
@@ -604,20 +997,116 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                   texto: chipTexto, significado: chipSignificado),
             ],
           ),
+          // ANUNCIOS J-01: fijado y categoría en la tarjeta.
+          if (a.fijado || a.categoria != null) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: [
+                if (a.fijado)
+                  ChipEstado.semantico(
+                      texto: 'Fijado',
+                      significado: SignificadoChip.info),
+                if (a.categoria != null)
+                  ChipEstado.semantico(
+                    texto: switch (a.categoria) {
+                      'oferta' => 'Oferta',
+                      'urgente' => 'Urgente',
+                      _ => 'Aviso',
+                    },
+                    significado: switch (a.categoria) {
+                      'oferta' => SignificadoChip.exito,
+                      'urgente' => SignificadoChip.error,
+                      _ => SignificadoChip.info,
+                    },
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
-          // El cuerpo TAL como lo verán los clientes: el
-          // mismo render Markdown de su app.
-          MarkdownBody(data: a.cuerpoMd),
+          // ANUNCIOS P-10/P-06: el cuerpo TAL como lo
+          // verán los clientes — hoja equivalente a la de
+          // Clientes, barra de la banda, imágenes bajo
+          // control y enlaces tocables validados.
+          CuerpoAnuncioGestion(titulo: null, cuerpoMd: a.cuerpoMd),
+          // ANUNCIOS J-07: la foto controlada, en su
+          // hueco fijo de la tarjeta (la URL se construye
+          // desde el path del bucket).
+          if (a.imagenPath != null) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadio.md),
+              child: SizedBox(
+                height: 160,
+                width: double.infinity,
+                child: Image.network(
+                  urlPublicaImagenAnuncioGestion(a.imagenPath)!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) => Container(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    alignment: Alignment.center,
+                    child: const Text(
+                        'La foto no cargó (sin conexión)',
+                        style: AppTexto.secundario),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
+          // ANUNCIOS J-02: el botón del anuncio, tal como
+          // lo verá el cliente (en el panel no navega).
+          if (a.ctaTipo != null && a.ctaTexto != null) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: null,
+                icon: Icon(
+                  switch (a.ctaTipo) {
+                    'whatsapp' => Icons.chat_rounded,
+                    'web' => Icons.language_rounded,
+                    _ => Icons.open_in_new_rounded,
+                  },
+                  size: 18,
+                ),
+                label: Text(a.ctaTexto!),
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
           Text(
             '${a.audienciaTexto} · '
             '${a.descartable ? 'Descartable' : 'No descartable'}',
             style: AppTexto.secundario,
           ),
           Text(_ventanaTexto(a), style: AppTexto.secundario),
+          // ANUNCIOS J-05 (contrato SQL final): conteos
+          // agregados de la revisión actual, del mapa
+          // `acuses` de listar; SOLO si el servidor los
+          // expone (sin el SQL, no se pinta nada:
+          // degradación limpia).
+          if (a.vistoClientes != null ||
+              a.vistoInvitados != null ||
+              a.descartadoClientes != null ||
+              a.descartadoInvitados != null)
+            Text(
+              'Visto por ${a.vistoClientes ?? 0} clientes · '
+              '${a.vistoInvitados ?? 0} invitados · '
+              'descartado por '
+              '${(a.descartadoClientes ?? 0) + (a.descartadoInvitados ?? 0)}',
+              style: AppTexto.secundario,
+            ),
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          // Wrap y no Row: con «Duplicar» (J-08) la fila
+          // de acciones desbordaba 108 px en viewports
+          // estrechos (lo cazó yunque_132_o2f3); el Wrap
+          // la parte en dos líneas si no cabe.
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
             children: [
               IconButton(
                 // 136-970: tooltip en borrar (faltaba).
@@ -634,7 +1123,13 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                     : () => _alternarActivo(a),
                 child: Text(a.activo ? 'Retirar' : 'Reactivar'),
               ),
-              const SizedBox(width: 4),
+              // ANUNCIOS J-08: duplicar como copia nueva.
+              TextButton(
+                onPressed: _resolviendoIds.contains(a.id)
+                    ? null
+                    : () => _editar(a, comoCopia: true),
+                child: const Text('Duplicar'),
+              ),
               FilledButton.icon(
                 onPressed: _resolviendoIds.contains(a.id)
                     ? null
@@ -661,10 +1156,39 @@ class _DialogoEditorAnuncio extends StatefulWidget {
   final Future<Map<String, dynamic>> Function(DatosAnuncio datos)
       guardar;
 
+  /// ANUNCIOS P-04: estimador de alcance (null = el
+  /// editor no muestra alcance; p. ej. en tests sin
+  /// costura o si el panel no lo inyecta).
+  final Future<AlcanceAnuncio?> Function(DatosAnuncio datos)?
+      estimarAlcance;
+
+  /// ANUNCIOS J-01: título del OTRO anuncio hoy fijado
+  /// (máximo 1), para avisar que fijar este se lo quita.
+  final String? otroFijadoTitulo;
+
+  /// ANUNCIOS J-07: adaptador de subida de la foto
+  /// (bytes ya comprimidos + extensión) ⇒ URL o null.
+  final Future<String?> Function(Uint8List bytes, String ext)?
+      subirImagen;
+
+  /// ANUNCIOS J-08: el editor abre como copia nueva de
+  /// [inicial] (Duplicar): prellenado pero guarda sin id.
+  final bool esCopia;
+
+  /// ANUNCIOS J-03: borrador prellenado (anunciar
+  /// llegada): siembra el formulario cuando [inicial]
+  /// es null.
+  final DatosAnuncio? borrador;
+
   const _DialogoEditorAnuncio({
     required this.inicial,
     required this.buscarClientes,
     required this.guardar,
+    this.estimarAlcance,
+    this.otroFijadoTitulo,
+    this.subirImagen,
+    this.esCopia = false,
+    this.borrador,
   });
 
   @override
@@ -682,6 +1206,24 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   late final TextEditingController _versionCtrl;
   late bool _descartable;
   late bool _activo;
+  // ANUNCIOS J-01: fijado (máx 1) y categoría.
+  late bool _fijado;
+  late String? _categoria;
+  // ANUNCIOS J-04: volver a mostrar a quienes ya lo
+  // cerraron (apagado por defecto; solo al editar).
+  bool _republicar = false;
+  // ANUNCIOS J-07: la foto del anuncio — path dentro
+  // del bucket ya subido (del anuncio editado) o bytes
+  // pendientes de subir.
+  String? _imagenPath;
+  Uint8List? _imagenPendiente;
+  String _imagenPendienteExt = 'webp';
+  // ANUNCIOS J-02: el botón CTA opcional.
+  late bool _ctaActivo;
+  late String _ctaTipo;
+  late final TextEditingController _ctaTextoCtrl;
+  late final TextEditingController _ctaDestinoCtrl;
+  late final TextEditingController _ctaMensajeCtrl;
   late bool _vistaPrevia;
   DateTime? _desde;
   DateTime? _hasta;
@@ -694,22 +1236,47 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   bool _errorClientes = false;
   String? _error;
   bool _guardando = false;
+  // ANUNCIOS P-17: la ventana elegida ya venció y el
+  // aviso previo a guardar ya se mostró (segundo toque
+  // = confirmación).
+  bool _avisoVentanaVencidaConfirmado = false;
+  // ANUNCIOS P-04: el alcance estimado vigente (null =
+  // sin dato que mostrar) y su guarda de generación.
+  AlcanceAnuncio? _alcance;
+  int _genAlcance = 0;
 
   @override
   void initState() {
     super.initState();
     final a = widget.inicial;
-    _tituloCtrl = TextEditingController(text: a?.titulo ?? '');
-    _cuerpoCtrl = TextEditingController(text: a?.cuerpoMd ?? '');
-    _audiencia = a?.audiencia ?? 'todos';
-    _versionModo = a?.audienciaVersionModo ?? 'todas';
-    _versionCtrl =
-        TextEditingController(text: a?.audienciaVersion ?? '');
-    _descartable = a?.descartable ?? true;
-    _activo = a?.activo ?? true;
+    // ANUNCIOS J-03: sin anuncio inicial, el borrador
+    // (si lo hay) siembra el formulario.
+    final b = a == null ? widget.borrador : null;
+    _tituloCtrl =
+        TextEditingController(text: a?.titulo ?? b?.titulo ?? '');
+    _cuerpoCtrl =
+        TextEditingController(text: a?.cuerpoMd ?? b?.cuerpoMd ?? '');
+    _audiencia = a?.audiencia ?? b?.audiencia ?? 'todos';
+    _versionModo =
+        a?.audienciaVersionModo ?? b?.audienciaVersionModo ?? 'todas';
+    _versionCtrl = TextEditingController(
+        text: a?.audienciaVersion ?? b?.audienciaVersion ?? '');
+    _descartable = a?.descartable ?? b?.descartable ?? true;
+    _activo = a?.activo ?? b?.activo ?? true;
+    _fijado = a?.fijado ?? b?.fijado ?? false;
+    _categoria = a?.categoria ?? b?.categoria;
+    _ctaActivo = (a?.ctaTipo ?? b?.ctaTipo) != null;
+    _ctaTipo = a?.ctaTipo ?? b?.ctaTipo ?? 'pantalla';
+    _ctaTextoCtrl =
+        TextEditingController(text: a?.ctaTexto ?? b?.ctaTexto ?? '');
+    _ctaDestinoCtrl = TextEditingController(
+        text: a?.ctaDestino ?? b?.ctaDestino ?? '');
+    _ctaMensajeCtrl = TextEditingController(
+        text: a?.ctaMensaje ?? b?.ctaMensaje ?? '');
+    _imagenPath = a?.imagenPath ?? b?.imagenPath;
     _vistaPrevia = false;
-    _desde = _habanaDeIso(a?.desde);
-    _hasta = _habanaDeIso(a?.hasta);
+    _desde = _habanaDeIso(a?.desde) ?? b?.desdeHabana;
+    _hasta = _habanaDeIso(a?.hasta) ?? b?.hastaHabana;
     // (1.36 H-B4 136-968) una ventana guardada con fecha
     // NO válida no se pierde en silencio al abrir el
     // editor (quedaría «sin ventana» y al guardar se
@@ -724,6 +1291,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     }
     if (a != null) _elegidos.addAll(a.clienteIds);
     if (_audiencia == 'especificos') _cargarClientes();
+    // ANUNCIOS P-04: primer cálculo de alcance.
+    unawaited(_actualizarAlcance());
   }
 
   @override
@@ -732,6 +1301,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     _cuerpoCtrl.dispose();
     _busquedaCtrl.dispose();
     _versionCtrl.dispose();
+    _ctaTextoCtrl.dispose();
+    _ctaDestinoCtrl.dispose();
+    _ctaMensajeCtrl.dispose();
     super.dispose();
   }
 
@@ -760,6 +1332,102 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     }
   }
 
+  /// La foto actual del formulario como DatosAnuncio
+  /// (la usan _enviar y el estimador de alcance P-04).
+  /// ¿Es una edición de un anuncio existente (no una
+  /// creación ni una copia de Duplicar)?
+  bool get _esEdicion => widget.inicial != null && !widget.esCopia;
+
+  DatosAnuncio _datosDelFormulario() {
+    final titulo = _tituloCtrl.text.trim();
+    return DatosAnuncio(
+      // ANUNCIOS J-08: la copia guarda SIN id (nace nueva).
+      id: widget.esCopia ? null : widget.inicial?.id,
+      titulo: titulo.isEmpty ? null : titulo,
+      cuerpoMd: _cuerpoCtrl.text,
+      audiencia: _audiencia,
+      clienteIds:
+          _audiencia == 'especificos' ? _elegidos.toList() : const [],
+      descartable: _descartable,
+      desdeHabana: _desde,
+      hastaHabana: _hasta,
+      activo: _activo,
+      audienciaVersionModo: _versionModo,
+      audienciaVersion: _versionModo == 'todas'
+          ? null
+          : _versionCtrl.text.trim().split('+').first.trim(),
+      fijado: _fijado,
+      categoria: _categoria,
+      // ANUNCIOS J-02: el CTA solo viaja si está activo.
+      ctaTipo: _ctaActivo ? _ctaTipo : null,
+      ctaTexto: _ctaActivo ? _ctaTextoCtrl.text.trim() : null,
+      ctaDestino: _ctaActivo ? _ctaDestinoCtrl.text.trim() : null,
+      ctaMensaje: (_ctaActivo &&
+              _ctaTipo == 'whatsapp' &&
+              _ctaMensajeCtrl.text.trim().isNotEmpty)
+          ? _ctaMensajeCtrl.text.trim()
+          : null,
+      // ANUNCIOS J-04: viaja como parámetro nuevo
+      // (p_republicar, «espera contrato SQL»); sin el
+      // SQL desplegado el guardado degrada vía
+      // usaCamposNuevos/SERVIDOR_SIN_SOPORTE si se activa.
+      republicar: _republicar,
+      // ANUNCIOS J-07: la foto (path ya subido o el que
+      // _enviar acaba de subir).
+      imagenPath: _imagenPath,
+    );
+  }
+
+  /// ANUNCIOS J-07: elige UNA foto, la comprime al
+  /// presupuesto (≤960 px, ≤150 KB) y la deja pendiente
+  /// de subir al guardar.
+  Future<void> _elegirImagen() async {
+    try {
+      final elegida = await ImagePicker()
+          .pickImage(source: ImageSource.gallery);
+      if (elegida == null) return;
+      final crudos = await elegida.readAsBytes();
+      final comprimida = await comprimirImagenAnuncio(crudos);
+      if (!mounted) return;
+      if (comprimida == null) {
+        setState(() => _error =
+            'No se pudo preparar esa imagen (¿está dañada?).');
+        return;
+      }
+      setState(() {
+        _imagenPendiente = comprimida.bytes;
+        _imagenPendienteExt = comprimida.ext;
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            _error = 'No se pudo leer la imagen elegida.');
+      }
+    }
+  }
+
+  /// ANUNCIOS P-04: pide el alcance estimado con la
+  /// audiencia/versión actuales. Sin estimador o sin
+  /// respuesta (la RPC aún no existe) no se muestra
+  /// nada. Guarda de generación: una respuesta vieja no
+  /// pisa a la nueva.
+  Future<void> _actualizarAlcance() async {
+    final estimador = widget.estimarAlcance;
+    if (estimador == null) return;
+    final gen = ++_genAlcance;
+    try {
+      final alcance = await estimador(_datosDelFormulario());
+      if (mounted && gen == _genAlcance) {
+        setState(() => _alcance = alcance);
+      }
+    } catch (_) {
+      if (mounted && gen == _genAlcance) {
+        setState(() => _alcance = null);
+      }
+    }
+  }
+
   Future<void> _elegirFecha(bool esDesde) async {
     final actual = esDesde ? _desde : _hasta;
     final hoy = ahoraHabana();
@@ -767,7 +1435,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       context: context,
       initialDate: actual ?? hoy,
       firstDate: DateTime(2025),
-      lastDate: DateTime(2031),
+      // ANUNCIOS P-17 (adjudicación AH-11): lastDate
+      // relativo (hoy + 2 años), no 2031 escrito a mano.
+      lastDate: DateTime(hoy.year + 2, hoy.month, hoy.day),
     );
     if (fecha == null || !mounted) return;
     final hora = await showTimePicker(
@@ -778,6 +1448,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     );
     if (hora == null || !mounted) return;
     setState(() {
+      _avisoVentanaVencidaConfirmado = false;
       final valor =
           DateTime(fecha.year, fecha.month, fecha.day, hora.hour, hora.minute);
       if (esDesde) {
@@ -791,6 +1462,29 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
           (widget.inicial?.hasta == null || _hasta != null)) {
         _ventanaInvalida = false;
         _error = null;
+      }
+    });
+  }
+
+  /// ANUNCIOS P-17 (adjudicación AN-11d): «Quitar» una
+  /// fecha libera _ventanaInvalida cuando la ventana
+  /// guardada era ilegible: quitar descarta la ventana
+  /// entera (el lado corrupto no tiene fecha que
+  /// conservar) y el editor vuelve a poder guardar.
+  void _quitarFecha(bool esDesde) {
+    setState(() {
+      _avisoVentanaVencidaConfirmado = false;
+      if (_ventanaInvalida) {
+        _ventanaInvalida = false;
+        _desde = null;
+        _hasta = null;
+        _error = null;
+        return;
+      }
+      if (esDesde) {
+        _desde = null;
+      } else {
+        _hasta = null;
       }
     });
   }
@@ -811,6 +1505,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       error = 'La ventana guardada tiene una fecha no '
           'válida. Elige las fechas de nuevo o quítalas '
           'antes de guardar.';
+    } else if (_tituloCtrl.text.trim().length > 120) {
+      // ANUNCIOS P-08 (adjudicación AH-07): el servidor
+      // TRUNCA el título a 120 en silencio (corte a media
+      // palabra); el editor lo valida con mensaje propio
+      // en vez de prometer «hasta 120» sin cumplirlo.
+      error = 'El título no puede pasar de 120 caracteres';
     } else if (cuerpo.trim().isEmpty) {
       error = 'Escribe el texto del anuncio.';
     } else if (cuerpo.length > 4000) {
@@ -827,9 +1527,33 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         _hasta != null &&
         !_hasta!.isAfter(_desde!)) {
       error = 'La fecha «hasta» debe ser posterior a «desde».';
+    } else if (_ctaActivo) {
+      // ANUNCIOS J-02: el botón se valida antes de
+      // guardar (https / número / ruta conocida).
+      error = errorCtaAnuncio(
+        tipo: _ctaTipo,
+        texto: _ctaTextoCtrl.text,
+        destino: _ctaDestinoCtrl.text,
+        mensaje: _ctaMensajeCtrl.text,
+      );
     }
     if (error != null) {
       setState(() => _error = error);
+      return;
+    }
+    // ANUNCIOS P-17 (adjudicación AH-11): una ventana que
+    // YA venció avisa ANTES de guardar (antes se guardaba
+    // en silencio y el chip decía «Expirado» después).
+    // El primer toque avisa; el segundo confirma.
+    if (_hasta != null &&
+        _hasta!.isBefore(ahoraHabana()) &&
+        !_avisoVentanaVencidaConfirmado) {
+      setState(() {
+        _avisoVentanaVencidaConfirmado = true;
+        _error = 'La ventana elegida ya venció: el anuncio '
+            'quedará expirado al guardar. Pulsa «Guardar '
+            'anuncio» otra vez si es lo que quieres.';
+      });
       return;
     }
     setState(() {
@@ -837,24 +1561,31 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       _error = null;
     });
     try {
-      final titulo = _tituloCtrl.text.trim();
-      final res = await widget.guardar(DatosAnuncio(
-        id: widget.inicial?.id,
-        titulo: titulo.isEmpty ? null : titulo,
-        cuerpoMd: cuerpo,
-        audiencia: _audiencia,
-        clienteIds: _audiencia == 'especificos'
-            ? _elegidos.toList()
-            : const [],
-        descartable: _descartable,
-        desdeHabana: _desde,
-        hastaHabana: _hasta,
-        activo: _activo,
-        audienciaVersionModo: _versionModo,
-        audienciaVersion: _versionModo == 'todas'
+      // ANUNCIOS J-07: la foto pendiente se sube ANTES de
+      // guardar; si la subida no es posible (bucket aún
+      // no creado — «espera contrato SQL» — o sin red),
+      // se dice y NO se guarda el anuncio sin su foto en
+      // silencio.
+      if (_imagenPendiente != null) {
+        final subir = widget.subirImagen;
+        final path = subir == null
             ? null
-            : _versionCtrl.text.trim().split('+').first.trim(),
-      ));
+            : await subir(_imagenPendiente!, _imagenPendienteExt);
+        if (!mounted) return;
+        if (path == null) {
+          setState(() {
+            _guardando = false;
+            _error = 'No se pudo subir la imagen del '
+                'anuncio. Revisa la conexión e inténtalo '
+                'de nuevo, o quita la imagen para guardar '
+                'sin foto.';
+          });
+          return;
+        }
+        _imagenPath = path;
+        _imagenPendiente = null;
+      }
+      final res = await widget.guardar(_datosDelFormulario());
       if (!mounted) return;
       if (res['ok'] == true) {
         Navigator.pop(context, true);
@@ -877,21 +1608,57 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _busquedaCtrl.text.trim().toLowerCase();
+    // ANUNCIOS P-16: búsqueda insensible a tildes y
+    // mayúsculas (plegarTextoBusqueda en ambos lados).
+    final q = plegarTextoBusqueda(_busquedaCtrl.text.trim());
     final clientesVisibles = q.isEmpty
         ? _clientes
         : _clientes
-            .where((c) => c.nombre.toLowerCase().contains(q))
+            .where((c) =>
+                plegarTextoBusqueda(c.nombre).contains(q))
             .toList();
+    // ANUNCIOS P-16 (adjudicación AN-10.3): destinatarios
+    // fantasma — IDs elegidos que ya no están en la lista
+    // de clientes (eliminados o de prueba): se muestran
+    // como chips eliminables para que el contador y lo
+    // visible coincidan y se puedan desmarcar.
+    final idsEnLista = {for (final c in _clientes) c.id};
+    final fantasmas = (_clientes.isNotEmpty && !_cargandoClientes)
+        ? _elegidos.where((id) => !idsEnLista.contains(id)).toList()
+        : const <int>[];
     return DialogoApp(
-      titulo: widget.inicial == null
-          ? 'Nuevo anuncio'
-          : 'Editar anuncio',
+      titulo: widget.esCopia
+          ? 'Nuevo anuncio (copia)'
+          : (widget.inicial == null
+              ? 'Nuevo anuncio'
+              : 'Editar anuncio'),
       iconoTitulo: Icons.campaign_rounded,
       contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // ANUNCIOS J-08: plantillas locales editables
+            // al crear (o duplicar): rellenan título y
+            // texto; el dueño los ajusta antes de guardar.
+            if (widget.inicial == null || widget.esCopia) ...[
+              const Text('Plantillas', style: AppTexto.cuerpo),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final p in plantillasAnuncio)
+                    ActionChip(
+                      label: Text(p.nombre),
+                      onPressed: () => setState(() {
+                        _tituloCtrl.text = p.titulo;
+                        _cuerpoCtrl.text = p.cuerpo;
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             CampoTexto(
               controller: _tituloCtrl,
               etiqueta: 'Título (opcional, hasta 120 caracteres)',
@@ -908,6 +1675,31 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               child: Text('${_cuerpoCtrl.text.length} / 4000',
                   style: AppTexto.secundario),
             ),
+            // ANUNCIOS J-10: avisos NO bloqueantes sobre
+            // el contenido (tablas / imágenes por enlace),
+            // visibles antes de guardar; publicar sigue
+            // siendo decisión del dueño.
+            for (final aviso
+                in avisosContenidoAnuncio(_cuerpoCtrl.text))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        size: 16,
+                        color: AppColores.alertaOscuro),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        aviso,
+                        style: AppTexto.secundario.copyWith(
+                            color: AppColores.alertaOscuro),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Vista previa'),
@@ -920,8 +1712,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(AppEspacio.md),
-                  child: MarkdownBody(
-                    data: _cuerpoCtrl.text.isEmpty
+                  // ANUNCIOS P-10: previa FIEL — título,
+                  // barra de la banda, la hoja de la casa y
+                  // enlaces que se pueden tocar para
+                  // probarlos (validación http/https).
+                  child: CuerpoAnuncioGestion(
+                    titulo: _tituloCtrl.text.trim().isEmpty
+                        ? null
+                        : _tituloCtrl.text.trim(),
+                    cuerpoMd: _cuerpoCtrl.text.isEmpty
                         ? '_(sin texto todavía)_'
                         : _cuerpoCtrl.text,
                   ),
@@ -935,6 +1734,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 if (v == null) return;
                 setState(() => _audiencia = v);
                 if (v == 'especificos') _cargarClientes();
+                unawaited(_actualizarAlcance());
               },
               child: const Column(
                 children: [
@@ -978,6 +1778,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               onChanged: (v) {
                 if (v == null) return;
                 setState(() => _versionModo = v);
+                unawaited(_actualizarAlcance());
               },
               child: const Column(
                 children: [
@@ -999,6 +1800,17 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                     value: 'menor',
                     title: Text('Solo versiones anteriores a…'),
                   ),
+                  // ANUNCIOS P-03: «mayor o igual» — si el
+                  // servidor aún no lo acepta, la RPC
+                  // devuelve MODO_VERSION_INVALIDO y el
+                  // editor lo traduce con mensajeErrorAnuncio
+                  // (degradación honesta, sin fingir guardado).
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: 'mayor_o_igual',
+                    title: Text('Esa versión o posteriores'),
+                  ),
                 ],
               ),
             ),
@@ -1006,13 +1818,36 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               CampoTexto(
                 controller: _versionCtrl,
                 etiqueta: 'Versión (p. ej. 0.12.0)',
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) {
+                  setState(() {});
+                  unawaited(_actualizarAlcance());
+                },
               ),
-              const Text(
+              // ANUNCIOS P-17: la ayuda dice el modo
+              // elegido (antes decía «esa versión» también
+              // en modo menor).
+              Text(
                 'Solo lo reciben quienes tengan registrada '
-                'esa versión; quien no tenga versión '
+                '${switch (_versionModo) {
+                  'menor' => 'una versión anterior a esa',
+                  'mayor_o_igual' => 'esa versión o una posterior',
+                  _ => 'esa versión',
+                }}; quien no tenga versión '
                 'registrada solo recibe los anuncios sin '
                 'filtro.',
+                style: AppTexto.secundario,
+              ),
+            ],
+            // ANUNCIOS P-04: el alcance estimado, antes de
+            // guardar. Sin RPC en el servidor, _alcance es
+            // null y esta línea simplemente no existe.
+            if (_alcance != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Alcance estimado: lo verían '
+                '${_alcance!.clientes} clientes e '
+                '${_alcance!.invitados} invitados'
+                '${_versionModo != 'todas' ? ' · ${_alcance!.sinVersion} quedan fuera por no tener versión registrada' : ''}.',
                 style: AppTexto.secundario,
               ),
             ],
@@ -1054,15 +1889,46 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                     ],
                   ),
                 )
-              else
-                // Columna, no ListView: el contenido del
-                // diálogo ya se desplaza con el
-                // SingleChildScrollView exterior y un
-                // viewport shrinkWrap revienta los
-                // intrínsecos del AlertDialog.
+              else ...[
+                // ANUNCIOS P-16: los destinatarios que ya
+                // no están en la lista, como chips
+                // eliminables (antes quedaban contados en
+                // «N clientes elegidos» sin fila visible
+                // ni forma de desmarcarlos).
+                if (fantasmas.isNotEmpty) ...[
+                  const Text(
+                    'Elegidos que ya no están en la lista:',
+                    style: AppTexto.secundario,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final id in fantasmas)
+                        Chip(
+                          label: Text('Cliente #$id'),
+                          onDeleted: () => setState(() {
+                            _elegidos.remove(id);
+                            unawaited(_actualizarAlcance());
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                ],
+                // ANUNCIOS P-16: construcción ACOTADA de
+                // la lista (antes una Column con TODO el
+                // padrón reconstruida por tecla). Un
+                // ListView anidado no puede vivir aquí:
+                // el SingleChildScrollView de DialogoApp
+                // pide intrínsecos y el viewport revienta
+                // el AlertDialog (verificado en test). Se
+                // pintan las primeras 50 coincidencias y
+                // la búsqueda refina el resto.
                 Column(
                   children: [
-                    for (final c in clientesVisibles)
+                    for (final c in clientesVisibles.take(50))
                       CheckboxListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
@@ -1076,8 +1942,16 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                           }
                         }),
                       ),
+                    if (clientesVisibles.length > 50)
+                      Text(
+                        'Y ${clientesVisibles.length - 50} más: '
+                        'escribe en «Buscar cliente» para '
+                        'refinar la lista.',
+                        style: AppTexto.secundario,
+                      ),
                   ],
                 ),
+              ],
             ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -1100,6 +1974,162 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               value: _activo,
               onChanged: (v) => setState(() => _activo = v),
             ),
+            // ANUNCIOS J-01: fijado (máximo 1) y categoría.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Fijado arriba'),
+              subtitle: const Text(
+                  'Queda primero en la portada, por encima '
+                  'de los más nuevos (solo puede haber uno)'),
+              value: _fijado,
+              onChanged: (v) => setState(() => _fijado = v),
+            ),
+            if (_fijado && widget.otroFijadoTitulo != null)
+              Text(
+                'Hay otro anuncio fijado '
+                '(«${widget.otroFijadoTitulo}»): al guardar, '
+                'el fijado pasa a ser este y aquel lo pierde.',
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.alertaOscuro),
+              ),
+            const SizedBox(height: 4),
+            const Text('Categoría', style: AppTexto.cuerpo),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final (valor, etiqueta) in const [
+                  (null, 'Sin categoría'),
+                  ('aviso', 'Aviso'),
+                  ('oferta', 'Oferta'),
+                  ('urgente', 'Urgente'),
+                ])
+                  ChoiceChip(
+                    label: Text(etiqueta),
+                    selected: _categoria == valor,
+                    onSelected: (_) =>
+                        setState(() => _categoria = valor),
+                  ),
+              ],
+            ),
+            // ANUNCIOS J-02: botón CTA opcional del anuncio.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lleva un botón'),
+              subtitle: const Text(
+                  'Un botón bajo el texto: lleva a una '
+                  'pantalla de la app, a un WhatsApp o a una web'),
+              value: _ctaActivo,
+              onChanged: (v) => setState(() => _ctaActivo = v),
+            ),
+            if (_ctaActivo) ...[
+              CampoTexto(
+                controller: _ctaTextoCtrl,
+                etiqueta: 'Texto del botón (p. ej. Ver en la Vitrina)',
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final (valor, etiqueta) in const [
+                    ('pantalla', 'Pantalla de la app'),
+                    ('whatsapp', 'WhatsApp'),
+                    ('web', 'Web'),
+                  ])
+                    ChoiceChip(
+                      label: Text(etiqueta),
+                      selected: _ctaTipo == valor,
+                      onSelected: (_) =>
+                          setState(() => _ctaTipo = valor),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_ctaTipo == 'pantalla')
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final ruta in rutasCtaAnuncio)
+                      ChoiceChip(
+                        label: Text(ruta),
+                        selected:
+                            _ctaDestinoCtrl.text.trim() == ruta,
+                        onSelected: (_) => setState(() =>
+                            _ctaDestinoCtrl.text = ruta),
+                      ),
+                  ],
+                )
+              else
+                CampoTexto(
+                  controller: _ctaDestinoCtrl,
+                  etiqueta: _ctaTipo == 'web'
+                      ? 'Enlace (https://…)'
+                      : 'Número de WhatsApp (con código de país)',
+                  onChanged: (_) => setState(() {}),
+                ),
+              if (_ctaTipo == 'whatsapp') ...[
+                const SizedBox(height: 8),
+                CampoTexto(
+                  controller: _ctaMensajeCtrl,
+                  etiqueta: 'Mensaje prellenado (opcional)',
+                ),
+              ],
+            ],
+            // ANUNCIOS J-07: UNA foto controlada, con su
+            // hueco fijo y opción de quitarla.
+            const SizedBox(height: 8),
+            const Text('Foto del anuncio (opcional)',
+                style: AppTexto.cuerpo),
+            const SizedBox(height: 4),
+            if (_imagenPendiente != null || _imagenPath != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadio.md),
+                child: SizedBox(
+                  height: 160,
+                  width: double.infinity,
+                  child: _imagenPendiente != null
+                      ? Image.memory(_imagenPendiente!,
+                          fit: BoxFit.cover)
+                      : Image.network(
+                          urlPublicaImagenAnuncioGestion(_imagenPath)!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stack) => Container(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHighest,
+                                alignment: Alignment.center,
+                                child: const Text(
+                                    'La foto no cargó (sin conexión)',
+                                    style: AppTexto.secundario),
+                              )),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() {
+                    _imagenPendiente = null;
+                    _imagenPath = null;
+                  }),
+                  child: const Text('Quitar imagen'),
+                ),
+              ),
+            ] else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _guardando ? null : _elegirImagen,
+                  icon: const Icon(Icons.image_rounded, size: 18),
+                  label: const Text('Añadir imagen'),
+                ),
+              ),
+            const Text(
+              'Se ajusta sola: máximo 960 px de ancho y '
+              '150 KB, para que pese poco en el teléfono '
+              'del cliente.',
+              style: AppTexto.secundario,
+            ),
             const SizedBox(height: 4),
             const Text('Vigencia (hora de La Habana)',
                 style: AppTexto.cuerpo),
@@ -1114,7 +2144,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ),
                 if (_desde != null)
                   TextButton(
-                    onPressed: () => setState(() => _desde = null),
+                    onPressed: () => _quitarFecha(true),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -1129,7 +2159,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ),
                 if (_hasta != null)
                   TextButton(
-                    onPressed: () => setState(() => _hasta = null),
+                    onPressed: () => _quitarFecha(false),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -1138,10 +2168,41 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               _desde == null && _hasta == null
                   ? 'Sin fechas: se publica al guardar y no '
                       'expira solo.'
-                  : 'Editar un anuncio lo re-publica para '
-                      'quien lo había descartado.',
+                  : 'Con fechas: el anuncio solo se ve '
+                      'dentro de esa ventana.',
               style: AppTexto.secundario,
             ),
+            // ANUNCIOS P-17 (adjudicación AN-11d): la nota
+            // de re-publicación al editar se muestra
+            // SIEMPRE al editar, como línea propia (antes
+            // solo aparecía si había fechas y sin fechas
+            // se leía «se publica al guardar», omitiendo
+            // el hecho).
+            if (_esEdicion)
+              const Text(
+                'Editar un anuncio lo re-publica para '
+                'quien lo había descartado.',
+                style: AppTexto.secundario,
+              ),
+            // ANUNCIOS J-04: el dueño decide por edición
+            // si el anuncio vuelve a quienes lo cerraron.
+            // APAGADO por defecto. (Con el comportamiento
+            // histórico del servidor, toda edición ya
+            // re-publicaba; el interruptor manda el
+            // parámetro nuevo p_republicar — «espera
+            // contrato SQL»: el estado del editor se
+            // conserva aunque el servidor aún no lo lea.)
+            if (_esEdicion)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                    'Volver a mostrar a quienes ya lo cerraron'),
+                subtitle: const Text(
+                    'Apagado = quien lo cerró no lo vuelve '
+                    'a ver por esta edición'),
+                value: _republicar,
+                onChanged: (v) => setState(() => _republicar = v),
+              ),
             // (1.36 H-B4 136-968) salida explícita: quitar
             // la ventana inválida y publicar sin ventana.
             if (_ventanaInvalida)
@@ -1180,6 +2241,132 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             ),
           ),
           child: Text(_guardando ? 'Guardando…' : 'Guardar anuncio'),
+        ),
+      ],
+    );
+  }
+}
+
+/// ANUNCIOS J-03: selector de productos que llegaron,
+/// para armar el borrador de «Anunciar llegada».
+/// Devuelve los elegidos; null/vacío = cancelar.
+class _DialogoAnunciarLlegada extends StatefulWidget {
+  final Future<List<({String nombre, String precioTexto})>>
+      Function() cargar;
+
+  const _DialogoAnunciarLlegada({required this.cargar});
+
+  @override
+  State<_DialogoAnunciarLlegada> createState() =>
+      _DialogoAnunciarLlegadaState();
+}
+
+class _DialogoAnunciarLlegadaState
+    extends State<_DialogoAnunciarLlegada> {
+  List<({String nombre, String precioTexto})> _productos =
+      const [];
+  final Set<int> _elegidos = {};
+  bool _cargando = true;
+  bool _fallo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final lista = await widget.cargar();
+      if (mounted) {
+        setState(() {
+          _productos = lista;
+          _cargando = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _fallo = true;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: 'Anunciar llegada',
+      iconoTitulo: Icons.inventory_2_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Elige lo que llegó. Se prepara un anuncio '
+            'BORRADOR con los productos y sus precios: '
+            'nada se publica hasta que lo revises y '
+            'guardes en el editor.',
+            style: AppTexto.secundario,
+          ),
+          const SizedBox(height: 8),
+          if (_cargando)
+            const Padding(
+              padding: EdgeInsets.all(AppEspacio.md),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_fallo)
+            const Text(
+              'No se pudo leer el inventario de suplementos.',
+              style: AppTexto.secundario,
+            )
+          else if (_productos.isEmpty)
+            const Text(
+              'No hay suplementos con stock ahora mismo.',
+              style: AppTexto.secundario,
+            )
+          else
+            Column(
+              children: [
+                for (var i = 0; i < _productos.length; i++)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(_productos[i].nombre),
+                    subtitle: Text(_productos[i].precioTexto),
+                    value: _elegidos.contains(i),
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        _elegidos.add(i);
+                      } else {
+                        _elegidos.remove(i);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      acciones: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, null),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          onPressed: _elegidos.isEmpty
+              ? null
+              : () => Navigator.pop(context, [
+                    for (final i in _elegidos) _productos[i],
+                  ]),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColores.naranja,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+          ),
+          child: const Text('Preparar anuncio'),
         ),
       ],
     );
