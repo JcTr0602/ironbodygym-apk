@@ -1336,7 +1336,17 @@ class _NominaScreenState extends State<NominaScreen> {
                 // 1.40 (ADJ-SISG-01): la banda grafito
                 // del neto total abre la pantalla (solo
                 // con permiso de cifras, como el resumen).
-                if (esDueno || PermisosEntrenador().canVerCifras) ...[
+                // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                // la banda suma SOLO sobre las claves
+                // visibles; para un entrenador con cifras la
+                // única clave es la suya y la banda duplicaba
+                // su propia tarjeta con rótulo de total
+                // global. La banda «total» solo existe si
+                // suma a más de uno (sin fuga: nunca sumó al
+                // otro entrenador).
+                if ((esDueno ||
+                        PermisosEntrenador().canVerCifras) &&
+                    _clavesEntrenadoresNomina().length > 1) ...[
                   _bandaNetoNomina(context, base),
                   const SizedBox(height: 16),
                 ],
