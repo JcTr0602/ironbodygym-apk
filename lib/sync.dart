@@ -6300,11 +6300,46 @@ class SyncEngine {
   /// aplica estados de ops vía [barridoConfirmacion].
   void _armarBarridosDiferidosConfirmacion() {
     _armarBarridosDiferidos(
-      accion: () async {
-        await barridoSiHayEnviadas();
-      },
+      accion: _barridoDiferidoConfirmacion,
       primero: duracionBarridoDiferido1,
       segundo: duracionBarridoDiferido2,
+    );
+  }
+
+  /// SYNC-1 A-02 (auditoría Neon 4, CONFIRMADA): el barrido
+  /// diferido corría FUERA del candado — a los 25/65 s del
+  /// push, sus timers aplicaban estados del servidor y
+  /// escribían en la BD mientras un run/pull del ciclo de
+  /// 2 min podía estar a mitad de camino (dos escritores sin
+  /// serializar sobre las mismas filas). Ahora corre POR
+  /// _conLock sin abrir corrida en el Diario (precedente
+  /// GS-09a): si un ciclo está en curso, el barrido no corre
+  /// (ese ciclo barre solo al confirmar) y si toma el
+  /// candado, tras el barrido consume también el pull
+  /// protegido y el refresco sin-escritura pendientes — el
+  /// barrido puede ser justo el desenlace que los pidió.
+  Future<void> _barridoDiferidoConfirmacion() async {
+    await _conLock(() async {
+      await barridoSiHayEnviadas();
+      await _pullSiProtegidoPendiente();
+      await _refrescarClientesSinEscrituraPendientes();
+    }, registrarEnDiario: false);
+  }
+
+  /// Costura de test (SYNC-1 A-02): arma los barridos
+  /// diferidos con la acción REAL de producción y duraciones
+  /// cortas inyectadas (las de producción, 25/65 s, harían el
+  /// test inviable; la costura E-2 inyecta la acción entera y
+  /// no prueba la de producción).
+  @visibleForTesting
+  void armarBarridosDiferidosConfirmacionParaTest({
+    Duration primero = const Duration(milliseconds: 60),
+    Duration segundo = const Duration(milliseconds: 200),
+  }) {
+    _armarBarridosDiferidos(
+      accion: _barridoDiferidoConfirmacion,
+      primero: primero,
+      segundo: segundo,
     );
   }
 
