@@ -136,6 +136,45 @@ int? pomoSeleccionadoEntre(
   return idDe(pomos.first);
 }
 
+/// Fila «rótulo + selector» de los diálogos de venta
+/// («A nombre de:», «Efectivo lo entrega:»).
+///
+/// Corrección ronda 3 (Neon, gestion-tipo-sis): la cesión
+/// ADJ-SISG-06 envolvió el rótulo en Flexible(flex: 1,
+/// loose) junto al Expanded(flex: 1) del selector, y
+/// RenderFlex reparte el espacio libre POR FACTOR antes
+/// de medir: el selector quedaba condenado al 50 % de la
+/// fila para siempre y el sobrante del rótulo quedaba
+/// vacío a la derecha. Aquí el rótulo toma su ancho
+/// NATURAL con un tope del 45 % de la fila (con elipsis
+/// si la escala lo exige, contrato B-4) y el selector se
+/// queda con todo el resto, como antes de la cesión.
+class _FilaRotuloSelector extends StatelessWidget {
+  final String rotulo;
+  final Widget selector;
+
+  const _FilaRotuloSelector(
+      {required this.rotulo, required this.selector});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(
+                maxWidth: constraints.maxWidth * 0.45),
+            child: Text(rotulo,
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: selector),
+        ],
+      ),
+    );
+  }
+}
+
 class ServiciosScreen extends StatefulWidget {
   /// Ítem 5 (post-1.8.0): el speed dial de Home abre la pantalla ya
   /// posicionada en un tipo de venta ('dosis_sin_agua' |
@@ -1418,80 +1457,51 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 // (regla de Jc 2026-10-29 para dosis).
                 if (_esDueno && !esCasa) ...[
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      // 1.40 (ADJ-SISG-06): el rótulo CEDE
-                      // con elipsis antes de desbordar la fila
-                      // del diálogo; el selector conserva su
-                      // Expanded (contrato B-4).
-                      const Flexible(
-                        child: Text('A nombre de:',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                      const SizedBox(width: 8),
-                      // Corte B de Argón (B-4): el desplegable
-                      // va en Expanded con isExpanded — sin
-                      // eso, un nombre compuesto largo a
-                      // 360-420 dp (o con la fuente escalada)
-                      // desbordaba la fila.
-                      Expanded(
-                        child: SelectorIron<int?>(
-                          valor: vendedorSel,
-                          tituloPanel: 'A nombre de',
-                          opciones: [
-                            if (titularPomoTid != null &&
-                                titularPomoTid != _miTid)
-                              OpcionSelector<int?>(
-                                  titularPomoTid,
-                                  _personas[titularPomoTid] ??
-                                      'Entrenador'),
-                            if (_miTid != null)
-                              OpcionSelector<int?>(_miTid, 'Yo (dueño)'),
-                          ],
-                          alCambiar: (v) => setD(() {
-                            vendedorSel = v ?? vendedorSel;
-                            responsableSel = vendedorSel;
-                          }),
-                        ),
-                      ),
-                    ],
+                  // Ronda 3: fila rótulo+selector de la casa
+                  // (_FilaRotuloSelector) — el rótulo cede
+                  // con elipsis SOLO si la escala lo exige
+                  // (B-4) y el selector se queda el resto de
+                  // la fila (fuera el reparto 50/50).
+                  _FilaRotuloSelector(
+                    rotulo: 'A nombre de:',
+                    selector: SelectorIron<int?>(
+                      valor: vendedorSel,
+                      tituloPanel: 'A nombre de',
+                      opciones: [
+                        if (titularPomoTid != null &&
+                            titularPomoTid != _miTid)
+                          OpcionSelector<int?>(
+                              titularPomoTid,
+                              _personas[titularPomoTid] ??
+                                  'Entrenador'),
+                        if (_miTid != null)
+                          OpcionSelector<int?>(_miTid, 'Yo (dueño)'),
+                      ],
+                      alCambiar: (v) => setD(() {
+                        vendedorSel = v ?? vendedorSel;
+                        responsableSel = vendedorSel;
+                      }),
+                    ),
                   ),
                   if (metodo == 'efectivo' &&
                       vendedorSel != _miTid)
-                    Row(
-                      children: [
-                        // 1.40 (ADJ-SISG-06): el rótulo CEDE
-                        // con elipsis antes de desbordar la fila
-                        // del diálogo; el selector conserva su
-                        // Expanded (contrato B-4).
-                        const Flexible(
-                          child: Text('Efectivo lo entrega:',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                        const SizedBox(width: 8),
-                        // B-4: Expanded + isExpanded (ver la
-                        // fila «A nombre de»).
-                        Expanded(
-                          child: SelectorIron<int?>(
-                            valor: responsableSel,
-                            tituloPanel: 'Efectivo lo entrega',
-                            opciones: [
-                              OpcionSelector<int?>(
-                                  vendedorSel,
-                                  _personas[vendedorSel] ??
-                                      'El vendedor'),
-                              if (_miTid != null)
-                                OpcionSelector<int?>(
-                                    _miTid, 'Yo (dueño)'),
-                            ],
-                            alCambiar: (v) => setD(() =>
-                                responsableSel =
-                                    v ?? responsableSel),
-                          ),
-                        ),
-                      ],
+                    _FilaRotuloSelector(
+                      rotulo: 'Efectivo lo entrega:',
+                      selector: SelectorIron<int?>(
+                        valor: responsableSel,
+                        tituloPanel: 'Efectivo lo entrega',
+                        opciones: [
+                          OpcionSelector<int?>(
+                              vendedorSel,
+                              _personas[vendedorSel] ??
+                                  'El vendedor'),
+                          if (_miTid != null)
+                            OpcionSelector<int?>(
+                                _miTid, 'Yo (dueño)'),
+                        ],
+                        alCambiar: (v) => setD(() =>
+                            responsableSel = v ?? responsableSel),
+                      ),
                     ),
                 ],
                 // Delta del panel (S-1): el aviso de «sin pomo
@@ -3548,47 +3558,33 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
             // el efectivo de ESTA venta.
             if (_esDueno) ...[
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  // 1.40 (ADJ-SISG-06): el rótulo CEDE
-                  // con elipsis antes de desbordar la fila
-                  // del diálogo; el selector conserva su
-                  // Expanded (contrato B-4).
-                  const Flexible(
-                    child: Text('A nombre de:',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  const SizedBox(width: 8),
-                  // Corte B de Argón (B-4): Expanded +
-                  // isExpanded — un nombre compuesto largo
-                  // desbordaba la fila a 360-420 dp.
-                  Expanded(
-                    child: SelectorIron<int?>(
-                      valor: vendedorSel,
-                      tituloPanel: 'A nombre de',
-                      opciones: [
-                        if (pomoTitularTid != null &&
-                            pomoTitularTid != _miTid)
-                          OpcionSelector<int?>(
-                              pomoTitularTid,
-                              _personas[pomoTitularTid] ??
-                                  'Entrenador'),
-                        if (_miTid != null)
-                          OpcionSelector<int?>(_miTid, 'Yo (dueño)'),
-                        if (tipo == 'agua_suelta')
-                          for (final e in _personas.entries)
-                            if (e.key != _miTid &&
-                                e.key != pomoTitularTid)
-                              OpcionSelector<int?>(e.key, e.value),
-                      ],
-                      alCambiar: (v) => setState(() {
-                        vendedorSel = v ?? vendedorSel;
-                        responsableSel = vendedorSel;
-                      }),
-                    ),
-                  ),
-                ],
+              // Ronda 3: fila rótulo+selector de la casa
+              // (_FilaRotuloSelector), fuera el 50/50.
+              _FilaRotuloSelector(
+                rotulo: 'A nombre de:',
+                selector: SelectorIron<int?>(
+                  valor: vendedorSel,
+                  tituloPanel: 'A nombre de',
+                  opciones: [
+                    if (pomoTitularTid != null &&
+                        pomoTitularTid != _miTid)
+                      OpcionSelector<int?>(
+                          pomoTitularTid,
+                          _personas[pomoTitularTid] ??
+                              'Entrenador'),
+                    if (_miTid != null)
+                      OpcionSelector<int?>(_miTid, 'Yo (dueño)'),
+                    if (tipo == 'agua_suelta')
+                      for (final e in _personas.entries)
+                        if (e.key != _miTid &&
+                            e.key != pomoTitularTid)
+                          OpcionSelector<int?>(e.key, e.value),
+                  ],
+                  alCambiar: (v) => setState(() {
+                    vendedorSel = v ?? vendedorSel;
+                    responsableSel = vendedorSel;
+                  }),
+                ),
               ),
               // 1.39 (Argón M3A-01): para el agua suelta el
               // campo de comisión ni se ofrece — su comisión
@@ -3615,39 +3611,23 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               ],
               if (metodo == 'efectivo' &&
                   vendedorSel != _miTid)
-                Row(
-                  children: [
-                    // 1.40 (ADJ-SISG-06): el rótulo CEDE
-                    // con elipsis antes de desbordar la fila
-                    // del diálogo; el selector conserva su
-                    // Expanded (contrato B-4).
-                    const Flexible(
-                      child: Text('Efectivo lo entrega:',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                    const SizedBox(width: 8),
-                    // B-4: Expanded + isExpanded (ver la
-                    // fila «A nombre de»).
-                    Expanded(
-                      child: SelectorIron<int?>(
-                        valor: responsableSel,
-                        tituloPanel: 'Efectivo lo entrega',
-                        opciones: [
-                          OpcionSelector<int?>(
-                              vendedorSel,
-                              _personas[vendedorSel] ??
-                                  'El vendedor'),
-                          if (_miTid != null)
-                            OpcionSelector<int?>(
-                                _miTid, 'Yo (dueño)'),
-                        ],
-                        alCambiar: (v) => setState(
-                            () => responsableSel =
-                                v ?? responsableSel),
-                      ),
-                    ),
-                  ],
+                _FilaRotuloSelector(
+                  rotulo: 'Efectivo lo entrega:',
+                  selector: SelectorIron<int?>(
+                    valor: responsableSel,
+                    tituloPanel: 'Efectivo lo entrega',
+                    opciones: [
+                      OpcionSelector<int?>(
+                          vendedorSel,
+                          _personas[vendedorSel] ??
+                              'El vendedor'),
+                      if (_miTid != null)
+                        OpcionSelector<int?>(
+                            _miTid, 'Yo (dueño)'),
+                    ],
+                    alCambiar: (v) => setState(
+                        () => responsableSel = v ?? responsableSel),
+                  ),
                 ),
             ],
           ],
