@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../anuncios_admin.dart';
@@ -12,6 +11,7 @@ import '../version_aviso.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'markdown_anuncios.dart';
 import 'publicador_cache.dart';
 
 /// Corrección A2-D3 (auditorías 1.28): parseo tolerante
@@ -640,9 +640,11 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          // El cuerpo TAL como lo verán los clientes: el
-          // mismo render Markdown de su app.
-          MarkdownBody(data: a.cuerpoMd),
+          // ANUNCIOS P-10/P-06: el cuerpo TAL como lo
+          // verán los clientes — hoja equivalente a la de
+          // Clientes, barra de la banda, imágenes bajo
+          // control y enlaces tocables validados.
+          CuerpoAnuncioGestion(titulo: null, cuerpoMd: a.cuerpoMd),
           const SizedBox(height: 8),
           Text(
             '${a.audienciaTexto} · '
@@ -961,8 +963,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(AppEspacio.md),
-                  child: MarkdownBody(
-                    data: _cuerpoCtrl.text.isEmpty
+                  // ANUNCIOS P-10: previa FIEL — título,
+                  // barra de la banda, la hoja de la casa y
+                  // enlaces que se pueden tocar para
+                  // probarlos (validación http/https).
+                  child: CuerpoAnuncioGestion(
+                    titulo: _tituloCtrl.text.trim().isEmpty
+                        ? null
+                        : _tituloCtrl.text.trim(),
+                    cuerpoMd: _cuerpoCtrl.text.isEmpty
                         ? '_(sin texto todavía)_'
                         : _cuerpoCtrl.text,
                   ),
