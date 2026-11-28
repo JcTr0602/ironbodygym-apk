@@ -173,32 +173,57 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   }
 
   Future<Map<String, dynamic>> _guardarReal(DatosAnuncio d) async {
-    final res = await Supabase.instance.client.rpc(
-      'admin_anuncio_guardar',
-      params: {
-        'p_id': d.id,
-        'p_titulo': d.titulo,
-        'p_cuerpo_md': d.cuerpoMd,
-        'p_audiencia': d.audiencia,
-        'p_cliente_ids': d.clienteIds,
-        'p_descartable': d.descartable,
-        'p_desde': d.desdeHabana == null
-            ? null
-            : isoHabana(d.desdeHabana!),
-        'p_hasta': d.hastaHabana == null
-            ? null
-            : isoHabana(d.hastaHabana!),
-        'p_activo': d.activo,
-        // VER-6: la audiencia por versión (con 'todas' la
-        // versión va null: el servidor la guarda en null).
-        'p_audiencia_version_modo': d.audienciaVersionModo,
-        'p_audiencia_version': d.audienciaVersionModo == 'todas'
-            ? null
-            : d.audienciaVersion,
-      },
-    ).timeout(const Duration(seconds: 12));
-    if (res is Map) return Map<String, dynamic>.from(res);
-    return {};
+    try {
+      final res = await Supabase.instance.client.rpc(
+        'admin_anuncio_guardar',
+        params: {
+          'p_id': d.id,
+          'p_titulo': d.titulo,
+          'p_cuerpo_md': d.cuerpoMd,
+          'p_audiencia': d.audiencia,
+          'p_cliente_ids': d.clienteIds,
+          'p_descartable': d.descartable,
+          'p_desde': d.desdeHabana == null
+              ? null
+              : isoHabana(d.desdeHabana!),
+          'p_hasta': d.hastaHabana == null
+              ? null
+              : isoHabana(d.hastaHabana!),
+          'p_activo': d.activo,
+          // VER-6: la audiencia por versión (con 'todas' la
+          // versión va null: el servidor la guarda en null).
+          'p_audiencia_version_modo': d.audienciaVersionModo,
+          'p_audiencia_version': d.audienciaVersionModo == 'todas'
+              ? null
+              : d.audienciaVersion,
+          // ANUNCIOS J-01/J-02/J-04/J-07: parámetros
+          // extendidos SOLO si el formulario usa alguna
+          // opción nueva («espera contrato SQL» —
+          // impl_tmp/SQL.md). Con el SQL sin desplegar,
+          // PostgREST no encuentra la función con esa
+          // firma (PGRST202) y se traduce a
+          // SERVIDOR_SIN_SOPORTE en vez de fingir un
+          // fallo de conexión.
+          if (d.usaCamposNuevos) ...{
+            'p_fijado': d.fijado,
+            'p_categoria': d.categoria,
+            'p_cta_tipo': d.ctaTipo,
+            'p_cta_texto': d.ctaTexto,
+            'p_cta_destino': d.ctaDestino,
+            'p_cta_mensaje': d.ctaMensaje,
+            'p_imagen_url': d.imagenUrl,
+            'p_republicar': d.republicar,
+          },
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+      return {};
+    } on PostgrestException catch (e) {
+      if (d.usaCamposNuevos && e.code == 'PGRST202') {
+        return {'ok': false, 'error': 'SERVIDOR_SIN_SOPORTE'};
+      }
+      rethrow;
+    }
   }
 
   /// ANUNCIOS P-04 — adaptador fino del alcance:
@@ -381,6 +406,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     if (_editando) return;
     _editando = true;
     try {
+      // ANUNCIOS J-01: el otro fijado (máximo 1), si lo
+      // hay y no es el que se está editando.
+      AnuncioAdmin? otroFijado;
+      for (final x in _anuncios) {
+        if (x.fijado && x.id != inicial?.id) {
+          otroFijado = x;
+          break;
+        }
+      }
       final hecho = await showDialog<bool>(
         context: context,
         builder: (_) => _DialogoEditorAnuncio(
@@ -389,6 +423,9 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           guardar: _guardarVerificado,
           estimarAlcance:
               widget.estimarAlcance ?? _estimarAlcanceReal,
+          otroFijadoTitulo: otroFijado == null
+              ? null
+              : (otroFijado.titulo ?? 'Sin título'),
         ),
       );
       if (hecho == true && mounted) {
@@ -503,6 +540,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       // filtro viejo (conActivo sí lo conservaba).
       audienciaVersionModo: a.audienciaVersionModo,
       audienciaVersion: a.audienciaVersion,
+      // ANUNCIOS J-01/J-02/J-07: Retirar/Reactivar tampoco
+      // pisa los campos nuevos que la fila ya trae.
+      fijado: a.fijado,
+      categoria: a.categoria,
+      ctaTipo: a.ctaTipo,
+      ctaTexto: a.ctaTexto,
+      ctaDestino: a.ctaDestino,
+      ctaMensaje: a.ctaMensaje,
+      imagenUrl: a.imagenUrl,
     );
   }
 
@@ -731,6 +777,32 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                   texto: chipTexto, significado: chipSignificado),
             ],
           ),
+          // ANUNCIOS J-01: fijado y categoría en la tarjeta.
+          if (a.fijado || a.categoria != null) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: [
+                if (a.fijado)
+                  ChipEstado.semantico(
+                      texto: 'Fijado',
+                      significado: SignificadoChip.info),
+                if (a.categoria != null)
+                  ChipEstado.semantico(
+                    texto: switch (a.categoria) {
+                      'oferta' => 'Oferta',
+                      'urgente' => 'Urgente',
+                      _ => 'Aviso',
+                    },
+                    significado: switch (a.categoria) {
+                      'oferta' => SignificadoChip.exito,
+                      'urgente' => SignificadoChip.error,
+                      _ => SignificadoChip.info,
+                    },
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           // ANUNCIOS P-10/P-06: el cuerpo TAL como lo
           // verán los clientes — hoja equivalente a la de
@@ -796,11 +868,16 @@ class _DialogoEditorAnuncio extends StatefulWidget {
   final Future<AlcanceAnuncio?> Function(DatosAnuncio datos)?
       estimarAlcance;
 
+  /// ANUNCIOS J-01: título del OTRO anuncio hoy fijado
+  /// (máximo 1), para avisar que fijar este se lo quita.
+  final String? otroFijadoTitulo;
+
   const _DialogoEditorAnuncio({
     required this.inicial,
     required this.buscarClientes,
     required this.guardar,
     this.estimarAlcance,
+    this.otroFijadoTitulo,
   });
 
   @override
@@ -818,6 +895,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   late final TextEditingController _versionCtrl;
   late bool _descartable;
   late bool _activo;
+  // ANUNCIOS J-01: fijado (máx 1) y categoría.
+  late bool _fijado;
+  late String? _categoria;
   late bool _vistaPrevia;
   DateTime? _desde;
   DateTime? _hasta;
@@ -851,6 +931,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         TextEditingController(text: a?.audienciaVersion ?? '');
     _descartable = a?.descartable ?? true;
     _activo = a?.activo ?? true;
+    _fijado = a?.fijado ?? false;
+    _categoria = a?.categoria;
     _vistaPrevia = false;
     _desde = _habanaDeIso(a?.desde);
     _hasta = _habanaDeIso(a?.hasta);
@@ -925,6 +1007,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       audienciaVersion: _versionModo == 'todas'
           ? null
           : _versionCtrl.text.trim().split('+').first.trim(),
+      fijado: _fijado,
+      categoria: _categoria,
     );
   }
 
@@ -1412,6 +1496,44 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   'Apagado = retirado (no lo ve nadie)'),
               value: _activo,
               onChanged: (v) => setState(() => _activo = v),
+            ),
+            // ANUNCIOS J-01: fijado (máximo 1) y categoría.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Fijado arriba'),
+              subtitle: const Text(
+                  'Queda primero en la portada, por encima '
+                  'de los más nuevos (solo puede haber uno)'),
+              value: _fijado,
+              onChanged: (v) => setState(() => _fijado = v),
+            ),
+            if (_fijado && widget.otroFijadoTitulo != null)
+              Text(
+                'Hay otro anuncio fijado '
+                '(«${widget.otroFijadoTitulo}»): al guardar, '
+                'el fijado pasa a ser este y aquel lo pierde.',
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.alertaOscuro),
+              ),
+            const SizedBox(height: 4),
+            const Text('Categoría', style: AppTexto.cuerpo),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final (valor, etiqueta) in const [
+                  (null, 'Sin categoría'),
+                  ('aviso', 'Aviso'),
+                  ('oferta', 'Oferta'),
+                  ('urgente', 'Urgente'),
+                ])
+                  ChoiceChip(
+                    label: Text(etiqueta),
+                    selected: _categoria == valor,
+                    onSelected: (_) =>
+                        setState(() => _categoria = valor),
+                  ),
+              ],
             ),
             const SizedBox(height: 4),
             const Text('Vigencia (hora de La Habana)',

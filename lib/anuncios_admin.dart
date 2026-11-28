@@ -34,6 +34,30 @@ class AnuncioAdmin {
   final String audienciaVersionModo;
   final String? audienciaVersion;
 
+  /// ANUNCIOS J-01/J-02/J-05/J-07: campos NUEVOS del
+  /// servidor, todos OPCIONALES (degradación sin el SQL
+  /// desplegado: si la fila no los trae, quedan en su
+  /// valor neutro y nada cambia). [fijado] = el anuncio
+  /// fijado arriba (máximo 1); [categoria] =
+  /// aviso|oferta|urgente; el botón CTA (J-02) viaja en
+  /// ctaTipo/ctaTexto/ctaDestino/ctaMensaje; [imagenUrl]
+  /// es la foto controlada (J-07); los conteos de J-05
+  /// (vistos/cerrados) van null si el servidor no los
+  /// expone. [traeCamposNuevos] marca que la fila SÍ
+  /// traía alguna de estas claves: solo entonces
+  /// anuncioReflejaGuardado las compara.
+  final bool fijado;
+  final String? categoria;
+  final String? ctaTipo;
+  final String? ctaTexto;
+  final String? ctaDestino;
+  final String? ctaMensaje;
+  final String? imagenUrl;
+  final int? vistosClientes;
+  final int? vistosInvitados;
+  final int? cerrados;
+  final bool traeCamposNuevos;
+
   const AnuncioAdmin({
     required this.id,
     required this.titulo,
@@ -48,6 +72,17 @@ class AnuncioAdmin {
     required this.actualizadoEn,
     this.audienciaVersionModo = 'todas',
     this.audienciaVersion,
+    this.fijado = false,
+    this.categoria,
+    this.ctaTipo,
+    this.ctaTexto,
+    this.ctaDestino,
+    this.ctaMensaje,
+    this.imagenUrl,
+    this.vistosClientes,
+    this.vistosInvitados,
+    this.cerrados,
+    this.traeCamposNuevos = false,
   });
 
   /// Estado de publicación en el instante [ahoraUtc]:
@@ -109,6 +144,17 @@ class AnuncioAdmin {
         actualizadoEn: actualizadoEn,
         audienciaVersionModo: audienciaVersionModo,
         audienciaVersion: audienciaVersion,
+        fijado: fijado,
+        categoria: categoria,
+        ctaTipo: ctaTipo,
+        ctaTexto: ctaTexto,
+        ctaDestino: ctaDestino,
+        ctaMensaje: ctaMensaje,
+        imagenUrl: imagenUrl,
+        vistosClientes: vistosClientes,
+        vistosInvitados: vistosInvitados,
+        cerrados: cerrados,
+        traeCamposNuevos: traeCamposNuevos,
       );
 }
 
@@ -134,6 +180,22 @@ class DatosAnuncio {
   final String audienciaVersionModo;
   final String? audienciaVersion;
 
+  /// ANUNCIOS J-01/J-02/J-04/J-07: lo nuevo que el
+  /// formulario puede pedir. Todo opcional y neutro por
+  /// defecto: _guardarReal solo añade los parámetros
+  /// nuevos a la RPC cuando alguno se usa, así un
+  /// servidor sin el SQL desplegado sigue guardando los
+  /// anuncios de siempre. [republicar] es J-04: volver a
+  /// mostrar el anuncio a quienes ya lo cerraron.
+  final bool fijado;
+  final String? categoria;
+  final String? ctaTipo;
+  final String? ctaTexto;
+  final String? ctaDestino;
+  final String? ctaMensaje;
+  final String? imagenUrl;
+  final bool republicar;
+
   const DatosAnuncio({
     required this.id,
     required this.titulo,
@@ -146,7 +208,24 @@ class DatosAnuncio {
     required this.activo,
     this.audienciaVersionModo = 'todas',
     this.audienciaVersion,
+    this.fijado = false,
+    this.categoria,
+    this.ctaTipo,
+    this.ctaTexto,
+    this.ctaDestino,
+    this.ctaMensaje,
+    this.imagenUrl,
+    this.republicar = false,
   });
+
+  /// ¿Usa alguna opción que exige el SQL nuevo? Decide
+  /// si _guardarReal adjunta los parámetros extendidos.
+  bool get usaCamposNuevos =>
+      fijado ||
+      categoria != null ||
+      ctaTipo != null ||
+      imagenUrl != null ||
+      republicar;
 }
 
 /// ANUNCIOS P-02: serializa un anuncio al formato que
@@ -168,6 +247,18 @@ Map<String, dynamic> anuncioAdminAJson(AnuncioAdmin a) => {
       'actualizado_en': a.actualizadoEn,
       'audiencia_version_modo': a.audienciaVersionModo,
       'audiencia_version': a.audienciaVersion,
+      if (a.traeCamposNuevos) ...{
+        'fijado': a.fijado,
+        'categoria': a.categoria,
+        'cta_tipo': a.ctaTipo,
+        'cta_texto': a.ctaTexto,
+        'cta_destino': a.ctaDestino,
+        'cta_mensaje': a.ctaMensaje,
+        'imagen_url': a.imagenUrl,
+        'vistos_clientes': a.vistosClientes,
+        'vistos_invitados': a.vistosInvitados,
+        'cerrados': a.cerrados,
+      },
     };
 
 /// La lista completa en el sobre {ok, anuncios} de la
@@ -359,6 +450,18 @@ bool anuncioReflejaGuardado({
       ? ''
       : (enviado.audienciaVersion ?? '').trim();
   if (versionFila != versionEnviada) return false;
+  // ANUNCIOS J-01/J-02/J-07: los campos nuevos solo se
+  // comparan si la fila los trae (un servidor sin el SQL
+  // no puede reflejarlos y compararlos daría un falso
+  // «sin confirmar» en cada guardado con opciones).
+  if (actual.traeCamposNuevos) {
+    if (actual.fijado != enviado.fijado) return false;
+    if (actual.categoria != enviado.categoria) return false;
+    if (actual.ctaTipo != enviado.ctaTipo) return false;
+    if (actual.ctaTexto != enviado.ctaTexto) return false;
+    if (actual.ctaDestino != enviado.ctaDestino) return false;
+    if (actual.imagenUrl != enviado.imagenUrl) return false;
+  }
   return _mismaVentana(actual.desde, desdeIsoEnviado) &&
       _mismaVentana(actual.hasta, hastaIsoEnviado);
 }
@@ -398,6 +501,30 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
     final tituloCrudo = e['titulo']?.toString().trim();
     final modoVersion = _texto(e['audiencia_version_modo']);
     final versionCruda = e['audiencia_version']?.toString().trim();
+    // ANUNCIOS J-01/J-02/J-05/J-07: campos nuevos,
+    // opcionales. Sin las claves (servidor sin el SQL),
+    // todo queda neutro y traeCamposNuevos = false.
+    String? textoOpcional(String clave) {
+      final v = e[clave]?.toString().trim();
+      return (v == null || v.isEmpty) ? null : v;
+    }
+
+    int? conteoOpcional(String clave, [String? claveCorta]) {
+      final conteos = e['conteos'];
+      final v = e[clave] ??
+          (conteos is Map ? conteos[claveCorta ?? clave] : null);
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v);
+      return null;
+    }
+
+    final traeNuevos = e.containsKey('fijado') ||
+        e.containsKey('categoria') ||
+        e.containsKey('cta_tipo') ||
+        e.containsKey('imagen_url') ||
+        e.containsKey('vistos_clientes') ||
+        e.containsKey('conteos');
+    final categoriaCruda = textoOpcional('categoria');
     out.add(AnuncioAdmin(
       id: id,
       titulo: (tituloCrudo == null || tituloCrudo.isEmpty)
@@ -427,6 +554,23 @@ List<AnuncioAdmin> parseAnunciosAdmin(Object? json) {
           (versionCruda == null || versionCruda.isEmpty)
               ? null
               : versionCruda,
+      fijado: e['fijado'] == true,
+      categoria: (categoriaCruda == 'aviso' ||
+              categoriaCruda == 'oferta' ||
+              categoriaCruda == 'urgente')
+          ? categoriaCruda
+          : null,
+      ctaTipo: textoOpcional('cta_tipo'),
+      ctaTexto: textoOpcional('cta_texto'),
+      ctaDestino: textoOpcional('cta_destino'),
+      ctaMensaje: textoOpcional('cta_mensaje'),
+      imagenUrl: textoOpcional('imagen_url'),
+      vistosClientes:
+          conteoOpcional('vistos_clientes', 'clientes'),
+      vistosInvitados:
+          conteoOpcional('vistos_invitados', 'invitados'),
+      cerrados: conteoOpcional('cerrados'),
+      traeCamposNuevos: traeNuevos,
     ));
   }
   return out;
@@ -461,6 +605,14 @@ String mensajeErrorAnuncio(String? codigo) {
       return 'La fecha «hasta» debe ser posterior a «desde».';
     case 'NO_EXISTE':
       return 'Ese anuncio ya no existe en el servidor.';
+    case 'SERVIDOR_SIN_SOPORTE':
+      // ANUNCIOS J-01: se pidieron opciones nuevas
+      // (fijado, categoría, botón, imagen o re-mostrar)
+      // y el servidor aún no las admite.
+      return 'El servidor aún no admite las opciones '
+          'nuevas de anuncios (fijado, categoría, botón, '
+          'imagen o volver a mostrar). Quítalas para '
+          'guardar el anuncio como siempre.';
     case 'SIN_CONFIRMAR':
       // Corrección A4-D4: la respuesta se perdió y ni
       // recargando se pudo comprobar si el guardado
