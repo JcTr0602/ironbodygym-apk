@@ -1957,7 +1957,21 @@ class SyncEngine {
   /// expire para existir.
   Future<void> Function()? onArrancarSegundoPlano;
 
+  /// SYNC-1 A-05 (pata c): aviso de éxito pedido DENTRO de
+  /// un ciclo que aún no soltó el candado. El gancho
+  /// (main.dart: confirmar conversiones + copia automática)
+  /// no puede correr dentro: la copia en frío toma el candado
+  /// de BD con reintentos de ~15 s contra el ciclo que aún lo
+  /// retiene — su propia documentación lo prohíbe. Se anota
+  /// y el finally de _conLock lo dispara al soltar, una sola
+  /// vez aunque el ciclo lo pida varias.
+  bool _avisoExitoPendienteAlSoltar = false;
+
   void _avisarSyncExitoso() {
+    if (_running) {
+      _avisoExitoPendienteAlSoltar = true;
+      return;
+    }
     final g = onSyncExitoso;
     if (g == null) return;
     unawaited(() async {
@@ -1965,6 +1979,14 @@ class SyncEngine {
         await g();
       } catch (_) {}
     }());
+  }
+
+  /// Lo invoca el finally de [_conLock] con el candado YA
+  /// liberado y `_running` ya en false.
+  void _dispararAvisoExitoPendiente() {
+    if (!_avisoExitoPendienteAlSoltar) return;
+    _avisoExitoPendienteAlSoltar = false;
+    _avisarSyncExitoso();
   }
 
   final _auth = AuthService();
@@ -3902,16 +3924,32 @@ class SyncEngine {
           // B-8: el fallo es de la SUBIDA de ops ya encoladas:
           // los datos están guardados en el teléfono por
           // construcción — se declara la persistencia real.
+          // SYNC-1 A-05 (pata a): se emite el error YA
+          // clasificado (errPushSync, el ErrorSync de la
+          // descripción del push): antes se RE-traducía el
+          // mensaje humano (errPush es descPush.mensaje, un
+          // texto ya traducido) y la fase de error podía decir
+          // otra cosa que el registro persistido de arriba,
+          // como si fueran dos fallos distintos. La traducción
+          // queda solo de respaldo para el caso sin clasificar.
           _emit(SyncPhase.error,
-              error: traducirErrorSync(errPush,
-                  persistenciaConfirmada: true));
+              error: errPushSync ??
+                  traducirErrorSync(errPush,
+                      persistenciaConfirmada: true));
           errorCorrida = errPush;
           _diarioVeredicto(EstadoCorrida.fallida,
               subidos: subidos,
               bajados: bajados,
               motivo: errPush,
               error: errPush);
-          return;
+          // SYNC-1 A-05 (pata b): ya NO hay return temprano —
+          // como el catch genérico, el error se deja ver 2 s y
+          // la corrida cae a la cola común de abajo (idle con
+          // resumen, pull protegido y refresco sin-escritura).
+          // El return saltaba los tres: un rechazo que pedía
+          // pull protegido en una corrida con la subida rota
+          // no se pisaba hasta el ciclo siguiente.
+          await Future.delayed(const Duration(seconds: 2));
         } else if (errPull != null) {
           await _persistirErrorCorrida(
               codigo: errPullSync?.codigo ?? 'desconocido',
@@ -4627,6 +4665,11 @@ class SyncEngine {
       // en segundo plano que rebotó contra ESTA corrida se
       // re-dispara (a 200 ms) como corrida independiente.
       _consumirPushPendienteTrasLock();
+      // SYNC-1 A-05 (pata c): el aviso de éxito que el ciclo
+      // pidió dentro del candado sale AHORA, ya liberado —
+      // el gancho (conversiones + copia automática) jamás
+      // corre reteniendo el sync_lock.
+      _dispararAvisoExitoPendiente();
     }
   }
 
