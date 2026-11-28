@@ -61,6 +61,13 @@ class PanelAnunciosScreen extends StatefulWidget {
   final Future<List<({int id, String nombre})>> Function()?
       buscarClientes;
 
+  /// ANUNCIOS P-04: estimador de alcance del editor.
+  /// Null = el real (RPC de conteo del carril SQL tras
+  /// adaptador fino: si la RPC no existe en el servidor,
+  /// devuelve null y el editor no muestra alcance).
+  final Future<AlcanceAnuncio?> Function(DatosAnuncio datos)?
+      estimarAlcance;
+
   /// Se monta dentro del Publicador Unificado.
   final bool embebida;
 
@@ -76,6 +83,7 @@ class PanelAnunciosScreen extends StatefulWidget {
     this.guardarAnuncio,
     this.borrarAnuncio,
     this.buscarClientes,
+    this.estimarAlcance,
     this.embebida = false,
     this.leerCopia,
     this.guardarCopia,
@@ -187,6 +195,31 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     ).timeout(const Duration(seconds: 12));
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
+  }
+
+  /// ANUNCIOS P-04 — adaptador fino del alcance:
+  /// «espera contrato SQL» (impl_tmp/SQL.md). Llama a la
+  /// RPC de conteo admin_anuncio_alcance; CUALQUIER
+  /// fallo (la RPC aún no existe, sin red) devuelve
+  /// null: el editor no muestra el alcance y no se
+  /// rompe nada.
+  Future<AlcanceAnuncio?> _estimarAlcanceReal(DatosAnuncio d) async {
+    try {
+      final res = await Supabase.instance.client.rpc(
+        'admin_anuncio_alcance',
+        params: {
+          'p_audiencia': d.audiencia,
+          'p_cliente_ids': d.clienteIds,
+          'p_audiencia_version_modo': d.audienciaVersionModo,
+          'p_audiencia_version': d.audienciaVersionModo == 'todas'
+              ? null
+              : d.audienciaVersion,
+        },
+      ).timeout(const Duration(seconds: 8));
+      return parseAlcanceAnuncio(res);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> _borrarReal(int id) async {
@@ -346,6 +379,8 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           inicial: inicial,
           buscarClientes: widget.buscarClientes ?? _buscarReal,
           guardar: _guardarVerificado,
+          estimarAlcance:
+              widget.estimarAlcance ?? _estimarAlcanceReal,
         ),
       );
       if (hecho == true && mounted) {
@@ -698,10 +733,17 @@ class _DialogoEditorAnuncio extends StatefulWidget {
   final Future<Map<String, dynamic>> Function(DatosAnuncio datos)
       guardar;
 
+  /// ANUNCIOS P-04: estimador de alcance (null = el
+  /// editor no muestra alcance; p. ej. en tests sin
+  /// costura o si el panel no lo inyecta).
+  final Future<AlcanceAnuncio?> Function(DatosAnuncio datos)?
+      estimarAlcance;
+
   const _DialogoEditorAnuncio({
     required this.inicial,
     required this.buscarClientes,
     required this.guardar,
+    this.estimarAlcance,
   });
 
   @override
@@ -731,6 +773,10 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   bool _errorClientes = false;
   String? _error;
   bool _guardando = false;
+  // ANUNCIOS P-04: el alcance estimado vigente (null =
+  // sin dato que mostrar) y su guarda de generación.
+  AlcanceAnuncio? _alcance;
+  int _genAlcance = 0;
 
   @override
   void initState() {
@@ -761,6 +807,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     }
     if (a != null) _elegidos.addAll(a.clienteIds);
     if (_audiencia == 'especificos') _cargarClientes();
+    // ANUNCIOS P-04: primer cálculo de alcance.
+    unawaited(_actualizarAlcance());
   }
 
   @override
@@ -793,6 +841,49 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
           _cargandoClientes = false;
           _errorClientes = true;
         });
+      }
+    }
+  }
+
+  /// La foto actual del formulario como DatosAnuncio
+  /// (la usan _enviar y el estimador de alcance P-04).
+  DatosAnuncio _datosDelFormulario() {
+    final titulo = _tituloCtrl.text.trim();
+    return DatosAnuncio(
+      id: widget.inicial?.id,
+      titulo: titulo.isEmpty ? null : titulo,
+      cuerpoMd: _cuerpoCtrl.text,
+      audiencia: _audiencia,
+      clienteIds:
+          _audiencia == 'especificos' ? _elegidos.toList() : const [],
+      descartable: _descartable,
+      desdeHabana: _desde,
+      hastaHabana: _hasta,
+      activo: _activo,
+      audienciaVersionModo: _versionModo,
+      audienciaVersion: _versionModo == 'todas'
+          ? null
+          : _versionCtrl.text.trim().split('+').first.trim(),
+    );
+  }
+
+  /// ANUNCIOS P-04: pide el alcance estimado con la
+  /// audiencia/versión actuales. Sin estimador o sin
+  /// respuesta (la RPC aún no existe) no se muestra
+  /// nada. Guarda de generación: una respuesta vieja no
+  /// pisa a la nueva.
+  Future<void> _actualizarAlcance() async {
+    final estimador = widget.estimarAlcance;
+    if (estimador == null) return;
+    final gen = ++_genAlcance;
+    try {
+      final alcance = await estimador(_datosDelFormulario());
+      if (mounted && gen == _genAlcance) {
+        setState(() => _alcance = alcance);
+      }
+    } catch (_) {
+      if (mounted && gen == _genAlcance) {
+        setState(() => _alcance = null);
       }
     }
   }
@@ -880,24 +971,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       _error = null;
     });
     try {
-      final titulo = _tituloCtrl.text.trim();
-      final res = await widget.guardar(DatosAnuncio(
-        id: widget.inicial?.id,
-        titulo: titulo.isEmpty ? null : titulo,
-        cuerpoMd: cuerpo,
-        audiencia: _audiencia,
-        clienteIds: _audiencia == 'especificos'
-            ? _elegidos.toList()
-            : const [],
-        descartable: _descartable,
-        desdeHabana: _desde,
-        hastaHabana: _hasta,
-        activo: _activo,
-        audienciaVersionModo: _versionModo,
-        audienciaVersion: _versionModo == 'todas'
-            ? null
-            : _versionCtrl.text.trim().split('+').first.trim(),
-      ));
+      final res = await widget.guardar(_datosDelFormulario());
       if (!mounted) return;
       if (res['ok'] == true) {
         Navigator.pop(context, true);
@@ -985,6 +1059,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 if (v == null) return;
                 setState(() => _audiencia = v);
                 if (v == 'especificos') _cargarClientes();
+                unawaited(_actualizarAlcance());
               },
               child: const Column(
                 children: [
@@ -1028,6 +1103,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               onChanged: (v) {
                 if (v == null) return;
                 setState(() => _versionModo = v);
+                unawaited(_actualizarAlcance());
               },
               child: const Column(
                 children: [
@@ -1067,13 +1143,29 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               CampoTexto(
                 controller: _versionCtrl,
                 etiqueta: 'Versión (p. ej. 0.12.0)',
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) {
+                  setState(() {});
+                  unawaited(_actualizarAlcance());
+                },
               ),
               const Text(
                 'Solo lo reciben quienes tengan registrada '
                 'esa versión; quien no tenga versión '
                 'registrada solo recibe los anuncios sin '
                 'filtro.',
+                style: AppTexto.secundario,
+              ),
+            ],
+            // ANUNCIOS P-04: el alcance estimado, antes de
+            // guardar. Sin RPC en el servidor, _alcance es
+            // null y esta línea simplemente no existe.
+            if (_alcance != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Alcance estimado: lo verían '
+                '${_alcance!.clientes} clientes e '
+                '${_alcance!.invitados} invitados'
+                '${_versionModo != 'todas' ? ' · ${_alcance!.sinVersion} quedan fuera por no tener versión registrada' : ''}.',
                 style: AppTexto.secundario,
               ),
             ],

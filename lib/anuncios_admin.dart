@@ -177,6 +177,61 @@ Map<String, dynamic> jsonListaAnunciosAdmin(List<AnuncioAdmin> lista) => {
       'anuncios': [for (final a in lista) anuncioAdminAJson(a)],
     };
 
+/// ANUNCIOS P-04: el alcance estimado de un anuncio
+/// ANTES de guardar (cuántos lo verían y cuántos quedan
+/// fuera por no tener versión registrada — la parte
+/// accionable de A2: el silencio deja de ser invisible
+/// para el dueño). Lo calcula una RPC del carril SQL;
+/// el contrato vive en impl_tmp/SQL.md («espera
+/// contrato SQL»: si la RPC no existe, el estimador
+/// devuelve null y el editor simplemente no muestra el
+/// alcance, sin romperse).
+class AlcanceAnuncio {
+  final int clientes;
+  final int invitados;
+  final int sinVersion;
+
+  const AlcanceAnuncio({
+    required this.clientes,
+    required this.invitados,
+    required this.sinVersion,
+  });
+}
+
+/// Interpreta la respuesta de la RPC de conteo de forma
+/// tolerante (claves directas o anidadas en 'alcance');
+/// sin claves reconocibles ⇒ null (sin alcance que
+/// mostrar).
+AlcanceAnuncio? parseAlcanceAnuncio(Object? json) {
+  if (json is! Map) return null;
+  final m = json['alcance'] is Map ? json['alcance'] as Map : json;
+  int? lee(List<String> claves) {
+    for (final c in claves) {
+      final v = m[c];
+      if (v is num) return v.toInt();
+      if (v is String) {
+        final n = int.tryParse(v);
+        if (n != null) return n;
+      }
+    }
+    return null;
+  }
+
+  final clientes = lee(const ['clientes', 'n_clientes']);
+  final invitados = lee(const ['invitados', 'n_invitados']);
+  if (clientes == null && invitados == null) return null;
+  return AlcanceAnuncio(
+    clientes: clientes ?? 0,
+    invitados: invitados ?? 0,
+    sinVersion: lee(const [
+          'sin_version',
+          'sin_version_registrada',
+          'fuera_por_version',
+        ]) ??
+        0,
+  );
+}
+
 int _enteroPos(Object? v) {
   if (v is num) return v.toInt();
   if (v is String) return int.tryParse(v) ?? 0;
