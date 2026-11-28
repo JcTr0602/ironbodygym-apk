@@ -2207,6 +2207,31 @@ class FotosColaService {
     }
   }
 
+  /// SYNC-1 A-03: ¿la op determinista de vinculación ya tiene
+  /// un desenlace terminal de RECHAZO del servidor
+  /// ('rechazada' o 'necesita_revision')? Con 'aplicada' no se
+  /// bloquea nada (el replace histórico es idempotente) y con
+  /// 'pendiente'/'enviada' tampoco (la vinculación sigue su
+  /// curso). Ante un error de lectura se devuelve false
+  /// (fail-open): bloquear una vinculación legítima por un
+  /// fallo local sería peor que el bucle que se evita, y el
+  /// bucle además queda cortado por _fotoConfirmadaOBorrada.
+  Future<bool> _opVinculacionRechazada(
+      dynamic db, String opUuidDeterminista) async {
+    try {
+      final rows = await db.query('ops_queue',
+          columns: ['estado'],
+          where: 'op_uuid = ?',
+          whereArgs: [opUuidDeterminista],
+          limit: 1);
+      if (rows.isEmpty) return false;
+      final est = '${rows.first['estado'] ?? ''}';
+      return est == 'rechazada' || est == 'necesita_revision';
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 1.35 (SP-01): devuelve el desenlace de la vinculación
   /// ([ResultadoVinculacion]) en vez de tragar los no-op: quien
   /// marca 'completada' decide con ese dato.
@@ -2261,6 +2286,25 @@ class FotosColaService {
     final opUuidDeterminista = const Uuid().v5(
         '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
         'foto:${f['op_uuid']}:$tipoVariante');
+
+    // SYNC-1 A-03 (auditoría Neon 4, CONFIRMADA): si la op
+    // determinista de ESTA foto ya recibió un desenlace
+    // terminal de rechazo del servidor ('rechazada' o
+    // 'necesita_revision'), NO se reinserta: el insert con
+    // ConflictAlgorithm.replace la resucitaba a 'pendiente',
+    // el servidor la volvía a rechazar y la autocura SP-01 la
+    // volvía a vincular — bucle infinito de resurrección con
+    // su tráfico y sus reintentos. La foto se completa sin
+    // vincular (como una superada: la subida fue real, el
+    // enlace quedó decidido en contra). Una foto NUEVA trae
+    // otro op_uuid y otro determinista: no queda bloqueada.
+    if (await _opVinculacionRechazada(txn, opUuidDeterminista)) {
+      AppLog.info('fotos', 'vinculacion_rechazada_terminal',
+          d: 'id=$fotoId op=$opUuid: la op de vinculación ya '
+              'fue rechazada o quedó en revisión en el '
+              'servidor; no se resucita');
+      return ResultadoVinculacion.superada;
+    }
 
     if (clienteId != null) {
       return _vincularFotoCliente(
@@ -2763,6 +2807,15 @@ class FotosColaService {
       if (ops.isNotEmpty) {
         final est = '${ops.first['estado'] ?? ''}';
         if (est == 'aplicada' || est == 'enviada') return true;
+        // SYNC-1 A-03: 'rechazada'/'necesita_revision' también
+        // son desenlace CERRADO a efectos del rescate: el
+        // servidor ya decidió sobre ese enlace y resucitar la
+        // foto solo re-enciende el ciclo rechazo→resurrección.
+        // (La guarda gemela al vincular vive en
+        // _vincularEnTransaccion vía _opVinculacionRechazada.)
+        if (est == 'rechazada' || est == 'necesita_revision') {
+          return true;
+        }
         creadaOpFoto = ops.first['creada_ts'] as String?;
       }
       final borrados = await db.query('ops_queue',
