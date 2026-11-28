@@ -398,13 +398,17 @@ void main() {
       await tester.pumpAndSettle();
       await toques.tap(tester, find.text('Adelantos de Gabriel'));
       await tester.pumpAndSettle();
-      await toques.scrollHasta(tester, find.text('Registrar adelanto'),
-          scrollable: find.byType(Scrollable).first);
-      toques.n++;
-      await tester.drag(
-          find.byType(Scrollable).first, const Offset(0, -140));
-      await tester.pumpAndSettle();
-      await toques.tap(tester, find.text('Registrar adelanto'));
+      // Corrección ronda 3 (F-N2): la fila de vacío ya no
+      // trae el botón duplicado «Registrar adelanto»; la
+      // acción ÚNICA es el «Registrar» de la cabecera de
+      // la sección, visible en cuanto se abre el pliegue.
+      await toques.tap(
+          tester,
+          find.descendant(
+              of: find.ancestor(
+                  of: find.text('Adelantos de Gabriel'),
+                  matching: find.byType(ExpansionTile)),
+              matching: find.text('Registrar')));
       await tester.pumpAndSettle();
       await jornadaEsperar(tester, find.text('Adelanto a Gabriel'));
       await toques.tap(tester, find.text('Monto (CUP entero)'));
@@ -429,11 +433,11 @@ void main() {
       expect(p['monto'], 500);
       expect(p['metodo'], 'efectivo');
       expect(p['descuenta_a'], 1403501391);
-      expect(toques.n, 12,
+      expect(toques.n, 10,
           reason: 'desplazar a Adelantos + asentar + abrir '
-              'el pliegue (SISG-02) + desplazar + Registrar '
-              'adelanto + abrir pad + 3 dígitos + Aceptar + '
-              'Registrar = 12');
+              'el pliegue (SISG-02) + Registrar (acción '
+              'única de cabecera, F-N2) + abrir pad + 3 '
+              'dígitos + Aceptar + Registrar = 10');
       await jornadaCerrarCascara(tester);
     });
 
