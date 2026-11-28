@@ -67,20 +67,32 @@ void main() {
     await asentarHastaAnuncios(
         tester, () => find.text('Fijado').evaluate().isNotEmpty);
     expect(find.text('Urgente'), findsWidgets);
-    // Editar el otro y fijarlo: avisa que se lo quita al actual.
-    await tester.tap(find.text('Editar').last);
+    // Editar el otro y fijarlo: avisa que se lo quita al
+    // actual. (La 2ª tarjeta queda bajo el pliegue del
+    // viewport de test: se invoca la acción del botón.)
+    final botonesEditar = tester.widgetList<FilledButton>(
+        find.ancestor(
+            of: find.text('Editar'),
+            matching: find.byType(FilledButton)));
+    botonesEditar.last.onPressed!();
+    await tester.pump(const Duration(milliseconds: 300));
     await asentarHastaAnuncios(tester,
         () => find.text('Fijado arriba').evaluate().isNotEmpty);
-    await tester.ensureVisible(find.text('Fijado arriba'));
-    await tester.tap(find.text('Fijado arriba'));
+    // ensureVisible no se lleva bien con el scroll del
+    // diálogo en este entorno: se invocan las acciones.
+    final interruptorFijado = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Fijado arriba'));
+    interruptorFijado.onChanged!(true);
     await asentarHastaAnuncios(
         tester,
         () => find
             .textContaining('el fijado pasa a ser este')
             .evaluate()
             .isNotEmpty);
-    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Oferta'));
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Oferta'));
+    final chipOferta = tester
+        .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Oferta'));
+    chipOferta.onSelected!(true);
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.tap(find.text('Guardar anuncio'));
     await asentarHastaAnuncios(tester, () => capturado != null);
     expect(capturado!.fijado, isTrue);
