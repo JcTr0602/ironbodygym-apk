@@ -80,7 +80,14 @@ void main() {
       // rótulo (la primera es un concepto contable).
       final i = s.lastIndexOf("'Tarifa por cliente'");
       expect(i, greaterThanOrEqualTo(0));
-      final t = s.substring(i, i + 900);
+      // 1.40 (ADJ-SISG-02): la tarjeta de tarifa nace
+      // PLEGADA (ExpansionTile con la tarifa vigente en
+      // el subtítulo) — entre el rótulo y la fila Wrap
+      // hay ahora la cabecera del pliegue, y la ventana
+      // de lectura se amplía para seguir fijando lo
+      // mismo: la fila del campo es un Wrap con su
+      // rótulo íntegro.
+      final t = s.substring(i, i + 1600);
       expect(t.contains('Wrap('), isTrue);
       expect(t.contains('CUP por cada cliente que pagó:'), isTrue);
     });

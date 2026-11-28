@@ -1536,10 +1536,19 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('¿Por qué no baja mi pendiente?',
-                                style: AppTexto.secundario.copyWith(
-                                    color: AppColores.naranja,
-                                    fontWeight: FontWeight.w600)),
+                            // 1.40 (ADJ-SISG-06): la pregunta
+                            // CEDE con elipsis antes de sacar
+                            // el chevron de la fila a escala
+                            // grande o ancho estrecho.
+                            Flexible(
+                              child: Text(
+                                  '¿Por qué no baja mi pendiente?',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTexto.secundario.copyWith(
+                                      color: AppColores.naranja,
+                                      fontWeight: FontWeight.w600)),
+                            ),
                             Icon(
                                 _verPorquePendiente
                                     ? Icons.expand_less_rounded
