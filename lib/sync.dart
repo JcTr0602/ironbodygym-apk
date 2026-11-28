@@ -12802,9 +12802,38 @@ class SyncEngine {
             await _db.setMeta(claveTusOffset, '0');
             await _db.setMeta(claveTusPath, '');
             return false;
-          } else if (r.statusCode == 400 ||
-              r.statusCode == 409 ||
-              r.statusCode == 412) {
+          } else if (r.statusCode == 409) {
+            // SYNC-1 A-07 (auditoría Neon 4, CONFIRMADA): un 409
+            // NO prueba que la sesión TUS esté muerta: tras un
+            // timeout, el chunk anterior pudo aterrizar entero
+            // y el conflicto es de OFFSET (el reintento salió
+            // con el offset viejo), no de sesión. Antes se
+            // limpiaban las claves sin preguntar y la subida
+            // volvía a cero — con fotos grandes en 3G, nunca
+            // terminaba. Se consulta el offset remoto y se
+            // adopta: la sesión solo se descarta si el servidor
+            // dice que no existe (-1) o si su offset es
+            // imposible (> total); si no se pudo averiguar
+            // (-2), reintentable SIN limpiar (filosofía SA-06).
+            final remoto409 = await _tusOffset(location);
+            if (remoto409 == -1 || remoto409 > bytes.length) {
+              await _db.setMeta(claveTusLoc, '');
+              await _db.setMeta(claveTusOffset, '0');
+              await _db.setMeta(claveTusPath, '');
+              return false;
+            }
+            if (remoto409 == -2) return false;
+            if (remoto409 == offset) {
+              // El servidor confirma el offset que acabamos de
+              // enviar y aun así conflicta: adoptar no mueve
+              // nada y el bucle giraría en vacío. Reintentable
+              // sin limpiar (no es muerte probada).
+              return false;
+            }
+            offset = remoto409;
+            patchRapidosSeguidos = 0;
+            okChunk = true;
+          } else if (r.statusCode == 400 || r.statusCode == 412) {
             // v1.3.1 (Argón): URL TUS muerta (offset inválido, precondición
             // fallida). Limpiar claves para que el próximo ciclo empiece
             // desde 0 en vez de reintentar contra la URL muerta en bucle.
@@ -12826,8 +12855,32 @@ class SyncEngine {
           if (esFalloQueDegradaChunk(e)) {
             chunk = EscaleraChunkFoto.trasFallo(chunk);
           }
+          // SYNC-1 A-07 (segunda pata): tras un timeout/socket,
+          // el chunk pudo aterrizar ENTERO en el servidor
+          // aunque la respuesta se perdiera — reintentar a
+          // ciegas sobre el offset local provoca el 409 de la
+          // rama de arriba. Si quedan reintentos, se consulta
+          // el offset remoto y se adopta (misma regla que en
+          // el 409: -1 o imposible ⇒ sesión muerta, claves
+          // fuera; -2 ⇒ se reintenta con el offset local).
           patchRapidosSeguidos = 0;
           okChunk = false;
+          if (esFalloQueDegradaChunk(e) && intento < 2) {
+            final remotoTrasFallo = await _tusOffset(location);
+            if (remotoTrasFallo == -1 ||
+                remotoTrasFallo > bytes.length) {
+              await _db.setMeta(claveTusLoc, '');
+              await _db.setMeta(claveTusOffset, '0');
+              await _db.setMeta(claveTusPath, '');
+              return false;
+            }
+            if (remotoTrasFallo >= 0) {
+              offset = remotoTrasFallo;
+              // El chunk «perdido» había aterrizado entero:
+              // no queda nada por enviar de esta foto.
+              if (offset >= bytes.length) okChunk = true;
+            }
+          }
         }
       }
       if (!okChunk) {
