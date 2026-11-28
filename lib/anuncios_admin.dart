@@ -224,6 +224,28 @@ String? _isoVentana(Object? v) {
 /// NUNCA cuenta como reflejo de una ventana válida.
 /// [desdeIsoEnviado]/[hastaIsoEnviado] son los ISO que
 /// la RPC recibió (o null si ese lado va sin ventana).
+/// ANUNCIOS P-08 (adjudicación AN-04): el saneamiento
+/// EXACTO que la RPC viva admin_anuncio_guardar aplica
+/// al título: fuera caracteres de control, trim y corte
+/// a 120. Se aplica a AMBOS lados al comparar un
+/// guardado, para que un título pegado de 130 caracteres
+/// que el servidor sí guardó (truncado) no se declare
+/// «sin confirmar» (y el dueño no lo cree duplicado).
+String tituloSaneadoRpc(String? t) {
+  var s = (t ?? '').replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '');
+  s = s.trim();
+  if (s.length > 120) s = s.substring(0, 120);
+  return s;
+}
+
+/// ANUNCIOS P-08: el saneamiento del cuerpo en la RPC
+/// viva: fuera caracteres de control EXCEPTO \n y \t
+/// (un cuerpo pegado desde un procesador de textos trae
+/// controles que el servidor quita; comparar el crudo
+/// contra el guardado daba el mismo falso «no guardado»).
+String cuerpoSaneadoRpc(String c) =>
+    c.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '');
+
 bool anuncioReflejaGuardado({
   required AnuncioAdmin actual,
   required DatosAnuncio enviado,
@@ -231,14 +253,17 @@ bool anuncioReflejaGuardado({
   required String? hastaIsoEnviado,
 }) {
   String? normTitulo(String? t) {
-    final s = (t ?? '').trim();
+    final s = tituloSaneadoRpc(t);
     return s.isEmpty ? null : s;
   }
 
   if (normTitulo(actual.titulo) != normTitulo(enviado.titulo)) {
     return false;
   }
-  if (actual.cuerpoMd != enviado.cuerpoMd) return false;
+  if (cuerpoSaneadoRpc(actual.cuerpoMd) !=
+      cuerpoSaneadoRpc(enviado.cuerpoMd)) {
+    return false;
+  }
   if (actual.audiencia != enviado.audiencia) return false;
   final idsActual = actual.clienteIds.toSet();
   final idsEnviado = enviado.clienteIds.toSet();

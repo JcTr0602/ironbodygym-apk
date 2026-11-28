@@ -846,6 +846,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       error = 'La ventana guardada tiene una fecha no '
           'válida. Elige las fechas de nuevo o quítalas '
           'antes de guardar.';
+    } else if (_tituloCtrl.text.trim().length > 120) {
+      // ANUNCIOS P-08 (adjudicación AH-07): el servidor
+      // TRUNCA el título a 120 en silencio (corte a media
+      // palabra); el editor lo valida con mensaje propio
+      // en vez de prometer «hasta 120» sin cumplirlo.
+      error = 'El título no puede pasar de 120 caracteres';
     } else if (cuerpo.trim().isEmpty) {
       error = 'Escribe el texto del anuncio.';
     } else if (cuerpo.length > 4000) {
