@@ -323,6 +323,60 @@ AlcanceAnuncio? parseAlcanceAnuncio(Object? json) {
   );
 }
 
+/// ANUNCIOS J-02: las pantallas de la app de Clientes a
+/// las que un botón CTA «interno» puede llevar (rutas
+/// conocidas; el carril de Clientes las resuelve).
+const rutasCtaAnuncio = [
+  'inicio',
+  'vitrina',
+  'entrenar',
+  'plan',
+  'progreso',
+  'comunidad',
+  'gympedia',
+  'suplementos',
+];
+
+/// ANUNCIOS J-02: valida el botón CTA del editor.
+/// Devuelve el mensaje de error o null si está bien (o
+/// si no hay botón). Web exige https; WhatsApp exige un
+/// número (dígitos, con código de país); pantalla exige
+/// una ruta conocida de [rutasCtaAnuncio].
+String? errorCtaAnuncio({
+  required String? tipo,
+  required String? texto,
+  required String? destino,
+  String? mensaje,
+}) {
+  if (tipo == null) return null;
+  if ((texto ?? '').trim().isEmpty) {
+    return 'Escribe el texto del botón.';
+  }
+  final d = (destino ?? '').trim();
+  switch (tipo) {
+    case 'web':
+      final uri = Uri.tryParse(d);
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+        return 'El destino web debe ser un enlace https://…';
+      }
+      return null;
+    case 'whatsapp':
+      final digitos = d.replaceAll(RegExp(r'\D'), '');
+      if (digitos.length < 8) {
+        return 'Escribe el número de WhatsApp del botón '
+            '(dígitos, con código de país).';
+      }
+      return null;
+    case 'pantalla':
+      if (!rutasCtaAnuncio.contains(d)) {
+        return 'Elige una pantalla conocida de la app.';
+      }
+      return null;
+    default:
+      return 'El tipo de botón no es válido.';
+  }
+}
+
 /// ANUNCIOS P-16: pliega un texto para buscar sin
 /// sensibilidad a tildes ni mayúsculas («José» se
 /// encuentra escribiendo «jose»). Cubre las vocales

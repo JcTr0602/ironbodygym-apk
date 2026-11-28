@@ -810,6 +810,26 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           // control y enlaces tocables validados.
           CuerpoAnuncioGestion(titulo: null, cuerpoMd: a.cuerpoMd),
           const SizedBox(height: 8),
+          // ANUNCIOS J-02: el botón del anuncio, tal como
+          // lo verá el cliente (en el panel no navega).
+          if (a.ctaTipo != null && a.ctaTexto != null) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: null,
+                icon: Icon(
+                  switch (a.ctaTipo) {
+                    'whatsapp' => Icons.chat_rounded,
+                    'web' => Icons.language_rounded,
+                    _ => Icons.open_in_new_rounded,
+                  },
+                  size: 18,
+                ),
+                label: Text(a.ctaTexto!),
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
           Text(
             '${a.audienciaTexto} · '
             '${a.descartable ? 'Descartable' : 'No descartable'}',
@@ -898,6 +918,12 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // ANUNCIOS J-01: fijado (máx 1) y categoría.
   late bool _fijado;
   late String? _categoria;
+  // ANUNCIOS J-02: el botón CTA opcional.
+  late bool _ctaActivo;
+  late String _ctaTipo;
+  late final TextEditingController _ctaTextoCtrl;
+  late final TextEditingController _ctaDestinoCtrl;
+  late final TextEditingController _ctaMensajeCtrl;
   late bool _vistaPrevia;
   DateTime? _desde;
   DateTime? _hasta;
@@ -933,6 +959,13 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     _activo = a?.activo ?? true;
     _fijado = a?.fijado ?? false;
     _categoria = a?.categoria;
+    _ctaActivo = a?.ctaTipo != null;
+    _ctaTipo = a?.ctaTipo ?? 'pantalla';
+    _ctaTextoCtrl = TextEditingController(text: a?.ctaTexto ?? '');
+    _ctaDestinoCtrl =
+        TextEditingController(text: a?.ctaDestino ?? '');
+    _ctaMensajeCtrl =
+        TextEditingController(text: a?.ctaMensaje ?? '');
     _vistaPrevia = false;
     _desde = _habanaDeIso(a?.desde);
     _hasta = _habanaDeIso(a?.hasta);
@@ -960,6 +993,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     _cuerpoCtrl.dispose();
     _busquedaCtrl.dispose();
     _versionCtrl.dispose();
+    _ctaTextoCtrl.dispose();
+    _ctaDestinoCtrl.dispose();
+    _ctaMensajeCtrl.dispose();
     super.dispose();
   }
 
@@ -1009,6 +1045,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
           : _versionCtrl.text.trim().split('+').first.trim(),
       fijado: _fijado,
       categoria: _categoria,
+      // ANUNCIOS J-02: el CTA solo viaja si está activo.
+      ctaTipo: _ctaActivo ? _ctaTipo : null,
+      ctaTexto: _ctaActivo ? _ctaTextoCtrl.text.trim() : null,
+      ctaDestino: _ctaActivo ? _ctaDestinoCtrl.text.trim() : null,
+      ctaMensaje: (_ctaActivo &&
+              _ctaTipo == 'whatsapp' &&
+              _ctaMensajeCtrl.text.trim().isNotEmpty)
+          ? _ctaMensajeCtrl.text.trim()
+          : null,
     );
   }
 
@@ -1132,6 +1177,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         _hasta != null &&
         !_hasta!.isAfter(_desde!)) {
       error = 'La fecha «hasta» debe ser posterior a «desde».';
+    } else if (_ctaActivo) {
+      // ANUNCIOS J-02: el botón se valida antes de
+      // guardar (https / número / ruta conocida).
+      error = errorCtaAnuncio(
+        tipo: _ctaTipo,
+        texto: _ctaTextoCtrl.text,
+        destino: _ctaDestinoCtrl.text,
+        mensaje: _ctaMensajeCtrl.text,
+      );
     }
     if (error != null) {
       setState(() => _error = error);
@@ -1535,6 +1589,70 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   ),
               ],
             ),
+            // ANUNCIOS J-02: botón CTA opcional del anuncio.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lleva un botón'),
+              subtitle: const Text(
+                  'Un botón bajo el texto: lleva a una '
+                  'pantalla de la app, a un WhatsApp o a una web'),
+              value: _ctaActivo,
+              onChanged: (v) => setState(() => _ctaActivo = v),
+            ),
+            if (_ctaActivo) ...[
+              CampoTexto(
+                controller: _ctaTextoCtrl,
+                etiqueta: 'Texto del botón (p. ej. Ver en la Vitrina)',
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final (valor, etiqueta) in const [
+                    ('pantalla', 'Pantalla de la app'),
+                    ('whatsapp', 'WhatsApp'),
+                    ('web', 'Web'),
+                  ])
+                    ChoiceChip(
+                      label: Text(etiqueta),
+                      selected: _ctaTipo == valor,
+                      onSelected: (_) =>
+                          setState(() => _ctaTipo = valor),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_ctaTipo == 'pantalla')
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final ruta in rutasCtaAnuncio)
+                      ChoiceChip(
+                        label: Text(ruta),
+                        selected:
+                            _ctaDestinoCtrl.text.trim() == ruta,
+                        onSelected: (_) => setState(() =>
+                            _ctaDestinoCtrl.text = ruta),
+                      ),
+                  ],
+                )
+              else
+                CampoTexto(
+                  controller: _ctaDestinoCtrl,
+                  etiqueta: _ctaTipo == 'web'
+                      ? 'Enlace (https://…)'
+                      : 'Número de WhatsApp (con código de país)',
+                  onChanged: (_) => setState(() {}),
+                ),
+              if (_ctaTipo == 'whatsapp') ...[
+                const SizedBox(height: 8),
+                CampoTexto(
+                  controller: _ctaMensajeCtrl,
+                  etiqueta: 'Mensaje prellenado (opcional)',
+                ),
+              ],
+            ],
             const SizedBox(height: 4),
             const Text('Vigencia (hora de La Habana)',
                 style: AppTexto.cuerpo),
