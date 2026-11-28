@@ -467,17 +467,18 @@ class _ListaIncidenciasScreenState
       'bloqueada': 'Bloqueadas',
       'resuelta': 'Resueltas',
     };
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => HojaAccion(
-        titulo: 'Estado',
-        icono: Icons.filter_list_rounded,
-        cuerpo: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final e in etiquetas.entries)
-              ListTile(
+    // Por showHojaIron, la vía de la casa (el censo
+    // 136-276 prohíbe hojas modales crudas nuevas).
+    showHojaIron<void>(
+      context,
+      titulo: 'Estado',
+      icono: Icons.filter_list_rounded,
+      cuerpo: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final e in etiquetas.entries)
+            Builder(builder: (ctxHoja) {
+              return ListTile(
                 leading: Icon(
                   _filtroEstado == e.key
                       ? Icons.radio_button_checked_rounded
@@ -491,11 +492,11 @@ class _ListaIncidenciasScreenState
                     style: AppTexto.secundario),
                 onTap: () {
                   setState(() => _filtroEstado = e.key);
-                  Navigator.pop(ctx);
+                  Navigator.pop(ctxHoja);
                 },
-              ),
-          ],
-        ),
+              );
+            }),
+        ],
       ),
     );
   }

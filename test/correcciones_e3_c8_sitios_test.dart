@@ -172,6 +172,24 @@ void main() {
       loader.addFont(Future.value(ByteData.view(bytes.buffer)));
     }
     await loader.load();
+    // 1.40 (ADJ-TIPO-01/02): la Barlow real, como en el
+    // arnés de jornada — el cuerpo de la app ya es
+    // Barlow y medirlo con el glifo de reserva fabrica
+    // desbordes fantasma.
+    final loaderBarlow = FontLoader('Barlow');
+    for (final f in [
+      'Barlow-Regular.ttf',
+      'Barlow-Italic.ttf',
+      'Barlow-Medium.ttf',
+      'Barlow-SemiBold.ttf',
+      'Barlow-Bold.ttf',
+      'Barlow-ExtraBold.ttf'
+    ]) {
+      final bytes = await File('assets/fonts/$f').readAsBytes();
+      loaderBarlow
+          .addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await loaderBarlow.load();
     SharedPreferences.setMockInitialValues({});
     try {
       await Supabase.initialize(

@@ -303,11 +303,22 @@ void main() {
     });
 
     test('GC-12/GC-13/GC-14: ajustes, login y ficha', () {
+      // 1.40 (ADJ-SISG-10): la _seccion de Ajustes murió —
+      // los grupos viven en Tarjeta con EncabezadoSeccion
+      // vía _grupo, igualando admin_secciones. El literal
+      // de GC-12 («sin los 4 dp extra») se traslada: el
+      // grupo nuevo existe y el relleno viejo no vuelve.
+      expect(
+          _fuente('lib/ui/ajustes.dart').contains('Widget _grupo('),
+          isTrue,
+          reason: 'GC-12 tras SISG-10: los grupos de '
+              'Ajustes son _grupo en Tarjeta');
       expect(
           _fuente('lib/ui/ajustes.dart')
               .contains('EdgeInsets.fromLTRB(0, 16, 0, 4)'),
-          isTrue,
-          reason: 'GC-12: _seccion sin los 4 dp extra');
+          isFalse,
+          reason: 'GC-12: el relleno de la _seccion vieja '
+              'no vuelve');
       final login = _fuente('lib/ui/login.dart');
       final i = login.indexOf("Image.asset('assets/logo.jpg'");
       expect(login.substring(i, i + 400).contains('BoxFit.contain'),

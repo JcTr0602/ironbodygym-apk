@@ -385,7 +385,15 @@ void main() {
       await tester.pumpAndSettle();
       final toques = ContadorToques();
 
-      await jornadaEsperar(tester, find.text('Adelantos de Gabriel'));
+      // 1.40 (ADJ-SISG-01/02): la banda grafito abre la
+      // pantalla y la sección de adelantos nace PLEGADA
+      // dentro de la tarjeta del entrenador: se desplaza
+      // hasta su título y se abre el pliegue antes de
+      // buscar el botón de registrar.
+      await toques.scrollHasta(tester, find.text('Adelantos de Gabriel'),
+          scrollable: find.byType(Scrollable).first);
+      await toques.tap(tester, find.text('Adelantos de Gabriel'));
+      await tester.pumpAndSettle();
       await toques.scrollHasta(tester, find.text('Registrar adelanto'),
           scrollable: find.byType(Scrollable).first);
       toques.n++;
@@ -417,9 +425,11 @@ void main() {
       expect(p['monto'], 500);
       expect(p['metodo'], 'efectivo');
       expect(p['descuenta_a'], 1403501391);
-      expect(toques.n, 9,
-          reason: 'desplazar + Registrar adelanto + abrir '
-              'pad + 3 dígitos + Aceptar + Registrar = 9');
+      expect(toques.n, 11,
+          reason: 'desplazar a Adelantos + abrir el pliegue '
+              '(SISG-02) + desplazar + Registrar adelanto + '
+              'abrir pad + 3 dígitos + Aceptar + Registrar '
+              '= 11');
       await jornadaCerrarCascara(tester);
     });
 

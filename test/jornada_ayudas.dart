@@ -237,6 +237,12 @@ Future<void> jornadaCerrarCascara(WidgetTester tester) async {
 
 /// Carga Roboto REAL desde los artefactos del SDK (sin ella,
 /// el host mide con Ahem y los desbordes son fantasma).
+/// 1.40 (ADJ-TIPO-01/02): carga ADEMÁS la Barlow real de
+/// los assets — desde que el cuerpo de la app es Barlow,
+/// medirla con Ahem (glifo ~60 % más ancho) fabricaba
+/// desbordes que en el teléfono no existen; la medición
+/// honesta es con la fuente que la app pinta. Roboto se
+/// queda cargada: sigue siendo la red de rescate.
 Future<void> jornadaCargarRoboto() async {
   const dir =
       '/home/hatch/flutter-sdk/flutter/bin/cache/artifacts/material_fonts';
@@ -250,6 +256,20 @@ Future<void> jornadaCargarRoboto() async {
     loader.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
   await loader.load();
+  final loaderBarlow = FontLoader('Barlow');
+  for (final f in [
+    'Barlow-Regular.ttf',
+    'Barlow-Italic.ttf',
+    'Barlow-Medium.ttf',
+    'Barlow-SemiBold.ttf',
+    'Barlow-Bold.ttf',
+    'Barlow-ExtraBold.ttf'
+  ]) {
+    final bytes = await File('assets/fonts/$f').readAsBytes();
+    loaderBarlow
+        .addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loaderBarlow.load();
 }
 
 /// Contador de toques del guión (ver la convención en la cabecera).
