@@ -57,6 +57,16 @@ class AnuncioAdmin {
   /// a los que les toca lo están viendo ahora).
   String estadoEn(DateTime ahoraUtc) {
     if (!activo) return 'retirado';
+    // ANUNCIOS P-19 (adjudicación AN-05): una ventana
+    // guardada que no parsea NO es «visible»: antes
+    // tryParse daba null en ambos lados y la función
+    // caía a 'visible' (chip verde) mientras Clientes
+    // ocultaba la fila. Estado propio, tras 'retirado'
+    // (que sigue mandando, contrato gestion128_m5a).
+    if ((desde != null && DateTime.tryParse(desde!) == null) ||
+        (hasta != null && DateTime.tryParse(hasta!) == null)) {
+      return 'ventana_invalida';
+    }
     final h = hasta == null ? null : DateTime.tryParse(hasta!);
     if (h != null && !ahoraUtc.isBefore(h)) return 'expirado';
     final d = desde == null ? null : DateTime.tryParse(desde!);

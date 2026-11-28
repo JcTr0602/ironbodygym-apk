@@ -583,6 +583,9 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     final estado = a.estadoEn(ahoraUtcReal());
     final (chipTexto, chipSignificado) = switch (estado) {
       'visible' => ('Visible ahora', SignificadoChip.exito),
+      // ANUNCIOS P-19: ventana corrupta = alerta, no verde.
+      'ventana_invalida' =>
+        ('Ventana no válida', SignificadoChip.alerta),
       'programado' => ('Programado', SignificadoChip.alerta),
       'expirado' => ('Expirado', SignificadoChip.neutral),
       _ => ('Retirado', SignificadoChip.error),
