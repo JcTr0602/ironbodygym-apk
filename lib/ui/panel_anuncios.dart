@@ -830,6 +830,10 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   bool _errorClientes = false;
   String? _error;
   bool _guardando = false;
+  // ANUNCIOS P-17: la ventana elegida ya venció y el
+  // aviso previo a guardar ya se mostró (segundo toque
+  // = confirmación).
+  bool _avisoVentanaVencidaConfirmado = false;
   // ANUNCIOS P-04: el alcance estimado vigente (null =
   // sin dato que mostrar) y su guarda de generación.
   AlcanceAnuncio? _alcance;
@@ -952,7 +956,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       context: context,
       initialDate: actual ?? hoy,
       firstDate: DateTime(2025),
-      lastDate: DateTime(2031),
+      // ANUNCIOS P-17 (adjudicación AH-11): lastDate
+      // relativo (hoy + 2 años), no 2031 escrito a mano.
+      lastDate: DateTime(hoy.year + 2, hoy.month, hoy.day),
     );
     if (fecha == null || !mounted) return;
     final hora = await showTimePicker(
@@ -963,6 +969,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     );
     if (hora == null || !mounted) return;
     setState(() {
+      _avisoVentanaVencidaConfirmado = false;
       final valor =
           DateTime(fecha.year, fecha.month, fecha.day, hora.hour, hora.minute);
       if (esDesde) {
@@ -976,6 +983,29 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
           (widget.inicial?.hasta == null || _hasta != null)) {
         _ventanaInvalida = false;
         _error = null;
+      }
+    });
+  }
+
+  /// ANUNCIOS P-17 (adjudicación AN-11d): «Quitar» una
+  /// fecha libera _ventanaInvalida cuando la ventana
+  /// guardada era ilegible: quitar descarta la ventana
+  /// entera (el lado corrupto no tiene fecha que
+  /// conservar) y el editor vuelve a poder guardar.
+  void _quitarFecha(bool esDesde) {
+    setState(() {
+      _avisoVentanaVencidaConfirmado = false;
+      if (_ventanaInvalida) {
+        _ventanaInvalida = false;
+        _desde = null;
+        _hasta = null;
+        _error = null;
+        return;
+      }
+      if (esDesde) {
+        _desde = null;
+      } else {
+        _hasta = null;
       }
     });
   }
@@ -1021,6 +1051,21 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
     }
     if (error != null) {
       setState(() => _error = error);
+      return;
+    }
+    // ANUNCIOS P-17 (adjudicación AH-11): una ventana que
+    // YA venció avisa ANTES de guardar (antes se guardaba
+    // en silencio y el chip decía «Expirado» después).
+    // El primer toque avisa; el segundo confirma.
+    if (_hasta != null &&
+        _hasta!.isBefore(ahoraHabana()) &&
+        !_avisoVentanaVencidaConfirmado) {
+      setState(() {
+        _avisoVentanaVencidaConfirmado = true;
+        _error = 'La ventana elegida ya venció: el anuncio '
+            'quedará expirado al guardar. Pulsa «Guardar '
+            'anuncio» otra vez si es lo que quieres.';
+      });
       return;
     }
     setState(() {
@@ -1217,9 +1262,16 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                   unawaited(_actualizarAlcance());
                 },
               ),
-              const Text(
+              // ANUNCIOS P-17: la ayuda dice el modo
+              // elegido (antes decía «esa versión» también
+              // en modo menor).
+              Text(
                 'Solo lo reciben quienes tengan registrada '
-                'esa versión; quien no tenga versión '
+                '${switch (_versionModo) {
+                  'menor' => 'una versión anterior a esa',
+                  'mayor_o_igual' => 'esa versión o una posterior',
+                  _ => 'esa versión',
+                }}; quien no tenga versión '
                 'registrada solo recibe los anuncios sin '
                 'filtro.',
                 style: AppTexto.secundario,
@@ -1375,7 +1427,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ),
                 if (_desde != null)
                   TextButton(
-                    onPressed: () => setState(() => _desde = null),
+                    onPressed: () => _quitarFecha(true),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -1390,7 +1442,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ),
                 if (_hasta != null)
                   TextButton(
-                    onPressed: () => setState(() => _hasta = null),
+                    onPressed: () => _quitarFecha(false),
                     child: const Text('Quitar'),
                   ),
               ],
@@ -1399,10 +1451,22 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               _desde == null && _hasta == null
                   ? 'Sin fechas: se publica al guardar y no '
                       'expira solo.'
-                  : 'Editar un anuncio lo re-publica para '
-                      'quien lo había descartado.',
+                  : 'Con fechas: el anuncio solo se ve '
+                      'dentro de esa ventana.',
               style: AppTexto.secundario,
             ),
+            // ANUNCIOS P-17 (adjudicación AN-11d): la nota
+            // de re-publicación al editar se muestra
+            // SIEMPRE al editar, como línea propia (antes
+            // solo aparecía si había fechas y sin fechas
+            // se leía «se publica al guardar», omitiendo
+            // el hecho).
+            if (widget.inicial != null)
+              const Text(
+                'Editar un anuncio lo re-publica para '
+                'quien lo había descartado.',
+                style: AppTexto.secundario,
+              ),
             // (1.36 H-B4 136-968) salida explícita: quitar
             // la ventana inválida y publicar sin ventana.
             if (_ventanaInvalida)
