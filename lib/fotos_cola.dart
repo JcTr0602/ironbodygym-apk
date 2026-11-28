@@ -609,13 +609,61 @@ class FotosColaService {
     return n;
   }
 
+  /// SYNC-1 B-03: despierta las fotos de una op de creación
+  /// (crear_cliente/crear_suplemento) que el servidor acaba
+  /// de confirmar 'aplicada'. Las filas dormían en su
+  /// diferimiento (+2 min o la escalera Y-05 del padre en
+  /// 'error') aunque la entidad YA existía: la confirmación
+  /// les limpia el proximo_intento_en en el acto y, si
+  /// despertó alguna, dispara el drenado — el lease global
+  /// de procesarCola hace seguras las llamadas espurias
+  /// (un segundo worker encuentra el lease tomado y sale).
+  /// Devuelve cuántas filas despertó. Nunca lanza: es una
+  /// aceleración sobre la confirmación, no parte de ella.
+  Future<int> despertarFotosDeOp(String opUuid) async {
+    try {
+      final db = await LocalDb.instance.db;
+      final n = await db.update(
+        'fotos_cola',
+        {
+          'proximo_intento_en': null,
+          'actualizado_en': isoHabana(ahoraHabana()),
+        },
+        where: "op_uuid = ? AND estado = 'pendiente' "
+            'AND proximo_intento_en IS NOT NULL',
+        whereArgs: [opUuid],
+      );
+      if (n > 0) {
+        AppLog.info('fotos', 'despertar_por_confirmacion',
+            d: 'op=$opUuid despertadas=$n');
+        unawaited(() async {
+          try {
+            await procesarCola();
+          } catch (_) {}
+        }());
+      }
+      return n;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// Despachador con Network Lock.
   /// Correcciones Luna:
   /// - worker_id para reclamo exclusivo (verifica filas afectadas).
   /// - Crash recovery con lease (no reset incondicional).
   /// - Backoff exponencial con proximo_intento_en.
   Future<int> procesarCola(
-      {bool Function()? lockVivo, CorteManifiesto? corte}) async {
+      {bool Function()? lockVivo,
+      CorteManifiesto? corte,
+      // SYNC-1 B-03: quien llama DESDE un ciclo que acaba
+      // de hablar con el servidor (el _doPush del motor: la
+      // subida entera es la prueba de red, y su aborto por
+      // auth/transporte ya salta este drenado) declara la
+      // red verificada y ahorra el HEAD de _hayRed por
+      // lote — un HttpClient nuevo y hasta 5 s contra una
+      // red que el propio ciclo acaba de usar.
+      bool redYaVerificada = false}) async {
     int subidas = 0;
     final db = await LocalDb.instance.db;
     // YS-2 (H1-residual de la revisión de Argón): la
@@ -724,7 +772,7 @@ class FotosColaService {
       }
     } catch (_) {}
 
-    var redVerificada = false;
+    var redVerificada = redYaVerificada;
     // 1.33 (rapidez de fotos): 'original' elegidas en ESTE ciclo que
     // no pasan ni la puerta QoS ni la vía inmediata (las grandes):
     // se excluyen de las selecciones siguientes del ciclo para no
@@ -1048,6 +1096,27 @@ class FotosColaService {
           final rs =
               await SyncEngine.instance.suplementoDeOp(fotoOpUuid);
           final hayEvidencia = rc.id != null || rs.id != null;
+          if (hayEvidencia) {
+            // SYNC-1 B-03: el id resuelto se PERSISTE en la
+            // fila (y en el mapa de esta pasada) en vez de
+            // descartarse: _subirUna lo volvía a resolver
+            // entero (otra ronda de lecturas por foto y por
+            // ciclo). Es el espejo de la persistencia que
+            // _subirUna ya hace tras resolver.
+            // (Solo se escribe el carril resuelto: el otro
+            // conserva lo que la fila ya supiera.)
+            await db.update(
+              'fotos_cola',
+              {
+                'cliente_id': rc.id ?? f['cliente_id'],
+                'suplemento_id': rs.id ?? f['suplemento_id'],
+              },
+              where: 'id = ?',
+              whereArgs: [f['id']],
+            );
+            f['cliente_id'] = rc.id ?? f['cliente_id'];
+            f['suplemento_id'] = rs.id ?? f['suplemento_id'];
+          }
           if (!hayEvidencia) {
             final creada =
                 DateTime.tryParse('${f['creado_en'] ?? ''}');
@@ -1118,6 +1187,23 @@ class FotosColaService {
             final rsA =
                 await SyncEngine.instance.suplementoDeOp(fotoOpUuid);
             padreResueltoEnServidor = rcA.id != null || rsA.id != null;
+            if (padreResueltoEnServidor) {
+              // SYNC-1 B-03: como en la rama B-17, el id
+              // resuelto se persiste en la fila y en el mapa
+              // en vez de descartarse y re-resolverse en
+              // _subirUna.
+              await db.update(
+                'fotos_cola',
+                {
+                  'cliente_id': rcA.id ?? f['cliente_id'],
+                  'suplemento_id': rsA.id ?? f['suplemento_id'],
+                },
+                where: 'id = ?',
+                whereArgs: [f['id']],
+              );
+              f['cliente_id'] = rcA.id ?? f['cliente_id'];
+              f['suplemento_id'] = rsA.id ?? f['suplemento_id'];
+            }
           }
           if (estadoPadre != 'aplicada' && !padreResueltoEnServidor) {
             // 1.39 (fotos-inscripción, T1): el diferimiento
@@ -1676,15 +1762,24 @@ class FotosColaService {
     // lecturaIdsSinEvidencia) y difiere SIN quemar.
     var clienteOk = true;
     var suplementoOk = true;
-    if (clienteId == null) {
+    // SYNC-1 B-03: guarda ÚNICA de resolución. Antes, una
+    // foto de cliente con el id ya resuelto pagaba igualmente
+    // la consulta de suplemento en CADA intento (y viceversa):
+    // la op es de UN tipo, y sabido uno, el otro no puede
+    // existir. Sin ningún id se resuelve cliente primero y
+    // suplemento solo si el cliente no resolvió (la evidencia
+    // triestado de sinEvidencia queda intacta: una lectura
+    // fallida deja el id en null y la otra vía se consulta
+    // igual que antes).
+    if (clienteId == null && suplementoId == null) {
       final r = await SyncEngine.instance.clienteDeOp(opUuid);
       clienteId = r.id;
       clienteOk = r.ok;
-    }
-    if (suplementoId == null) {
-      final r = await SyncEngine.instance.suplementoDeOp(opUuid);
-      suplementoId = r.id;
-      suplementoOk = r.ok;
+      if (clienteId == null) {
+        final r2 = await SyncEngine.instance.suplementoDeOp(opUuid);
+        suplementoId = r2.id;
+        suplementoOk = r2.ok;
+      }
     }
     bool sinEvidencia() => lecturaIdsSinEvidencia(
         clienteOk: clienteOk,

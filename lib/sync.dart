@@ -2125,6 +2125,11 @@ class SyncEngine {
   /// el pull/run de siempre barre las 'enviada' que queden.
   Timer? _timerBarridoDiferido1;
   Timer? _timerBarridoDiferido2;
+  // SYNC-1 B-03: temporizadores del sondeo diferido de
+  // confirmación de fotos (los de FOTO-IMPL-3, antes
+  // síncronos dentro de _doPush).
+  Timer? _timerSondeoFoto1;
+  Timer? _timerSondeoFoto2;
 
   /// Duraciones de los barridos diferidos de E-2 (adjudicación:
   /// dos barridos, 25 s y 65 s — con el puente actual, uno solo
@@ -5144,7 +5149,15 @@ class SyncEngine {
             // push/pull contra una red en negro.
             fotosSubidas = await FotosColaService.instance
                 .procesarCola(
-                    lockVivo: () => !_lockPerdido, corte: corte);
+                    lockVivo: () => !_lockPerdido,
+                    corte: corte,
+                    // SYNC-1 B-03: este drenado corre DENTRO
+                    // del push que acaba de hablar con el
+                    // servidor (y abortadoPush ya lo salta
+                    // ante aborto auth/transporte): la red
+                    // está verificada por el propio ciclo y
+                    // la cola no paga el HEAD de _hayRed.
+                    redYaVerificada: true);
           } catch (e) {
             debugPrint('ERROR procesarCola falló: $e');
             AppLog.error('sync', 'cola_fotos_fallo', d: '$e');
@@ -5225,14 +5238,16 @@ class SyncEngine {
       if (!abortadoPush) {
         try {
           if (await _hayOpsFotoEnviadas()) {
-            for (final espera in const [
-              duracionSondeoFoto1,
-              duracionSondeoFoto2,
-            ]) {
-              await Future.delayed(espera);
-              await _syncOpStatus();
-              if (!await _hayOpsFotoEnviadas()) break;
-            }
+            // SYNC-1 B-03: el sondeo ya NO espera dentro del
+            // ciclo — los 2+3 s síncronos retenían el candado
+            // y alargaban cada push con fotos en confirmación.
+            // Las mismas dos sondas (a los 2 s y a los 5 s)
+            // se arman como temporizadores diferidos y corren
+            // por la vía con candado de A-02: si un ciclo está
+            // en curso al disparar, la sonda no corre (ese
+            // ciclo confirma por su cauce) y si toma el
+            // candado, aplica _syncOpStatus como antes.
+            _armarSondeoFotoDiferido();
           }
         } catch (e) {
           // El sondeo es una aceleración, no una condición del
@@ -6480,6 +6495,71 @@ class SyncEngine {
     );
   }
 
+  /// SYNC-1 B-03: arma las dos sondas diferidas de
+  /// confirmación de las ops de foto (a los 2 s y a los
+  /// 5 s del push, las duraciones de FOTO-IMPL-3).
+  /// Coalescido como los barridos: un push nuevo con fotos
+  /// en confirmación re-arma las sondas.
+  void _armarSondeoFotoDiferido() {
+    _armarSondeoFoto(
+      primero: duracionSondeoFoto1,
+      segundo: duracionSondeoFoto1 + duracionSondeoFoto2,
+    );
+  }
+
+  void _armarSondeoFoto({
+    required Duration primero,
+    required Duration segundo,
+  }) {
+    _timerSondeoFoto1?.cancel();
+    _timerSondeoFoto2?.cancel();
+    Future<void> disparar() async {
+      try {
+        await _sondeoFotoDiferido();
+      } catch (_) {
+        // Silencioso por diseño (como los barridos): la
+        // confirmación llega por el barrido de siempre.
+      }
+    }
+
+    _timerSondeoFoto1 = Timer(primero, () => unawaited(disparar()));
+    _timerSondeoFoto2 = Timer(segundo, () => unawaited(disparar()));
+  }
+
+  /// SYNC-1 B-03: la sonda diferida corre POR _conLock sin
+  /// Diario (la vía de A-02): si un ciclo está en curso, no
+  /// corre — ese ciclo confirma por su cauce — y si toma el
+  /// candado, comprueba primero en local si quedan ops de
+  /// foto 'enviada' (sin red si ya confirmaron) y aplica
+  /// _syncOpStatus como hacía el sondeo síncrono.
+  Future<void> _sondeoFotoDiferido() async {
+    await _conLock(() async {
+      if (!await _hayOpsFotoEnviadas()) return;
+      await _syncOpStatus();
+    }, registrarEnDiario: false);
+  }
+
+  /// Costura de test (SYNC-1 B-03): arma las sondas con la
+  /// acción REAL y duraciones cortas inyectadas.
+  @visibleForTesting
+  void armarSondeoFotoDiferidoParaTest({
+    Duration primero = const Duration(milliseconds: 60),
+    Duration segundo = const Duration(milliseconds: 200),
+  }) {
+    _armarSondeoFoto(primero: primero, segundo: segundo);
+  }
+
+  /// SYNC-1 B-03: cancela las sondas de foto armadas (la
+  /// pérdida de sesión las cancela con los barridos: son
+  /// optimizaciones de confirmación de la sesión que
+  /// empujó).
+  void cancelarSondeoFoto() {
+    _timerSondeoFoto1?.cancel();
+    _timerSondeoFoto2?.cancel();
+    _timerSondeoFoto1 = null;
+    _timerSondeoFoto2 = null;
+  }
+
   void _armarBarridosDiferidos({
     required Future<void> Function() accion,
     required Duration primero,
@@ -6527,6 +6607,9 @@ class SyncEngine {
     _timerBarridoDiferido2?.cancel();
     _timerBarridoDiferido1 = null;
     _timerBarridoDiferido2 = null;
+    // SYNC-1 B-03: las sondas de foto son la misma clase de
+    // optimización de la sesión que empujó: caen con ella.
+    cancelarSondeoFoto();
   }
 
   /// Costura de test (Fluidez E-2): cancela los barridos
@@ -8124,6 +8207,21 @@ class SyncEngine {
         incidenciaId: incidenciaId,
         tablaOptimista: tablaOptimista,
       );
+      // SYNC-1 B-03: si la op confirmada CREA la entidad
+      // (cliente o suplemento), sus fotos pueden estar
+      // dormidas en un diferimiento (+2 min / escalera del
+      // candado) aunque la entidad ya existe en el
+      // servidor: se despiertan en el acto y el drenado
+      // sale disparado (ver FotosColaService
+      // .despertarFotosDeOp). Es una aceleración sobre la
+      // confirmación ya sellada: su fallo no la toca.
+      final tipoOpConfirmada = '${op['tipo']}';
+      if (tipoOpConfirmada == 'crear_cliente' ||
+          tipoOpConfirmada == 'crear_suplemento') {
+        try {
+          await FotosColaService.instance.despertarFotosDeOp(uuid);
+        } catch (_) {}
+      }
       return true;
     }
     if (rec.estado == 'rechazada' ||
