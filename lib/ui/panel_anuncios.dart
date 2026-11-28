@@ -256,6 +256,12 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// rompe nada.
   Future<AlcanceAnuncio?> _estimarAlcanceReal(DatosAnuncio d) async {
     try {
+      // SIN .timeout a propósito: una estimación colgada
+      // simplemente no se muestra (la guarda de
+      // generación del editor descarta lo viejo) y un
+      // Timer de timeout quedaba pendiente en los tests
+      // de zona fake-async que abren el editor sin la
+      // costura del estimador (gestion128/correccion_a4).
       final res = await Supabase.instance.client.rpc(
         'admin_anuncio_alcance',
         params: {
@@ -266,7 +272,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               ? null
               : d.audienciaVersion,
         },
-      ).timeout(const Duration(seconds: 8));
+      );
       return parseAlcanceAnuncio(res);
     } catch (_) {
       return null;
@@ -1020,8 +1026,14 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               style: AppTexto.secundario,
             ),
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          // Wrap y no Row: con «Duplicar» (J-08) la fila
+          // de acciones desbordaba 108 px en viewports
+          // estrechos (lo cazó yunque_132_o2f3); el Wrap
+          // la parte en dos líneas si no cabe.
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
             children: [
               IconButton(
                 // 136-970: tooltip en borrar (faltaba).
@@ -1045,7 +1057,6 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                     : () => _editar(a, comoCopia: true),
                 child: const Text('Duplicar'),
               ),
-              const SizedBox(width: 4),
               FilledButton.icon(
                 onPressed: _resolviendoIds.contains(a.id)
                     ? null
