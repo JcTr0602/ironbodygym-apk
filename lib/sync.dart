@@ -7063,7 +7063,7 @@ class SyncEngine {
               await _bumpConReversion(op, 'HTTP ${r.statusCode}',
                   httpStatus: r.statusCode);
             }
-          } else if (await _uploadUnaPorUna(lote) > 0) {
+          } else if (await _uploadUnaPorUna(lote, corte: corte) > 0) {
             // error de cliente: reintenta op por op para aislar la
             // culpable en vez de atascar el lote entero
             // Yunque R3-M1-4: si el fallback aceptó ALGUNA op, el
@@ -7334,12 +7334,32 @@ class SyncEngine {
   /// eso la contabilidad del lote adaptativo. Antes el
   /// éxito del fallback no se contabilizaba y el tamaño de
   /// lote caía a 10 aunque todas las individuales salieran.
-  Future<int> _uploadUnaPorUna(List<Map<String, dynamic>> lote) async {
+  Future<int> _uploadUnaPorUna(List<Map<String, dynamic>> lote,
+      {CorteManifiesto? corte}) async {
     var aceptadas = 0;
     // F-13: el corte de ESTA pasada nace limpio.
     _corteUnaPorUna = null;
     final tag = await deviceTag();
     for (final op in lote) {
+      // SYNC-1 A-04 (auditoría Neon 4, CONFIRMADA): el camino
+      // op a op era el único tramo del push sin guarda de lock
+      // vivo ni corte de manifiesto: con el lock perdido a
+      // mitad de un fallback largo, seguía POSTeando y marcando
+      // ops fuera del ciclo dueño del candado, y con el corte
+      // agotado quemaba el presupuesto op a op. El corte se
+      // anota en _corteUnaPorUna ('corte'/'lock': el llamador
+      // aborta el push sin etiquetarlo auth/transporte) y la
+      // SessionExpired del POST sigue su curso por el catch.
+      if (corte != null && corte.agotado) {
+        _corteUnaPorUna = 'corte';
+        break;
+      }
+      try {
+        _exigirLockVivo();
+      } on _CicloSinLock {
+        _corteUnaPorUna = 'lock';
+        break;
+      }
       final uuid = op['op_uuid'] as String;
       // SA-02: el cuerpo se construye DENTRO del try: un payload
       // corrupto marca solo a su op, no aborta el resto del lote.
@@ -7451,6 +7471,25 @@ class SyncEngine {
               // procesará: la restauración de la purga se marca
               // aquí.
               await _marcarRestauracionSuplemento();
+            }
+            // SYNC-1 A-04: los dos remedios que esta rama NO
+            // tenía y los otros dos caminos sí (AT-04 en
+            // _aplicarEstadoServidor y H-MUERTE-3/M4A-03 en
+            // _bumpConReversion): el rechazo 4xx de una
+            // MUTACIÓN sobre cliente existente pide el pull
+            // protegido de fin de ciclo que pisa el espejo con
+            // la verdad del servidor — sin la bandera, el
+            // cambio optimista (limpiarOptimista solo borra
+            // filas temporales id<0) quedaba pintado para
+            // siempre — y el subconjunto sin otro remedio pide
+            // además la re-descarga forzada de clientes.
+            if (_tiposMutacionClienteExistente
+                .contains('${op['tipo']}')) {
+              _pullProtegidoPendiente = true;
+            }
+            if (_tiposMutacionClienteRedescargaForzada
+                .contains('${op['tipo']}')) {
+              await _marcarRestauracionClientes();
             }
             // 1.39 (GS-11a): EL MARCADO TERMINAL, AL FINAL.
             // YS-3 (H2 de la revisión de Argón): si la op es de

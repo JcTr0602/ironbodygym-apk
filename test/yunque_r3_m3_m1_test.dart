@@ -141,7 +141,10 @@ void main() {
     expect(s, contains('Future<int> _uploadUnaPorUna'));
     expect(s, contains('return aceptadas;'));
     expect(s, contains('aceptadas++;'));
-    expect(s, contains('if (await _uploadUnaPorUna(lote) > 0)'));
+    // SYNC-1 A-04: la llamada pasa ahora el corte del ciclo
+    // (el fallback op a op hereda el presupuesto de manifiesto).
+    expect(
+        s, contains('if (await _uploadUnaPorUna(lote, corte: corte) > 0)'));
     expect(s, contains('loteOk = true;'));
   });
 }
