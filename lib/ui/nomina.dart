@@ -1550,7 +1550,11 @@ class _NominaScreenState extends State<NominaScreen> {
                   ? 'Sin movimientos este mes'
                   : '${items.length} '
                       '${items.length == 1 ? 'movimiento' : 'movimientos'} · '
-                      '${adelantosMes >= 0 ? '−' : '+'}'
+                      // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                      // con movimientos que se compensan (adelanto
+                      // anulado o devuelto) la suma neta es 0 y el
+                      // signo salía «−0 CUP»: el cero va sin signo.
+                      '${adelantosMes == 0 ? '' : (adelantosMes > 0 ? '−' : '+')}'
                       '${fmtMonto(adelantosMes.abs())} CUP',
               style: AppTexto.secundario,
             ),
@@ -1566,20 +1570,17 @@ class _NominaScreenState extends State<NominaScreen> {
                   ),
                 ),
               if (items.isEmpty)
-                // 1.28 (M3-C6): el vacío con su salida al
-                // lado (registrar el primer adelanto sin
-                // subir a la cabecera de la sección).
-                Row(
-                  children: [
-                    const Text('Sin adelantos este mes.',
-                        style: AppTexto.cuerpo),
-                    if (esDueno && !liquidada)
-                      TextButton(
-                        onPressed: () =>
-                            _dialogoRegistrarAdelanto(context, ent),
-                        child: const Text('Registrar adelanto'),
-                      ),
-                  ],
+                // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                // el vacío ya NO repite el botón de registrar:
+                // el «Registrar» de la cabecera del pliegue
+                // (arriba, misma acción) es la única salida —
+                // había DOS botones seguidos para lo mismo y
+                // la fila (texto + botón sin Flexible)
+                // desbordaba en ancho estrecho a 1,45×.
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Sin adelantos este mes.',
+                      style: AppTexto.cuerpo),
                 )
               else
                 for (final e in items)
