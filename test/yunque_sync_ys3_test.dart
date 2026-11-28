@@ -251,7 +251,10 @@ void main() {
   test('YS-3: el pull solo congela ante pending (pin del '
       'contrato que la resolución desbloquea)', () {
     final sync = File('lib/sync.dart').readAsStringSync();
-    final i = sync.indexOf('Future<int> _pullIncidencias()');
+    // SYNC-1 A-06: la firma gana el corte opcional; el pin
+    // ancla en el prefijo (la primera ocurrencia es
+    // _pullIncidencias: comentarios/fotos van después).
+    final i = sync.indexOf('Future<int> _pullIncidencias(');
     expect(i, isNonNegative);
     final cuerpo = sync.substring(i, i + 6000);
     expect(

@@ -233,6 +233,10 @@ void main() {
     });
   });
 
+  // SYNC-1 A-06: los pines de este archivo anclaban en la
+  // firma literal «Future<int> _pullIncidencias()»; las
+  // cuatro pasadas ganan el corte opcional y el ancla
+  // pasa al prefijo de la firma (mismos invariantes).
   group('YS-4/H10 · la cuarentena no salta una retenida de la '
       'misma página (estructural)', () {
     final sync = File('lib/sync.dart').readAsStringSync();
@@ -265,15 +269,15 @@ void main() {
     // con el patrón de sus hermanas (cursor de corrida F-20);
     // su pin se actualiza al nombre de corrida.
     test('_pullIncidencias guarda con !huboConflicto', () {
-      pinCuarentena('_pullIncidencias()', '!huboConflictoCorrida');
+      pinCuarentena('_pullIncidencias', '!huboConflictoCorrida');
     });
     test('_pullIncidenciasComentarios guarda con !huboHuerfano',
         () {
       pinCuarentena(
-          '_pullIncidenciasComentarios()', '!huboHuerfanoCorrida');
+          '_pullIncidenciasComentarios', '!huboHuerfanoCorrida');
     });
     test('_pullIncidenciasFotos guarda con !huboHuerfano', () {
-      pinCuarentena('_pullIncidenciasFotos()', '!huboHuerfanoCorrida');
+      pinCuarentena('_pullIncidenciasFotos', '!huboHuerfanoCorrida');
     });
     test('_pullIncidenciasHistorial guarda con !huboHuerfano',
         () {
@@ -315,18 +319,18 @@ void main() {
     }
 
     test('_pullIncidencias cierra en finally', () {
-      pinFinally('Future<int> _pullIncidencias()', [
-        'Future<int> _pullIncidenciasComentarios()',
+      pinFinally('Future<int> _pullIncidencias(', [
+        'Future<int> _pullIncidenciasComentarios(',
       ]);
     });
     test('_pullIncidenciasComentarios cierra en finally', () {
-      pinFinally('Future<int> _pullIncidenciasComentarios()', [
+      pinFinally('Future<int> _pullIncidenciasComentarios(', [
         'String? _detalleIncidenciaTexto',
-        'Future<int> _pullIncidenciasFotos()',
+        'Future<int> _pullIncidenciasFotos(',
       ]);
     });
     test('_pullIncidenciasFotos cierra en finally', () {
-      pinFinally('Future<int> _pullIncidenciasFotos()', [
+      pinFinally('Future<int> _pullIncidenciasFotos(', [
         'Future<void> _pullIncidenciasHistorial()',
       ]);
     });
@@ -336,9 +340,9 @@ void main() {
     final sync = File('lib/sync.dart').readAsStringSync();
 
     for (final nombre in [
-      '_pullIncidencias()',
-      '_pullIncidenciasComentarios()',
-      '_pullIncidenciasFotos()',
+      '_pullIncidencias',
+      '_pullIncidenciasComentarios',
+      '_pullIncidenciasFotos',
       '_pullIncidenciasHistorial()',
     ]) {
       test('$nombre abre/cierra retenciones y aparta a '
@@ -350,7 +354,15 @@ void main() {
         // E1-G3: la ventana crece a 16000 — _pullIncidencias
         // creció en la 1.39 y su cierre de retenciones (en
         // el finally, H11) quedó en +14842.
-        final cuerpo = sync.substring(i, i + 16000);
+        // SYNC-1 A-06: la ventana crece a 19000 — la pasada
+        // gana guardas de lock/corte, el conjunto de vistos
+        // y la purga de fantasmas; el cierre sigue en el
+        // finally, solo que más lejos. La ventana se clampa
+        // al fin del archivo (el último pull, historial,
+        // no tiene 19000 caracteres por delante).
+        final finVentana =
+            i + 19000 > sync.length ? sync.length : i + 19000;
+        final cuerpo = sync.substring(i, finVentana);
         expect(cuerpo, contains('_abrirRetencionesPull'),
             reason: '$nombre ya no abre la contabilidad');
         expect(cuerpo, contains('_cerrarRetencionesPull'),

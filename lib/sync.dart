@@ -5987,10 +5987,10 @@ class SyncEngine {
             'sync_incidencias_comentarios', 'incidencias_comentarios') ||
         await marcada('sync_incidencias_fotos', 'incidencias_fotos')) {
       if (corte != null && corte.agotado) return 0;
-      bajados += await _pullTiposIncidencia();
-      bajados += await _pullIncidencias();
-      bajados += await _pullIncidenciasComentarios();
-      bajados += await _pullIncidenciasFotos();
+      bajados += await _pullTiposIncidencia(corte: corte);
+      bajados += await _pullIncidencias(corte: corte);
+      bajados += await _pullIncidenciasComentarios(corte: corte);
+      bajados += await _pullIncidenciasFotos(corte: corte);
     }
     return bajados;
   }
@@ -6105,11 +6105,11 @@ class SyncEngine {
       }
       try {
         if (incidenciasOk) {
-        await _pullTiposIncidencia();
-        await _pullIncidencias();
+        await _pullTiposIncidencia(corte: corte);
+        await _pullIncidencias(corte: corte);
         // Argón A2: pull de tablas hijas de incidencias.
-        await _pullIncidenciasComentarios();
-        await _pullIncidenciasFotos();
+        await _pullIncidenciasComentarios(corte: corte);
+        await _pullIncidenciasFotos(corte: corte);
         // Argón 1.21 (pregunta 1): sin _pullIncidenciasHistorial
         // (tabla inexistente en Supabase, 404 perpetuo).
         await _db.setMeta('last_pull_incidencias_ok',
@@ -13217,7 +13217,7 @@ class SyncEngine {
     return rows.length;
   }
 
-  Future<int> _pullTiposIncidencia() async {
+  Future<int> _pullTiposIncidencia({CorteManifiesto? corte}) async {
     var wm =
         await _db.getWatermarkTabla('incidencias_tipos');
     var total = 0;
@@ -13235,6 +13235,14 @@ class SyncEngine {
       // (uniforme en los 4 pulls de incidencias).
       var cursorCorrida = wm;
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página
+      // (la misma en los 4 pulls de incidencias: paginaban
+      // sin ningún punto de control — con el lock perdido a
+      // mitad de pasada seguían escribiendo espejos fuera del
+      // ciclo dueño, y sin corte quemaban el presupuesto
+      // página a página).
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias_tipos?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));
@@ -13460,7 +13468,7 @@ class SyncEngine {
         finDeFlujo: finDeFlujo);
   }
 
-  Future<int> _pullIncidencias() async {
+  Future<int> _pullIncidencias({CorteManifiesto? corte}) async {
     var wm =
         await _db.getWatermarkTabla('incidencias');
     // 1.39 (Argón M4A-08): consumidor de la bandera del
@@ -13495,10 +13503,21 @@ class SyncEngine {
     // encima de la retenida y su copia jamás bajaría).
     var cursorCorrida = wm;
     var huboConflictoCorrida = false;
+    // SYNC-1 A-06: ids que el servidor muestra en ESTA pasada.
+    // Solo se consumen si la pasada es la forzada completa
+    // (wm=0) y llega limpia al fin del flujo: alimentan la
+    // purga de fantasmas del espejo (ver la cola del método).
+    final vistosServidor = <Object?>{};
     try {
       // 1.28 (M1-A8/R1M1-H4): paginación real (ver
       // _pullTiposIncidencia): seguir hasta página corta/vacía.
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página.
+      // Al cortar por corte, finDeFlujo queda en false y la
+      // bandera de re-descarga sobrevive sola para el próximo
+      // ciclo (su disciplina de siempre).
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));
@@ -13523,6 +13542,10 @@ class SyncEngine {
               Map<String, dynamic>.from(row as Map);
           final seq =
               (m['sync_seq'] as num?)?.toInt() ?? 0;
+          // SYNC-1 A-06: toda fila que el servidor enseña
+          // cuenta como vista (también las privadas saltadas
+          // y las retenidas: existen en el servidor).
+          vistosServidor.add(m['id']);
           if (seq > maxSeqPagina) maxSeqPagina = seq;
           // Argón 1.21 AR-C01 (defensa en profundidad, mismo
           // criterio que _pullIncidenciasComentarios v1.3.1
@@ -13782,7 +13805,23 @@ class SyncEngine {
       // limpia solo con la re-descarga consumida hasta el
       // fin del flujo; si la pasada se cortó (conflicto,
       // página retenida), sobrevive para el próximo ciclo.
-      if (forzarCompletaIncidencias && finDeFlujo) {
+      // SYNC-1 A-06: la condición gana !huboConflictoCorrida
+      // — su propio comentario ya lo prometía («si la pasada
+      // se cortó (conflicto…)») pero el código limpiaba la
+      // bandera también con conflicto: la re-descarga se daba
+      // por consumida sin haber visto el flujo entero limpio.
+      if (forzarCompletaIncidencias &&
+          finDeFlujo &&
+          !huboConflictoCorrida) {
+        // SYNC-1 A-06 (purga de fantasmas): el pull solo hace
+        // upsert — una incidencia BORRADA en el servidor no
+        // desaparecía jamás del espejo local. Con la pasada
+        // forzada completa limpia (desde 0, fin del flujo,
+        // sin conflictos), lo que el espejo tenga y el
+        // servidor ya no enseñe es un fantasma: se borra,
+        // protegiendo las filas con trabajo local pendiente
+        // (su op manda, no el espejo).
+        await _purgarFantasmasIncidencias(vistosServidor);
         await _db.setMeta(
             'forzar_redescarga_incidencias_mirror', '');
       }
@@ -13813,8 +13852,38 @@ class SyncEngine {
     }
   }
 
+  /// SYNC-1 A-06: purga de fantasmas de `incidencias_mirror`
+  /// tras una pasada forzada completa limpia de
+  /// [_pullIncidencias]: borra del espejo las filas que el
+  /// servidor ya no enseña (borradas aguas arriba), salvo las
+  /// que tengan trabajo local 'pending' en `incidencias_local`
+  /// (su op manda y su copia no es un fantasma). Con el
+  /// conjunto visto vacío, el espejo entero es fantasma
+  /// (misma protección). Nunca lanza: la purga es autocura,
+  /// no un paso del que dependa la pasada.
+  Future<void> _purgarFantasmasIncidencias(
+      Set<Object?> vistosServidor) async {
+    try {
+      final d = await _db.db;
+      const protegePendientes = 'id NOT IN (SELECT id FROM '
+          "incidencias_local WHERE sync_estado = 'pending')";
+      if (vistosServidor.isEmpty) {
+        await d.delete('incidencias_mirror',
+            where: protegePendientes);
+        return;
+      }
+      final marcas =
+          List.filled(vistosServidor.length, '?').join(',');
+      await d.delete('incidencias_mirror',
+          where: 'id NOT IN ($marcas) AND $protegePendientes',
+          whereArgs: vistosServidor.toList());
+    } catch (e) {
+      AppLog.error('sync', 'purga_fantasmas_incidencias', d: '$e');
+    }
+  }
+
   /// Argón A2: descarga comentarios de incidencias desde Supabase.
-  Future<int> _pullIncidenciasComentarios() async {
+  Future<int> _pullIncidenciasComentarios({CorteManifiesto? corte}) async {
     var wm = await _db.getWatermarkTabla(
         'incidencias_comentarios');
     var total = 0;
@@ -13832,6 +13901,9 @@ class SyncEngine {
       // 1.28 (M1-A8/R1M1-H4): paginación real (ver
       // _pullTiposIncidencia): seguir hasta página corta/vacía.
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página.
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias_comentarios?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));
@@ -14005,7 +14077,7 @@ class SyncEngine {
   /// Mismo patrón que comentarios: padre ausente = incidencia no
   /// visible en este teléfono (no-dueño descarta y avanza; dueño
   /// retiene el cursor para no perderla).
-  Future<int> _pullIncidenciasFotos() async {
+  Future<int> _pullIncidenciasFotos({CorteManifiesto? corte}) async {
     var wm =
         await _db.getWatermarkTabla('incidencias_fotos');
     var total = 0;
@@ -14022,6 +14094,9 @@ class SyncEngine {
       // 1.28 (M1-A8/R1M1-H4): paginación real (ver
       // _pullTiposIncidencia): seguir hasta página corta/vacía.
       while (true) {
+      // SYNC-1 A-06: guarda de lock vivo y corte por página.
+      _exigirLockVivo();
+      if (corte != null && corte.agotado) break;
       final r = await _getAuth(Uri.parse(
           '$_base/rest/v1/sync_incidencias_fotos?sync_seq=gt.$cursorCorrida'
           '&order=sync_seq&limit=100'));
