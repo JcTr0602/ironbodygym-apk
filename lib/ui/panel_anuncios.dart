@@ -918,6 +918,9 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // ANUNCIOS J-01: fijado (máx 1) y categoría.
   late bool _fijado;
   late String? _categoria;
+  // ANUNCIOS J-04: volver a mostrar a quienes ya lo
+  // cerraron (apagado por defecto; solo al editar).
+  bool _republicar = false;
   // ANUNCIOS J-02: el botón CTA opcional.
   late bool _ctaActivo;
   late String _ctaTipo;
@@ -1054,6 +1057,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
               _ctaMensajeCtrl.text.trim().isNotEmpty)
           ? _ctaMensajeCtrl.text.trim()
           : null,
+      // ANUNCIOS J-04: viaja como parámetro nuevo
+      // (p_republicar, «espera contrato SQL»); sin el
+      // SQL desplegado el guardado degrada vía
+      // usaCamposNuevos/SERVIDOR_SIN_SOPORTE si se activa.
+      republicar: _republicar,
     );
   }
 
@@ -1706,6 +1714,25 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 'Editar un anuncio lo re-publica para '
                 'quien lo había descartado.',
                 style: AppTexto.secundario,
+              ),
+            // ANUNCIOS J-04: el dueño decide por edición
+            // si el anuncio vuelve a quienes lo cerraron.
+            // APAGADO por defecto. (Con el comportamiento
+            // histórico del servidor, toda edición ya
+            // re-publicaba; el interruptor manda el
+            // parámetro nuevo p_republicar — «espera
+            // contrato SQL»: el estado del editor se
+            // conserva aunque el servidor aún no lo lea.)
+            if (widget.inicial != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                    'Volver a mostrar a quienes ya lo cerraron'),
+                subtitle: const Text(
+                    'Apagado = quien lo cerró no lo vuelve '
+                    'a ver por esta edición'),
+                value: _republicar,
+                onChanged: (v) => setState(() => _republicar = v),
               ),
             // (1.36 H-B4 136-968) salida explícita: quitar
             // la ventana inválida y publicar sin ventana.
