@@ -25,7 +25,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:sqflite/sqflite.dart';
@@ -3554,6 +3553,29 @@ class SyncEngine {
   /// devolvía solo las reactivadas y tragaba el «no corrió» del
   /// lock: la UI rellenaba el hueco con contadores meta viejos y
   /// anunciaba «Todo estaba al día» sin haber sincronizado.
+  /// SYNC-1 B-02: sonda de SOLO LECTURA del lock de SQLite
+  /// entre isolates: true si la meta `sync_lock` trae un
+  /// sello vigente (la misma regla de adquirirSyncLock:
+  /// menos de [LocalDb.syncLockTimeoutMs] de edad y no más
+  /// de esa ventana en el futuro). La usa la espera del
+  /// run(forzar) para no rebotar contra un ciclo del
+  /// Foreground Service que está a punto de soltar. Un
+  /// error de lectura se lee como «no ocupado»: la espera
+  /// es una cortesía, no una compuerta.
+  Future<bool> _syncLockOcupadoPorOtro() async {
+    try {
+      final v = await _db.getMeta('sync_lock');
+      if (v == null || v.isEmpty) return false;
+      final ts = int.tryParse(v.split(':').first);
+      if (ts == null) return false;
+      final ahora = ahoraUtcReal().millisecondsSinceEpoch;
+      return ahora - ts < LocalDb.syncLockTimeoutMs &&
+          ts - ahora <= LocalDb.syncLockTimeoutMs;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<SyncResultado> run({
     bool forzar = false,
     void Function(SyncProgress)? onProgreso,
@@ -3599,9 +3621,18 @@ class SyncEngine {
     final cortePull = corteArranque ?? corteManual;
     var corteAgotadoCorrida = false;
     // v1.3.1 (E1): si es manual y hay un ciclo en curso, esperar hasta 30s.
+    // SYNC-1 B-02: la espera mira TAMBIÉN el lock de SQLite:
+    // _running es una bandera EN RAM de ESTE isolate — un
+    // ciclo del Foreground Service (otro isolate) la dejaba
+    // en false y el «Sincronizar ahora» entraba directo a
+    // _conLock, rebotaba «en curso» y el usuario se quedaba
+    // sin su sync aunque el otro ciclo terminara a los dos
+    // segundos. La sonda lee la meta sync_lock (la misma
+    // vigencia de 3 min de adquirirSyncLock), sin tocarla.
     if (forzar) {
       var espera = 0;
-      while (_running && espera < 30) {
+      while (espera < 30 &&
+          (_running || await _syncLockOcupadoPorOtro())) {
         await Future.delayed(const Duration(seconds: 1));
         espera++;
       }
@@ -5086,15 +5117,24 @@ class SyncEngine {
       // fotos, no duplicar el trabajo (carrera entre isolates).
       int fotosSubidas = 0;
       try {
-        final fgCorriendo =
-            await FlutterForegroundTask.isRunningService;
         // 1.23 (sello de Argón): si el que corre ES el propio
         // FGS (desdeForeground), la guarda no salta el drenado
         // — saltarlo dejaba al servicio girando sin hacer su
         // trabajo principal.
         // 1.32 (F-9): con el push abortado por auth, tampoco.
         // 1.39 (M4A-12): ni abortado por transporte.
-        if (!abortadoPush && (!fgCorriendo || desdeForeground)) {
+        // SYNC-1 B-02: la guarda del FGS (v1.3.2, Argón #18)
+        // se RETIRA: si el Foreground Service estaba vivo, el
+        // ciclo de la UI saltaba el drenado «porque ya lo
+        // hace el servicio» — pero el servicio puede estar
+        // vivo sin drenar (reposo entre ciclos), y las fotos
+        // esperaban sin que nadie las subiera. La guarda ya
+        // no hace falta: procesarCola trabaja con LEASE por
+        // fila (worker_id/lease_hasta), así que dos isolates
+        // drenando a la vez se reparten las filas sin
+        // duplicar subidas. Queda solo la condición de
+        // siempre: push no abortado.
+        if (!abortadoPush) {
           try {
             // 1.32 (F-25): la cola recibe el punto de
             // control del ciclo (lock vivo) por iteración.
