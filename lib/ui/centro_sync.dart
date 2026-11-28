@@ -1035,7 +1035,15 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
     // NO pinta la tarjeta como error.
     final hayAvisoPersistido =
         (st.avisoSyncCorto?.trim() ?? '').isNotEmpty;
+    // SYNC-1 B-06 (pata 3): el aviso de presupuesto agotado
+    // NO es un fallo: la corrida se detuvo porque se acabó
+    // su presupuesto de tiempo, no porque algo se rompiera.
+    // Pintarlo como error (rojo, «falló») mentía; es ámbar
+    // de atención y no manda como error persistido.
+    final avisoPresupuesto = hayAvisoPersistido &&
+        st.avisoSyncCodigo == 'presupuesto_agotado';
     final avisoPersistidoManda = hayAvisoPersistido &&
+        !avisoPresupuesto &&
         !corriendo &&
         st.pending == 0 &&
         st.enLinea != false &&
@@ -1054,6 +1062,7 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
     final sinVerificar = !corriendo &&
         !enError &&
         !avisoPersistidoManda &&
+        !avisoPresupuesto &&
         st.pending == 0 &&
         st.enLinea != false &&
         st.hayNovedades == null;
@@ -1068,6 +1077,18 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
         !enErrorVisible &&
         !sinVerificar &&
         (st.pending > 0 ||
+            // SYNC-1 B-06 (pata 1): lo rutinario fuera de la
+            // cola (fotos/comprobantes esperando turno) SUMA
+            // en el titular («Faltan N por subir», vía
+            // resumenMostradorSync) pero no pintaba: la
+            // tarjeta salía con el check VERDE de «al día»
+            // diciendo que falta por subir. Ámbar, como su
+            // texto. (El verde implícito de caída lo exige
+            // ahora en 0 por la misma vía.)
+            st.fueraColaRutinarios > 0 ||
+            // SYNC-1 B-06 (pata 3): la parada por
+            // presupuesto es ámbar, no el rojo de error.
+            avisoPresupuesto ||
             st.enLinea == false ||
             st.hayNovedades == true);
     final iconoAmbar = st.enLinea == false
@@ -1084,7 +1105,9 @@ class _TarjetaEnVivoSyncState extends State<_TarjetaEnVivoSync> {
       enLinea: st.enLinea,
       hayError: enError,
       hayNovedades: st.hayNovedades,
-      avisoPersistido: hayAvisoPersistido,
+      // SYNC-1 B-06 (pata 3): el titular tampoco dice
+      // «falló» de una parada por presupuesto.
+      avisoPersistido: hayAvisoPersistido && !avisoPresupuesto,
       // 1.39 (GD-02): fallos y rutinarios, separados.
       fueraCola: st.fueraColaFallos,
       fueraColaRutinarios: st.fueraColaRutinarios,

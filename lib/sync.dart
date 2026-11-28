@@ -326,6 +326,15 @@ class SyncStatus {
   final String? avisoSyncCorto;
   final DateTime? avisoSyncTs;
 
+  /// SYNC-1 B-06 (pata 3): el CÓDIGO del error de corrida
+  /// persistido del que nació [avisoSyncCorto] (null si el
+  /// aviso vino del semáforo de bajada o de un legado sin
+  /// código). Sin él, los consumidores solo veían la frase
+  /// y pintaban TODO aviso como error — también
+  /// `presupuesto_agotado`, que es una parada por
+  /// presupuesto (ámbar de atención), no un fallo.
+  final String? avisoSyncCodigo;
+
   /// 1.36 (136-142, E-01/C-3): trabajo vivo FUERA de la cola
   /// de subida al calcular esta foto (ops en revisión o
   /// rechazadas sin reconocer, fotos pendientes/en error,
@@ -373,7 +382,8 @@ class SyncStatus {
       this.tablaAtrasada,
       this.tablaSinVerificar,
       this.avisoSyncCorto,
-      this.avisoSyncTs});
+      this.avisoSyncTs,
+      this.avisoSyncCodigo});
 
   /// v1.2.5 (D11): frase en lenguaje humano según las 3 dimensiones.
   ///
@@ -2220,7 +2230,25 @@ class SyncEngine {
   /// reintento sigue dando 401 se declara la sesión vencida. Si el
   /// refresh falla (p. ej. sin internet), se devuelve la respuesta
   /// original: un fallo de red nunca expulsa al login.
+  /// SYNC-1 B-06 (pata 2): TODA petición autenticada del
+  /// motor pasa por aquí y deja constancia de línea en
+  /// [_enLineaUltimaPeticion]: cualquier respuesta HTTP (del
+  /// estado que sea) prueba que el servidor respondió; solo
+  /// la excepción de transporte prueba corte. SessionExpired
+  /// nace de un 401 RECIBIDO: es línea, no corte.
   Future<http.Response> _reqAuth(
+      Future<http.Response> Function(String token) hacer) async {
+    try {
+      final r = await _reqAuthInterno(hacer);
+      _enLineaUltimaPeticion = true;
+      return r;
+    } catch (e) {
+      _enLineaUltimaPeticion = e is SessionExpired;
+      rethrow;
+    }
+  }
+
+  Future<http.Response> _reqAuthInterno(
       Future<http.Response> Function(String token) hacer) async {
     final tokenInicial = _auth.session?.accessToken ?? '';
     var r = await hacer(tokenInicial);
@@ -2585,7 +2613,9 @@ class SyncEngine {
     // línea queda null («sin verificar»), no un true fingido.
     bool? enLinea;
     try {
-      enLinea = await _hayInternet();
+      // SYNC-1 B-06 (pata 2): la evidencia de la última
+      // petición manda; el lookup solo se paga una vez.
+      enLinea = await _enLineaParaFoto();
     } catch (_) {}
     DateTime? guardado;
     DateTime? sincronizado;
@@ -2606,10 +2636,15 @@ class SyncEngine {
     // corrida fallida de verdad.
     String? avisoCortoObs;
     DateTime? avisoTsObs;
+    // SYNC-1 B-06 (pata 3): el código viaja con la frase
+    // para que el consumidor distinga una parada por
+    // presupuesto (ámbar) de un fallo (rojo).
+    String? avisoCodigoObs;
     try {
       final codPersistido = await _db.getMeta('last_sync_error');
       if (codPersistido != null && codPersistido.isNotEmpty) {
         if (esCodigoErrorSync(codPersistido)) {
+          avisoCodigoObs = codPersistido;
           final piernaPersistida =
               await _db.getMeta('last_sync_error_pierna') ?? '';
           avisoCortoObs = textoCortoErrorCorrida(
@@ -2655,7 +2690,8 @@ class SyncEngine {
         tablaAtrasada: atrasadaObs,
         tablaSinVerificar: sinVerificarObs,
         avisoSyncCorto: avisoCortoObs,
-        avisoSyncTs: avisoTsObs);
+        avisoSyncTs: avisoTsObs,
+        avisoSyncCodigo: avisoCodigoObs);
   }
 
   /// 1.28 (M1-B5): cálculo de foto en curso, compartido por
@@ -2721,6 +2757,28 @@ class SyncEngine {
       await _db.setMeta(
           'ultimo_sincronizado', isoHabana(ahoraHabana()));
     } catch (_) {}
+  }
+
+  /// SYNC-1 B-06 (pata 2): la línea según la ÚLTIMA petición
+  /// real del motor (la alimenta [_reqAuth]): true si el
+  /// servidor respondió, false si la petición cayó por
+  /// transporte. null = en esta sesión de la app aún no se
+  /// ha hecho ninguna petición.
+  bool? _enLineaUltimaPeticion;
+
+  /// La línea para la foto del estado: si el motor ya habló
+  /// con el servidor en esta sesión, ESA es la evidencia —
+  /// fresca y gratis. El lookup DNS de [_hayInternet]
+  /// (hasta 5 s) solo se paga UNA vez, antes de la primera
+  /// petición, y su resultado se memoiza en el mismo campo.
+  /// Antes CADA emisión de foto pagaba el lookup: con
+  /// emisiones en ráfaga la UI respiraba a golpes de DNS.
+  Future<bool?> _enLineaParaFoto() async {
+    final memo = _enLineaUltimaPeticion;
+    if (memo != null) return memo;
+    final r = await _hayInternet();
+    _enLineaUltimaPeticion = r;
+    return r;
   }
 
   /// Verifica si hay internet real resolviendo un dominio confiable.
