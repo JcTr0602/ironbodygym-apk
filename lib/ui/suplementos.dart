@@ -1262,7 +1262,16 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               // 1.40 (ADJ-SISG-06): el contador CEDE con
               // elipsis antes de empujar el conmutador de
               // vista fuera a escala grande.
-              Flexible(
+              // Corrección ronda 3 (Neon, gestion-tipo-sis):
+              // Expanded, no Flexible — con Flexible (loose)
+              // el contador ocupaba solo su ancho natural y
+              // NADA empujaba el conmutador a la derecha (el
+              // Spacer() original se fue en la cesión): el
+              // conmutador quedaba pegado al contador a la
+              // izquierda. Expanded llena el hueco, el
+              // conmutador vuelve al borde derecho y el
+              // contador sigue cediendo con elipsis.
+              Expanded(
                 child: Text(
                   hayFiltros
                       ? '${items.length} de ${_items.length} suplementos'

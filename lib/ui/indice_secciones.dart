@@ -421,9 +421,22 @@ class _IndiceSeccionesScreenState
                       InkWell(
                         key: ValueKey(
                             'indice-${grupos[gi].funciones[fi].id}'),
-                        onTap: () => abrirFuncionLupa(
-                            context, grupos[gi].funciones[fi].id,
-                            cerrarActual: false),
+                        onTap: () async {
+                          final f = grupos[gi].funciones[fi];
+                          await abrirFuncionLupa(context, f.id,
+                              cerrarActual: false);
+                          // Corrección ronda 3 (Neon,
+                          // gestion-tipo-sis): el estado vivo
+                          // de la puerta del Plus se relee al
+                          // VOLVER de su pantalla (p. ej. de
+                          // PreciosMetodoScreen): antes solo
+                          // se leía en initState y la fila
+                          // quedaba obsoleta tras cambiar un
+                          // precio o un interruptor.
+                          if (f.id == 'venta_plus') {
+                            await _cargarEstadoVentaPlus();
+                          }
+                        },
                         child: Padding(
                           padding: const EdgeInsets.all(
                               AppEspacio.md),

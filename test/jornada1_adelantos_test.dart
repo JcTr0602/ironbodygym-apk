@@ -113,16 +113,17 @@ void main() {
       await tester.pumpAndSettle();
       await toques.tap(tester, find.text('Adelantos de Gabriel'));
       await tester.pumpAndSettle();
-      await toques.scrollHasta(tester, find.text('Registrar adelanto'),
-          scrollable: find.byType(Scrollable).first);
-      // Un arrastre más: el botón quedaba al filo inferior
-      // y el toque caía fuera (aviso de hit-test). Es un
-      // gesto del usuario y se cuenta como tal.
-      toques.n++;
-      await tester.drag(
-          find.byType(Scrollable).first, const Offset(0, -140));
-      await tester.pumpAndSettle();
-      await toques.tap(tester, find.text('Registrar adelanto'));
+      // Corrección ronda 3 (F-N2): la fila de vacío ya no
+      // trae el botón duplicado «Registrar adelanto»; la
+      // acción ÚNICA es el «Registrar» de la cabecera de
+      // la sección, visible en cuanto se abre el pliegue.
+      await toques.tap(
+          tester,
+          find.descendant(
+              of: find.ancestor(
+                  of: find.text('Adelantos de Gabriel'),
+                  matching: find.byType(ExpansionTile)),
+              matching: find.text('Registrar')));
       await tester.pumpAndSettle();
       await jornadaEsperar(tester, find.text('Adelanto a Gabriel'));
 
@@ -157,11 +158,12 @@ void main() {
           reason: 'sale de la gaveta de Gabriel');
       expect(p['fecha'], hoyHabanaIso());
 
-      expect(toques.n, 12,
+      expect(toques.n, 10,
           reason: 'desplazar a Adelantos + asentar + abrir '
-              'el pliegue (SISG-02) + desplazar a su sección '
-              '+ Registrar adelanto + abrir pad + 3 dígitos '
-              '+ Aceptar + Registrar = 12 toques/gestos');
+              'el pliegue (SISG-02) + Registrar (acción '
+              'única de cabecera, F-N2) + abrir pad + 3 '
+              'dígitos + Aceptar + Registrar = 10 '
+              'toques/gestos');
       await jornadaCerrarCascara(tester);
     });
 

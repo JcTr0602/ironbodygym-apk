@@ -4410,33 +4410,42 @@ class FilaAccionesVenta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mq = MediaQuery.of(context);
-    final ancho = mq.size.width;
-    final escala = mq.textScaler.scale(1.0);
-    final corta = ancho < 380 || escala > 1.25;
-    final apilar = ancho < 340 || escala > 1.6;
-    final hijos = [
-      for (final a in acciones) _accion(context, a, corta),
-    ];
-    if (apilar) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < hijos.length; i++) ...[
-            if (i > 0) const SizedBox(height: AppEspacio.sm),
-            hijos[i],
+    // Corrección ronda 3 (Neon, gestion-tipo-sis): las
+    // decisiones corta/apilar se toman del ancho REAL
+    // disponible (LayoutBuilder), no del ancho de la
+    // pantalla: dentro de un diálogo o de una tarjeta
+    // estrecha la fila heredaba la decisión tomada para
+    // la pantalla ancha y apretaba las etiquetas.
+    return LayoutBuilder(
+      builder: (context, restricciones) {
+        final ancho = restricciones.maxWidth;
+        final escala = MediaQuery.of(context).textScaler.scale(1.0);
+        final corta = ancho < 380 || escala > 1.25;
+        final apilar = ancho < 340 || escala > 1.6;
+        final hijos = [
+          for (final a in acciones) _accion(context, a, corta),
+        ];
+        if (apilar) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < hijos.length; i++) ...[
+                if (i > 0) const SizedBox(height: AppEspacio.sm),
+                hijos[i],
+              ],
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < hijos.length; i++) ...[
+              if (i > 0) const SizedBox(width: AppEspacio.sm),
+              Expanded(child: hijos[i]),
+            ],
           ],
-        ],
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < hijos.length; i++) ...[
-          if (i > 0) const SizedBox(width: AppEspacio.sm),
-          Expanded(child: hijos[i]),
-        ],
-      ],
+        );
+      },
     );
   }
 
@@ -4468,54 +4477,69 @@ class FilaAccionesVenta extends StatelessWidget {
                     end: (a.degradado as LinearGradient).end,
                   )
                 : a.degradado;
-    final boton = FilledButton.icon(
-      style: FilledButton.styleFrom(
-        backgroundColor: a.degradado != null
-            ? Colors.transparent
-            : a.neutro
-                ? Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerHighest
-                : a.color,
-        disabledBackgroundColor:
-            a.degradado != null ? Colors.transparent : null,
-        foregroundColor: colorTextoBoton,
-        disabledForegroundColor:
-            colorTextoBoton.withValues(alpha: 0.6),
-        side: a.neutro
-            ? BorderSide(color: AppColores.borde(context))
-            : null,
-        // Suelo táctil de la casa: 48 dp de alto mínimo,
-        // sin densidad compacta (ADJ-SISG-05).
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppEspacio.sm, vertical: 10),
-      ),
-      onPressed: a.habilitado ? a.onPressed : null,
-      icon: a.iconoWidget ??
-          (a.icono != null
-              ? Icon(a.icono, size: 20)
-              : const SizedBox.shrink()),
-      label: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(corta && a.etiquetaCorta != null
-              ? a.etiquetaCorta!
-              : a.etiqueta,
-              style: AppTexto.secundario
-                  .copyWith(fontWeight: FontWeight.bold)),
-          if (a.subtexto != null)
-            Text(a.subtexto!, style: AppTexto.metadato),
-        ],
-      ),
+    final estiloBoton = FilledButton.styleFrom(
+      backgroundColor: a.degradado != null
+          ? Colors.transparent
+          : a.neutro
+              ? Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+              : a.color,
+      disabledBackgroundColor:
+          a.degradado != null ? Colors.transparent : null,
+      foregroundColor: colorTextoBoton,
+      disabledForegroundColor:
+          colorTextoBoton.withValues(alpha: 0.6),
+      side: a.neutro
+          ? BorderSide(color: AppColores.borde(context))
+          : null,
+      // Suelo táctil de la casa: 48 dp de alto mínimo,
+      // sin densidad compacta (ADJ-SISG-05).
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.sm, vertical: 10),
     );
+    final etiquetaBoton = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(corta && a.etiquetaCorta != null
+            ? a.etiquetaCorta!
+            : a.etiqueta,
+            style: AppTexto.secundario
+                .copyWith(fontWeight: FontWeight.bold)),
+        if (a.subtexto != null)
+          Text(a.subtexto!, style: AppTexto.metadato),
+      ],
+    );
+    // Corrección ronda 3 (Neon, gestion-tipo-sis): sin
+    // icono se usa el botón plano — FilledButton.icon con
+    // un SizedBox.shrink() de «icono» conservaba el
+    // espaciador interno de Material y la etiqueta salía
+    // descentrada.
+    final boton = (a.iconoWidget == null && a.icono == null)
+        ? FilledButton(
+            style: estiloBoton,
+            onPressed: a.habilitado ? a.onPressed : null,
+            child: etiquetaBoton,
+          )
+        : FilledButton.icon(
+            style: estiloBoton,
+            onPressed: a.habilitado ? a.onPressed : null,
+            icon: a.iconoWidget ?? Icon(a.icono, size: 20),
+            label: etiquetaBoton,
+          );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (degradadoVisible != null)
           ClipRRect(
-            borderRadius: BorderRadius.circular(30),
+            // Corrección ronda 3 (Neon, gestion-tipo-sis):
+            // el radio de píldora de la casa es el token
+            // AppRadio.circular (999): con 30 literal el
+            // recorte se deformaba en cuanto el botón
+            // superaba 60 dp de alto (etiqueta + subtexto).
+            borderRadius: BorderRadius.circular(AppRadio.circular),
             child: Container(
               decoration:
                   BoxDecoration(gradient: degradadoVisible),

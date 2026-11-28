@@ -1093,6 +1093,12 @@ class _DialogoPaso1PagoState extends State<_DialogoPaso1Pago> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    // Corrección ronda 3 (Neon,
+                    // gestion-tipo-sis): hueco entre la fecha
+                    // y el lápiz — al elipsar, el texto tocaba
+                    // el icono (la cesión se llevó el Spacer
+                    // sin dejar separación).
+                    const SizedBox(width: 8),
                     Icon(Icons.edit_rounded,
                         size: 16,
                         color: AppColores.textoSecundario(context)),

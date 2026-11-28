@@ -1064,15 +1064,24 @@ class _NominaScreenState extends State<NominaScreen> {
   /// SÍ cuentan (los rechazados no suman, como en los
   /// totales de NominaCalc); en cero, la fórmula común.
   String _resumenBonos() {
-    if (_bonos.isEmpty) return 'Sin movimientos este mes';
+    // Corrección ronda 3 (Neon, gestion-tipo-sis): el
+    // CONTEO también es solo de los que cuentan — antes
+    // n = _bonos.length incluía los rechazados y un mes
+    // con un único bono rechazado rezaba «1 bono · +0
+    // CUP». Si ninguno cuenta, la fórmula común del cero.
+    final queCuentan = [
+      for (final b in _bonos)
+        if (b['rechazado'] != true) b,
+    ];
+    if (queCuentan.isEmpty) return 'Sin movimientos este mes';
     var total = 0.0;
-    for (final b in _bonos) {
-      if (b['rechazado'] == true) continue;
+    for (final b in queCuentan) {
       total += (b['monto'] as num?)?.toDouble() ?? 0;
     }
-    final n = _bonos.length;
+    final n = queCuentan.length;
     return '$n ${n == 1 ? 'bono' : 'bonos'} · '
-        '${total >= 0 ? '+' : '−'}${fmtMonto(total.abs())} CUP';
+        '${total == 0 ? '' : (total > 0 ? '+' : '−')}'
+        '${fmtMonto(total.abs())} CUP';
   }
 
   Widget _buildFilaBono(
@@ -1327,7 +1336,17 @@ class _NominaScreenState extends State<NominaScreen> {
                 // 1.40 (ADJ-SISG-01): la banda grafito
                 // del neto total abre la pantalla (solo
                 // con permiso de cifras, como el resumen).
-                if (esDueno || PermisosEntrenador().canVerCifras) ...[
+                // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                // la banda suma SOLO sobre las claves
+                // visibles; para un entrenador con cifras la
+                // única clave es la suya y la banda duplicaba
+                // su propia tarjeta con rótulo de total
+                // global. La banda «total» solo existe si
+                // suma a más de uno (sin fuga: nunca sumó al
+                // otro entrenador).
+                if ((esDueno ||
+                        PermisosEntrenador().canVerCifras) &&
+                    _clavesEntrenadoresNomina().length > 1) ...[
                   _bandaNetoNomina(context, base),
                   const SizedBox(height: 16),
                 ],
@@ -1541,7 +1560,11 @@ class _NominaScreenState extends State<NominaScreen> {
                   ? 'Sin movimientos este mes'
                   : '${items.length} '
                       '${items.length == 1 ? 'movimiento' : 'movimientos'} · '
-                      '${adelantosMes >= 0 ? '−' : '+'}'
+                      // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                      // con movimientos que se compensan (adelanto
+                      // anulado o devuelto) la suma neta es 0 y el
+                      // signo salía «−0 CUP»: el cero va sin signo.
+                      '${adelantosMes == 0 ? '' : (adelantosMes > 0 ? '−' : '+')}'
                       '${fmtMonto(adelantosMes.abs())} CUP',
               style: AppTexto.secundario,
             ),
@@ -1557,20 +1580,17 @@ class _NominaScreenState extends State<NominaScreen> {
                   ),
                 ),
               if (items.isEmpty)
-                // 1.28 (M3-C6): el vacío con su salida al
-                // lado (registrar el primer adelanto sin
-                // subir a la cabecera de la sección).
-                Row(
-                  children: [
-                    const Text('Sin adelantos este mes.',
-                        style: AppTexto.cuerpo),
-                    if (esDueno && !liquidada)
-                      TextButton(
-                        onPressed: () =>
-                            _dialogoRegistrarAdelanto(context, ent),
-                        child: const Text('Registrar adelanto'),
-                      ),
-                  ],
+                // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                // el vacío ya NO repite el botón de registrar:
+                // el «Registrar» de la cabecera del pliegue
+                // (arriba, misma acción) es la única salida —
+                // había DOS botones seguidos para lo mismo y
+                // la fila (texto + botón sin Flexible)
+                // desbordaba en ancho estrecho a 1,45×.
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Sin adelantos este mes.',
+                      style: AppTexto.cuerpo),
                 )
               else
                 for (final e in items)

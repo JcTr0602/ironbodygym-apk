@@ -233,32 +233,31 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
         0, (s, e) => s + (e['cup'] as num).toDouble());
     final usdTotal = _entrenadores.fold<double>(
         0, (s, e) => s + (e['usd'] as num).toDouble());
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppEspacio.lg),
-        decoration: BoxDecoration(
-          color: AppColores.grafitoTactico,
-          borderRadius: BorderRadius.circular(AppRadio.lg),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('PENDIENTE POR LIQUIDAR',
-                style: AppTexto.cabeceraPanel
-                    .copyWith(color: AppColores.textoSobreOscuroSuave)),
-            const SizedBox(height: AppEspacio.xs),
-            Text('${fmtMonto(cupTotal)} CUP',
-                style: AppTexto.display
+    // Corrección ronda 3 (Neon, gestion-tipo-sis): la
+    // banda se monta DENTRO de la lista (ver el builder):
+    // el margen lo pone la propia lista, no la banda.
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      decoration: BoxDecoration(
+        color: AppColores.grafitoTactico,
+        borderRadius: BorderRadius.circular(AppRadio.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('PENDIENTE POR LIQUIDAR',
+              style: AppTexto.cabeceraPanel
+                  .copyWith(color: AppColores.textoSobreOscuroSuave)),
+          const SizedBox(height: AppEspacio.xs),
+          Text('${fmtMonto(cupTotal)} CUP',
+              style: AppTexto.display
+                  .copyWith(color: AppColores.naranja)),
+          if (usdTotal > 0)
+            Text('${fmtMonto(usdTotal)} USD',
+                style: AppTexto.displayPequeno
                     .copyWith(color: AppColores.naranja)),
-            if (usdTotal > 0)
-              Text('${fmtMonto(usdTotal)} USD',
-                  style: AppTexto.displayPequeno
-                      .copyWith(color: AppColores.naranja)),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -383,10 +382,6 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
               ],
             ),
           ),
-          // 1.40 (ADJ-SISG-01): la banda grafito del total
-          // pendiente por liquidar abre la pantalla.
-          if (!_cargando && !_falloCarga && _entrenadores.isNotEmpty)
-            _bandaPendienteTotal(),
           Expanded(
             child: RefrescoIron(
               onRefresh: _cargar,
@@ -431,13 +426,29 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                         )
                       : ListView.builder(
                           padding: const EdgeInsets.all(AppEspacio.lg),
-                          itemCount: _entrenadores.length +
+                          // Corrección ronda 3 (Neon,
+                          // gestion-tipo-sis): la banda grafito
+                          // del total (ADJ-SISG-01) abre la
+                          // LISTA como su primer ítem — antes
+                          // vivía fija en la columna exterior,
+                          // robando alto permanente a la lista
+                          // y fuera del gesto de refresco, a
+                          // diferencia de Nómina y Panel.
+                          itemCount: 1 +
+                              _entrenadores.length +
                               (_sinAplicar.isNotEmpty ? 1 : 0),
                           itemBuilder: (_, i) {
-                            if (i == _entrenadores.length) {
+                            if (i == 0) {
+                              return Padding(
+                                padding: const EdgeInsets.only(
+                                    bottom: AppEspacio.lg),
+                                child: _bandaPendienteTotal(),
+                              );
+                            }
+                            if (i == _entrenadores.length + 1) {
                               return _bloqueSinAplicar();
                             }
-                            final e = _entrenadores[i];
+                            final e = _entrenadores[i - 1];
                             final cup = (e['cup'] as num).toDouble();
                             final usd = (e['usd'] as num).toDouble();
                             // (M2-BC C3) porción del total a

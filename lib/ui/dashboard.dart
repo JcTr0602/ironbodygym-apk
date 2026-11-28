@@ -913,7 +913,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           // fuente sin verificar + qué sigue).
                           Text(
                               _falloCarga
-                                  ? 'Pendiente sin verificar: la última lectura falló.'
+                                  // Corrección ronda 3 (Neon,
+                                  // gestion-tipo-sis): la
+                                  // fórmula del cero exige el
+                                  // tercer término (qué sigue):
+                                  // la pantalla se refresca
+                                  // deslizando hacia abajo.
+                                  ? 'Pendiente sin verificar: la última lectura falló. '
+                                      'Desliza hacia abajo para reintentar.'
                                   : 'Nada pendiente. Todo entregado.',
                               style: AppTexto.secundario),
                       ],
