@@ -106,6 +106,26 @@ void main() {
       loader.addFont(Future.value(ByteData.view(bytes.buffer)));
     }
     await loader.load();
+    // 1.40 (ADJ-TIPO-01/02, integración): la Barlow real,
+    // como en el arnés de jornada y los 11 archivos que la
+    // rama ya migró — este cargador propio quedó fuera de
+    // aquella oleada y, con el cuerpo de la app en Barlow
+    // sin cargar, medía con el glifo de reserva y fabricaba
+    // un desborde fantasma de 32 px en la tarjeta «Fotos».
+    final loaderBarlow = FontLoader('Barlow');
+    for (final f in [
+      'Barlow-Regular.ttf',
+      'Barlow-Italic.ttf',
+      'Barlow-Medium.ttf',
+      'Barlow-SemiBold.ttf',
+      'Barlow-Bold.ttf',
+      'Barlow-ExtraBold.ttf'
+    ]) {
+      final bytes = await File('assets/fonts/$f').readAsBytes();
+      loaderBarlow
+          .addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await loaderBarlow.load();
     SharedPreferences.setMockInitialValues({});
     LocalDb.nombreArchivoDbForzado = 'test_yunque137_d03.db';
     try {
