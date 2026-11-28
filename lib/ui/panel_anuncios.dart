@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../anuncios_admin.dart';
 import '../auth.dart';
+import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import '../version_aviso.dart';
@@ -80,6 +81,12 @@ class PanelAnunciosScreen extends StatefulWidget {
       subirImagenAnuncio;
   final Future<void> Function(String url)? borrarImagenAnuncio;
 
+  /// ANUNCIOS J-03: productos con stock para el borrador
+  /// de «Anunciar llegada». Null = el real (espejo local
+  /// de suplementos).
+  final Future<List<({String nombre, String precioTexto})>>
+      Function()? cargarSuplementosAnuncio;
+
   /// Se monta dentro del Publicador Unificado.
   final bool embebida;
 
@@ -98,6 +105,7 @@ class PanelAnunciosScreen extends StatefulWidget {
     this.estimarAlcance,
     this.subirImagenAnuncio,
     this.borrarImagenAnuncio,
+    this.cargarSuplementosAnuncio,
     this.embebida = false,
     this.leerCopia,
     this.guardarCopia,
@@ -272,6 +280,101 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     ).timeout(const Duration(seconds: 12));
     if (res is Map) return Map<String, dynamic>.from(res);
     return {};
+  }
+
+  /// ANUNCIOS J-03: los suplementos con stock del espejo
+  /// local, para el borrador de llegada.
+  Future<List<({String nombre, String precioTexto})>>
+      _suplementosReal() async {
+    final filas = await LocalDb.instance.allMirror('suplementos');
+    final out = <({String nombre, String precioTexto})>[];
+    for (final s in filas) {
+      final stock = (s['stock'] as num?)?.toInt() ?? 0;
+      if (stock <= 0) continue;
+      final precio = (s['precio_oficial'] as num?)?.toDouble() ??
+          (s['precio'] as num?)?.toDouble() ??
+          0;
+      final moneda = LocalDb.monedaDe(s);
+      final precioTexto = precio == precio.roundToDouble()
+          ? '${precio.toInt()} $moneda'
+          : '${precio.toStringAsFixed(2)} $moneda';
+      out.add((
+        nombre: '${s['nombre'] ?? 'Suplemento'}',
+        precioTexto: precioTexto,
+      ));
+    }
+    out.sort((a, b) => a.nombre.compareTo(b.nombre));
+    return out;
+  }
+
+  /// ANUNCIOS J-03 (decisión de Jc: borrador en 1 toque):
+  /// elige los productos que llegaron y abre el editor
+  /// PRELLENADO como BORRADOR (no publicado, ventana de
+  /// 7 días, botón a la Vitrina). NADA se publica hasta
+  /// que el dueño confirma y guarda en el editor.
+  ///
+  /// DECISIÓN DE CARRIL (con evidencia): el botón vive
+  /// en el Panel de Anuncios y no en la ficha del
+  /// suplemento — el editor y su guardado verificado
+  /// son privados de esta pantalla; el flujo de
+  /// entradas (ajuste de stock en detalle_suplemento)
+  /// no tiene acceso a ellos sin duplicar la ruta de
+  /// guardado RPC.
+  Future<void> _anunciarLlegada() async {
+    if (_editando) return;
+    final elegidos = await showDialog<
+        List<({String nombre, String precioTexto})>>(
+      context: context,
+      builder: (_) => _DialogoAnunciarLlegada(
+        cargar: widget.cargarSuplementosAnuncio ?? _suplementosReal,
+      ),
+    );
+    if (elegidos == null || elegidos.isEmpty || !mounted) return;
+    final cuerpo = StringBuffer(
+        'Ya llegó mercancía nueva al gym:\n');
+    for (final p in elegidos) {
+      cuerpo.writeln('\n- **${p.nombre}** — ${p.precioTexto}');
+    }
+    cuerpo.write('\nPasa por la Vitrina de la app o por '
+        'el gym y reserva el tuyo: el stock es limitado.');
+    final borrador = DatosAnuncio(
+      id: null,
+      titulo: '¡Llegó mercancía nueva!',
+      cuerpoMd: cuerpo.toString(),
+      audiencia: 'todos',
+      clienteIds: const [],
+      descartable: true,
+      desdeHabana: null,
+      hastaHabana: ahoraHabana().add(const Duration(days: 7)),
+      // Borrador: nace NO publicado; el dueño confirma.
+      activo: false,
+      ctaTipo: 'pantalla',
+      ctaTexto: 'Ver en la Vitrina',
+      ctaDestino: 'vitrina',
+    );
+    _editando = true;
+    try {
+      final hecho = await showDialog<bool>(
+        context: context,
+        builder: (_) => _DialogoEditorAnuncio(
+          inicial: null,
+          borrador: borrador,
+          buscarClientes: widget.buscarClientes ?? _buscarReal,
+          guardar: _guardarVerificado,
+          estimarAlcance:
+              widget.estimarAlcance ?? _estimarAlcanceReal,
+          subirImagen:
+              widget.subirImagenAnuncio ?? subirImagenAnuncioReal,
+        ),
+      );
+      if (hecho == true && mounted) {
+        mostrarSnack(context, 'Anuncio guardado',
+            significado: SignificadoChip.exito);
+        await _cargar();
+      }
+    } finally {
+      _editando = false;
+    }
   }
 
   /// Los clientes elegibles para la audiencia
@@ -726,6 +829,20 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                   'sin conexión no se puede crear ni cambiar.',
                   style: AppTexto.secundario,
                 ),
+                const SizedBox(height: 8),
+                // ANUNCIOS J-03: borrador de llegada en
+                // 1 toque (abre el editor prellenado, sin
+                // publicar nada por sí solo).
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        _resolviendoAlguno ? null : _anunciarLlegada,
+                    icon: const Icon(Icons.inventory_2_rounded,
+                        size: 18),
+                    label: const Text('Anunciar llegada'),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -974,6 +1091,11 @@ class _DialogoEditorAnuncio extends StatefulWidget {
   /// [inicial] (Duplicar): prellenado pero guarda sin id.
   final bool esCopia;
 
+  /// ANUNCIOS J-03: borrador prellenado (anunciar
+  /// llegada): siembra el formulario cuando [inicial]
+  /// es null.
+  final DatosAnuncio? borrador;
+
   const _DialogoEditorAnuncio({
     required this.inicial,
     required this.buscarClientes,
@@ -982,6 +1104,7 @@ class _DialogoEditorAnuncio extends StatefulWidget {
     this.otroFijadoTitulo,
     this.subirImagen,
     this.esCopia = false,
+    this.borrador,
   });
 
   @override
@@ -1041,27 +1164,34 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   void initState() {
     super.initState();
     final a = widget.inicial;
-    _tituloCtrl = TextEditingController(text: a?.titulo ?? '');
-    _cuerpoCtrl = TextEditingController(text: a?.cuerpoMd ?? '');
-    _audiencia = a?.audiencia ?? 'todos';
-    _versionModo = a?.audienciaVersionModo ?? 'todas';
-    _versionCtrl =
-        TextEditingController(text: a?.audienciaVersion ?? '');
-    _descartable = a?.descartable ?? true;
-    _activo = a?.activo ?? true;
-    _fijado = a?.fijado ?? false;
-    _categoria = a?.categoria;
-    _ctaActivo = a?.ctaTipo != null;
-    _ctaTipo = a?.ctaTipo ?? 'pantalla';
-    _ctaTextoCtrl = TextEditingController(text: a?.ctaTexto ?? '');
-    _ctaDestinoCtrl =
-        TextEditingController(text: a?.ctaDestino ?? '');
-    _ctaMensajeCtrl =
-        TextEditingController(text: a?.ctaMensaje ?? '');
-    _imagenUrl = a?.imagenUrl;
+    // ANUNCIOS J-03: sin anuncio inicial, el borrador
+    // (si lo hay) siembra el formulario.
+    final b = a == null ? widget.borrador : null;
+    _tituloCtrl =
+        TextEditingController(text: a?.titulo ?? b?.titulo ?? '');
+    _cuerpoCtrl =
+        TextEditingController(text: a?.cuerpoMd ?? b?.cuerpoMd ?? '');
+    _audiencia = a?.audiencia ?? b?.audiencia ?? 'todos';
+    _versionModo =
+        a?.audienciaVersionModo ?? b?.audienciaVersionModo ?? 'todas';
+    _versionCtrl = TextEditingController(
+        text: a?.audienciaVersion ?? b?.audienciaVersion ?? '');
+    _descartable = a?.descartable ?? b?.descartable ?? true;
+    _activo = a?.activo ?? b?.activo ?? true;
+    _fijado = a?.fijado ?? b?.fijado ?? false;
+    _categoria = a?.categoria ?? b?.categoria;
+    _ctaActivo = (a?.ctaTipo ?? b?.ctaTipo) != null;
+    _ctaTipo = a?.ctaTipo ?? b?.ctaTipo ?? 'pantalla';
+    _ctaTextoCtrl =
+        TextEditingController(text: a?.ctaTexto ?? b?.ctaTexto ?? '');
+    _ctaDestinoCtrl = TextEditingController(
+        text: a?.ctaDestino ?? b?.ctaDestino ?? '');
+    _ctaMensajeCtrl = TextEditingController(
+        text: a?.ctaMensaje ?? b?.ctaMensaje ?? '');
+    _imagenUrl = a?.imagenUrl ?? b?.imagenUrl;
     _vistaPrevia = false;
-    _desde = _habanaDeIso(a?.desde);
-    _hasta = _habanaDeIso(a?.hasta);
+    _desde = _habanaDeIso(a?.desde) ?? b?.desdeHabana;
+    _hasta = _habanaDeIso(a?.hasta) ?? b?.hastaHabana;
     // (1.36 H-B4 136-968) una ventana guardada con fecha
     // NO válida no se pierde en silencio al abrir el
     // editor (quedaría «sin ventana» y al guardar se
@@ -2000,6 +2130,132 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             ),
           ),
           child: Text(_guardando ? 'Guardando…' : 'Guardar anuncio'),
+        ),
+      ],
+    );
+  }
+}
+
+/// ANUNCIOS J-03: selector de productos que llegaron,
+/// para armar el borrador de «Anunciar llegada».
+/// Devuelve los elegidos; null/vacío = cancelar.
+class _DialogoAnunciarLlegada extends StatefulWidget {
+  final Future<List<({String nombre, String precioTexto})>>
+      Function() cargar;
+
+  const _DialogoAnunciarLlegada({required this.cargar});
+
+  @override
+  State<_DialogoAnunciarLlegada> createState() =>
+      _DialogoAnunciarLlegadaState();
+}
+
+class _DialogoAnunciarLlegadaState
+    extends State<_DialogoAnunciarLlegada> {
+  List<({String nombre, String precioTexto})> _productos =
+      const [];
+  final Set<int> _elegidos = {};
+  bool _cargando = true;
+  bool _fallo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final lista = await widget.cargar();
+      if (mounted) {
+        setState(() {
+          _productos = lista;
+          _cargando = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _fallo = true;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: 'Anunciar llegada',
+      iconoTitulo: Icons.inventory_2_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Elige lo que llegó. Se prepara un anuncio '
+            'BORRADOR con los productos y sus precios: '
+            'nada se publica hasta que lo revises y '
+            'guardes en el editor.',
+            style: AppTexto.secundario,
+          ),
+          const SizedBox(height: 8),
+          if (_cargando)
+            const Padding(
+              padding: EdgeInsets.all(AppEspacio.md),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_fallo)
+            const Text(
+              'No se pudo leer el inventario de suplementos.',
+              style: AppTexto.secundario,
+            )
+          else if (_productos.isEmpty)
+            const Text(
+              'No hay suplementos con stock ahora mismo.',
+              style: AppTexto.secundario,
+            )
+          else
+            Column(
+              children: [
+                for (var i = 0; i < _productos.length; i++)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(_productos[i].nombre),
+                    subtitle: Text(_productos[i].precioTexto),
+                    value: _elegidos.contains(i),
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        _elegidos.add(i);
+                      } else {
+                        _elegidos.remove(i);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      acciones: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, null),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          onPressed: _elegidos.isEmpty
+              ? null
+              : () => Navigator.pop(context, [
+                    for (final i in _elegidos) _productos[i],
+                  ]),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColores.naranja,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+          ),
+          child: const Text('Preparar anuncio'),
         ),
       ],
     );
