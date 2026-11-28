@@ -277,14 +277,20 @@ Map<String, dynamic> jsonListaAnunciosAdmin(List<AnuncioAdmin> lista) => {
 /// ANTES de guardar (cuántos lo verían y cuántos quedan
 /// fuera por no tener versión registrada — la parte
 /// accionable de A2: el silencio deja de ser invisible
-/// para el dueño). Lo calcula una RPC del carril SQL;
-/// el contrato vive en impl_tmp/SQL.md («espera
-/// contrato SQL»: si la RPC no existe, el estimador
-/// devuelve null y el editor simplemente no muestra el
-/// alcance, sin romperse).
+/// para el dueño). Lo calcula la RPC del contrato SQL
+/// final admin_anuncio_alcance (impl_tmp/SQL.md §3):
+/// {ok, clientes:{total, verian, fuera_sin_version,
+/// fuera_version_no_juzgable, fuera_por_version},
+/// invitados:{…}, total_verian}. Si la RPC no existe,
+/// el estimador devuelve null y el editor simplemente
+/// no muestra el alcance, sin romperse.
 class AlcanceAnuncio {
+  /// Cuántos VERÍAN el anuncio (clientes / invitados).
   final int clientes;
   final int invitados;
+
+  /// Fuera por no tener versión registrada (la suma de
+  /// ambos grupos): lo que la pieza pide mostrar.
   final int sinVersion;
 
   const AlcanceAnuncio({
@@ -294,37 +300,35 @@ class AlcanceAnuncio {
   });
 }
 
-/// Interpreta la respuesta de la RPC de conteo de forma
-/// tolerante (claves directas o anidadas en 'alcance');
-/// sin claves reconocibles ⇒ null (sin alcance que
-/// mostrar).
+/// Interpreta la respuesta de admin_anuncio_alcance en
+/// su forma del contrato SQL final. Sin la forma
+/// (respuesta de un servidor sin la RPC o basura) ⇒
+/// null (sin alcance que mostrar).
 AlcanceAnuncio? parseAlcanceAnuncio(Object? json) {
   if (json is! Map) return null;
-  final m = json['alcance'] is Map ? json['alcance'] as Map : json;
-  int? lee(List<String> claves) {
-    for (final c in claves) {
-      final v = m[c];
-      if (v is num) return v.toInt();
-      if (v is String) {
-        final n = int.tryParse(v);
-        if (n != null) return n;
-      }
-    }
+  int? enteroDe(Object? v) {
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v);
     return null;
   }
 
-  final clientes = lee(const ['clientes', 'n_clientes']);
-  final invitados = lee(const ['invitados', 'n_invitados']);
-  if (clientes == null && invitados == null) return null;
+  ({int verian, int sinVersion})? grupo(Object? g) {
+    if (g is! Map) return null;
+    final verian = enteroDe(g['verian']);
+    if (verian == null) return null;
+    return (
+      verian: verian,
+      sinVersion: enteroDe(g['fuera_sin_version']) ?? 0,
+    );
+  }
+
+  final c = grupo(json['clientes']);
+  final i = grupo(json['invitados']);
+  if (c == null && i == null) return null;
   return AlcanceAnuncio(
-    clientes: clientes ?? 0,
-    invitados: invitados ?? 0,
-    sinVersion: lee(const [
-          'sin_version',
-          'sin_version_registrada',
-          'fuera_por_version',
-        ]) ??
-        0,
+    clientes: c?.verian ?? 0,
+    invitados: i?.verian ?? 0,
+    sinVersion: (c?.sinVersion ?? 0) + (i?.sinVersion ?? 0),
   );
 }
 

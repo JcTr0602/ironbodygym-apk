@@ -16,18 +16,44 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(prepararSupabaseAnuncios);
 
-  test('P-04 · parseAlcanceAnuncio tolerante', () {
+  test('P-04 · parseAlcanceAnuncio con la forma del contrato SQL final', () {
+    // admin_anuncio_alcance → {ok, clientes:{total,
+    // verian, fuera_sin_version,
+    // fuera_version_no_juzgable, fuera_por_version},
+    // invitados:{…}, total_verian}.
     final a = parseAlcanceAnuncio(const {
-      'clientes': 40,
-      'invitados': 12,
-      'sin_version_registrada': 7,
+      'ok': true,
+      'clientes': {
+        'total': 60,
+        'verian': 40,
+        'fuera_sin_version': 5,
+        'fuera_version_no_juzgable': 1,
+        'fuera_por_version': 14,
+      },
+      'invitados': {
+        'total': 20,
+        'verian': 12,
+        'fuera_sin_version': 2,
+        'fuera_version_no_juzgable': 0,
+        'fuera_por_version': 6,
+      },
+      'total_verian': 52,
     });
-    expect(a!.clientes, 40);
+    expect(a!.clientes, 40); // verían, no el total
     expect(a.invitados, 12);
-    expect(a.sinVersion, 7);
+    expect(a.sinVersion, 7); // 5 + 2 fuera por sin versión
     expect(parseAlcanceAnuncio(const {'ok': true}), isNull);
     expect(parseAlcanceAnuncio(null), isNull);
     expect(parseAlcanceAnuncio('basura'), isNull);
+    // La forma supuesta por el carril (conteos planos)
+    // ya NO se acepta: no es el contrato.
+    expect(
+        parseAlcanceAnuncio(const {
+          'clientes': 40,
+          'invitados': 12,
+          'sin_version_registrada': 7,
+        }),
+        isNull);
   });
 
   testWidgets('P-04 · el editor muestra el alcance estimado',
