@@ -8,9 +8,14 @@ import '../auth.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import '../version_aviso.dart';
+import 'dart:typed_data';
+
+import 'package:image_picker/image_picker.dart';
+
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'imagen_anuncio.dart';
 import 'markdown_anuncios.dart';
 import 'publicador_cache.dart';
 
@@ -68,6 +73,13 @@ class PanelAnunciosScreen extends StatefulWidget {
   final Future<AlcanceAnuncio?> Function(DatosAnuncio datos)?
       estimarAlcance;
 
+  /// ANUNCIOS J-07: adaptadores de la foto del anuncio.
+  /// Null = los reales de imagen_anuncio.dart (bucket
+  /// «espera contrato SQL»).
+  final Future<String?> Function(Uint8List bytes, String ext)?
+      subirImagenAnuncio;
+  final Future<void> Function(String url)? borrarImagenAnuncio;
+
   /// Se monta dentro del Publicador Unificado.
   final bool embebida;
 
@@ -84,6 +96,8 @@ class PanelAnunciosScreen extends StatefulWidget {
     this.borrarAnuncio,
     this.buscarClientes,
     this.estimarAlcance,
+    this.subirImagenAnuncio,
+    this.borrarImagenAnuncio,
     this.embebida = false,
     this.leerCopia,
     this.guardarCopia,
@@ -426,6 +440,8 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           otroFijadoTitulo: otroFijado == null
               ? null
               : (otroFijado.titulo ?? 'Sin título'),
+          subirImagen:
+              widget.subirImagenAnuncio ?? subirImagenAnuncioReal,
         ),
       );
       if (hecho == true && mounted) {
@@ -506,6 +522,13 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       if (res['ok'] == true) {
         mostrarSnack(context, 'Anuncio borrado',
             significado: SignificadoChip.exito);
+        // ANUNCIOS J-07: si el anuncio tenía foto, se
+        // intenta borrar también el objeto del bucket
+        // (el adaptador traga sus propios fallos).
+        if (a.imagenUrl != null) {
+          unawaited((widget.borrarImagenAnuncio ??
+              borrarImagenAnuncioReal)(a.imagenUrl!));
+        }
         await _cargar();
       } else {
         _avisar(mensajeErrorAnuncio(res['error']?.toString()));
@@ -809,6 +832,31 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
           // Clientes, barra de la banda, imágenes bajo
           // control y enlaces tocables validados.
           CuerpoAnuncioGestion(titulo: null, cuerpoMd: a.cuerpoMd),
+          // ANUNCIOS J-07: la foto controlada, en su
+          // hueco fijo de la tarjeta.
+          if (a.imagenUrl != null) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadio.md),
+              child: SizedBox(
+                height: 160,
+                width: double.infinity,
+                child: Image.network(
+                  a.imagenUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) => Container(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    alignment: Alignment.center,
+                    child: const Text(
+                        'La foto no cargó (sin conexión)',
+                        style: AppTexto.secundario),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           // ANUNCIOS J-02: el botón del anuncio, tal como
           // lo verá el cliente (en el panel no navega).
@@ -904,12 +952,18 @@ class _DialogoEditorAnuncio extends StatefulWidget {
   /// (máximo 1), para avisar que fijar este se lo quita.
   final String? otroFijadoTitulo;
 
+  /// ANUNCIOS J-07: adaptador de subida de la foto
+  /// (bytes ya comprimidos + extensión) ⇒ URL o null.
+  final Future<String?> Function(Uint8List bytes, String ext)?
+      subirImagen;
+
   const _DialogoEditorAnuncio({
     required this.inicial,
     required this.buscarClientes,
     required this.guardar,
     this.estimarAlcance,
     this.otroFijadoTitulo,
+    this.subirImagen,
   });
 
   @override
@@ -933,6 +987,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // ANUNCIOS J-04: volver a mostrar a quienes ya lo
   // cerraron (apagado por defecto; solo al editar).
   bool _republicar = false;
+  // ANUNCIOS J-07: la foto del anuncio — URL ya subida
+  // (del anuncio editado) o bytes pendientes de subir.
+  String? _imagenUrl;
+  Uint8List? _imagenPendiente;
+  String _imagenPendienteExt = 'webp';
   // ANUNCIOS J-02: el botón CTA opcional.
   late bool _ctaActivo;
   late String _ctaTipo;
@@ -981,6 +1040,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         TextEditingController(text: a?.ctaDestino ?? '');
     _ctaMensajeCtrl =
         TextEditingController(text: a?.ctaMensaje ?? '');
+    _imagenUrl = a?.imagenUrl;
     _vistaPrevia = false;
     _desde = _habanaDeIso(a?.desde);
     _hasta = _habanaDeIso(a?.hasta);
@@ -1074,7 +1134,39 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       // SQL desplegado el guardado degrada vía
       // usaCamposNuevos/SERVIDOR_SIN_SOPORTE si se activa.
       republicar: _republicar,
+      // ANUNCIOS J-07: la foto (URL ya subida o la que
+      // _enviar acaba de subir).
+      imagenUrl: _imagenUrl,
     );
+  }
+
+  /// ANUNCIOS J-07: elige UNA foto, la comprime al
+  /// presupuesto (≤960 px, ≤150 KB) y la deja pendiente
+  /// de subir al guardar.
+  Future<void> _elegirImagen() async {
+    try {
+      final elegida = await ImagePicker()
+          .pickImage(source: ImageSource.gallery);
+      if (elegida == null) return;
+      final crudos = await elegida.readAsBytes();
+      final comprimida = await comprimirImagenAnuncio(crudos);
+      if (!mounted) return;
+      if (comprimida == null) {
+        setState(() => _error =
+            'No se pudo preparar esa imagen (¿está dañada?).');
+        return;
+      }
+      setState(() {
+        _imagenPendiente = comprimida.bytes;
+        _imagenPendienteExt = comprimida.ext;
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            _error = 'No se pudo leer la imagen elegida.');
+      }
+    }
   }
 
   /// ANUNCIOS P-04: pide el alcance estimado con la
@@ -1231,6 +1323,30 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       _error = null;
     });
     try {
+      // ANUNCIOS J-07: la foto pendiente se sube ANTES de
+      // guardar; si la subida no es posible (bucket aún
+      // no creado — «espera contrato SQL» — o sin red),
+      // se dice y NO se guarda el anuncio sin su foto en
+      // silencio.
+      if (_imagenPendiente != null) {
+        final subir = widget.subirImagen;
+        final url = subir == null
+            ? null
+            : await subir(_imagenPendiente!, _imagenPendienteExt);
+        if (!mounted) return;
+        if (url == null) {
+          setState(() {
+            _guardando = false;
+            _error = 'No se pudo subir la imagen del '
+                'anuncio. Revisa la conexión e inténtalo '
+                'de nuevo, o quita la imagen para guardar '
+                'sin foto.';
+          });
+          return;
+        }
+        _imagenUrl = url;
+        _imagenPendiente = null;
+      }
       final res = await widget.guardar(_datosDelFormulario());
       if (!mounted) return;
       if (res['ok'] == true) {
@@ -1673,6 +1789,59 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 ),
               ],
             ],
+            // ANUNCIOS J-07: UNA foto controlada, con su
+            // hueco fijo y opción de quitarla.
+            const SizedBox(height: 8),
+            const Text('Foto del anuncio (opcional)',
+                style: AppTexto.cuerpo),
+            const SizedBox(height: 4),
+            if (_imagenPendiente != null || _imagenUrl != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadio.md),
+                child: SizedBox(
+                  height: 160,
+                  width: double.infinity,
+                  child: _imagenPendiente != null
+                      ? Image.memory(_imagenPendiente!,
+                          fit: BoxFit.cover)
+                      : Image.network(_imagenUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stack) => Container(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHighest,
+                                alignment: Alignment.center,
+                                child: const Text(
+                                    'La foto no cargó (sin conexión)',
+                                    style: AppTexto.secundario),
+                              )),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() {
+                    _imagenPendiente = null;
+                    _imagenUrl = null;
+                  }),
+                  child: const Text('Quitar imagen'),
+                ),
+              ),
+            ] else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _guardando ? null : _elegirImagen,
+                  icon: const Icon(Icons.image_rounded, size: 18),
+                  label: const Text('Añadir imagen'),
+                ),
+              ),
+            const Text(
+              'Se ajusta sola: máximo 960 px de ancho y '
+              '150 KB, para que pese poco en el teléfono '
+              'del cliente.',
+              style: AppTexto.secundario,
+            ),
             const SizedBox(height: 4),
             const Text('Vigencia (hora de La Habana)',
                 style: AppTexto.cuerpo),
