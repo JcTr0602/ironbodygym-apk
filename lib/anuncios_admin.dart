@@ -377,6 +377,42 @@ String? errorCtaAnuncio({
   }
 }
 
+/// ANUNCIOS J-08: plantillas locales del editor —
+/// textos editables en el propio editor antes de
+/// guardar (NO son campañas recurrentes: nada se
+/// publica solo). 4 de partida: mantenimiento, llegada
+/// de suplementos, cambio de horario y mensualidad.
+const plantillasAnuncio = [
+  (
+    nombre: 'Mantenimiento',
+    titulo: 'Mantenimiento en el gym',
+    cuerpo: 'El gym estará **cerrado por mantenimiento** '
+        'el día indicado. Disculpen las molestias: '
+        'volvemos al día siguiente en el horario de siempre.',
+  ),
+  (
+    nombre: 'Llegada de suplementos',
+    titulo: '¡Llegó mercancía nueva!',
+    cuerpo: 'Ya están en la Vitrina los suplementos '
+        'nuevos. Pasa por el gym o escríbenos para '
+        'reservar el tuyo: el stock es limitado.',
+  ),
+  (
+    nombre: 'Cambio de horario',
+    titulo: 'Cambio de horario',
+    cuerpo: 'Desde esta semana el gym abre en un '
+        '**horario nuevo**. Revísalo antes de venir a '
+        'entrenar para que no pierdas tu sesión.',
+  ),
+  (
+    nombre: 'Aviso de mensualidad',
+    titulo: 'Recordatorio de mensualidad',
+    cuerpo: 'Recuerda renovar tu mensualidad a tiempo '
+        'para mantener tu cupo y tu precio. Si ya '
+        'pagaste, ignora este aviso.',
+  ),
+];
+
 /// ANUNCIOS P-16: pliega un texto para buscar sin
 /// sensibilidad a tildes ni mayúsculas («José» se
 /// encuentra escribiendo «jose»). Cubre las vocales

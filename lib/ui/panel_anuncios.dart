@@ -416,7 +416,12 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     return lista.any((a) => !previos.contains(a.id) && refleja(a));
   }
 
-  Future<void> _editar(AnuncioAdmin? inicial) async {
+  /// [comoCopia] (ANUNCIOS J-08, «Duplicar»): el editor
+  /// se abre prellenado con el anuncio pero guarda como
+  /// uno NUEVO (sin publicar nada hasta que el dueño
+  /// guarda).
+  Future<void> _editar(AnuncioAdmin? inicial,
+      {bool comoCopia = false}) async {
     if (_editando) return;
     _editando = true;
     try {
@@ -442,6 +447,7 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               : (otroFijado.titulo ?? 'Sin título'),
           subirImagen:
               widget.subirImagenAnuncio ?? subirImagenAnuncioReal,
+          esCopia: comoCopia,
         ),
       );
       if (hecho == true && mounted) {
@@ -915,6 +921,13 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
                     : () => _alternarActivo(a),
                 child: Text(a.activo ? 'Retirar' : 'Reactivar'),
               ),
+              // ANUNCIOS J-08: duplicar como copia nueva.
+              TextButton(
+                onPressed: _resolviendoIds.contains(a.id)
+                    ? null
+                    : () => _editar(a, comoCopia: true),
+                child: const Text('Duplicar'),
+              ),
               const SizedBox(width: 4),
               FilledButton.icon(
                 onPressed: _resolviendoIds.contains(a.id)
@@ -957,6 +970,10 @@ class _DialogoEditorAnuncio extends StatefulWidget {
   final Future<String?> Function(Uint8List bytes, String ext)?
       subirImagen;
 
+  /// ANUNCIOS J-08: el editor abre como copia nueva de
+  /// [inicial] (Duplicar): prellenado pero guarda sin id.
+  final bool esCopia;
+
   const _DialogoEditorAnuncio({
     required this.inicial,
     required this.buscarClientes,
@@ -964,6 +981,7 @@ class _DialogoEditorAnuncio extends StatefulWidget {
     this.estimarAlcance,
     this.otroFijadoTitulo,
     this.subirImagen,
+    this.esCopia = false,
   });
 
   @override
@@ -1101,10 +1119,15 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
 
   /// La foto actual del formulario como DatosAnuncio
   /// (la usan _enviar y el estimador de alcance P-04).
+  /// ¿Es una edición de un anuncio existente (no una
+  /// creación ni una copia de Duplicar)?
+  bool get _esEdicion => widget.inicial != null && !widget.esCopia;
+
   DatosAnuncio _datosDelFormulario() {
     final titulo = _tituloCtrl.text.trim();
     return DatosAnuncio(
-      id: widget.inicial?.id,
+      // ANUNCIOS J-08: la copia guarda SIN id (nace nueva).
+      id: widget.esCopia ? null : widget.inicial?.id,
       titulo: titulo.isEmpty ? null : titulo,
       cuerpoMd: _cuerpoCtrl.text,
       audiencia: _audiencia,
@@ -1389,14 +1412,38 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
         ? _elegidos.where((id) => !idsEnLista.contains(id)).toList()
         : const <int>[];
     return DialogoApp(
-      titulo: widget.inicial == null
-          ? 'Nuevo anuncio'
-          : 'Editar anuncio',
+      titulo: widget.esCopia
+          ? 'Nuevo anuncio (copia)'
+          : (widget.inicial == null
+              ? 'Nuevo anuncio'
+              : 'Editar anuncio'),
       iconoTitulo: Icons.campaign_rounded,
       contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // ANUNCIOS J-08: plantillas locales editables
+            // al crear (o duplicar): rellenan título y
+            // texto; el dueño los ajusta antes de guardar.
+            if (widget.inicial == null || widget.esCopia) ...[
+              const Text('Plantillas', style: AppTexto.cuerpo),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final p in plantillasAnuncio)
+                    ActionChip(
+                      label: Text(p.nombre),
+                      onPressed: () => setState(() {
+                        _tituloCtrl.text = p.titulo;
+                        _cuerpoCtrl.text = p.cuerpo;
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             CampoTexto(
               controller: _tituloCtrl,
               etiqueta: 'Título (opcional, hasta 120 caracteres)',
@@ -1890,7 +1937,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             // solo aparecía si había fechas y sin fechas
             // se leía «se publica al guardar», omitiendo
             // el hecho).
-            if (widget.inicial != null)
+            if (_esEdicion)
               const Text(
                 'Editar un anuncio lo re-publica para '
                 'quien lo había descartado.',
@@ -1904,7 +1951,7 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             // parámetro nuevo p_republicar — «espera
             // contrato SQL»: el estado del editor se
             // conserva aunque el servidor aún no lo lea.)
-            if (widget.inicial != null)
+            if (_esEdicion)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text(
