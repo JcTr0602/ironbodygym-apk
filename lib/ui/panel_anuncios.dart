@@ -363,6 +363,15 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   /// con la foto completa del anuncio.
   Future<void> _alternarActivo(AnuncioAdmin a) async {
     if (_resolviendoIds.contains(a.id)) return;
+    // ANUNCIOS P-02: con la ventana guardada ilegible,
+    // alternar la pisaría con null en silencio. Se
+    // bloquea con aviso: se corrige desde el editor.
+    if (_ventanaIlegible(a)) {
+      _avisar('La ventana de este anuncio tiene una fecha '
+          'no válida: edítalo para corregirla antes de '
+          '${a.activo ? 'retirarlo' : 'reactivarlo'}.');
+      return;
+    }
     setState(() => _resolviendoIds.add(a.id));
     try {
       final res =
@@ -375,6 +384,11 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
               if (x.id == a.id) x.conActivo(!a.activo) else x,
           ];
         });
+        // ANUNCIOS P-02: la copia local del panel también
+        // se actualiza (antes quedaba con el estado
+        // anterior hasta la próxima revalidación).
+        unawaited(
+            _persistirCopia(jsonListaAnunciosAdmin(_anuncios)));
         mostrarSnack(
             context,
             !a.activo ? 'Anuncio publicado' : 'Anuncio retirado',
@@ -436,8 +450,26 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
       desdeHabana: _habanaDeIso(a.desde),
       hastaHabana: _habanaDeIso(a.hasta),
       activo: activo,
+      // ANUNCIOS P-02 (adjudicación AN-01, ALTA): el
+      // filtro por versión TAMBIÉN viaja. Sin esto,
+      // Retirar/Reactivar re-guardaba el anuncio con el
+      // modelo por defecto ('todas'/null) y la RPC
+      // sobrescribía el filtro en la fila: un aviso
+      // «solo versiones antiguas» pasaba a llegar a
+      // TODOS mientras el panel seguía mostrando el
+      // filtro viejo (conActivo sí lo conservaba).
+      audienciaVersionModo: a.audienciaVersionModo,
+      audienciaVersion: a.audienciaVersion,
     );
   }
+
+  /// ANUNCIOS P-02: ¿la ventana guardada es ilegible?
+  /// Alternar con una ventana corrupta la pisaría con
+  /// null en silencio (_habanaDeIso degrada a null):
+  /// se bloquea y se avisa, como hace el editor.
+  bool _ventanaIlegible(AnuncioAdmin a) =>
+      (a.desde != null && _habanaDeIso(a.desde) == null) ||
+      (a.hasta != null && _habanaDeIso(a.hasta) == null);
 
   void _avisar(String texto) {
     mostrarSnack(context, texto,

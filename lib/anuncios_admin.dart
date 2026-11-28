@@ -145,6 +145,34 @@ class DatosAnuncio {
   });
 }
 
+/// ANUNCIOS P-02: serializa un anuncio al formato que
+/// parseAnunciosAdmin entiende (el de admin_anuncios_listar),
+/// para persistir la copia local del panel tras una
+/// mutación hecha en memoria (Retirar/Reactivar) sin
+/// esperar a la próxima revalidación de red.
+Map<String, dynamic> anuncioAdminAJson(AnuncioAdmin a) => {
+      'id': a.id,
+      'titulo': a.titulo,
+      'cuerpo_md': a.cuerpoMd,
+      'audiencia': a.audiencia,
+      'cliente_ids': a.clienteIds,
+      'descartable': a.descartable,
+      'desde': a.desde,
+      'hasta': a.hasta,
+      'activo': a.activo,
+      'creado_en': a.creadoEn,
+      'actualizado_en': a.actualizadoEn,
+      'audiencia_version_modo': a.audienciaVersionModo,
+      'audiencia_version': a.audienciaVersion,
+    };
+
+/// La lista completa en el sobre {ok, anuncios} de la
+/// copia local (publicador_cache).
+Map<String, dynamic> jsonListaAnunciosAdmin(List<AnuncioAdmin> lista) => {
+      'ok': true,
+      'anuncios': [for (final a in lista) anuncioAdminAJson(a)],
+    };
+
 int _enteroPos(Object? v) {
   if (v is num) return v.toInt();
   if (v is String) return int.tryParse(v) ?? 0;
