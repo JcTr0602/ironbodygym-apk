@@ -395,8 +395,19 @@ class _PantallaErrorArranqueState extends State<PantallaErrorArranque> {
 /// exactamente por el mismo camino).
 Future<void> _seguirArranque() async {
   // v1.2.9+46 (AppLog): arranque con versión para forense.
-  AppLog.info('app', 'inicio',
-      d: 'IronBody Gym ${await VersionApp.leer()}');
+  // SYNC-1 B-07: la línea NO espera a la versión —
+  // precargar() ya disparó la lectura en main y leer()
+  // comparte ese futuro cacheado; si la caché ya trae el
+  // valor se anota al momento y, si no, se anota cuando
+  // aterrice. El arranque no se queda parado por un dato
+  // que solo alimenta un registro.
+  final versionEnCache = VersionApp.enCache;
+  if (versionEnCache != null) {
+    AppLog.info('app', 'inicio', d: 'IronBody Gym $versionEnCache');
+  } else {
+    unawaited(VersionApp.leer().then(
+        (v) => AppLog.info('app', 'inicio', d: 'IronBody Gym $v')));
+  }
   await _pasoArranqueDegradable('tema', ThemeController.load);
   // Subida en segundo plano (punto 21): aunque cierren la app.
   // 1.31 (campo 2026-11-09): el registro de WorkManager SALE

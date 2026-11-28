@@ -1165,7 +1165,7 @@ class LoteAdaptativo {
 /// Argón (sync adaptativa, paso 4, 2026-10-27): escalera de tamaño
 /// de página para el pull, análoga a [LoteAdaptativo]. Arranca en
 /// 100 (el piso histórico seguro); una página rápida (≥ 8 KB en
-/// < 1,5 s, incluyendo TTFB) sube al siguiente nivel (100 → 250 →
+/// < 3 s, incluyendo TTFB) sube al siguiente nivel (100 → 250 →
 /// 500); cualquier fallo (timeout, error de socket, 429, 5xx)
 /// vuelve a 100. Una página lenta o pequeña NO baja ni sube: se
 /// queda. La medición usa r.body.length (caracteres tras
@@ -1176,7 +1176,13 @@ class EscaleraPaginas {
   static const int intermedio = 250;
   static const int maximo = 500;
   static const int minBytesParaMedir = 8000;
-  static const int maxMsRapida = 1500;
+  // SYNC-1 B-07: el techo de «rápida» sube de 1,5 s a 3 s:
+  // en la red real del campo (3G cubano) una página sana
+  // aterriza a menudo entre 1,5 y 3 s, y con el techo viejo
+  // la escalera no subía NUNCA — cada pull entero caminaba
+  // a 100 filas por página. La caída ante fallo sigue
+  // siendo al piso (100) a la primera.
+  static const int maxMsRapida = 3000;
 
   int _limite = inicial;
   int get limite => _limite;
