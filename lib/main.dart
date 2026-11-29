@@ -20,6 +20,7 @@ import 'fotos_cola.dart';
 import 'invitados.dart';
 import 'localdb.dart';
 import 'notificaciones_recordatorios.dart';
+import 'push_staff.dart';
 import 'recordatorios.dart';
 import 'refresco.dart';
 import 'sync.dart';
@@ -480,7 +481,18 @@ Future<void> _seguirArranque() async {
   // 1.28 (M5-A6/R1M5-5): al cerrar sesión se cancelan
   // TODAS las alarmas de recordatorios (sobreviven al
   // cierre y no deben saltar ya sin sesión).
-  AuthService.alCerrarSesion = AvisosRecordatorios.cancelarTodos;
+  // Frente push del staff: el mismo gancho DESVINCULA el
+  // token push de la sesión que sale (sin deleteToken,
+  // espejo de Clientes), acotado a 4 s y con el fallo
+  // tragado: jamás bloquea el cierre.
+  AuthService.alCerrarSesion = () async {
+    await AvisosRecordatorios.cancelarTodos();
+    try {
+      await PushRegistroStaff()
+          .desvincularSesion()
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  };
   // 23/25: programar avisos de recordatorios de hoy (sin sesión
   // no hace nada; tras cada sync se reprograma con lista fresca).
   unawaited(AvisosRecordatorios.sincronizar());
@@ -876,8 +888,19 @@ class _RaizSesionState extends State<RaizSesion> {
   @override
   void initState() {
     super.initState();
+    // Frente push del staff (F4): con la sesión ya viva
+    // al arrancar, el token se registra/refresca solo
+    // (la RPC tolera no existir aún: devuelve false).
+    if (_logueado) {
+      unawaited(PushRegistroStaff().registrarSesion());
+    }
     _sub = Supabase.instance.client.auth.onAuthStateChange.listen((s) {
       final hay = s.session != null;
+      // Sesión nueva (login): registrar el token de esta
+      // instalación a su nombre.
+      if (hay && !_logueado) {
+        unawaited(PushRegistroStaff().registrarSesion());
+      }
       if (hay != _logueado && mounted) {
         setState(() {
           _logueado = hay;
