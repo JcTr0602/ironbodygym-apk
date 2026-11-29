@@ -304,6 +304,12 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
             'p_cta_destino': d.ctaDestino,
             'p_imagen_path': d.imagenPath,
             'p_republicar': d.republicar,
+            // G1 (push): el interruptor «Enviar aviso al
+            // teléfono» viaja SIEMPRE dentro del bloque
+            // extendido (con false el servidor no encola:
+            // el parámetro tiene DEFAULT false y la
+            // semántica es de la firma nueva completa).
+            'p_enviar_push': d.enviarPush,
           },
         },
       ).timeout(const Duration(seconds: 12));
@@ -1212,6 +1218,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
   // ANUNCIOS J-04: volver a mostrar a quienes ya lo
   // cerraron (apagado por defecto; solo al editar).
   bool _republicar = false;
+  // G1 (push): «Enviar aviso al teléfono» — apagado por
+  // defecto SIEMPRE (no se siembra del anuncio: es la
+  // orden de este guardado, no un campo guardado). El
+  // servidor solo empuja si el guardado publica.
+  bool _enviarPush = false;
   // ANUNCIOS J-07: la foto del anuncio — path dentro
   // del bucket ya subido (del anuncio editado) o bytes
   // pendientes de subir.
@@ -1372,6 +1383,8 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       // SQL desplegado el guardado degrada vía
       // usaCamposNuevos/SERVIDOR_SIN_SOPORTE si se activa.
       republicar: _republicar,
+      // G1 (push): la orden de empujar de este guardado.
+      enviarPush: _enviarPush,
       // ANUNCIOS J-07: la foto (path ya subido o el que
       // _enviar acaba de subir).
       imagenPath: _imagenPath,
@@ -1992,6 +2005,21 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                 style: AppTexto.secundario
                     .copyWith(color: AppColores.alertaOscuro),
               ),
+            // G1 (push): desacoplado de la categoría y del
+            // fijado — la categoría es presentación; el
+            // empuje es una decisión de ruido. Solo empuja
+            // si este guardado publica (nuevo o «volver a
+            // mostrar»): el subtítulo lo dice tal cual.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Enviar aviso al teléfono'),
+              subtitle: const Text(
+                  'Al publicar (nuevo o «volver a mostrar»), '
+                  'llega además como notificación al '
+                  'teléfono de su audiencia'),
+              value: _enviarPush,
+              onChanged: (v) => setState(() => _enviarPush = v),
+            ),
             const SizedBox(height: 4),
             const Text('Categoría', style: AppTexto.cuerpo),
             const SizedBox(height: 4),

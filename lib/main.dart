@@ -14,11 +14,13 @@ import 'auth.dart';
 import 'aviso_pendientes.dart';
 import 'config.dart';
 import 'copia_automatica.dart';
+import 'crash_report.dart';
 import 'errores_sync.dart';
 import 'fotos_cola.dart';
 import 'invitados.dart';
 import 'localdb.dart';
 import 'notificaciones_recordatorios.dart';
+import 'push_staff.dart';
 import 'recordatorios.dart';
 import 'refresco.dart';
 import 'sync.dart';
@@ -264,12 +266,28 @@ Future<void> main() async {
           'resumen': details.summary.toString(),
         },
         stack: details.stack);
+    // Crashlytics (debate Firebase): el mismo error sale
+    // también hacia Firebase, saneado antes de cruzar el
+    // canal (crash_report.dart es la única puerta).
+    unawaited(CrashReport.reportar(
+        'flutter', details.exception, details.stack));
   };
   // v1.3.1 (AppLog v3.0): PlatformDispatcher lo maneja AppLog.init().
   // v1.3.1 (AppLog v3.0, Argón Fix A): init DESPUÉS de los handlers
   // de main.dart, para que el encadenamiento de _instalarManejadores()
   // los envuelva en lugar de ser sobrescrito por ellos.
   await _pasoArranqueDegradable('app_log', AppLog.init);
+  // Crashlytics: los errores de plataforma los recoge
+  // AppLog.init() con su propio manejador encadenado; se
+  // envuelve ESE manejador (sin sustituirlo) para que el
+  // mismo error viaje también a Firebase, saneado.
+  final manejadorPlataformaPrevio = PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError = (error, stack) {
+    unawaited(CrashReport.reportar('plataforma', error, stack));
+    final previo = manejadorPlataformaPrevio;
+    if (previo != null) return previo(error, stack);
+    return false;
+  };
   // v1.3.0 (Gemini #4): verificar cierre anormal previo.
   await _pasoArranqueDegradable(
       'centinela', CentinelaApp.verificarArranque);
@@ -463,7 +481,18 @@ Future<void> _seguirArranque() async {
   // 1.28 (M5-A6/R1M5-5): al cerrar sesión se cancelan
   // TODAS las alarmas de recordatorios (sobreviven al
   // cierre y no deben saltar ya sin sesión).
-  AuthService.alCerrarSesion = AvisosRecordatorios.cancelarTodos;
+  // Frente push del staff: el mismo gancho DESVINCULA el
+  // token push de la sesión que sale (sin deleteToken,
+  // espejo de Clientes), acotado a 4 s y con el fallo
+  // tragado: jamás bloquea el cierre.
+  AuthService.alCerrarSesion = () async {
+    await AvisosRecordatorios.cancelarTodos();
+    try {
+      await PushRegistroStaff()
+          .desvincularSesion()
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  };
   // 23/25: programar avisos de recordatorios de hoy (sin sesión
   // no hace nada; tras cada sync se reprograma con lista fresca).
   unawaited(AvisosRecordatorios.sincronizar());
@@ -859,8 +888,19 @@ class _RaizSesionState extends State<RaizSesion> {
   @override
   void initState() {
     super.initState();
+    // Frente push del staff (F4): con la sesión ya viva
+    // al arrancar, el token se registra/refresca solo
+    // (la RPC tolera no existir aún: devuelve false).
+    if (_logueado) {
+      unawaited(PushRegistroStaff().registrarSesion());
+    }
     _sub = Supabase.instance.client.auth.onAuthStateChange.listen((s) {
       final hay = s.session != null;
+      // Sesión nueva (login): registrar el token de esta
+      // instalación a su nombre.
+      if (hay && !_logueado) {
+        unawaited(PushRegistroStaff().registrarSesion());
+      }
       if (hay != _logueado && mounted) {
         setState(() {
           _logueado = hay;

@@ -216,6 +216,17 @@ class DatosAnuncio {
   final String? imagenPath;
   final bool republicar;
 
+  /// G1 (push, adjudicación de notificaciones): «Enviar
+  /// aviso al teléfono» — NO es un campo del anuncio ni
+  /// se persiste en su fila: es la orden de ESTE
+  /// guardado. Viaja como p_enviar_push y el servidor
+  /// solo encola el push si el guardado PUBLICA (anuncio
+  /// nuevo, o edición con [republicar]); editar sin
+  /// re-publicar no empuja aunque venga encendido. Nace
+  /// apagado siempre, también al editar (no se siembra
+  /// de la fila: la fila no lo guarda).
+  final bool enviarPush;
+
   const DatosAnuncio({
     required this.id,
     required this.titulo,
@@ -236,6 +247,7 @@ class DatosAnuncio {
     this.ctaMensaje,
     this.imagenPath,
     this.republicar = false,
+    this.enviarPush = false,
   });
 
   /// ¿Usa alguna opción que exige el SQL nuevo? Decide
@@ -245,7 +257,8 @@ class DatosAnuncio {
       categoria != null ||
       ctaTipo != null ||
       imagenPath != null ||
-      republicar;
+      republicar ||
+      enviarPush;
 }
 
 /// ANUNCIOS P-02: serializa un anuncio al formato que
@@ -829,10 +842,13 @@ String mensajeErrorAnuncio(String? codigo) {
       // ANUNCIOS J-01: se pidieron opciones nuevas
       // (fijado, categoría, botón, imagen o re-mostrar)
       // y el servidor aún no las admite.
+      // G1: el aviso al teléfono también es opción nueva
+      // (p_enviar_push vive en la firma extendida).
       return 'El servidor aún no admite las opciones '
           'nuevas de anuncios (fijado, categoría, botón, '
-          'imagen o volver a mostrar). Quítalas para '
-          'guardar el anuncio como siempre.';
+          'imagen, volver a mostrar o enviar aviso al '
+          'teléfono). Quítalas para guardar el anuncio '
+          'como siempre.';
     case 'SIN_CONFIRMAR':
       // Corrección A4-D4: la respuesta se perdió y ni
       // recargando se pudo comprobar si el guardado
