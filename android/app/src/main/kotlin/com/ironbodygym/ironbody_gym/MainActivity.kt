@@ -15,6 +15,27 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    // Frente push del staff: si la app se abre tocando
+    // un push, la ruta del payload se deja guardada en
+    // las prefs nativas para que Dart la consuma una vez
+    // (canal ironbody_gym/push, «rutaNotificacionPendiente»).
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        guardarRutaDelIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        guardarRutaDelIntent(intent)
+    }
+
+    private fun guardarRutaDelIntent(intent: Intent?) {
+        val ruta = intent?.getStringExtra(AperturaPush.EXTRA_RUTA)
+        if (!ruta.isNullOrEmpty()) {
+            PushIdentidad.guardarRutaPendiente(this, ruta)
+        }
+    }
+
     // v1.2.5-rev6: reloj monotónico para el bloqueo del PIN.
     // SystemClock.elapsedRealtime() no lo afecta cambiar la hora del
     // teléfono (solo se resetea al reiniciar; ese caso lo maneja Dart
@@ -43,6 +64,140 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("id") ?: ""
                     )
                     result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        // Frente push del staff: el canal de la identidad
+        // push y del registro de entregados (espejo del de
+        // Clientes). El registro contra el servidor lo
+        // hace Dart con la sesión del staff (push_staff.dart).
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "ironbody_gym/push"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                // F4: la identidad push del aparato —
+                // installation_id persistente y el token
+                // vigente (el pendiente que dejó
+                // onNewToken o el que se pide a FCM si
+                // aún no hay).
+                "identidadPush" -> {
+                    val instalacion =
+                        PushIdentidad.installationId(this)
+                    val pendiente =
+                        PushIdentidad.tokenPendiente(this)
+                    if (pendiente != null) {
+                        result.success(mapOf(
+                            "installationId" to instalacion,
+                            "token" to pendiente,
+                        ))
+                    } else {
+                        try {
+                            com.google.firebase.messaging
+                                .FirebaseMessaging
+                                .getInstance().token
+                                .addOnCompleteListener { task ->
+                                    val tok = if (task.isSuccessful) {
+                                        task.result
+                                    } else {
+                                        null
+                                    }
+                                    if (tok != null) {
+                                        PushIdentidad
+                                            .guardarTokenPendiente(
+                                                this, tok)
+                                    }
+                                    result.success(mapOf(
+                                        "installationId" to
+                                            instalacion,
+                                        "token" to tok,
+                                    ))
+                                }
+                        } catch (e: Exception) {
+                            result.success(mapOf(
+                                "installationId" to instalacion,
+                                "token" to null,
+                            ))
+                        }
+                    }
+                }
+                // F4 (N-08 adaptado): el permiso EFECTIVO
+                // del canal del staff (el que el push
+                // usa), no un booleano global.
+                "permisoCanalStaff" -> {
+                    result.success(
+                        CanalesStaff.puedePublicar(
+                            this, CanalesStaff.CANAL_STAFF)
+                    )
+                }
+                // F4: el censo de Play Services (sin GMS
+                // no hay FCM y el servidor debe saberlo).
+                "gmsDisponible" -> {
+                    val code = com.google.android.gms
+                        .common.GoogleApiAvailability
+                        .getInstance()
+                        .isGooglePlayServicesAvailable(this)
+                    result.success(
+                        code == com.google.android.gms
+                            .common.ConnectionResult.SUCCESS
+                    )
+                }
+                // F1: el gobierno nativo — «suena» por
+                // familia que el servicio de FCM consulta
+                // al pintar (en Gestión, la familia
+                // «staff»).
+                "fijarSuenaFamilia" -> {
+                    val familia = call.argument<String>("familia")
+                    val suena = call.argument<Boolean>("suena")
+                        ?: true
+                    if (familia != null) {
+                        GobiernoNativo.guardarSuena(
+                            this, familia, suena)
+                    }
+                    result.success(true)
+                }
+                "resetearGobierno" -> {
+                    GobiernoNativo.resetear(this)
+                    result.success(true)
+                }
+                // F3: el registro de push entregados —
+                // Dart consulta y marca para no enseñar
+                // dos veces el mismo aviso.
+                "pushYaEntregado" -> {
+                    val clave = call.argument<String>("clave")
+                    result.success(
+                        clave != null &&
+                            RegistroPushVistos.yaEntregado(
+                                this, clave)
+                    )
+                }
+                "pushEntregadoDeEntidad" -> {
+                    val tipo = call.argument<String>("tipo")
+                    val id = call.argument<String>("id")
+                    result.success(
+                        tipo != null && id != null &&
+                            RegistroPushVistos
+                                .entregadoDeEntidad(this, tipo, id)
+                    )
+                }
+                "marcarPushVista" -> {
+                    val tipo = call.argument<String>("tipo")
+                    val id = call.argument<String>("id")
+                    if (tipo != null && id != null) {
+                        RegistroPushVistos.marcar(
+                            this,
+                            RegistroPushVistos
+                                .claveVistaDeEntidad(tipo, id)
+                        )
+                    }
+                    result.success(true)
+                }
+                // La ruta del push que abrió la app (se
+                // consume una vez: leerla la borra).
+                "rutaNotificacionPendiente" -> {
+                    result.success(
+                        PushIdentidad.consumirRutaPendiente(this))
                 }
                 else -> result.notImplemented()
             }
