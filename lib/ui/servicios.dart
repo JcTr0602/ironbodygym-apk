@@ -158,19 +158,48 @@ class _FilaRotuloSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) => Row(
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-                maxWidth: constraints.maxWidth * 0.45),
-            child: Text(rotulo,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: selector),
-        ],
-      ),
+    // INT-CORR-G: SIN LayoutBuilder. Dentro de un
+    // DialogoApp (AlertDialog con scroll), el diálogo
+    // pide las dimensiones intrínsecas del contenido al
+    // dimensionarse y un LayoutBuilder no puede
+    // responderlas («LayoutBuilder does not support
+    // returning intrinsic dimensions», 9 excepciones en
+    // argon_m3a M3A-03c al integrar; en la base la fila
+    // era Flexible+Expanded y el diálogo no explotaba).
+    // Tampoco sirve repartir por factores (Flexible
+    // loose 45 + Expanded 55): medido en
+    // corr_r3_servicios_selectores, el sobrante del
+    // rótulo NO se redistribuye y la fila no se llena.
+    // La geometría de F-S1 se reproduce midiendo el
+    // rótulo con TextPainter: toma su ancho natural,
+    // capado al 45 % del ancho del contenido. Ese ancho
+    // se estima con las constantes del marco real del
+    // diálogo (AlertDialog: inset horizontal 80 +
+    // padding de contenido 48; DialogoApp capa el
+    // contenido a 560): la estimación SOLO gobierna el
+    // tope — el selector, en Expanded dentro del Row
+    // real, recibe siempre el resto exacto de la fila.
+    final estilo = DefaultTextStyle.of(context).style;
+    final pintor = TextPainter(
+      text: TextSpan(text: rotulo, style: estilo),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+    )..layout();
+    final anchoContenido = MediaQuery.sizeOf(context).width - 128;
+    final referencia = anchoContenido < 560 ? anchoContenido : 560.0;
+    final tope = referencia > 0 ? referencia * 0.45 : pintor.width;
+    final anchoRotulo = pintor.width < tope ? pintor.width : tope;
+    return Row(
+      children: [
+        SizedBox(
+          width: anchoRotulo,
+          child: Text(rotulo,
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: selector),
+      ],
     );
   }
 }

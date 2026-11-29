@@ -948,7 +948,16 @@ class FotosColaService {
         limit: 1,
       );
       if (fotos.isEmpty) break;
-      final f = fotos.first;
+      // INT-CORR-G: copia MUTABLE de la fila. La pieza
+      // SYNC-1 B-03 persiste los ids resueltos también en
+      // el mapa de la pasada (líneas de abajo), y el mapa
+      // crudo de la query es de solo lectura en el motor
+      // FFI de los tests (Unsupported operation: read-only
+      // en QueryRow.[]=, cazado por auditoria_definitiva_b17
+      // caso C al integrar; en la base el bucle no mutaba
+      // la fila). El comportamiento no cambia: la misma
+      // fila, escribible.
+      final f = Map<String, dynamic>.from(fotos.first);
 
       // 1.33 (rapidez de fotos): decisión sobre la 'original'
       // elegida. Con la puerta QoS abierta o con reintento manual
