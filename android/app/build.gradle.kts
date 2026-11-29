@@ -89,6 +89,11 @@ dependencies {
     // play-services-base, que NO entra con
     // firebase-messaging (hallazgo del spike de Clientes).
     implementation("com.google.android.gms:play-services-base:18.7.2")
+    // Tests JVM de la lógica pura nativa del frente push
+    // (parseo de la pila de Dart de CrashNativa, claves
+    // del registro de push). Solo JUnit: lo que necesita
+    // Context/Robolectric queda para el banco.
+    testImplementation("junit:junit:4.13.2")
 }
 
 flutter {

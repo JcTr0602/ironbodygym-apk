@@ -14,6 +14,7 @@ import 'auth.dart';
 import 'aviso_pendientes.dart';
 import 'config.dart';
 import 'copia_automatica.dart';
+import 'crash_report.dart';
 import 'errores_sync.dart';
 import 'fotos_cola.dart';
 import 'invitados.dart';
@@ -264,12 +265,28 @@ Future<void> main() async {
           'resumen': details.summary.toString(),
         },
         stack: details.stack);
+    // Crashlytics (debate Firebase): el mismo error sale
+    // también hacia Firebase, saneado antes de cruzar el
+    // canal (crash_report.dart es la única puerta).
+    unawaited(CrashReport.reportar(
+        'flutter', details.exception, details.stack));
   };
   // v1.3.1 (AppLog v3.0): PlatformDispatcher lo maneja AppLog.init().
   // v1.3.1 (AppLog v3.0, Argón Fix A): init DESPUÉS de los handlers
   // de main.dart, para que el encadenamiento de _instalarManejadores()
   // los envuelva en lugar de ser sobrescrito por ellos.
   await _pasoArranqueDegradable('app_log', AppLog.init);
+  // Crashlytics: los errores de plataforma los recoge
+  // AppLog.init() con su propio manejador encadenado; se
+  // envuelve ESE manejador (sin sustituirlo) para que el
+  // mismo error viaje también a Firebase, saneado.
+  final manejadorPlataformaPrevio = PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError = (error, stack) {
+    unawaited(CrashReport.reportar('plataforma', error, stack));
+    final previo = manejadorPlataformaPrevio;
+    if (previo != null) return previo(error, stack);
+    return false;
+  };
   // v1.3.0 (Gemini #4): verificar cierre anormal previo.
   await _pasoArranqueDegradable(
       'centinela', CentinelaApp.verificarArranque);

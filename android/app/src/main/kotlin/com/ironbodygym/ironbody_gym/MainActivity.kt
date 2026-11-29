@@ -21,6 +21,32 @@ class MainActivity : FlutterActivity() {
     // con fallback al wall clock).
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Crashlytics (debate Firebase): el canal del
+        // puente de errores Dart→Kotlin. Dart envía el
+        // error YA saneado (crash_report.dart); aquí solo
+        // se reconstruye la traza y se entrega.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "ironbody_gym/crash"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "registrarError" -> {
+                    CrashNativa.registrarError(
+                        call.argument<String>("origen") ?: "dart",
+                        call.argument<String>("mensaje") ?: "",
+                        call.argument<String>("pila") ?: "",
+                    )
+                    result.success(true)
+                }
+                "fijarUsuario" -> {
+                    CrashNativa.fijarUsuario(
+                        call.argument<String>("id") ?: ""
+                    )
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "ironbody/seguridad"
