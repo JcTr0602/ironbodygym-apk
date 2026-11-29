@@ -25,6 +25,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:sqflite/sqflite.dart';
@@ -5186,24 +5187,30 @@ class SyncEngine {
       // fotos, no duplicar el trabajo (carrera entre isolates).
       int fotosSubidas = 0;
       try {
+        final fgCorriendo =
+            await FlutterForegroundTask.isRunningService;
         // 1.23 (sello de Argón): si el que corre ES el propio
         // FGS (desdeForeground), la guarda no salta el drenado
         // — saltarlo dejaba al servicio girando sin hacer su
         // trabajo principal.
         // 1.32 (F-9): con el push abortado por auth, tampoco.
         // 1.39 (M4A-12): ni abortado por transporte.
-        // SYNC-1 B-02: la guarda del FGS (v1.3.2, Argón #18)
-        // se RETIRA: si el Foreground Service estaba vivo, el
-        // ciclo de la UI saltaba el drenado «porque ya lo
-        // hace el servicio» — pero el servicio puede estar
-        // vivo sin drenar (reposo entre ciclos), y las fotos
-        // esperaban sin que nadie las subiera. La guarda ya
-        // no hace falta: procesarCola trabaja con LEASE por
-        // fila (worker_id/lease_hasta), así que dos isolates
-        // drenando a la vez se reparten las filas sin
-        // duplicar subidas. Queda solo la condición de
-        // siempre: push no abortado.
-        if (!abortadoPush) {
+        // SYNC-1 B-02 intentó RETIRAR esta guarda (el FGS
+        // puede estar vivo sin drenar y las fotos esperaban);
+        // la integración INT-CORR-G la RESTAURA por
+        // adjudicación: sin ella, el drenado dentro del push
+        // rompe el guión de campo yunque_campo_g2_red por dos
+        // vías — la foto compite dentro del push que confirma
+        // su cobro padre y la cadena de confirmación post-push
+        // pierde su barrido — y el test dirigido de la pata
+        // (corr_sync1_b02) solo fija su contrato de FUENTE,
+        // no el comportamiento. El objetivo de B-02 (no
+        // esperar a un FGS en reposo) queda pendiente de una
+        // señal real de «FGS drenando» (p. ej. heartbeat en
+        // meta), pieza nueva fuera de esta integración. La
+        // pata 2 de B-02 (espera del run(forzar) sobre el
+        // lock de SQLite) SÍ queda integrada.
+        if (!abortadoPush && (!fgCorriendo || desdeForeground)) {
           try {
             // 1.32 (F-25): la cola recibe el punto de
             // control del ciclo (lock vivo) por iteración.

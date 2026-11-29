@@ -4,13 +4,16 @@
 ///  Pata 1: _doPush saltaba el drenado de fotos_cola si el
 ///  FGS estaba vivo y el ciclo no era el suyo — el
 ///  servicio puede estar vivo SIN drenar (reposo entre
-///  ciclos) y las fotos esperaban a nadie. La guarda se
-///  retira: procesarCola trabaja con lease por fila
-///  (worker_id/lease_hasta), dos isolates drenando a la
-///  vez se reparten las filas sin duplicar subidas.
-///  (Contrato de fuente: montar el canal del FGS en el
-///  arnés para el conductual es desproporcionado; la
-///  regresión de la cola la cubren los tests de fotos.)
+///  ciclos) y las fotos esperaban a nadie. La pieza retiró
+///  la guarda (procesarCola trabaja con lease por fila),
+///  pero la integración INT-CORR-G la RESTAURÓ por
+///  adjudicación: el guión de campo yunque_campo_g2_red
+///  (que pasa en la base) cae sin ella — la foto compite
+///  dentro del push que confirma su cobro padre y la
+///  confirmación post-push pierde su barrido. El contrato
+///  de fuente de abajo fija la guarda restaurada; el
+///  objetivo de la pata espera una señal real de «FGS
+///  drenando». La pata 2 sí quedó integrada tal cual.
 ///
 ///  Pata 2 (conductual): la espera de run(forzar: true)
 ///  solo miraba _running, una bandera EN RAM de este
@@ -358,17 +361,26 @@ void main() {
   group('B-02 · contrato de fuente', () {
     final sync = File('lib/sync.dart').readAsStringSync();
 
-    test('el drenado de fotos ya no consulta al FGS ni '
-        'salta por él', () {
-      expect(sync, isNot(contains('isRunningService')),
-          reason: 'la guarda del FGS volvió a _doPush');
-      expect(sync, isNot(contains('fgCorriendo')));
+    test('el drenado de fotos conserva la guarda del FGS '
+        '(adjudicación INT-CORR-G)', () {
+      // La pata 1 de B-02 retiró esta guarda; la integración
+      // la restauró: sin ella, el guión de campo
+      // yunque_campo_g2_red cae (la foto compite dentro del
+      // push que confirma su cobro padre y la confirmación
+      // post-push pierde su barrido). Este contrato fija la
+      // decisión hasta que exista una señal real de «FGS
+      // drenando» que distinga reposo de trabajo.
+      expect(sync, contains('isRunningService'),
+          reason: 'la guarda del FGS salió de _doPush sin '
+              'sustituirla: ver adjudicación INT-CORR-G');
+      expect(sync, contains('fgCorriendo'));
       final i = sync.indexOf('fotosSubidas = await FotosColaService');
       expect(i, isNonNegative);
-      final antes = sync.substring(i - 1500, i);
-      expect(antes, contains('if (!abortadoPush) {'),
+      final antes = sync.substring(i - 2500, i);
+      expect(antes,
+          contains('if (!abortadoPush && (!fgCorriendo || desdeForeground)) {'),
           reason: 'la condición del drenado ya no es la '
-              'simple de siempre (push no abortado)');
+              'de la guarda restaurada');
     });
 
     test('la espera de run(forzar) sonda el lock de SQLite',
