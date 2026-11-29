@@ -2,6 +2,9 @@ plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    // F0 (frente push/Firebase): google-services procesa
+    // google-services.json (proyecto ironbody-gym-app).
+    id("com.google.gms.google-services")
 }
 
 import java.util.Properties
@@ -71,6 +74,21 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // F0 (frente push/Firebase): Firebase NATIVO en Kotlin,
+    // sin plugin Flutter de Firebase (el receptor push del
+    // staff es nativo y el mensaje es solo-datos: Dart no
+    // necesita SDK en segundo plano). El BOM fija las
+    // versiones de messaging y crashlytics.
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-crashlytics")
+    // F4 (censo GMS): GoogleApiAvailability vive en
+    // play-services-base, que NO entra con
+    // firebase-messaging (hallazgo del spike de Clientes).
+    implementation("com.google.android.gms:play-services-base:18.7.2")
 }
 
 flutter {

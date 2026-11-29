@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "611039943277",
+    "project_id": "ironbody-gym-app",
+    "storage_bucket": "ironbody-gym-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:611039943277:android:c7523013436d21d627bd64",
+        "android_client_info": {
+          "package_name": "com.ironbodygym.ironbody_clientes"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA_HlMBGLiN-4v0b82jpQNRWFYlviFS7Wg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:611039943277:android:97e6a15960a4d6a327bd64",
+        "android_client_info": {
+          "package_name": "com.ironbodygym.ironbody_gym"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA_HlMBGLiN-4v0b82jpQNRWFYlviFS7Wg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

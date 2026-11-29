@@ -61,6 +61,18 @@
         <receiver
             android:name=".RecordatorioReceiver"
             android:exported="false" />
+        <!-- F0/F2 (frente push del staff): servicio FCM
+             nativo que recibe los mensajes SOLO-DATOS del
+             servidor y los pinta con el motor propio de la
+             casa. Telegram sigue siendo el canal principal
+             del staff; esto es un complemento. -->
+        <service
+            android:name=".IronBodyMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
         <!-- v1.2.8 (Paso 5): servicio foreground para fotos.
              Corrección Gemini: exported=false para Android 13+. -->
         <service
