@@ -2,9 +2,9 @@
 /// anuncios en Gestión, equivalente a hojaMarkdownIron
 /// de Clientes (hoja_markdown_iron.dart) pero con los
 /// tokens de Gestión: cuerpo Barlow de la casa,
-/// titulares en Barlow Condensed 24/20/18, cita con
-/// borde naranja de 4 dp y enlaces en naranja
-/// subrayados. Antes la previa del editor y la tarjeta
+/// titulares con los roles de la casa (tituloPagina /
+/// titulo / subtitulo en negrita), cita con borde
+/// naranja de 4 dp y enlaces en naranja subrayados. Antes la previa del editor y la tarjeta
 /// del panel pintaban MarkdownBody SIN hoja, sin
 /// onTapLink y sin imageBuilder (adjudicación AH-01):
 /// lo que el dueño veía NO era lo que ve el cliente.
@@ -20,21 +20,25 @@ import 'diseno.dart';
 
 /// La hoja de los anuncios en Gestión (previa del
 /// editor y cuerpo de la tarjeta del panel).
+/// INT-CORR-G: los titulares salen de los ROLES de la
+/// casa (tituloPagina 20 · titulo 18 · subtitulo en
+/// negrita 15) y el strong del peso declarado
+/// (AppPesos.bold) — la primera versión componía
+/// TextStyle sueltos con Barlow Condensed, fontSize
+/// literales y w800, fuera de la frontera de familias
+/// y de la escalera (censos gestion130_oleada8 y
+/// tipografia_136 313/315/316 en rojo). Condensed
+/// queda, por ADJ-TIPO-02, solo en cifras grandes y
+/// en el nombre de la ficha.
 MarkdownStyleSheet hojaMarkdownAnuncios(BuildContext context) {
   final base = AppTexto.cuerpo.copyWith(height: 1.55);
-  TextStyle seccion(double tam) => TextStyle(
-        fontFamily: AppTexto.familiaDisplay,
-        fontFamilyFallback: const [AppTexto.familiaRespaldo],
-        fontSize: tam,
-        fontWeight: FontWeight.w700,
-      );
   return MarkdownStyleSheet(
     p: base,
     listBullet: base.copyWith(color: AppColores.naranjaOscuro),
-    h1: seccion(24),
-    h2: seccion(20),
-    h3: seccion(18),
-    strong: base.copyWith(fontWeight: FontWeight.w800),
+    h1: AppTexto.tituloPagina,
+    h2: AppTexto.titulo,
+    h3: AppTexto.subtitulo.copyWith(fontWeight: AppPesos.bold),
+    strong: base.copyWith(fontWeight: AppPesos.bold),
     em: base.copyWith(fontStyle: FontStyle.italic),
     blockquote: base.copyWith(color: AppColores.carbon),
     blockquoteDecoration: BoxDecoration(
@@ -43,8 +47,7 @@ MarkdownStyleSheet hojaMarkdownAnuncios(BuildContext context) {
         left: BorderSide(color: AppColores.naranja, width: 4),
       ),
     ),
-    code: AppTexto.metadato.copyWith(
-      fontFamily: AppTexto.familiaCodigo,
+    code: AppTexto.codigo.copyWith(
       backgroundColor:
           Theme.of(context).colorScheme.surfaceContainerHighest,
     ),
@@ -158,13 +161,7 @@ class CuerpoAnuncioGestion extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (titulo != null && titulo!.trim().isNotEmpty) ...[
-            Text(titulo!,
-                style: const TextStyle(
-                  fontFamily: AppTexto.familiaDisplay,
-                  fontFamilyFallback: [AppTexto.familiaRespaldo],
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                )),
+            Text(titulo!, style: AppTexto.tituloPagina),
             const SizedBox(height: 4),
           ],
           MarkdownBody(
