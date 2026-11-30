@@ -152,6 +152,32 @@ Future<String?> subirImagenAnuncioReal(
   }
 }
 
+/// La ruta dentro del bucket a partir del path del
+/// contrato o de una URL pública vieja (extrae lo que
+/// sigue a la marca del bucket).
+String rutaObjetoImagenAnuncio(String pathOUrl) {
+  var ruta = pathOUrl.trim();
+  final marca = '/$bucketImagenesAnuncios/';
+  final i = ruta.indexOf(marca);
+  if (i >= 0) ruta = ruta.substring(i + marca.length);
+  return ruta;
+}
+
+/// ¿Alguna ruta de [pathsOtros] apunta al MISMO objeto
+/// del bucket que [pathOUrl]? La comparación es por ruta
+/// en el bucket: da igual que un lado guarde el path del
+/// contrato y el otro una URL pública vieja.
+/// YUNQUE 1.40 (B-1): un anuncio DUPLICADO comparte el
+/// objeto con su original; antes de borrar el objeto
+/// hay que saber si otro anuncio vivo lo referencia.
+bool imagenAnuncioCompartida(
+    Iterable<String?> pathsOtros, String pathOUrl) {
+  final mia = rutaObjetoImagenAnuncio(pathOUrl);
+  if (mia.isEmpty || mia.contains('://')) return false;
+  return pathsOtros.any(
+      (p) => p != null && rutaObjetoImagenAnuncio(p) == mia);
+}
+
 /// Al borrar un anuncio con imagen, intenta borrar
 /// también el objeto del bucket. Acepta el path del
 /// contrato o una URL pública vieja (extrae el path).
@@ -159,10 +185,7 @@ Future<String?> subirImagenAnuncioReal(
 /// objeto huérfano no bloquea al dueño.
 Future<void> borrarImagenAnuncioReal(String pathOUrl) async {
   try {
-    var ruta = pathOUrl.trim();
-    final marca = '/$bucketImagenesAnuncios/';
-    final i = ruta.indexOf(marca);
-    if (i >= 0) ruta = ruta.substring(i + marca.length);
+    final ruta = rutaObjetoImagenAnuncio(pathOUrl);
     if (ruta.isEmpty || ruta.contains('://')) return;
     await Supabase.instance.client.storage
         .from(bucketImagenesAnuncios)

@@ -727,7 +727,17 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
         // ANUNCIOS J-07: si el anuncio tenía foto, se
         // intenta borrar también el objeto del bucket
         // (el adaptador traga sus propios fallos).
-        if (a.imagenPath != null) {
+        // YUNQUE 1.40 (B-1): un anuncio DUPLICADO comparte
+        // el mismo objeto que su original — si otro
+        // anuncio de la lista lo sigue referenciando, el
+        // objeto NO se borra: el superviviente quedaría
+        // con su imagen_path colgando y sin foto.
+        if (a.imagenPath != null &&
+            !imagenAnuncioCompartida(
+                _anuncios
+                    .where((x) => x.id != a.id)
+                    .map((x) => x.imagenPath),
+                a.imagenPath!)) {
           unawaited((widget.borrarImagenAnuncio ??
               borrarImagenAnuncioReal)(a.imagenPath!));
         }
