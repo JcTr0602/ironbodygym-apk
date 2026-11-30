@@ -43,6 +43,32 @@ String? urlPublicaImagenAnuncioGestion(String? path) {
 const anchoMaxImagenAnuncio = 960;
 const bytesMaxImagenAnuncio = 150 * 1024;
 
+/// ¿Los [bytes] caben en el presupuesto MEDIDO: pesan
+/// ≤150 KB, decodifican y su ancho es ≤960 px?
+/// YUNQUE 1.40 (B-2): la vía WebP del plugin recibe
+/// `minWidth/minHeight` = 960, que por su semántica es
+/// un MÍNIMO, no un tope — una imagen muy panorámica
+/// podía salir con ancho >960 y colarse si pesaba poco.
+/// El resultado del plugin solo se acepta si el ancho
+/// medido al decodificar cabe; si no, la compresión cae
+/// al fallback JPEG, que sí recorta el ancho
+/// explícitamente. Bytes no decodificables ⇒ false.
+bool imagenAnuncioDentroDePresupuesto(Uint8List bytes) {
+  if (bytes.isEmpty || bytes.length > bytesMaxImagenAnuncio) {
+    return false;
+  }
+  // decodeImage puede LANZAR ante bytes malformados (no
+  // siempre devuelve null): la guarda es total, todo lo
+  // no decodificable limpiamente es «fuera».
+  try {
+    final decodificada = img.decodeImage(bytes);
+    if (decodificada == null) return false;
+    return decodificada.width <= anchoMaxImagenAnuncio;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Comprime [original] al presupuesto: primero WebP
 /// vía flutter_image_compress (el compresor de la
 /// casa, el de comprobantes) bajando la calidad hasta
@@ -63,7 +89,14 @@ Future<({Uint8List bytes, String ext})?> comprimirImagenAnuncio(
         format: CompressFormat.webp,
       );
       if (res.isNotEmpty && res.length <= bytesMaxImagenAnuncio) {
-        return (bytes: res, ext: 'webp');
+        // YUNQUE 1.40 (B-2): pesando poco no basta — el
+        // ancho se verifica midiendo el resultado. Si
+        // rebasa, bajar la calidad no lo recorta: se
+        // sigue con el fallback JPEG, que sí lo recorta.
+        if (imagenAnuncioDentroDePresupuesto(res)) {
+          return (bytes: res, ext: 'webp');
+        }
+        break;
       }
       if (res.isNotEmpty && calidad == 40) {
         // Ni a la calidad más baja cabe: se sigue con
