@@ -824,67 +824,6 @@ class _ScrollHorizontalConPistaState
     }
   }
 
-  Widget _degradado(bool haciaDerecha, bool visible) {
-    return Positioned(
-      top: 0,
-      bottom: 0,
-      right: haciaDerecha ? 0 : null,
-      left: haciaDerecha ? null : 0,
-      width: 28,
-      child: IgnorePointer(
-        // 1.36 H-B1 (136-362): la pista se funde, no salta.
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: AppMovimiento.corta,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: haciaDerecha
-                    ? Alignment.centerLeft
-                    : Alignment.centerRight,
-                end: haciaDerecha
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                colors: [
-                  widget.colorFondo.withValues(alpha: 0),
-                  widget.colorFondo,
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 1.39 (GC-07): el degradado solo no se percibía en las
-  /// capturas del banco (la pestaña cortada de Listas no
-  /// anunciaba su contador): sobre el degradado va un
-  /// chevron del color de texto secundario, que SÍ se lee
-  /// como «hay más hacia aquí». No tapa toques.
-  Widget _chevron(bool haciaDerecha, bool visible) {
-    return Positioned(
-      top: 0,
-      bottom: 0,
-      right: haciaDerecha ? 0 : null,
-      left: haciaDerecha ? null : 0,
-      width: 28,
-      child: IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: AppMovimiento.corta,
-          child: Icon(
-            haciaDerecha
-                ? Icons.chevron_right_rounded
-                : Icons.chevron_left_rounded,
-            size: 20,
-            color: AppColores.textoSecundario(context),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     // Tras el primer frame se sabe si el contenido desborda.
@@ -897,10 +836,163 @@ class _ScrollHorizontalConPistaState
           scrollDirection: Axis.horizontal,
           child: widget.child,
         ),
-        _degradado(true, _hayMasDerecha),
-        _degradado(false, widget.pistaIzquierda && _hayMasIzquierda),
-        _chevron(true, _hayMasDerecha),
-        _chevron(false, widget.pistaIzquierda && _hayMasIzquierda),
+        _PistaBorde(
+          haciaDerecha: true,
+          visible: _hayMasDerecha,
+          colorFondo: widget.colorFondo,
+        ),
+        _PistaBorde(
+          haciaDerecha: false,
+          visible: widget.pistaIzquierda && _hayMasIzquierda,
+          colorFondo: widget.colorFondo,
+        ),
+      ],
+    );
+  }
+}
+
+/// La pista de UN borde: degradado hacia el fondo + chevron
+/// encima. Compartida por [ScrollHorizontalConPista] y
+/// [ScrollPropioConPista] (1.41 pieza 4 la extrajo de la
+/// primera, donde vivía como dos métodos gemelos).
+/// 1.36 H-B1 (136-362): la pista se funde, no salta.
+/// 1.39 (GC-07): el degradado solo no se percibía en las
+/// capturas del banco: el chevron del color de texto
+/// secundario SÍ se lee como «hay más hacia aquí».
+/// No tapa toques (IgnorePointer).
+class _PistaBorde extends StatelessWidget {
+  final bool haciaDerecha;
+  final bool visible;
+  final Color colorFondo;
+
+  const _PistaBorde({
+    required this.haciaDerecha,
+    required this.visible,
+    required this.colorFondo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      top: 0,
+      bottom: 0,
+      right: haciaDerecha ? 0 : null,
+      left: haciaDerecha ? null : 0,
+      width: 28,
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: AppMovimiento.corta,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: haciaDerecha
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
+                      end: haciaDerecha
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      colors: [
+                        colorFondo.withValues(alpha: 0),
+                        colorFondo,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Center(
+                child: Icon(
+                  haciaDerecha
+                      ? Icons.chevron_right_rounded
+                      : Icons.chevron_left_rounded,
+                  size: 20,
+                  color: AppColores.textoSecundario(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 1.41 (pieza 4): pista de desborde para un hijo que se
+/// desplaza SOLO (una TabBar con isScrollable, que ya trae
+/// su propio scroll interno). La gemela
+/// [ScrollHorizontalConPista] envuelve al hijo en SU
+/// SingleChildScrollView: con una TabBar dentro nacían DOS
+/// scrolls horizontales anidados peleando por el gesto — el
+/// interno, con la ventana tan ancha como el contenido, no
+/// puede moverse y se queda el arrastre; el externo rebota
+/// — y la franja de filtros de Listas «rebotaba al inicio
+/// al soltar el dedo» (campo de Jc, 2026-11-30). Aquí NO se
+/// crea ningún scroll: la pista se alimenta de las
+/// ScrollNotification que el propio hijo emite al moverse,
+/// y el desplazamiento es únicamente el suyo (se queda
+/// donde el dedo lo deja).
+class ScrollPropioConPista extends StatefulWidget {
+  final Widget child;
+  final Color colorFondo;
+  final bool pistaIzquierda;
+
+  /// ¿Se anuncia «hay más» a la derecha ANTES de la primera
+  /// notificación de scroll? Las franjas que usan esta
+  /// pista desbordan por diseño en el teléfono (si no
+  /// desbordaran, no necesitarían pista); la primera
+  /// notificación corrige el anuncio con la métrica real.
+  final bool pistaDerechaInicial;
+
+  const ScrollPropioConPista({
+    super.key,
+    required this.child,
+    required this.colorFondo,
+    this.pistaIzquierda = true,
+    this.pistaDerechaInicial = true,
+  });
+
+  @override
+  State<ScrollPropioConPista> createState() =>
+      _ScrollPropioConPistaState();
+}
+
+class _ScrollPropioConPistaState extends State<ScrollPropioConPista> {
+  late bool _hayMasDerecha = widget.pistaDerechaInicial;
+  bool _hayMasIzquierda = false;
+
+  bool _alDesplazar(ScrollNotification n) {
+    final derecha = n.metrics.extentAfter > 1;
+    final izquierda = n.metrics.extentBefore > 1;
+    if (derecha != _hayMasDerecha || izquierda != _hayMasIzquierda) {
+      setState(() {
+        _hayMasDerecha = derecha;
+        _hayMasIzquierda = izquierda;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: _alDesplazar,
+          child: widget.child,
+        ),
+        _PistaBorde(
+          haciaDerecha: true,
+          visible: _hayMasDerecha,
+          colorFondo: widget.colorFondo,
+        ),
+        _PistaBorde(
+          haciaDerecha: false,
+          visible: widget.pistaIzquierda && _hayMasIzquierda,
+          colorFondo: widget.colorFondo,
+        ),
       ],
     );
   }

@@ -36,8 +36,12 @@ void main() {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
     await tester.runAsync(() async {
+      // 1.41 (pieza 3): la siembra es un fallo de verdad
+      // (sin_conexion) — bajada_incompleta pasó a ser un
+      // corte parcial autorrecuperable y su aviso corto ya
+      // no dice «La bajada falló» sino «Bajada parcial».
       await LocalDb.instance
-          .setMeta('last_sync_error', 'bajada_incompleta');
+          .setMeta('last_sync_error', 'sin_conexion');
       await LocalDb.instance
           .setMeta('last_sync_error_pierna', 'bajada');
     });

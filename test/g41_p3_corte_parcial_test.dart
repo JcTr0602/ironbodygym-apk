@@ -42,11 +42,14 @@ void main() {
           'Bajada parcial');
     });
 
-    test('presupuesto agotado dice «Sincronización parcial»',
-        () {
+    test('presupuesto agotado cortado en la bajada dice '
+        '«Bajada parcial»; sin pierna, «Sincronización '
+        'parcial»', () {
       expect(
           textoCortoErrorCorrida(
               codigo: 'presupuesto_agotado', pierna: 'bajada'),
+          'Bajada parcial');
+      expect(textoCortoErrorCorrida(codigo: 'presupuesto_agotado'),
           'Sincronización parcial');
     });
 
