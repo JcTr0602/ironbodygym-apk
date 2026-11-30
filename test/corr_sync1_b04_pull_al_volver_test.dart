@@ -10,6 +10,17 @@
 /// con un ciclo en curso devuelve «en curso» sin tocar
 /// nada.
 ///
+/// Re-anclaje (deuda de la suite de entrega,
+/// 2026-11-30): A-9 (G-INT-10, commit 001a2d0, fusión
+/// 947e7ac) reescribió el disparo de la vuelta como UN
+/// unawaited secuencial (await del push y después await
+/// del pull) porque los dos disparos sueltos competían
+/// por el candado del motor y el segundo rebotaba
+/// «en curso». Corr-gint re-ancló B-06 pero no este
+/// contrato; aquí queda fijado al disparo vigente,
+/// conservando la intención de B-04. El contrato del
+/// ayudante y la unidad de la compuerta no cambian.
+///
 /// Cobertura: contrato de fuente sobre main.dart (la
 /// pieza vive en el State de la app: montar el árbol
 /// entero para este gesto es desproporcionado) + unidad
@@ -33,10 +44,28 @@ void main() {
       final i = main.indexOf('Future<void> _alVolverPrimerPlano()');
       expect(i, isNonNegative);
       final cuerpo = main.substring(i, i + 2600);
-      expect(cuerpo, contains('unawaited(_pushSiReclamablesAlVolver());'));
-      expect(cuerpo, contains('unawaited(_pullSiBajadaViejaAlVolver());'),
+      // A-9 (G-INT-10): push y pull ya no son dos
+      // unawaited sueltos — competían por el candado del
+      // motor y el segundo rebotaba «en curso». Hoy es
+      // UN disparo secuencial: se espera el push y
+      // después el pull. La intención de B-04 se
+      // conserva: la vuelta empuja lo reclamable Y baja,
+      // en ese orden.
+      expect(cuerpo, contains('await _pushSiReclamablesAlVolver();'),
+          reason: 'la vuelta ya no empuja lo reclamable');
+      expect(cuerpo, contains('await _pullSiBajadaViejaAlVolver();'),
           reason: 'la vuelta ya no baja: volvió el defecto '
               'B-04');
+      expect(
+          cuerpo.indexOf('await _pushSiReclamablesAlVolver();') <
+              cuerpo.indexOf('await _pullSiBajadaViejaAlVolver();'),
+          isTrue,
+          reason: 'el orden del disparo es push primero, '
+              'pull después (A-9)');
+      expect(cuerpo,
+          isNot(contains('unawaited(_pushSiReclamablesAlVolver());')));
+      expect(cuerpo,
+          isNot(contains('unawaited(_pullSiBajadaViejaAlVolver());')));
     });
 
     test('el ayudante juzga con ultimaBajadaReal y la '
