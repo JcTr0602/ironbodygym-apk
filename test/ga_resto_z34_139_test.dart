@@ -244,18 +244,25 @@ void main() {
       'no se pinta como guardada', (tester) async {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
-    // Día futuro (no domingo) del mes en curso con excepción.
+    // Día futuro (no domingo) con excepción. Endurecido
+    // contra el fin de mes (deuda de la suite de
+    // entrega, 2026-11-30): la búsqueda ya no se ata al
+    // mes en curso — el último día del mes no existe tal
+    // día y el test caía por su propia preparación. Si
+    // el mes en curso se agota, salta al siguiente; en
+    // 27 días siempre hay un día futuro no-domingo.
     final hoy = ahoraHabana();
     DateTime? fecha;
     for (var i = 1; i <= 27; i++) {
       final d = DateTime(hoy.year, hoy.month, hoy.day + i);
-      if (d.month == hoy.month && d.weekday != 7) {
+      if (d.weekday != 7) {
         fecha = d;
         break;
       }
     }
     expect(fecha, isNotNull,
-        reason: 'sin día futuro válido en el mes en curso');
+        reason: 'sin día futuro válido en los próximos '
+            '27 días');
     final f = fecha!;
     final iso = '${f.year.toString().padLeft(4, '0')}-'
         '${f.month.toString().padLeft(2, '0')}-'
@@ -274,6 +281,17 @@ void main() {
     await tester.pumpWidget(const MaterialApp(
         home: CalendarioTurnosScreen()));
     await jornadaDrenar(tester, vueltas: 10);
+    // Si el día cayó en un mes posterior (fin de mes),
+    // se avanza el calendario hasta su mes: la pantalla
+    // abre en el mes en curso y su rejilla solo pinta
+    // el mes mostrado.
+    final mesesSaltar =
+        (f.year - hoy.year) * 12 + (f.month - hoy.month);
+    for (var m = 0; m < mesesSaltar; m++) {
+      await tester
+          .tap(find.byIcon(Icons.chevron_right_rounded));
+      await jornadaDrenar(tester, vueltas: 4);
+    }
     // Abrir el día con excepción.
     await jornadaEsperar(
         tester, find.widgetWithText(InkWell, '${f.day}'));
