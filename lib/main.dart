@@ -492,6 +492,10 @@ Future<void> _seguirArranque() async {
           .desvincularSesion()
           .timeout(const Duration(seconds: 4));
     } catch (_) {}
+    // G-INT-08: el gobierno nativo de avisos (el «suena»
+    // por familia) se resetea al salir: el de la cuenta
+    // que sale no lo hereda la siguiente en este aparato.
+    await PushNativa.resetearGobierno();
   };
   // 23/25: programar avisos de recordatorios de hoy (sin sesión
   // no hace nada; tras cada sync se reprograma con lista fresca).

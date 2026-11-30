@@ -199,12 +199,15 @@ class MainActivity : FlutterActivity() {
                 "marcarPushVista" -> {
                     val tipo = call.argument<String>("tipo")
                     val id = call.argument<String>("id")
+                    // G-INT-08: la marca guarda la revisión
+                    // vista; sin ella el servicio no puede
+                    // distinguir una revisión nueva de la
+                    // ya enseñada.
+                    val revision =
+                        call.argument<String>("revision") ?: ""
                     if (tipo != null && id != null) {
-                        RegistroPushVistos.marcar(
-                            this,
-                            RegistroPushVistos
-                                .claveVistaDeEntidad(tipo, id)
-                        )
+                        RegistroPushVistos.marcarVista(
+                            this, tipo, id, revision)
                     }
                     result.success(true)
                 }

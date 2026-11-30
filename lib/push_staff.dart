@@ -81,50 +81,58 @@ class PushNativa {
     }
   }
 
-  /// Vuelca el «suena» de una familia al gobierno
-  /// nativo (en Gestión, la familia «staff»).
-  static Future<void> fijarSuenaFamilia(
-      String familia, bool suena) async {
+  /// Marca una entidad como vista en la app CON la
+  /// revisión que se enseñó: el servicio de FCM no
+  /// repintará esa revisión ni una más vieja; una
+  /// revisión NUEVA sí se pinta (es contenido nuevo).
+  /// G-INT-08: sin la revisión, la marca bloqueaba
+  /// cualquier revisión posterior durante todo el TTL.
+  static Future<void> marcarPushVistaDeEntidad(
+      String tipo, String id, {String? revision}) async {
     try {
-      await _canal.invokeMethod(
-          'fijarSuenaFamilia', {'familia': familia, 'suena': suena});
+      await _canal.invokeMethod('marcarPushVista', {
+        'tipo': tipo,
+        'id': id,
+        if (revision != null) 'revision': revision,
+      });
     } catch (_) {}
   }
 
-  /// ¿El push ya entregó ESTA clave exacta
-  /// (<tipo>_<id>_rev_<revision>)?
-  static Future<bool> pushYaEntregado(String clave) async {
+  /// ¿El push ya entregó ALGUNA revisión de esta
+  /// entidad (o su marca de vista)? G-INT-08: el canal
+  /// ya lo exponía (pushEntregadoDeEntidad) y Dart no
+  /// tenía wrapper: la bandeja lo usa para no enseñar
+  /// dos veces el mismo aviso.
+  static Future<bool> pushEntregadoDeEntidad(
+      String tipo, String id) async {
     try {
-      final r = await _canal
-          .invokeMethod('pushYaEntregado', {'clave': clave});
+      final r = await _canal.invokeMethod(
+          'pushEntregadoDeEntidad', {'tipo': tipo, 'id': id});
       return r == true;
     } catch (_) {
       return false;
     }
   }
 
-  /// Marca una entidad como vista en la app: el
-  /// servicio de FCM no la repintará (una revisión nueva
-  /// sí se pinta: es contenido nuevo).
-  static Future<void> marcarPushVistaDeEntidad(
-      String tipo, String id) async {
+  /// Resetea el gobierno nativo de avisos (el «suena»
+  /// por familia): lo invoca el cierre de sesión para
+  /// que el gobierno de la cuenta que sale no herede a
+  /// la siguiente (G-INT-08: el canal lo exponía y el
+  /// logout nunca lo llamaba).
+  static Future<void> resetearGobierno() async {
     try {
-      await _canal.invokeMethod(
-          'marcarPushVista', {'tipo': tipo, 'id': id});
+      await _canal.invokeMethod('resetearGobierno');
     } catch (_) {}
   }
 
-  /// La ruta del push que abrió la app (se consume una
-  /// vez en el nativo: leerla la borra).
-  static Future<String?> rutaNotificacionPendiente() async {
-    try {
-      final r = await _canal.invokeMethod('rutaNotificacionPendiente');
-      final s = r?.toString() ?? '';
-      return s.isEmpty ? null : s;
-    } catch (_) {
-      return null;
-    }
-  }
+  // G-INT-08: retirados los wrappers SIN consumidor —
+  // pushYaEntregado, fijarSuenaFamilia y
+  // rutaNotificacionPendiente no tenían ningún llamador
+  // fuera de esta clase (la deduplicación exacta vive
+  // dentro del servicio nativo y el «suena» nace con su
+  // defecto). Los métodos del canal nativo se conservan
+  // (espejo de Clientes): si una pantalla los necesita,
+  // el wrapper vuelve en una línea.
 }
 
 /// Una llamada RPC inyectable (tests): por defecto, la

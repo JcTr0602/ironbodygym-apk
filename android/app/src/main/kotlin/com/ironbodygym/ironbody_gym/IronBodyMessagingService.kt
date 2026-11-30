@@ -52,7 +52,8 @@ class IronBodyMessagingService : FirebaseMessagingService() {
             if (RegistroPushVistos.yaEntregado(this, claveExacta)) {
                 return
             }
-            if (RegistroPushVistos.entidadVista(this, tipo, id)) {
+            if (RegistroPushVistos.entidadVista(
+                    this, tipo, id, revision)) {
                 return
             }
             // F1: la familia del push del staff callada

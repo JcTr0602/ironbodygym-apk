@@ -155,10 +155,12 @@ object AperturaPush {
 /// purga en la misma escritura; claves
 /// <tipo>_<id>_rev_<revision> (la misma forma que la
 /// idempotency_key del servidor) y marca de vista por
-/// entidad <tipo>_<id>_rev_visto.
+/// entidad con la REVISIÓN vista (G-INT-08: una revisión
+/// más nueva que la vista sí se pinta).
 object RegistroPushVistos {
     private const val PREFS = "ironbody_push_vistos"
     private const val CLAVE_MAPA = "mapa"
+    private const val CLAVE_VISTAS = "vistas"
     private const val TTL_MS = 14L * 24 * 60 * 60 * 1000
 
     private fun prefs(context: Context) =
@@ -227,15 +229,79 @@ object RegistroPushVistos {
     }
 
     /// ¿La entidad tiene su marca de VISTA (la app ya la
-    /// enseñó en su bandeja)? Una revisión NUEVA de una
-    /// entidad ya entregada por push SÍ se pinta
-    /// (contenido nuevo); la ya vista, no.
+    /// enseñó en su bandeja) y la revisión entrante NO es
+    /// más nueva que la vista? Una revisión NUEVA de una
+    /// entidad ya vista SÍ se pinta (contenido nuevo); la
+    /// ya vista o una más vieja, no.
+    /// G-INT-08: la marca guarda la REVISIÓN vista — antes
+    /// era un sello sin revisión y bloqueaba cualquier
+    /// revisión posterior durante todo el TTL, contra el
+    /// diseño declarado de este mismo registro.
     @Synchronized
     fun entidadVista(
         context: Context,
         tipo: String,
         id: String,
-    ): Boolean = yaEntregado(context, claveVistaDeEntidad(tipo, id))
+        revisionEntrante: String,
+    ): Boolean {
+        val vistas = leerVistas(context)
+        val entrada = vistas.optJSONObject("$tipo|$id")
+            ?: return false
+        val ts = entrada.optLong("ts", 0L)
+        if (System.currentTimeMillis() - ts > TTL_MS) return false
+        return revisionBloqueada(
+            entrada.optString("rev", ""), revisionEntrante)
+    }
+
+    /// La decisión pura de la marca de vista: la entrante
+    /// queda bloqueada si no es demostrablemente más
+    /// nueva que la vista (numéricamente menor o igual, la
+    /// misma sin números, o sin revisión que la acredite
+    /// como nueva). Testeable en JVM, sin Context.
+    fun revisionBloqueada(vista: String, entrante: String): Boolean {
+        if (entrante.isEmpty()) return true
+        val v = vista.toLongOrNull()
+        val e = entrante.toLongOrNull()
+        if (v != null && e != null) return e <= v
+        return entrante == vista
+    }
+
+    /// Escribe la marca de vista de una entidad con la
+    /// revisión que la app enseñó (la purga por TTL va en
+    /// la misma escritura, como en marcar).
+    @Synchronized
+    fun marcarVista(
+        context: Context,
+        tipo: String,
+        id: String,
+        revision: String,
+    ) {
+        val ahora = System.currentTimeMillis()
+        val vistas = leerVistas(context)
+        val claves = vistas.keys()
+        val viejas = mutableListOf<String>()
+        while (claves.hasNext()) {
+            val k = claves.next()
+            val ts = vistas.optJSONObject(k)?.optLong("ts", 0L) ?: 0L
+            if (ahora - ts > TTL_MS) viejas.add(k)
+        }
+        for (k in viejas) vistas.remove(k)
+        vistas.put("$tipo|$id", JSONObject()
+            .put("rev", revision)
+            .put("ts", ahora))
+        prefs(context).edit()
+            .putString(CLAVE_VISTAS, vistas.toString()).apply()
+    }
+
+    private fun leerVistas(context: Context): JSONObject {
+        val crudo = prefs(context).getString(CLAVE_VISTAS, null)
+            ?: return JSONObject()
+        return try {
+            JSONObject(crudo)
+        } catch (e: Exception) {
+            JSONObject()
+        }
+    }
 
     /// La marca de «esta entidad ya se vio en la app»:
     /// la escribe Dart y la lee el servicio de FCM.
