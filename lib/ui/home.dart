@@ -72,6 +72,7 @@ import 'pilar_negocio.dart';
 import 'pilar_tienda.dart';
 import 'primitivas.dart';
 import 'por_decidir.dart';
+import 'recogida.dart';
 import 'salud_sync_screen.dart';
 import 'hub_turnos.dart';
 import 'indice_secciones.dart';
@@ -1730,6 +1731,9 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.29 (Oleada 5, FB-12): el buzón, también en
       // segundo pase y solo del dueño.
       if (_auth.isOwner) unawaited(_cargarBuzonDueno());
+      // 1.41 (pieza 7): la foto de recogidas del panel
+      // «El dinero», en el mismo segundo pase.
+      if (_auth.isOwner) unawaited(_cargarRecogidasPanel());
       // v1.19 (bandeja): visibilidad y badge en segundo pase (la
       // lectura del espejo no bloquea el pintado del home).
     } catch (e) {
@@ -1840,6 +1844,42 @@ class _HomeScreenState extends State<HomeScreen>
   /// con la regla de la bandeja: un fallo de lectura
   /// conserva el conteo anterior de ESA fuente, nunca
   /// lo pone a 0 (ocultaría pendientes reales).
+  /// 1.41 (pieza 7): carga la foto de recogidas del
+  /// panel «El dinero» con las MISMAS fuentes del
+  /// selector de recogida y de «Pendiente a recoger»:
+  /// el «en mano por entregar» es el pendiente neto
+  /// C1 del selector (pendienteDeltaC1 vía
+  /// cargarOpcionesRecogida; el USD, pendienteEntregaUsd)
+  /// y el «recogido sin aplicar» es la fórmula visible
+  /// de recogida.dart. Solo lectura: ni una fórmula de
+  /// dinero se toca. Fail-silent: un fallo conserva la
+  /// foto anterior, como el Buzón.
+  Future<void> _cargarRecogidasPanel() async {
+    final gen = ++_recogidasGen;
+    try {
+      final opciones = await cargarOpcionesRecogida();
+      final sinCup = await recogidoSinAplicarPorEntrenador();
+      final sinUsd =
+          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      final pendUsd = <int, double>{};
+      for (final o in opciones) {
+        final u = await pendienteEntregaUsd(o.telegramId);
+        if (u > 0.01) pendUsd[o.telegramId] = u;
+      }
+      if (!mounted || gen != _recogidasGen) return;
+      setState(() {
+        _recogidasPanel = filasRecogidasPanel(
+          opciones: opciones,
+          pendienteUsdPorTid: pendUsd,
+          sinAplicarCup: sinCup,
+          sinAplicarUsd: sinUsd,
+        );
+      });
+    } catch (_) {
+      // Fail-silent: se conserva la foto anterior.
+    }
+  }
+
   Future<void> _cargarBuzonDueno() async {
     final gen = ++_buzonGen;
     var reservas = _buzon.reservas;
@@ -3610,6 +3650,24 @@ class _HomeScreenState extends State<HomeScreen>
   /// titular.)
   int _bandejaConteoAccion = 0;
 
+  /// 1.41 (pieza 7): la foto de recogidas del panel
+  /// «El dinero» — por entrenador, su «en mano por
+  /// entregar» y su «recogido sin aplicar», por
+  /// moneda (filasRecogidasPanel). La carga un segundo
+  /// pase del dueño (_cargarRecogidasPanel), como el
+  /// Buzón: no bloquea el pintado.
+  List<
+      ({
+        int telegramId,
+        String nombre,
+        double enManoCup,
+        double enManoUsd,
+        double sinAplicarCup,
+        double sinAplicarUsd
+      })> _recogidasPanel = const [];
+  int _recogidasGen = 0;
+  bool _recogidaPanelEnCurso = false;
+
   /// E3-G (G-A): los rótulos NUMERADOS de zona («1 ·
   /// El dinero de hoy» / «2 · Requiere tu acción» /
   /// «3 · Tu mes») se jubilan con la organización que
@@ -3660,7 +3718,13 @@ class _HomeScreenState extends State<HomeScreen>
       _pagaronMes == 0 &&
       _pagoEntrenadoresNeto <= 0 &&
       !_pagaronMesSinLeer &&
-      !_pagoEntrenadoresNetoSinLeer;
+      !_pagoEntrenadoresNetoSinLeer &&
+      // 1.41 (pieza 7): un «recogido sin aplicar» sin
+      // más cifras también es contenido del panel — la
+      // recogida anticipada nunca queda invisible tras
+      // el piso 0 del pendiente.
+      !_recogidasPanel.any((f) =>
+          f.sinAplicarCup > 0.01 || f.sinAplicarUsd > 0.01);
 
   /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
   /// el BLOQUE DINERO del dueño — UNA banda ancha
@@ -3778,9 +3842,126 @@ class _HomeScreenState extends State<HomeScreen>
                 alTocar: () => _ir(const NominaScreen()),
               ),
           ],
+          // 1.41 (pieza 7): la zona de recogidas cierra
+          // la banda — la puerta «Registrar recogida» y
+          // la posición de efectivo por entrenador, en
+          // la vista principal.
+          const SizedBox(height: AppEspacio.sm),
+          Divider(
+              height: 1,
+              color: Colors.white.withValues(alpha: 0.12)),
+          const SizedBox(height: AppEspacio.sm),
+          _zonaRecogidas(),
         ],
       ),
     );
+  }
+
+  /// 1.41 (pieza 7, pedido de Jc 2026-11-30): la zona
+  /// de RECOGIDAS del panel «El dinero» — el botón
+  /// «Registrar recogida» abre el MISMO flujo
+  /// compartido de Caja (registrarRecogidaDesdeRoster:
+  /// entrenador, monto, moneda CUP/USD, anulable
+  /// desde su pantalla), sin salir del Mostrador. Y
+  /// la posición de efectivo por entrenador se lee en
+  /// dos cifras: lo que aún tiene en mano por
+  /// entregar y lo recogido sin aplicar, por moneda,
+  /// con el total de lo recogido sin aplicar. Solo
+  /// aparecen los entrenadores con alguna cifra (la
+  /// regla de la casa: filas en cero no aparecen) y
+  /// cada cifra en cero dentro de su línea tampoco se
+  /// dice — nada más que esas dos cifras por
+  /// entrenador.
+  Widget _zonaRecogidas() {
+    final estiloNombre = AppTexto.cuerpo.copyWith(
+        fontWeight: FontWeight.w600, color: Colors.white);
+    final estiloDetalle = AppTexto.metadato
+        .copyWith(color: AppColores.fantasmaBarra);
+    String linea(double enMano, double sinAplicar, String moneda) {
+      return [
+        if (enMano > 0.01)
+          'en mano ${fmtMonto(enMano)} $moneda',
+        if (sinAplicar > 0.01)
+          'recogido sin aplicar ${fmtMonto(sinAplicar)} $moneda',
+      ].join(' · ');
+    }
+
+    var totalSinCup = 0.0;
+    var totalSinUsd = 0.0;
+    for (final f in _recogidasPanel) {
+      totalSinCup += f.sinAplicarCup;
+      totalSinUsd += f.sinAplicarUsd;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('RECOGIDAS',
+            style: AppTexto.metadato.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+              color: AppColores.fantasmaBarra,
+            )),
+        for (final f in _recogidasPanel) ...[
+          const SizedBox(height: AppEspacio.sm),
+          Text(f.nombre, style: estiloNombre),
+          if (linea(f.enManoCup, f.sinAplicarCup, 'CUP')
+              .isNotEmpty)
+            Text(linea(f.enManoCup, f.sinAplicarCup, 'CUP'),
+                style: estiloDetalle),
+          if (linea(f.enManoUsd, f.sinAplicarUsd, 'USD')
+              .isNotEmpty)
+            Text(linea(f.enManoUsd, f.sinAplicarUsd, 'USD'),
+                style: estiloDetalle),
+        ],
+        if (totalSinCup > 0.01 || totalSinUsd > 0.01) ...[
+          const SizedBox(height: AppEspacio.sm),
+          Text('Total recogido sin aplicar', style: estiloNombre),
+          Text(
+              [
+                if (totalSinCup > 0.01)
+                  '${fmtMonto(totalSinCup)} CUP',
+                if (totalSinUsd > 0.01)
+                  '${fmtMonto(totalSinUsd)} USD',
+              ].join(' · '),
+              style: estiloDetalle),
+        ],
+        const SizedBox(height: AppEspacio.md),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            key: const ValueKey('hoy-registrar-recogida'),
+            // Sobre la banda grafito el botón se declara
+            // en su voz clara, como el «Mi nómina» de la
+            // banda del entrenador.
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(
+                  color: AppColores.fantasmaBarra),
+            ),
+            icon: const Icon(Icons.handshake_rounded, size: 18),
+            label: const Text('Registrar recogida'),
+            onPressed: _registrarRecogidaPanel,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 1.41 (pieza 7): la puerta del panel — corre el
+  /// flujo compartido y, si la recogida quedó
+  /// registrada, recarga la principal (el dinero se
+  /// mueve en el acto, como al liquidar desde la
+  /// bandeja). El candado anti-doble-toque es el de
+  /// las demás puertas de la casa.
+  Future<void> _registrarRecogidaPanel() async {
+    if (_recogidaPanelEnCurso) return;
+    _recogidaPanelEnCurso = true;
+    try {
+      final ok = await registrarRecogidaDesdeRoster(context);
+      if (ok && mounted) await _cargar(forceRefresh: true);
+    } finally {
+      _recogidaPanelEnCurso = false;
+    }
   }
 
   /// La cifra protagonista de la banda de dinero:
@@ -5431,6 +5612,56 @@ int conteoTitularEspera({
   return bandejaAccion +
       buzon +
       (muestraAlertas ? vencenHoy + cumpleHoy : 0);
+}
+
+/// 1.41 (pieza 7, PURO): las filas de la zona de
+/// recogidas del panel «El dinero» — cruza el roster
+/// de la recogida (nombre + «en mano» CUP, el
+/// pendiente neto C1 del selector) con su «en mano»
+/// USD y su «recogido sin aplicar» de cada moneda, y
+/// deja SOLO a quien tiene alguna cifra (> 0,01):
+/// las filas en cero no aparecen (regla de la casa).
+List<
+    ({
+      int telegramId,
+      String nombre,
+      double enManoCup,
+      double enManoUsd,
+      double sinAplicarCup,
+      double sinAplicarUsd
+    })> filasRecogidasPanel({
+  required List<({int telegramId, String nombre, double pendiente})>
+      opciones,
+  required Map<int, double> pendienteUsdPorTid,
+  required Map<int, double> sinAplicarCup,
+  required Map<int, double> sinAplicarUsd,
+}) {
+  final out = <
+      ({
+        int telegramId,
+        String nombre,
+        double enManoCup,
+        double enManoUsd,
+        double sinAplicarCup,
+        double sinAplicarUsd
+      })>[];
+  for (final o in opciones) {
+    final f = (
+      telegramId: o.telegramId,
+      nombre: o.nombre,
+      enManoCup: o.pendiente,
+      enManoUsd: pendienteUsdPorTid[o.telegramId] ?? 0,
+      sinAplicarCup: sinAplicarCup[o.telegramId] ?? 0,
+      sinAplicarUsd: sinAplicarUsd[o.telegramId] ?? 0,
+    );
+    if (f.enManoCup > 0.01 ||
+        f.enManoUsd > 0.01 ||
+        f.sinAplicarCup > 0.01 ||
+        f.sinAplicarUsd > 0.01) {
+      out.add(f);
+    }
+  }
+  return out;
 }
 
 /// 1.41 (pieza 2, PURO): parte la línea de contexto
