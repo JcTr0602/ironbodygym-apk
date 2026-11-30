@@ -96,7 +96,9 @@ class IronBodyMessagingService : FirebaseMessagingService() {
         val pi = AperturaPush.pendingIntent(this, idBandeja, ruta)
         val notif = NotificationCompat
             .Builder(this, CanalesStaff.canalPara(urgente))
-            .setSmallIcon(R.mipmap.ic_launcher)
+            // G-INT-17: silueta monocroma de notificación
+            // (el mipmap a color no vale como small icon).
+            .setSmallIcon(R.drawable.ic_notificacion)
             .setColor(CanalesStaff.COLOR_MARCA)
             .setContentTitle(titulo)
             .setContentText(cuerpo)

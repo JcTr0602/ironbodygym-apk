@@ -67,7 +67,9 @@ class RecordatorioReceiver : BroadcastReceiver() {
             null
         }
         val noti = NotificationCompat.Builder(context, canalId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            // G-INT-17: silueta monocroma de notificación
+            // (el mipmap a color no vale como small icon).
+            .setSmallIcon(R.drawable.ic_notificacion)
             .setContentTitle(titulo)
             .setContentText(texto)
             .setPriority(
