@@ -59,6 +59,15 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   // (136-802) triestado de carga con EstadoError y reintento.
   String? _errorCarga;
   String _pref = '';
+  // 1.41 (G41): mes elegido en el selector ('' = el mes en
+  // curso). Toda la carga ya colgaba del pref; solo
+  // faltaba poder pedir otro mes.
+  String _prefSel = '';
+
+  /// Viendo un mes pasado: solo lectura (sin pedir
+  /// adelanto ni avisos del presente).
+  bool get _soloLectura =>
+      _pref.isNotEmpty && _pref != NominaCalc.prefMesActual();
   int _clientesPagados = 0;
   int _tarifa = 150;
 
@@ -76,6 +85,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     double deudaEntrante,
     double? neto
   })? _impFotoMes;
+
+  /// 1.41 (G41): el mes mostrado está liquidado (hay
+  /// snapshot de liquidación, traiga o no importes): es la
+  /// señal del sello «LIQUIDACIÓN CONGELADA». Las CIFRAS
+  /// siguen mandando por _impFotoMes (regla N-5).
+  bool _mesLiquidado = false;
   int _dosis = 0;
   double _comision = 0;
   // #1 (Argón nómina + decisión Jc): el entrenador SÍ ve sus
@@ -237,7 +252,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
 
   Future<void> _cargarDatos(int gen) async {
     setState(() => _cargando = true);
-    final pref = NominaCalc.prefMesActual();
+    // 1.41 (G41): el mes SELECCIONADO (o el en curso).
+    final pref = _prefSel.isNotEmpty
+        ? _prefSel
+        : NominaCalc.prefMesActual();
     // #6 (Argón nómina): refrescar el pre-cálculo antes de
     // componer (igual que la pantalla del dueño).
     // 1.39 (Argón M5-02, BLOQUEANTE): por la vía SEGURA —
@@ -489,9 +507,11 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       double deudaEntrante,
       double? neto
     })? impFotoMes;
+    var mesLiquidado = false;
     try {
       final snapMes = await AdelantosService.instance
           .snapshotNomina(pref, entrenadorId: miId, telegramId: tid);
+      mesLiquidado = snapMes != null;
       impFotoMes =
           AdelantosService.importesDeFotoLiquidacion(snapMes);
     } catch (_) {}
@@ -500,6 +520,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
     setState(() {
       _miId = miId;
       _impFotoMes = impFotoMes;
+      _mesLiquidado = mesLiquidado;
       _porConfirmar = porConfirmar;
       _ultimaConfirmada = ultimaConfirmada;
       _pref = pref;
@@ -815,39 +836,63 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         },
       );
     }
+    // 1.41 (G41): totales del mes para el subtítulo del
+    // pliegue «Mis ventas».
+    final tVentas = totalesVentasMesPorTipo(_ventas, _pref);
     return FadeEntrada(
       child: RefrescoIron(
         onRefresh: _cargar,
         child: ListView(
           padding: const EdgeInsets.all(AppEspacio.lg),
           children: [
+            // 1.41 (G41, FR-10): selector de mes — el
+            // entrenador también puede mirar sus meses
+            // pasados (en solo lectura).
+            SelectorMes(
+              pref: _pref.isEmpty
+                  ? NominaCalc.prefMesActual()
+                  : _pref,
+              prefMaximo: NominaCalc.prefMesActual(),
+              onCambio: (nuevo) {
+                setState(() => _prefSel = nuevo);
+                _cargar();
+              },
+            ),
+            const SizedBox(height: AppEspacio.md),
             // B3: sello obligatorio, en cabecera.
+            // 1.41 (G41, FR-11): el sello es DINÁMICO — con
+            // el mes liquidado dice que la cifra está
+            // CONGELADA (verde); si no, la vista previa en
+            // vivo de siempre. Antes la banda naranja era
+            // permanente y la tarjeta repetía «Mes
+            // liquidado…» en prosa: ahora el estado se dice
+            // UNA vez, aquí.
             // 1.38 (DES-NE-02): la línea de frescura de sync
-            // SALE de esta banda — el estado de sincronización
-            // se dice UNA sola vez por pantalla, en el marco
-            // (regla 6 de Jc); aquí se repetía en prosa bajo el
-            // sello («Última sincronización con el gym: …»).
-            // El texto de frescura se conserva donde sí es
-            // contenido: el recibo que el entrenador reenvía
-            // (_recibo), no la cabecera permanente.
-            Container(
-              padding: const EdgeInsets.all(AppEspacio.md),
-              decoration: BoxDecoration(
-                color: AppColores.naranja.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    kSelloVistaPreviaNomina,
-                    style: AppTexto.cuerpo.copyWith(
-                        fontWeight: FontWeight.w700),
-                  ),
-                  // N-11 (1.22): fuera el texto obsoleto «Sin
-                  // bonos… no entran en esta vista previa»: los
-                  // bonos SÍ entran en el resumen desde la 1.19.
-                ],
+            // sigue fuera — el estado de sincronización se
+            // dice una sola vez por pantalla, en el marco.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppEspacio.md,
+                    vertical: AppEspacio.sm),
+                decoration: BoxDecoration(
+                  color: (_mesLiquidado
+                          ? AppColores.exito
+                          : AppColores.naranja)
+                      .withValues(alpha: 0.12),
+                  borderRadius:
+                      BorderRadius.circular(AppRadio.md),
+                ),
+                child: Text(
+                  _mesLiquidado
+                      ? 'LIQUIDACIÓN CONGELADA'
+                      : kSelloVistaPreviaNomina,
+                  style: AppTexto.cuerpo.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color:
+                          _mesLiquidado ? AppColores.exito : null),
+                ),
               ),
             ),
             // T22 (1.20): liquidaciones por confirmar y el
@@ -868,7 +913,10 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
             // E3: aviso de horas sin subir (no bloquea nada).
             // 1.36 H-B3 (136-803): el aviso trae su acción
             // («Subir ahora» aquí mismo, sin ir a la cola).
-            if (_horasSinSubir != null &&
+            // 1.41 (G41): solo en el mes en curso — es un
+            // aviso del presente, no del mes que se mira.
+            if (!_soloLectura &&
+                _horasSinSubir != null &&
                 _horasSinSubir! >= kHorasAvisoSinSubir)
               Container(
                 margin: const EdgeInsets.only(top: AppEspacio.md),
@@ -923,27 +971,47 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Vista previa — mes $_pref',
+                  Text('Vista previa — ${_etiquetaMes(_pref)}',
                       style: AppTexto.subtitulo),
-                  // 1.39 (Argón M5-10): con el mes liquidado,
-                  // la tarjeta lo dice: las cifras son las de
-                  // la foto de la liquidación, no un conteo
-                  // vivo que pueda moverse después.
-                  if (_impFotoMes != null)
-                    Padding(
-                      padding:
-                          const EdgeInsets.only(top: AppEspacio.xs),
-                      child: Text(
-                        'Mes liquidado: las cifras son las de la liquidación.',
-                        style: AppTexto.cuerpo
-                            .copyWith(color: AppColores.exito),
-                      ),
-                    ),
+                  // 1.39 (Argón M5-10) → 1.41 (G41): con el
+                  // mes liquidado las cifras son las de la
+                  // foto — eso ya lo dice el sello dinámico
+                  // de la cabecera («LIQUIDACIÓN
+                  // CONGELADA»), una sola vez por pantalla;
+                  // la línea en prosa que vivía aquí sale.
                   const SizedBox(height: AppEspacio.sm),
                   // 1.36 H-B3 (136-803): la vista previa
                   // lleva el sufijo CUP en sus importes,
                   // como el resto de la pantalla.
                   _linea('Base', '${fmtMonto(_base)} CUP'),
+                  // 1.41 (G41, A4): «Cómo se calcula tu
+                  // base» va PLEGADA tras la fila de la base,
+                  // dentro de esta misma tarjeta (su tarjeta
+                  // propia desaparece). El texto explicativo
+                  // es el de siempre, sin tocar.
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    title: const Text('Cómo se calcula tu base',
+                        style: AppTexto.cuerpo),
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          // #1 (Argón nómina): sin permiso
+                          // de cifras, el conteo global no
+                          // se muestra (solo el monto base
+                          // propio).
+                          _puedeVerConteo
+                              ? textoBaseNominaExplicada(
+                                  _clientesPagados, _tarifa)
+                              : 'Tu base este mes: '
+                                  '${fmtMonto(_base)} CUP.',
+                          style: AppTexto.cuerpo,
+                        ),
+                      ),
+                    ],
+                  ),
                   // B5 (1.23): las cifras hermanas llevan el
                   // MISMO semántico que en la cara del dueño
                   // (nomina.dart): a favor en exito (vía
@@ -1072,27 +1140,15 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                     'para el mes siguiente.',
                     style: AppTexto.secundario,
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppEspacio.md),
-            // B2: base explicada.
-            Tarjeta(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Cómo se calcula tu base',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: AppEspacio.sm),
-                  Text(
-                    // #1 (Argón nómina): sin permiso de cifras, el
-                    // conteo global no se muestra (solo el monto
-                    // base propio).
-                    _puedeVerConteo
-                        ? textoBaseNominaExplicada(
-                            _clientesPagados, _tarifa)
-                        : 'Tu base este mes: ${fmtMonto(_base)} CUP.',
-                    style: AppTexto.cuerpo,
+                  const SizedBox(height: AppEspacio.md),
+                  // 1.41 (G41, FR-12): el «Recibo» queda
+                  // absorbido como botón al pie de esta
+                  // tarjeta (su tarjeta propia desaparece);
+                  // el texto del recibo NO cambia.
+                  BotonSecundario(
+                    texto: 'Copiar recibo',
+                    icono: Icons.copy_rounded,
+                    onPressed: _copiarRecibo,
                   ),
                 ],
               ),
@@ -1192,49 +1248,52 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                         _chipSolicitud(s),
                       ),
                   ],
-                  const SizedBox(height: AppEspacio.md),
-                  BotonPrimario(
-                    texto: 'Pedir adelanto',
-                    icono: Icons.request_page_rounded,
-                    // 1.36 H-B3 (136-803): el botón enseña
-                    // el envío en curso (cargando), no solo
-                    // se deshabilita en silencio.
-                    cargando: _pidiendo,
-                    onPressed: _pidiendo ? null : _pedirAdelanto,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppEspacio.md),
-            // B5: recibo exportable (mismo sello dentro).
-            Tarjeta(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Recibo', style: AppTexto.subtitulo),
-                  const SizedBox(height: AppEspacio.sm),
-                  const Text(
-                    'El recibo lleva el mismo sello de vista previa '
-                    'y la fecha de la última sincronización.',
-                    style: AppTexto.secundario,
-                  ),
-                  const SizedBox(height: AppEspacio.sm),
-                  BotonSecundario(
-                    texto: 'Copiar recibo',
-                    icono: Icons.copy_rounded,
-                    onPressed: _copiarRecibo,
-                  ),
+                  // 1.41 (G41): en un mes pasado (solo
+                  // lectura) no se pide adelanto: el pedido
+                  // nace contra el presente.
+                  if (!_soloLectura) ...[
+                    const SizedBox(height: AppEspacio.md),
+                    BotonPrimario(
+                      texto: 'Pedir adelanto',
+                      icono: Icons.request_page_rounded,
+                      // 1.36 H-B3 (136-803): el botón enseña
+                      // el envío en curso (cargando), no solo
+                      // se deshabilita en silencio.
+                      cargando: _pidiendo,
+                      onPressed: _pidiendo ? null : _pedirAdelanto,
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: AppEspacio.md),
             // C5: historial de mis ventas.
+            // 1.41 (G41, FR-12): «Mis ventas» se pliega —
+            // su resumen (total del mes + comisión) vive
+            // en el subtítulo del pliegue y el detalle se
+            // abre a demanda.
             Tarjeta(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: EdgeInsets.zero,
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(
+                    horizontal: AppEspacio.lg),
+                childrenPadding: const EdgeInsets.fromLTRB(
+                    AppEspacio.lg, 0, AppEspacio.lg, AppEspacio.lg),
+                title: const Text('Mis ventas',
+                    style: AppTexto.subtitulo),
+                subtitle: Text(
+                  '${fmtMonto(tVentas.dosis + tVentas.suplementos)} '
+                  'CUP en ventas · comisión '
+                  '${fmtMonto(_comisionVista)} CUP',
+                  style: AppTexto.secundario,
+                ),
                 children: [
-                  const Text('Mis ventas', style: AppTexto.subtitulo),
-                  const SizedBox(height: AppEspacio.sm),
+                  // La Column interior conserva la
+                  // alineación a la izquierda del contenido
+                  // tal como vivía en la tarjeta plana.
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                   // 1.25 T79: el total del mes por tipo en
                   // tarjetas, antes de la lista — cuánto
                   // vendí de cada cosa sin sumar de cabeza.
@@ -1324,6 +1383,8 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                         style: AppTexto.cuerpo,
                       ),
                   ],
+                    ],
+                  ),
                 ],
               ),
             ),

@@ -43,6 +43,26 @@ void main() {
     await jornadaSesionDueno(tester);
     final mes = hoyHabanaIso().substring(0, 7);
     await tester.runAsync(() async {
+      // 1.41 (G41): el resumen de bonos vive en el acordeón
+      // de cada entrenador, y la tarjeta con su acordeón
+      // exige la persona: se siembra usuarios_apk como en
+      // el test hermano de adelantos.
+      await LocalDb.instance.setMeta(
+          'usuarios_apk',
+          jsonEncode([
+            {
+              'id': 'duany',
+              'username': 'duany',
+              'nombre': 'Duany',
+              'telegram_id': 969869611,
+            },
+            {
+              'id': 'gabriel',
+              'username': 'gabriel',
+              'nombre': 'Gabriel',
+              'telegram_id': _tidGabriel,
+            },
+          ]));
       // Un cliente que pagó el mes (base 150 por entrenador).
       await LocalDb.instance.upsertMirror('pagos', 401, {
         'id': 401,
@@ -108,14 +128,21 @@ void main() {
         reason: 'neto total = 2 × (150 + 500); el bono '
             'rechazado no mueve el dinero');
 
-    // La tarjeta de Bonos vive bajo el pliegue de la lista
-    // perezosa: se baja hasta ella.
-    await tester.scrollUntilVisible(find.text('Bonos del mes'), 200);
+    // 1.41 (G41): la tarjeta global «Bonos del mes»
+    // desapareció — el resumen de bonos vive en el
+    // subtítulo del acordeón «Movimientos y ajustes» de
+    // CADA entrenador: se baja hasta el primer acordeón.
+    await tester.scrollUntilVisible(
+        find.text('Movimientos y ajustes').first, 200);
     await jornadaDrenar(tester);
 
     // 1 · El conteo del resumen: solo el bono que cuenta.
-    expect(find.text('1 bono · +500 CUP'), findsOneWidget,
-        reason: 'el resumen cuenta SOLO el bono válido');
+    // El bono válido es «ambos»: el resumen correcto sale
+    // en los DOS acordeones (uno por entrenador), y en
+    // ninguno entra el rechazado de Gabriel.
+    expect(find.text('1 bono · +500 CUP'), findsNWidgets(2),
+        reason: 'el resumen de cada entrenador cuenta SOLO '
+            'el bono válido');
     expect(find.textContaining('2 bonos'), findsNothing,
         reason: 'el rechazado no entra en el conteo');
   });
@@ -127,6 +154,23 @@ void main() {
     await jornadaSesionDueno(tester);
     final mes = hoyHabanaIso().substring(0, 7);
     await tester.runAsync(() async {
+      // 1.41 (G41): personas sembradas (ver R3-N1 arriba).
+      await LocalDb.instance.setMeta(
+          'usuarios_apk',
+          jsonEncode([
+            {
+              'id': 'duany',
+              'username': 'duany',
+              'nombre': 'Duany',
+              'telegram_id': 969869611,
+            },
+            {
+              'id': 'gabriel',
+              'username': 'gabriel',
+              'nombre': 'Gabriel',
+              'telegram_id': _tidGabriel,
+            },
+          ]));
       final d = await LocalDb.instance.db;
       await d.insert('ops_queue', {
         'op_uuid': 'op-bono-solo-rechazado-r3',
@@ -149,12 +193,17 @@ void main() {
       home: NominaScreen(),
     ));
     await jornadaEsperar(tester, find.text('NETO TOTAL DEL MES'));
-    await tester.scrollUntilVisible(find.text('Bonos del mes'), 200);
+    // 1.41 (G41): el resumen vive en el acordeón de cada
+    // entrenador (ver R3-N1 arriba).
+    await tester.scrollUntilVisible(
+        find.text('Movimientos y ajustes').first, 200);
     await jornadaDrenar(tester);
-    // La fórmula común del cero (antes: «1 bono · +0 CUP»).
+    // La fórmula común del cero (antes: «1 bono · +0 CUP»):
+    // sin bonos que cuenten, el subtítulo de cada acordeón
+    // la usa (el único bono del mes es el rechazado).
     final subtituloBonos = find.descendant(
       of: find.ancestor(
-          of: find.text('Bonos del mes'),
+          of: find.text('Movimientos y ajustes'),
           matching: find.byType(ExpansionTile)),
       matching: find.text('Sin movimientos este mes'),
     );

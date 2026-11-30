@@ -59,10 +59,25 @@ void main() {
     test('el pilar ya no enlaza «Cierre de mes» sobre la nómina', () {
       expect(s.contains("('Cierre de mes', Icons.lock_rounded"), isFalse);
     });
-    test('la nómina embebida y los otros dos enlaces se quedan', () {
+    test('la nómina embebida se queda; los dos enlaces salen '
+        '(G41 A2)', () {
       expect(s.contains('NominaScreen(embebida: true)'), isTrue);
-      expect(s.contains("'Precalculada'"), isTrue);
-      expect(s.contains("'Panel del negocio'"), isTrue);
+      // 1.41 (G41, A2): la fila de enlaces sale de la
+      // pestaña — la Nómina es el hub a pantalla completa.
+      expect(s.contains("'Precalculada'"), isFalse);
+      expect(s.contains("'Panel del negocio'"), isFalse);
+      // Sin orfanar: ambos destinos siguen alcanzables
+      // (Precalculada en Administración y en la Lupa; el
+      // Panel del negocio en Administración y en Home).
+      final admin = _src('lib/ui/admin.dart');
+      expect(admin.contains('NominaPrecalculadaScreen'), isTrue);
+      expect(admin.contains('DashboardScreen'), isTrue);
+      expect(
+          _src('lib/ui/lupa_universal.dart')
+              .contains('NominaPrecalculadaScreen'),
+          isTrue);
+      expect(_src('lib/ui/home.dart').contains('DashboardScreen'),
+          isTrue);
     });
     test('la tarjeta guiada de la pantalla sigue siendo la puerta', () {
       final n = _src('lib/ui/nomina.dart');

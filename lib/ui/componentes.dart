@@ -5327,3 +5327,119 @@ class GraficoBarrasDiarias extends StatelessWidget {
   if (atrasLeve > 0) return (color: AppColores.alerta, tabInicial: 2);
   return (color: AppColores.alerta, tabInicial: 0);
 }
+
+/// 1.41 (G41, reorganización Nómina y Mes): nombre legible
+/// de un prefijo de mes 'YYYY-MM' («noviembre de 2026»).
+/// Si el prefijo no parsea, se devuelve tal cual.
+String nombreMesDePref(String pref) {
+  const meses = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
+    'diciembre',
+  ];
+  final p = pref.split('-');
+  if (p.length != 2) return pref;
+  final m = int.tryParse(p[1]);
+  if (m == null || m < 1 || m > 12) return pref;
+  return '${meses[m - 1]} de ${p[0]}';
+}
+
+/// 1.41 (G41): el selector de mes de la casa — flechas ‹ ›
+/// y toque en el rótulo para teclear el mes (AAAA-MM), el
+/// mismo gesto que ya tenía el Cierre de mes. No deja pasar
+/// de [prefMaximo] (el mes en curso: el futuro no se
+/// consulta). Lo comparten Nómina y Mi Nómina para que la
+/// cabecera de mes sea UNA en toda la sección.
+class SelectorMes extends StatelessWidget {
+  final String pref;
+  final String prefMaximo;
+  final ValueChanged<String> onCambio;
+
+  const SelectorMes({
+    super.key,
+    required this.pref,
+    required this.prefMaximo,
+    required this.onCambio,
+  });
+
+  String _mover(int delta) {
+    final p = pref.split('-');
+    final d = DateTime(int.parse(p[0]), int.parse(p[1]) + delta);
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _elegirDirecto(BuildContext context) async {
+    final ctrl = TextEditingController(text: pref);
+    final elegido = await showDialog<String>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Ir a un mes',
+        contenido: CampoTexto(
+          controller: ctrl,
+          etiqueta: 'Mes (AAAA-MM)',
+          hint: '2026-09',
+          teclado: TextInputType.datetime,
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Ir'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (elegido == null || !context.mounted) return;
+    if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(elegido) ||
+        elegido.compareTo(prefMaximo) > 0) {
+      mostrarSnack(context,
+          'Escribe el mes como AAAA-MM (p. ej. 2026-09) y que '
+          'no sea futuro.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    onCambio(elegido);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nombre = nombreMesDePref(pref);
+    final rotulo = nombre.isEmpty
+        ? nombre
+        : '${nombre[0].toUpperCase()}${nombre.substring(1)}';
+    return Row(
+      children: [
+        IconButton(
+          tooltip: 'Mes anterior',
+          onPressed: () => onCambio(_mover(-1)),
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        Expanded(
+          child: InkWell(
+            onTap: () => _elegirDirecto(context),
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(vertical: AppEspacio.sm),
+              child: Text(
+                rotulo,
+                style: AppTexto.titulo,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Mes siguiente',
+          onPressed: pref.compareTo(prefMaximo) >= 0
+              ? null
+              : () => onCambio(_mover(1)),
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ],
+    );
+  }
+}
