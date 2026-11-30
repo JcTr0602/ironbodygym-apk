@@ -5382,26 +5382,42 @@ Future<List<Map<String, dynamic>>> cumpleanosProximos(
 /// Cada mapa trae '_dia' (día del mes), '_fecha_cumple' (DD/MM),
 /// '_cumple' (edad que cumple) y '_paso' (true si ya pasó este mes).
 /// Ordenados por día del mes.
-Future<List<Map<String, dynamic>>> cumpleanosDelMes() async {
+Future<List<Map<String, dynamic>>> cumpleanosDelMes() {
+  final hoy = ahoraHabana();
+  return cumpleanosDelMesAnio(mes: hoy.month, anio: hoy.year);
+}
+
+/// 1.41 (pieza 1): clientes que cumplen años en un mes y año
+/// DADOS — la misma composición que [cumpleanosDelMes] (mismo
+/// helper de fecha, misma celebración 29-feb → 1-mar, mismo
+/// orden) con el calendario elegido: '_cumple' es la edad que
+/// cumplen ESE año y '_paso' se juzga contra hoy (un mes
+/// pasado entero ya pasó; uno futuro, nada ha pasado; el mes
+/// en curso conserva la regla de siempre, día a día).
+Future<List<Map<String, dynamic>>> cumpleanosDelMesAnio(
+    {required int mes, required int anio}) async {
   final hoy = ahoraHabana();
   final rows = await _activos();
+  final esMesEnCurso = mes == hoy.month && anio == hoy.year;
+  final mesYaPaso =
+      anio < hoy.year || (anio == hoy.year && mes < hoy.month);
   final res = <Map<String, dynamic>>[];
   for (final c in rows) {
     // C-5: mismo helper único que cumpleanosProximos.
     final nac = fechaNacDeFila(c);
     if (nac == null) continue;
-    final celeb = mesDiaCumple(nac.month, nac.day, hoy.year);
+    final celeb = mesDiaCumple(nac.month, nac.day, anio);
     final mesCumple = celeb.mes;
     final dia = celeb.dia;
-    if (mesCumple != hoy.month) continue;
+    if (mesCumple != mes) continue;
     final etiqueta =
-        '${dia.toString().padLeft(2, '0')}/${hoy.month.toString().padLeft(2, '0')}';
+        '${dia.toString().padLeft(2, '0')}/${mes.toString().padLeft(2, '0')}';
     res.add({
       ...c,
       '_dia': dia,
       '_fecha_cumple': etiqueta,
-      '_cumple': hoy.year - nac.year,
-      '_paso': dia < hoy.day,
+      '_cumple': anio - nac.year,
+      '_paso': mesYaPaso || (esMesEnCurso && dia < hoy.day),
     });
   }
   // 1.36 H-C3 (136-1072, GF-111): próximos primero y

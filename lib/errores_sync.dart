@@ -859,6 +859,20 @@ const Set<String> codigosErrorSyncConocidos = {
 /// de una versión anterior?
 bool esCodigoErrorSync(String v) => codigosErrorSyncConocidos.contains(v);
 
+/// 1.41 (pieza 3): ¿el desenlace de la corrida fue un CORTE
+/// PARCIAL autorrecuperable y no un fallo? Son los códigos
+/// en los que la corrida se detuvo a mitad — presupuesto de
+/// tiempo/red agotado o bajada incompleta — con lo ya
+/// bajado APLICADO y el resto siguiendo solo en el próximo
+/// ciclo: nada se perdió y ninguna operación quedó en
+/// error. Presentarlos como «Falló la última
+/// sincronización» en rojo (la captura de campo de Jc del
+/// 2026-11-30: todas sus operaciones «Confirmada» y la
+/// pantalla cabeceando un fallo) es mentir sobre el estado:
+/// su sitio es el ámbar de «parcial», con su frase llana.
+bool esCorteParcialSync(String? codigo) =>
+    codigo == 'bajada_incompleta' || codigo == 'presupuesto_agotado';
+
 /// Frases completas por código: el desenlace ya trae su
 /// sentencia entera (son los textos que el motor fijaba
 /// hasta la 1.32 como mensaje de la rama; la pantalla los
@@ -988,7 +1002,9 @@ String? _hhmmDeIsoHabana(String? iso) {
 /// devuelve una excepción cruda ni re-traduce un mensaje:
 /// del código sale siempre la misma frase, con su pierna
 /// nombrada («La bajada de Clientes y Pagos no se pudo
-/// completar: no hay conexión a internet. · 17:05»).
+/// completar: no hay conexión a internet · 17:05» — 1.41
+/// pieza 3: con hora, la frase pierde su punto final para
+/// que el «·» de la hora no quede suelto tras un punto).
 String textoErrorCorridaPersistido({
   required String codigo,
   String pierna = '',
@@ -1022,7 +1038,12 @@ String textoErrorCorridaPersistido({
     }
   }
   final hhmm = _hhmmDeIsoHabana(horaIso);
-  return hhmm == null ? base : '$base · $hhmm';
+  if (hhmm == null) return base;
+  // 1.41 (pieza 3): fuera el «·» suelto — la frase ya cierra
+  // con su punto; al colgarle la hora, el punto sobra y el
+  // separador queda pegado a la última palabra.
+  final sinPunto = base.endsWith('.') ? base.substring(0, base.length - 1) : base;
+  return '$sinPunto · $hhmm';
 }
 
 /// 1.33: la frase CORTA del error persistido, para la
@@ -1035,6 +1056,13 @@ String textoCortoErrorCorrida({
 }) {
   if (codigo == 'sesion_invalida' || codigo == 'sesion_caducada') {
     return 'Sesión no válida';
+  }
+  // 1.41 (pieza 3): el corte parcial tampoco es «falló» en
+  // la forma corta de la píldora: es parcial, y se dice.
+  if (esCorteParcialSync(codigo)) {
+    return (pierna == 'bajada' || pierna == 'incidencias')
+        ? 'Bajada parcial'
+        : 'Sincronización parcial';
   }
   switch (pierna) {
     case 'subida':

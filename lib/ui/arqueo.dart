@@ -1092,56 +1092,25 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                                 ),
                                 if (_uuidEnCola != null)
                                   // (M2-BC C4) sello con
-                                  // micro-animación (escala +
-                                  // fundido en 350 ms) mientras la
+                                  // micro-animación mientras la
                                   // liquidación de esta moneda sigue
                                   // en cola en este teléfono.
                                   // 1.37 (137-12, ADJ-09 A2R1-D1):
                                   // el sello decía «LIQUIDADO» en
                                   // verde — un hecho final — cuando
                                   // el servidor aún no confirma
-                                  // nada; ahora dice «EN COLA» en
-                                  // ámbar (pendiente, como manda la
-                                  // casa), y «LIQUIDADO» queda
-                                  // para lo confirmado.
-                                  TweenAnimationBuilder<double>(
-                                    tween:
-                                        Tween(begin: 0.0, end: 1.0),
-                                    duration: AppMovimiento.larga,
-                                    builder: (ctx, t, _) => Opacity(
-                                      opacity: t,
-                                      child: Transform.scale(
-                                        scale: 1.5 - 0.5 * t,
-                                        child: Transform.rotate(
-                                          angle: -0.18,
-                                          child: Container(
-                                            padding: const EdgeInsets
-                                                .symmetric(
-                                                horizontal: 8,
-                                                vertical: 3),
-                                            decoration: BoxDecoration(
-                                              border: Border.all(
-                                                  color: AppColores
-                                                      .alertaOscuro,
-                                                  width: 1.6),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                      AppRadio.sm),
-                                            ),
-                                            child: Text('EN COLA',
-                                                style: AppTexto.metadato
-                                                    .copyWith(
-                                                        color: AppColores
-                                                            .alertaOscuro,
-                                                        fontWeight:
-                                                            FontWeight
-                                                                .w800,
-                                                        letterSpacing:
-                                                            1.2)),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                                  // nada; dice «EN COLA» en ámbar
+                                  // (pendiente), y «LIQUIDADO»
+                                  // queda para lo confirmado.
+                                  // 1.41 (pieza 9b): el sello pasa
+                                  // a ser el MOLDE de la casa
+                                  // (SelloVeredicto) — este fue su
+                                  // original hecho a mano.
+                                  const SelloVeredicto(
+                                    texto: 'EN COLA',
+                                    significado:
+                                        SignificadoSello.pendiente,
+                                    animado: true,
                                   ),
                               ],
                             ),

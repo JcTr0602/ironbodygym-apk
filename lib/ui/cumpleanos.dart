@@ -56,6 +56,18 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   late TabController _tabs;
   List<Map<String, dynamic>> _proximos = [];
   List<Map<String, dynamic>> _mes = [];
+
+  /// 1.41 (pieza 1): el mes que mira la pestaña «Mes
+  /// completo». Nace en el mes en curso (el comportamiento
+  /// de siempre) y el selector de la pestaña lo mueve a
+  /// cualquier mes para planear los regalos con antelación.
+  int _mesSel = 1;
+  int _anioSel = 2000;
+
+  bool get _mesSelEnCurso {
+    final hoy = ahoraHabana();
+    return _mesSel == hoy.month && _anioSel == hoy.year;
+  }
   Set<String> _felicitados = {};
   Set<int> _regaladosAnio = {};
   bool _cargando = true;
@@ -93,7 +105,15 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
-    _anio = '${ahoraHabana().year}';
+    // 1.41 (pieza 1): el título sigue a la pestaña y al mes
+    // elegido — al cambiar cualquiera de los dos se repinta.
+    _tabs.addListener(() {
+      if (mounted) setState(() {});
+    });
+    final hoy = ahoraHabana();
+    _mesSel = hoy.month;
+    _anioSel = hoy.year;
+    _anio = '${hoy.year}';
     _cargar();
   }
 
@@ -134,7 +154,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       final proximos = (await cumpleanosProximos(dias: 7))
           .where((c) => !esVistaProtegida(c) && !esClienteDePrueba(c))
           .toList();
-      final mes = (await cumpleanosDelMes())
+      // 1.41 (pieza 1): la pestaña del mes mira el mes
+      // ELEGIDO (el en curso por defecto), no siempre el
+      // actual: cumpleanosDelMesAnio compone igual.
+      final mes = (await cumpleanosDelMesAnio(
+              mes: _mesSel, anio: _anioSel))
           .where((c) => !esVistaProtegida(c) && !esClienteDePrueba(c))
           .toList();
       final prefs = await SharedPreferences.getInstance();
@@ -687,17 +711,164 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     }
   }
 
-  String _etiqueta(Map<String, dynamic> c) {
+  /// [mesEnCurso] null = la lista de próximos (su «hoy» lo
+  /// marca _dias_para); true/false = la pestaña del mes,
+  /// según el mes elegido sea o no el actual. 1.41 (pieza
+  /// 1): mirando OTRO mes, un día que coincide en número
+  /// con el de hoy NO es «hoy» — la etiqueta dice el día o
+  /// si ya cumplió ese mes, sin fingir cercanía.
+  String _etiqueta(Map<String, dynamic> c, {bool? mesEnCurso}) {
     final hoy = ahoraHabana();
     final dia = c['_dia'] as int? ?? 0;
+    if (mesEnCurso == false) {
+      return c['_paso'] == true ? 'Ya cumplió' : 'Día $dia';
+    }
     if (dia == hoy.day) return '¡Hoy!';
     if (c['_paso'] == true) return 'Ya cumplió';
     return 'Día $dia';
   }
 
+  /// 1.41 (pieza 1): mover el mes elegido (flechas del
+  /// selector) recargando la pantalla con el nuevo mes.
+  void _moverMes(int delta) {
+    var m = _mesSel + delta;
+    var a = _anioSel;
+    while (m < 1) {
+      m += 12;
+      a--;
+    }
+    while (m > 12) {
+      m -= 12;
+      a++;
+    }
+    setState(() {
+      _mesSel = m;
+      _anioSel = a;
+    });
+    _cargar();
+  }
+
+  /// 1.41 (pieza 1): el selector de mes de la pestaña —
+  /// flechas para el mes vecino y el nombre para saltar a
+  /// cualquier mes/año (el selector completo).
+  Future<void> _elegirMes() async {
+    var anioLocal = _anioSel;
+    final elegido = await showDialog<({int mes, int anio})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => DialogoApp(
+          titulo: 'Ver cumpleaños de…',
+          iconoTitulo: Icons.calendar_month_rounded,
+          contenido: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    tooltip: 'Año anterior',
+                    onPressed: () => setLocal(() => anioLocal--),
+                  ),
+                  Text('$anioLocal', style: AppTexto.subtitulo),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    tooltip: 'Año siguiente',
+                    onPressed: () => setLocal(() => anioLocal++),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppEspacio.sm),
+              Wrap(
+                spacing: AppEspacio.sm,
+                runSpacing: AppEspacio.sm,
+                children: [
+                  for (var m = 1; m <= 12; m++)
+                    ChoiceChip(
+                      label: Text(_meses[m]),
+                      selected: m == _mesSel && anioLocal == _anioSel,
+                      onSelected: (_) => Navigator.pop(
+                          ctx, (mes: m, anio: anioLocal)),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          acciones: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (elegido == null || !mounted) return;
+    if (elegido.mes == _mesSel && elegido.anio == _anioSel) return;
+    setState(() {
+      _mesSel = elegido.mes;
+      _anioSel = elegido.anio;
+    });
+    _cargar();
+  }
+
+  /// La fila del selector sobre la lista del mes: mes y
+  /// año que se están mirando, con sus flechas y el salto
+  /// al selector completo al tocar el nombre.
+  Widget _selectorMes() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.sm, AppEspacio.xs, AppEspacio.sm, 0),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.chevron_left_rounded),
+            tooltip: 'Mes anterior',
+            onPressed: () => _moverMes(-1),
+          ),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppRadio.md),
+              onTap: _elegirMes,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    vertical: AppEspacio.sm),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '${_meses[_mesSel]} de $_anioSel',
+                        style: AppTexto.subtitulo,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(Icons.arrow_drop_down_rounded,
+                        size: 20),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.chevron_right_rounded),
+            tooltip: 'Mes siguiente',
+            onPressed: () => _moverMes(1),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final mes = _meses[ahoraHabana().month];
+    // 1.41 (pieza 1): en la pestaña del mes, el título
+    // nombra el mes ELEGIDO; en la de próximos, el actual.
+    final mes = _tabs.index == 1
+        ? _meses[_mesSel]
+        : _meses[ahoraHabana().month];
     return Scaffold(
       // 1.25 T122 (F6-17): appBarIron, la barra compartida.
       appBar: appBarIron(
@@ -741,9 +912,26 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                       _lista(_proximos,
                           vacio: 'en los próximos 7 días',
                           conteo: 'en los próximos 7 días'),
-                      _lista(_mes,
-                          vacio: 'en este mes',
-                          conteo: 'este mes'),
+                      // 1.41 (pieza 1): la pestaña del mes
+                      // lleva su selector arriba (siempre
+                      // visible, también con el mes vacío:
+                      // es la puerta para volver a otro).
+                      Column(
+                        children: [
+                          _selectorMes(),
+                          Expanded(
+                            child: _lista(_mes,
+                                vacio: _mesSelEnCurso
+                                    ? 'en este mes'
+                                    : 'en ${_meses[_mesSel]} '
+                                        'de $_anioSel',
+                                conteo: _mesSelEnCurso
+                                    ? 'este mes'
+                                    : 'en ${_meses[_mesSel]}',
+                                mesEnCurso: _mesSelEnCurso),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
           ),
@@ -753,7 +941,9 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   }
 
   Widget _lista(List<Map<String, dynamic>> items,
-      {required String vacio, required String conteo}) {
+      {required String vacio,
+      required String conteo,
+      bool? mesEnCurso}) {
     if (items.isEmpty) {
       return EstadoVacio(
         ilustracion: 'assets/vacio_pastel.webp',
@@ -791,13 +981,13 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
               ),
             );
           }
-          return _tarjeta(items[i - 1]);
+          return _tarjeta(items[i - 1], mesEnCurso: mesEnCurso);
         },
       ),
     );
   }
 
-  Widget _tarjeta(Map<String, dynamic> c) {
+  Widget _tarjeta(Map<String, dynamic> c, {bool? mesEnCurso}) {
     final id = (c['id'] as num?)?.toInt() ?? 0;
     final felicitado = _felicitados.contains(_claveFelicitado(id));
     final regalado = _regaladosAnio.contains(id);
@@ -841,7 +1031,7 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                   const Icon(Icons.cake_rounded,
                       size: 16, color: AppColores.alerta),
                 if (esHoy) const SizedBox(width: 4),
-                Text(_etiqueta(c),
+                Text(_etiqueta(c, mesEnCurso: mesEnCurso),
                     style: AppTexto.etiqueta.copyWith(
                         fontWeight: FontWeight.bold,
                         color: esHoy ? AppColores.alerta : null)),

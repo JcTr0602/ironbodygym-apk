@@ -1219,9 +1219,16 @@ class _ListasScreenState extends State<ListasScreen>
   /// de desborde de la casa — al abrir con una pestaña
   /// distinta de la primera, la seleccionada nacía cortada
   /// sin señal de que hubiera más a los lados.
+  /// 1.41 (pieza 4): la pista ya NO envuelve la barra en su
+  /// propio SingleChildScrollView (ScrollPropioConPista):
+  /// la TabBar trae su scroll interno y los dos scrolls
+  /// anidados se peleaban el gesto — la franja rebotaba al
+  /// inicio al soltar el dedo y no dejaba ver las pestañas
+  /// siguientes. Ahora se desplaza SOLO el scroll de la
+  /// barra y se queda donde el dedo lo deja.
   Widget _barraPestanasConPista() => SizedBox(
         height: 48,
-        child: ScrollHorizontalConPista(
+        child: ScrollPropioConPista(
           colorFondo: Theme.of(context).scaffoldBackgroundColor,
           child: _barraPestanas(),
         ),

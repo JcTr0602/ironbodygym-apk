@@ -2503,18 +2503,27 @@ class _ColaScreenState extends State<ColaScreen> {
   /// auxiliares al primer nivel (bajo el botón de
   /// sincronizar), donde se ve sin abrir nada.
   Widget _bandaErrorCorrida() {
+    // 1.41 (pieza 3): si el desenlace vigente es un corte
+    // parcial autorrecuperable, la banda va en ÁMBAR como el
+    // héroe parcial — el mismo hecho no se pinta fallo rojo
+    // aquí y parcial allí.
+    final parcial = esCorteParcialSync(_det.errorCodigo);
+    final colorBanda = parcial ? AppColores.alerta : AppColores.error;
     return Container(
       padding: const EdgeInsets.all(AppEspacio.md),
       decoration: BoxDecoration(
-        color: AppColores.error.withValues(alpha: 0.12),
+        color: colorBanda.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppRadio.md),
         border: Border.all(
-            color: AppColores.error.withValues(alpha: 0.4)),
+            color: colorBanda.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 20, color: AppColores.error),
+          Icon(
+              parcial
+                  ? Icons.sync_rounded
+                  : Icons.warning_amber_rounded,
+              size: 20, color: colorBanda),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -2524,7 +2533,7 @@ class _ColaScreenState extends State<ColaScreen> {
               // de detalle().
               _textoErrorVisible ?? _det.error!,
               style: AppTexto.secundario
-                  .copyWith(color: AppColores.error),
+                  .copyWith(color: colorBanda),
             ),
           ),
         ],
@@ -4397,6 +4406,24 @@ class _ColaScreenState extends State<ColaScreen> {
       subtitulo = enLimbo == 1
           ? '1 operación se envió pero no se confirmó'
           : '$enLimbo operaciones se enviaron pero no se confirmaron';
+    } else if (errorReciente != null &&
+        errorReciente.isNotEmpty &&
+        esCorteParcialSync(_det.errorCodigo)) {
+      // 1.41 (pieza 3, campo de Jc 2026-11-30): la corrida
+      // se cortó a mitad (presupuesto de tiempo/red o
+      // bajada incompleta) con TODAS las operaciones
+      // confirmadas y lo bajado aplicado — el resto sigue
+      // solo en el próximo ciclo. Eso no es un fallo: el
+      // héroe lo dice en ámbar y en llano («Sincronización
+      // parcial» + la frase del desenlace), no cabecea
+      // «Falló la última sincronización» en rojo.
+      estadoSync = 'parcial';
+      colorEstado = AppColores.alerta;
+      fondoEstado = AppColores.avisoFondo;
+      cifraHeroe = null;
+      iconoEstado = Icons.sync_rounded;
+      titulo = 'Sincronización parcial';
+      subtitulo = _textoErrorVisible!;
     } else if (errorReciente != null && errorReciente.isNotEmpty) {
       estadoSync = 'error';
       colorEstado = AppColores.error;

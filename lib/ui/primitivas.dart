@@ -253,6 +253,18 @@ class PadNumerico extends StatelessWidget {
 /// Confirmación por deslizamiento para dinero crítico: hay
 /// que arrastrar el pulgar hasta el final del carril; si se
 /// suelta antes, vuelve solo. Un toque NO confirma nada.
+///
+/// 1.41 (pieza 9a, pulido pedido por Jc tras enamorarse del
+/// gesto en el Arqueo): el pulgar sigue al dedo 1:1 (posición
+/// absoluta del arrastre, no suma de deltas), el carril se
+/// va rellenando de naranja tras el pulgar (solo transform/
+/// opacidad: 60 fps), al cruzar el ~70 % suena una háptica
+/// suave y al completar una firme, soltar antes del umbral
+/// rebota con elástica, un flick rápido hacia el final
+/// también confirma, y al confirmar la barra se transforma
+/// en su estado de éxito (relleno completo + ✓ en el
+/// pulgar) sin diálogo aparte. Con reducir-movimiento, la
+/// vía de siempre: toque/semántica, sin animaciones.
 class DeslizarConfirmar extends StatefulWidget {
   final String texto;
   final bool habilitado;
@@ -291,12 +303,30 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
   double _animHasta = 0;
   bool _confirmarAlLlegar = false;
 
+  /// 1.41 (pieza 9a): la curva de la animación en curso —
+  /// el rebote al soltar usa la elástica de la casa de
+  /// hecho (elasticOut), la llegada confirma con easeOut.
+  Curve _curva = Curves.linear;
+
+  /// 1.41 (pieza 9a): arrastre absoluto — dónde agarró el
+  /// dedo y con qué progreso, para que el pulgar lo siga
+  /// 1:1; y si la háptica del 70 % ya sonó en ESTE
+  /// arrastre (con histéresis: se rearma bajo el 60 %).
+  double _inicioDx = 0;
+  double _inicioProgreso = 0;
+  bool _aviso70 = false;
+
+  /// El recorrido útil en píxeles, medido en el build: lo
+  /// consume el manejador del arrastre absoluto.
+  double _recorridoPx = 1;
+
   @override
   void initState() {
     super.initState();
     _anim.addListener(() {
       setState(() {
-        _progreso = _animDesde + (_animHasta - _animDesde) * _anim.value;
+        _progreso = _animDesde +
+            (_animHasta - _animDesde) * _curva.transform(_anim.value);
       });
     });
     _anim.addStatusListener((s) {
@@ -313,7 +343,8 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     super.dispose();
   }
 
-  void _animarA(double destino, {bool confirmar = false}) {
+  void _animarA(double destino,
+      {bool confirmar = false, bool rebote = false}) {
     if (MediaQuery.of(context).disableAnimations) {
       _progreso = destino;
       if (confirmar) {
@@ -326,6 +357,15 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     _animDesde = _progreso;
     _animHasta = destino;
     _confirmarAlLlegar = confirmar;
+    // 1.41 (pieza 9a): el rebote al soltar antes del
+    // umbral es elástico y un poco más largo que el token
+    // corto; la llegada que confirma, corta y easeOut.
+    _anim.duration = rebote
+        ? const Duration(milliseconds: 450)
+        : AppMovimiento.corta;
+    _curva = rebote
+        ? Curves.elasticOut
+        : (confirmar ? Curves.easeOutCubic : Curves.linear);
     _anim.forward(from: 0);
   }
 
@@ -335,7 +375,10 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
       _progreso = 1;
       _confirmado = true;
     });
-    Tacto.confirmacion();
+    // 1.41 (pieza 9a): al completar suena la háptica
+    // FIRME de éxito (antes sonaba la de confirmación,
+    // que es la del 70 % de otros gestos).
+    Tacto.exito();
     widget.onConfirmar();
   }
 
@@ -369,17 +412,55 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     }
   }
 
+  /// 1.41 (pieza 9c): la llave del carril para MEDIR su
+  /// ancho tras el frame (ver el build).
+  final _claveMedida = GlobalKey();
+  double? _anchoCarril;
+
+  /// El alto del carril (la medida de siempre).
+  static const _altoCarril = 56.0;
+
+  void _medir() {
+    final rb =
+        _claveMedida.currentContext?.findRenderObject() as RenderBox?;
+    final w = (rb != null && rb.hasSize) ? rb.size.width : null;
+    if (w != null && mounted) {
+      // El recorrido se actualiza AQUÍ, no solo en el
+      // build: un arrastre que empieza antes del siguiente
+      // frame (el caso de los tests y de un dedo rápido)
+      // ya calcula con la medida exacta.
+      _recorridoPx = (w - _altoCarril).clamp(1.0, double.infinity);
+      if (w != _anchoCarril) {
+        setState(() => _anchoCarril = w);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    const alto = 56.0;
-    return LayoutBuilder(
-      builder: (context, cons) {
-        final ancho = cons.maxWidth;
-        final recorrido = (ancho - alto).clamp(1.0, double.infinity);
-        // 1.36 H-B1 (136-355): quien no puede arrastrar
-        // (lector de pantalla) confirma con la acción
-        // semántica equivalente.
-        return Semantics(
+    const alto = _altoCarril;
+    // 1.41 (pieza 9c): el carril ya NO se mide con un
+    // LayoutBuilder. Un LayoutBuilder no puede responder
+    // dimensiones intrínsecas, y el AlertDialog de la casa
+    // las pregunta: el deslizador no podía vivir dentro
+    // de un diálogo (la nota vieja de la ficha lo
+    // documentaba y la pieza 9c lo sufrió en los diálogos
+    // de recogida). Ahora el ancho se mide tras el frame
+    // con la llave (el patrón de ScrollHorizontalConPista)
+    // y se vuelve a medir al empezar cada arrastre; el
+    // primer frame estima con el ancho de la pantalla.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _medir());
+    final ancho =
+        _anchoCarril ?? (MediaQuery.sizeOf(context).width - 32);
+    final recorrido = (ancho - alto).clamp(1.0, double.infinity);
+    _recorridoPx = recorrido;
+    // 1.36 H-B1 (136-355): quien no puede arrastrar
+    // (lector de pantalla) confirma con la acción
+    // semántica equivalente.
+    return SizedBox(
+      key: _claveMedida,
+      height: alto,
+      child: Semantics(
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             const CustomSemanticsAction(label: 'Confirmar'): () {
               if (widget.habilitado && !_confirmado) _confirmar();
@@ -402,75 +483,256 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
           ),
           child: Stack(
             children: [
+              // 1.41 (pieza 9a): el relleno progresivo —
+              // naranja que crece tras el pulgar con un
+              // Transform.scaleX (sin layout: 60 fps). Al
+              // confirmar se asienta casi pleno: la barra
+              // ya es su estado de éxito.
+              if (widget.habilitado)
+                Positioned.fill(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(alto / 2),
+                    child: Transform(
+                      alignment: Alignment.centerLeft,
+                      transform: Matrix4.identity()
+                        ..scaleByDouble(
+                            _progreso.clamp(0.0, 1.0), 1, 1, 1),
+                      child: ColoredBox(
+                        color: AppColores.naranja.withValues(
+                            alpha: _confirmado ? 0.9 : 0.35),
+                      ),
+                    ),
+                  ),
+                ),
               Center(
                 // 1.37 (137-06 · G-13): el rótulo va acotado —
                 // una línea, encogido si no cabe. Sin acotar,
                 // un texto largo o la escala grande del
                 // sistema desbordaba el carril de 56 dp.
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppEspacio.md),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      _confirmado
-                          ? widget.textoConfirmando
-                          : widget.texto,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: AppTexto.etiqueta.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: widget.habilitado
-                            ? null
-                            : AppColores.textoSecundario(context),
+                // 1.41 (pieza 9a): el rótulo se funde con el
+                // avance (opacidad) para que el relleno
+                // respire; confirmado vuelve a pleno con su
+                // texto de «confirmando».
+                child: Opacity(
+                  opacity: _confirmado
+                      ? 1
+                      : (1 - _progreso * 1.5).clamp(0.0, 1.0),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.md),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _confirmado
+                            ? widget.textoConfirmando
+                            : widget.texto,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: AppTexto.etiqueta.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: widget.habilitado
+                              ? null
+                              : AppColores.textoSecundario(context),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
               Positioned(
-                left: _progreso * recorrido,
+                left: 0,
                 top: 0,
                 bottom: 0,
-                child: GestureDetector(
-                  key: const ValueKey('deslizar-pulgar'),
-                  onHorizontalDragUpdate: widget.habilitado && !_confirmado
-                      ? (d) {
-                          _anim.stop();
-                          setState(() {
-                            _progreso =
-                                (_progreso + d.delta.dx / recorrido)
+                child: Transform.translate(
+                  offset:
+                      Offset(_progreso.clamp(0.0, 1.0) * recorrido, 0),
+                  child: GestureDetector(
+                    key: const ValueKey('deslizar-pulgar'),
+                    onHorizontalDragStart:
+                        widget.habilitado && !_confirmado
+                            ? (d) {
+                                _anim.stop();
+                                // La medida exacta antes
+                                // de anclar el arrastre
+                                // absoluto (pieza 9c).
+                                _medir();
+                                _inicioDx = d.globalPosition.dx;
+                                _inicioProgreso = _progreso;
+                                _aviso70 = _progreso >= 0.7;
+                              }
+                            : null,
+                    onHorizontalDragUpdate:
+                        widget.habilitado && !_confirmado
+                            ? (d) {
+                                // 1.41 (pieza 9a): posición
+                                // ABSOLUTA del arrastre — el
+                                // pulgar va exactamente donde
+                                // va el dedo (1:1), no por
+                                // suma de deltas.
+                                final nuevo = (_inicioProgreso +
+                                        (d.globalPosition.dx -
+                                                _inicioDx) /
+                                            _recorridoPx)
                                     .clamp(0.0, 1.0);
-                          });
-                        }
-                      : null,
-                  onHorizontalDragEnd: widget.habilitado && !_confirmado
-                      ? (_) {
-                          // 1.36 H-B1 (136-359): llegada y
-                          // retroceso animados (token corto).
-                          if (_progreso >= 0.92) {
-                            _animarA(1, confirmar: true);
-                          } else {
-                            _animarA(0);
-                          }
-                        }
-                      : null,
-                  child: Container(
-                    width: alto,
-                    decoration: const BoxDecoration(
-                      color: AppColores.naranja,
-                      shape: BoxShape.circle,
+                                // Háptica suave al cruzar el
+                                // ~70 % (una vez por pasada;
+                                // se rearma bajo el 60 %).
+                                if (nuevo >= 0.7 && !_aviso70) {
+                                  _aviso70 = true;
+                                  Tacto.seleccion();
+                                } else if (nuevo < 0.6) {
+                                  _aviso70 = false;
+                                }
+                                setState(() => _progreso = nuevo);
+                              }
+                            : null,
+                    onHorizontalDragEnd:
+                        widget.habilitado && !_confirmado
+                            ? (d) {
+                                // 1.36 H-B1 (136-359): llegada
+                                // y retroceso animados.
+                                // 1.41 (pieza 9a): un flick
+                                // rápido hacia el final con un
+                                // cuarto del carril recorrido
+                                // también confirma (600 px/s:
+                                // un arrastre cuidadoso que se
+                                // suelta a mitad no llega); soltar
+                                // antes del umbral rebota con
+                                // la elástica.
+                                final velocidad =
+                                    d.primaryVelocity ?? 0;
+                                if (_progreso >= 0.92 ||
+                                    (velocidad > 600 &&
+                                        _progreso > 0.25)) {
+                                  _animarA(1, confirmar: true);
+                                } else {
+                                  _animarA(0, rebote: true);
+                                }
+                              }
+                            : null,
+                    child: Container(
+                      width: alto,
+                      decoration: const BoxDecoration(
+                        color: AppColores.naranja,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                          _confirmado
+                              ? Icons.check_rounded
+                              : Icons.chevron_right_rounded,
+                          color: AppColores.sobreMarca,
+                          size: 30),
                     ),
-                    child: const Icon(Icons.chevron_right_rounded,
-                        color: AppColores.sobreMarca, size: 30),
                   ),
                 ),
               ),
             ],
           ),
           ),
-        );
-      },
+        ),
+    );
+  }
+}
+
+/// 1.41 (pieza 9b): el significado de un sello de
+/// veredicto. UN color por significado en TODA la app —
+/// es la ley que Jc fijó al ver el «EN COLA» del Arqueo:
+/// naranja = pendiente / en tránsito · verde = confirmado
+/// / pagado · rojo = problema / vencido · dorado = SOLO
+/// Cuenta a la Casa y logros.
+enum SignificadoSello { pendiente, confirmado, problema, dorado }
+
+/// 1.41 (pieza 9b): el MOLDE del sello de veredicto —
+/// inclinado (−0,18 rad), borde y texto en el color de su
+/// significado, tipografía metadato en negrita. Nace del
+/// sello «EN COLA» hecho a mano en el Arqueo (que Jc
+/// elogió en campo) para que cualquier pantalla estampe
+/// su veredicto con la misma forma y el mismo color, en
+/// vez de reinventarlo.
+///
+/// REGLA DURA: el sello siempre dice la verdad. Solo se
+/// estampa el estado que el sistema puede afirmar: nada
+/// de «VERIFICADA» donde el staff no validó, nada de
+/// «PAGADO» sin pago confirmado, nada de dorado fuera de
+/// Casa y logros.
+class SelloVeredicto extends StatelessWidget {
+  /// El texto del sello, tal cual («EN COLA», «PAGADO»…);
+  /// se pinta en mayúsculas.
+  final String texto;
+  final SignificadoSello significado;
+
+  /// Con entrada animada (escala 1,5→1 + fundido, la del
+  /// sello original del Arqueo); con reducir-movimiento
+  /// del sistema, nace quieto.
+  final bool animado;
+
+  /// Escala tipográfica del sello (1 = el tamaño del
+  /// Arqueo).
+  final double escala;
+
+  const SelloVeredicto({
+    super.key,
+    required this.texto,
+    required this.significado,
+    this.animado = false,
+    this.escala = 1,
+  });
+
+  /// El color del significado. El dorado es el de la
+  /// casa: en tema oscuro, el #D9A441 fijado para Casa
+  /// por la auditoría de la ficha; en claro, casaMarco
+  /// (#B8860B), que es el que se lee sobre fondo claro.
+  Color colorEn(BuildContext context) {
+    switch (significado) {
+      case SignificadoSello.pendiente:
+        return AppColores.alertaOscuro;
+      case SignificadoSello.confirmado:
+        return AppColores.exitoOscuro;
+      case SignificadoSello.problema:
+        return AppColores.errorOscuro;
+      case SignificadoSello.dorado:
+        return Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFFD9A441)
+            : AppColores.casaMarco;
+    }
+  }
+
+  Widget _sello(BuildContext context) {
+    final color = colorEn(context);
+    return Transform.rotate(
+      angle: -0.18,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+            horizontal: 8 * escala, vertical: 3 * escala),
+        decoration: BoxDecoration(
+          border: Border.all(color: color, width: 1.6),
+          borderRadius: BorderRadius.circular(AppRadio.sm),
+        ),
+        child: Text(
+          texto.toUpperCase(),
+          style: AppTexto.metadato.copyWith(
+            color: color,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.2,
+            fontSize: (AppTexto.metadato.fontSize ?? 12) * escala,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!animado || MediaQuery.of(context).disableAnimations) {
+      return _sello(context);
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: AppMovimiento.larga,
+      builder: (ctx, t, _) => Opacity(
+        opacity: t,
+        child: Transform.scale(scale: 1.5 - 0.5 * t, child: _sello(ctx)),
+      ),
     );
   }
 }
@@ -824,67 +1086,6 @@ class _ScrollHorizontalConPistaState
     }
   }
 
-  Widget _degradado(bool haciaDerecha, bool visible) {
-    return Positioned(
-      top: 0,
-      bottom: 0,
-      right: haciaDerecha ? 0 : null,
-      left: haciaDerecha ? null : 0,
-      width: 28,
-      child: IgnorePointer(
-        // 1.36 H-B1 (136-362): la pista se funde, no salta.
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: AppMovimiento.corta,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: haciaDerecha
-                    ? Alignment.centerLeft
-                    : Alignment.centerRight,
-                end: haciaDerecha
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                colors: [
-                  widget.colorFondo.withValues(alpha: 0),
-                  widget.colorFondo,
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 1.39 (GC-07): el degradado solo no se percibía en las
-  /// capturas del banco (la pestaña cortada de Listas no
-  /// anunciaba su contador): sobre el degradado va un
-  /// chevron del color de texto secundario, que SÍ se lee
-  /// como «hay más hacia aquí». No tapa toques.
-  Widget _chevron(bool haciaDerecha, bool visible) {
-    return Positioned(
-      top: 0,
-      bottom: 0,
-      right: haciaDerecha ? 0 : null,
-      left: haciaDerecha ? null : 0,
-      width: 28,
-      child: IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: AppMovimiento.corta,
-          child: Icon(
-            haciaDerecha
-                ? Icons.chevron_right_rounded
-                : Icons.chevron_left_rounded,
-            size: 20,
-            color: AppColores.textoSecundario(context),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     // Tras el primer frame se sabe si el contenido desborda.
@@ -897,10 +1098,163 @@ class _ScrollHorizontalConPistaState
           scrollDirection: Axis.horizontal,
           child: widget.child,
         ),
-        _degradado(true, _hayMasDerecha),
-        _degradado(false, widget.pistaIzquierda && _hayMasIzquierda),
-        _chevron(true, _hayMasDerecha),
-        _chevron(false, widget.pistaIzquierda && _hayMasIzquierda),
+        _PistaBorde(
+          haciaDerecha: true,
+          visible: _hayMasDerecha,
+          colorFondo: widget.colorFondo,
+        ),
+        _PistaBorde(
+          haciaDerecha: false,
+          visible: widget.pistaIzquierda && _hayMasIzquierda,
+          colorFondo: widget.colorFondo,
+        ),
+      ],
+    );
+  }
+}
+
+/// La pista de UN borde: degradado hacia el fondo + chevron
+/// encima. Compartida por [ScrollHorizontalConPista] y
+/// [ScrollPropioConPista] (1.41 pieza 4 la extrajo de la
+/// primera, donde vivía como dos métodos gemelos).
+/// 1.36 H-B1 (136-362): la pista se funde, no salta.
+/// 1.39 (GC-07): el degradado solo no se percibía en las
+/// capturas del banco: el chevron del color de texto
+/// secundario SÍ se lee como «hay más hacia aquí».
+/// No tapa toques (IgnorePointer).
+class _PistaBorde extends StatelessWidget {
+  final bool haciaDerecha;
+  final bool visible;
+  final Color colorFondo;
+
+  const _PistaBorde({
+    required this.haciaDerecha,
+    required this.visible,
+    required this.colorFondo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      top: 0,
+      bottom: 0,
+      right: haciaDerecha ? 0 : null,
+      left: haciaDerecha ? null : 0,
+      width: 28,
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: AppMovimiento.corta,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: haciaDerecha
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
+                      end: haciaDerecha
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      colors: [
+                        colorFondo.withValues(alpha: 0),
+                        colorFondo,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Center(
+                child: Icon(
+                  haciaDerecha
+                      ? Icons.chevron_right_rounded
+                      : Icons.chevron_left_rounded,
+                  size: 20,
+                  color: AppColores.textoSecundario(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 1.41 (pieza 4): pista de desborde para un hijo que se
+/// desplaza SOLO (una TabBar con isScrollable, que ya trae
+/// su propio scroll interno). La gemela
+/// [ScrollHorizontalConPista] envuelve al hijo en SU
+/// SingleChildScrollView: con una TabBar dentro nacían DOS
+/// scrolls horizontales anidados peleando por el gesto — el
+/// interno, con la ventana tan ancha como el contenido, no
+/// puede moverse y se queda el arrastre; el externo rebota
+/// — y la franja de filtros de Listas «rebotaba al inicio
+/// al soltar el dedo» (campo de Jc, 2026-11-30). Aquí NO se
+/// crea ningún scroll: la pista se alimenta de las
+/// ScrollNotification que el propio hijo emite al moverse,
+/// y el desplazamiento es únicamente el suyo (se queda
+/// donde el dedo lo deja).
+class ScrollPropioConPista extends StatefulWidget {
+  final Widget child;
+  final Color colorFondo;
+  final bool pistaIzquierda;
+
+  /// ¿Se anuncia «hay más» a la derecha ANTES de la primera
+  /// notificación de scroll? Las franjas que usan esta
+  /// pista desbordan por diseño en el teléfono (si no
+  /// desbordaran, no necesitarían pista); la primera
+  /// notificación corrige el anuncio con la métrica real.
+  final bool pistaDerechaInicial;
+
+  const ScrollPropioConPista({
+    super.key,
+    required this.child,
+    required this.colorFondo,
+    this.pistaIzquierda = true,
+    this.pistaDerechaInicial = true,
+  });
+
+  @override
+  State<ScrollPropioConPista> createState() =>
+      _ScrollPropioConPistaState();
+}
+
+class _ScrollPropioConPistaState extends State<ScrollPropioConPista> {
+  late bool _hayMasDerecha = widget.pistaDerechaInicial;
+  bool _hayMasIzquierda = false;
+
+  bool _alDesplazar(ScrollNotification n) {
+    final derecha = n.metrics.extentAfter > 1;
+    final izquierda = n.metrics.extentBefore > 1;
+    if (derecha != _hayMasDerecha || izquierda != _hayMasIzquierda) {
+      setState(() {
+        _hayMasDerecha = derecha;
+        _hayMasIzquierda = izquierda;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: _alDesplazar,
+          child: widget.child,
+        ),
+        _PistaBorde(
+          haciaDerecha: true,
+          visible: _hayMasDerecha,
+          colorFondo: widget.colorFondo,
+        ),
+        _PistaBorde(
+          haciaDerecha: false,
+          visible: widget.pistaIzquierda && _hayMasIzquierda,
+          colorFondo: widget.colorFondo,
+        ),
       ],
     );
   }

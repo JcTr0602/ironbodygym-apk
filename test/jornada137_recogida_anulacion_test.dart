@@ -121,15 +121,24 @@ void main() {
     // E1-G3: las cifras se pintan con fmtMonto.
     expect(find.textContaining('Recogida: 2.000 CUP'), findsOneWidget);
 
-    // 1 toque: confirmar. (A 420×800 el botón del diálogo
-    // queda bajo el pliegue: hay que traerlo a la vista —
-    // un tap a ciegas cae fuera de pantalla y no toca nada.)
+    // Confirmar DESLIZANDO (1.41 pieza 9c: la anulación
+    // dejó el botón por el DeslizarConfirmar de la casa).
+    // A 420×800 el deslizador queda bajo el pliegue: hay
+    // que traerlo a la vista antes de arrastrar.
     await tester.ensureVisible(
-        find.widgetWithText(ElevatedButton, 'Anular recogida'));
+        find.byKey(const ValueKey('deslizar-pulgar')));
     await jornadaDrenar(tester, vueltas: 3);
-    await toques.tap(
-        tester, find.widgetWithText(ElevatedButton, 'Anular recogida'));
+    await tester.drag(
+        find.byKey(const ValueKey('deslizar-pulgar')),
+        const Offset(600, 0));
     await jornadaDrenar(tester, vueltas: 6);
+    // La confirmación del deslizador y la salida del
+    // diálogo son animaciones del reloj falso: hay que
+    // avanzar el reloj para que la ruta termine de salir
+    // (con el botón viejo el sondeo posterior acumulaba
+    // ese tiempo sin notarlo).
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
 
     // La op de anulación quedó en cola (la escritura va
     // serializada con las demás liquidaciones: se sondea la

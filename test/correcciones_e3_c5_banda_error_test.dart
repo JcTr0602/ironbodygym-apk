@@ -145,8 +145,13 @@ void main() {
       // La última corrida falló de verdad: el registro
       // persistido del error (código + pierna + hora),
       // con una sync buena anterior (lastOk presente).
+      // 1.41 (pieza 3): el código sembrado es un fallo de
+      // verdad (sin_conexion) — bajada_incompleta ya no
+      // vale como fixture de «falló»: es un corte parcial
+      // autorrecuperable y su forma corta dice «Bajada
+      // parcial», no «La bajada falló».
       final db = LocalDb.instance;
-      await db.setMeta('last_sync_error', 'bajada_incompleta');
+      await db.setMeta('last_sync_error', 'sin_conexion');
       await db.setMeta('last_sync_error_pierna', 'bajada');
       await db.setMeta(
           'last_sync_error_ts', '2026-11-16T07:00:00.000Z');

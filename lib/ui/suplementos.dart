@@ -721,18 +721,35 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
         children: [
           // 1.26 (BAJA): al terminar el sync del banner,
           // el catálogo se recarga (antes quedaba viejo).
-          SyncBanner(
-              compact: true,
-              alcance: 'suplementos',
-              alTerminarSync: _recargarTrasBanner),
+          // 1.41 (pieza 11): EMBEBIDA ya no pinta la pastilla
+          // de sync — dentro del pilar Tienda la sync la
+          // dice el marco, una sola vez en toda la app; la
+          // pastilla dentro del contenido era una de las
+          // cinco filas que se comían media pantalla antes
+          // del primer producto (campo de Jc, 2026-11-30).
+          // En suelto (con su AppBar) el banner se queda:
+          // es su única voz de sync. Sin banner embebida no
+          // se pierde función: el catálogo tiene su propio
+          // pull-to-refresh (_actualizar).
+          if (!widget.embebida)
+            SyncBanner(
+                compact: true,
+                alcance: 'suplementos',
+                alTerminarSync: _recargarTrasBanner),
           // 1.36 H-B3 (136-771): embebida (dentro de otra
           // pantalla) no hay AppBar: Nuevo, Reservas y el
-          // menú no desaparecen sin sustituto — fila
-          // compacta con las tres entradas.
+          // menú no desaparecen sin sustituto.
+          // 1.41 (pieza 11): la fila de acciones y la fila
+          // del contador con el conmutador de vista (que
+          // vivía dentro de _cuerpo) se FUSIONAN en UNA
+          // sola fila fina: [+ Nuevo] [contador] [Reservas]
+          // [vista] [⋮]. Los productos mandan desde el
+          // primer tercio de la pantalla.
           if (widget.embebida)
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.md, AppEspacio.sm, AppEspacio.md, 0),
+                  AppEspacio.md, AppEspacio.sm, AppEspacio.md,
+                  AppEspacio.sm),
               child: Row(
                 children: [
                   if (_esDueno)
@@ -743,7 +760,25 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                       icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text('Nuevo'),
                     ),
-                  const Spacer(),
+                  // El contador, con el mismo texto que
+                  // pinta _cuerpo en suelto (_textoContador):
+                  // cede con elipsis antes de empujar las
+                  // acciones fuera (ADJ-SISG-06).
+                  if (!_cargando && _filtrados.isNotEmpty)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppEspacio.sm),
+                        child: Text(
+                          _textoContador(),
+                          style: AppTexto.metadato,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(),
                   if (_puedeReservas)
                     IconButton(
                       icon: Badge(
@@ -764,6 +799,8 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                         if (mounted) _cargar();
                       },
                     ),
+                  if (!_cargando && _filtrados.isNotEmpty)
+                    _conmutadorVista(),
                   IconButton(
                     icon: const Icon(Icons.more_vert_rounded),
                     tooltip: 'Más opciones',
@@ -1187,6 +1224,48 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
     );
   }
 
+  /// 1.41 (pieza 11): el texto del contador del catálogo
+  /// («N suplementos» / «N de M suplementos» con filtros),
+  /// ÚNICO para la fila de _cuerpo en suelto y para la
+  /// fila fina fusionada en embebida — las dos superficies
+  /// no pueden divergir.
+  String _textoContador() {
+    final items = _filtrados;
+    final hayFiltros = _busqueda.isNotEmpty ||
+        _filtroCategoria != null ||
+        _filtroStock != 'todos';
+    return hayFiltros
+        ? '${items.length} de ${_items.length} suplementos'
+        : '${items.length} suplemento'
+            '${items.length == 1 ? '' : 's'}';
+  }
+
+  /// 1.41 (pieza 11): el conmutador cuadrícula/lista,
+  /// compartido por la fila de _cuerpo (suelto) y la fila
+  /// fina fusionada (embebida).
+  Widget _conmutadorVista() {
+    return SegmentedButton<bool>(
+      segments: const [
+        ButtonSegment(
+          value: false,
+          icon: Icon(Icons.grid_view_rounded, size: 18),
+        ),
+        ButtonSegment(
+          value: true,
+          icon: Icon(Icons.view_list_rounded, size: 18),
+        ),
+      ],
+      selected: {_vistaLista},
+      onSelectionChanged: (s) =>
+          setState(() => _vistaLista = s.first),
+      showSelectedIcon: false,
+      // 1.32 (integración, RD-1): sin densidad
+      // compacta — el conmutador hereda el mínimo
+      // táctil de 48 del tema, como el resto de
+      // SegmentedButton de la app.
+    );
+  }
+
   /// v1.3.4 (C5): vista ÚNICA de catálogo — Grid 2 columnas.
   /// NOTA: el spec pedía childAspectRatio 0.72, pero con foto
   /// AspectRatio(1.1) la mitad inferior queda en ~76-88px en pantallas de
@@ -1247,65 +1326,46 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
     }
     // v1.2.1: sección destacada con los más vendidos (solo si hay ventas).
     final top = _topProductos;
-    final hayFiltros = _busqueda.isNotEmpty ||
-        _filtroCategoria != null ||
-        _filtroStock != 'todos';
     return Column(
       children: [
         // SU2 (estéticas 1.19): interruptor cuadrícula/lista.
         // Rediseño 1.20: contador de resultados a la izquierda.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
-          child: Row(
-            children: [
-              // 1.40 (ADJ-SISG-06): el contador CEDE con
-              // elipsis antes de empujar el conmutador de
-              // vista fuera a escala grande.
-              // Corrección ronda 3 (Neon, gestion-tipo-sis):
-              // Expanded, no Flexible — con Flexible (loose)
-              // el contador ocupaba solo su ancho natural y
-              // NADA empujaba el conmutador a la derecha (el
-              // Spacer() original se fue en la cesión): el
-              // conmutador quedaba pegado al contador a la
-              // izquierda. Expanded llena el hueco, el
-              // conmutador vuelve al borde derecho y el
-              // contador sigue cediendo con elipsis.
-              Expanded(
-                child: Text(
-                  hayFiltros
-                      ? '${items.length} de ${_items.length} suplementos'
-                      : '${items.length} suplemento'
-                          '${items.length == 1 ? '' : 's'}',
-                  style: AppTexto.metadato,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        // 1.41 (pieza 11): EMBEBIDA no pinta esta fila — el
+        // contador y el conmutador ya viven en la fila fina
+        // fusionada del build; pintarla también aquí era
+        // la quinta fila de la cabecera. En suelto la fila
+        // se queda tal cual.
+        if (!widget.embebida)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
+            child: Row(
+              children: [
+                // 1.40 (ADJ-SISG-06): el contador CEDE con
+                // elipsis antes de empujar el conmutador de
+                // vista fuera a escala grande.
+                // Corrección ronda 3 (Neon, gestion-tipo-sis):
+                // Expanded, no Flexible — con Flexible (loose)
+                // el contador ocupaba solo su ancho natural y
+                // NADA empujaba el conmutador a la derecha (el
+                // Spacer() original se fue en la cesión): el
+                // conmutador quedaba pegado al contador a la
+                // izquierda. Expanded llena el hueco, el
+                // conmutador vuelve al borde derecho y el
+                // contador sigue cediendo con elipsis.
+                Expanded(
+                  child: Text(
+                    _textoContador(),
+                    style: AppTexto.metadato,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppEspacio.sm),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.grid_view_rounded, size: 18),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    icon: Icon(Icons.view_list_rounded, size: 18),
-                  ),
-                ],
-                selected: {_vistaLista},
-                onSelectionChanged: (s) =>
-                    setState(() => _vistaLista = s.first),
-                showSelectedIcon: false,
-                // 1.32 (integración, RD-1): sin densidad
-                // compacta — el conmutador hereda el mínimo
-                // táctil de 48 del tema, como el resto de
-                // SegmentedButton de la app.
-              ),
-            ],
+                const SizedBox(width: AppEspacio.sm),
+                _conmutadorVista(),
+              ],
+            ),
           ),
-        ),
         Expanded(
           child: RefrescoIron(
             onRefresh: _actualizar,
