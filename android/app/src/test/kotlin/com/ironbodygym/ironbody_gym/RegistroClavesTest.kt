@@ -28,6 +28,39 @@ class RegistroClavesTest {
     }
 
     @Test
+    fun revisionBloqueadaSoloSiNoEsMasNueva() {
+        // G-INT-08: la marca de vista guarda la revisión
+        // vista; bloquea la misma y las más viejas, y
+        // deja pasar una revisión NUEVA (contenido nuevo).
+        assertTrue(RegistroPushVistos.revisionBloqueada("3", "3"))
+        assertTrue(RegistroPushVistos.revisionBloqueada("3", "2"))
+        assertTrue(!RegistroPushVistos.revisionBloqueada("3", "4"))
+        // Sin revisión entrante no se puede acreditar que
+        // sea nueva: bloquea.
+        assertTrue(RegistroPushVistos.revisionBloqueada("3", ""))
+        // Revisiones no numéricas: solo la idéntica bloquea.
+        assertTrue(RegistroPushVistos.revisionBloqueada("abc", "abc"))
+        assertTrue(!RegistroPushVistos.revisionBloqueada("abc", "abd"))
+    }
+
+    @Test
+    fun canalParaEligePorUrgencia() {
+        // G-INT-03: dos canales — el normal no irrumpe y
+        // el urgente sí; la elección es por el payload.
+        assertEquals(
+            CanalesStaff.CANAL_STAFF,
+            CanalesStaff.canalPara(false)
+        )
+        assertEquals(
+            CanalesStaff.CANAL_STAFF_URGENTE,
+            CanalesStaff.canalPara(true)
+        )
+        assertTrue(
+            CanalesStaff.CANAL_STAFF !=
+                CanalesStaff.CANAL_STAFF_URGENTE)
+    }
+
+    @Test
     fun idBandejaViveEnSuFranjaYEsEstable() {
         val a = IronBodyMessagingService.idBandejaPush("aviso", "77")
         val b = IronBodyMessagingService.idBandejaPush("aviso", "77")

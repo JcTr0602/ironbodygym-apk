@@ -54,6 +54,59 @@ void main() {
       const limpio = 'Null check operator used on a null value';
       expect(CrashReport.sanitizarParaCrash(limpio), limpio);
     });
+
+    group('G-INT-04 · las formas que se colaban', () {
+      test('teléfono con prefijo 53 pegado (la forma wa.me '
+          'que genera la propia app)', () {
+        final s = CrashReport.sanitizarParaCrash(
+            'abrir https://wa.me/5351234567?text=hola');
+        expect(s, contains('[telefono]'));
+        expect(s, isNot(contains('5351234567')));
+      });
+
+      test('teléfono con +53 y con espacios', () {
+        expect(
+            CrashReport.sanitizarParaCrash('llamar al +5351234567'),
+            'llamar al [telefono]');
+        expect(
+            CrashReport.sanitizarParaCrash('llamar al 53 5123 4567'),
+            'llamar al [telefono]');
+      });
+
+      test('móvil local que empieza por 6', () {
+        expect(
+            CrashReport.sanitizarParaCrash('avisar al 62345678'),
+            'avisar al [telefono]');
+      });
+
+      test('un carnet que empieza por 53 se enmascara '
+          'como carnet, no como teléfono a medias', () {
+        expect(
+            CrashReport.sanitizarParaCrash('carnet 53123456789'),
+            'carnet [carnet]');
+      });
+
+      test('token opaco en parámetros de query', () {
+        final s = CrashReport.sanitizarParaCrash(
+            'GET https://x.co/rest?apikey=abc123XYZ&foo=1 falló; '
+            'access_token=secretoOpaco; token=otroMas');
+        expect(s, contains('apikey=[token]'));
+        expect(s, contains('access_token=[token]'));
+        expect(s, contains('token=[token]'));
+        expect(s, contains('&foo=1'));
+        expect(s, isNot(contains('abc123XYZ')));
+        expect(s, isNot(contains('secretoOpaco')));
+        expect(s, isNot(contains('otroMas')));
+      });
+
+      test('Bearer con alfabeto base64 completo (+, /, =): '
+          'no queda cola en claro', () {
+        final s = CrashReport.sanitizarParaCrash(
+            'Authorization: Bearer abc+def/ghi== fin');
+        expect(s, 'Authorization: Bearer [token] fin');
+        expect(s, isNot(contains('def')));
+      });
+    });
   });
 
   group('reporte por el canal', () {

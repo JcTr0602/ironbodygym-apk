@@ -125,8 +125,14 @@ bool manifiestoSellaCompleta({
 /// hace menos de 24 h ([ultimoAvance], guardado en la meta
 /// sync_estado_actividad_seq_ts); sin marca o con la marca
 /// vencida se fuerza UNA bajada, que al guardar el feed
-/// refresca la marca. Ambos instantes en hora de pared habanera
-/// (la misma base de ahoraHabana()).
+/// refresca la marca.
+/// G-INT-16: ambos valores son INSTANTES (UTC), no horas
+/// de pared: la diferencia entre paredes habaneras salta
+/// ±1 h en los cambios de horario de verano, y la versión
+/// anterior aceptaba diferencias NEGATIVAS (marca en el
+/// futuro por un reloj adelantado) como «dentro de la
+/// ventana» — el feed podía quedar congelado. Ahora la
+/// ventana es [0, 24 h) sobre instantes reales.
 bool selloActividadPermiteSalto({
   required bool sellosIguales,
   required bool hayFeedGuardado,
@@ -135,7 +141,73 @@ bool selloActividadPermiteSalto({
 }) {
   if (!sellosIguales || !hayFeedGuardado) return false;
   if (ultimoAvance == null) return false;
-  return ahora.difference(ultimoAvance).inHours < 24;
+  final dif = ahora.difference(ultimoAvance);
+  return !dif.isNegative && dif < const Duration(hours: 24);
+}
+
+/// G-INT-16 (adjudicación del pase de integración): el
+/// instante UTC que denota la marca guardada en
+/// sync_estado_actividad_seq_ts. Las marcas NUEVAS nacen
+/// de isoHabana() y traen desplazamiento explícito: su
+/// parseo ya es el instante correcto. Las marcas LEGADAS
+/// se guardaron con ahoraHabana().toIso8601String() —
+/// hora de pared habanera SIN zona — y parsearlas a pelo
+/// las reinterpretaría en la zona del aparato: se
+/// interpretan como pared habanera vía
+/// [instanteUtcDeHabana]. Pura, para test.
+DateTime? instanteDeMarcaActividad(String? txt) {
+  if (txt == null) return null;
+  final t = txt.trim();
+  if (t.isEmpty) return null;
+  final d = DateTime.tryParse(t);
+  if (d == null) return null;
+  final conZona =
+      t.endsWith('Z') || RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(t);
+  if (conZona) return d.toUtc();
+  return instanteUtcDeHabana(d);
+}
+
+/// G-INT-09 (adjudicación del pase de integración): ¿la
+/// excepción es de TRANSPORTE — la red cayó — y por tanto
+/// evidencia de «sin conexión»? Solo estas cuatro: el
+/// socket, el timeout, el cliente HTTP y el handshake
+/// TLS. Cualquier otra (programación, formato, dominio)
+/// no dice nada de la red y no debe mover el memo de
+/// línea de _reqAuth. Pura, para test.
+bool esExcepcionDeTransporte(Object e) =>
+    e is SocketException ||
+    e is TimeoutException ||
+    e is http.ClientException ||
+    e is HandshakeException;
+
+/// G-INT-11 (adjudicación del pase de integración): los
+/// fantasmas del espejo de incidencias — ids del espejo
+/// que el servidor ya no enseña y que no tienen trabajo
+/// local 'pending' que los proteja. Se calcula en Dart
+/// (no en un NOT IN gigante contra SQLite viejo) y los
+/// nulos se filtran de los tres conjuntos: un solo null
+/// en la lista de vistos anulaba el NOT IN entero en la
+/// versión SQL. Pura, para test.
+List<String> fantasmasIncidencias({
+  required Iterable<Object?> idsEspejo,
+  required Set<Object?> vistosServidor,
+  required Iterable<Object?> idsPendientesLocales,
+}) {
+  final vistos = <String>{
+    for (final v in vistosServidor)
+      if (v != null) v.toString(),
+  };
+  final protegidos = <String>{
+    for (final v in idsPendientesLocales)
+      if (v != null) v.toString(),
+  };
+  return <String>[
+    for (final v in idsEspejo)
+      if (v != null &&
+          !vistos.contains(v.toString()) &&
+          !protegidos.contains(v.toString()))
+        v.toString(),
+  ];
 }
 
 /// SYNC-12 (1.35, paso 2): la novedad de la foto del motor
@@ -2243,14 +2315,25 @@ class SyncEngine {
   /// estado que sea) prueba que el servidor respondió; solo
   /// la excepción de transporte prueba corte. SessionExpired
   /// nace de un 401 RECIBIDO: es línea, no corte.
+  /// G-INT-09: la versión anterior anotaba
+  /// `e is SessionExpired` ante CUALQUIER excepción — un
+  /// error de programación o de formato dentro de la
+  /// clausura marcaba «sin conexión» sin serlo. Ahora el
+  /// memo solo se mueve con evidencia: SessionExpired →
+  /// línea; excepción de transporte → corte; el resto no
+  /// dice nada de la red y el memo queda como estaba.
   Future<http.Response> _reqAuth(
       Future<http.Response> Function(String token) hacer) async {
     try {
       final r = await _reqAuthInterno(hacer);
-      _enLineaUltimaPeticion = true;
+      _anotarEnLinea(true);
       return r;
     } catch (e) {
-      _enLineaUltimaPeticion = e is SessionExpired;
+      if (e is SessionExpired) {
+        _anotarEnLinea(true);
+      } else if (esExcepcionDeTransporte(e)) {
+        _anotarEnLinea(false);
+      }
       rethrow;
     }
   }
@@ -2773,18 +2856,49 @@ class SyncEngine {
   /// ha hecho ninguna petición.
   bool? _enLineaUltimaPeticion;
 
+  /// Cuándo se anotó el memo de línea (instante UTC).
+  /// G-INT-09: el memo tiene TTL — sin él, una app que
+  /// arrancó sin internet seguía pintando «sin conexión»
+  /// tras activar los datos hasta que corriera otra
+  /// petición, y una que bajó bien seguía «en línea» con
+  /// el modo avión puesto.
+  DateTime? _enLineaUltimaPeticionEn;
+
+  /// El TTL del memo de línea para la foto del estado.
+  static const _ttlMemoEnLinea = Duration(seconds: 45);
+
+  void _anotarEnLinea(bool v) {
+    _enLineaUltimaPeticion = v;
+    _enLineaUltimaPeticionEn = ahoraUtcReal();
+  }
+
+  /// G-INT-09: al volver a primer plano el memo caduca en
+  /// el acto — la red pudo cambiar mientras la app dormía
+  /// (datos activados, modo avión, cambio de red). Lo
+  /// invoca la vuelta a primer plano de main.dart.
+  void invalidarMemoEnLinea() {
+    _enLineaUltimaPeticion = null;
+    _enLineaUltimaPeticionEn = null;
+  }
+
   /// La línea para la foto del estado: si el motor ya habló
   /// con el servidor en esta sesión, ESA es la evidencia —
   /// fresca y gratis. El lookup DNS de [_hayInternet]
-  /// (hasta 5 s) solo se paga UNA vez, antes de la primera
-  /// petición, y su resultado se memoiza en el mismo campo.
-  /// Antes CADA emisión de foto pagaba el lookup: con
-  /// emisiones en ráfaga la UI respiraba a golpes de DNS.
+  /// (hasta 5 s) solo se paga cuando no hay memo o el memo
+  /// venció su TTL (G-INT-09), y su resultado se memoiza en
+  /// el mismo campo. Antes CADA emisión de foto pagaba el
+  /// lookup: con emisiones en ráfaga la UI respiraba a
+  /// golpes de DNS.
   Future<bool?> _enLineaParaFoto() async {
     final memo = _enLineaUltimaPeticion;
-    if (memo != null) return memo;
+    final en = _enLineaUltimaPeticionEn;
+    if (memo != null &&
+        en != null &&
+        ahoraUtcReal().difference(en) < _ttlMemoEnLinea) {
+      return memo;
+    }
     final r = await _hayInternet();
-    _enLineaUltimaPeticion = r;
+    _anotarEnLinea(r);
     return r;
   }
 
@@ -6603,10 +6717,19 @@ class SyncEngine {
   /// candado, comprueba primero en local si quedan ops de
   /// foto 'enviada' (sin red si ya confirmaron) y aplica
   /// _syncOpStatus como hacía el sondeo síncrono.
+  /// G-INT-13: _syncOpStatus aplica estados de TODAS las
+  /// ops 'enviada', no solo las de foto: si confirma el
+  /// rechazo de una mutación de cliente, enciende el pull
+  /// protegido o anota un refresco sin-escritura — y la
+  /// sonda debe CONSUMIRLOS al salir, como hace el barrido
+  /// diferido de A-02. Sin esto, los datos optimistas
+  /// quedaban sin revertir hasta un ciclo posterior.
   Future<void> _sondeoFotoDiferido() async {
     await _conLock(() async {
       if (!await _hayOpsFotoEnviadas()) return;
       await _syncOpStatus();
+      await _pullSiProtegidoPendiente();
+      await _refrescarClientesSinEscrituraPendientes();
     }, registrarEnDiario: false);
   }
 
@@ -8282,10 +8405,13 @@ class SyncEngine {
       // (cliente o suplemento), sus fotos pueden estar
       // dormidas en un diferimiento (+2 min / escalera del
       // candado) aunque la entidad ya existe en el
-      // servidor: se despiertan en el acto y el drenado
-      // sale disparado (ver FotosColaService
-      // .despertarFotosDeOp). Es una aceleración sobre la
-      // confirmación ya sellada: su fallo no la toca.
+      // servidor: se despiertan en el acto (ver
+      // FotosColaService.despertarFotosDeOp). G-INT-01:
+      // despertar solo limpia el diferimiento; el drenado
+      // lo hace el paso guardado de _doPush o el FGS,
+      // nunca un disparo suelto desde la confirmación.
+      // Es una aceleración sobre la confirmación ya
+      // sellada: su fallo no la toca.
       final tipoOpConfirmada = '${op['tipo']}';
       if (tipoOpConfirmada == 'crear_cliente' ||
           tipoOpConfirmada == 'crear_suplemento') {
@@ -9936,9 +10062,14 @@ class SyncEngine {
             sellosIguales: local == selloActividadServidor,
             hayFeedGuardado:
                 feedGuardado != null && feedGuardado.isNotEmpty,
-            ultimoAvance:
-                avanceTxt == null ? null : DateTime.tryParse(avanceTxt),
-            ahora: ahoraHabana(),
+            // G-INT-16: la comparación es entre INSTANTES:
+            // la marca se interpreta con su zona (o como
+            // pared habanera si es legada) y el ahora es el
+            // UTC real — fuera la resta de paredes, que
+            // saltaba ±1 h con el horario de verano y
+            // aceptaba marcas en el futuro.
+            ultimoAvance: instanteDeMarcaActividad(avanceTxt),
+            ahora: ahoraUtcReal(),
           );
         } catch (_) {}
       }
@@ -9983,14 +10114,16 @@ class SyncEngine {
               await _db.setMeta('sync_estado_actividad_seq',
                   '$selloActividadServidor');
               // ACT-IMPL-12: la marca del último avance del
-              // sello (hora de pared habanera, sin zona: la
-              // compuerta la compara contra ahoraHabana() en
-              // la misma base). También se refresca cuando el
+              // sello. También se refresca cuando el
               // sello no cambió de valor pero el feed se bajó
               // por la red de las 24 h: esa bajada ES la
               // verificación que rearma la ventana.
+              // G-INT-16: la marca nace con isoHabana()
+              // (desplazamiento explícito): denota un
+              // INSTANTE inequívoco en cualquier zona del
+              // aparato, no una pared sin zona.
               await _db.setMeta('sync_estado_actividad_seq_ts',
-                  ahoraHabana().toIso8601String());
+                  isoHabana(ahoraHabana()));
             } catch (_) {}
           }
           if (_esAdminSeguro) {
@@ -12144,7 +12277,21 @@ class SyncEngine {
   /// candado se pierde A MITAD de la pasada, la guarda por
   /// tabla de verificarManifiesto la corta y también sale
   /// -1.
-  Future<int> comprobarManifiestoAhora() async {
+  Future<int> comprobarManifiestoAhora() =>
+      _comprobarManifiestoBajoCandado('salud_manifiesto_difiere');
+
+  /// G-INT-15 (adjudicación del pase de integración): el
+  /// cuerpo ÚNICO de las dos comprobaciones de manifiesto
+  /// bajo demanda — [comprobarManifiestoAhora] y
+  /// [comprobarManifiestoParaReparar] solo difieren en el
+  /// código de registro cuando el candado no está
+  /// disponible. La captura de [_CicloSinLock] → -1 vive
+  /// AQUÍ y vale para ambas: la vía de Reparar no la
+  /// tenía y dependía de que su llamador la atrapara
+  /// (reparar_sync.dart lo hace, pero el contrato del
+  /// método no lo garantizaba).
+  Future<int> _comprobarManifiestoBajoCandado(
+      String codigoLog) async {
     var divergentes = -1;
     final noCorrio = await _conLock(
       () async {
@@ -12152,13 +12299,16 @@ class SyncEngine {
           divergentes =
               await verificarManifiesto(forzarCompleta: true);
         } on _CicloSinLock {
+          // El ciclo dueño del candado expiró a mitad de
+          // la comprobación: lo leído ya no es una foto
+          // fiable → no concluyente.
           divergentes = -1;
         }
       },
       registrarEnDiario: false,
     );
     if (noCorrio != null) {
-      AppLog.aviso('sync', 'salud_manifiesto_difiere',
+      AppLog.aviso('sync', codigoLog,
           d: 'candado no disponible ($noCorrio): la '
               'comprobación no corre solapada con un ciclo');
       return -1;
@@ -12173,22 +12323,8 @@ class SyncEngine {
   /// está tomado (u no hay sesión), NO corre solapada:
   /// devuelve -1, el «no concluyente» que Reparar ya
   /// entiende.
-  Future<int> comprobarManifiestoParaReparar() async {
-    var divergentes = -1;
-    final noCorrio = await _conLock(
-      () async {
-        divergentes = await verificarManifiesto(forzarCompleta: true);
-      },
-      registrarEnDiario: false,
-    );
-    if (noCorrio != null) {
-      AppLog.aviso('sync', 'reparar_manifiesto_difiere',
-          d: 'candado no disponible ($noCorrio): la '
-              'comprobación no corre solapada con un ciclo');
-      return -1;
-    }
-    return divergentes;
-  }
+  Future<int> comprobarManifiestoParaReparar() =>
+      _comprobarManifiestoBajoCandado('reparar_manifiesto_difiere');
 
   /// 1.28 (M1-B2): la pasada ordinaria compara por
   /// DIFERENCIA (modo rápido por tabla: solo filas con
@@ -14157,22 +14293,34 @@ class SyncEngine {
   /// conjunto visto vacío, el espejo entero es fantasma
   /// (misma protección). Nunca lanza: la purga es autocura,
   /// no un paso del que dependa la pasada.
+  /// G-INT-11: los sobrantes se calculan en Dart
+  /// ([fantasmasIncidencias]) y se borran en lotes de ≤500.
+  /// La versión anterior armaba un DELETE con un '?' por
+  /// cada id visto: con ≥1.000 incidencias vistas, un
+  /// SQLite anterior a 3.32 (límite de 999 variables) hacía
+  /// fallar la purga en CADA pasada completa y los
+  /// fantasmas nunca se limpiaban en ese aparato.
   Future<void> _purgarFantasmasIncidencias(
       Set<Object?> vistosServidor) async {
     try {
       final d = await _db.db;
-      const protegePendientes = 'id NOT IN (SELECT id FROM '
-          "incidencias_local WHERE sync_estado = 'pending')";
-      if (vistosServidor.isEmpty) {
+      final espejo =
+          await d.query('incidencias_mirror', columns: ['id']);
+      if (espejo.isEmpty) return;
+      final pendientes = await d.query('incidencias_local',
+          columns: ['id'], where: "sync_estado = 'pending'");
+      final sobrantes = fantasmasIncidencias(
+        idsEspejo: espejo.map((f) => f['id']),
+        vistosServidor: vistosServidor,
+        idsPendientesLocales: pendientes.map((f) => f['id']),
+      );
+      for (var i = 0; i < sobrantes.length; i += 500) {
+        final lote = sobrantes.sublist(i,
+            i + 500 > sobrantes.length ? sobrantes.length : i + 500);
+        final marcas = List.filled(lote.length, '?').join(',');
         await d.delete('incidencias_mirror',
-            where: protegePendientes);
-        return;
+            where: 'id IN ($marcas)', whereArgs: lote);
       }
-      final marcas =
-          List.filled(vistosServidor.length, '?').join(',');
-      await d.delete('incidencias_mirror',
-          where: 'id NOT IN ($marcas) AND $protegePendientes',
-          whereArgs: vistosServidor.toList());
     } catch (e) {
       AppLog.error('sync', 'purga_fantasmas_incidencias', d: '$e');
     }

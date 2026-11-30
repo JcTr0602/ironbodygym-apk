@@ -492,6 +492,10 @@ Future<void> _seguirArranque() async {
           .desvincularSesion()
           .timeout(const Duration(seconds: 4));
     } catch (_) {}
+    // G-INT-08: el gobierno nativo de avisos (el «suena»
+    // por familia) se resetea al salir: el de la cuenta
+    // que sale no lo hereda la siguiente en este aparato.
+    await PushNativa.resetearGobierno();
   };
   // 23/25: programar avisos de recordatorios de hoy (sin sesión
   // no hace nada; tras cada sync se reprograma con lista fresca).
@@ -634,6 +638,9 @@ class _IronBodyAppState extends State<IronBodyApp>
   /// serializado detrás (ninguna pasada posterior se le
   /// adelanta).
   Future<void> _alVolverPrimerPlano() async {
+    // G-INT-09: la red pudo cambiar mientras la app
+    // dormía — el memo de línea del motor caduca aquí.
+    SyncEngine.instance.invalidarMemoEnLinea();
     try {
       await AuthService()
           .asegurarSesion()
@@ -646,18 +653,32 @@ class _IronBodyAppState extends State<IronBodyApp>
     // no haya corrido (barato: sin conversiones en curso no
     // toca la red).
     if (_auth.loggedIn) {
+      // G-INT-06: el registro push se reintenta al
+      // volver si el token vigente no consta registrado
+      // (arranque sin red o rotación de FCM con la app
+      // viva: onNewToken no avisa a Dart y el registro
+      // solo corría al arrancar o al loguearse).
+      unawaited(PushRegistroStaff().reintentarRegistroSiPendiente());
       unawaited(_verificarConversionesInvitados());
       // 1.23 (pieza que faltaba, sello de Argón): push
       // INMEDIATO al volver si hay reclamables — antes solo
       // se rearmaban los timers y lo pendiente podía esperar
       // hasta 60 min con la app abierta.
-      unawaited(_pushSiReclamablesAlVolver());
       // SYNC-1 B-04: y pull si la bajada está vieja — la
       // vuelta empujaba lo reclamable pero no bajaba nada:
       // los cambios de los demás entrenadores esperaban al
       // pull temporizado (2 min) o al ciclo horario aunque
       // el usuario acabara de volver tras un rato fuera.
-      unawaited(_pullSiBajadaViejaAlVolver());
+      // G-INT-10: ambos en UN solo disparo SECUENCIAL —
+      // lanzados como dos unawaited por separado competían
+      // por el _conLock del motor y el segundo rebotaba
+      // («en curso»), perdiendo su oportunidad inmediata
+      // (con trabajo local pendiente, los cambios de los
+      // compañeros no bajaban hasta el pull temporizado).
+      unawaited(() async {
+        await _pushSiReclamablesAlVolver();
+        await _pullSiBajadaViejaAlVolver();
+      }());
       // 1.23: el aviso de pendientes que el cortacircuitos
       // del FGS hubiera dejado marcado se muestra ahora.
       unawaited(AvisoPendientesSync.mostrarSiPendiente());

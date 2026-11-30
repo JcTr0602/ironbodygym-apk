@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  G-INT-17: icono pequeño de NOTIFICACIÓN. Android exige
+  para setSmallIcon una silueta monocroma (solo cuenta el
+  alfa; el sistema la tiñe) — con el mipmap del launcher a
+  color, las notificaciones salían con el icono genérico o
+  mal teñido según el fabricante.
+
+  La silueta es el rayo del arte de marca de la casa: la
+  misma geometría de ic_launcher_foreground.xml (bbox
+  x 46.3-61.9, y 31.2-68.4 en su lienzo de 108), escalada
+  ×0.645 y centrada en el lienzo de 24. Fill blanco: en un
+  icono de notificación solo el alfa pinta.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.7,0 L12.6,10.2 L17.0,10.3 L9.4,24 L11.5,13.8 L7.0,13.7 Z" />
+</vector>

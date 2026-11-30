@@ -29,25 +29,46 @@ import org.json.JSONObject
 
 object CanalesStaff {
     const val CANAL_STAFF = "avisos_staff"
+    const val CANAL_STAFF_URGENTE = "avisos_staff_urgentes"
 
     /// El naranja de marca que tiñe el smallIcon en la
     /// bandeja (el mismo de Clientes).
     val COLOR_MARCA: Int = android.graphics.Color.rgb(0xFF, 0x6B, 0x00)
 
-    /// Crea el canal del push del staff. Se llama antes
-    /// de publicar: nace con sonido y vibración
-    /// explícitos (Android congela los atributos al
-    /// crearlo; es un canal nuevo en todo el parque).
+    /// G-INT-03: el canal manda sobre la prioridad del
+    /// constructor en Android 8+ — con UN solo canal HIGH,
+    /// todo aviso irrumpía con heads-up, sonido y
+    /// vibración aunque el payload no fuera urgente. Hay
+    /// DOS canales: el normal (IMPORTANCE_DEFAULT) y el
+    /// urgente (IMPORTANCE_HIGH), y pintar elige según el
+    /// payload. Función pura: testeable en JVM.
+    fun canalPara(urgente: Boolean): String =
+        if (urgente) CANAL_STAFF_URGENTE else CANAL_STAFF
+
+    /// Crea AMBOS canales del push del staff. Se llama al
+    /// arrancar la app (MainActivity) y, como red, antes
+    /// de publicar: así los dos existen en los ajustes de
+    /// Android antes del primer push. Android congela los
+    /// atributos al crear el canal; ambos son nuevos en
+    /// todo el parque (el frente push aún no se despliega).
     fun crear(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as NotificationManager
-        val canal = NotificationChannel(
+        val normal = NotificationChannel(
             CANAL_STAFF,
             "Avisos del equipo",
-            NotificationManager.IMPORTANCE_HIGH
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Avisos del sistema para el equipo del gym"
+        }
+        nm.createNotificationChannel(normal)
+        val urgente = NotificationChannel(
+            CANAL_STAFF_URGENTE,
+            "Avisos urgentes del equipo",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Avisos urgentes del sistema para el equipo del gym"
             val sonido = android.media.RingtoneManager
                 .getDefaultUri(
                     android.media.RingtoneManager.TYPE_NOTIFICATION)
@@ -62,7 +83,7 @@ object CanalesStaff {
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 250, 120, 250)
         }
-        nm.createNotificationChannel(canal)
+        nm.createNotificationChannel(urgente)
     }
 
     /// ¿Se puede publicar en el canal del staff? Espejo
@@ -134,10 +155,12 @@ object AperturaPush {
 /// purga en la misma escritura; claves
 /// <tipo>_<id>_rev_<revision> (la misma forma que la
 /// idempotency_key del servidor) y marca de vista por
-/// entidad <tipo>_<id>_rev_visto.
+/// entidad con la REVISIÓN vista (G-INT-08: una revisión
+/// más nueva que la vista sí se pinta).
 object RegistroPushVistos {
     private const val PREFS = "ironbody_push_vistos"
     private const val CLAVE_MAPA = "mapa"
+    private const val CLAVE_VISTAS = "vistas"
     private const val TTL_MS = 14L * 24 * 60 * 60 * 1000
 
     private fun prefs(context: Context) =
@@ -179,8 +202,14 @@ object RegistroPushVistos {
         val mapa = leerMapa(context)
         if (!mapa.has(clave)) return false
         val cuando = mapa.optLong(clave, 0L)
-        return System.currentTimeMillis() - cuando <= TTL_MS
+        return vigente(cuando, System.currentTimeMillis())
     }
+
+    /// C-18 (G-INT-14): la vigencia por TTL como decisión
+    /// pura — una marca vive mientras su edad no supere
+    /// los 14 días del registro. Testeable en JVM.
+    fun vigente(ts: Long, ahora: Long): Boolean =
+        ahora - ts <= TTL_MS
 
     /// ¿Hay ALGUNA entrega registrada de la entidad
     /// (cualquier revisión, o su marca de vista)?
@@ -197,7 +226,7 @@ object RegistroPushVistos {
         while (claves.hasNext()) {
             val k = claves.next()
             if (k.startsWith(prefijo) &&
-                ahora - mapa.optLong(k, 0L) <= TTL_MS
+                vigente(mapa.optLong(k, 0L), ahora)
             ) {
                 return true
             }
@@ -206,15 +235,79 @@ object RegistroPushVistos {
     }
 
     /// ¿La entidad tiene su marca de VISTA (la app ya la
-    /// enseñó en su bandeja)? Una revisión NUEVA de una
-    /// entidad ya entregada por push SÍ se pinta
-    /// (contenido nuevo); la ya vista, no.
+    /// enseñó en su bandeja) y la revisión entrante NO es
+    /// más nueva que la vista? Una revisión NUEVA de una
+    /// entidad ya vista SÍ se pinta (contenido nuevo); la
+    /// ya vista o una más vieja, no.
+    /// G-INT-08: la marca guarda la REVISIÓN vista — antes
+    /// era un sello sin revisión y bloqueaba cualquier
+    /// revisión posterior durante todo el TTL, contra el
+    /// diseño declarado de este mismo registro.
     @Synchronized
     fun entidadVista(
         context: Context,
         tipo: String,
         id: String,
-    ): Boolean = yaEntregado(context, claveVistaDeEntidad(tipo, id))
+        revisionEntrante: String,
+    ): Boolean {
+        val vistas = leerVistas(context)
+        val entrada = vistas.optJSONObject("$tipo|$id")
+            ?: return false
+        val ts = entrada.optLong("ts", 0L)
+        if (!vigente(ts, System.currentTimeMillis())) return false
+        return revisionBloqueada(
+            entrada.optString("rev", ""), revisionEntrante)
+    }
+
+    /// La decisión pura de la marca de vista: la entrante
+    /// queda bloqueada si no es demostrablemente más
+    /// nueva que la vista (numéricamente menor o igual, la
+    /// misma sin números, o sin revisión que la acredite
+    /// como nueva). Testeable en JVM, sin Context.
+    fun revisionBloqueada(vista: String, entrante: String): Boolean {
+        if (entrante.isEmpty()) return true
+        val v = vista.toLongOrNull()
+        val e = entrante.toLongOrNull()
+        if (v != null && e != null) return e <= v
+        return entrante == vista
+    }
+
+    /// Escribe la marca de vista de una entidad con la
+    /// revisión que la app enseñó (la purga por TTL va en
+    /// la misma escritura, como en marcar).
+    @Synchronized
+    fun marcarVista(
+        context: Context,
+        tipo: String,
+        id: String,
+        revision: String,
+    ) {
+        val ahora = System.currentTimeMillis()
+        val vistas = leerVistas(context)
+        val claves = vistas.keys()
+        val viejas = mutableListOf<String>()
+        while (claves.hasNext()) {
+            val k = claves.next()
+            val ts = vistas.optJSONObject(k)?.optLong("ts", 0L) ?: 0L
+            if (ahora - ts > TTL_MS) viejas.add(k)
+        }
+        for (k in viejas) vistas.remove(k)
+        vistas.put("$tipo|$id", JSONObject()
+            .put("rev", revision)
+            .put("ts", ahora))
+        prefs(context).edit()
+            .putString(CLAVE_VISTAS, vistas.toString()).apply()
+    }
+
+    private fun leerVistas(context: Context): JSONObject {
+        val crudo = prefs(context).getString(CLAVE_VISTAS, null)
+            ?: return JSONObject()
+        return try {
+            JSONObject(crudo)
+        } catch (e: Exception) {
+            JSONObject()
+        }
+    }
 
     /// La marca de «esta entidad ya se vio en la app»:
     /// la escribe Dart y la lee el servicio de FCM.
@@ -238,16 +331,23 @@ object GobiernoNativo {
     /// La única familia del push en Gestión.
     const val FAMILIA_STAFF = "staff"
 
+    /// C-18 (G-INT-14): la clave de preferencia de cada
+    /// familia, como función pura — es el contrato de
+    /// almacén entre el volcado de Dart y la lectura del
+    /// servicio de FCM. Testeable en JVM.
+    fun claveSuena(familia: String): String =
+        "$PREFIJO_SUENA$familia"
+
     fun guardarSuena(context: Context, familia: String, suena: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean("$PREFIJO_SUENA$familia", suena).apply()
+            .edit().putBoolean(claveSuena(familia), suena).apply()
     }
 
     /// ¿La familia puede SONAR fuera de la app? Sin
     /// volcado previo, el defecto es SÍ.
     fun suenaFamilia(context: Context, familia: String): Boolean {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return p.getBoolean("$PREFIJO_SUENA$familia", true)
+        return p.getBoolean(claveSuena(familia), true)
     }
 
     /// Reset del logout: fuera el gobierno de la cuenta
@@ -256,6 +356,26 @@ object GobiernoNativo {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().clear().apply()
     }
+}
+
+/// C-18 (G-INT-14): la decisión de pintado de
+/// onMessageReceived como función PURA sobre sus cuatro
+/// guardas — el servicio lee el estado (registro,
+/// gobierno, canales) y esta función decide; así la
+/// tabla de verdad se prueba en JVM sin Context ni
+/// Firebase. El orden de las guardas no cambia la
+/// decisión (son lecturas sin efectos); la anotación de
+/// la entrega sigue haciéndola el servicio DESPUÉS de
+/// decidir y ANTES de pintar.
+object DecisionPush {
+    fun debePintar(
+        yaEntregado: Boolean,
+        entidadVista: Boolean,
+        suenaFamilia: Boolean,
+        puedePublicar: Boolean,
+    ): Boolean =
+        !yaEntregado && !entidadVista && suenaFamilia &&
+            puedePublicar
 }
 
 /// F4 (espejo de Clientes): la identidad push del

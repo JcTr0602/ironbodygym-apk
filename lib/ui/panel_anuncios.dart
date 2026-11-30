@@ -32,6 +32,69 @@ DateTime? _habanaDeIso(String? iso) {
   return f == null ? null : aHabana(f);
 }
 
+/// CORR-GINT C-17 (G-INT-12): el payload de la RPC
+/// admin_anuncio_guardar, extraído de _guardarReal como
+/// función pura para poder fijarlo por test: los
+/// parámetros extendidos — p_enviar_push entre ellos —
+/// viajan SOLO dentro del bloque de
+/// [DatosAnuncio.usaCamposNuevos]; sin campos nuevos el
+/// payload es exactamente el de siempre (la firma vieja
+/// de la RPC sigue existiendo en servidores sin
+/// desplegar y un parámetro de más la haría
+/// irreconocible, PGRST202).
+Map<String, dynamic> payloadGuardarAnuncio(DatosAnuncio d) {
+  return {
+    'p_id': d.id,
+    'p_titulo': d.titulo,
+    'p_cuerpo_md': d.cuerpoMd,
+    'p_audiencia': d.audiencia,
+    'p_cliente_ids': d.clienteIds,
+    'p_descartable': d.descartable,
+    'p_desde': d.desdeHabana == null ? null : isoHabana(d.desdeHabana!),
+    'p_hasta': d.hastaHabana == null ? null : isoHabana(d.hastaHabana!),
+    'p_activo': d.activo,
+    // VER-6: la audiencia por versión (con 'todas' la
+    // versión va null: el servidor la guarda en null).
+    'p_audiencia_version_modo': d.audienciaVersionModo,
+    'p_audiencia_version': d.audienciaVersionModo == 'todas'
+        ? null
+        : d.audienciaVersion,
+    // ANUNCIOS J-01/J-02/J-04/J-07: parámetros
+    // extendidos SOLO si el formulario usa alguna
+    // opción nueva (contrato SQL final,
+    // impl_tmp/SQL.md §3). Con el SQL sin
+    // desplegar, PostgREST no encuentra la función
+    // con esa firma (PGRST202) y se traduce a
+    // SERVIDOR_SIN_SOPORTE en vez de fingir un
+    // fallo de conexión. RECONCILIA: el contrato
+    // usa p_imagen_path (path en el bucket; '' =
+    // limpiar la foto — aquí solo se manda cuando
+    // el formulario trae path, y NULL conserva) y
+    // NO existe p_cta_mensaje: el mensaje
+    // prellenado de WhatsApp que recoge el editor
+    // NO se persiste con este contrato (se queda
+    // fuera del envío; la app de Clientes compone
+    // su propio texto al abrir wa.me). El tipo CTA
+    // viaja en el vocabulario del contrato
+    // (ruta_interna|url_https|whatsapp).
+    if (d.usaCamposNuevos) ...{
+      'p_fijado': d.fijado,
+      'p_categoria': d.categoria,
+      'p_cta_tipo': ctaTipoServidorDesdeEditor(d.ctaTipo),
+      'p_cta_texto': d.ctaTexto,
+      'p_cta_destino': d.ctaDestino,
+      'p_imagen_path': d.imagenPath,
+      'p_republicar': d.republicar,
+      // G1 (push): el interruptor «Enviar aviso al
+      // teléfono» viaja SIEMPRE dentro del bloque
+      // extendido (con false el servidor no encola:
+      // el parámetro tiene DEFAULT false y la
+      // semántica es de la firma nueva completa).
+      'p_enviar_push': d.enviarPush,
+    },
+  };
+}
+
 /// 1.28 (M5, ítem fijo — Pieza G del diseño de
 /// Anuncios): compositor «Anuncio a clientes» del
 /// Panel (módulo «Clientes e invitados»). Crea, edita,
@@ -258,60 +321,9 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
     try {
       final res = await Supabase.instance.client.rpc(
         'admin_anuncio_guardar',
-        params: {
-          'p_id': d.id,
-          'p_titulo': d.titulo,
-          'p_cuerpo_md': d.cuerpoMd,
-          'p_audiencia': d.audiencia,
-          'p_cliente_ids': d.clienteIds,
-          'p_descartable': d.descartable,
-          'p_desde': d.desdeHabana == null
-              ? null
-              : isoHabana(d.desdeHabana!),
-          'p_hasta': d.hastaHabana == null
-              ? null
-              : isoHabana(d.hastaHabana!),
-          'p_activo': d.activo,
-          // VER-6: la audiencia por versión (con 'todas' la
-          // versión va null: el servidor la guarda en null).
-          'p_audiencia_version_modo': d.audienciaVersionModo,
-          'p_audiencia_version': d.audienciaVersionModo == 'todas'
-              ? null
-              : d.audienciaVersion,
-          // ANUNCIOS J-01/J-02/J-04/J-07: parámetros
-          // extendidos SOLO si el formulario usa alguna
-          // opción nueva (contrato SQL final,
-          // impl_tmp/SQL.md §3). Con el SQL sin
-          // desplegar, PostgREST no encuentra la función
-          // con esa firma (PGRST202) y se traduce a
-          // SERVIDOR_SIN_SOPORTE en vez de fingir un
-          // fallo de conexión. RECONCILIA: el contrato
-          // usa p_imagen_path (path en el bucket; '' =
-          // limpiar la foto — aquí solo se manda cuando
-          // el formulario trae path, y NULL conserva) y
-          // NO existe p_cta_mensaje: el mensaje
-          // prellenado de WhatsApp que recoge el editor
-          // NO se persiste con este contrato (se queda
-          // fuera del envío; la app de Clientes compone
-          // su propio texto al abrir wa.me). El tipo CTA
-          // viaja en el vocabulario del contrato
-          // (ruta_interna|url_https|whatsapp).
-          if (d.usaCamposNuevos) ...{
-            'p_fijado': d.fijado,
-            'p_categoria': d.categoria,
-            'p_cta_tipo': ctaTipoServidorDesdeEditor(d.ctaTipo),
-            'p_cta_texto': d.ctaTexto,
-            'p_cta_destino': d.ctaDestino,
-            'p_imagen_path': d.imagenPath,
-            'p_republicar': d.republicar,
-            // G1 (push): el interruptor «Enviar aviso al
-            // teléfono» viaja SIEMPRE dentro del bloque
-            // extendido (con false el servidor no encola:
-            // el parámetro tiene DEFAULT false y la
-            // semántica es de la firma nueva completa).
-            'p_enviar_push': d.enviarPush,
-          },
-        },
+        // C-17: el payload vive en la función pura
+        // payloadGuardarAnuncio (fijada por test).
+        params: payloadGuardarAnuncio(d),
       ).timeout(const Duration(seconds: 12));
       if (res is Map) return Map<String, dynamic>.from(res);
       return {};
@@ -1384,7 +1396,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       // usaCamposNuevos/SERVIDOR_SIN_SOPORTE si se activa.
       republicar: _republicar,
       // G1 (push): la orden de empujar de este guardado.
-      enviarPush: _enviarPush,
+      // G-INT-12: forzada a false al editar sin
+      // republicar (la UI además deshabilita el
+      // interruptor en ese estado): un guardado que no
+      // publica no puede pedir empuje.
+      enviarPush: _enviarPush && (!_esEdicion || _republicar),
       // ANUNCIOS J-07: la foto (path ya subido o el que
       // _enviar acaba de subir).
       imagenPath: _imagenPath,
@@ -2010,15 +2026,28 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             // empuje es una decisión de ruido. Solo empuja
             // si este guardado publica (nuevo o «volver a
             // mostrar»): el subtítulo lo dice tal cual.
+            // G-INT-12: al EDITAR sin «volver a mostrar»,
+            // el interruptor queda DESHABILITADO y forzado
+            // a apagado — encendido ahí no empujaba nada
+            // (el servidor solo encola al publicar) y el
+            // dueño creía haber avisado. En creación sigue
+            // libre: el INSERT siempre publica.
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Enviar aviso al teléfono'),
-              subtitle: const Text(
-                  'Al publicar (nuevo o «volver a mostrar»), '
-                  'llega además como notificación al '
-                  'teléfono de su audiencia'),
-              value: _enviarPush,
-              onChanged: (v) => setState(() => _enviarPush = v),
+              subtitle: Text(_esEdicion && !_republicar
+                  ? 'Al editar, solo empuja si activas '
+                      '«Volver a mostrar a quienes ya lo '
+                      'cerraron» en este mismo editor'
+                  : 'Al publicar (nuevo o «volver a '
+                      'mostrar»), llega además como '
+                      'notificación al teléfono de su '
+                      'audiencia'),
+              value:
+                  _esEdicion && !_republicar ? false : _enviarPush,
+              onChanged: _esEdicion && !_republicar
+                  ? null
+                  : (v) => setState(() => _enviarPush = v),
             ),
             const SizedBox(height: 4),
             const Text('Categoría', style: AppTexto.cuerpo),

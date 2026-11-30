@@ -190,6 +190,10 @@ class _FilaRotuloSelector extends StatelessWidget {
     final referencia = anchoContenido < 560 ? anchoContenido : 560.0;
     final tope = referencia > 0 ? referencia * 0.45 : pintor.width;
     final anchoRotulo = pintor.width < tope ? pintor.width : tope;
+    // G-INT-17: el TextPainter es desechable tras medir —
+    // sin dispose() fuga su párrafo nativo en cada build
+    // de la fila.
+    pintor.dispose();
     return Row(
       children: [
         SizedBox(

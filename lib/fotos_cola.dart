@@ -614,10 +614,18 @@ class FotosColaService {
   /// de confirmar 'aplicada'. Las filas dormían en su
   /// diferimiento (+2 min o la escalera Y-05 del padre en
   /// 'error') aunque la entidad YA existía: la confirmación
-  /// les limpia el proximo_intento_en en el acto y, si
-  /// despertó alguna, dispara el drenado — el lease global
-  /// de procesarCola hace seguras las llamadas espurias
-  /// (un segundo worker encuentra el lease tomado y sale).
+  /// les limpia el proximo_intento_en en el acto.
+  /// G-INT-01 (adjudicación del pase de integración): el
+  /// despertar SOLO limpia el diferimiento — NO dispara el
+  /// drenado. La versión anterior lanzaba procesarCola()
+  /// sin argumentos desde la confirmación, puenteando la
+  /// guarda del FGS, el lock vivo, el corte y la red
+  /// verificada del paso de drenado de _doPush: la foto
+  /// competía por red y SQLite con el mismo ciclo que aún
+  /// no había terminado. Sin proximo_intento_en, la fila
+  /// queda reclamable y la drena el cauce normal (el paso
+  /// de _doPush de este mismo ciclo si aún no pasó, el del
+  /// siguiente, o el disparo del FGS), siempre guardado.
   /// Devuelve cuántas filas despertó. Nunca lanza: es una
   /// aceleración sobre la confirmación, no parte de ella.
   Future<int> despertarFotosDeOp(String opUuid) async {
@@ -636,11 +644,6 @@ class FotosColaService {
       if (n > 0) {
         AppLog.info('fotos', 'despertar_por_confirmacion',
             d: 'op=$opUuid despertadas=$n');
-        unawaited(() async {
-          try {
-            await procesarCola();
-          } catch (_) {}
-        }());
       }
       return n;
     } catch (_) {
@@ -2614,6 +2617,12 @@ class FotosColaService {
   /// - 'confirmando': la variante que vincula ya completó
   ///   (bytes arriba + op encolada, un hecho LOCAL) pero la
   ///   op 'foto' aún NO consta 'aplicada' en ops_queue.
+  /// - 'sin_vinculo': G-INT-02 — la op de vinculación ya
+  ///   tuvo desenlace TERMINAL en el servidor ('rechazada'
+  ///   o 'necesita_revision'): los bytes subieron pero el
+  ///   enlace quedó decidido en contra (la foto se completó
+  ///   sin vincular, SYNC-1 A-03). No es un «confirmando»
+  ///   eterno: no hay confirmación que esperar.
   /// - 'en_cola': la foto espera su turno de subida.
   /// - null: confirmada en el servidor (la op consta
   ///   'aplicada') o sin filas en la cola (nada que proyectar).
@@ -2648,30 +2657,98 @@ class FotosColaService {
         where: 'op_uuid = ?',
         whereArgs: [det],
         limit: 1);
-    if (ops.isNotEmpty && ops.first['estado'] == 'aplicada') {
-      return null;
+    if (ops.isNotEmpty) {
+      final est = '${ops.first['estado'] ?? ''}';
+      if (est == 'aplicada') return null;
+      // G-INT-02: el desenlace terminal de la vinculación
+      // es un estado PROPIO, no un «confirmando» perpetuo.
+      if (est == 'rechazada' || est == 'necesita_revision') {
+        return 'sin_vinculo';
+      }
     }
     return 'confirmando';
   }
 
   /// FOTO-IMPL-4: de los [opUuids] dados, cuáles tienen su op
-  /// de vinculación (la de la display) ya 'aplicada' en
-  /// ops_queue — la foto consta confirmada en el servidor.
-  /// Lo usa la pantalla Cola para no decir «subida» antes de
-  /// tiempo (estadoConjunto de GrupoFotoCola).
+  /// de vinculación ya 'aplicada' en ops_queue — la foto
+  /// consta confirmada en el servidor. Lo usa la pantalla
+  /// Cola para no decir «subida» antes de tiempo
+  /// (estadoConjunto de GrupoFotoCola).
+  /// G-INT-02: la variante vinculante es la REAL de cada
+  /// foto (la misma regla de estadoConfirmacionFoto: la
+  /// display completada o, si no existe, cualquier variante
+  /// completada — la legada monovariante vincula con su
+  /// 'original'), no una 'display' hardcodeada; y la
+  /// consulta va EN LOTE (dos consultas para todo el
+  /// conjunto, por trozos de 500), no una por foto (N+1).
   Future<Set<String>> fotosConfirmadasEnServidor(
       Iterable<String> opUuids) async {
     final db = await LocalDb.instance.db;
     final out = <String>{};
-    for (final opUuid in opUuids) {
-      if (opUuid.isEmpty) continue;
-      final det = opFotoDeterminista(opUuid, 'display');
+    final limpios = <String>{
+      for (final u in opUuids)
+        if (u.isNotEmpty) u,
+    };
+    if (limpios.isEmpty) return out;
+    final lista = limpios.toList();
+    // 1) Las variantes de todas las fotos, en lote.
+    final porOp = <String, List<Map<String, dynamic>>>{};
+    for (var i = 0; i < lista.length; i += 500) {
+      final trozo = lista.sublist(
+          i, i + 500 > lista.length ? lista.length : i + 500);
+      final marcas = List.filled(trozo.length, '?').join(',');
+      final filas = await db.query('fotos_cola',
+          columns: ['op_uuid', 'tipo', 'estado'],
+          where: 'op_uuid IN ($marcas)',
+          whereArgs: trozo);
+      for (final f in filas) {
+        porOp.putIfAbsent('${f['op_uuid']}', () => []).add(f);
+      }
+    }
+    // 2) La op determinista de la variante vinculante de
+    // cada foto (display completada; si no, la completada
+    // que haya).
+    final detPorOp = <String, String>{};
+    for (final op in lista) {
+      final fs = porOp[op];
+      if (fs == null) continue;
+      Map<String, dynamic>? vinculante;
+      for (final f in fs) {
+        if (f['tipo'] == 'display' && f['estado'] == 'completada') {
+          vinculante = f;
+          break;
+        }
+      }
+      if (vinculante == null) {
+        for (final f in fs) {
+          if (f['estado'] == 'completada') {
+            vinculante = f;
+            break;
+          }
+        }
+      }
+      if (vinculante == null) continue;
+      detPorOp[op] = opFotoDeterminista(
+          op, vinculante['tipo'] as String? ?? 'display');
+    }
+    if (detPorOp.isEmpty) return out;
+    // 3) Cuáles de esas ops constan 'aplicada', en lote.
+    final dets = detPorOp.values.toSet().toList();
+    final aplicadas = <String>{};
+    for (var i = 0; i < dets.length; i += 500) {
+      final trozo = dets.sublist(
+          i, i + 500 > dets.length ? dets.length : i + 500);
+      final marcas = List.filled(trozo.length, '?').join(',');
       final ops = await db.query('ops_queue',
-          columns: ['estado'],
-          where: 'op_uuid = ? AND estado = ?',
-          whereArgs: [det, 'aplicada'],
-          limit: 1);
-      if (ops.isNotEmpty) out.add(opUuid);
+          columns: ['op_uuid'],
+          where: "op_uuid IN ($marcas) AND estado = 'aplicada'",
+          whereArgs: trozo);
+      for (final o in ops) {
+        aplicadas.add('${o['op_uuid']}');
+      }
+    }
+    for (final e in detPorOp.entries) {
+      if (aplicadas.contains(e.value)) out.add(e.key);
     }
     return out;
   }

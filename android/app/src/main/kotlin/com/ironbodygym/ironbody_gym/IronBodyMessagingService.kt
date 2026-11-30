@@ -20,8 +20,10 @@ import com.google.firebase.messaging.RemoteMessage
 //  - gobierno (F1 adaptado): si la familia «staff» está
 //    callada en el espejo nativo, fuera no suena.
 //  - la prioridad la fijó el servidor (android.priority
-//    HIGH solo si urgente); aquí solo se refleja en el
-//    constructor: HIGH si el payload marca urgente.
+//    HIGH solo si urgente); aquí se refleja en el canal
+//    (G-INT-03: dos canales, DEFAULT y HIGH — en Android
+//    8+ manda el canal, no el setPriority del constructor,
+//    que se conserva como espejo para Android < 8).
 //  - sin franja de silencio: a diferencia de Clientes,
 //    el push del staff no se difiere — Telegram sigue
 //    siendo el canal principal del equipo y esto es un
@@ -42,26 +44,26 @@ class IronBodyMessagingService : FirebaseMessagingService() {
             val ruta = datos["ruta"] ?: "$tipo:$id"
             val urgente = datos["urgente"] == "true"
 
-            // F3: la misma revisión ya entregada no se
-            // repinta; la entidad ya VISTA en la app
-            // tampoco.
+            // F3 + F1 + canal: las cuatro guardas se leen
+            // del estado y la decisión es la función pura
+            // DecisionPush.debePintar (C-18: su tabla de
+            // verdad se prueba en JVM) — la misma revisión
+            // ya entregada no se repinta, la entidad ya
+            // VISTA en la app tampoco, la familia callada
+            // en el gobierno no suena y sin permiso/canal
+            // no se publica.
             val claveExacta = RegistroPushVistos.claveExacta(
                 tipo, id, revision)
-            if (RegistroPushVistos.yaEntregado(this, claveExacta)) {
-                return
-            }
-            if (RegistroPushVistos.entidadVista(this, tipo, id)) {
-                return
-            }
-            // F1: la familia del push del staff callada
-            // en el gobierno → fuera no suena.
-            if (!GobiernoNativo.suenaFamilia(
-                    this, GobiernoNativo.FAMILIA_STAFF)
-            ) {
-                return
-            }
-            if (!CanalesStaff.puedePublicar(
-                    this, CanalesStaff.CANAL_STAFF)
+            if (!DecisionPush.debePintar(
+                    yaEntregado = RegistroPushVistos
+                        .yaEntregado(this, claveExacta),
+                    entidadVista = RegistroPushVistos
+                        .entidadVista(this, tipo, id, revision),
+                    suenaFamilia = GobiernoNativo.suenaFamilia(
+                        this, GobiernoNativo.FAMILIA_STAFF),
+                    puedePublicar = CanalesStaff.puedePublicar(
+                        this, CanalesStaff.canalPara(urgente)),
+                )
             ) {
                 return
             }
@@ -92,8 +94,10 @@ class IronBodyMessagingService : FirebaseMessagingService() {
         CanalesStaff.crear(this)
         val pi = AperturaPush.pendingIntent(this, idBandeja, ruta)
         val notif = NotificationCompat
-            .Builder(this, CanalesStaff.CANAL_STAFF)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .Builder(this, CanalesStaff.canalPara(urgente))
+            // G-INT-17: silueta monocroma de notificación
+            // (el mipmap a color no vale como small icon).
+            .setSmallIcon(R.drawable.ic_notificacion)
             .setColor(CanalesStaff.COLOR_MARCA)
             .setContentTitle(titulo)
             .setContentText(cuerpo)

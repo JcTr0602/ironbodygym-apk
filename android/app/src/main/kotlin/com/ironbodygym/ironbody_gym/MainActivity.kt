@@ -21,6 +21,10 @@ class MainActivity : FlutterActivity() {
     // (canal ironbody_gym/push, «rutaNotificacionPendiente»).
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // G-INT-03: los canales del push del staff nacen
+        // con la app, no con el primer push — así existen
+        // en los ajustes de Android desde el primer día.
+        CanalesStaff.crear(this)
         guardarRutaDelIntent(intent)
     }
 
@@ -122,6 +126,17 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                // G-INT-06: SOLO el installation_id, sin
+                // tocar FCM — es lo único que el logout
+                // necesita para desvincular. El método
+                // identidadPush, si no hay token pendiente,
+                // pide el token a FCM: sin GMS esa llamada
+                // puede no completar nunca y el cierre
+                // pagaba el timeout entero para nada.
+                "instalacionId" -> {
+                    result.success(
+                        PushIdentidad.installationId(this))
+                }
                 // F4 (N-08 adaptado): el permiso EFECTIVO
                 // del canal del staff (el que el push
                 // usa), no un booleano global.
@@ -184,12 +199,15 @@ class MainActivity : FlutterActivity() {
                 "marcarPushVista" -> {
                     val tipo = call.argument<String>("tipo")
                     val id = call.argument<String>("id")
+                    // G-INT-08: la marca guarda la revisión
+                    // vista; sin ella el servicio no puede
+                    // distinguir una revisión nueva de la
+                    // ya enseñada.
+                    val revision =
+                        call.argument<String>("revision") ?: ""
                     if (tipo != null && id != null) {
-                        RegistroPushVistos.marcar(
-                            this,
-                            RegistroPushVistos
-                                .claveVistaDeEntidad(tipo, id)
-                        )
+                        RegistroPushVistos.marcarVista(
+                            this, tipo, id, revision)
                     }
                     result.success(true)
                 }
