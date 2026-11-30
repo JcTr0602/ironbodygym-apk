@@ -44,27 +44,26 @@ class IronBodyMessagingService : FirebaseMessagingService() {
             val ruta = datos["ruta"] ?: "$tipo:$id"
             val urgente = datos["urgente"] == "true"
 
-            // F3: la misma revisión ya entregada no se
-            // repinta; la entidad ya VISTA en la app
-            // tampoco.
+            // F3 + F1 + canal: las cuatro guardas se leen
+            // del estado y la decisión es la función pura
+            // DecisionPush.debePintar (C-18: su tabla de
+            // verdad se prueba en JVM) — la misma revisión
+            // ya entregada no se repinta, la entidad ya
+            // VISTA en la app tampoco, la familia callada
+            // en el gobierno no suena y sin permiso/canal
+            // no se publica.
             val claveExacta = RegistroPushVistos.claveExacta(
                 tipo, id, revision)
-            if (RegistroPushVistos.yaEntregado(this, claveExacta)) {
-                return
-            }
-            if (RegistroPushVistos.entidadVista(
-                    this, tipo, id, revision)) {
-                return
-            }
-            // F1: la familia del push del staff callada
-            // en el gobierno → fuera no suena.
-            if (!GobiernoNativo.suenaFamilia(
-                    this, GobiernoNativo.FAMILIA_STAFF)
-            ) {
-                return
-            }
-            if (!CanalesStaff.puedePublicar(
-                    this, CanalesStaff.canalPara(urgente))
+            if (!DecisionPush.debePintar(
+                    yaEntregado = RegistroPushVistos
+                        .yaEntregado(this, claveExacta),
+                    entidadVista = RegistroPushVistos
+                        .entidadVista(this, tipo, id, revision),
+                    suenaFamilia = GobiernoNativo.suenaFamilia(
+                        this, GobiernoNativo.FAMILIA_STAFF),
+                    puedePublicar = CanalesStaff.puedePublicar(
+                        this, CanalesStaff.canalPara(urgente)),
+                )
             ) {
                 return
             }

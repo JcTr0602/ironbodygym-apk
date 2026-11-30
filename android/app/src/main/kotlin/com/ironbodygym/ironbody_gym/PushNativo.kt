@@ -202,8 +202,14 @@ object RegistroPushVistos {
         val mapa = leerMapa(context)
         if (!mapa.has(clave)) return false
         val cuando = mapa.optLong(clave, 0L)
-        return System.currentTimeMillis() - cuando <= TTL_MS
+        return vigente(cuando, System.currentTimeMillis())
     }
+
+    /// C-18 (G-INT-14): la vigencia por TTL como decisión
+    /// pura — una marca vive mientras su edad no supere
+    /// los 14 días del registro. Testeable en JVM.
+    fun vigente(ts: Long, ahora: Long): Boolean =
+        ahora - ts <= TTL_MS
 
     /// ¿Hay ALGUNA entrega registrada de la entidad
     /// (cualquier revisión, o su marca de vista)?
@@ -220,7 +226,7 @@ object RegistroPushVistos {
         while (claves.hasNext()) {
             val k = claves.next()
             if (k.startsWith(prefijo) &&
-                ahora - mapa.optLong(k, 0L) <= TTL_MS
+                vigente(mapa.optLong(k, 0L), ahora)
             ) {
                 return true
             }
@@ -248,7 +254,7 @@ object RegistroPushVistos {
         val entrada = vistas.optJSONObject("$tipo|$id")
             ?: return false
         val ts = entrada.optLong("ts", 0L)
-        if (System.currentTimeMillis() - ts > TTL_MS) return false
+        if (!vigente(ts, System.currentTimeMillis())) return false
         return revisionBloqueada(
             entrada.optString("rev", ""), revisionEntrante)
     }
@@ -325,16 +331,23 @@ object GobiernoNativo {
     /// La única familia del push en Gestión.
     const val FAMILIA_STAFF = "staff"
 
+    /// C-18 (G-INT-14): la clave de preferencia de cada
+    /// familia, como función pura — es el contrato de
+    /// almacén entre el volcado de Dart y la lectura del
+    /// servicio de FCM. Testeable en JVM.
+    fun claveSuena(familia: String): String =
+        "$PREFIJO_SUENA$familia"
+
     fun guardarSuena(context: Context, familia: String, suena: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean("$PREFIJO_SUENA$familia", suena).apply()
+            .edit().putBoolean(claveSuena(familia), suena).apply()
     }
 
     /// ¿La familia puede SONAR fuera de la app? Sin
     /// volcado previo, el defecto es SÍ.
     fun suenaFamilia(context: Context, familia: String): Boolean {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return p.getBoolean("$PREFIJO_SUENA$familia", true)
+        return p.getBoolean(claveSuena(familia), true)
     }
 
     /// Reset del logout: fuera el gobierno de la cuenta
@@ -343,6 +356,26 @@ object GobiernoNativo {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().clear().apply()
     }
+}
+
+/// C-18 (G-INT-14): la decisión de pintado de
+/// onMessageReceived como función PURA sobre sus cuatro
+/// guardas — el servicio lee el estado (registro,
+/// gobierno, canales) y esta función decide; así la
+/// tabla de verdad se prueba en JVM sin Context ni
+/// Firebase. El orden de las guardas no cambia la
+/// decisión (son lecturas sin efectos); la anotación de
+/// la entrega sigue haciéndola el servicio DESPUÉS de
+/// decidir y ANTES de pintar.
+object DecisionPush {
+    fun debePintar(
+        yaEntregado: Boolean,
+        entidadVista: Boolean,
+        suenaFamilia: Boolean,
+        puedePublicar: Boolean,
+    ): Boolean =
+        !yaEntregado && !entidadVista && suenaFamilia &&
+            puedePublicar
 }
 
 /// F4 (espejo de Clientes): la identidad push del
