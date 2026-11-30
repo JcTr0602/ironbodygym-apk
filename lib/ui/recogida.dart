@@ -37,6 +37,7 @@ import '../negocio.dart'
         pendienteEntregaUsd;
 import 'componentes.dart';
 import 'diseno.dart';
+import 'primitivas.dart';
 
 /// PURO (1.37 H4): del roster `usuarios_apk`, los
 /// entrenadores a los que se les puede registrar una
@@ -246,13 +247,28 @@ class _DialogoRegistrarRecogidaState
         text: widget.pendiente > 0
             ? textoPrellenadoRecogida(widget.pendiente)
             : '');
+    // 1.41 (pieza 9c): el deslizador de confirmación se
+    // habilita solo con un monto válido tecleado: el
+    // diálogo repinta con cada edición del campo.
+    _montoCtrl.addListener(_alEditarMonto);
+  }
+
+  void _alEditarMonto() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _montoCtrl.removeListener(_alEditarMonto);
     _montoCtrl.dispose();
     super.dispose();
   }
+
+  /// El monto tecleado, parseado como lo parsea el
+  /// registro (coma o punto decimal). Null si no es un
+  /// número utilizable.
+  double? get _montoTecleado =>
+      double.tryParse(_montoCtrl.text.trim().replaceAll(',', '.')); 
 
   void _cambiarMoneda(String moneda) {
     if (moneda == _moneda) return;
@@ -324,23 +340,29 @@ class _DialogoRegistrarRecogidaState
             'negativo.',
             style: AppTexto.metadato,
           ),
+          const SizedBox(height: 16),
+          // 1.41 (pieza 9c): registrar una recogida es un
+          // acto de dinero raro y con consecuencias — se
+          // confirma DESLIZANDO, como liquidar el arqueo,
+          // no con un botón que un toque accidental pulsa.
+          // El deslizador vive en el contenido (ancho
+          // completo), no en la fila de acciones. Devuelve
+          // el mismo texto que devolvía el botón: el
+          // contrato del diálogo no cambia.
+          DeslizarConfirmar(
+            texto: 'Desliza para registrar',
+            textoConfirmando: 'Registrando…',
+            habilitado: (_montoTecleado ?? 0) > 0 &&
+                (_montoTecleado?.isFinite ?? false),
+            onConfirmar: () =>
+                Navigator.pop(context, _montoCtrl.text),
+          ),
         ],
       ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
-            onPressed: () => Navigator.pop(context, _montoCtrl.text),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Registrar')),
       ],
     );
   }
@@ -678,20 +700,23 @@ class DialogoAnularRecogida extends StatelessWidget {
             'lo avisa.',
             style: AppTexto.metadato,
           ),
+          const SizedBox(height: 16),
+          // 1.41 (pieza 9c): anular una recogida también
+          // se confirma deslizando — es el reverso de un
+          // acto de dinero, no un toque. Devuelve el
+          // mismo true que devolvía el botón.
+          DeslizarConfirmar(
+            texto: 'Desliza para anular',
+            textoConfirmando: 'Anulando…',
+            habilitado: true,
+            onConfirmar: () => Navigator.pop(context, true),
+          ),
         ],
       ),
       acciones: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
-        ),
-        ElevatedButton(
-          onPressed: () => Navigator.pop(context, true),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColores.naranja,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Anular recogida'),
         ),
       ],
     );

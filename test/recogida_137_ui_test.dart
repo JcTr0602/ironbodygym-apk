@@ -139,7 +139,13 @@ void main() {
       ));
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Registrar'));
+      // 1.41 (pieza 9c): confirmar deslizando.
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('deslizar-pulgar')));
+      await tester.pumpAndSettle();
+      await tester.drag(
+          find.byKey(const ValueKey('deslizar-pulgar')),
+          const Offset(600, 0));
       await tester.pumpAndSettle();
       expect(devuelto, isTrue);
       return resultado;
@@ -176,7 +182,13 @@ void main() {
       final campo = tester.widget<TextField>(find.byType(TextField));
       expect(campo.controller?.text, '');
       await tester.enterText(find.byType(TextField), '5000');
-      await tester.tap(find.text('Registrar'));
+      // 1.41 (pieza 9c): confirmar deslizando.
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('deslizar-pulgar')));
+      await tester.pumpAndSettle();
+      await tester.drag(
+          find.byKey(const ValueKey('deslizar-pulgar')),
+          const Offset(600, 0));
       await tester.pumpAndSettle();
       expect(resultado, '5000');
     });

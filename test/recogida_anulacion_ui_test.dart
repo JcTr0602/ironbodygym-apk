@@ -449,8 +449,15 @@ void main() {
     // E1-G3: las cifras se pintan con fmtMonto.
     expect(find.textContaining('Recogida: 5.000 CUP'),
         findsOneWidget);
-    await tester.tap(
-        find.widgetWithText(ElevatedButton, 'Anular recogida'));
+    // 1.41 (pieza 9c): la confirmación es el deslizador
+    // de la casa, no un ElevatedButton.
+    await tester.drag(
+        find.byKey(const ValueKey('deslizar-pulgar')),
+        const Offset(600, 0));
+    // La confirmación del deslizador corre en el reloj
+    // falso (200 ms): se avanza antes del drenaje real.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
     await _pumpReal(tester, vueltas: 12);
 
     // La pantalla recarga: la recogida queda «Anulada»,

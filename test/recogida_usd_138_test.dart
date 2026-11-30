@@ -898,7 +898,13 @@ void main() {
       expect(campo.controller?.text, '30',
           reason: 'el prellenado es el pendiente USD, no el CUP');
       await tester.enterText(find.byType(TextField), '25');
-      await tester.tap(find.text('Registrar'));
+      // 1.41 (pieza 9c): confirmar deslizando.
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('deslizar-pulgar')));
+      await tester.pumpAndSettle();
+      await tester.drag(
+          find.byKey(const ValueKey('deslizar-pulgar')),
+          const Offset(600, 0));
       await tester.pumpAndSettle();
       expect(resultado, '25');
     });
