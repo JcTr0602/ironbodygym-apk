@@ -323,27 +323,37 @@ void main() {
         w.image is AssetImage &&
         (w.image as AssetImage).assetName == nombre;
 
-    testWidgets('sin foto: la banda enseña el logo del gym, no '
-        'el rayo', (t) async {
+    // 1.41 (G41-FICHA): la adjudicación de la cabecera
+    // DEROGA la 137-16 — el logo rectangular recortado
+    // al círculo era el defecto FC-03 de la auditoría.
+    // Sin foto, el avatar son las INICIALES del cliente
+    // y no vive imagen alguna (ni logo ni rayo).
+    testWidgets('sin foto: el avatar son las iniciales, '
+        'sin logo ni rayo', (t) async {
       await t.pumpWidget(cabecera());
       final imagenes = t.widgetList<Image>(find.byType(Image));
       expect(
-          imagenes.any((w) => esAsset(w, 'assets/logo.jpg')), isTrue,
-          reason: 'el logo preside la banda sin foto');
+          imagenes.any((w) => esAsset(w, 'assets/logo.jpg')), isFalse,
+          reason: 'el logo ya no preside la cabecera');
       expect(
           imagenes.any((w) => esAsset(w, 'assets/arte_marca_rayo.jpg')),
           isFalse,
           reason: 'el arte del rayo ya no es el fondo de la ficha');
+      expect(find.text('MP'), findsOneWidget,
+          reason: 'sin foto, el avatar son las iniciales');
     });
 
-    testWidgets('sin foto y con Hero: también el logo', (t) async {
+    testWidgets('sin foto y con Hero: también iniciales',
+        (t) async {
       await t.pumpWidget(cabecera(heroTag: 'hero-ficha-245'));
       final imagenes = t.widgetList<Image>(find.byType(Image));
       expect(
-          imagenes.any((w) => esAsset(w, 'assets/logo.jpg')), isTrue);
+          imagenes.any((w) => esAsset(w, 'assets/logo.jpg')), isFalse);
       expect(
           imagenes.any((w) => esAsset(w, 'assets/arte_marca_rayo.jpg')),
           isFalse);
+      expect(find.byType(Hero), findsOneWidget);
+      expect(find.text('MP'), findsOneWidget);
     });
   });
 }

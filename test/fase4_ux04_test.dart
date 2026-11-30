@@ -122,7 +122,7 @@ void main() {
   });
 
   testWidgets('con foto: avatar, nombre e insignia, '
-      'tira de datos y botón con su texto',
+      'ancla de vigencia y botón solo icono',
       (tester) async {
     final foto = fotoPrueba;
     var cambio = false;
@@ -136,15 +136,18 @@ void main() {
     await tester.pump();
 
     expect(find.text('Luis Gómez'), findsOneWidget);
-    expect(find.text('AL DÍA'), findsOneWidget);
-    // La tira de datos clave.
+    // 1.41 (G41-FICHA): el sello lleva los días dentro.
+    expect(find.text('AL DÍA · 30 DÍAS'), findsOneWidget);
+    // El ancla de vigencia, una sola vez (la tira de
+    // tercios con «Días que quedan» muere).
     expect(find.text('Pagado hasta'), findsOneWidget);
     expect(find.text('05/12/2026'), findsOneWidget);
-    expect(find.text('Días que quedan'), findsOneWidget);
-    expect(find.text('Quedan 30 días'), findsOneWidget);
-    // El botón de foto, con su texto de siempre.
-    expect(find.text('Cambiar foto'), findsOneWidget);
-    await tester.tap(find.text('Cambiar foto'));
+    expect(find.text('Días que quedan'), findsNothing);
+    expect(find.text('Quedan 30 días'), findsNothing);
+    // El botón de foto es solo icono: la palabra vive en
+    // el tooltip y el toque llega al mismo callback.
+    expect(find.byTooltip('Cambiar foto'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.photo_camera_rounded));
     expect(cambio, isTrue);
     // La foto se toca para verla en grande: con G11 la
     // foto es el avatar circular de la fila de identidad
@@ -154,28 +157,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sin foto: el avatar es el logo del gym '
-      '(1.37, 137-16); el botón dice «Añadir foto»',
+  testWidgets('sin foto: el avatar son las iniciales '
+      '(1.41, G41-FICHA); el botón dice «Añadir foto»',
       (tester) async {
     await tester.pumpWidget(_envolver(_cabecera()));
     await tester.pump();
-    // 1.37 (137-16, CAMPO-G2): fuera el arte del rayo y
-    // las iniciales grandes — sin foto, el avatar es el
-    // logo del gym (con G11, como miniatura circular).
+    // 1.41 (G41-FICHA): la adjudicación de la cabecera
+    // DEROGA el logo de la 1.37 — el logo rectangular
+    // recortado al círculo era el defecto FC-03; sin
+    // foto, el avatar vuelve a las iniciales del cliente
+    // (AvatarCliente) y el logo no aparece.
     final imagenes = tester.widgetList<Image>(find.byType(Image));
     expect(
         imagenes.any((w) =>
             w.image is AssetImage &&
             (w.image as AssetImage).assetName == 'assets/logo.jpg'),
-        isTrue);
-    expect(
-        imagenes.any((w) =>
-            w.image is AssetImage &&
-            (w.image as AssetImage).assetName ==
-                'assets/arte_marca_rayo.jpg'),
         isFalse);
-    expect(find.text('LG'), findsNothing);
-    expect(find.text('Añadir foto'), findsOneWidget);
+    expect(find.text('LG'), findsOneWidget);
+    // La palabra del botón vive en su tooltip.
+    expect(find.byTooltip('Añadir foto'), findsOneWidget);
+    expect(find.text('Añadir foto'), findsNothing);
     expect(find.text('Cambiar foto'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -209,23 +210,31 @@ void main() {
     await tester.pumpWidget(_envolver(_cabecera(
         esCasa: true, dias: null, pagadoHasta: 'Sin vencimiento')));
     await tester.pump();
-    expect(find.text('Cuenta a la Casa'), findsOneWidget);
-    expect(find.text('Sin vencimiento'), findsWidgets);
+    // 1.41 (G41-FICHA): chip en el vocabulario único y
+    // «Sin vencimiento» UNA sola vez (su ancla de
+    // vigencia; la tira lo repetía).
+    expect(find.text('CUENTA A LA CASA'), findsOneWidget);
+    expect(find.text('Sin vencimiento'), findsOneWidget);
     expect(find.text('AL DÍA'), findsNothing);
 
     await tester.pumpWidget(_envolver(_cabecera(congelado: true)));
     await tester.pump();
     expect(find.text('CONGELADO'), findsOneWidget);
-    expect(find.text('En congelación'), findsOneWidget);
+    expect(find.text('En congelación'), findsNothing);
 
     await tester.pumpWidget(_envolver(_cabecera(dias: null)));
     await tester.pump();
     expect(find.text('SIN PAGOS'), findsOneWidget);
-    expect(find.text('Sin pagos'), findsOneWidget);
+    expect(find.text('Sin pagos'), findsNothing);
 
     await tester.pumpWidget(_envolver(_cabecera(dias: -3)));
     await tester.pump();
-    expect(find.text('Vencido hace 3 días'), findsOneWidget);
+    // El vencido se dice en el sello y la etiqueta del
+    // ancla pasa a «Venció el» (la frase de la tira,
+    // «Vencido hace 3 días», muere con ella).
+    expect(find.text('VENCIDO 3 DÍAS'), findsOneWidget);
+    expect(find.text('Venció el'), findsOneWidget);
+    expect(find.text('Vencido hace 3 días'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -236,14 +245,16 @@ void main() {
         puede: false, onCambiar: () => cambio = true)));
     await tester.pump();
     expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
-    await tester.tap(find.text('Añadir foto'));
+    // 1.41: el botón es solo icono — se toca el candado.
+    await tester.tap(find.byIcon(Icons.lock_rounded));
     expect(cambio, isFalse);
 
     await tester.pumpWidget(_envolver(_cabecera(
         ocupada: true, onCambiar: () => cambio = true)));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    await tester.tap(find.text('Añadir foto'));
+    await tester
+        .tap(find.byType(CircularProgressIndicator));
     expect(cambio, isFalse);
     expect(tester.takeException(), isNull);
   });

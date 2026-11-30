@@ -38,10 +38,15 @@ void main() {
     expect(find.text('AL DÍA'), findsNothing);
   });
 
-  testWidgets('al día de verdad (30 días): «AL DÍA»', (tester) async {
+  testWidgets('al día de verdad (30 días): «AL DÍA»',
+      (tester) async {
     await tester.pumpWidget(_cabecera(dias: 30));
     await tester.pump();
-    expect(find.text('AL DÍA'), findsOneWidget);
+    // 1.41 (G41-FICHA): el sello de la cabecera lleva los
+    // días dentro — «AL DÍA · 30 DÍAS» (BadgeEstado.
+    // desdeDias, el molde de las listas, sigue diciendo
+    // «AL DÍA» a secas: ver el test de abajo).
+    expect(find.text('AL DÍA · 30 DÍAS'), findsOneWidget);
     expect(find.text('SIN PAGOS'), findsNothing);
   });
 
@@ -55,7 +60,9 @@ void main() {
       (tester) async {
     await tester.pumpWidget(_cabecera(dias: null, esCasa: true));
     await tester.pump();
-    expect(find.text('Cuenta a la Casa'), findsOneWidget);
+    // 1.41 (G41-FICHA): el chip dice «CUENTA A LA CASA»,
+    // en el vocabulario único de sellos y en dorado real.
+    expect(find.text('CUENTA A LA CASA'), findsOneWidget);
     expect(find.text('SIN PAGOS'), findsNothing);
   });
 

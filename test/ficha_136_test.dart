@@ -71,20 +71,29 @@ void main() {
 
   testWidgets('136-228 · el botón de foto mide 48 dp de alto',
       (t) async {
+    // 1.41 (G41-FICHA): el botón es SOLO ICONO, 48×48
+    // exactos, arriba a la derecha — la palabra vive en
+    // su tooltip («Añadir foto»), ya no en un texto.
     await t.pumpWidget(_cabecera());
     final ink = find.ancestor(
-        of: find.text('Añadir foto'),
+        of: find.byIcon(Icons.photo_camera_rounded),
         matching: find.byType(InkWell));
-    expect(t.getSize(ink).height, greaterThanOrEqualTo(48));
+    expect(t.getSize(ink), const Size(48, 48));
+    expect(find.text('Añadir foto'), findsNothing);
+    expect(find.byTooltip('Añadir foto'), findsOneWidget);
   });
 
-  testWidgets('136-191 · el teléfono válido sube a la tira de '
-      'la credencial; sin teléfono la celda no se pinta',
+  testWidgets('136-191 · el teléfono válido sube a la '
+      'cabecera; sin teléfono el ancla no se pinta',
       (t) async {
+    // 1.41 (G41-FICHA): el teléfono es el ancla derecha
+    // del piso operativo; con número válido para wa.me
+    // la etiqueta dice «WhatsApp» (matiz M2).
     await t.pumpWidget(_cabecera(telefonoTexto: '58191577'));
-    expect(find.text('Teléfono'), findsOneWidget);
+    expect(find.text('WhatsApp'), findsOneWidget);
     expect(find.text('58191577'), findsOneWidget);
     await t.pumpWidget(_cabecera());
+    expect(find.text('WhatsApp'), findsNothing);
     expect(find.text('Teléfono'), findsNothing);
   });
 
@@ -120,9 +129,15 @@ void main() {
         pestanaDeSeccionFicha(
             const SeccionCongelacionFicha(clienteId: 1)),
         2);
+    // 1.41 (G41-FICHA): Resumen360Ficha muere como clase
+    // (la banda sale de la ficha); su rama del reparto
+    // cae con ella y el caso «sección de la pestaña 0»
+    // se fija con una sección viva de esa pestaña.
     expect(
-        pestanaDeSeccionFicha(const Resumen360Ficha(
-            resumen: (n: 1, total: 2000.0, metodoTop: 'efectivo'))),
+        pestanaDeSeccionFicha(const FilaInfoFicha(
+            icono: Icons.badge_rounded,
+            etiqueta: 'Carnet',
+            valor: '950620')),
         0);
   });
 

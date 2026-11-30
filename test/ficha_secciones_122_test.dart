@@ -1,18 +1,17 @@
 /// 1.22 Diseño Bloque 2 Paso 1: las secciones extraídas de
-/// la Ficha (FilaInfoFicha, BarraMesFicha, Resumen360Ficha)
-/// son vistas tontas — renderizan igual que los métodos
+/// la Ficha (FilaInfoFicha, TarjetaHistorialFicha) son
+/// vistas tontas — renderizan igual que los métodos
 /// privados originales con los mismos datos.
+/// 1.41 (G41-FICHA): BarraMesFicha y Resumen360Ficha
+/// mueren como clases (la barra del período vive solo en
+/// la cabecera y los agregados de por vida como líneas
+/// dentro de la tarjeta del Historial): sus casos salen
+/// y entra el de las líneas de histórico.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/ficha_secciones.dart';
-
-String _iso(DateTime d) =>
-    '${d.year.toString().padLeft(4, '0')}-'
-    '${d.month.toString().padLeft(2, '0')}-'
-    '${d.day.toString().padLeft(2, '0')}';
 
 void main() {
   testWidgets('FilaInfoFicha: icono, etiqueta y valor', (t) async {
@@ -28,30 +27,6 @@ void main() {
     expect(find.text('Carnet'), findsOneWidget);
     expect(find.text('950620'), findsOneWidget);
     expect(find.byIcon(Icons.badge_rounded), findsOneWidget);
-  });
-
-  testWidgets('BarraMesFicha: sin pagos no pinta nada', (t) async {
-    await t.pumpWidget(const MaterialApp(
-      home: Scaffold(body: BarraMesFicha()),
-    ));
-    expect(find.byType(LinearProgressIndicator), findsNothing);
-  });
-
-  testWidgets('BarraMesFicha: rango vigente muestra días restantes',
-      (t) async {
-    final hoy = ahoraHabana();
-    final ini = hoy.subtract(const Duration(days: 10));
-    final fin = hoy.add(const Duration(days: 20));
-    await t.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: BarraMesFicha(
-          fechaInicioRaw: _iso(ini),
-          pagadoHastaRaw: _iso(fin),
-        ),
-      ),
-    ));
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    expect(find.text('Quedan 20 días del mes pagado'), findsOneWidget);
   });
 
   testWidgets('TarjetaHistorialFicha: vacío y con un pago',
@@ -101,19 +76,48 @@ void main() {
     expect(find.byIcon(Icons.share_rounded), findsOneWidget);
   });
 
-  testWidgets('Resumen360Ficha: n, total y método preferido',
-      (t) async {
+  // 1.41 (G41-FICHA): los agregados de por vida viven
+  // como líneas con alcance declarado DENTRO de la
+  // tarjeta del Historial, bajo su título — sin tarjeta
+  // propia, sin «método preferido» y sin mini-gráfico.
+  testWidgets(
+      'TarjetaHistorialFicha: las líneas de histórico '
+      'salen bajo el título', (t) async {
     await t.pumpWidget(const MaterialApp(
       home: Scaffold(
-        body: Resumen360Ficha(
-          resumen: (n: 7, total: 14000.0, metodoTop: 'efectivo'),
+        body: SingleChildScrollView(
+          child: TarjetaHistorialFicha(
+            entradas: <Map<String, dynamic>>[],
+            filtro: 'todo',
+            onFiltro: _sinOp,
+            serviciosHist: [],
+            clienteId: 1,
+            esAdmin: false,
+            esOwner: false,
+            onReenviarRecibo: _sinOpMap,
+            onVerComprobante: _sinOpStr,
+            onCorregirPago: _sinOpMap,
+            onConciliar: _sinOpMap,
+            lineasHistorico: [
+              'Cuotas (histórico): 7 pagos · 14.000 CUP',
+              'Compras (histórico): 3.000 CUP · 20 USD',
+            ],
+          ),
         ),
       ),
     ));
-    expect(find.text('7'), findsOneWidget);
-    expect(find.text('14.000'), findsOneWidget);
-    expect(find.text('pagos'), findsOneWidget);
-    expect(find.text('CUP total'), findsOneWidget);
-    expect(find.byIcon(Icons.payments_rounded), findsOneWidget);
+    expect(find.text('Historial'), findsOneWidget);
+    expect(find.text('Cuotas (histórico): 7 pagos · 14.000 CUP'),
+        findsOneWidget);
+    expect(find.text('Compras (histórico): 3.000 CUP · 20 USD'),
+        findsOneWidget);
+    // El método preferido y las cifras sueltas de la
+    // antigua banda no existen en la tarjeta.
+    expect(find.text('prefiere'), findsNothing);
+    expect(find.text('CUP total'), findsNothing);
   });
 }
+
+void _sinOp(String _) {}
+void _sinOpStr(String _) {}
+void _sinOpMap(Map<String, dynamic> _) {}

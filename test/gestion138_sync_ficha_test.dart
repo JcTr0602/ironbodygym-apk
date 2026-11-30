@@ -412,7 +412,7 @@ void main() {
     }
 
     testWidgets('el nombre NO se pinta sobre la imagen: '
-        'sin foto, el logo es una miniatura al lado',
+        'sin foto, el avatar son las iniciales',
         (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -421,16 +421,23 @@ void main() {
       await tester.pump();
       final rectNombre =
           tester.getRect(find.text('Jesus Miguel Solano castellanos'));
-      final imagenes = find.byType(Image);
-      expect(imagenes, findsOneWidget,
-          reason: 'sin foto solo vive la miniatura del '
-              'logo, no un fondo');
-      final rectImagen = tester.getRect(imagenes);
-      expect(rectImagen.width, lessThanOrEqualTo(88),
-          reason: 'la imagen es un avatar (≤88 dp), no '
-              'la banda de ancho completo');
-      expect(rectNombre.overlaps(rectImagen), isFalse,
-          reason: 'el nombre no se monta sobre la imagen');
+      // 1.41 (G41-FICHA): la adjudicación DEROGA la
+      // miniatura del logo de G11 — sin foto no hay
+      // imagen alguna: el avatar son las iniciales del
+      // cliente en su marco de 80 (el logo rectangular
+      // recortado era el defecto FC-03).
+      expect(find.byType(Image), findsNothing,
+          reason: 'sin foto no vive ninguna imagen: ni '
+              'fondo ni miniatura del logo');
+      expect(find.text('JC'), findsOneWidget,
+          reason: 'el avatar sin foto son las iniciales '
+              '(primera y última palabra, como AvatarCliente)');
+      final rectAvatar = tester.getRect(find.text('JC'));
+      expect(rectAvatar.width, lessThanOrEqualTo(88),
+          reason: 'el avatar mide ≤88 dp, no la banda de '
+              'ancho completo');
+      expect(rectNombre.overlaps(rectAvatar), isFalse,
+          reason: 'el nombre no se monta sobre el avatar');
       // El nombre hereda el color del tema (superficie
       // limpia): ya no se fuerza el blanco de sobre el
       // velo grafito.
@@ -439,23 +446,27 @@ void main() {
       expect(estilo?.color, isNull,
           reason: 'sin color forzado: lee con el '
               'contraste del tema');
-      expect(find.text('AL DÍA'), findsOneWidget);
+      // 1.41: el sello lleva los días dentro.
+      expect(find.text('AL DÍA · 22 DÍAS'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('la tira de datos se lee en reposo y el '
+    testWidgets('las anclas se leen en reposo y el '
         'alto ya no depende de la foto', (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(cabecera());
       await tester.pump();
+      // 1.41 (G41-FICHA): la tira de tercios muere — la
+      // vigencia y el teléfono son las dos anclas del
+      // piso operativo; «Días que quedan» y su frase ya
+      // no existen y el teléfono se etiqueta «WhatsApp»
+      // (el número es válido para wa.me, matiz M2).
       for (final t in [
         'Pagado hasta',
         '12/12/2026',
-        'Días que quedan',
-        'Quedan 22 días',
-        'Teléfono',
+        'WhatsApp',
         '58490014',
       ]) {
         expect(find.text(t), findsOneWidget, reason: t);
@@ -463,6 +474,9 @@ void main() {
         expect(r.bottom, lessThanOrEqualTo(800),
             reason: '«$t» visible sin scroll');
       }
+      expect(find.text('Días que quedan'), findsNothing);
+      expect(find.text('Quedan 22 días'), findsNothing);
+      expect(find.text('Teléfono'), findsNothing);
       final sinFoto =
           tester.getSize(find.byType(CabeceraFicha)).height;
       debugPrint('G11 cabecera sin foto: $sinFoto');
@@ -572,7 +586,10 @@ void main() {
           findsOneWidget,
           reason: 'la primera pantalla abre con el '
               'bloque de información');
-      expect(find.text('Estado'), findsOneWidget);
+      // 1.41 (G41-FICHA): la fila «Estado» sale del
+      // bloque — el estado vive una sola vez, en el
+      // sello de la cabecera; «Último pago» se queda.
+      expect(find.text('Estado'), findsNothing);
       expect(find.text('Último pago'), findsOneWidget);
       // El primario de la ficha es «Cobrar», fijo.
       expect(find.text('Cobrar'), findsOneWidget);

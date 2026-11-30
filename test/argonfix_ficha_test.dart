@@ -33,7 +33,8 @@
 /// truncaba la causa; hoy la compone
 /// textoTiraErrorBanner y manda el mensaje. FC-6 ·
 /// el chip «Cuenta a la Casa» en tema claro usa el
-/// rol de texto (alertaTexto), no el ámbar brillante.
+/// rol de texto, no el color brillante (1.41: dorado
+/// real #D9A441 con texto casaTexto en claro).
 /// FC-7 · SkeletonFicha a 320 dp no desborda. FC-9 ·
 /// el entrenador también tiene su aire (md) entre
 /// «Información personal» y la sección siguiente.
@@ -390,10 +391,18 @@ void main() {
         ),
       ));
       await tester.pump();
-      final texto = tester.widget<Text>(find.text('Cuenta a la Casa'));
-      expect(texto.style?.color, AppColores.alertaTextoClaro,
-          reason: 'ámbar oscuro de texto en claro (≈5,3:1 '
-              'sobre el tinte), no el brillante (≈1,8:1)');
+      // 1.41 (G41-FICHA): el chip dice «CUENTA A LA CASA»
+      // y su dorado es el REAL de la casa (#D9A441, N1 de
+      // la auditoría: antes era el ámbar de «por vencer»).
+      // El espíritu de FC-6 se conserva y se refuerza: en
+      // claro el texto va en el rol de texto dorado
+      // (casaTexto), nunca en el dorado brillante, que
+      // sobre el tinte no se leería.
+      final texto = tester.widget<Text>(find.text('CUENTA A LA CASA'));
+      expect(texto.style?.color, AppColores.casaTexto,
+          reason: 'dorado oscuro de texto en claro, no el '
+              'dorado brillante #D9A441 (ese manda en el '
+              'icono y el borde)');
       expect(tester.takeException(), isNull);
     });
 

@@ -526,15 +526,25 @@ void main() {
         reason: 'la acción del momento no apareció al bajar');
     expect(saltoHistorial, greaterThanOrEqualTo(0),
         reason: 'el Historial no apareció al bajar');
-    expect(saltoAvisar, lessThan(saltoHistorial),
-        reason: 'la acción del momento (salto $saltoAvisar) '
-            'va ANTES que el Historial (salto $saltoHistorial), '
-            'tras el bloque de información (F-A)');
-    // Nota de reconciliación: el «Vencido hace 8 días» de
-    // CAMPO 15:07 se decía UNA vez (la cabecera) porque la
-    // Membresía repetía la línea de período; F-A §1.4 (a)
-    // manda el estado EN LLANO dentro del bloque que abre
-    // — la repetición cabecera/bloque es el diseño
-    // aprobado, no el defecto de 15:07.
+    // 1.41 (G41-FICHA): el bloque de información es más
+    // corto (fuera las filas que duplicaban la cabecera
+    // y la barra del período) y la acción y el Historial
+    // pueden NACER en el mismo salto de 100 dp — el
+    // conteo de saltos ya no discrimina el orden. El
+    // orden se fija por posición real en el mismo
+    // encuadre: la acción queda por encima del Historial.
+    expect(saltoAvisar, lessThanOrEqualTo(saltoHistorial),
+        reason: 'la acción del momento no aparece DESPUÉS '
+            'que el Historial');
+    expect(
+        tester.getTopLeft(find.text('Avisar por WhatsApp')).dy,
+        lessThan(tester.getTopLeft(find.text('Historial')).dy),
+        reason: 'la acción del momento va ANTES que el '
+            'Historial, tras el bloque de información (F-A)');
+    // Nota de reconciliación (1.41): el «Vencido hace 8
+    // días» ya no se pinta en la pestaña — el estado vive
+    // una sola vez, en el sello de la cabecera con los
+    // días dentro (adjudicación de la cabecera); la
+    // repetición cabecera/bloque que F-A aprobó sale.
   });
 }

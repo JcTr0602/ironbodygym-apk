@@ -79,8 +79,12 @@ void main() {
       ),
     ));
     expect(find.text('Luis Gómez'), findsOneWidget);
-    expect(find.text('Cambiar foto'), findsOneWidget);
-    await t.tap(find.text('Cambiar foto'));
+    // 1.41 (G41-FICHA): el botón de foto es SOLO ICONO —
+    // «Cambiar foto» vive en su tooltip, no en un texto;
+    // el toque sigue llegando al mismo callback.
+    expect(find.byTooltip('Cambiar foto'), findsOneWidget);
+    expect(find.text('Cambiar foto'), findsNothing);
+    await t.tap(find.byIcon(Icons.photo_camera_rounded));
     expect(cambioFoto, isTrue);
   });
 
@@ -100,7 +104,10 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('Añadir foto'), findsOneWidget);
+    // 1.41 (G41-FICHA): la palabra del botón sin foto es
+    // el tooltip «Añadir foto» del botón solo-icono.
+    expect(find.byTooltip('Añadir foto'), findsOneWidget);
+    expect(find.text('Añadir foto'), findsNothing);
     expect(find.text('Cambiar foto'), findsNothing);
   });
 
@@ -120,7 +127,9 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('Cuenta a la Casa'), findsOneWidget);
+    // 1.41 (G41-FICHA): el chip dorado dice «CUENTA A LA
+    // CASA» en el vocabulario único de sellos.
+    expect(find.text('CUENTA A LA CASA'), findsOneWidget);
     expect(find.byType(BadgeEstado), findsNothing);
   });
 }

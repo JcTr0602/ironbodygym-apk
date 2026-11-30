@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/negocio.dart';
 import 'package:ironbody_gym/ui/ficha_secciones.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -157,19 +158,36 @@ void main() {
     expect(find.textContaining('VENCIDO'), findsNothing);
   });
 
-  testWidgets('T13: barra pausada explica la pausa',
-      (tester) async {
+  testWidgets('T13: la pausa se dice en el sello y la '
+      'barra va en gris', (tester) async {
+    // 1.41 (G41-FICHA): BarraMesFicha muere y su texto
+    // «Período de congelación…» con ella — la pausa se
+    // dice UNA vez, en el sello «CONGELADO» de la
+    // cabecera, y la barra única se pinta en gris
+    // (periodoPausado), como hacía el anillo.
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
-        body: BarraMesFicha(
-          fechaInicioRaw: '2026-11-01',
-          pagadoHastaRaw: '2026-12-01',
-          pausada: true,
+        body: CabeceraFicha(
+          nombre: 'Cliente Pausado',
+          foto: null,
+          colorMarco: Colors.blue,
+          esCasa: false,
+          dias: -12,
+          congelado: true,
+          heroTag: null,
+          onFotoTap: null,
+          onCambiarFoto: _nada,
+          fraccionPeriodo: 0.5,
+          periodoPausado: true,
         ),
       ),
     ));
     await tester.pump();
-    expect(find.textContaining('Período de congelación'), findsOneWidget);
+    expect(find.text('CONGELADO'), findsOneWidget);
+    final barra = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator));
+    expect((barra.valueColor as Animation<Color?>).value,
+        AppColores.bannerGrisB);
   });
 }
 

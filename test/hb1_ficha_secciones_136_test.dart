@@ -43,15 +43,21 @@ void main() {
 
   testWidgets('136-513 · la barra del período se anima (Tween)',
       (tester) async {
-    await tester.pumpWidget(MaterialApp(
+    // 1.41 (G41-FICHA): BarraMesFicha muere — la barra
+    // del período es la de la cabecera (única, de 4 dp)
+    // y su animación Tween es la que se fija aquí.
+    await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
-        body: BarraMesFicha(
-          fechaInicioRaw:
-              DateTime.now().toIso8601String().substring(0, 10),
-          pagadoHastaRaw: DateTime.now()
-              .add(const Duration(days: 20))
-              .toIso8601String()
-              .substring(0, 10),
+        body: CabeceraFicha(
+          nombre: 'Ana Pérez',
+          foto: null,
+          colorMarco: Colors.green,
+          esCasa: false,
+          dias: 20,
+          heroTag: null,
+          onFotoTap: null,
+          onCambiarFoto: _vacioH,
+          fraccionPeriodo: 0.5,
         ),
       ),
     ));
@@ -79,3 +85,5 @@ void main() {
     });
   });
 }
+
+void _vacioH() {}

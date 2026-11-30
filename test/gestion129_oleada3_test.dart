@@ -467,23 +467,20 @@ void main() {
           ),
         ));
         await tester.pump();
-        final texto = tester.widget<Text>(find.text('Cuenta a la Casa'));
+        // 1.41 (G41-FICHA): la insignia dice «CUENTA A LA
+        // CASA» y su dorado es el REAL #D9A441 (N1 de la
+        // auditoría: antes era el ámbar de alerta, que
+        // significa «por vencer»). En oscuro la tinta ES
+        // el dorado; en claro, el rol de texto de la casa
+        // (casaTexto) para seguir legible AA.
+        final texto = tester.widget<Text>(find.text('CUENTA A LA CASA'));
         final tinta = texto.style?.color;
         expect(tinta, isNotNull);
-        // E1-G3 (reconciliación contra la 1.39): la insignia
-        // ya no vive sobre el velo grafito de la 1.36 — es un
-        // chip con borde sobre la superficie de la cabecera
-        // y su tinta es el ROL DE TEXTO de alerta
-        // (alertaTexto: #9C4A0C en claro, pensado AA sobre
-        // superficie clara; #F59E0B en oscuro), como el
-        // código documenta en el sitio (ARGON-FICHA-COMP:
-        // alertaTexto, legible AA). En oscuro el rol vale
-        // lo mismo que AppColores.alerta.
         expect(
             tinta,
             oscuro
-                ? AppColores.alertaTextoOscuro
-                : AppColores.alertaTextoClaro);
+                ? const Color(0xFFD9A441)
+                : AppColores.casaTexto);
         // Y contra su fondo real (su propio tinte al 0,18
         // sobre la superficie del tema) el contraste sigue
         // siendo de texto legible: el defecto de D-15

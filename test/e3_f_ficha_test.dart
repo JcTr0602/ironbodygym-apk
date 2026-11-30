@@ -296,12 +296,20 @@ void main() {
       expect(find.text('App Clientes'), findsNothing);
 
       // El bloque de información, DESPLEGADO en el primer
-      // pantallazo: título, estado en llano y pagado hasta.
+      // pantallazo: título y último pago.
       expect(find.text('Información del cliente'), findsOneWidget);
-      expect(find.text('Vencido hace 8 días'), findsWidgets);
-      // «Pagado hasta» vive en la tira de la cabecera Y en
-      // el bloque (F-A §1.4 a): dos presencias, no una.
-      expect(find.text('Pagado hasta'), findsWidgets);
+      // 1.41 (G41-FICHA): el estado en llano sale del
+      // bloque — el estado vive UNA vez, en el sello de
+      // la cabecera con los días dentro («VENCIDO 8
+      // DÍAS»); la frase «Vencido hace 8 días» ya no se
+      // pinta en la pestaña.
+      expect(find.text('VENCIDO 8 DÍAS'), findsOneWidget);
+      expect(find.text('Vencido hace 8 días'), findsNothing);
+      // La vigencia vive SOLO en el ancla de la cabecera
+      // (1.41): una presencia, no dos — y con el cliente
+      // vencido su etiqueta dice «Venció el».
+      expect(find.text('Venció el'), findsOneWidget);
+      expect(find.text('Pagado hasta'), findsNothing);
       expect(find.text('Último pago'), findsOneWidget);
       // La nota se lee en el bloque (hay nota sembrada).
       expect(find.text('Nota de prueba del cliente.'), findsOneWidget);
@@ -353,7 +361,11 @@ void main() {
         (tester) async {
       await montarFicha(tester, 502, _sembrarClienteSinNota);
       expect(find.text('Información del cliente'), findsOneWidget);
-      expect(find.text('Al día · quedan 20 días'), findsOneWidget);
+      // 1.41 (G41-FICHA): el estado ya no es una fila del
+      // bloque («Al día · quedan 20 días» era su frase en
+      // llano): vive en el sello de la cabecera.
+      expect(find.text('AL DÍA · 20 DÍAS'), findsOneWidget);
+      expect(find.text('Al día · quedan 20 días'), findsNothing);
       expect(find.text('Notas'), findsNothing);
       // Sin vencimiento cercano ni incidencias: ni acción
       // del momento ni fila ámbar.

@@ -135,14 +135,19 @@ Future<void> _sembrar(WidgetTester tester) async {
 /// es la pastilla Material/InkWell de ficha_secciones
 /// («Añadir foto» / «Cambiar foto»); la guarda G-1 y su
 /// señal viven en su onTap (null = deshabilitado, con el
-/// flujo en curso o sin permiso). El buscador ancla en
-/// el InkWell que envuelve la etiqueta de la pastilla.
+/// flujo en curso o sin permiso). Re-fijado (1.41,
+/// G41-FICHA): el botón es SOLO ICONO 48×48 — la palabra
+/// vive en su tooltip — y el buscador ancla en el
+/// InkWell que envuelve su contenido (la cámara, el
+/// candado sin permiso o el indicador en curso).
 Finder get _botonFoto => find.ancestor(
     of: find.descendant(
         of: find.byType(CabeceraFicha),
         matching: find.byWidgetPredicate((w) =>
-            w is Text &&
-            (w.data == 'Añadir foto' || w.data == 'Cambiar foto'))),
+            (w is Icon &&
+                (w.icon == Icons.photo_camera_rounded ||
+                    w.icon == Icons.lock_rounded)) ||
+            w is CircularProgressIndicator)),
     matching: find.byType(InkWell));
 
 void main() {
