@@ -312,8 +312,12 @@ Future<void> _sembrarCicloPrevio({required bool conFeed}) async {
   // feed y guardó el sello), así que su marca va con él; sin
   // sembrarla, G1-02/G1-03 medían la red de seguridad y no
   // el salto.
-  await db.setMeta('sync_estado_actividad_seq_ts',
-      ahoraHabana().toIso8601String());
+  // G-INT-16: la marca nace ya con isoHabana() (con
+  // desplazamiento), como la escribe el motor; la
+  // interpretación de la legada ingenua la cubre el test
+  // dirigido corr_gint_a13.
+  await db.setMeta(
+      'sync_estado_actividad_seq_ts', isoHabana(ahoraHabana()));
   if (conFeed) {
     await db.setMeta(
         'sync_estado_actividad', jsonEncode(_feedServido));

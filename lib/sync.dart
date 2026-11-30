@@ -125,8 +125,14 @@ bool manifiestoSellaCompleta({
 /// hace menos de 24 h ([ultimoAvance], guardado en la meta
 /// sync_estado_actividad_seq_ts); sin marca o con la marca
 /// vencida se fuerza UNA bajada, que al guardar el feed
-/// refresca la marca. Ambos instantes en hora de pared habanera
-/// (la misma base de ahoraHabana()).
+/// refresca la marca.
+/// G-INT-16: ambos valores son INSTANTES (UTC), no horas
+/// de pared: la diferencia entre paredes habaneras salta
+/// ±1 h en los cambios de horario de verano, y la versión
+/// anterior aceptaba diferencias NEGATIVAS (marca en el
+/// futuro por un reloj adelantado) como «dentro de la
+/// ventana» — el feed podía quedar congelado. Ahora la
+/// ventana es [0, 24 h) sobre instantes reales.
 bool selloActividadPermiteSalto({
   required bool sellosIguales,
   required bool hayFeedGuardado,
@@ -135,7 +141,30 @@ bool selloActividadPermiteSalto({
 }) {
   if (!sellosIguales || !hayFeedGuardado) return false;
   if (ultimoAvance == null) return false;
-  return ahora.difference(ultimoAvance).inHours < 24;
+  final dif = ahora.difference(ultimoAvance);
+  return !dif.isNegative && dif < const Duration(hours: 24);
+}
+
+/// G-INT-16 (adjudicación del pase de integración): el
+/// instante UTC que denota la marca guardada en
+/// sync_estado_actividad_seq_ts. Las marcas NUEVAS nacen
+/// de isoHabana() y traen desplazamiento explícito: su
+/// parseo ya es el instante correcto. Las marcas LEGADAS
+/// se guardaron con ahoraHabana().toIso8601String() —
+/// hora de pared habanera SIN zona — y parsearlas a pelo
+/// las reinterpretaría en la zona del aparato: se
+/// interpretan como pared habanera vía
+/// [instanteUtcDeHabana]. Pura, para test.
+DateTime? instanteDeMarcaActividad(String? txt) {
+  if (txt == null) return null;
+  final t = txt.trim();
+  if (t.isEmpty) return null;
+  final d = DateTime.tryParse(t);
+  if (d == null) return null;
+  final conZona =
+      t.endsWith('Z') || RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(t);
+  if (conZona) return d.toUtc();
+  return instanteUtcDeHabana(d);
 }
 
 /// G-INT-09 (adjudicación del pase de integración): ¿la
@@ -10033,9 +10062,14 @@ class SyncEngine {
             sellosIguales: local == selloActividadServidor,
             hayFeedGuardado:
                 feedGuardado != null && feedGuardado.isNotEmpty,
-            ultimoAvance:
-                avanceTxt == null ? null : DateTime.tryParse(avanceTxt),
-            ahora: ahoraHabana(),
+            // G-INT-16: la comparación es entre INSTANTES:
+            // la marca se interpreta con su zona (o como
+            // pared habanera si es legada) y el ahora es el
+            // UTC real — fuera la resta de paredes, que
+            // saltaba ±1 h con el horario de verano y
+            // aceptaba marcas en el futuro.
+            ultimoAvance: instanteDeMarcaActividad(avanceTxt),
+            ahora: ahoraUtcReal(),
           );
         } catch (_) {}
       }
@@ -10080,14 +10114,16 @@ class SyncEngine {
               await _db.setMeta('sync_estado_actividad_seq',
                   '$selloActividadServidor');
               // ACT-IMPL-12: la marca del último avance del
-              // sello (hora de pared habanera, sin zona: la
-              // compuerta la compara contra ahoraHabana() en
-              // la misma base). También se refresca cuando el
+              // sello. También se refresca cuando el
               // sello no cambió de valor pero el feed se bajó
               // por la red de las 24 h: esa bajada ES la
               // verificación que rearma la ventana.
+              // G-INT-16: la marca nace con isoHabana()
+              // (desplazamiento explícito): denota un
+              // INSTANTE inequívoco en cualquier zona del
+              // aparato, no una pared sin zona.
               await _db.setMeta('sync_estado_actividad_seq_ts',
-                  ahoraHabana().toIso8601String());
+                  isoHabana(ahoraHabana()));
             } catch (_) {}
           }
           if (_esAdminSeguro) {
