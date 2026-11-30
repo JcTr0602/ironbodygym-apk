@@ -664,13 +664,21 @@ class _IronBodyAppState extends State<IronBodyApp>
       // INMEDIATO al volver si hay reclamables — antes solo
       // se rearmaban los timers y lo pendiente podía esperar
       // hasta 60 min con la app abierta.
-      unawaited(_pushSiReclamablesAlVolver());
       // SYNC-1 B-04: y pull si la bajada está vieja — la
       // vuelta empujaba lo reclamable pero no bajaba nada:
       // los cambios de los demás entrenadores esperaban al
       // pull temporizado (2 min) o al ciclo horario aunque
       // el usuario acabara de volver tras un rato fuera.
-      unawaited(_pullSiBajadaViejaAlVolver());
+      // G-INT-10: ambos en UN solo disparo SECUENCIAL —
+      // lanzados como dos unawaited por separado competían
+      // por el _conLock del motor y el segundo rebotaba
+      // («en curso»), perdiendo su oportunidad inmediata
+      // (con trabajo local pendiente, los cambios de los
+      // compañeros no bajaban hasta el pull temporizado).
+      unawaited(() async {
+        await _pushSiReclamablesAlVolver();
+        await _pullSiBajadaViejaAlVolver();
+      }());
       // 1.23: el aviso de pendientes que el cortacircuitos
       // del FGS hubiera dejado marcado se muestra ahora.
       unawaited(AvisoPendientesSync.mostrarSiPendiente());
