@@ -2538,7 +2538,39 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// Campo 1.35 (2026-11-17): la frescura cierra la
+  /// línea de contexto en su forma corta («act.
+  /// 14:43») — dicha UNA sola vez en toda la pantalla
+  /// (composición aprobada por Jc); fuera de la tarjeta
+  /// del dinero, donde antes se repetía al pie.
+  /// Reconciliación 1.36 (marco 200 %): la frescura
+  /// también cede espacio — a escala extrema de letra,
+  /// ella y el botón solos desbordaban la fila por
+  /// 32 px; con Flexible + elipsis la fila aguanta sin
+  /// cambiar la composición aprobada a escala normal.
+  /// 1.41 (pieza 2): la frescura vive ahora en la
+  /// SEGUNDA línea de la franja (con el turno), como
+  /// parte de esa línea tranquila.
+  Widget _frescuraContexto() {
+    return Flexible(
+      child: Padding(
+        padding: const EdgeInsets.only(left: AppEspacio.sm),
+        child: Text(_textoActCorto(),
+            key: const ValueKey('home-act'),
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: AppTexto.metadato),
+      ),
+    );
+  }
+
   Widget _cuerpoMostrador(bool esDueno) {
+    // 1.41 (pieza 2): la línea de contexto se parte en
+    // sus dos voces — la fecha manda en la primera
+    // línea y el turno (con la frescura) en la segunda:
+    // fuera el «Turno de Gabriel hasta las / act. /
+    // 12:00» roto a mitad de frase de la captura.
+    final partesContexto = partirLineaContexto(_lineaContexto);
     final items = <Widget>[
       // Yunque 2.34 (B-3): si la base no abrió, eso va
       // PRIMERO — por encima del banner de sync y de los
@@ -2602,34 +2634,33 @@ class _HomeScreenState extends State<HomeScreen>
                 Expanded(
                   child: KeyedSubtree(
                     key: const ValueKey('home-linea-contexto'),
-                    child: Text(_lineaContexto,
-                        style: AppTexto.secundario),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(partesContexto.fecha,
+                            style: AppTexto.secundario),
+                        Row(
+                          children: [
+                            if (partesContexto.turno.isNotEmpty)
+                              Flexible(
+                                child: Text(partesContexto.turno,
+                                    softWrap: false,
+                                    overflow:
+                                        TextOverflow.ellipsis,
+                                    style: AppTexto.metadato),
+                              ),
+                            _frescuraContexto(),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 )
-              else
+              else ...[
                 const Spacer(),
-              // Campo 1.35 (2026-11-17): la frescura
-              // cierra la línea en su forma corta («act.
-              // 14:43») — dicha UNA sola vez en toda la
-              // pantalla (composición aprobada por Jc);
-              // fuera de la tarjeta del dinero, donde
-              // antes se repetía al pie.
-              // Reconciliación 1.36 (marco 200 %): la frescura
-              // también cede espacio — a escala extrema de
-              // letra, ella y el botón solos desbordaban la
-              // fila por 32 px; con Flexible + elipsis la fila
-              // aguanta sin cambiar la composición aprobada a
-              // escala normal.
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: AppEspacio.sm),
-                  child: Text(_textoActCorto(),
-                      key: const ValueKey('home-act'),
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTexto.metadato),
-                ),
-              ),
+                _frescuraContexto(),
+              ],
               IconButton(
                 key: const ValueKey('mostrador-personalizar'),
                 tooltip: 'Personalizar mi día',
@@ -3121,74 +3152,101 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// 1.41 (pieza 2, veredicto de campo de Jc
+  /// 2026-11-30): el aviso de sync del Mostrador deja
+  /// de ser una TARJETA enorme con una línea de texto
+  /// y espacio muerto («La conexión está muy lenta»
+  /// ocupaba media cabecera en rojo): pasa a una TIRA
+  /// fina de una sola línea — icono, texto con elipsis
+  /// y, en el fallo, su cierre — con el tinte de su
+  /// significado. El toque y los destinos no cambian.
+  Widget _tiraAvisoSync({
+    required Color color,
+    required IconData icono,
+    required String texto,
+    required VoidCallback onTap,
+    VoidCallback? onCerrar,
+  }) {
+    return Material(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadio.sm),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+          child: Row(
+            children: [
+              Icon(icono, size: 18, color: color),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                child: Text(
+                  texto,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTexto.secundario,
+                ),
+              ),
+              if (onCerrar != null)
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                      minWidth: 32, minHeight: 32),
+                  onPressed: onCerrar,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _bannerSync() {
     if (_falloSync != null) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(
-            AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-        child: Tarjeta(
-          color: AppColores.error.withValues(alpha: 0.12),
+            AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+        child: _tiraAvisoSync(
+          color: AppColores.error,
+          icono: Icons.sync_problem_rounded,
+          // 1.36 H-B1 (136-334): el banner dice el
+          // fallo guardado; el genérico es el respaldo.
+          texto: _falloSync!.isNotEmpty
+              ? _falloSync!
+              : 'La sincronización falló. Revisa tu conexión e inténtalo de nuevo.',
           onTap: () => _ir(const ColaScreen()),
-          child: Row(
-            children: [
-              const Icon(Icons.sync_problem_rounded,
-                  color: AppColores.error),
-              const SizedBox(width: AppEspacio.sm),
-              Expanded(
-                child: Text(
-                  // 1.36 H-B1 (136-334): el banner dice el
-                  // fallo guardado; el genérico es el respaldo.
-                  (_falloSync != null && _falloSync!.isNotEmpty)
-                      ? _falloSync!
-                      : 'La sincronización falló. Revisa tu conexión e inténtalo de nuevo.',
-                  style: AppTexto.secundario,
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () => setState(() {
-                  _falloSync = null;
-                  // 1.39 (GD-12): el descarte se recuerda
-                  // por el sello del aviso vigente — la
-                  // siembra del error persistido no lo
-                  // resucita en cada recarga.
-                  _falloSyncDescartadoTs =
-                      SyncEngine.instance.currentStatus.avisoSyncTs;
-                }),
-              ),
-            ],
-          ),
+          onCerrar: () => setState(() {
+            _falloSync = null;
+            // 1.39 (GD-12): el descarte se recuerda
+            // por el sello del aviso vigente — la
+            // siembra del error persistido no lo
+            // resucita en cada recarga.
+            _falloSyncDescartadoTs =
+                SyncEngine.instance.currentStatus.avisoSyncTs;
+          }),
         ),
       );
     }
     if (_avisoSync != null) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(
-            AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-        child: Tarjeta(
-          color: AppColores.alerta.withValues(alpha: 0.12),
-          // 1.24 Bloque 5 (auditoría de botones #4): la tarjeta
-          // promete «Toca para sincronizar ahora» — ahora el
-          // toque DISPARA la sincronización de verdad y luego
-          // abre la Cola, donde se ve el progreso (antes solo
-          // navegaba y había que tocar por segunda vez dentro).
+            AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+        child: _tiraAvisoSync(
+          color: AppColores.alerta,
+          icono: Icons.warning_amber_rounded,
+          // 1.24 Bloque 5 (auditoría de botones #4): la
+          // tira promete «Toca para sincronizar ahora» —
+          // el toque DISPARA la sincronización de verdad
+          // y luego abre la Cola, donde se ve el progreso
+          // (antes solo navegaba y había que tocar por
+          // segunda vez dentro).
+          texto: '$_avisoSync · Toca para sincronizar ahora',
           onTap: () {
             unawaited(SyncEngine.instance.run(forzar: true));
             _ir(const ColaScreen());
           },
-          child: Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded,
-                  color: AppColores.alerta),
-              const SizedBox(width: AppEspacio.sm),
-              Expanded(
-                child: Text(
-                  '$_avisoSync\nToca para sincronizar ahora',
-                  style: AppTexto.secundario,
-                ),
-              ),
-            ],
-          ),
         ),
       );
     }
@@ -5314,6 +5372,24 @@ class _VistaHoyEntrenador extends StatelessWidget {
 }
 
 
+
+/// 1.41 (pieza 2, PURO): parte la línea de contexto
+/// compuesta («sábado 14 de noviembre · Turno de
+/// Duany hasta las 12:00») en sus dos voces para
+/// pintarlas en dos líneas: la fecha en la primera y
+/// el turno en la segunda. Sin separador, todo es
+/// fecha y el turno queda vacío (la línea compuesta
+/// de la casa siempre trae separador: son sus únicas
+/// formas — con turno, sin turno abierto o sin
+/// nombre).
+({String fecha, String turno}) partirLineaContexto(String linea) {
+  final i = linea.indexOf(' · ');
+  if (i < 0) return (fecha: linea, turno: '');
+  return (
+    fecha: linea.substring(0, i),
+    turno: linea.substring(i + 3),
+  );
+}
 
 /// Campo 1.35 (2026-11-17): el pintor del anillo de
 /// salud se jubiló con su celda — la Zona 3 enseña el
