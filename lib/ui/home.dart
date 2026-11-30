@@ -3549,27 +3549,29 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
                 Divider(height: AppEspacio.md, color: fileteBanda),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                          child: _datoBandaTappable(
-                              'Pagaron el mes',
-                              '$_pagaronMes',
-                              AppColores.naranja,
-                              () =>
-                                  _ir(const PagaronMesScreen()))),
-                      // 1.39 (Argón M1-07 + Hydrogen H-08):
-                      // la celda «Mi base del mes» manda el
-                      // MISMO permiso que el pie «Mi
-                      // nómina» y abre la MISMA pantalla
-                      // (MiNominaScreen, la suya). Sin
-                      // permiso, la fila deja solo «Pagaron
-                      // el mes» a ancho completo.
-                      if (puedeNomina) ...[
-                        Container(width: 1, color: fileteBanda),
+                // 1.41 (pieza 8, pedido de Jc 2026-11-30):
+                // «Pagaron el mes» deja de ser una celda
+                // más de la rejilla: es la cifra
+                // protagonista de la banda del entrenador
+                // (número grande, su % de activos y la
+                // fila entera como puerta a la lista),
+                // porque para él esa cifra es su medidor
+                // de nómina.
+                _filaPagaronMesEntrenador(),
+                // 1.39 (Argón M1-07 + Hydrogen H-08): la
+                // celda «Mi base del mes» manda el MISMO
+                // permiso que el pie «Mi nómina» y abre la
+                // MISMA pantalla (MiNominaScreen, la
+                // suya). 1.41: con «Pagaron el mes» ya en
+                // su fila protagonista, la base ocupa el
+                // ancho completo bajo ella.
+                if (puedeNomina) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.stretch,
+                      children: [
                         Expanded(
                             child: _datoBandaTappable(
                                 'Mi base del mes (×$_tarifaMes)',
@@ -3578,9 +3580,9 @@ class _HomeScreenState extends State<HomeScreen>
                                 () =>
                                     _ir(const MiNominaScreen()))),
                       ],
-                    ],
+                    ),
                   ),
-                ),
+                ],
                 // Vista previa de nómina en vivo, como
                 // pie a ancho completo (T116 F1-14: el
                 // destino se llama igual siempre).
@@ -3613,6 +3615,76 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ],
       );
+  }
+
+  /// 1.41 (pieza 8): la fila protagonista «Pagaron el
+  /// mes» de la banda del entrenador — la misma
+  /// gramática de la cifra protagonista del dueño
+  /// (rótulo y chevron arriba, la cifra en naranja
+  /// 36/w800, el detalle debajo): el número de
+  /// clientes que pagaron el mes, su % de activos y
+  /// la fila entera como puerta a la lista
+  /// (PagaronMesScreen, su destino de siempre). Si el
+  /// conteo no se pudo leer, el detalle lo dice y la
+  /// fila ofrece reintentar, como la fila del dueño
+  /// (M1-03a / H-11).
+  Widget _filaPagaronMesEntrenador() {
+    final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
+    return InkWell(
+      key: const ValueKey('hoy-pagaron-mes'),
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      onTap: () => _ir(const PagaronMesScreen()),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Text('Pagaron el mes',
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.fantasmaBarra)),
+                const Spacer(),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 22, color: AppColores.fantasmaBarra),
+              ],
+            ),
+            Text('$_pagaronMes',
+                style: AppTexto.display.copyWith(
+                    fontSize: 36,
+                    height: 1.0,
+                    fontWeight: FontWeight.w800,
+                    color: AppColores.naranja)),
+            const SizedBox(height: AppEspacio.xs),
+            Text(
+              _pagaronMesSinLeer
+                  ? 'No se pudo leer el conteo del mes'
+                  : _activosMes > 0
+                      ? '${pct ?? 0} % de $_activosMes activos'
+                      : 'sin activos cargados',
+              style: AppTexto.metadato
+                  .copyWith(color: AppColores.fantasmaBarra),
+            ),
+            if (_pagaronMesSinLeer)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => _cargar(forceRefresh: true),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size.zero,
+                    tapTargetSize:
+                        MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('Reintentar'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// La clave de la bandeja «Por Decidir» embebida en
