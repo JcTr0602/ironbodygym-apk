@@ -257,6 +257,20 @@ class BandejaPorDecidir extends StatefulWidget {
   /// avisa en los cambios, como [alCambiarContenido].
   final ValueChanged<int>? alCambiarConteo;
 
+  /// 1.41 (pieza 6, veredicto de campo de Jc
+  /// 2026-11-30): el total de ACCIÓN — el mismo
+  /// totalPd MENOS las alertas de catálogo (stock o
+  /// precio), que son informativas: viven en su fila
+  /// de la bandeja pero no exigen la mano del dueño.
+  /// Es el sumando que la cabecera «N cosas te
+  /// esperan» del Mostrador debe usar para no gritar
+  /// un número falso (el «72» de la captura: 16 de
+  /// catálogo + 56 de WhatsApp, ninguno accionable).
+  /// Si la lectura del catálogo falló, sus alertas ya
+  /// no sumaban en totalPd y no se resta nada. Solo
+  /// avisa en los cambios, como [alCambiarConteo].
+  final ValueChanged<int>? alCambiarConteoAccion;
+
   /// 1.39 (Argón M1-02): canal Home→bandeja para ordenar
   /// una recarga. La bandeja vive anclada con GlobalKey y
   /// su State sobrevive toda la sesión: sin esta orden,
@@ -292,6 +306,7 @@ class BandejaPorDecidir extends StatefulWidget {
     this.embebida = false,
     this.alCambiarContenido,
     this.alCambiarConteo,
+    this.alCambiarConteoAccion,
     this.refrescoTick = 0,
     this.alMutarArqueo,
     this.incidenciasSinVerificar = false,
@@ -326,6 +341,10 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
   // E3-G: último total reportado al contenedor
   // (alCambiarConteo), con la misma disciplina.
   int _conteoReportado = 0;
+
+  // 1.41 (pieza 6): último total de ACCIÓN reportado
+  // (alCambiarConteoAccion), con la misma disciplina.
+  int _conteoAccionReportado = 0;
 
   @override
   void initState() {
@@ -843,6 +862,20 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       _conteoReportado = totalPd;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) reporteConteo(totalPd);
+      });
+    }
+    // 1.41 (pieza 6): el total de ACCIÓN viaja por su
+    // propio canal, con la misma disciplina: totalPd
+    // sin las alertas de catálogo (que solo suman si
+    // su lectura fue buena, como en locales).
+    final conteoAccion =
+        totalPd - (_catalogoOk ? _alertasCatalogo : 0);
+    final reporteAccion = widget.alCambiarConteoAccion;
+    if (reporteAccion != null &&
+        conteoAccion != _conteoAccionReportado) {
+      _conteoAccionReportado = conteoAccion;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) reporteAccion(conteoAccion);
       });
     }
     if (widget.embebida) {

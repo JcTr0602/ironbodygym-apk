@@ -3597,12 +3597,18 @@ class _HomeScreenState extends State<HomeScreen>
   /// las filas de atención traen algo.
   bool _bandejaTiene = false;
 
-  /// E3-G (G-A): el total de decisiones verificadas de
-  /// la bandeja (alCambiarConteo de BandejaPorDecidir):
-  /// la cabecera del bloque Acción suma bandeja +
-  /// Buzón + avisos de WhatsApp sin duplicar la foto
-  /// de la bandeja en Home.
-  int _bandejaConteo = 0;
+  /// 1.41 (pieza 6): el total de ACCIÓN de la bandeja
+  /// (alCambiarConteoAccion de BandejaPorDecidir):
+  /// sus decisiones verificadas SIN las alertas de
+  /// catálogo, que son informativas. Es el sumando de
+  /// la bandeja en el titular «N cosas te esperan»
+  /// (conteoTitularEspera): el titular cuenta solo lo
+  /// que exige la mano del dueño. (El canal E3-G del
+  /// total crudo, alCambiarConteo, deja de consumirse
+  /// aquí: era el que inflaba el titular con el
+  /// catálogo; la bandeja lo conserva para su propio
+  /// titular.)
+  int _bandejaConteoAccion = 0;
 
   /// E3-G (G-A): los rótulos NUMERADOS de zona («1 ·
   /// El dinero de hoy» / «2 · Requiere tu acción» /
@@ -4856,6 +4862,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// partes del Buzón + avisos de WhatsApp pendientes;
   /// si el bloque existe solo por líneas de error o
   /// por la tira, la cabecera no inventa un conteo.
+  /// 1.41 (pieza 6): ese conteo se corrige — ver
+  /// conteoTitularEspera: fuera los avisos de WhatsApp
+  /// y las alertas de catálogo (automáticos e
+  /// informativos); dentro, vencen hoy y cumpleaños,
+  /// que sí exigen al dueño y antes ni entraban.
   /// En cero el bloque NO existe (G-A: ni tarjeta «al
   /// día» — una línea de texto basta). La bandeja vive
   /// montada aunque el bloque no exista (con su
@@ -4903,20 +4914,33 @@ class _HomeScreenState extends State<HomeScreen>
           setState(() => _bandejaTiene = v);
         }
       },
-      // E3-G: el total de la bandeja alimenta la
-      // cabecera «N cosas te esperan» del bloque.
-      alCambiarConteo: (n) {
-        if (mounted && n != _bandejaConteo) {
-          setState(() => _bandejaConteo = n);
+      // 1.41 (pieza 6): el total de ACCIÓN de la
+      // bandeja (sin las alertas de catálogo) es el
+      // que suma el titular «N cosas te esperan».
+      alCambiarConteoAccion: (n) {
+        if (mounted && n != _bandejaConteoAccion) {
+          setState(() => _bandejaConteoAccion = n);
         }
       },
     );
     final hayBuzon = _buzon.verificado && _buzon.hay;
     final hayMano = _bandejaTiene || filas.isNotEmpty || hayWhats;
     final hayBloque = hayMano || hayBuzon;
-    final totalEspera = _bandejaConteo +
-        (hayBuzon ? _buzon.total : 0) +
-        (hayWhats ? _avisosPendientes : 0);
+    // 1.41 (pieza 6): el titular cuenta SOLO lo que
+    // exige la mano del dueño — decisiones de la
+    // bandeja sin el catálogo, Buzón, vencen hoy y
+    // cumpleaños. Los avisos de WhatsApp (el sistema
+    // los envía solo) y las alertas de catálogo quedan
+    // dentro del panel, en su fila, sin inflar el
+    // número; si nada lo necesita, el titular no
+    // grita ningún número.
+    final totalEspera = conteoTitularEspera(
+      bandejaAccion: _bandejaConteoAccion,
+      buzon: hayBuzon ? _buzon.total : 0,
+      muestraAlertas: muestraAlertas,
+      vencenHoy: _vencen,
+      cumpleHoy: _cumpleHoy,
+    );
     // 1.39 (Hydrogen H-04, adjudicado): con TODOS los
     // bloques ocultos, la línea «al día» no se pinta —
     // la vista pinta en su lugar el texto de vacío de
@@ -5382,6 +5406,32 @@ class _VistaHoyEntrenador extends StatelessWidget {
 }
 
 
+
+/// 1.41 (pieza 6, PURO): el titular «N cosas te
+/// esperan» del bloque «Te espera» — cuenta SOLO lo
+/// que exige la mano del dueño: las decisiones de la
+/// bandeja sin las alertas de catálogo ([bandejaAccion],
+/// el canal alCambiarConteoAccion), las partes del
+/// Buzón ([buzon]) y, cuando la tira de alertas está
+/// visible, los que vencen hoy y los cumpleaños de
+/// hoy. Los avisos de WhatsApp NO suman (el sistema
+/// los envía solo cada mañana: no esperan a nadie) y
+/// las alertas de catálogo tampoco (informativas:
+/// viven en su fila dentro del panel). El «72» de la
+/// captura de Jc (16 de catálogo + 56 de WhatsApp)
+/// con esta fórmula habría sido 0: nada de eso le
+/// esperaba a él.
+int conteoTitularEspera({
+  required int bandejaAccion,
+  required int buzon,
+  required bool muestraAlertas,
+  required int vencenHoy,
+  required int cumpleHoy,
+}) {
+  return bandejaAccion +
+      buzon +
+      (muestraAlertas ? vencenHoy + cumpleHoy : 0);
+}
 
 /// 1.41 (pieza 2, PURO): parte la línea de contexto
 /// compuesta («sábado 14 de noviembre · Turno de
