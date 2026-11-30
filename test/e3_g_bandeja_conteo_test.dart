@@ -181,16 +181,20 @@ void main() {
     expect(home, isNot(contains("_etiquetaZona('3 · Tu mes'")));
     expect(home, isNot(contains('_etiquetaZona(')));
 
-    // El orden G-A en la vista del dueño: el slot de
-    // la acción precede al del dinero y este al de
-    // las puertas.
+    // El orden en la vista del dueño: 1.41 (pieza 5,
+    // veredicto de campo de Jc 2026-11-30) — el slot
+    // del dinero precede al de la acción («Te
+    // espera») y las puertas cierran. Deroga el orden
+    // G-A de la 1.40 («primero la mano, después el
+    // dinero»), revertido por Jc sobre su captura.
     final iAccion = home.indexOf("ValueKey('hoy-accion')");
     final iDinero = home.indexOf("ValueKey('hoy-finanzas')");
     final iPuertas = home.indexOf("ValueKey('hoy-puertas-slot')");
-    expect(iAccion, greaterThanOrEqualTo(0));
-    expect(iDinero, greaterThan(iAccion),
-        reason: 'primero la mano, después el dinero');
-    expect(iPuertas, greaterThan(iDinero),
-        reason: 'las puertas van terceras');
+    expect(iDinero, greaterThanOrEqualTo(0));
+    expect(iAccion, greaterThan(iDinero),
+        reason: '1.41: el dinero primero, «Te espera» '
+            'después');
+    expect(iPuertas, greaterThan(iAccion),
+        reason: 'las puertas cierran la pila');
   });
 }

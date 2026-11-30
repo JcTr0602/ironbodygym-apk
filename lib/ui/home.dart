@@ -3664,7 +3664,9 @@ class _HomeScreenState extends State<HomeScreen>
   /// de la misma banda, las dos filas de «Tu mes» en
   /// mini. El dinero de hoy y el del mes dejan de ser
   /// dos tarjetas separadas por tres bloques: son una
-  /// sola superficie de dinero, segunda tras la mano.
+  /// sola superficie de dinero. 1.41 (pieza 5): la
+  /// banda ABRE la pantalla, por delante de «Te
+  /// espera» (veredicto de campo de Jc 2026-11-30).
   /// La banda se construye con lo que haya (cero
   /// huecos): sin cobrado ni pendiente, las cifras de
   /// hoy no existen y el pie del mes manda; con todo
@@ -5062,21 +5064,20 @@ class _HomeScreenState extends State<HomeScreen>
 
 /// La vista del Mostrador del DUEÑO. Recibe las
 /// secciones ya construidas y solo las ordena.
-/// E3-G (2026-11-27, dirección G-A «Primero la mano,
-/// después el dinero», aprobada por Jc el 2026-11-26
-/// tras rechazar la organización de la 1.39): el
-/// orden ES la clave y cada bloque tiene forma
-/// propia — (1) ACCIÓN: Buzón y «Por Decidir» en una
-/// superficie clara con filete naranja que abre la
-/// pantalla; (2) DINERO: una banda grafito con las
-/// cifras de hoy y el pie del mes; (3) PUERTAS: la
-/// rejilla 2×2 con cada destino una sola vez. Sin
-/// rótulos numerados. (Historia: la 1.30 D2 ordenó la
-/// vista; la 1.35/1.39 compusieron dinero → buzón →
-/// acción → mes en tarjetas iguales, la organización
-/// que Jc rechazó en campo.) Las secciones entran en
-/// cascada (fundación de D1) con sus ValueKey
-/// estables.
+/// 1.41 (pieza 5, veredicto de campo de Jc
+/// 2026-11-30): el orden vigente es (1) DINERO: la
+/// banda grafito con las cifras de hoy y el pie del
+/// mes, que ABRE la pantalla; (2) ACCIÓN («Te
+/// espera»): Buzón y «Por Decidir» en una superficie
+/// clara con filete naranja; (3) PUERTAS: la rejilla
+/// 2×2 con cada destino una sola vez. Sin rótulos
+/// numerados. (Historia: E3-G ordenó en la 1.40
+/// «primero la mano, después el dinero» — dirección
+/// G-A aprobada por Jc el 2026-11-26 — y Jc la
+/// revirtió en campo el 2026-11-30 sobre su captura
+/// del Mostrador: el dinero primero.) Las secciones
+/// entran en cascada (fundación de D1) con sus
+/// ValueKey estables.
 class _VistaHoyDueno extends StatelessWidget {
   final Set<String> bloquesHoy;
   // E3-G (G-A): la banda de dinero (las antiguas Zona
@@ -5118,44 +5119,25 @@ class _VistaHoyDueno extends StatelessWidget {
   });
 
   List<Widget> secciones() {
+    // 1.41 (pieza 5, veredicto de campo de Jc
+    // 2026-11-30): EL DINERO abre la pantalla y «Te
+    // espera» va después — se deroga en este punto el
+    // orden G-A de la 1.40 («primero la mano, después
+    // el dinero»), que Jc revirtió sobre su propia
+    // captura del Mostrador. Las puertas siguen
+    // cerrando la pila.
+    final hayDinero = dinero != null && bloquesHoy.contains('finanzas');
     return [
-      // E3-G (G-A): el bloque ACCIÓN abre la pantalla —
-      // lo que exige la mano va primero, con su forma
-      // de «pendiente» (superficie clara con filete
-      // naranja). La bandeja «Por Decidir» y el Buzón
-      // viven fundidos dentro (dos zonas rotuladas de
-      // la misma tarjeta); los gobiernan por dentro
-      // los bloques 'alertas' y 'bandeja' y la
-      // existencia de contenido; la bandeja y el Buzón
-      // no los gobierna ningún bloque, como hasta hoy.
-      KeyedSubtree(
-        key: const ValueKey('hoy-accion'),
-        child: ItemCascada(
-          indice: 0,
-          child: Padding(
-            // 1.39 (Argón M1-08): sin nada visible en el
-            // bloque, el aire superior es 0 — el slot
-            // existe (la bandeja vive montada dentro)
-            // pero no deja hueco muerto, como sus
-            // vecinos en cero.
-            padding: EdgeInsets.fromLTRB(AppEspacio.lg,
-                accionVisible ? AppEspacio.md : 0,
-                AppEspacio.lg, 0),
-            child: accion,
-          ),
-        ),
-      ),
-      // El dinero va DESPUÉS de la mano (G-A): la
-      // banda grafito con las cifras de hoy y el pie
-      // del mes (las antiguas Zona 1 y Zona 3 fundidas)
-      // baja a segunda posición. El bloque 'finanzas'
-      // de la personalización gobierna la banda entera,
-      // como gobernaba ambas zonas.
-      if (dinero != null && bloquesHoy.contains('finanzas'))
+      // La banda grafito con las cifras de hoy y el
+      // pie del mes (las antiguas Zona 1 y Zona 3
+      // fundidas) abre la pantalla. El bloque
+      // 'finanzas' de la personalización gobierna la
+      // banda entera, como gobernaba ambas zonas.
+      if (hayDinero)
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
-            indice: 1,
+            indice: 0,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -5163,6 +5145,34 @@ class _VistaHoyDueno extends StatelessWidget {
             ),
           ),
         ),
+      // E3-G (G-A): el bloque ACCIÓN — lo que exige la
+      // mano, con su forma de «pendiente» (superficie
+      // clara con filete naranja). La bandeja «Por
+      // Decidir» y el Buzón viven fundidos dentro (dos
+      // zonas rotuladas de la misma tarjeta); los
+      // gobiernan por dentro los bloques 'alertas' y
+      // 'bandeja' y la existencia de contenido; la
+      // bandeja y el Buzón no los gobierna ningún
+      // bloque, como hasta hoy. 1.41: baja a segunda
+      // posición, tras el dinero.
+      KeyedSubtree(
+        key: const ValueKey('hoy-accion'),
+        child: ItemCascada(
+          indice: 1,
+          child: Padding(
+            // 1.39 (Argón M1-08): sin nada visible en el
+            // bloque, el aire superior es 0 — el slot
+            // existe (la bandeja vive montada dentro)
+            // pero no deja hueco muerto, como sus
+            // vecinos en cero. Con el dinero delante, el
+            // aire es el de separación entre bloques.
+            padding: EdgeInsets.fromLTRB(AppEspacio.lg,
+                hayDinero || accionVisible ? AppEspacio.md : 0,
+                AppEspacio.lg, 0),
+            child: accion,
+          ),
+        ),
+      ),
       // E3-G (G-A): la rejilla de puertas, tercera —
       // visible sin bajar en un día normal, con cada
       // destino una sola vez.
