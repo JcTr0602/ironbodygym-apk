@@ -341,8 +341,9 @@ void main() {
           reason: 'primero sus vencimientos de hoy');
     });
 
-    test('el orden del dueño: la acción abre, el dinero '
-        'va segundo y las puertas cierran (G-A)', () {
+    test('el orden del dueño: el dinero abre, «Te '
+        'espera» va después y las puertas cierran '
+        '(1.41, pieza 5)', () {
       final ini = home.indexOf('class _VistaHoyDueno');
       final fin = home.indexOf('class _VistaHoyEntrenador', ini);
       final vista = home.substring(ini, fin);
@@ -354,23 +355,23 @@ void main() {
               'un resto pre-pilares (la búsqueda vive en el '
               'Pilar Clientes y en la lupa de la cabecera) y '
               'las acciones rápidas viven en el Dock');
-      // E3-G (dirección G-A «Primero la mano, después
-      // el dinero», aprobada por Jc el 2026-11-26,
-      // REDISENO_PRINCIPAL_MEDALLAS.md §3): el bloque
-      // Acción (hoy-accion) abre, la banda del dinero
-      // (slot hoy-finanzas) va segunda y la rejilla de
-      // puertas (hoy-puertas-slot) cierra. Sustituye al
-      // orden de Campo 1.35 (dinero → acción → pulso),
-      // cuya tarjeta del mes (hoy-informe) se jubiló:
-      // el mes es el pie de la banda.
-      expect(
-          vista.indexOf("ValueKey('hoy-accion')") <
-              vista.indexOf("ValueKey('hoy-finanzas')"),
-          isTrue,
-          reason: 'primero la mano: la acción abre la '
-              'portada y el dinero va justo debajo');
+      // 1.41 (pieza 5, veredicto de campo de Jc
+      // 2026-11-30): la banda del dinero (slot
+      // hoy-finanzas) ABRE la portada, el bloque
+      // Acción (hoy-accion, «Te espera») va después y
+      // la rejilla de puertas (hoy-puertas-slot)
+      // cierra. Deroga el orden G-A de la 1.40
+      // («primero la mano, después el dinero»),
+      // revertido por Jc sobre su captura del
+      // Mostrador.
       expect(
           vista.indexOf("ValueKey('hoy-finanzas')") <
+              vista.indexOf("ValueKey('hoy-accion')"),
+          isTrue,
+          reason: '1.41: el dinero abre la portada y '
+              '«Te espera» va justo debajo');
+      expect(
+          vista.indexOf("ValueKey('hoy-accion')") <
               vista.indexOf("ValueKey('hoy-puertas-slot')"),
           isTrue,
           reason: 'las puertas cierran la pila');
