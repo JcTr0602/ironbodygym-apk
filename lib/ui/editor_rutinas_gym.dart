@@ -312,15 +312,26 @@ class RutinaGymAdmin {
     // RUT C-05: metadatos primero de la fila y luego del
     // contenido, tolerantes (el mismo orden de lectura
     // que RutinaGym en la app de clientes).
+    // YUNQUE 1.40 (S-C1): una clave de fila presente pero
+    // VACÍA ('') cuenta como ausencia y cae al contenido —
+    // con el `??` directo, el '' sombreaba el metadato del
+    // contenido y se perdía en silencio al re-emitir.
     final contenidoMap = contenido is Map ? contenido : null;
+    Object? metaCruda(String clave) {
+      final deFila = j[clave];
+      if (deFila != null && '$deFila'.trim().isNotEmpty) {
+        return deFila;
+      }
+      return contenidoMap?[clave];
+    }
+
     String? textoMeta(String clave) {
-      final v = j[clave] ?? contenidoMap?[clave];
-      final t = v?.toString().trim() ?? '';
+      final t = metaCruda(clave)?.toString().trim() ?? '';
       return t.isEmpty ? null : t;
     }
 
     int? enteroMeta(String clave) {
-      final v = j[clave] ?? contenidoMap?[clave];
+      final v = metaCruda(clave);
       return v is num ? v.toInt() : int.tryParse('${v ?? ''}');
     }
 
