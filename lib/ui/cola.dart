@@ -295,6 +295,18 @@ class GrupoFotoCola {
   bool get displayVinculada => variantes.any((v) =>
       v['tipo'] == 'display' && v['estado'] == 'completada');
 
+  /// G-INT-02: la foto LEGADA monovariante no tiene fila
+  /// 'display': su única variante completada ES la que
+  /// vincula (la misma regla con la que
+  /// estadoConfirmacionFoto resuelve la vinculante y con
+  /// la que fotosConfirmadasEnServidor la confirma). Sin
+  /// esto, una legada ya aplicada en el servidor se leía
+  /// «pendiente» para siempre en la Cola aunque la ficha
+  /// la diera por confirmada.
+  bool get legadaVinculada =>
+      !variantes.any((v) => v['tipo'] == 'display') &&
+      variantes.any((v) => v['estado'] == 'completada');
+
   /// Estado conjunto con prioridad: error > subiendo >
   /// subida > confirmando > pendiente. Hasta la 1.38 el
   /// estado era el PEOR de las variantes: con thumb+display
@@ -317,7 +329,7 @@ class GrupoFotoCola {
     if (variantes.any((v) => v['estado'] == 'subiendo')) {
       return 'subiendo';
     }
-    if (displayVinculada) {
+    if (displayVinculada || legadaVinculada) {
       return confirmadaEnServidor ? 'subida' : 'confirmando';
     }
     return 'pendiente';

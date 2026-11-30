@@ -53,6 +53,29 @@ Future<Database> _preparar() async {
   return LocalDb.instance.db;
 }
 
+/// G-INT-02: foto LEGADA monovariante — solo la 'original',
+/// sin fila 'display' — con su op determinista en [estadoOp].
+Future<void> _sembrarLegada(Database db, String estadoOp) async {
+  await db.insert('fotos_cola', {
+    'op_uuid': 'op-legada',
+    'tipo': 'original',
+    'cliente_id': 42,
+    'ruta_local': '/tmp/op-legada-original.webp',
+    'estado': 'completada',
+    'intentos': 0,
+    'creado_en': isoHabana(ahoraHabana()),
+    'actualizado_en': isoHabana(ahoraHabana()),
+  });
+  await db.insert('ops_queue', {
+    'op_uuid':
+        FotosColaService.opFotoDeterminista('op-legada', 'original'),
+    'tipo': 'foto',
+    'payload': '{}',
+    'estado': estadoOp,
+    'creada_ts': isoHabana(ahoraHabana()),
+  });
+}
+
 Future<void> _sembrarFoto(Database db, String estadoDisplay,
     {String? estadoOp}) async {
   await db.insert('fotos_cola', {
@@ -171,6 +194,77 @@ void main() {
           await FotosColaService.instance
               .estadoConfirmacionFoto('op-impl4'),
           'error');
+    });
+
+    test('G-INT-02 · op RECHAZADA: estado propio '
+        '«sin_vinculo», no un «confirmando» eterno', () async {
+      final db = await _preparar();
+      await _sembrarFoto(db, 'completada', estadoOp: 'rechazada');
+      expect(
+          await FotosColaService.instance
+              .estadoConfirmacionFoto('op-impl4'),
+          'sin_vinculo');
+    });
+
+    test('G-INT-02 · op en NECESITA_REVISION: también '
+        '«sin_vinculo» (desenlace terminal)', () async {
+      final db = await _preparar();
+      await _sembrarFoto(db, 'completada',
+          estadoOp: 'necesita_revision');
+      expect(
+          await FotosColaService.instance
+              .estadoConfirmacionFoto('op-impl4'),
+          'sin_vinculo');
+    });
+
+    test('G-INT-02 · legada monovariante aplicada: la '
+        'confirmación se resuelve por su variante real '
+        '(original), no por una display inexistente',
+        () async {
+      final db = await _preparar();
+      await _sembrarLegada(db, 'aplicada');
+      expect(
+          await FotosColaService.instance
+              .estadoConfirmacionFoto('op-legada'),
+          isNull,
+          reason: 'confirmada: su op de vinculación (la de '
+              'la original) consta aplicada');
+      expect(
+          await FotosColaService.instance
+              .fotosConfirmadasEnServidor(['op-legada']),
+          {'op-legada'},
+          reason: 'el lote consulta la variante vinculante '
+              'real, sin hardcodear display');
+    });
+  });
+
+  group('G-INT-02 · Cola · legada monovariante', () {
+    test('original completada + confirmada ⇒ SUBIDA '
+        '(antes: «pendiente» para siempre)', () {
+      final g = GrupoFotoCola('op-legada', [
+        _variante('original', 'completada'),
+      ], confirmadaEnServidor: true);
+      expect(g.displayVinculada, isFalse);
+      expect(g.legadaVinculada, isTrue);
+      expect(g.estadoConjunto, 'subida');
+    });
+
+    test('original completada sin confirmar ⇒ '
+        'CONFIRMANDO', () {
+      final g = GrupoFotoCola('op-legada', [
+        _variante('original', 'completada'),
+      ]);
+      expect(g.estadoConjunto, 'confirmando');
+    });
+
+    test('con fila display presente, la legada no se '
+        'activa: manda la regla de siempre', () {
+      final g = GrupoFotoCola('op-impl4', [
+        _variante('display', 'pendiente'),
+        _variante('original', 'completada'),
+      ], confirmadaEnServidor: true);
+      expect(g.legadaVinculada, isFalse);
+      expect(g.estadoConjunto, 'pendiente');
     });
   });
 
