@@ -14,21 +14,51 @@ class CrashReport {
   static const _canal = MethodChannel('ironbody_gym/crash');
 
   /// Sanea un texto antes de enviarlo a Crashlytics:
-  /// JWT, correos, carnets (11 dígitos) y teléfonos
-  /// cubanos (8 dígitos empezando por 5) se enmascaran.
-  /// El orden importa: el JWT y el correo primero (sus
-  /// dígitos no deben leerse como carnet/teléfono).
+  /// JWT, correos, tokens de query, Bearer, carnets
+  /// (11 dígitos) y teléfonos cubanos en TODAS sus formas
+  /// se enmascaran. El orden importa: el JWT y el correo
+  /// primero (sus dígitos no deben leerse como
+  /// carnet/teléfono) y el carnet antes que el teléfono
+  /// internacional (un carnet que empieza por 53 no es un
+  /// teléfono de 10 dígitos).
+  /// G-INT-04: la versión anterior dejaba pasar el
+  /// teléfono con prefijo de país pegado (5358191577,
+  /// +53…, wa.me/53… — la forma que la PROPIA app genera
+  /// en normalizarTelefonoWaMe), los móviles locales que
+  /// empiezan por 6 (válidos según validarTelefono), los
+  /// tokens opacos (no-JWT) en parámetros de query y la
+  /// cola de un Bearer con caracteres base64 (+, /, =).
   static String sanitizarParaCrash(String texto) {
     var t = texto;
     t = t.replaceAll(
         RegExp(r'eyJ[\w-]+\.[\w-]+\.[\w-]+'), '[jwt]');
     t = t.replaceAll(
         RegExp(r'[\w.+-]+@[\w-]+\.[\w.]+'), '[correo]');
-    t = t.replaceAll(RegExp(r'\b\d{11}\b'), '[carnet]');
-    t = t.replaceAll(RegExp(r'\b5\d{7}\b'), '[telefono]');
+    // Tokens en parámetros de query (apikey=, access_token=,
+    // token=): un JWT ahí ya quedó enmascarado arriba; esto
+    // caza el token OPACO, que no tiene otra red.
+    t = t.replaceAllMapped(
+        RegExp(r'((?:apikey|access_token|token)=)[^\s&]+',
+            caseSensitive: false),
+        (m) => '${m[1]}[token]');
+    // Bearer con el alfabeto base64 COMPLETO (+, /, =):
+    // con la clase anterior la máscara se cortaba en el
+    // primer carácter fuera de [\w.-] y la cola del token
+    // viajaba en claro.
     t = t.replaceAll(
-        RegExp(r'bearer\s+[\w.-]+', caseSensitive: false),
+        RegExp(r'bearer\s+[\w.+\-/=]+', caseSensitive: false),
         'Bearer [token]');
+    t = t.replaceAll(RegExp(r'\b\d{11}\b'), '[carnet]');
+    // Teléfono internacional: 53 (con + opcional y
+    // separador opcional) + los 8 dígitos, con separador
+    // intermedio opcional (53 5819 1577). La alternancia
+    // consume el '+' cuando va pegado (si no, quedaría un
+    // '+' suelto junto a la máscara).
+    t = t.replaceAll(
+        RegExp(r'(?:\+53|\b53)[\s-]?\d{4}[\s-]?\d{4}'),
+        '[telefono]');
+    // Móvil local: 8 dígitos empezando por 5 o por 6.
+    t = t.replaceAll(RegExp(r'\b[56]\d{7}\b'), '[telefono]');
     return t;
   }
 
