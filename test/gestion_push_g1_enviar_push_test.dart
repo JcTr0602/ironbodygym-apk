@@ -196,4 +196,58 @@ void main() {
     await asentarHastaAnuncios(tester, () => capturado != null);
     expect(capturado!.enviarPush, isFalse);
   });
+
+  // CORR-GINT C-17 (G-INT-12): el payload de la RPC,
+  // fijado sobre la función pura payloadGuardarAnuncio
+  // extraída de _guardarReal.
+  group('C-17 · payloadGuardarAnuncio', () {
+    test('sin campos nuevos el payload es el de siempre: '
+        'ni p_enviar_push ni ningún extendido', () {
+      final p = payloadGuardarAnuncio(_datos());
+      expect(p.containsKey('p_enviar_push'), isFalse);
+      expect(p.containsKey('p_fijado'), isFalse);
+      expect(p.containsKey('p_republicar'), isFalse);
+      expect(p.keys.toSet(), {
+        'p_id',
+        'p_titulo',
+        'p_cuerpo_md',
+        'p_audiencia',
+        'p_cliente_ids',
+        'p_descartable',
+        'p_desde',
+        'p_hasta',
+        'p_activo',
+        'p_audiencia_version_modo',
+        'p_audiencia_version',
+      });
+    });
+
+    test('con el interruptor encendido, p_enviar_push '
+        'viaja en el bloque extendido con su valor', () {
+      final p = payloadGuardarAnuncio(_datos(enviarPush: true));
+      expect(p['p_enviar_push'], isTrue);
+      expect(p.containsKey('p_fijado'), isTrue,
+          reason: 'viaja con el resto del bloque extendido');
+    });
+
+    test('bloque extendido por otra opción (fijado): '
+        'p_enviar_push viaja con el valor del interruptor '
+        '(false = no encolar)', () {
+      final d = DatosAnuncio(
+        id: null,
+        titulo: 'Aviso',
+        cuerpoMd: 'Texto del aviso.',
+        audiencia: 'todos',
+        clienteIds: const [],
+        descartable: true,
+        desdeHabana: null,
+        hastaHabana: null,
+        activo: true,
+        fijado: true,
+      );
+      final p = payloadGuardarAnuncio(d);
+      expect(p['p_fijado'], isTrue);
+      expect(p['p_enviar_push'], isFalse);
+    });
+  });
 }
