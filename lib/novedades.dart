@@ -16,6 +16,18 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.40.0', [
+    'Los anuncios crecen: puedes fijar uno importante para que salga primero, ponerle categoría y un botón que lleve al cliente a donde quieras, duplicar el que funcionó y crear el de mercancía nueva en un toque desde el suplemento, en borrador hasta que tú lo publiques',
+    'Al guardar un anuncio, el editor trae el interruptor «Enviar aviso al teléfono»: si lo enciendes, el anuncio llega también como aviso al teléfono de los clientes; nace apagado, nunca se manda solo',
+    'Retirar y reactivar un anuncio ya no le cambia la audiencia: vuelve a salir para el mismo público que tenía, y la foto del anuncio se ajusta sola al tamaño correcto al subirla',
+    'Borrar un anuncio ya no puede dejar sin foto a otro anuncio vivo que comparta la misma imagen',
+    'La sincronización explica cada fallo con su nombre, el motivo en lenguaje claro y la acción para resolverlo; y lo que el servidor rechaza por diseño —como liquidar tu propio efectivo— se dice como tal, no como un error',
+    'La app abre más ligera: la comprobación grande del día ya no bloquea el arranque ni la sincronización manual, y al volver a la app la sincronización se dispara sola, primero sube y luego baja',
+    'La foto de un cliente recién inscrito se sube en el acto, sin esperar a que toques nada ni a que pase otro ciclo',
+    'Al publicar una rutina, su ficha viaja completa —nivel, objetivo y material— para que la app de Clientes la presente como toca',
+    'Al eliminar un cliente, la Papelera deja elegir qué se purga para siempre y qué se conserva de su paso por la app de Clientes',
+    'Si la app se cierra por un fallo grave, el reporte sale solo y sin datos de ningún cliente, para poder corregirlo sin que tengas que avisar',
+  ]),
   Novedad('1.39.0', [
     'Pantalla principal totalmente nueva: el dinero de hoy en grande, lo que hay por recoger al lado y todo lo que espera tu decisión en una sola pasada; Adelantos y Pomos se ven en portada dentro del Buzón, y los arqueos por liquidar suben arriba de la bandeja «Por Decidir»',
     'Vencen hoy, atrasados y cumpleaños van en una sola tarjeta de tres partes, con los avisos de WhatsApp justo debajo, y al final queda el mapa de todas las secciones con cuántas cosas tiene cada grupo',
