@@ -24,6 +24,12 @@ plugins {
     // F0 (frente push/Firebase): plugin de google-services
     // ≥ 4.4.2 — procesa android/app/google-services.json.
     id("com.google.gms.google-services") version "4.6.0" apply false
+    // Plugin de Crashlytics 3.0.8 (pareja oficial del BOM 35.2.0 y de
+    // google-services 4.6.0 según la doc de Firebase): inyecta el
+    // Crashlytics build ID que el SDK exige al arrancar. Sin él,
+    // FirebaseInitProvider mata la app con IllegalStateException
+    // (medición SYNC ronda 1, 2026-11-30).
+    id("com.google.firebase.crashlytics") version "3.0.8" apply false
 }
 
 include(":app")

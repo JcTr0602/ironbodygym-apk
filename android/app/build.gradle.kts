@@ -5,6 +5,10 @@ plugins {
     // F0 (frente push/Firebase): google-services procesa
     // google-services.json (proyecto ironbody-gym-app).
     id("com.google.gms.google-services")
+    // Crashlytics: genera e inyecta el build ID que el SDK valida
+    // en el arranque (FirebaseInitProvider). Declarado en
+    // settings.gradle.kts con versión 3.0.8.
+    id("com.google.firebase.crashlytics")
 }
 
 import java.util.Properties
@@ -79,6 +83,16 @@ android {
             // Crashlytics (pilas ilegibles en la consola) y
             // puede podar piezas del SDK que el plugin
             // protege con sus reglas.
+            // Build offline de la casa (medición SYNC R2, 2026-11-30):
+            // la tarea uploadCrashlyticsMappingFileRelease intenta
+            // subir el mapping a Firebase por red y el proxy la corta
+            // (Connection reset) — el assembleRelease entero moría
+            // ahí con el plugin ya aplicado. Se desactiva la subida:
+            // no afecta al build ID ni al arranque, solo a la
+            // desofuscación en la consola (hoy el release ni minifica).
+            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> {
+                mappingFileUploadEnabled = false
+            }
         }
     }
 }
