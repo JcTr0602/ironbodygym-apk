@@ -66,6 +66,19 @@ android {
                 signingConfigs.getByName("release")
             else
                 signingConfigs.getByName("debug")
+            // G-INT-17 · AVISO antes de activar minify: hoy el
+            // release NO minifica (sin isMinifyEnabled) y no
+            // hay impacto. El día que se active
+            // `isMinifyEnabled = true` hay que aplicar EN EL
+            // MISMO CAMBIO el plugin de Crashlytics —
+            // id("com.google.firebase.crashlytics") en el
+            // bloque plugins de este archivo, declarándolo
+            // antes en android/settings.gradle.kts — porque
+            // hoy el plugin NO está aplicado ni declarado:
+            // sin él, R8 ofusca sin subir el mapping a
+            // Crashlytics (pilas ilegibles en la consola) y
+            // puede podar piezas del SDK que el plugin
+            // protege con sus reglas.
         }
     }
 }
