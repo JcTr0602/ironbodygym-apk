@@ -317,12 +317,28 @@ void main() {
     test('Ahora va bajo _conLock sin diario y el bucle de '
         'verificarManifiesto guarda el lock por tabla', () {
       final sync = File('lib/sync.dart').readAsStringSync();
-      final i = sync.indexOf('Future<int> comprobarManifiestoAhora()');
+      // G-INT-15 re-ancla esta pata: el cuerpo vive en el
+      // ayudante único _comprobarManifiestoBajoCandado y
+      // AMBAS vías (Ahora y ParaReparar) delegan en él —
+      // el contrato (candado, sin diario, captura de
+      // _CicloSinLock) se verifica sobre el ayudante.
+      final i = sync
+          .indexOf('Future<int> _comprobarManifiestoBajoCandado(');
       expect(i, isNonNegative);
       final cuerpoAhora = sync.substring(i, i + 1600);
       expect(cuerpoAhora, contains('_conLock('));
       expect(cuerpoAhora, contains('registrarEnDiario: false'));
       expect(cuerpoAhora, contains('on _CicloSinLock'));
+      expect(
+          sync,
+          contains("comprobarManifiestoAhora() =>\n"
+              "      _comprobarManifiestoBajoCandado("
+              "'salud_manifiesto_difiere')"));
+      expect(
+          sync,
+          contains('comprobarManifiestoParaReparar() =>\n'
+              "      _comprobarManifiestoBajoCandado("
+              "'reparar_manifiesto_difiere')"));
 
       final j = sync.indexOf('Future<int> verificarManifiesto(');
       expect(j, isNonNegative);

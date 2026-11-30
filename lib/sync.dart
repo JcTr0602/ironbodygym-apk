@@ -12241,7 +12241,21 @@ class SyncEngine {
   /// candado se pierde A MITAD de la pasada, la guarda por
   /// tabla de verificarManifiesto la corta y también sale
   /// -1.
-  Future<int> comprobarManifiestoAhora() async {
+  Future<int> comprobarManifiestoAhora() =>
+      _comprobarManifiestoBajoCandado('salud_manifiesto_difiere');
+
+  /// G-INT-15 (adjudicación del pase de integración): el
+  /// cuerpo ÚNICO de las dos comprobaciones de manifiesto
+  /// bajo demanda — [comprobarManifiestoAhora] y
+  /// [comprobarManifiestoParaReparar] solo difieren en el
+  /// código de registro cuando el candado no está
+  /// disponible. La captura de [_CicloSinLock] → -1 vive
+  /// AQUÍ y vale para ambas: la vía de Reparar no la
+  /// tenía y dependía de que su llamador la atrapara
+  /// (reparar_sync.dart lo hace, pero el contrato del
+  /// método no lo garantizaba).
+  Future<int> _comprobarManifiestoBajoCandado(
+      String codigoLog) async {
     var divergentes = -1;
     final noCorrio = await _conLock(
       () async {
@@ -12249,13 +12263,16 @@ class SyncEngine {
           divergentes =
               await verificarManifiesto(forzarCompleta: true);
         } on _CicloSinLock {
+          // El ciclo dueño del candado expiró a mitad de
+          // la comprobación: lo leído ya no es una foto
+          // fiable → no concluyente.
           divergentes = -1;
         }
       },
       registrarEnDiario: false,
     );
     if (noCorrio != null) {
-      AppLog.aviso('sync', 'salud_manifiesto_difiere',
+      AppLog.aviso('sync', codigoLog,
           d: 'candado no disponible ($noCorrio): la '
               'comprobación no corre solapada con un ciclo');
       return -1;
@@ -12270,22 +12287,8 @@ class SyncEngine {
   /// está tomado (u no hay sesión), NO corre solapada:
   /// devuelve -1, el «no concluyente» que Reparar ya
   /// entiende.
-  Future<int> comprobarManifiestoParaReparar() async {
-    var divergentes = -1;
-    final noCorrio = await _conLock(
-      () async {
-        divergentes = await verificarManifiesto(forzarCompleta: true);
-      },
-      registrarEnDiario: false,
-    );
-    if (noCorrio != null) {
-      AppLog.aviso('sync', 'reparar_manifiesto_difiere',
-          d: 'candado no disponible ($noCorrio): la '
-              'comprobación no corre solapada con un ciclo');
-      return -1;
-    }
-    return divergentes;
-  }
+  Future<int> comprobarManifiestoParaReparar() =>
+      _comprobarManifiestoBajoCandado('reparar_manifiesto_difiere');
 
   /// 1.28 (M1-B2): la pasada ordinaria compara por
   /// DIFERENCIA (modo rápido por tabla: solo filas con
