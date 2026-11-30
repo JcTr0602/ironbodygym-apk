@@ -136,10 +136,17 @@ void main() {
           reason: 'cada emisión vuelve a pagar el DNS');
       expect(sync, contains('Future<bool?> _enLineaParaFoto()'));
       // _reqAuth (el wrapper) anota la evidencia.
+      // G-INT-09 re-ancla esta pata: la anotación pasa
+      // por _anotarEnLinea (con su marca de tiempo para
+      // el TTL) y el corte solo lo declara una excepción
+      // de transporte — ya no vale «e is SessionExpired»
+      // como valor del memo ante CUALQUIER excepción.
       final j = sync.indexOf('Future<http.Response> _reqAuth(');
       final req = sync.substring(j, j + 800);
-      expect(req, contains('_enLineaUltimaPeticion = true'));
+      expect(req, contains('_anotarEnLinea(true)'));
       expect(req, contains('e is SessionExpired'));
+      expect(req, contains('esExcepcionDeTransporte(e)'));
+      expect(req, contains('_anotarEnLinea(false)'));
     });
 
     test('pata 3: SyncStatus lleva el código y el Centro '

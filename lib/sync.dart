@@ -138,6 +138,19 @@ bool selloActividadPermiteSalto({
   return ahora.difference(ultimoAvance).inHours < 24;
 }
 
+/// G-INT-09 (adjudicación del pase de integración): ¿la
+/// excepción es de TRANSPORTE — la red cayó — y por tanto
+/// evidencia de «sin conexión»? Solo estas cuatro: el
+/// socket, el timeout, el cliente HTTP y el handshake
+/// TLS. Cualquier otra (programación, formato, dominio)
+/// no dice nada de la red y no debe mover el memo de
+/// línea de _reqAuth. Pura, para test.
+bool esExcepcionDeTransporte(Object e) =>
+    e is SocketException ||
+    e is TimeoutException ||
+    e is http.ClientException ||
+    e is HandshakeException;
+
 /// SYNC-12 (1.35, paso 2): la novedad de la foto del motor
 /// desde lecturas ya hechas. Función pura (la costura que
 /// `_construirFoto` no tenía: leía LocalDb directo y su
@@ -2243,14 +2256,25 @@ class SyncEngine {
   /// estado que sea) prueba que el servidor respondió; solo
   /// la excepción de transporte prueba corte. SessionExpired
   /// nace de un 401 RECIBIDO: es línea, no corte.
+  /// G-INT-09: la versión anterior anotaba
+  /// `e is SessionExpired` ante CUALQUIER excepción — un
+  /// error de programación o de formato dentro de la
+  /// clausura marcaba «sin conexión» sin serlo. Ahora el
+  /// memo solo se mueve con evidencia: SessionExpired →
+  /// línea; excepción de transporte → corte; el resto no
+  /// dice nada de la red y el memo queda como estaba.
   Future<http.Response> _reqAuth(
       Future<http.Response> Function(String token) hacer) async {
     try {
       final r = await _reqAuthInterno(hacer);
-      _enLineaUltimaPeticion = true;
+      _anotarEnLinea(true);
       return r;
     } catch (e) {
-      _enLineaUltimaPeticion = e is SessionExpired;
+      if (e is SessionExpired) {
+        _anotarEnLinea(true);
+      } else if (esExcepcionDeTransporte(e)) {
+        _anotarEnLinea(false);
+      }
       rethrow;
     }
   }
@@ -2773,18 +2797,49 @@ class SyncEngine {
   /// ha hecho ninguna petición.
   bool? _enLineaUltimaPeticion;
 
+  /// Cuándo se anotó el memo de línea (instante UTC).
+  /// G-INT-09: el memo tiene TTL — sin él, una app que
+  /// arrancó sin internet seguía pintando «sin conexión»
+  /// tras activar los datos hasta que corriera otra
+  /// petición, y una que bajó bien seguía «en línea» con
+  /// el modo avión puesto.
+  DateTime? _enLineaUltimaPeticionEn;
+
+  /// El TTL del memo de línea para la foto del estado.
+  static const _ttlMemoEnLinea = Duration(seconds: 45);
+
+  void _anotarEnLinea(bool v) {
+    _enLineaUltimaPeticion = v;
+    _enLineaUltimaPeticionEn = ahoraUtcReal();
+  }
+
+  /// G-INT-09: al volver a primer plano el memo caduca en
+  /// el acto — la red pudo cambiar mientras la app dormía
+  /// (datos activados, modo avión, cambio de red). Lo
+  /// invoca la vuelta a primer plano de main.dart.
+  void invalidarMemoEnLinea() {
+    _enLineaUltimaPeticion = null;
+    _enLineaUltimaPeticionEn = null;
+  }
+
   /// La línea para la foto del estado: si el motor ya habló
   /// con el servidor en esta sesión, ESA es la evidencia —
   /// fresca y gratis. El lookup DNS de [_hayInternet]
-  /// (hasta 5 s) solo se paga UNA vez, antes de la primera
-  /// petición, y su resultado se memoiza en el mismo campo.
-  /// Antes CADA emisión de foto pagaba el lookup: con
-  /// emisiones en ráfaga la UI respiraba a golpes de DNS.
+  /// (hasta 5 s) solo se paga cuando no hay memo o el memo
+  /// venció su TTL (G-INT-09), y su resultado se memoiza en
+  /// el mismo campo. Antes CADA emisión de foto pagaba el
+  /// lookup: con emisiones en ráfaga la UI respiraba a
+  /// golpes de DNS.
   Future<bool?> _enLineaParaFoto() async {
     final memo = _enLineaUltimaPeticion;
-    if (memo != null) return memo;
+    final en = _enLineaUltimaPeticionEn;
+    if (memo != null &&
+        en != null &&
+        ahoraUtcReal().difference(en) < _ttlMemoEnLinea) {
+      return memo;
+    }
     final r = await _hayInternet();
-    _enLineaUltimaPeticion = r;
+    _anotarEnLinea(r);
     return r;
   }
 

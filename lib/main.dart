@@ -638,6 +638,9 @@ class _IronBodyAppState extends State<IronBodyApp>
   /// serializado detrás (ninguna pasada posterior se le
   /// adelanta).
   Future<void> _alVolverPrimerPlano() async {
+    // G-INT-09: la red pudo cambiar mientras la app
+    // dormía — el memo de línea del motor caduca aquí.
+    SyncEngine.instance.invalidarMemoEnLinea();
     try {
       await AuthService()
           .asegurarSesion()
