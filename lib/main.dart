@@ -646,6 +646,12 @@ class _IronBodyAppState extends State<IronBodyApp>
     // no haya corrido (barato: sin conversiones en curso no
     // toca la red).
     if (_auth.loggedIn) {
+      // G-INT-06: el registro push se reintenta al
+      // volver si el token vigente no consta registrado
+      // (arranque sin red o rotación de FCM con la app
+      // viva: onNewToken no avisa a Dart y el registro
+      // solo corría al arrancar o al loguearse).
+      unawaited(PushRegistroStaff().reintentarRegistroSiPendiente());
       unawaited(_verificarConversionesInvitados());
       // 1.23 (pieza que faltaba, sello de Argón): push
       // INMEDIATO al volver si hay reclamables — antes solo

@@ -126,6 +126,17 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                // G-INT-06: SOLO el installation_id, sin
+                // tocar FCM — es lo único que el logout
+                // necesita para desvincular. El método
+                // identidadPush, si no hay token pendiente,
+                // pide el token a FCM: sin GMS esa llamada
+                // puede no completar nunca y el cierre
+                // pagaba el timeout entero para nada.
+                "instalacionId" -> {
+                    result.success(
+                        PushIdentidad.installationId(this))
+                }
                 // F4 (N-08 adaptado): el permiso EFECTIVO
                 // del canal del staff (el que el push
                 // usa), no un booleano global.
