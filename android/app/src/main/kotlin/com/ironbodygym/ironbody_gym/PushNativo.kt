@@ -29,25 +29,46 @@ import org.json.JSONObject
 
 object CanalesStaff {
     const val CANAL_STAFF = "avisos_staff"
+    const val CANAL_STAFF_URGENTE = "avisos_staff_urgentes"
 
     /// El naranja de marca que tiñe el smallIcon en la
     /// bandeja (el mismo de Clientes).
     val COLOR_MARCA: Int = android.graphics.Color.rgb(0xFF, 0x6B, 0x00)
 
-    /// Crea el canal del push del staff. Se llama antes
-    /// de publicar: nace con sonido y vibración
-    /// explícitos (Android congela los atributos al
-    /// crearlo; es un canal nuevo en todo el parque).
+    /// G-INT-03: el canal manda sobre la prioridad del
+    /// constructor en Android 8+ — con UN solo canal HIGH,
+    /// todo aviso irrumpía con heads-up, sonido y
+    /// vibración aunque el payload no fuera urgente. Hay
+    /// DOS canales: el normal (IMPORTANCE_DEFAULT) y el
+    /// urgente (IMPORTANCE_HIGH), y pintar elige según el
+    /// payload. Función pura: testeable en JVM.
+    fun canalPara(urgente: Boolean): String =
+        if (urgente) CANAL_STAFF_URGENTE else CANAL_STAFF
+
+    /// Crea AMBOS canales del push del staff. Se llama al
+    /// arrancar la app (MainActivity) y, como red, antes
+    /// de publicar: así los dos existen en los ajustes de
+    /// Android antes del primer push. Android congela los
+    /// atributos al crear el canal; ambos son nuevos en
+    /// todo el parque (el frente push aún no se despliega).
     fun crear(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as NotificationManager
-        val canal = NotificationChannel(
+        val normal = NotificationChannel(
             CANAL_STAFF,
             "Avisos del equipo",
-            NotificationManager.IMPORTANCE_HIGH
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Avisos del sistema para el equipo del gym"
+        }
+        nm.createNotificationChannel(normal)
+        val urgente = NotificationChannel(
+            CANAL_STAFF_URGENTE,
+            "Avisos urgentes del equipo",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Avisos urgentes del sistema para el equipo del gym"
             val sonido = android.media.RingtoneManager
                 .getDefaultUri(
                     android.media.RingtoneManager.TYPE_NOTIFICATION)
@@ -62,7 +83,7 @@ object CanalesStaff {
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 250, 120, 250)
         }
-        nm.createNotificationChannel(canal)
+        nm.createNotificationChannel(urgente)
     }
 
     /// ¿Se puede publicar en el canal del staff? Espejo

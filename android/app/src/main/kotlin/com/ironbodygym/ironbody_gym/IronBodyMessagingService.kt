@@ -20,8 +20,10 @@ import com.google.firebase.messaging.RemoteMessage
 //  - gobierno (F1 adaptado): si la familia «staff» está
 //    callada en el espejo nativo, fuera no suena.
 //  - la prioridad la fijó el servidor (android.priority
-//    HIGH solo si urgente); aquí solo se refleja en el
-//    constructor: HIGH si el payload marca urgente.
+//    HIGH solo si urgente); aquí se refleja en el canal
+//    (G-INT-03: dos canales, DEFAULT y HIGH — en Android
+//    8+ manda el canal, no el setPriority del constructor,
+//    que se conserva como espejo para Android < 8).
 //  - sin franja de silencio: a diferencia de Clientes,
 //    el push del staff no se difiere — Telegram sigue
 //    siendo el canal principal del equipo y esto es un
@@ -61,7 +63,7 @@ class IronBodyMessagingService : FirebaseMessagingService() {
                 return
             }
             if (!CanalesStaff.puedePublicar(
-                    this, CanalesStaff.CANAL_STAFF)
+                    this, CanalesStaff.canalPara(urgente))
             ) {
                 return
             }
@@ -92,7 +94,7 @@ class IronBodyMessagingService : FirebaseMessagingService() {
         CanalesStaff.crear(this)
         val pi = AperturaPush.pendingIntent(this, idBandeja, ruta)
         val notif = NotificationCompat
-            .Builder(this, CanalesStaff.CANAL_STAFF)
+            .Builder(this, CanalesStaff.canalPara(urgente))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setColor(CanalesStaff.COLOR_MARCA)
             .setContentTitle(titulo)

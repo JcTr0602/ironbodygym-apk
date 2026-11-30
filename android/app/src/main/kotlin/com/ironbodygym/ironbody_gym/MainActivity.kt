@@ -21,6 +21,10 @@ class MainActivity : FlutterActivity() {
     // (canal ironbody_gym/push, «rutaNotificacionPendiente»).
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // G-INT-03: los canales del push del staff nacen
+        // con la app, no con el primer push — así existen
+        // en los ajustes de Android desde el primer día.
+        CanalesStaff.crear(this)
         guardarRutaDelIntent(intent)
     }
 

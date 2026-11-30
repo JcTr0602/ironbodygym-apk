@@ -28,6 +28,23 @@ class RegistroClavesTest {
     }
 
     @Test
+    fun canalParaEligePorUrgencia() {
+        // G-INT-03: dos canales — el normal no irrumpe y
+        // el urgente sí; la elección es por el payload.
+        assertEquals(
+            CanalesStaff.CANAL_STAFF,
+            CanalesStaff.canalPara(false)
+        )
+        assertEquals(
+            CanalesStaff.CANAL_STAFF_URGENTE,
+            CanalesStaff.canalPara(true)
+        )
+        assertTrue(
+            CanalesStaff.CANAL_STAFF !=
+                CanalesStaff.CANAL_STAFF_URGENTE)
+    }
+
+    @Test
     fun idBandejaViveEnSuFranjaYEsEstable() {
         val a = IronBodyMessagingService.idBandejaPush("aviso", "77")
         val b = IronBodyMessagingService.idBandejaPush("aviso", "77")
