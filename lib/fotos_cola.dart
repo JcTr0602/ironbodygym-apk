@@ -614,10 +614,18 @@ class FotosColaService {
   /// de confirmar 'aplicada'. Las filas dormían en su
   /// diferimiento (+2 min o la escalera Y-05 del padre en
   /// 'error') aunque la entidad YA existía: la confirmación
-  /// les limpia el proximo_intento_en en el acto y, si
-  /// despertó alguna, dispara el drenado — el lease global
-  /// de procesarCola hace seguras las llamadas espurias
-  /// (un segundo worker encuentra el lease tomado y sale).
+  /// les limpia el proximo_intento_en en el acto.
+  /// G-INT-01 (adjudicación del pase de integración): el
+  /// despertar SOLO limpia el diferimiento — NO dispara el
+  /// drenado. La versión anterior lanzaba procesarCola()
+  /// sin argumentos desde la confirmación, puenteando la
+  /// guarda del FGS, el lock vivo, el corte y la red
+  /// verificada del paso de drenado de _doPush: la foto
+  /// competía por red y SQLite con el mismo ciclo que aún
+  /// no había terminado. Sin proximo_intento_en, la fila
+  /// queda reclamable y la drena el cauce normal (el paso
+  /// de _doPush de este mismo ciclo si aún no pasó, el del
+  /// siguiente, o el disparo del FGS), siempre guardado.
   /// Devuelve cuántas filas despertó. Nunca lanza: es una
   /// aceleración sobre la confirmación, no parte de ella.
   Future<int> despertarFotosDeOp(String opUuid) async {
@@ -636,11 +644,6 @@ class FotosColaService {
       if (n > 0) {
         AppLog.info('fotos', 'despertar_por_confirmacion',
             d: 'op=$opUuid despertadas=$n');
-        unawaited(() async {
-          try {
-            await procesarCola();
-          } catch (_) {}
-        }());
       }
       return n;
     } catch (_) {

@@ -8282,10 +8282,13 @@ class SyncEngine {
       // (cliente o suplemento), sus fotos pueden estar
       // dormidas en un diferimiento (+2 min / escalera del
       // candado) aunque la entidad ya existe en el
-      // servidor: se despiertan en el acto y el drenado
-      // sale disparado (ver FotosColaService
-      // .despertarFotosDeOp). Es una aceleración sobre la
-      // confirmación ya sellada: su fallo no la toca.
+      // servidor: se despiertan en el acto (ver
+      // FotosColaService.despertarFotosDeOp). G-INT-01:
+      // despertar solo limpia el diferimiento; el drenado
+      // lo hace el paso guardado de _doPush o el FGS,
+      // nunca un disparo suelto desde la confirmación.
+      // Es una aceleración sobre la confirmación ya
+      // sellada: su fallo no la toca.
       final tipoOpConfirmada = '${op['tipo']}';
       if (tipoOpConfirmada == 'crear_cliente' ||
           tipoOpConfirmada == 'crear_suplemento') {
