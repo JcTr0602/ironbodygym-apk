@@ -3790,13 +3790,13 @@ class _HomeScreenState extends State<HomeScreen>
       _pagaronMes == 0 &&
       _pagoEntrenadoresNeto <= 0 &&
       !_pagaronMesSinLeer &&
-      !_pagoEntrenadoresNetoSinLeer &&
       // 1.41 (pieza 7): un «recogido sin aplicar» sin
       // más cifras también es contenido del panel — la
       // recogida anticipada nunca queda invisible tras
       // el piso 0 del pendiente.
       !_recogidasPanel.any((f) =>
-          f.sinAplicarCup > 0.01 || f.sinAplicarUsd > 0.01);
+          f.sinAplicarCup > 0.01 || f.sinAplicarUsd > 0.01) &&
+      !_pagoEntrenadoresNetoSinLeer;
 
   /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
   /// el BLOQUE DINERO del dueño — UNA banda ancha
