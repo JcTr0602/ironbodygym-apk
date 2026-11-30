@@ -179,6 +179,69 @@ class EjercicioGymAdmin {
       };
 }
 
+/// RUT C-05 (emisión): recorta un texto como el `left()`
+/// de Postgres del saneo del servidor — por CARACTERES,
+/// no por unidades UTF-16.
+String _recortarTextoServidor(String texto, int max) {
+  final t = texto.trim();
+  if (t.length <= max) return t;
+  return String.fromCharCodes(t.runes.take(max));
+}
+
+/// RUT C-05 (emisión, mitad app de Gestión): el saneo de
+/// los metadatos de programa, ESPEJO del de la RPC
+/// admin_guardar_rutina (ADJ-RUT-C-05): textos con btrim
+/// y tope (programa_id 64, nivel 40, objetivo 120);
+/// dia_orden solo si 1–31; dias_semana solo si 1–7. Lo
+/// ausente o inválido NO se inventa ni se clampa: la
+/// clave no viaja. Función pura; la congela
+/// rut_c05_emision_metadatos_test.dart.
+Map<String, dynamic> metadatosProgramaSaneados({
+  String? programaId,
+  String? nivel,
+  String? objetivo,
+  int? diaOrden,
+  int? diasSemana,
+}) {
+  final out = <String, dynamic>{};
+  final p = _recortarTextoServidor(programaId ?? '', 64);
+  if (p.isNotEmpty) out['programa_id'] = p;
+  final n = _recortarTextoServidor(nivel ?? '', 40);
+  if (n.isNotEmpty) out['nivel'] = n;
+  final o = _recortarTextoServidor(objetivo ?? '', 120);
+  if (o.isNotEmpty) out['objetivo'] = o;
+  if (diaOrden != null && diaOrden >= 1 && diaOrden <= 31) {
+    out['dia_orden'] = diaOrden;
+  }
+  if (diasSemana != null && diasSemana >= 1 && diasSemana <= 7) {
+    out['dias_semana'] = diasSemana;
+  }
+  return out;
+}
+
+/// RUT C-05 (emisión): el p_contenido que un guardado
+/// debe enviar, o null si no debe enviarse ninguno
+/// (idéntico a hoy). Con contenido, los metadatos
+/// saneados viajan DENTRO de él; sin contenido que
+/// enviar pero CON metadatos (una v1 con programa que
+/// solo se renombra), viaja un objeto SOLO con los
+/// metadatos: la RPC los conserva en la fila sin
+/// inventar contenido, y sin esto el guardado se los
+/// arrancaría en silencio a la rutina. Función pura.
+Map<String, dynamic>? contenidoGuardadoRutina({
+  required bool enviaContenido,
+  required List<EjercicioGymAdmin> ejercicios,
+  required String nota,
+  required Map<String, dynamic> metadatos,
+}) {
+  if (enviaContenido) {
+    return RutinaGymAdmin.contenidoJson(ejercicios, nota,
+        metadatosPrograma: metadatos);
+  }
+  if (metadatos.isNotEmpty) return Map.of(metadatos);
+  return null;
+}
+
 class RutinaGymAdmin {
   final int id;
   final String nombre;
@@ -189,15 +252,45 @@ class RutinaGymAdmin {
   final String nota;
   final List<EjercicioGymAdmin>? ejercicios;
 
+  /// RUT C-05: los metadatos de programa que la rutina
+  /// publicada ya trae (en la fila o dentro del
+  /// contenido), leídos tolerantes como en la app de
+  /// clientes (fila primero, contenido después). El
+  /// editor no los crea ni los edita: los CONSERVA y los
+  /// re-emite al guardar (ver metadatosPrograma).
+  final String? programaId;
+  final int? diaOrden;
+  final String? nivel;
+  final String? objetivo;
+  final int? diasSemana;
+
   const RutinaGymAdmin({
     required this.id,
     required this.nombre,
     required this.fichaIds,
     this.nota = '',
     this.ejercicios,
+    this.programaId,
+    this.diaOrden,
+    this.nivel,
+    this.objetivo,
+    this.diasSemana,
   });
 
   bool get esV2 => ejercicios != null;
+
+  /// Los metadatos de programa de esta rutina, saneados
+  /// con las reglas del servidor: lo que el guardado
+  /// re-emite. Vacío = la rutina no tiene programa (y el
+  /// guardado queda como siempre).
+  Map<String, dynamic> get metadatosPrograma =>
+      metadatosProgramaSaneados(
+        programaId: programaId,
+        nivel: nivel,
+        objetivo: objetivo,
+        diaOrden: diaOrden,
+        diasSemana: diasSemana,
+      );
 
   factory RutinaGymAdmin.fromJson(Map<String, dynamic> j) {
     final crudo = j['ficha_ids'];
@@ -216,6 +309,21 @@ class RutinaGymAdmin {
         ];
       }
     }
+    // RUT C-05: metadatos primero de la fila y luego del
+    // contenido, tolerantes (el mismo orden de lectura
+    // que RutinaGym en la app de clientes).
+    final contenidoMap = contenido is Map ? contenido : null;
+    String? textoMeta(String clave) {
+      final v = j[clave] ?? contenidoMap?[clave];
+      final t = v?.toString().trim() ?? '';
+      return t.isEmpty ? null : t;
+    }
+
+    int? enteroMeta(String clave) {
+      final v = j[clave] ?? contenidoMap?[clave];
+      return v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    }
+
     return RutinaGymAdmin(
       id: (j['id'] as num?)?.toInt() ?? 0,
       nombre: '${j['nombre'] ?? ''}',
@@ -224,15 +332,25 @@ class RutinaGymAdmin {
           : const [],
       nota: nota,
       ejercicios: ejercicios,
+      programaId: textoMeta('programa_id'),
+      diaOrden: enteroMeta('dia_orden'),
+      nivel: textoMeta('nivel'),
+      objetivo: textoMeta('objetivo'),
+      diasSemana: enteroMeta('dias_semana'),
     );
   }
 
-  /// El JSON del parámetro p_contenido del RPC.
+  /// El JSON del parámetro p_contenido del RPC. Con
+  /// [metadatosPrograma] saneados (RUT C-05), viajan
+  /// dentro del contenido; sin ellos, la forma es la
+  /// canónica de siempre, clave a clave.
   static Map<String, dynamic> contenidoJson(
-          List<EjercicioGymAdmin> ejercicios, String nota) =>
+          List<EjercicioGymAdmin> ejercicios, String nota,
+          {Map<String, dynamic> metadatosPrograma = const {}}) =>
       {
         if (nota.isNotEmpty) 'nota': nota,
         'ejercicios': ejercicios.map((e) => e.toJson()).toList(),
+        ...metadatosPrograma,
       };
 }
 
@@ -771,6 +889,13 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
   // detectar «solo cambié la nota».
   late final String _notaInicial;
   late final bool _eraV2;
+
+  /// RUT C-05 (emisión): los metadatos de programa que la
+  /// rutina traía al abrirla, ya saneados. El editor no
+  /// tiene controles para ellos (ninguna especificación
+  /// los pide): se conservan y se re-emiten al guardar
+  /// para que editar la rutina no se los arranque.
+  late final Map<String, dynamic> _metadatosPrograma;
   bool _seriesEditadas = false;
   bool _cargandoCatalogo = true;
 
@@ -789,6 +914,7 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
     _notaCtrl = TextEditingController(text: r?.nota ?? '');
     _notaInicial = r?.nota ?? '';
     _eraV2 = r?.esV2 ?? false;
+    _metadatosPrograma = r?.metadatosPrograma ?? const {};
     _fichasIniciales = List.of(r?.fichaIds ?? const []);
     if (r != null && r.ejercicios != null) {
       _ejercicios.addAll(r.ejercicios!);
@@ -999,18 +1125,25 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       }
     }
     setState(() => _guardando = true);
+    // Bloque 3 + RUT C-05: el contenido v2 solo viaja
+    // cuando aplica (ver _enviaContenido) y el servidor
+    // lo sanea y DERIVA ficha_ids de él; los metadatos de
+    // programa que la rutina ya traía viajan con él (o
+    // solos, si no hay contenido que enviar) para que el
+    // guardado no se los arranque.
+    final contenido = contenidoGuardadoRutina(
+      enviaContenido: _enviaContenido,
+      ejercicios: _ejercicios,
+      nota: _notaCtrl.text.trim(),
+      metadatos: _metadatosPrograma,
+    );
     try {
       await Supabase.instance.client
           .rpc('admin_guardar_rutina', params: {
             'p_id': widget.rutina?.id,
             'p_nombre': nombre,
             'p_ficha_ids': _seleccion,
-            // Bloque 3: el contenido v2 solo viaja cuando
-            // aplica (ver _enviaContenido); el servidor lo
-            // sanea y DERIVA ficha_ids de él.
-            if (_enviaContenido)
-              'p_contenido': RutinaGymAdmin.contenidoJson(
-                  _ejercicios, _notaCtrl.text.trim()),
+            if (contenido != null) 'p_contenido': contenido,
           })
           // 1.24 Bloque 4: timeout de escritura (12 s).
           .timeout(const Duration(seconds: 12));
