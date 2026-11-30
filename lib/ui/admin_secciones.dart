@@ -27,7 +27,6 @@ import '../visitas_invitados.dart';
 import 'app_bar.dart';
 import 'invitados.dart';
 import 'componentes.dart';
-import 'cuentas_cobrar.dart';
 import 'por_cobrar.dart';
 import 'detalle_pendiente.dart';
 import 'diseno.dart';
@@ -35,6 +34,7 @@ import 'historial_entrenador.dart';
 import 'panel_modulos.dart';
 import 'incidencias_sync.dart';
 import 'arqueo.dart';
+import 'liquidaciones_historial.dart';
 import 'nomina.dart';
 import 'panel_resto_sistema.dart' show etiquetaTablaEspejo;
 
@@ -444,13 +444,35 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                     icono: Icons.payments_rounded,
                     tinte: AppColores.naranja,
                     titulo: 'Nómina del mes',
-                    estado: 'Proyección del pago por '
-                        'entrenador: clientes pagados × pago '
-                        'base configurado. Solo lectura.',
+                    // 1.41 (G41, A1): fuera el «Solo
+                    // lectura» — era falso: desde Nómina se
+                    // liquida, se registran adelantos y se
+                    // agregan bonos. El texto dice lo que la
+                    // pantalla hace.
+                    estado: 'Proyección, liquidación y foto '
+                        'del mes por entrenador: base, bonos, '
+                        'comisión, adelantos y deuda.',
                     badge: null,
                   ),
                   onTap: () =>
                       _irYActualizar(const NominaScreen()),
+                ),
+                const Divider(height: 1),
+                FilaModuloPanel(
+                  dato: const DatoModuloPanel(
+                    icono: Icons.receipt_long_rounded,
+                    tinte: AppColores.naranja,
+                    titulo: 'Historial de liquidaciones',
+                    // 1.41 (G41, A2): la puerta del Panel —
+                    // el historial no queda huérfano al
+                    // salir del Paso 3 del cierre: vive aquí
+                    // y en el mes congelado de Nómina.
+                    estado: 'Las nóminas ya liquidadas, mes '
+                        'a mes, con su foto y su acuse.',
+                    badge: null,
+                  ),
+                  onTap: () => _irYActualizar(
+                      const LiquidacionesHistorialScreen()),
                 ),
                 const Divider(height: 1),
                 FilaModuloPanel(

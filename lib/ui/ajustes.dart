@@ -25,6 +25,7 @@ import '../fotos_cola.dart';
 import '../fotos_foreground.dart';
 import '../localdb.dart';
 import '../negocio.dart';
+import '../nomina_calc.dart';
 import '../novedades.dart';
 import '../perfil.dart';
 import '../sync.dart';
@@ -79,6 +80,11 @@ const titulosPorSeccionAjustes = <String, List<String>>{
     'Resincronizar fotos de clientes',
     'Resincronizar fotos de suplementos',
   ],
+  // 1.41 (G41, A1): la tarifa de nómina vive aquí, en
+  // App y Reglas — escribe la MISMA clave compartida
+  // (pago_entrenador_por_cliente) que leen la Nómina, el
+  // servidor y el bot.
+  'Nómina': ['Tarifa por cliente'],
   'Diagnóstico': [
     'Exportar bitácora',
     'Exportar novedades de la bitácora',
@@ -101,6 +107,7 @@ const titulosPorSeccionAjustes = <String, List<String>>{
 /// solo se pintan para el dueño — para otro rol no
 /// cuentan como «la sección tiene algo que enseñar».
 const titulosSoloDuenoAjustes = <String>{
+  'Tarifa por cliente',
   'Exportar respaldo',
   'Limpiar caché de fotos',
   'Resincronizar fotos de clientes',
@@ -180,6 +187,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
   String _swipeIzq = 'ninguna';
   String? _espacioTexto;
   bool _buscandoUpdate = false;
+  // 1.41 (G41, A1): la tarifa de nómina (solo dueño) —
+  // el campo y su guardado viven aquí desde que la
+  // tarjeta «Tarifa por cliente» salió de Nómina.
+  final _tarifaNominaCtrl = TextEditingController();
+  bool _guardandoTarifaNomina = false;
   // 1.36 H-B3 (136-844): operación larga de Datos/
   // Diagnóstico en curso (clave de la fila): bloquea el
   // resto y pinta el progreso en su fila.
@@ -245,6 +257,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
   @override
   void dispose() {
     _busquedaAjustesCtrl.dispose();
+    _tarifaNominaCtrl.dispose();
     super.dispose();
   }
 
@@ -325,6 +338,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
     final bloq = await _perfil.getBloqueoMinutos();
     final swipeDer = await _perfil.getSwipeBuscarDer();
     final swipeIzq = await _perfil.getSwipeBuscarIzq();
+    // 1.41 (G41): la tarifa vigente de nómina (solo
+    // dueño): la misma lectura de siempre
+    // (getPagoEntrenador → clave compartida).
+    final tarifaNomina =
+        _auth.isOwner ? await _perfil.getPagoEntrenador() : null;
     if (mounted) {
       setState(() {
         _nombreVisible = nv;
@@ -347,7 +365,65 @@ class _AjustesScreenState extends State<AjustesScreen> {
         _bloqueoMinutos = bloq;
         _swipeDer = swipeDer;
         _swipeIzq = swipeIzq;
+        if (tarifaNomina != null) {
+          _tarifaNominaCtrl.text = '$tarifaNomina';
+        }
       });
+    }
+  }
+
+  /// 1.41 (G41, A1): guardar la tarifa de nómina. Es la
+  /// lógica que vivía en la tarjeta «Tarifa por cliente»
+  /// de Nómina, sin tocar una coma: misma validación
+  /// (montoTolerante, error VISIBLE si no hay importe),
+  /// misma escritura (setPagoEntrenador sobre la clave
+  /// compartida pago_entrenador_por_cliente), mismo push
+  /// inmediato y el campo conserva el entero guardado.
+  Future<void> _guardarTarifaNomina() async {
+    // Ronda 17 M4-H1: cambiar la tarifa es solo del dueño.
+    if (!_auth.isOwner) return;
+    if (_guardandoTarifaNomina) return;
+    setState(() => _guardandoTarifaNomina = true);
+    final texto = _tarifaNominaCtrl.text.trim().replaceAll(',', '.');
+    // (1.36 H-A2 136-796 · GD-028) null ≠ valor válido:
+    // un campo vacío o no numérico es ERROR VISIBLE y no
+    // guarda nada.
+    final tarifa = NominaCalc.montoTolerante(texto);
+    if (tarifa == null) {
+      if (mounted) setState(() => _guardandoTarifaNomina = false);
+      mostrarSnack(context,
+          'Escribe la tarifa por cliente (un importe válido) antes de guardar.',
+          significado: SignificadoChip.error);
+      return;
+    }
+    if (tarifa <= 0) {
+      if (mounted) setState(() => _guardandoTarifaNomina = false);
+      mostrarSnack(context, 'Ingresa una tarifa válida',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    try {
+      await _perfil.setPagoEntrenador(tarifa.toInt());
+      if (!mounted) return;
+      // Argón Acceso #9: que el cambio viaje ya, no en el
+      // próximo evento de sync.
+      SyncEngine.instance.push();
+      // El estado y el campo conservan el ENTERO guardado
+      // (setPagoEntrenador ya guardó toInt()).
+      setState(() {
+        _tarifaNominaCtrl.text = '${tarifa.toInt()}';
+      });
+      mostrarSnack(context, 'Tarifa actualizada',
+          significado: SignificadoChip.exito);
+    } catch (e) {
+      AppLog.error('ajustes', 'guardar_tarifa_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo guardar la tarifa: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      if (mounted) setState(() => _guardandoTarifaNomina = false);
     }
   }
 
@@ -2388,6 +2464,51 @@ class _AjustesScreenState extends State<AjustesScreen> {
                               () => _resincronizarFotos('suplementos')),
                     ),
                 ]),
+                // ----- NÓMINA (solo dueño) -----
+                // 1.41 (G41, A1): la tarifa por cliente se
+                // edita AQUÍ (App y Reglas), no dentro de la
+                // pantalla de Nómina; escribe la misma clave
+                // compartida de siempre.
+                if (AuthService().isOwner)
+                  _grupo('Nómina', [
+                    const Padding(
+                      padding: EdgeInsets.only(
+                          top: AppEspacio.sm, bottom: AppEspacio.sm),
+                      child: Text(
+                        'Lo que gana cada entrenador por cada '
+                        'cliente que pagó su mensualidad. Es la '
+                        'tarifa de la nómina del mes.',
+                        style: AppTexto.secundario,
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment:
+                          WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'CUP por cada cliente que pagó:',
+                          style: AppTexto.cuerpo,
+                        ),
+                        SizedBox(
+                          width: 150,
+                          child: CampoMoneda(
+                            controller: _tarifaNominaCtrl,
+                          ),
+                        ),
+                        BotonPrimario(
+                          texto: 'Guardar',
+                          cargando: _guardandoTarifaNomina,
+                          onPressed: _guardandoTarifaNomina
+                              ? null
+                              : _guardarTarifaNomina,
+                          expandido: false,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                  ]),
                 // ----- DIAGNÓSTICO (solo dueño) -----
                 if (AuthService().isOwner) _grupo('Diagnóstico', [
                   // v1.2.9+46 (AppLog): exportar bitácora para diagnóstico.

@@ -44,7 +44,6 @@ import 'comparativa_entrenadores.dart';
 import 'componentes.dart';
 import 'congelaciones.dart';
 import 'conciliacion.dart';
-import 'dashboard.dart';
 import 'diferencias_caja.dart';
 import 'diseno.dart';
 import 'estadisticas_adopcion.dart';
@@ -64,7 +63,6 @@ import 'panel_candado.dart';
 import 'panel_comunidad.dart';
 import 'panel_permisos.dart';
 import 'panel_premios_hub.dart';
-import 'panel_resto_caja.dart';
 import 'pendiente.dart';
 import 'recogida.dart';
 import 'tarifas_especiales.dart';
@@ -154,22 +152,13 @@ class _PilarNegocioState extends State<PilarNegocio> {
           alVolverDePantalla: () => _refrescoCaja.value++,
         );
       case 'nomina':
-        return Column(
-          children: [
-            // UI136-03: «Cierre de mes» ya no se enlaza
-            // también desde aquí — su puerta en esta pestaña
-            // es la tarjeta «Cierre de mes guiado» de la
-            // propia NominaScreen (una sola puerta por
-            // destino en el primer pantallazo).
-            _filaEnlaces([
-              ('Precalculada', Icons.calculate_rounded,
-                  () => _ir(const NominaPrecalculadaScreen())),
-              ('Panel del negocio', Icons.dashboard_rounded,
-                  () => _ir(const DashboardScreen())),
-            ]),
-            const Expanded(child: NominaScreen(embebida: true)),
-          ],
-        );
+        // 1.41 (G41, A2): la fila de enlaces sale de la
+        // pestaña — la Nómina es el hub a pantalla
+        // completa. Nada queda huérfano: la Precalculada
+        // sigue en Administración y en la Lupa, y el Panel
+        // del negocio en Home y en Administración (el
+        // código de ambas pantallas no se toca).
+        return const NominaScreen(embebida: true);
       case 'equipo':
         return _listaDestinos([
           ('Turnos del equipo', 'Programación y cierres de turno',
