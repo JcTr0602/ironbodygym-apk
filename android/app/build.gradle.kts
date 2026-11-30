@@ -72,17 +72,17 @@ android {
                 signingConfigs.getByName("debug")
             // G-INT-17 · AVISO antes de activar minify: hoy el
             // release NO minifica (sin isMinifyEnabled) y no
-            // hay impacto. El día que se active
-            // `isMinifyEnabled = true` hay que aplicar EN EL
-            // MISMO CAMBIO el plugin de Crashlytics —
-            // id("com.google.firebase.crashlytics") en el
-            // bloque plugins de este archivo, declarándolo
-            // antes en android/settings.gradle.kts — porque
-            // hoy el plugin NO está aplicado ni declarado:
-            // sin él, R8 ofusca sin subir el mapping a
-            // Crashlytics (pilas ilegibles en la consola) y
-            // puede podar piezas del SDK que el plugin
-            // protege con sus reglas.
+            // hay impacto. El plugin de Crashlytics —
+            // id("com.google.firebase.crashlytics") — YA está
+            // declarado en android/settings.gradle.kts y
+            // aplicado en el bloque plugins de este archivo
+            // (fix 144b15a: sin él, el SDK moría al arrancar
+            // por el build ID ausente). El día que se active
+            // `isMinifyEnabled = true` hay que revisar EN EL
+            // MISMO CAMBIO la subida del mapping (abajo queda
+            // desactivada por el build offline de la casa):
+            // con R8 activo y sin mapping subido, las pilas
+            // de Crashlytics serían ilegibles en la consola.
             // Build offline de la casa (medición SYNC R2, 2026-11-30):
             // la tarea uploadCrashlyticsMappingFileRelease intenta
             // subir el mapping a Firebase por red y el proxy la corta

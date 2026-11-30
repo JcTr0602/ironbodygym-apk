@@ -31,6 +31,17 @@ void main() {
     expect(release.contains('com.google.firebase.crashlytics'),
         isTrue,
         reason: 'el aviso nombra el plugin exigido');
+    // YUNQUE 1.40 (D-1): el aviso no puede afirmar en
+    // presente que el plugin «NO está aplicado ni
+    // declarado»: era cierto cuando A-15 se escribió,
+    // pero el fix 144b15a lo declaró y lo aplicó, y el
+    // comentario quedó falso en el árbol (un futuro
+    // editor podría «aplicarlo» otra vez o dudar del
+    // estado real antes de activar minify).
+    expect(release.contains('NO está aplicado ni declarado'),
+        isFalse,
+        reason: 'el aviso debe contar la realidad post-fix: '
+            'plugin declarado y aplicado desde 144b15a');
     // Esta corrección NO activa minify: ninguna línea de
     // código (fuera de comentarios) asigna isMinifyEnabled.
     final asignaciones = app
