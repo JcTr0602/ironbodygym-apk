@@ -236,7 +236,7 @@ class PushRegistroStaff {
           _registradoToken == tokenEfectivo) {
         return true;
       }
-      return registrarSesion();
+      return await registrarSesion();
     } catch (_) {
       return false;
     }
