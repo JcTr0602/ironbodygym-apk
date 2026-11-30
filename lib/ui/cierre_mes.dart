@@ -10,7 +10,6 @@ import 'cola.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
-import 'liquidaciones_historial.dart';
 import 'nomina.dart';
 import 'skeleton.dart';
 import 'pendiente.dart';
@@ -23,7 +22,12 @@ import 'pendiente.dart';
 /// progreso vive en la meta del mes (lib/cierre_mes.dart):
 /// salir y volver deja la ruta como estaba.
 class CierreMesScreen extends StatefulWidget {
-  const CierreMesScreen({super.key});
+  /// 1.41 (G41): mes inicial (prefijo AAAA-MM). Sin él, el
+  /// mes anterior, como siempre. La puerta de Nómina abre
+  /// el cierre EN el mes que se está mirando allí.
+  final String? prefInicial;
+
+  const CierreMesScreen({super.key, this.prefInicial});
 
   @override
   State<CierreMesScreen> createState() => _CierreMesScreenState();
@@ -49,7 +53,7 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   @override
   void initState() {
     super.initState();
-    _pref = prefMesAnterior();
+    _pref = widget.prefInicial ?? prefMesAnterior();
     _cargar();
   }
 
@@ -148,11 +152,17 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
 
   Widget _destinoDe(PasoCierreMes paso) =>
       // 1.36 H-B3 (136-815/809): la ruta sale del modelo
-      // (destinoId) y «liquidaciones» tiene la suya propia.
+      // (destinoId).
+      // 1.41 (G41, FR-14): los pasos de nómina y de
+      // liquidaciones abren la Nómina EN EL MES DEL
+      // CIERRE (antes abrían el mes en curso y el historial
+      // suelto): liquidar y ver el historial viven en el
+      // hub del mes, y el historial sigue alcanzable desde
+      // el mes congelado y desde Administración (A2).
       switch (paso.destinoId ?? paso.id) {
         'sync' => const ColaScreen(),
-        'nomina' => const NominaScreen(),
-        'liquidaciones' => const LiquidacionesHistorialScreen(),
+        'nomina' => NominaScreen(mesInicial: _pref),
+        'liquidaciones' => NominaScreen(mesInicial: _pref),
         'arqueo' => const ArqueoScreen(),
         'entrega' => const PendienteScreen(),
         _ => const AjustesScreen(),
@@ -211,13 +221,13 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
     // (la puerta en Nómina no es la única barrera).
     if (!AuthService().isOwner) {
       return Scaffold(
-          appBar: appBarIron(context, 'Cierre de mes'),
+          appBar: appBarIron(context, 'Cierre guiado'),
           body: const Center(
               child: Text('El cierre de mes es solo del dueño.')));
     }
     final e = _estado;
     return Scaffold(
-      appBar: appBarIron(context, 'Cierre de mes'),
+      appBar: appBarIron(context, 'Cierre guiado'),
       body: _cargando
           // 1.30 (Oleada D6, UI130-22): esqueleto de
           // lista en vez del spinner pelado.
@@ -297,9 +307,7 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                                 'fecha no se puede leer. No se '
                                 'ofrece cerrarlo otra vez.'
                             : '${e.verificados} de ${e.pasos.length} '
-                                'pasos verificados. La ruta guía y '
-                                'comprueba; cada paso lo confirmas tú '
-                                'en su pantalla.',
+                                'pasos verificados.',
                     style: AppTexto.secundario,
                     textAlign: TextAlign.center,
                   ),
@@ -345,29 +353,11 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                     style: AppTexto.titulo,
                   ),
                 ),
-                // 1.36 H-B3 (136-815): el estado del paso
-                // con el chip semántico de la casa según el
-                // enum del modelo.
-                ChipEstado.semantico(
-                  significado: switch (paso.estadoPaso) {
-                    EstadoPasoCierre.verificado =>
-                      SignificadoChip.exito,
-                    EstadoPasoCierre.noVerificable =>
-                      SignificadoChip.alerta,
-                    EstadoPasoCierre.bloqueado =>
-                      SignificadoChip.error,
-                    EstadoPasoCierre.pendiente =>
-                      SignificadoChip.info,
-                  },
-                  texto: switch (paso.estadoPaso) {
-                    EstadoPasoCierre.verificado => 'Verificado',
-                    EstadoPasoCierre.noVerificable =>
-                      'No verificable',
-                    EstadoPasoCierre.bloqueado => 'Bloqueado',
-                    EstadoPasoCierre.pendiente =>
-                      'Confirmación manual',
-                  },
-                ),
+                // 1.41 (G41, FR-14): SIN chip de estado por
+                // paso — el icono ✓/○ y el detalle ya dicen
+                // el estado; el chip lo repetía en cada
+                // tarjeta y competía con el badge X/6 de la
+                // puerta en Nómina.
               ],
             ),
             const SizedBox(height: AppEspacio.sm),
@@ -411,9 +401,9 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                   label: Text(switch (paso.destinoId ?? paso.id) {
                     'sync' => 'Ir a la cola',
                     'nomina' => 'Ir a Nómina',
-                    // 1.36 H-B3 (136-809): liquidaciones a
-                    // SU pantalla, con su rótulo.
-                    'liquidaciones' => 'Ir a liquidaciones',
+                    // 1.41 (G41): liquidar vive en la
+                    // Nómina del mes del cierre.
+                    'liquidaciones' => 'Ir a liquidar',
                     'arqueo' => 'Ir a Arqueo',
                     'entrega' => 'Ir a Pendientes',
                     _ => 'Ir a Ajustes',

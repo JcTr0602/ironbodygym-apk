@@ -20,7 +20,6 @@ import '../fotos.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../nomina_calc.dart';
-import '../perfil.dart';
 import '../sync.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -30,7 +29,12 @@ import 'skeleton.dart';
 import '../app_log.dart';
 
 class PagaronMesScreen extends StatefulWidget {
-  const PagaronMesScreen({super.key});
+  /// 1.41 (G41): mes a mostrar (prefijo AAAA-MM). Sin él,
+  /// el mes en curso, como siempre. La banda de Nómina la
+  /// abre EN el mes que está mirando el dueño.
+  final String? pref;
+
+  const PagaronMesScreen({super.key, this.pref});
 
   @override
   State<PagaronMesScreen> createState() => _PagaronMesScreenState();
@@ -43,11 +47,24 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
   // 1.36 H-B2 (136-627): guarda del botón de actualizar.
   bool _actualizando = false;
   List<Map<String, dynamic>> _filas = [];
-  // 1.25 T118 (F2-17): buscador de la lista y tarifa vigente
-  // para la cabecera de base de nómina (solo dueño).
+  // 1.25 T118 (F2-17): buscador de la lista.
+  // 1.41 (G41, FR-06): la línea de base (conteo × tarifa)
+  // SALE de esta pantalla — vive como subtítulo-puerta en
+  // la banda de Nómina, su pantalla madre; aquí ya no se
+  // lee la tarifa.
   final _qCtrl = TextEditingController();
   String _q = '';
-  int? _tarifa;
+
+  /// El mes mostrado: el pedido o el en curso.
+  String get _pref => widget.pref ?? NominaCalc.prefMesActual();
+
+  bool get _esMesActual => _pref == NominaCalc.prefMesActual();
+
+  /// «Noviembre de 2026» para el título en mes pasado.
+  String get _mesTitulo {
+    final n = nombreMesDePref(_pref);
+    return n.isEmpty ? n : '${n[0].toUpperCase()}${n.substring(1)}';
+  }
 
   @override
   void dispose() {
@@ -146,8 +163,7 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
   Future<void> _cargarDatos() async {
     // La lista sale del conjunto de NominaCalc (la cifra), no de una
     // consulta paralela: ids primero y datos del espejo después.
-    final ids = await NominaCalc.idsQuePagaronElMes(
-        NominaCalc.prefMesActual());
+    final ids = await NominaCalc.idsQuePagaronElMes(_pref);
     final datos =
         await LocalDb.instance.mirrorPorIds('clientes', ids);
     final porId = <int, Map<String, dynamic>>{
@@ -189,22 +205,10 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
           },
     ];
     lista.sort(compararPorNombre);
-    // F2-17: la tarifa para la cabecera de base (la misma
-    // fuente que la foto de nómina); si no se puede leer, la
-    // cabecera simplemente no se pinta.
-    int? tarifa;
-    if (AuthService().isOwner) {
-      try {
-        tarifa = await PerfilService.instance.getPagoEntrenador();
-      } catch (_) {
-        tarifa = null;
-      }
-    }
     if (mounted) {
       setState(() {
         _filas = lista;
         _totalCanonico = ids.length;
-        _tarifa = tarifa;
         _cargando = false;
         _errorCarga = false;
       });
@@ -251,7 +255,13 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
     return Scaffold(
       appBar: appBarIron(
         context,
-        _cargando ? 'Pagaron este mes' : 'Pagaron este mes ($_totalCanonico)',
+        _cargando
+            ? (_esMesActual
+                ? 'Pagaron este mes'
+                : 'Pagaron en $_mesTitulo')
+            : (_esMesActual
+                ? 'Pagaron este mes ($_totalCanonico)'
+                : 'Pagaron en $_mesTitulo ($_totalCanonico)'),
         acciones: [
           IconButton(
             icon: _actualizando
@@ -298,17 +308,6 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                 ),
               ),
             ),
-            if (esDueno && _tarifa != null && _q.trim().isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                    AppEspacio.sm, AppEspacio.lg, 0),
-                child: Text(
-                  'Base de nómina por entrenador: '
-                  '$_totalCanonico × ${fmtMonto(_tarifa!.toDouble())} CUP = '
-                  '${fmtMonto(_totalCanonico * _tarifa!.toDouble())} CUP',
-                  style: AppTexto.secundario,
-                ),
-              ),
           ],
           Expanded(
             child: _cargando
@@ -322,11 +321,14 @@ class _PagaronMesScreenState extends State<PagaronMesScreen> {
                         onReintentar: _cargar,
                       )
                     : _filas.isEmpty
-                    ? const EstadoVacio(
+                    ? EstadoVacio(
                         icono: Icons.payments_rounded,
-                        titulo: 'Nadie ha pagado este mes',
-                        subtitulo:
-                            'Los clientes que paguen aparecerán aquí')
+                        titulo: _esMesActual
+                            ? 'Nadie ha pagado este mes'
+                            : 'Nadie pagó ese mes',
+                        subtitulo: _esMesActual
+                            ? 'Los clientes que paguen aparecerán aquí'
+                            : null)
                     : _visibles.isEmpty
                         ? EstadoVacio(
                             icono: Icons.search_off_rounded,

@@ -9,20 +9,23 @@ import 'package:share_plus/share_plus.dart';
 import '../auth.dart';
 import '../localdb.dart';
 import '../adelantos.dart';
+import '../bloque3.dart';
+import '../cierre_mes.dart' as cierre_logica;
 import '../negocio.dart';
 import '../nomina_bonos.dart';
 import '../nomina_calc.dart';
 import '../nomina_foto.dart';
 import '../nomina_precalc.dart';
-import '../perfil.dart';
 import '../permisos_entrenador.dart';
 import '../servicios.dart' as servicios_lib;
-import '../sync.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
 import 'cierre_mes.dart';
 import 'cierre_nomina_imagen.dart';
 import 'componentes.dart';
+import 'liquidaciones_historial.dart';
+import 'pagaron_mes.dart';
+import 'solicitudes_adelanto.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
 import 'hoja_accion.dart';
@@ -40,7 +43,13 @@ class NominaScreen extends StatefulWidget {
   /// Mes» del Pilar 4 (sin su AppBar). Lee la foto sellada
   /// igual que siempre: el cálculo no se retoca.
   final bool embebida;
-  const NominaScreen({super.key, this.embebida = false});
+
+  /// 1.41 (G41): mes inicial ('YYYY-MM') al abrir — la ruta
+  /// bidireccional con el Cierre de mes (su Paso 3 «Ir a
+  /// liquidar» y su Paso 2 aterrizan aquí EN el mes del
+  /// cierre). Null = el mes en curso, como siempre.
+  final String? mesInicial;
+  const NominaScreen({super.key, this.embebida = false, this.mesInicial});
 
   @override
   State<NominaScreen> createState() => _NominaScreenState();
@@ -54,14 +63,28 @@ class _NominaScreenState extends State<NominaScreen> {
   // Pasada 2 de Argón (1.20): candado de las acciones de
   // dinero de esta pantalla (bono, tarifa) contra doble toque.
   bool _operando = false;
-  // 1.36 H-B3 (136-801): el guardado de la tarifa enseña
-  // su estado en el botón (antes solo bloqueaba en
-  // silencio vía _operando).
-  bool _guardandoTarifa = false;
   int _clientesPagados = 0;
+  // 1.41 (G41): el mes SELECCIONADO en el selector de la
+  // cabecera ('YYYY-MM'); vacío = el mes en curso. Un mes
+  // pasado se consulta en SOLO LECTURA (sus cifras son las
+  // congeladas de cada liquidación, como manda la foto).
+  String _prefSel = '';
+  // 1.41 (G41): solicitudes de adelanto pendientes de
+  // resolver (solo dueño): alimentan el banner condicional
+  // que lleva a SolicitudesAdelantoScreen sin salir de
+  // Nómina (FR-16).
+  int _solicitudesPendientes = 0;
+  // 1.41 (G41): progreso del cierre del mes que abre la
+  // puerta compacta del final (verificados/total); null si
+  // la evaluación falló — la puerta nace sin badge, no con
+  // un número inventado.
+  ({int verificados, int total})? _cierreProgreso;
+  // 1.41 (G41): el mes al que apunta la puerta del cierre
+  // (el seleccionado si es pasado; el anterior si se está
+  // en el mes en curso).
+  String _prefCierre = '';
   // v1.4.0: sello del pre-cálculo ("Actualizado: ...").
   String _actualizadoEtiqueta = '';
-  String _mesEtiqueta = '';
   // UI136-13: el prefijo YYYY-MM del mes CARGADO en
   // pantalla. Lo fija _cargarDatos y lo consume la foto de
   // cierre (antes la foto lo releía del reloj: cruzar la
@@ -77,9 +100,16 @@ class _NominaScreenState extends State<NominaScreen> {
   String get _prefVigente => _prefCargado.isNotEmpty
       ? _prefCargado
       : hoyHabanaIso().substring(0, 7);
+
+  /// 1.41 (G41): ¿el mes cargado es el mes en curso? Un mes
+  /// pasado se pinta en solo lectura: sin liquidar, sin
+  /// registrar/anular adelantos y sin tocar bonos — la
+  /// consulta de un mes cerrado no reescribe su historia.
+  bool get _esMesActual =>
+      _prefVigente == hoyHabanaIso().substring(0, 7);
+  bool get _soloLectura => !_esMesActual;
   // v1.3.9: lista de bonos por entrenador [{id, entrenador, monto, nota}]
   List<Map<String, dynamic>> _bonos = [];
-  final _tarifaCtrl = TextEditingController();
   double _tarifa = 150;
   // v1.8.0: comisión por dosis del mes por entrenador (clave
   // 'duany'/'gabriel'; el entrenador además la ve bajo 'mi').
@@ -110,12 +140,15 @@ class _NominaScreenState extends State<NominaScreen> {
   @override
   void initState() {
     super.initState();
+    // 1.41 (G41): el mes de partida lo puede fijar la ruta
+    // (el Cierre de mes aterriza en SU mes); sin ruta, el
+    // mes en curso de siempre.
+    _prefSel = widget.mesInicial ?? '';
     _cargar();
   }
 
   @override
   void dispose() {
-    _tarifaCtrl.dispose();
     super.dispose();
   }
 
@@ -163,10 +196,15 @@ class _NominaScreenState extends State<NominaScreen> {
 
   Future<void> _cargarDatos(int gen) async {
     setState(() => _cargando = true);
-    final ahora = ahoraHabana();
-    final pref = hoyHabanaIso().substring(0, 7); // YYYY-MM
+    // 1.41 (G41): el mes cargado es el SELECCIONADO en la
+    // cabecera (o el en curso si aún no se eligió otro):
+    // toda la foto del mes (pre-cálculo, bonos, libro,
+    // liquidadas) ya era por-mes; solo faltaba pedírsela
+    // de otro mes.
+    final pref = _prefSel.isNotEmpty
+        ? _prefSel
+        : hoyHabanaIso().substring(0, 7); // YYYY-MM
     _prefCargado = pref;
-    _mesEtiqueta = _nombreMes(ahora.month);
     // Misma fuente que "Pagos realizados": clientes únicos con pago
     // este mes. v1.4.0: cálculo compartido en NominaCalc (lo usan
     // también el home y el pre-cálculo; no pueden divergir).
@@ -241,6 +279,37 @@ class _NominaScreenState extends State<NominaScreen> {
                 .estadoLiquidacionNomina(pref, persona.id) ==
             EstadoLiquidacionNomina.pendienteSync;
       }
+      // 1.41 (G41): el conteo del banner de solicitudes
+      // (solo dueño; el espejo es la misma fuente que la
+      // pantalla de solicitudes) y el progreso del cierre
+      // para el badge de su puerta. Un fallo de cualquiera
+      // de las dos lecturas deja su pieza sin nacer — nunca
+      // un número inventado.
+      var solicitudesPendientes = 0;
+      if (AuthService().isOwner) {
+        try {
+          final filas = await LocalDb.instance
+              .allMirror('solicitudes_adelanto');
+          solicitudesPendientes = filas
+              .where((f) => SolicitudAdelanto.fromMirror(f).pendiente)
+              .length;
+        } catch (_) {}
+      }
+      // La puerta del cierre apunta al mes que se estaría
+      // cerrando: el seleccionado si es pasado; si se está
+      // en el mes en curso, el anterior (el cerrable).
+      final prefCierre = pref == hoyHabanaIso().substring(0, 7)
+          ? cierre_logica.prefMesAnterior()
+          : pref;
+      ({int verificados, int total})? cierreProgreso;
+      try {
+        final estadoCierre =
+            await cierre_logica.evaluarCierreMes(prefCierre);
+        cierreProgreso = (
+          verificados: estadoCierre.verificados,
+          total: estadoCierre.pasos.length,
+        );
+      } catch (_) {}
       // #7 (Argón nómina): el doble chequeo era redundante.
       // (M2-A A4) y si una carga más nueva ya arrancó, esta
       // foto vieja no pisa su estado.
@@ -257,7 +326,9 @@ class _NominaScreenState extends State<NominaScreen> {
         _clientesPagados = clientesPagados;
         _bonos = bonos;
         _tarifa = foto.tarifa.toDouble();
-        _tarifaCtrl.text = foto.tarifa.toString();
+        _solicitudesPendientes = solicitudesPendientes;
+        _prefCierre = prefCierre;
+        _cierreProgreso = cierreProgreso;
         _actualizadoEtiqueta = _etiquetaActualizado(desdeCache
             ? cache.calculadoEn
             : ahoraHabana().toIso8601String());
@@ -569,12 +640,18 @@ class _NominaScreenState extends State<NominaScreen> {
   /// (1.30 D4 · UI130-12) Abre la hoja de agregar bono
   /// (patrón de HojaLiquidar: hoja con estado propio que
   /// compone HojaAccion y se abre directa).
-  Future<void> _abrirHojaAgregarBono(BuildContext context) async {
+  /// 1.41 (G41): [entrenadorInicial] preselecciona el
+  /// destino cuando la hoja se abre desde el acordeón de
+  /// un entrenador; sin él nace en «Ambos», como siempre.
+  Future<void> _abrirHojaAgregarBono(BuildContext context,
+      {String? entrenadorInicial}) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) =>
-          HojaAgregarBono(alGuardar: _agregarBonoDesdeHoja),
+      builder: (_) => HojaAgregarBono(
+        alGuardar: _agregarBonoDesdeHoja,
+        entrenadorInicial: entrenadorInicial,
+      ),
     );
   }
 
@@ -583,6 +660,10 @@ class _NominaScreenState extends State<NominaScreen> {
     if (!AuthService().isOwner) return;
     // N-7 (1.22): guarda anti-doble toque (no la tenía).
     if (_operando) return;
+    // 1.41 (G41): en un mes pasado (solo lectura) tampoco
+    // se eliminan bonos (el botón ya nace deshabilitado;
+    // esto cubre cualquier otra vía).
+    if (_soloLectura) return;
     // N-6 (1.22): tampoco se eliminan bonos de un mes ya
     // liquidado (misma foto que no se debe reescribir).
     final fila = _bonos.where((b) => '${b['id']}' == id).firstOrNull;
@@ -669,112 +750,43 @@ class _NominaScreenState extends State<NominaScreen> {
     return [clave ?? 'mi'];
   }
 
-  /// (1.30 D4 · UI130-12) Tarjeta breve de resumen de la
-  /// nómina: pagados × tarifa en filas de libro, total
-  /// base, el aviso de proyección con su texto intacto y
-  /// el sello del pre-cálculo. Ninguna cifra se calcula
-  /// aquí que no viviera ya en la pantalla (la base es
-  /// la de build: clientes pagados × tarifa).
-  Widget _tarjetaResumenNomina(
-      BuildContext context, double base, String proyeccion) {
+  /// 1.41 (G41): la cabecera UNIFICADA de la sección —
+  /// la misma en la pestaña embebida y en la pantalla
+  /// suelta: selector de mes a la izquierda y, a la
+  /// derecha, la foto conjunta (solo dueño) y el refresco,
+  /// siempre en el mismo sitio (FR-08/FR-15). Cambiar de
+  /// mes recarga la foto de ESE mes; un mes pasado queda
+  /// en solo lectura.
+  Widget _cabeceraMes(BuildContext context) {
     final esDueno = AuthService().isOwner;
-    // Ronda 17 M4-H1 (decisión Jc 2026-10-28): sin
-    // can_ver_cifras no se muestran las cifras globales;
-    // el entrenador ve solo su propia tarjeta.
-    final verCifras =
-        esDueno || PermisosEntrenador().canVerCifras;
-    return Tarjeta(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              IconoModuloBadge.naranja(Icons.payments_rounded),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  esDueno
-                      ? 'Nómina por entrenador'
-                      : 'Mi nómina',
-                  style: AppTexto.titulo,
-                ),
-              ),
-            ],
+    return Row(
+      children: [
+        Expanded(
+          child: SelectorMes(
+            pref: _prefVigente,
+            prefMaximo: hoyHabanaIso().substring(0, 7),
+            onCambio: (nuevo) {
+              if (nuevo == _prefVigente) return;
+              setState(() {
+                _prefSel = nuevo;
+                _cargando = true;
+              });
+              _cargar();
+            },
           ),
-          if (verCifras) ...[
-            const SizedBox(height: 8),
-            FilaLibro(
-              concepto: 'Clientes pagados en $_mesEtiqueta',
-              monto: '$_clientesPagados',
-            ),
-            FilaLibro(
-              concepto: 'Tarifa por cliente',
-              monto: '${fmtMonto(_tarifa)} CUP',
-            ),
-            const Divider(height: 16),
-            FilaLibro(
-              concepto: 'Total base',
-              monto: '${fmtMonto(base)} CUP',
-              // 1.30 (Oleada D6, UI130-32): el total del
-              // resumen cuenta hasta su cifra (mismo
-              // formato final que el texto).
-              valorAnimado: base,
-              formatoAnimado: (v) => '${fmtMonto(v)} CUP',
-              estiloConcepto: AppTexto.subtitulo,
-              estiloMonto: AppTexto.tituloPagina,
-            ),
-          ],
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-            decoration: BoxDecoration(
-              color: AppColores.naranja.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppRadio.md),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.info_rounded,
-                    size: 16, color: AppColores.info),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    '$proyeccion — no es la cifra final. '
-                    'El pago se hace el último día del mes.',
-                    style: AppTexto.etiqueta.copyWith(
-                      color: AppColores.textoSecundario(context),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+        ),
+        if (esDueno && !_cargando)
+          IconButton(
+            icon: const Icon(Icons.image_rounded),
+            tooltip: 'Foto del cierre',
+            onPressed: () => _mostrarFotoCierre(),
           ),
-          const SizedBox(height: 8),
-          // v1.4.0: sello del pre-cálculo automático.
-          Text(
-            'Actualizado: $_actualizadoEtiqueta',
-            style: AppTexto.etiqueta.copyWith(
-              color: AppColores.textoSecundario(context),
-            ),
-          ),
-          // DES-NE-07 (aprobada por Jc 2026-11-21): en la
-          // embebida, «Foto del cierre» vive en esta tarjeta
-          // (en la suelta sigue en su AppBar).
-          if (widget.embebida && esDueno) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => _mostrarFotoCierre(),
-                icon: const Icon(Icons.image_rounded, size: 18),
-                label: const Text('Foto del cierre'),
-              ),
-            ),
-          ],
-        ],
-      ),
+        IconButton(
+          icon: const Icon(Icons.refresh_rounded),
+          tooltip: 'Bajar cambios',
+          onPressed: _actualizarNomina,
+        ),
+      ],
     );
   }
 
@@ -847,16 +859,32 @@ class _NominaScreenState extends State<NominaScreen> {
     );
   }
 
-  /// 1.40 (ADJ-SISG-01): la banda grafito protagonista
-  /// de Nómina — el NETO TOTAL del mes (la suma de los
-  /// netos por entrenador, por la misma fórmula de sus
-  /// tarjetas) en display naranja tabular. Es cifra
-  /// global: solo se monta con permiso de cifras.
-  Widget _bandaNetoNomina(BuildContext context, double base) {
+  /// 1.41 (G41): la banda protagonista ÚNICA de la
+  /// pantalla (absorbe a la antigua tarjeta de resumen):
+  /// el NETO TOTAL del mes seleccionado en display, la
+  /// base como subtítulo-puerta a la lista de quienes
+  /// pagaron ESE mes, y el pie que dice el estado del mes
+  /// (proyección si es el en curso; liquidado o solo
+  /// lectura si es pasado). Es cifra global: solo se
+  /// monta con permiso de cifras (A3: para el dueño es
+  /// permanente, sin la condición vieja de sumar a más
+  /// de uno).
+  Widget _bandaNomina(BuildContext context, double base,
+      String proyeccion) {
     var total = 0.0;
     for (final ent in _clavesEntrenadoresNomina()) {
       total += _desgloseEntrenador(ent, base).total;
     }
+    final algunaLiquidada =
+        _nominaLiquidadaMes.values.any((v) => v == true);
+    final todasLiquidadas = _clavesEntrenadoresNomina()
+        .every((ent) => _nominaLiquidadaMes[ent] == true);
+    final pie = _soloLectura
+        ? (todasLiquidadas
+            ? 'Mes liquidado · solo lectura'
+            : 'Mes pasado · solo lectura')
+        : '$proyeccion — no es la cifra final. '
+            'El pago se hace el último día del mes.';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppEspacio.lg),
@@ -874,6 +902,144 @@ class _NominaScreenState extends State<NominaScreen> {
           Text('${fmtMonto(total)} CUP',
               style: AppTexto.display
                   .copyWith(color: AppColores.naranja)),
+          const SizedBox(height: AppEspacio.sm),
+          InkWell(
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) =>
+                        PagaronMesScreen(pref: _prefVigente)),
+              );
+              if (!mounted) return;
+              _cargar();
+            },
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Base: $_clientesPagados '
+                    '${_clientesPagados == 1 ? 'pagado' : 'pagados'} × '
+                    '${fmtMonto(_tarifa)} CUP = ${fmtMonto(base)} CUP',
+                    style: AppTexto.cuerpo.copyWith(
+                        color: AppColores.textoSobreOscuro),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    color: AppColores.textoSobreOscuroSuave),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          Text(
+            pie,
+            style: AppTexto.etiqueta
+                .copyWith(color: AppColores.textoSobreOscuroSuave),
+          ),
+          Text(
+            'Actualizado: $_actualizadoEtiqueta',
+            style: AppTexto.etiqueta
+                .copyWith(color: AppColores.textoSobreOscuroSuave),
+          ),
+          // A2 (adjudicación): el historial de liquidaciones
+          // se retira como puerta principal pero NO se
+          // orfana: desde el estado congelado del mes (hay
+          // alguna liquidación) sigue alcanzable aquí, y
+          // también desde Administración.
+          if (algunaLiquidada)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          const LiquidacionesHistorialScreen()),
+                ),
+                icon: const Icon(Icons.history_rounded, size: 18),
+                label: const Text('Historial de liquidaciones'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 1.41 (G41, FR-16): banner condicional de solicitudes
+  /// de adelanto por resolver — nace SOLO si hay alguna
+  /// pendiente, y su «Revisar» abre la pantalla de
+  /// solicitudes sin salir de Nómina.
+  Widget _bannerSolicitudes(BuildContext context) {
+    return Tarjeta(
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+              builder: (_) => const SolicitudesAdelantoScreen()),
+        );
+        if (!mounted) return;
+        _cargar();
+      },
+      child: Row(
+        children: [
+          IconoModuloBadge.naranja(Icons.request_page_rounded),
+          const SizedBox(width: AppEspacio.md),
+          Expanded(
+            child: Text(
+              _solicitudesPendientes == 1
+                  ? '1 solicitud de adelanto por revisar'
+                  : '$_solicitudesPendientes solicitudes de '
+                      'adelanto por revisar',
+              style: AppTexto.subtitulo,
+            ),
+          ),
+          const Text('Revisar'),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+    );
+  }
+
+  /// 1.41 (G41, FR-07): la puerta del Cierre de mes baja
+  /// al FINAL del scroll: una línea compacta con el badge
+  /// de progreso X/6 del mes que se cerraría (el
+  /// seleccionado si es pasado; el anterior si se está en
+  /// el mes en curso). Deja de ser la tarjeta gigante que
+  /// abría la pantalla.
+  Widget _puertaCierre(BuildContext context) {
+    final progreso = _cierreProgreso;
+    return Tarjeta(
+      onTap: () async {
+        // (136-776) guarda síncrona: un doble toque no
+        // apila dos Cierre de mes.
+        if (_operando) return;
+        _operando = true;
+        try {
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+                builder: (_) => CierreMesScreen(
+                    prefInicial:
+                        _prefCierre.isEmpty ? null : _prefCierre)),
+          );
+        } finally {
+          _operando = false;
+        }
+        if (!mounted) return;
+        _cargar();
+      },
+      child: Row(
+        children: [
+          IconoModuloBadge.verde(Icons.event_available_rounded),
+          const SizedBox(width: AppEspacio.md),
+          const Expanded(
+            child: Text('Cierre de mes guiado',
+                style: AppTexto.subtitulo),
+          ),
+          if (progreso != null)
+            ChipEstado.semantico(
+              texto: '${progreso.verificados}/${progreso.total} pasos',
+              significado: progreso.verificados == progreso.total
+                  ? SignificadoChip.exito
+                  : SignificadoChip.info,
+            ),
+          const Icon(Icons.chevron_right_rounded),
         ],
       ),
     );
@@ -899,6 +1065,13 @@ class _NominaScreenState extends State<NominaScreen> {
     // misma fórmula alimenta la banda del neto total).
     final d = _desgloseEntrenador(ent, base);
     final liquidada = _nominaLiquidadaMes[ent] ?? false;
+    // 1.41 (G41): las dos mitades del estado unificado de
+    // la cabecera — si la liquidación solo consta en la
+    // cola de este teléfono y si el acuse ya llegó.
+    final pendienteSync = _nominaPendienteSyncMes[ent] ?? false;
+    final confEnt = _confirmacionMes[ent];
+    final conAcuse = confEnt != null &&
+        '${confEnt['confirmada_en'] ?? ''}'.length >= 10;
     final imp = d.foto;
     final baseF = d.base;
     final bonoF = d.bono;
@@ -936,17 +1109,23 @@ class _NominaScreenState extends State<NominaScreen> {
                   child:
                       Text(nombre, style: AppTexto.subtitulo),
                 ),
+                // 1.41 (G41, FR-17): el estado de la nómina
+                // de este entrenador se dice UNA sola vez,
+                // aquí, con el chip unificado: sin chip si
+                // está abierta · ámbar si está liquidada y
+                // falta algo (que suba la op o que llegue el
+                // acuse) · verde si está pagada y confirmada.
+                // La verdad de G-A-26 se conserva: lo que
+                // solo consta en la cola de este teléfono NO
+                // se rotula como pagado en el servidor.
                 if (liquidada)
-                  // 1.39 (G-A-26): si la liquidación solo
-                  // consta por la op en cola de este
-                  // teléfono, el chip lo dice: marcada, a la
-                  // espera de sincronizar — no pagada ya en
-                  // el servidor.
                   ChipEstado.semantico(
-                    texto: (_nominaPendienteSyncMes[ent] ?? false)
+                    texto: pendienteSync
                         ? 'Marcada como pagada · se sincronizará'
-                        : '✓ nómina pagada',
-                    significado: (_nominaPendienteSyncMes[ent] ?? false)
+                        : conAcuse
+                            ? 'Pagada y confirmada'
+                            : 'Liquidada · falta acuse',
+                    significado: pendienteSync || !conAcuse
                         ? SignificadoChip.alerta
                         : SignificadoChip.exito,
                   ),
@@ -1010,13 +1189,27 @@ class _NominaScreenState extends State<NominaScreen> {
               valorAnimado: total,
               formatoAnimado: (v) => '${fmtMonto(v)} CUP',
               estiloConcepto: AppTexto.subtitulo,
-              // 1.40 (ADJ-SISG-01): el neto por
-              // entrenador es bloque destacado en el rol
-              // metrica (antes tituloPagina), con el
-              // color de cifra de nómina de siempre.
-              estiloMonto: AppTexto.metrica
+              // 1.41 (G41, FR-01/FR-02): el neto por
+              // entrenador baja a subtítulo en negrita — la
+              // ÚNICA cifra grande de la pantalla es el
+              // NETO TOTAL de la banda.
+              estiloMonto: AppTexto.subtitulo
                   .copyWith(color: colorCifraNomina(total)),
             ),
+            // 1.41 (G41): la deuda saliente se lee JUNTO al
+            // neto, no escondida al pie del pliegue de
+            // adelantos: es parte de su posición del mes.
+            if ((_libroMes[ent]?.deudaSaliente ?? 0) > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: AppEspacio.xs),
+                child: Text(
+                  'Queda una deuda de '
+                  '${fmtMonto(_libroMes[ent]!.deudaSaliente)} CUP '
+                  'para el mes que viene.',
+                  style: AppTexto.metadato
+                      .copyWith(color: AppColores.error),
+                ),
+              ),
             const SizedBox(height: AppEspacio.sm),
             // 1.25 T25: bajo las cifras, la barra de
             // composición (la misma de Mi Nómina): el
@@ -1027,6 +1220,21 @@ class _NominaScreenState extends State<NominaScreen> {
               neto: total,
               descuentos: adelantosF + deudaF,
             ),
+            // 1.41 (G41, FR-03): LIQUIDAR a primer nivel en
+            // la tarjeta (salió del fondo del pliegue de
+            // adelantos): botón primario del dueño, solo
+            // con el mes en curso abierto y sin liquidar.
+            if (AuthService().isOwner &&
+                !liquidada &&
+                !_soloLectura &&
+                _personasAdelantos.containsKey(ent)) ...[
+              const SizedBox(height: AppEspacio.md),
+              BotonPrimario(
+                texto: 'Liquidar nómina',
+                icono: Icons.fact_check_rounded,
+                onPressed: () => _liquidarNomina(context, ent),
+              ),
+            ],
             // 1.36 CAMPO C-2: la foto SOLO de este
             // entrenador, para enviársela en particular
             // sin enseñar el neto del otro (privacidad).
@@ -1044,7 +1252,7 @@ class _NominaScreenState extends State<NominaScreen> {
               ),
             ],
             if (_personasAdelantos.containsKey(ent))
-              _seccionAdelantos(context, ent),
+              _acordeonMovimientos(context, ent),
           ],
         ),
       ),
@@ -1059,31 +1267,10 @@ class _NominaScreenState extends State<NominaScreen> {
   }
 
   /// Fila de bono con nota y botón eliminar.
-  /// 1.40 (ADJ-SISG-02): el resumen con cifra del
-  /// plegable de bonos — conteo y suma de los bonos que
-  /// SÍ cuentan (los rechazados no suman, como en los
-  /// totales de NominaCalc); en cero, la fórmula común.
-  String _resumenBonos() {
-    // Corrección ronda 3 (Neon, gestion-tipo-sis): el
-    // CONTEO también es solo de los que cuentan — antes
-    // n = _bonos.length incluía los rechazados y un mes
-    // con un único bono rechazado rezaba «1 bono · +0
-    // CUP». Si ninguno cuenta, la fórmula común del cero.
-    final queCuentan = [
-      for (final b in _bonos)
-        if (b['rechazado'] != true) b,
-    ];
-    if (queCuentan.isEmpty) return 'Sin movimientos este mes';
-    var total = 0.0;
-    for (final b in queCuentan) {
-      total += (b['monto'] as num?)?.toDouble() ?? 0;
-    }
-    final n = queCuentan.length;
-    return '$n ${n == 1 ? 'bono' : 'bonos'} · '
-        '${total == 0 ? '' : (total > 0 ? '+' : '−')}'
-        '${fmtMonto(total.abs())} CUP';
-  }
-
+  /// 1.41 (G41): el resumen de bonos vive en el
+  /// subtítulo del acordeón «Movimientos y ajustes» de
+  /// cada entrenador; el resumen global desapareció con
+  /// la tarjeta «Bonos del mes».
   Widget _buildFilaBono(
       BuildContext context, Map<String, dynamic> b) {
     final monto = (b['monto'] as num?)?.toDouble() ?? 0;
@@ -1130,72 +1317,16 @@ class _NominaScreenState extends State<NominaScreen> {
           icon: const Icon(Icons.delete_outline_rounded, color: AppColores.error),
           tooltip: destinoLiquidado
               ? 'Mes liquidado: no se puede eliminar'
-              : 'Eliminar bono',
-          onPressed: destinoLiquidado
+              : _soloLectura
+                  ? 'Mes pasado: solo lectura'
+                  : 'Eliminar bono',
+          onPressed: destinoLiquidado || _soloLectura
               ? null
               : () => _eliminarBono('${b['id']}'),
         ),
       )));
   }
 
-  Future<void> _guardarTarifa() async {
-    // Ronda 17 M4-H1: cambiar la tarifa es solo del dueño.
-    if (!AuthService().isOwner) return;
-    if (_operando) return;
-    _operando = true;
-    if (mounted) setState(() => _guardandoTarifa = true);
-    final texto = _tarifaCtrl.text.trim().replaceAll(',', '.');
-    // (1.36 H-A2 136-796 · GD-028) null ≠ valor válido: un
-    // campo vacío o no numérico es ERROR VISIBLE y no guarda
-    // nada — antes caía a 150 en silencio y el dueño creía
-    // haber fijado la tarifa que escribió.
-    final tarifa = NominaCalc.montoTolerante(texto);
-    if (tarifa == null) {
-      _operando = false;
-      if (mounted) setState(() => _guardandoTarifa = false);
-      mostrarSnack(context,
-          'Escribe la tarifa por cliente (un importe válido) antes de guardar.',
-          significado: SignificadoChip.error);
-      return;
-    }
-    if (tarifa <= 0) {
-      _operando = false;
-      if (mounted) setState(() => _guardandoTarifa = false);
-      mostrarSnack(context, 'Ingresa una tarifa válida', significado: SignificadoChip.alerta);
-      return;
-    }
-    // Autoauditoría 1.22 #1: la guarda se libera en finally,
-    // como en los cinco métodos que corrigió el panel en la
-    // pieza 1 (este quedó fuera): si setPagoEntrenador lanzaba
-    // (BD/prefs), _operando quedaba pegado y TODAS las acciones
-    // de dinero de la pantalla morían hasta recrearla.
-    try {
-      await PerfilService.instance.setPagoEntrenador(tarifa.toInt());
-      // SL-5 BG-03: tras el await real, la pantalla pudo
-      // desmontarse: sin esta guarda el setState de abajo
-      // lanzaba «setState() called after dispose()» (la
-      // guarda vecina solo protegía el snack).
-      if (!mounted) return;
-      // Argón Acceso #9: que el cambio viaje ya, no en el próximo
-      // evento de sync.
-      SyncEngine.instance.push();
-      // 1.39 (Argón M5-12): el estado y el campo conservan
-      // el ENTERO guardado (setPagoEntrenador ya guardó
-      // toInt()): con 150.5 escrito, la pantalla seguía
-      // calculando con 150.5 mientras el servidor y el
-      // próximo arranque usaban 150.
-      setState(() {
-        _tarifa = tarifa.toInt().toDouble();
-        _tarifaCtrl.text = '${tarifa.toInt()}';
-      });
-      if (mounted) {
-        mostrarSnack(context, 'Tarifa actualizada', significado: SignificadoChip.exito);
-      }
-    } finally {
-      _operando = false;
-      if (mounted) setState(() => _guardandoTarifa = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1216,6 +1347,9 @@ class _NominaScreenState extends State<NominaScreen> {
     }
     // v1.3.9: el entrenador también puede ver su nómina.
     // El dueño ve el desglose completo + bonos por entrenador.
+    // 1.41 (G41): la tarifa ya NO se edita aquí — vive en
+    // App y Reglas › Ajustes, sobre la misma clave
+    // compartida; aquí solo se LEE (en la banda).
     final pagoPorCliente = _tarifa;
     final base = _clientesPagados * pagoPorCliente;
     final ahora = ahoraHabana();
@@ -1223,31 +1357,19 @@ class _NominaScreenState extends State<NominaScreen> {
         'Proyección al día ${ahora.day.toString().padLeft(2, '0')}/'
         '${ahora.month.toString().padLeft(2, '0')}';
     final esDueno = AuthService().isOwner;
+    // A3 (adjudicación): la banda del NETO TOTAL es
+    // permanente para el dueño; la condición vieja de
+    // «suma a más de uno» venía del código, no de una
+    // decisión. Para un entrenador con permiso de cifras
+    // y una sola clave visible seguiría duplicando su
+    // propia tarjeta, así que ahí no nace.
+    final verBanda = esDueno ||
+        (PermisosEntrenador().canVerCifras &&
+            _clavesEntrenadoresNomina().length > 1);
     return Scaffold(
       appBar: widget.embebida
           ? null
-          : appBarIron(
-        context,
-        'Nómina del mes',
-        acciones: [
-          // 1.28 (M3-C3): la foto del cierre como imagen con
-          // marca, lista para compartir (solo dueño).
-          if (esDueno && !_cargando)
-            IconButton(
-              icon: const Icon(Icons.image_rounded),
-              tooltip: 'Foto del cierre',
-              onPressed: _mostrarFotoCierre,
-            ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            // SL-5 G07-3: nombre por hecho real — baja los
-            // cambios del alcance de pagos si están viejos y
-            // relee la nómina (no un «Actualizar» genérico).
-            tooltip: 'Bajar cambios',
-            onPressed: _actualizarNomina,
-          ),
-        ],
-      ),
+          : appBarIron(context, 'Nómina del mes'),
       body: _cargando
           // 1.28 (M3-C6): esqueleto espejo de la pantalla.
           ? const SkeletonNomina()
@@ -1268,226 +1390,35 @@ class _NominaScreenState extends State<NominaScreen> {
               child: ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
-                // 1.36 H-B3 (136-804): embebida no hay
-                // AppBar — las acciones vivían en el cuerpo.
-                // DES-NE-07 (aprobada por Jc 2026-11-21): la
-                // fila permanente de dos botones SALE —
-                // «Bajar cambios» queda como icono junto al
-                // título de la pestaña y «Foto del cierre»
-                // pasa a la tarjeta de resumen.
-                if (widget.embebida) ...[
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: IconButton(
-                      icon: const Icon(Icons.refresh_rounded),
-                      tooltip: 'Bajar cambios',
-                      onPressed: _actualizarNomina,
-                    ),
-                  ),
-                ],
-                // 1.23 (W2): la puerta del cierre de mes guiado
-                // vive aquí (solo dueño): es la pantalla desde
-                // la que naturalmente se cierra el mes.
-                if (esDueno) ...[
-                  Tarjeta(
-                    onTap: () async {
-                      // (136-776) guarda síncrona: un doble
-                      // toque no apila dos Cierre de mes.
-                      if (_operando) return;
-                      _operando = true;
-                      try {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute(
-                              builder: (_) => const CierreMesScreen()),
-                        );
-                      } finally {
-                        _operando = false;
-                      }
-                      if (!mounted) return;
-                      _cargar();
-                    },
-                    child: Row(
-                      children: [
-                        IconoModuloBadge.verde(
-                            Icons.event_available_rounded),
-                        const SizedBox(width: AppEspacio.md),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Text('Cierre de mes guiado',
-                                  style: AppTexto.subtitulo),
-                              Text(
-                                'La ruta completa: sync, nómina, '
-                                'arqueo, entregas y respaldo, paso '
-                                'a paso con verificación.',
-                                style: AppTexto.secundario,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.chevron_right_rounded),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: AppEspacio.lg),
-                ],
-                // 1.40 (ADJ-SISG-01): la banda grafito
-                // del neto total abre la pantalla (solo
-                // con permiso de cifras, como el resumen).
-                // Corrección ronda 3 (Neon, gestion-tipo-sis):
-                // la banda suma SOLO sobre las claves
-                // visibles; para un entrenador con cifras la
-                // única clave es la suya y la banda duplicaba
-                // su propia tarjeta con rótulo de total
-                // global. La banda «total» solo existe si
-                // suma a más de uno (sin fuga: nunca sumó al
-                // otro entrenador).
-                if ((esDueno ||
-                        PermisosEntrenador().canVerCifras) &&
-                    _clavesEntrenadoresNomina().length > 1) ...[
-                  _bandaNetoNomina(context, base),
+                // 1.41 (G41): cabecera unificada — selector
+                // de mes + foto conjunta + refresco, igual
+                // en embebida y en suelta (FR-08/FR-15).
+                _cabeceraMes(context),
+                const SizedBox(height: AppEspacio.sm),
+                if (verBanda) ...[
+                  _bandaNomina(context, base, proyeccion),
                   const SizedBox(height: 16),
                 ],
-                // (1.30 D4 · UI130-12) la megatarjeta se
-                // parte en tres piezas: resumen breve,
-                // una tarjeta por entrenador y las
-                // tarjetas de bonos y tarifa.
-                _tarjetaResumenNomina(context, base, proyeccion),
-                const SizedBox(height: 16),
+                // 1.41 (G41, FR-16): las solicitudes de
+                // adelanto por revisar entran a la propia
+                // Nómina, como banner condicional.
+                if (esDueno && _solicitudesPendientes > 0) ...[
+                  _bannerSolicitudes(context),
+                  const SizedBox(height: 16),
+                ],
                 for (final ent in _clavesEntrenadoresNomina())
                   _tarjetaEntrenadorNomina(context, ent, base),
-                // v1.3.9: bonos por entrenador (solo dueño)
-                // 1.40 (ADJ-SISG-02): el desglose de bonos
-                // nace PLEGADO (ExpansionTile del tema) con
-                // su resumen con cifra en el subtítulo.
-                if (esDueno) ...[
-                  Tarjeta(
-                    padding: const EdgeInsets.all(AppEspacio.lg),
-                    child: ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Bonos del mes',
-                        style: AppTexto.titulo,
-                      ),
-                      subtitle: Text(_resumenBonos(),
-                          style: AppTexto.secundario),
-                      children: [
-                        const SizedBox(height: 8),
-                        if (_bonos.isEmpty)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              'Sin bonos este mes.',
-                              style: AppTexto.cuerpo.copyWith(
-                                color: AppColores
-                                    .textoSecundario(context),
-                              ),
-                            ),
-                          ),
-                        for (final b in _bonos)
-                          _buildFilaBono(context, b),
-                        // 1.36 H-B3 (136-801): con el mes
-                        // liquidado, la tarjeta lo EXPLICA y
-                        // «Agregar bono» nace deshabilitado
-                        // si ya no queda destino editable.
-                        if (_nominaLiquidadaMes.values
-                            .any((v) => v == true)) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'La nómina de este mes ya está '
-                            'liquidada'
-                            '${_nominaLiquidadaMes['duany'] == true && _nominaLiquidadaMes['gabriel'] == true ? '' : ' para ${_nominaLiquidadaMes['duany'] == true ? 'Duany' : 'Gabriel'}'}'
-                            ': sus bonos no se pueden cambiar.',
-                            style: AppTexto.secundario,
-                          ),
-                        ],
-                        const Divider(height: 24),
-                        // (1.30 D4 · UI130-12) el formulario
-                        // en línea sale de la tarjeta:
-                        // agregar un bono es una hoja.
-                        BotonPrimario(
-                          texto: 'Agregar bono',
-                          icono: Icons.add_rounded,
-                          onPressed: (_nominaLiquidadaMes['duany'] ==
-                                      true &&
-                                  _nominaLiquidadaMes['gabriel'] ==
-                                      true)
-                              ? null
-                              : () => _abrirHojaAgregarBono(context),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  // Tarifa por cliente (movido desde Administración)
-                  // 1.40 (ADJ-SISG-02): también nace
-                  // plegada, con la tarifa vigente en el
-                  // subtítulo.
-                  Tarjeta(
-                    padding: const EdgeInsets.all(AppEspacio.lg),
-                    child: ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Tarifa por cliente',
-                        style: AppTexto.titulo,
-                      ),
-                      subtitle: Text(
-                          '${fmtMonto(_tarifa)} CUP por cada '
-                          'cliente que pagó',
-                          style: AppTexto.secundario),
-                      children: [
-                        const SizedBox(height: 8),
-                        // UI136-08: Wrap en vez de Row — a
-                        // 1,45× etiqueta + campo + botón no
-                        // caben en una línea y la fila
-                        // desbordaba; ahora el campo y el
-                        // botón bajan bajo la etiqueta.
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          crossAxisAlignment:
-                              WrapCrossAlignment.center,
-                          children: [
-                            const Text(
-                              'CUP por cada cliente que pagó:',
-                              style: AppTexto.cuerpo,
-                            ),
-                            SizedBox(
-                              width: 150,
-                              // (1.30 D4 · UI130-12) la
-                              // tarifa gasta CampoMoneda
-                              // del kit (D3): sufijo CUP
-                              // dentro del campo y el
-                              // mismo texto limpio que
-                              // _guardarTarifa ya parsea.
-                              child: CampoMoneda(
-                                controller: _tarifaCtrl,
-                              ),
-                            ),
-                            BotonPrimario(
-                              texto: 'Guardar',
-                              cargando: _guardandoTarifa,
-                              onPressed: _guardandoTarifa
-                                  ? null
-                                  : _guardarTarifa,
-                              expandido: false,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                // 1.41 (G41, FR-07): la puerta del cierre,
+                // compacta y al FINAL del scroll (solo
+                // dueño, como siempre).
+                if (esDueno) _puertaCierre(context),
               ],
               ),
             ),
     );
   }
 
+  
   // ----------------------------------------------------------------
   // v1.8.0: Adelantos — sección por entrenador (lista del mes,
   // registrar/anular solo dueño, marcar nómina como pagada).
@@ -1521,7 +1452,12 @@ class _NominaScreenState extends State<NominaScreen> {
     );
   }
 
-  Widget _seccionAdelantos(BuildContext context, String ent) {
+  /// 1.41 (G41, FR-13): el acordeón único «Movimientos y
+  /// ajustes» de la tarjeta del entrenador: funde los
+  /// adelantos y los bonos DE ESE entrenador (la tarjeta
+  /// global «Bonos del mes» desaparece). En mes pasado
+  /// (solo lectura) no ofrece registrar ni agregar.
+  Widget _acordeonMovimientos(BuildContext context, String ent) {
     final persona = _personasAdelantos[ent]!;
     final libro = _libroMes[ent];
     // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
@@ -1537,11 +1473,38 @@ class _NominaScreenState extends State<NominaScreen> {
     };
     final esDueno = AuthService().isOwner;
     final liquidada = _nominaLiquidadaMes[ent] ?? false;
-    // 1.40 (ADJ-SISG-02): la sección de adelantos nace
-    // PLEGADA dentro de la tarjeta del entrenador, con
-    // su resumen con cifra en el subtítulo (la suma con
-    // signo del mes: adelanto resta, devolución suma).
     final adelantosMes = libro?.adelantos ?? 0;
+    final bonosEnt = [
+      for (final b in _bonos)
+        if ('${b['entrenador'] ?? 'ambos'}' == ent ||
+            '${b['entrenador'] ?? 'ambos'}' == 'ambos')
+          b,
+    ];
+    // El resumen de bonos cuenta solo los que CUENTAN
+    // (un rechazado se muestra en la lista con su aviso,
+    // pero no entra ni en el conteo ni en la suma: la
+    // regla de R3-N1 que fijaba el resumen global, ahora
+    // por entrenador).
+    final bonosQueCuentan = [
+      for (final b in bonosEnt)
+        if (b['rechazado'] != true) b,
+    ];
+    var sumaBonos = 0.0;
+    for (final b in bonosQueCuentan) {
+      sumaBonos += (b['monto'] as num?)?.toDouble() ?? 0;
+    }
+    final partesResumen = <String>[
+      if (items.isNotEmpty)
+        '${items.length} '
+            '${items.length == 1 ? 'movimiento' : 'movimientos'} · '
+            '${adelantosMes == 0 ? '' : (adelantosMes > 0 ? '−' : '+')}'
+            '${fmtMonto(adelantosMes.abs())} CUP',
+      if (bonosQueCuentan.isNotEmpty)
+        '${bonosQueCuentan.length} '
+            '${bonosQueCuentan.length == 1 ? 'bono' : 'bonos'} · '
+            '${sumaBonos == 0 ? '' : (sumaBonos > 0 ? '+' : '−')}'
+            '${fmtMonto(sumaBonos.abs())} CUP',
+    ];
     return Padding(
       padding: const EdgeInsets.only(top: AppEspacio.lg),
       child: Column(
@@ -1553,23 +1516,27 @@ class _NominaScreenState extends State<NominaScreen> {
             childrenPadding: EdgeInsets.zero,
             leading: Icon(Icons.payments_rounded,
                 size: 18, color: AppColores.textoSecundario(context)),
-            title: Text('Adelantos de ${persona.nombre}',
+            title: const Text('Movimientos y ajustes',
                 style: AppTexto.subtitulo),
             subtitle: Text(
-              items.isEmpty
+              partesResumen.isEmpty
                   ? 'Sin movimientos este mes'
-                  : '${items.length} '
-                      '${items.length == 1 ? 'movimiento' : 'movimientos'} · '
-                      // Corrección ronda 3 (Neon, gestion-tipo-sis):
-                      // con movimientos que se compensan (adelanto
-                      // anulado o devuelto) la suma neta es 0 y el
-                      // signo salía «−0 CUP»: el cero va sin signo.
-                      '${adelantosMes == 0 ? '' : (adelantosMes > 0 ? '−' : '+')}'
-                      '${fmtMonto(adelantosMes.abs())} CUP',
+                  : partesResumen.join(' · '),
               style: AppTexto.secundario,
             ),
             children: [
-              if (esDueno && !liquidada)
+              // T22 (1.20): acuse del entrenador (solo
+              // lectura para el dueño; el entrenador
+              // confirma en su pantalla «Mi nómina»).
+              if (liquidada)
+                _lineaAcuseNomina(context, ent, persona.nombre),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Adelantos',
+                    style: AppTexto.metadato
+                        .copyWith(fontWeight: FontWeight.w700)),
+              ),
+              if (esDueno && !liquidada && !_soloLectura)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -1580,13 +1547,6 @@ class _NominaScreenState extends State<NominaScreen> {
                   ),
                 ),
               if (items.isEmpty)
-                // Corrección ronda 3 (Neon, gestion-tipo-sis):
-                // el vacío ya NO repite el botón de registrar:
-                // el «Registrar» de la cabecera del pliegue
-                // (arriba, misma acción) es la única salida —
-                // había DOS botones seguidos para lo mismo y
-                // la fila (texto + botón sin Flexible)
-                // desbordaba en ancho estrecho a 1,45×.
                 const Align(
                   alignment: Alignment.centerLeft,
                   child: Text('Sin adelantos este mes.',
@@ -1598,416 +1558,407 @@ class _NominaScreenState extends State<NominaScreen> {
                       liquidada: liquidada,
                       entrenadorId: persona.id,
                       mesNomina: pref),
-          if (libro != null && libro.deudaSaliente > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: AppEspacio.xs),
-              child: Text(
-                'Queda una deuda de ${fmtMonto(libro.deudaSaliente)} '
-                'CUP para el mes que viene.',
-                style: AppTexto.metadato.copyWith(color: AppColores.error),
+              const SizedBox(height: AppEspacio.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Bonos',
+                    style: AppTexto.metadato
+                        .copyWith(fontWeight: FontWeight.w700)),
               ),
-            ),
-          // T22 (1.20): acuse del entrenador (solo lectura
-          // para el dueño; el entrenador confirma en su
-          // pantalla «Mi nómina»).
-          if (liquidada) _lineaAcuseNomina(context, ent, persona.nombre),
-          if (esDueno && !liquidada)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(Icons.fact_check_rounded, size: 18),
-                label: const Text('Marcar nómina del mes como pagada'),
-                onPressed: () async {
-                  // N-7 (1.22): guarda anti-doble toque en la
-                  // liquidación (un doble toque encolaba dos
-                  // liquidaciones del mismo mes).
-                  if (_operando) return;
-                  _operando = true;
-                  try {
-                    // T22 (1.20): el resumen se calcula ANTES
-                    // del diálogo: lo que el dueño ve al
-                    // confirmar es exactamente la foto que
-                    // viaja con la liquidación.
-                    final libroLiq = _libroMes[ent];
-                    final baseLiq = _clientesPagados * _tarifa;
-                    final bonoLiq = ent == 'mi'
-                        ? _bonoSoloAmbos()
-                        : _bonoPara(ent);
-                    final comisionLiq =
-                        _comisionDosis[ent]?.total ?? 0;
-                    final adelantosLiq = libroLiq?.adelantos ?? 0;
-                    final deudaLiq = libroLiq?.deudaEntrante ?? 0;
-                    final netoLiq = NominaCalc.totalVivo(
-                      base: baseLiq,
-                      bono: bonoLiq,
-                      comision: comisionLiq,
-                      adelantos: adelantosLiq,
-                      deudaEntrante: deudaLiq,
-                    );
-                    // 1.29 (Oleada 2, FB-14): aviso honesto
-                    // ANTES de confirmar el pago — si en
-                    // ESTE teléfono quedan ventas de
-                    // servicio de esta persona aún en cola,
-                    // su comisión no está en el neto de la
-                    // foto (la foto del dueño es del
-                    // espejo): liquidar sin decirlo pagaba
-                    // de menos en silencio. El conteo es el
-                    // de la foto espejo+cola (atribuidas a
-                    // ella, sin las ya espejadas).
-                    var ventasSinSubir = 0;
-                    final tidPersona = persona.telegramId;
-                    if (tidPersona != null) {
-                      try {
-                        final espejoVentas = await LocalDb.instance
-                            .allMirror('servicio_ventas');
-                        ventasSinSubir = servicios_lib
-                            .ventasEnColaDeEntrenador(
-                          ops: await servicios_lib
-                              .opsPendientesServicios(),
-                          uuidsEspejo: {
-                            for (final v in espejoVentas)
-                              '${v['op_uuid'] ?? ''}',
-                          },
-                          telegramId: tidPersona,
-                          tidSesion: AuthService().telegramId,
-                        );
-                      } catch (_) {}
-                    }
-                    if (!context.mounted) return;
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('¿Nómina pagada?'),
-                        content: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Resumen de ${persona.nombre}:',
-                                style: AppTexto.subtitulo),
-                            const SizedBox(height: AppEspacio.sm),
-                            Text('Clientes que pagaron: '
-                                '$_clientesPagados × '
-                                '${fmtMonto(_tarifa)} CUP'),
-                            Text('Base: ${fmtMonto(baseLiq)} CUP'),
-                            if (bonoLiq > 0)
-                              Text('Bono: ${fmtMonto(bonoLiq)} CUP'),
-                            if (comisionLiq > 0)
-                              Text('Comisión por dosis: '
-                                  '${fmtMonto(comisionLiq)} CUP'),
-                            if (adelantosLiq > 0)
-                              Text('Adelantos: '
-                                  '−${fmtMonto(adelantosLiq)} CUP'),
-                            if (deudaLiq > 0)
-                              Text('Deuda del mes anterior: '
-                                  '−${fmtMonto(deudaLiq)} CUP'),
-                            const Divider(),
-                            Text('Neto a pagar: '
-                                '${fmtMonto(netoLiq)} CUP',
-                                style: AppTexto.subtitulo),
-                            const SizedBox(height: AppEspacio.sm),
-                            const Text(
-                                'Se marca la nómina de este mes '
-                                'como PAGADA. Desde ese momento, '
-                                'los adelantos que se registren '
-                                'con fecha de este mes caerán en '
-                                'la nómina del mes siguiente (el '
-                                'mes pagado no se reescribe). El '
-                                'entrenador verá este resumen y '
-                                'podrá confirmar que la recibió.'),
-                            // 1.29 (FB-14): el aviso de ventas
-                            // sin subir, DENTRO del diálogo y
-                            // antes del «Sí, pagada».
-                            if (ventasSinSubir > 0) ...[
-                              const SizedBox(height: AppEspacio.sm),
-                              Text(
-                                'Ojo: en ESTE teléfono quedan '
-                                '$ventasSinSubir '
-                                'venta${ventasSinSubir == 1 ? '' : 's'} '
-                                'de ${persona.nombre} sin subir. '
-                                'Su comisión entrará cuando se '
-                                'sincronicen; el neto de arriba '
-                                'aún no la trae.',
-                                style: AppTexto.secundario.copyWith(
-                                    color: AppColores.alertaTexto(ctx),
-                                    fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ],
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.of(ctx).pop(false),
-                            child: const Text('Cancelar'),
-                          ),
-                          FilledButton(
-                            onPressed: () =>
-                                Navigator.of(ctx).pop(true),
-                            child: const Text('Sí, pagada'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (ok != true) return;
-                    // 1.28 (M3-A4): lo que se LIQUIDA se
-                    // recalcula FRESCO tras el «Sí, pagada». El
-                    // diálogo mostró la foto de pantalla (es lo
-                    // que el dueño leyó), pero entre la carga
-                    // de la pantalla y la confirmación pudo
-                    // entrar un sync, un adelanto o un bono: la
-                    // liquidación congelaba entonces una foto
-                    // VIEJA como si fuera la del momento de
-                    // pagar. Se rearma desde la foto compartida
-                    // (con su guardia de huella) + el conteo
-                    // asegurado del precálculo + los bonos por
-                    // el camino con migración. Si la persona ya
-                    // no está en la foto fresca, no se liquida
-                    // nada y se avisa: jamás liquidar a ciegas.
-                    // 1.39 (Argón M5-02): si la foto fresca no
-                    // se puede armar (fallo de lectura
-                    // señalado por fotoNominaMes), no se
-                    // liquida a ciegas: el mismo aviso que
-                    // cuando la persona ya no está en la foto.
-                    final FotoNominaMes fotoF;
-                    try {
-                      fotoF = await fotoNominaMes(pref);
-                    } catch (e) {
-                      AppLog.error('nomina',
-                          'liquidar_foto_fallo',
-                          d: '$e');
-                      if (mounted) {
-                        mostrarSnack(context,
-                            'No se pudo recalcular la nómina '
-                            'de ${persona.nombre}: inténtalo de nuevo',
-                            significado: SignificadoChip.error);
-                      }
-                      return;
-                    }
-                    final personaF = fotoF.personas[ent];
-                    final libroF = fotoF.libroMes[ent];
-                    if (personaF == null) {
-                      if (mounted) {
-                        mostrarSnack(context,
-                            'No se pudo recalcular la nómina '
-                            'de ${persona.nombre}: inténtalo de nuevo',
-                            significado: SignificadoChip.error);
-                      }
-                      return;
-                    }
-                    final pagaronF =
-                        await NominaPrecalc.instance.asegurar(pref);
-                    final bonosF =
-                        await leerBonosMesConMigracion(pref);
-                    final bonoF = ent == 'mi'
-                        ? NominaCalc.bonoSoloAmbos(bonosF)
-                        : NominaCalc.bonosPara(bonosF, ent);
-                    final comisionF =
-                        fotoF.comisionDosis[ent]?.total ?? 0;
-                    final baseF =
-                        pagaronF * fotoF.tarifa.toDouble();
-                    final adelantosF = libroF?.adelantos ?? 0;
-                    final deudaF = libroF?.deudaEntrante ?? 0;
-                    final netoF = NominaCalc.totalVivo(
-                      base: baseF,
-                      bono: bonoF,
-                      comision: comisionF,
-                      adelantos: adelantosF,
-                      deudaEntrante: deudaF,
-                    );
-                    // 1.39 (G-A-25): si la foto fresca difiere
-                    // de la cifra que el dueño confirmó, el
-                    // consentimiento fue sobre OTRA cifra: se
-                    // re-muestra el diálogo con la fresca y se
-                    // exige una segunda confirmación antes de
-                    // liquidar. Si coincide, se liquida directo.
-                    if (fotoNominaDifiereDeConfirmada(
-                      baseConfirmada: baseLiq,
-                      bonoConfirmado: bonoLiq,
-                      comisionConfirmada: comisionLiq,
-                      adelantosConfirmados: adelantosLiq,
-                      deudaConfirmada: deudaLiq,
-                      netoConfirmado: netoLiq,
-                      pagaronConfirmados: _clientesPagados,
-                      baseFresca: baseF,
-                      bonoFresco: bonoF,
-                      comisionFresca: comisionF,
-                      adelantosFrescos: adelantosF,
-                      deudaFresca: deudaF,
-                      netoFresco: netoF,
-                      pagaronFrescos: pagaronF,
-                    )) {
-                      if (!context.mounted) return;
-                      final ok2 = await showDialog<bool>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('La cifra cambió'),
-                          content: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                  'Al recalcular, la nómina de '
-                                  '${personaF.nombre} ya no es la '
-                                  'que confirmaste '
-                                  '(${fmtMonto(netoLiq)} CUP):',
-                                  style: AppTexto.subtitulo),
-                              const SizedBox(height: AppEspacio.sm),
-                              Text('Clientes que pagaron: '
-                                  '$pagaronF × '
-                                  '${fmtMonto(fotoF.tarifa.toDouble())} CUP'),
-                              Text('Base: ${fmtMonto(baseF)} CUP'),
-                              if (bonoF > 0)
-                                Text('Bono: ${fmtMonto(bonoF)} CUP'),
-                              if (comisionF > 0)
-                                Text('Comisión por dosis: '
-                                    '${fmtMonto(comisionF)} CUP'),
-                              if (adelantosF > 0)
-                                Text('Adelantos: '
-                                    '−${fmtMonto(adelantosF)} CUP'),
-                              if (deudaF > 0)
-                                Text('Deuda del mes anterior: '
-                                    '−${fmtMonto(deudaF)} CUP'),
-                              const Divider(),
-                              Text('Neto a pagar: '
-                                  '${fmtMonto(netoF)} CUP',
-                                  style: AppTexto.subtitulo),
-                              const SizedBox(height: AppEspacio.sm),
-                              const Text(
-                                  '¿Liquidar con esta cifra nueva?'),
-                            ],
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () =>
-                                  Navigator.of(ctx).pop(false),
-                              child: const Text('Cancelar'),
-                            ),
-                            FilledButton(
-                              onPressed: () =>
-                                  Navigator.of(ctx).pop(true),
-                              child: const Text('Sí, liquidar'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (ok2 != true) return;
-                    }
-                    await AdelantosService.instance.liquidarNomina(
-                      mes: pref,
-                      entrenadorId: personaF.id,
-                      entrenadorNombre: personaF.nombre,
-                      entrenadorTelegramId: personaF.telegramId,
-                      tarifaPorCliente: fotoF.tarifa.toDouble(),
-                      neto: netoF,
-                      base: baseF,
-                      bonos: bonoF,
-                      comisiones: comisionF,
-                      adelantos: adelantosF,
-                      deudaEntrante: deudaF,
-                    );
-                    // 1.39 (G-A-26): liquidarNomina solo
-                    // ENCOLA la op (el push va en segundo
-                    // plano, sin await): el respaldo real de
-                    // la liquidación en este instante es «en
-                    // cola», y el diálogo de abajo se rotula
-                    // con ese estado, no como hecho del
-                    // servidor.
-                    final estadoLiq = await AdelantosService
-                        .instance
-                        .estadoLiquidacionNomina(pref, personaF.id);
-                    final liqPendienteSync = estadoLiq ==
-                        EstadoLiquidacionNomina.pendienteSync;
-                    if (mounted) {
-                      // 1.28 (M3-B1): el resumen LISTO PARA
-                      // ENVIAR, armado con las cifras FRESCAS
-                      // que se acaban de liquidar (las mismas
-                      // que entraron en liquidarNomina): el
-                      // dueño lo comparte al entrenador sin
-                      // reescribir ni una cifra. La deuda
-                      // saliente se deriva de esas mismas
-                      // cifras (el exceso de adelantos + deuda
-                      // sobre el bruto, la semántica del libro).
-                      final brutoF = baseF + bonoF + comisionF;
-                      final deudaSalienteF =
-                          (adelantosF + deudaF) > brutoF
-                              ? (adelantosF + deudaF) - brutoF
-                              : 0.0;
-                      final textoResumen = textoResumenNominaWhatsApp(
-                        nombre: personaF.nombre,
-                        mesEtiqueta:
-                            '${_nombreMes(int.parse(pref.substring(5, 7)))} '
-                            'de ${pref.substring(0, 4)}',
-                        clientesPagados: pagaronF,
-                        tarifa: fotoF.tarifa.toDouble(),
-                        base: baseF,
-                        bono: bonoF,
-                        comision: comisionF,
-                        adelantos: adelantosF,
-                        deudaEntrante: deudaF,
-                        deudaSaliente: deudaSalienteF,
-                        neto: netoF,
-                      );
-                      await showDialog<void>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          // 1.39 (G-A-26): con la op aún en
-                          // cola, el título dice el estado
-                          // local real; «Nómina pagada ✓»
-                          // solo si ya consta aplicada o
-                          // espejada al abrir el diálogo.
-                          title: Text(liqPendienteSync
-                              ? 'Marcada como pagada · se sincronizará'
-                              : 'Nómina pagada ✓'),
-                          content: SingleChildScrollView(
-                            child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (liqPendienteSync) ...[
-                                  const Text(
-                                      'La liquidación quedó marcada '
-                                      'en este teléfono: se '
-                                      'sincronizará en cuanto haya '
-                                      'conexión y aún no consta '
-                                      'aplicada en el servidor.'),
-                                  const SizedBox(
-                                      height: AppEspacio.sm),
-                                ],
-                                SelectableText(textoResumen),
-                              ],
-                            ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () =>
-                                  Navigator.of(ctx).pop(),
-                              child: const Text('Cerrar'),
-                            ),
-                            FilledButton.icon(
-                              icon: const Icon(Icons.share_rounded,
-                                  size: 18),
-                              label: const Text('Compartir resumen'),
-                              onPressed: () =>
-                                  Share.share(textoResumen),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (mounted) _cargar();
-                    }
-                  } finally {
-                    _operando = false;
-                  }
-                },
-              ),
-            ),
+              if (liquidada)
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                      'Su nómina está liquidada: sus bonos no '
+                      'se pueden cambiar.',
+                      style: AppTexto.secundario),
+                ),
+              if (bonosEnt.isEmpty)
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Sin bonos este mes.',
+                      style: AppTexto.cuerpo),
+                )
+              else
+                for (final b in bonosEnt) _buildFilaBono(context, b),
+              if (esDueno && !_soloLectura)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Agregar bono'),
+                    // La hoja nace con ESTE entrenador
+                    // preseleccionado (G41); el guardado
+                    // conserva la guarda N-6: un destino
+                    // liquidado no admite bonos.
+                    onPressed: () => _abrirHojaAgregarBono(context,
+                        entrenadorInicial: ent),
+                  ),
+                ),
             ],
           ),
         ],
       ),
     );
+  }
+
+
+  /// 1.41 (G41, FR-03): liquidar la nómina de [ent], a
+  /// primer nivel desde su tarjeta. El FLUJO es el de
+  /// siempre, sin tocar una coma de la fórmula ni de la
+  /// foto: resumen de pantalla → confirmación por
+  /// DESLIZADOR solo con el neto (FR-04) → recálculo
+  /// FRESCO (foto + precalc + bonos) → diálogo «La cifra
+  /// cambió» SOLO si difiere → liquidarNomina → resumen
+  /// para WhatsApp.
+  Future<void> _liquidarNomina(BuildContext context, String ent) async {
+    // N-7 (1.22): guarda anti-doble toque en la
+    // liquidación (un doble toque encolaba dos
+    // liquidaciones del mismo mes).
+    if (_operando) return;
+    _operando = true;
+    final persona = _personasAdelantos[ent]!;
+    // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
+    final pref = _prefVigente;
+    try {
+      // T22 (1.20): el resumen se calcula ANTES
+      // del diálogo: lo que el dueño ve al
+      // confirmar es exactamente la foto que
+      // viaja con la liquidación.
+      final libroLiq = _libroMes[ent];
+      final baseLiq = _clientesPagados * _tarifa;
+      final bonoLiq = ent == 'mi'
+          ? _bonoSoloAmbos()
+          : _bonoPara(ent);
+      final comisionLiq =
+          _comisionDosis[ent]?.total ?? 0;
+      final adelantosLiq = libroLiq?.adelantos ?? 0;
+      final deudaLiq = libroLiq?.deudaEntrante ?? 0;
+      final netoLiq = NominaCalc.totalVivo(
+        base: baseLiq,
+        bono: bonoLiq,
+        comision: comisionLiq,
+        adelantos: adelantosLiq,
+        deudaEntrante: deudaLiq,
+      );
+      // 1.29 (Oleada 2, FB-14): aviso honesto
+      // ANTES de confirmar el pago — si en
+      // ESTE teléfono quedan ventas de
+      // servicio de esta persona aún en cola,
+      // su comisión no está en el neto de la
+      // foto (la foto del dueño es del
+      // espejo): liquidar sin decirlo pagaba
+      // de menos en silencio. El conteo es el
+      // de la foto espejo+cola (atribuidas a
+      // ella, sin las ya espejadas).
+      var ventasSinSubir = 0;
+      final tidPersona = persona.telegramId;
+      if (tidPersona != null) {
+        try {
+          final espejoVentas = await LocalDb.instance
+              .allMirror('servicio_ventas');
+          ventasSinSubir = servicios_lib
+              .ventasEnColaDeEntrenador(
+            ops: await servicios_lib
+                .opsPendientesServicios(),
+            uuidsEspejo: {
+              for (final v in espejoVentas)
+                '${v['op_uuid'] ?? ''}',
+            },
+            telegramId: tidPersona,
+            tidSesion: AuthService().telegramId,
+          );
+        } catch (_) {}
+      }
+      if (!context.mounted) return;
+      final mensajeLiq = StringBuffer()
+        ..write('Neto a pagar: '
+            '${fmtMonto(netoLiq)} CUP.')
+        ..write('\n\nEl mes quedará marcado como '
+            'pagado y no se reescribe: los '
+            'adelantos que se registren con fecha '
+            'de este mes caerán en la nómina del '
+            'mes siguiente. ${persona.nombre} verá '
+            'el resumen y podrá confirmar que la '
+            'recibió.');
+      if (ventasSinSubir > 0) {
+        mensajeLiq.write('\n\nOjo: en ESTE teléfono '
+            'quedan $ventasSinSubir '
+            'venta${ventasSinSubir == 1 ? '' : 's'} '
+            'de ${persona.nombre} sin subir. Su '
+            'comisión entrará cuando se '
+            'sincronicen; este neto aún no la '
+            'trae.');
+      }
+      // 1.41 (G41, FR-04): la confirmación de la
+      // liquidación es el DESLIZADOR de la casa
+      // (la primitiva de dinero crítico) y su
+      // mensaje lleva SOLO el neto a pagar: el
+      // desglose vive en la tarjeta, y si el
+      // recálculo fresco difiere, el diálogo
+      // «La cifra cambió» de abajo lo enseña
+      // completo antes de liquidar.
+      final ok = await confirmarDeslizando(
+        context,
+        titulo:
+            'Liquidar nómina de ${persona.nombre}',
+        mensaje: mensajeLiq.toString(),
+        textoDeslizar: 'Desliza para liquidar',
+        textoConfirmando: 'Liquidando…',
+        icono: Icons.fact_check_rounded,
+      );
+      if (!ok) return;
+      // 1.28 (M3-A4): lo que se LIQUIDA se
+      // recalcula FRESCO tras el «Sí, pagada». El
+      // diálogo mostró la foto de pantalla (es lo
+      // que el dueño leyó), pero entre la carga
+      // de la pantalla y la confirmación pudo
+      // entrar un sync, un adelanto o un bono: la
+      // liquidación congelaba entonces una foto
+      // VIEJA como si fuera la del momento de
+      // pagar. Se rearma desde la foto compartida
+      // (con su guardia de huella) + el conteo
+      // asegurado del precálculo + los bonos por
+      // el camino con migración. Si la persona ya
+      // no está en la foto fresca, no se liquida
+      // nada y se avisa: jamás liquidar a ciegas.
+      // 1.39 (Argón M5-02): si la foto fresca no
+      // se puede armar (fallo de lectura
+      // señalado por fotoNominaMes), no se
+      // liquida a ciegas: el mismo aviso que
+      // cuando la persona ya no está en la foto.
+      final FotoNominaMes fotoF;
+      try {
+        fotoF = await fotoNominaMes(pref);
+      } catch (e) {
+        AppLog.error('nomina',
+            'liquidar_foto_fallo',
+            d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo recalcular la nómina '
+              'de ${persona.nombre}: inténtalo de nuevo',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      final personaF = fotoF.personas[ent];
+      final libroF = fotoF.libroMes[ent];
+      if (personaF == null) {
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo recalcular la nómina '
+              'de ${persona.nombre}: inténtalo de nuevo',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      final pagaronF =
+          await NominaPrecalc.instance.asegurar(pref);
+      final bonosF =
+          await leerBonosMesConMigracion(pref);
+      final bonoF = ent == 'mi'
+          ? NominaCalc.bonoSoloAmbos(bonosF)
+          : NominaCalc.bonosPara(bonosF, ent);
+      final comisionF =
+          fotoF.comisionDosis[ent]?.total ?? 0;
+      final baseF =
+          pagaronF * fotoF.tarifa.toDouble();
+      final adelantosF = libroF?.adelantos ?? 0;
+      final deudaF = libroF?.deudaEntrante ?? 0;
+      final netoF = NominaCalc.totalVivo(
+        base: baseF,
+        bono: bonoF,
+        comision: comisionF,
+        adelantos: adelantosF,
+        deudaEntrante: deudaF,
+      );
+      // 1.39 (G-A-25): si la foto fresca difiere
+      // de la cifra que el dueño confirmó, el
+      // consentimiento fue sobre OTRA cifra: se
+      // re-muestra el diálogo con la fresca y se
+      // exige una segunda confirmación antes de
+      // liquidar. Si coincide, se liquida directo.
+      if (fotoNominaDifiereDeConfirmada(
+        baseConfirmada: baseLiq,
+        bonoConfirmado: bonoLiq,
+        comisionConfirmada: comisionLiq,
+        adelantosConfirmados: adelantosLiq,
+        deudaConfirmada: deudaLiq,
+        netoConfirmado: netoLiq,
+        pagaronConfirmados: _clientesPagados,
+        baseFresca: baseF,
+        bonoFresco: bonoF,
+        comisionFresca: comisionF,
+        adelantosFrescos: adelantosF,
+        deudaFresca: deudaF,
+        netoFresco: netoF,
+        pagaronFrescos: pagaronF,
+      )) {
+        if (!context.mounted) return;
+        final ok2 = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('La cifra cambió'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment:
+                  CrossAxisAlignment.start,
+              children: [
+                Text(
+                    'Al recalcular, la nómina de '
+                    '${personaF.nombre} ya no es la '
+                    'que confirmaste '
+                    '(${fmtMonto(netoLiq)} CUP):',
+                    style: AppTexto.subtitulo),
+                const SizedBox(height: AppEspacio.sm),
+                Text('Clientes que pagaron: '
+                    '$pagaronF × '
+                    '${fmtMonto(fotoF.tarifa.toDouble())} CUP'),
+                Text('Base: ${fmtMonto(baseF)} CUP'),
+                if (bonoF > 0)
+                  Text('Bono: ${fmtMonto(bonoF)} CUP'),
+                if (comisionF > 0)
+                  Text('Comisión por dosis: '
+                      '${fmtMonto(comisionF)} CUP'),
+                if (adelantosF > 0)
+                  Text('Adelantos: '
+                      '−${fmtMonto(adelantosF)} CUP'),
+                if (deudaF > 0)
+                  Text('Deuda del mes anterior: '
+                      '−${fmtMonto(deudaF)} CUP'),
+                const Divider(),
+                Text('Neto a pagar: '
+                    '${fmtMonto(netoF)} CUP',
+                    style: AppTexto.subtitulo),
+                const SizedBox(height: AppEspacio.sm),
+                const Text(
+                    '¿Liquidar con esta cifra nueva?'),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(ctx).pop(false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.of(ctx).pop(true),
+                child: const Text('Sí, liquidar'),
+              ),
+            ],
+          ),
+        );
+        if (ok2 != true) return;
+      }
+      await AdelantosService.instance.liquidarNomina(
+        mes: pref,
+        entrenadorId: personaF.id,
+        entrenadorNombre: personaF.nombre,
+        entrenadorTelegramId: personaF.telegramId,
+        tarifaPorCliente: fotoF.tarifa.toDouble(),
+        neto: netoF,
+        base: baseF,
+        bonos: bonoF,
+        comisiones: comisionF,
+        adelantos: adelantosF,
+        deudaEntrante: deudaF,
+      );
+      // 1.39 (G-A-26): liquidarNomina solo
+      // ENCOLA la op (el push va en segundo
+      // plano, sin await): el respaldo real de
+      // la liquidación en este instante es «en
+      // cola», y el diálogo de abajo se rotula
+      // con ese estado, no como hecho del
+      // servidor.
+      final estadoLiq = await AdelantosService
+          .instance
+          .estadoLiquidacionNomina(pref, personaF.id);
+      final liqPendienteSync = estadoLiq ==
+          EstadoLiquidacionNomina.pendienteSync;
+      if (mounted) {
+        // 1.28 (M3-B1): el resumen LISTO PARA
+        // ENVIAR, armado con las cifras FRESCAS
+        // que se acaban de liquidar (las mismas
+        // que entraron en liquidarNomina): el
+        // dueño lo comparte al entrenador sin
+        // reescribir ni una cifra. La deuda
+        // saliente se deriva de esas mismas
+        // cifras (el exceso de adelantos + deuda
+        // sobre el bruto, la semántica del libro).
+        final brutoF = baseF + bonoF + comisionF;
+        final deudaSalienteF =
+            (adelantosF + deudaF) > brutoF
+                ? (adelantosF + deudaF) - brutoF
+                : 0.0;
+        final textoResumen = textoResumenNominaWhatsApp(
+          nombre: personaF.nombre,
+          mesEtiqueta:
+              '${_nombreMes(int.parse(pref.substring(5, 7)))} '
+              'de ${pref.substring(0, 4)}',
+          clientesPagados: pagaronF,
+          tarifa: fotoF.tarifa.toDouble(),
+          base: baseF,
+          bono: bonoF,
+          comision: comisionF,
+          adelantos: adelantosF,
+          deudaEntrante: deudaF,
+          deudaSaliente: deudaSalienteF,
+          neto: netoF,
+        );
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            // 1.39 (G-A-26): con la op aún en
+            // cola, el título dice el estado
+            // local real; «Nómina pagada ✓»
+            // solo si ya consta aplicada o
+            // espejada al abrir el diálogo.
+            title: Text(liqPendienteSync
+                ? 'Marcada como pagada · se sincronizará'
+                : 'Nómina pagada ✓'),
+            content: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment:
+                    CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (liqPendienteSync) ...[
+                    const Text(
+                        'La liquidación quedó marcada '
+                        'en este teléfono: se '
+                        'sincronizará en cuanto haya '
+                        'conexión y aún no consta '
+                        'aplicada en el servidor.'),
+                    const SizedBox(
+                        height: AppEspacio.sm),
+                  ],
+                  SelectableText(textoResumen),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(ctx).pop(),
+                child: const Text('Cerrar'),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.share_rounded,
+                    size: 18),
+                label: const Text('Compartir resumen'),
+                onPressed: () =>
+                    Share.share(textoResumen),
+              ),
+            ],
+          ),
+        );
+        if (mounted) _cargar();
+      }
+    } finally {
+      _operando = false;
+    }
   }
 
   Widget _filaAdelanto(BuildContext context, Map<String, dynamic> e,
@@ -2762,7 +2713,12 @@ class HojaAgregarBono extends StatefulWidget {
     required String nota,
   }) alGuardar;
 
-  const HojaAgregarBono({super.key, required this.alGuardar});
+  /// 1.41 (G41): destino preseleccionado al abrir la
+  /// hoja ('duany'/'gabriel'/'ambos'); sin él, «Ambos».
+  final String? entrenadorInicial;
+
+  const HojaAgregarBono(
+      {super.key, required this.alGuardar, this.entrenadorInicial});
 
   @override
   State<HojaAgregarBono> createState() => _HojaAgregarBonoState();
@@ -2771,7 +2727,8 @@ class HojaAgregarBono extends StatefulWidget {
 class _HojaAgregarBonoState extends State<HojaAgregarBono> {
   final _montoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
-  String _entrenador = 'ambos'; // 'duany', 'gabriel', 'ambos'
+  late String _entrenador =
+      widget.entrenadorInicial ?? 'ambos'; // 'duany', 'gabriel', 'ambos'
   bool _guardando = false;
 
   @override
