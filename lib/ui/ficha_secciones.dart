@@ -78,30 +78,45 @@ Widget shuttleHeroAvatar(
 }
 
 /// Diseño Bloque 2 Paso 2 (B1): la cabecera de la ficha.
-/// 1.35 (UX-04) la compuso como CREDENCIAL: una banda
-/// superior de ancho completo (la foto, o el logo del
-/// gym sin foto desde 1.37/137-16) con el nombre y la
-/// insignia sobre el velo grafito del pie.
-/// 1.38 (G11, campo 2026-11-20): Jc cazó que los datos
-/// del cliente «siguen sin verse bien» sobre esa banda —
-/// el nombre se pintaba SOBRE el logo centrado y la
-/// cabecera se comía ~230 dp del alto útil. La cabecera
-/// pasa a ser una FILA DE IDENTIDAD sobre la superficie
-/// limpia de la tarjeta: avatar circular en miniatura
-/// (la foto; sin foto, el logo del gym como miniatura
-/// discreta, ya no un fondo gigante), nombre e insignia
-/// al lado con el contraste del tema, el botón de foto
-/// junto a la insignia y la tira de datos clave debajo,
-/// legible en reposo. Se conserva TODO lo que la
-/// cabecera hacía: el Hero de la foto, el toque para
-/// verla en grande, la insignia con sus textos exactos,
+/// 1.35 (UX-04) la compuso como CREDENCIAL y 1.38 (G11)
+/// la pasó a FILA DE IDENTIDAD sobre la superficie
+/// limpia de la tarjeta (avatar circular en miniatura,
+/// nombre e insignia al lado, botón de foto junto a la
+/// insignia y tira de datos clave debajo).
+/// 1.41 (G41-FICHA, adjudicación de la auditoría de la
+/// cabecera — ficha_cabecera/ADJUDICACION_FICHA.md): la
+/// cabecera pasa a una retícula de DOS RIELES FIJOS
+/// (izquierdo x=12, derecho x=ancho−12) y tres pisos:
+/// (1) identidad — avatar de 80 (la foto, o las
+/// INICIALES del nombre con el respaldo de AvatarCliente:
+/// muere el logo rectangular recortado al círculo),
+/// nombre, fila de sellos con el BadgeEstado ÚNICO que
+/// lleva los días dentro («AL DÍA · N DÍAS», «VENCE EN
+/// N DÍA(S)», «VENCE HOY», «VENCIDO N DÍA(S)»,
+/// «CONGELADO», «SIN PAGOS», «CUENTA A LA CASA» en
+/// dorado real #D9A441) y la micro-etiqueta neutra
+/// «MENOR» si aplica; el botón de foto es SOLO ICONO
+/// 48×48 arriba a la derecha (muere el botón con texto,
+/// su FittedBox y su altura rígida en el Wrap, que
+/// partía la fila y disparaba el alto). (2) Operativa —
+/// dos anclas con las baselines compartidas: a la
+/// izquierda la vigencia («Pagado hasta»/«Venció el» +
+/// fecha tabular que nunca envuelve) y a la derecha el
+/// teléfono TOCABLE (abre WhatsApp; si el número no es
+/// válido para wa.me, la etiqueta dice «Teléfono» y el
+/// toque llama — matiz M2: el sello siempre dice la
+/// verdad). Sin tercios: lo que falta no nace y lo que
+/// queda no se mueve de su riel. (3) La barra del
+/// período, ÚNICA y de 4 dp en todos los estados (la
+/// segunda barra, la de 8 dp de Información, muere con
+/// las filas repetidas de esa tarjeta). El estado de
+/// subida de la foto SALE del avatar: vive en el marco,
+/// como AvisoFotoFicha bajo la cabecera (la ficha lo
+/// monta). Se conserva lo demás que la cabecera hacía:
+/// el Hero de la foto, el toque para verla en grande,
 /// el botón de foto con sus tres estados (sin permiso
-/// con candado, en curso con indicador) y el progreso
-/// del período como barra al pie de la tarjeta, con la
-/// misma animación y el mismo color de estado (gris en
-/// pausa). La forma plegada al bajar, las pestañas y el
-/// orden de secciones no cambian (viven en la ficha, no
-/// aquí).
+/// con candado, en curso con indicador) y la animación
+/// de la barra con su color de estado (gris en pausa).
 class CabeceraFicha extends StatelessWidget {
   final String nombre;
   final File? foto;
@@ -158,21 +173,28 @@ class CabeceraFicha extends StatelessWidget {
   /// 1.36 FICHA (136-191): el teléfono ya formateado para
   /// la tira de la credencial (la información general —
   /// el contacto — sube a la zona de la credencial). Null
-  /// = sin teléfono válido: la celda no se pinta.
+  /// = sin teléfono: el ancla derecha no nace y la
+  /// vigencia no se mueve de su riel izquierdo.
   final String? telefonoTexto;
 
-  /// FOTO-IMPL-4: estado de confirmación de la foto en el
-  /// servidor ('en_cola', 'subiendo', 'confirmando',
-  /// 'error'), proyectado por la ficha desde fotos_cola +
-  /// ops_queue. Mientras no es null, una etiqueta compacta
-  /// sobre la foto dice la verdad intermedia; SOLO
-  /// desaparece cuando el servidor confirma (null =
-  /// confirmada o sin foto en la cola).
-  final String? estadoFoto;
+  /// 1.41 (G41-FICHA, matiz M2): el teléfono es válido
+  /// para wa.me — el ancla derecha se etiqueta «WhatsApp»
+  /// y su toque lo abre. Si no lo es, la etiqueta dice
+  /// «Teléfono» y el toque llama: el sello siempre dice
+  /// la verdad.
+  final bool telefonoEsWa;
 
-  /// FOTO-IMPL-4: reintento de la foto en error (la
-  /// etiqueta «Error · Reintentar» es tocable si viene).
-  final VoidCallback? onReintentarFoto;
+  /// 1.41 (G41-FICHA): el toque del ancla del teléfono
+  /// (WhatsApp o llamada, según [telefonoEsWa] — lo
+  /// resuelve la ficha). Null = el ancla no es tocable.
+  final VoidCallback? onTelefonoTap;
+
+  /// 1.41 (G41-FICHA): el cliente es menor de edad (la
+  /// ficha lo deriva del carnet con esMenor): la fila de
+  /// sellos lleva la micro-etiqueta neutra «MENOR». Sin
+  /// cifra de tarifa en cabecera (matiz M3: vive en el
+  /// flujo de cobro).
+  final bool esMenor;
 
   const CabeceraFicha(
       {super.key,
@@ -191,78 +213,157 @@ class CabeceraFicha extends StatelessWidget {
       this.periodoPausado = false,
       this.pagadoHastaTexto,
       this.telefonoTexto,
-      this.estadoFoto,
-      this.onReintentarFoto});
+      this.telefonoEsWa = true,
+      this.onTelefonoTap,
+      this.esMenor = false});
 
-  /// La insignia de estado, con los textos de siempre.
+  /// 1.41 (G41-FICHA): el dorado real de la Casa,
+  /// #D9A441 — el color de identidad del chip (tinte,
+  /// borde e icono), distinto del ámbar de «por vencer»
+  /// (N1 de la auditoría: dos significados opuestos no
+  /// comparten tinte).
+  static const Color _doradoCasa = Color(0xFFD9A441);
+
+  /// La insignia de estado: el sello ÚNICO de la ficha,
+  /// con los días DENTRO y un solo vocabulario (1.41,
+  /// G41-FICHA): «AL DÍA · N DÍAS», «VENCE EN N DÍA(S)»,
+  /// «VENCE HOY», «VENCIDO N DÍA(S)», «CONGELADO»,
+  /// «SIN PAGOS», «CUENTA A LA CASA». Singular/plural
+  /// correctos siempre (N3) y sin contradicción en el
+  /// día cero (N6: el sello de «vence hoy» es el ámbar
+  /// de por vencer, y la fila en llano que decía «Al
+  /// día · vence hoy» muere con las repeticiones de
+  /// Información). Los textos NO salen de
+  /// BadgeEstado.desdeDias: aquel molde sirve a las
+  /// filas de lista (con su fecha GC-03) y no lleva los
+  /// días en «AL DÍA»; el vocabulario único es el de
+  /// ESTA cabecera y su forma plegada.
+  /// El sello de estado sin Casa: estado y texto del
+  /// vocabulario único. Lo comparten la insignia y la
+  /// semántica de la barra del período — una sola fuente
+  /// para que la ficha no vuelva a decir el mismo estado
+  /// de dos formas (FC-11). Yunque de cambios 1.31 (M1):
+  /// `congelado` aquí es la fusión que pasa la ficha
+  /// (congelado viejo O pausa nueva en curso).
+  ({EstadoMembresia estado, String texto}) get _selloDias {
+    if (congelado) {
+      return (estado: EstadoMembresia.congelado, texto: 'CONGELADO');
+    }
+    final d = dias;
+    if (d == null) {
+      return (estado: EstadoMembresia.sinPagos, texto: 'SIN PAGOS');
+    }
+    if (d < 0) {
+      return (
+        estado: EstadoMembresia.vencido,
+        texto: 'VENCIDO ${-d} DÍA${-d == 1 ? '' : 'S'}'
+      );
+    }
+    if (d == 0) {
+      return (estado: EstadoMembresia.porVencer, texto: 'VENCE HOY');
+    }
+    if (d <= 7) {
+      return (
+        estado: EstadoMembresia.porVencer,
+        texto: 'VENCE EN $d DÍA${d == 1 ? '' : 'S'}'
+      );
+    }
+    return (estado: EstadoMembresia.alDia, texto: 'AL DÍA · $d DÍAS');
+  }
+
   Widget _insignia(BuildContext context) {
     // Argón Clientes #3: con Casa manda el chip dorado;
-    // la insignia de días no se pinta. Yunque de cambios
-    // 1.31 (M1): `congelado` aquí es la fusión que pasa
-    // la ficha (congelado viejo O pausa nueva en curso):
-    // la insignia sigue diciendo «CONGELADO».
-    if (!esCasa && congelado) {
-      return const BadgeEstado(
-          estado: EstadoMembresia.congelado, texto: 'CONGELADO');
+    // la insignia de días no se pinta.
+    if (!esCasa) {
+      final s = _selloDias;
+      return BadgeEstado(estado: s.estado, texto: s.texto);
     }
-    if (!esCasa && dias == null) {
-      return const BadgeEstado(
-          estado: EstadoMembresia.sinPagos, texto: 'SIN PAGOS');
-    }
-    if (!esCasa) return BadgeEstado.desdeDias(dias!);
-    // Casa en dorado. ARGON-FICHA-COMP (G11): el TEXTO
-    // va por el rol de texto de la casa (alertaTexto:
-    // ámbar oscuro en claro, brillante en oscuro) — el
-    // brillante #F59E0B sobre su propio tinte en Modo
-    // Sol daba ≈1,8:1, ilegible; el tinte y el borde
-    // (relleno/gráfico) conservan el ámbar.
+    // Casa en dorado real #D9A441 (1.41, G41-FICHA —
+    // N1): el tinte, el borde y el icono llevan el
+    // dorado; el TEXTO va en #D9A441 sobre oscuro y en
+    // el token de texto de la Casa (casaTexto) sobre
+    // claro, porque #D9A441 como texto sobre su propio
+    // tinte en Modo Sol da ≈2:1, ilegible (la lección de
+    // ARGON-FICHA-COMP se conserva; lo que cambia es el
+    // color de identidad, que ya no es el ámbar de
+    // «por vencer»).
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    final frente = oscuro ? _doradoCasa : AppColores.casaTexto;
     return Container(
-      // 1.38 (integración): el acolchado horizontal baja a
-      // sm — en la columna de identidad de G11 (240 dp a
-      // 360 de pantalla) el chip con md desbordaba 7,8 px
-      // con la etiqueta en w700 (cazado por fase4_ux04 al
-      // integrar; en la banda ancha de la 1.37 cabía).
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.sm, vertical: 5),
       decoration: BoxDecoration(
-        color: AppColores.alerta.withValues(alpha: 0.18),
+        color: _doradoCasa.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(AppRadio.circular),
-        border: Border.all(
-            color: AppColores.alerta.withValues(alpha: 0.75)),
+        border: Border.all(color: _doradoCasa.withValues(alpha: 0.75)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.home_rounded,
-              size: 15, color: AppColores.alertaTexto(context)),
+          Icon(Icons.home_rounded, size: 15, color: frente),
           const SizedBox(width: 8),
           // Con la escala de fuente al máximo la etiqueta
-          // se elide antes que desbordar la fila (integración)
-          // y su color es el rol de texto de la casa
-          // (ARGON-FICHA-COMP: alertaTexto, legible AA).
+          // se elide antes que desbordar la fila.
           Flexible(
-            child: Text('Cuenta a la Casa',
+            child: Text('CUENTA A LA CASA',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTexto.etiqueta.copyWith(
-                    color: AppColores.alertaTexto(context),
-                    fontWeight: FontWeight.w700)),
+                    color: frente, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
     );
   }
 
+  /// 1.41 (G41-FICHA): la micro-etiqueta neutra «MENOR»
+  /// junto al sello — la única señal de la condición en
+  /// la cabecera (FC-13), sin cifra de tarifa (M3).
+  Widget _etiquetaMenor(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.sm, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColores.superficie(context),
+        borderRadius: BorderRadius.circular(AppRadio.circular),
+        border: Border.all(color: AppColores.borde(context)),
+      ),
+      child: Text('MENOR',
+          style: AppTexto.metadato.copyWith(
+              color: AppColores.textoSecundario(context),
+              fontWeight: FontWeight.w700)),
+    );
+  }
+
+  /// Las iniciales del nombre, con la misma regla de
+  /// AvatarCliente (primera y última palabra).
+  String get _iniciales {
+    final partes =
+        nombre.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
+    if (partes.isEmpty) return '?';
+    var ini = partes.first[0].toUpperCase();
+    if (partes.length > 1) ini += partes.last[0].toUpperCase();
+    return ini;
+  }
+
   /// El avatar de la identidad (1.38, G11): la foto del
   /// cliente como miniatura circular de 80 dp con el
-  /// anillo del color de estado; sin foto, el logo del
-  /// gym como miniatura sobre grafito — el respaldo
-  /// discreto de la casa (137-16: el logo, no el rayo ni
-  /// las iniciales), ya no un fondo gigante tras el
-  /// texto. Con foto, el toque la ve en grande y el Hero
-  /// vuela desde el avatar de la lista (mismo proveedor
-  /// acotado a 720 que el origen: el vuelo no
-  /// re-decodifica).
+  /// anillo del color de estado. Con foto, el toque la
+  /// ve en grande y el Hero vuela desde el avatar de la
+  /// lista (mismo proveedor acotado a 720 que el origen:
+  /// el vuelo no re-decodifica).
+  /// 1.41 (G41-FICHA): sin foto, el respaldo son las
+  /// INICIALES sobre naranja suave — el respaldo de
+  /// AvatarCliente, el mismo en desplegada, plegada,
+  /// lista y protegida; muere el logo rectangular
+  /// recortado con cover al círculo, que cortaba el
+  /// wordmark (FC-07). AvatarCliente no tiene talla de
+  /// 80 dp (s=32, m=44, l=56, xl=160): la cabecera
+  /// conserva su marco de 80 con su Hero y adopta el
+  /// respaldo visual de AvatarCliente, no el widget.
+  /// El estado de subida de la foto ya NO vive aquí:
+  /// sale del avatar al marco (AvisoFotoFicha, bajo la
+  /// cabecera — la ficha lo monta).
   Widget _avatar(BuildContext context) {
     const double d = 80;
     final Widget imagen = foto != null
@@ -271,19 +372,16 @@ class CabeceraFicha extends StatelessWidget {
             width: d,
             height: d,
             fit: BoxFit.cover)
-        : Image.asset('assets/logo.jpg',
+        : Container(
             width: d,
             height: d,
-            fit: BoxFit.cover,
-            // Como en el login (1.36 H-C1): si el logo
-            // faltara, un rayo de marca sobre grafito, no
-            // un error crudo.
-            errorBuilder: (_, __, ___) => Container(
-                width: d,
-                height: d,
-                color: AppColores.grafitoTactico,
-                child: const Icon(Icons.bolt_rounded,
-                    size: 40, color: AppColores.naranja)));
+            color: AppColores.naranja.withValues(alpha: 0.15),
+            alignment: Alignment.center,
+            child: Text(_iniciales,
+                style: AppTexto.displayPequeno.copyWith(
+                    color: AppColores.naranja,
+                    fontWeight: FontWeight.bold)),
+          );
     final Widget redondo = Container(
       width: d + 4,
       height: d + 4,
@@ -302,63 +400,24 @@ class CabeceraFicha extends StatelessWidget {
             placeholderBuilder: placeholderHeroCredencial,
             child: redondo,
           );
-    // FOTO-IMPL-4: la etiqueta compacta de confirmación va
-    // SOBRE la foto, al pie del avatar, y solo desaparece
-    // cuando el servidor confirma (estadoFoto == null).
-    Widget conEtiqueta = conHero;
-    if (foto != null && estadoFoto != null) {
-      final esError = estadoFoto == 'error';
-      final texto = esError
-          ? 'Error · Reintentar'
-          : estadoFoto == 'subiendo'
-              ? 'Subiendo…'
-              : estadoFoto == 'confirmando'
-                  ? 'Confirmando…'
-                  : 'En cola';
-      final chip = Container(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppEspacio.sm, vertical: 2),
-        decoration: BoxDecoration(
-          color: esError
-              ? AppColores.error
-              : AppColores.grafitoTactico.withValues(alpha: 0.78),
-          borderRadius: BorderRadius.circular(AppRadio.circular),
-        ),
-        child: Text(texto,
-            style: AppTexto.metadato.copyWith(
-                color: AppColores.textoSobreOscuro,
-                fontWeight: FontWeight.w600),
-            maxLines: 1),
-      );
-      conEtiqueta = Stack(
-        alignment: Alignment.bottomCenter,
-        clipBehavior: Clip.none,
-        children: [
-          conHero,
-          Positioned(
-            bottom: -6,
-            child: esError && onReintentarFoto != null
-                ? GestureDetector(
-                    onTap: onReintentarFoto, child: chip)
-                : chip,
-          ),
-        ],
-      );
-    }
-    if (foto == null) return conEtiqueta;
+    if (foto == null) return conHero;
     // 1.36 H-C1 (136-505): la foto ampliable se anuncia
     // como botón «Ver foto».
     return Semantics(
       button: true,
       label: 'Ver foto',
-      child: GestureDetector(onTap: onFotoTap, child: conEtiqueta),
+      child: GestureDetector(onTap: onFotoTap, child: conHero),
     );
   }
 
-  /// El botón de la foto, como pastilla junto a la
-  /// insignia: mismo texto («Añadir foto» / «Cambiar
-  /// foto»), mismo candado sin permiso y mismo
-  /// indicador en curso.
+  /// El botón de la foto: SOLO ICONO, 48×48, arriba a
+  /// la derecha de la identidad (1.41, G41-FICHA — N2:
+  /// mueren el texto, su FittedBox y la altura rígida
+  /// que partía la fila del Wrap). Mismos tres estados
+  /// de siempre: cámara (o candado sin permiso) y el
+  /// indicador en curso; la palabra vive en el tooltip
+  /// («Añadir foto» / «Cambiar foto» / el porqué del
+  /// candado, 136-504).
   Widget _botonFoto(BuildContext context) {
     // 1.39 (GC-14): en tema oscuro la pastilla de grafito
     // fijo al 62 % se fundía con la tarjeta y el botón
@@ -379,96 +438,95 @@ class CabeceraFicha extends StatelessWidget {
         onTap: (puedeCambiarFoto && !fotoOcupada)
             ? onCambiarFoto
             : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppEspacio.md),
-          child: SizedBox(
-            // 1.36 FICHA (136-228): objetivo táctil de
-            // 48 dp, el mínimo que la propia ficha impone
-            // a sus pestañas.
-            height: 48,
-            child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (fotoOcupada)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColores.textoSobreOscuro),
-                )
-              else
-                Icon(
+        child: SizedBox(
+          // El suelo táctil de la casa: 48×48 exactos.
+          width: 48,
+          height: 48,
+          child: Center(
+            child: fotoOcupada
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColores.textoSobreOscuro),
+                  )
+                : Icon(
                     puedeCambiarFoto
                         ? Icons.photo_camera_rounded
                         : Icons.lock_rounded,
-                    size: 18,
+                    size: 20,
                     color: AppColores.textoSobreOscuro),
-              const SizedBox(width: 8),
-              // 1.38 (integración): a escala de fuente 2× la
-              // etiqueta no cabe en la columna de identidad
-              // de G11 y la fila desbordaba (104 px, cazado
-              // por fase4_ux04 al integrar): la etiqueta se
-              // encoge (scaleDown, el patrón de G14) antes
-              // que romper la fila.
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                      foto == null ? 'Añadir foto' : 'Cambiar foto',
-                      maxLines: 1,
-                      softWrap: false,
-                      style: AppTexto.etiqueta.copyWith(
-                          color: AppColores.textoSobreOscuro,
-                          fontWeight: FontWeight.w600)),
-                ),
-              ),
-            ],
-            ),
           ),
         ),
       ),
     );
-    // 1.36 H-C1 (136-504): sin permiso, el botón
-    // deshabilitado lo EXPLICA con su tooltip.
-    if (!puedeCambiarFoto) {
-      return Tooltip(
-        message: 'Sin permiso para cambiar la foto',
-        child: boton,
-      );
-    }
-    return boton;
+    return Tooltip(
+      message: !puedeCambiarFoto
+          ? 'Sin permiso para cambiar la foto'
+          : foto == null
+              ? 'Añadir foto'
+              : 'Cambiar foto',
+      child: boton,
+    );
   }
 
-  /// Una celda de la tira de datos clave.
-  Widget _datoTira(BuildContext context, String etiqueta, String valor) {
+  /// Una ancla del piso operativo: etiqueta en metadato
+  /// y valor en cuerpo w700 con cifras tabulares (N5),
+  /// a UNA línea — el valor nunca envuelve (la fecha de
+  /// la adjudicación: «nunca envuelve»; si un día no
+  /// cupiera, elide antes que partir la retícula).
+  Widget _ancla(BuildContext context,
+      {required String etiqueta,
+      required String valor,
+      bool derecha = false}) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment:
+          derecha ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text(etiqueta,
             style: AppTexto.metadato.copyWith(
                 color: AppColores.textoSecundario(context))),
         const SizedBox(height: 2),
-        // 1.36 (136-307/317): el dato de la tira (p. ej. la
-        // fecha de «Pagado hasta») no se elide: crece.
         Text(valor,
-            style: AppTexto.cuerpo
-                .copyWith(fontWeight: FontWeight.w700),
-            maxLines: 2),
+            style: AppTexto.conTabulares(AppTexto.cuerpo
+                .copyWith(fontWeight: FontWeight.w700)),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis),
       ],
     );
   }
 
-  String get _diasTexto {
-    if (esCasa) return 'Sin vencimiento';
-    if (congelado) return 'En congelación';
-    final d = dias;
-    if (d == null) return 'Sin pagos';
-    if (d == 0) return 'Vence hoy';
-    if (d > 0) return d == 1 ? 'Queda 1 día' : 'Quedan $d días';
-    return d == -1 ? 'Vencido hace 1 día' : 'Vencido hace ${-d} días';
+  /// El ancla derecha: el teléfono TOCABLE (1.41,
+  /// G41-FICHA — deja de ser el señuelo muerto de la
+  /// tira, FC/A.7). La etiqueta dice la verdad del
+  /// destino (M2): «WhatsApp» si el número vale para
+  /// wa.me; «Teléfono» (y el toque llama) si no.
+  Widget _anclaTelefono(BuildContext context) {
+    final ancla = _ancla(context,
+        etiqueta: telefonoEsWa ? 'WhatsApp' : 'Teléfono',
+        valor: telefonoTexto!,
+        derecha: true);
+    if (onTelefonoTap == null) return ancla;
+    return Semantics(
+      button: true,
+      label: telefonoEsWa ? 'Abrir WhatsApp' : 'Llamar por teléfono',
+      child: InkWell(
+        onTap: onTelefonoTap,
+        borderRadius: BorderRadius.circular(AppRadio.sm),
+        child: ConstrainedBox(
+          // Suelo táctil de 48 también en el ancla.
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(
+            alignment: Alignment.centerRight,
+            widthFactor: 1,
+            child: ancla,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -484,19 +542,18 @@ class CabeceraFicha extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // La fila de identidad (1.38, G11): avatar en
-          // miniatura a la izquierda; nombre e insignia
-          // sobre la superficie limpia de la tarjeta, con
-          // el contraste del tema; el botón de foto junto
-          // a la insignia. Sin banda ni velo: ningún texto
-          // se pinta sobre imagen ocupada y la fila mide
-          // lo que mide su contenido (con la escala de
-          // fuente crece en vez de recortar).
+          // Piso 1 · Identidad (1.41, G41-FICHA): avatar
+          // en el riel izquierdo; nombre y fila de sellos
+          // en la columna; el botón de foto solo-icono
+          // arriba a la derecha, en el riel derecho. La
+          // fila ya no envuelve: el botón no puede bajar
+          // a una segunda línea (FC-03) y el alto queda
+          // en dos geometrías (nombre de 1 o 2 líneas).
           Padding(
             padding: const EdgeInsets.fromLTRB(AppEspacio.md,
                 AppEspacio.md, AppEspacio.md, 0),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _avatar(context),
                 const SizedBox(width: AppEspacio.md),
@@ -511,10 +568,10 @@ class CabeceraFicha extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis),
                       const SizedBox(height: AppEspacio.sm),
-                      // Insignia y botón de foto en una
-                      // fila que envuelve: a escala grande
-                      // el botón baja bajo la insignia en
-                      // vez de desbordar la fila.
+                      // La fila de sellos: el BadgeEstado
+                      // único y, si aplica, la micro-
+                      // etiqueta MENOR. Envuelve solo si
+                      // la escala de fuente lo exige.
                       Wrap(
                         spacing: AppEspacio.sm,
                         runSpacing: AppEspacio.xs,
@@ -522,50 +579,55 @@ class CabeceraFicha extends StatelessWidget {
                             WrapCrossAlignment.center,
                         children: [
                           _insignia(context),
-                          _botonFoto(context),
+                          if (esMenor) _etiquetaMenor(context),
                         ],
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(width: AppEspacio.sm),
+                _botonFoto(context),
               ],
             ),
           ),
-          // La tira de datos clave bajo la identidad.
+          // Piso 2 · Operativa: dos anclas con las
+          // baselines compartidas (ambas columnas nacen
+          // en la misma línea de etiqueta). Izquierda, la
+          // vigencia en su riel; derecha, el teléfono
+          // tocable en el suyo. Sin tercios (FC-01/02):
+          // lo que falta no nace y lo que queda no se
+          // mueve — sin teléfono, la vigencia sigue en el
+          // riel izquierdo con su mismo ancho.
           Padding(
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.md, vertical: AppEspacio.sm),
             child: Row(
-              // ARGON-FICHA-COMP (G11): alineadas
-              // arriba — si un valor envuelve a dos
-              // líneas («Vencido hace 14 días»), las
-              // etiquetas de las demás celdas no se
-              // desplazan al centro.
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                    child: _datoTira(context, 'Pagado hasta',
-                        pagadoHastaTexto ?? '—')),
-                Expanded(
-                    child: _datoTira(
-                        context, 'Días que quedan', _diasTexto)),
-                if (telefonoTexto != null)
-                  Expanded(
-                      child: _datoTira(
-                          context, 'Teléfono', telefonoTexto!)),
+                  child: _ancla(context,
+                      etiqueta: (!esCasa &&
+                              dias != null &&
+                              dias! < 0)
+                          ? 'Venció el'
+                          : 'Pagado hasta',
+                      valor: pagadoHastaTexto ?? '—'),
+                ),
+                if (telefonoTexto != null) ...[
+                  const SizedBox(width: AppEspacio.md),
+                  _anclaTelefono(context),
+                ],
               ],
             ),
           ),
-          // El progreso del período, al pie de la tarjeta
-          // (hereda el anillo): animado hasta su valor,
-          // como el anillo al volver de un cobro. Sin
-          // período, la línea plana del color de estado
-          // (el viejo anillo plano). Hasta la 1.37.1
-          // cerraba la banda de la credencial; con la
-          // fila de identidad (1.38, G11) cierra la
-          // tarjeta, con la misma animación y semántica.
+          // Piso 3 · La barra del período, al pie de la
+          // tarjeta: ÚNICA (la de Información muere) y de
+          // 4 dp en todos los estados (FC-09: la línea
+          // plana sin período también mide 4). Animada
+          // hasta su valor, como el anillo al volver de
+          // un cobro, con la misma semántica.
           fraccionPeriodo == null
-              ? Container(height: 3, color: colorMarco)
+              ? Container(height: 4, color: colorMarco)
               : TweenAnimationBuilder<double>(
                   duration: AppMovimiento.larga,
                   curve: AppMovimiento.curvaSuave,
@@ -576,9 +638,10 @@ class CabeceraFicha extends StatelessWidget {
                     child: LinearProgressIndicator(
                       // 1.36 H-C1 (136-506): la barra
                       // comunica su estado al lector de
-                      // pantalla.
+                      // pantalla — con el texto del sello
+                      // único (esCasa: el del chip dorado).
                       semanticsLabel:
-                          'Progreso del período: $_diasTexto',
+                          'Progreso del período: ${esCasa ? 'CUENTA A LA CASA' : _selloDias.texto}',
                       semanticsValue:
                           '${(valor * 100).round()}%',
                       value: valor,
@@ -591,6 +654,96 @@ class CabeceraFicha extends StatelessWidget {
                     ),
                   ),
                 ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 1.41 (G41-FICHA): el estado de subida de la foto de
+/// gestión, EN EL MARCO de la ficha — ya no sobre el
+/// avatar (donde el chip de error medía ~21 dp, bajo el
+/// suelo táctil: N4). La ficha lo monta bajo la cabecera
+/// mientras la foto no está confirmada en el servidor
+/// (estado proyectado desde fotos_cola + ops_queue:
+/// 'en_cola', 'subiendo', 'confirmando', 'error'; null
+/// en la ficha = confirmada o sin foto en la cola, y el
+/// aviso no nace). En error es un aviso compacto de
+/// 48 dp con su reintento; en curso, una línea discreta
+/// de una sola fila — la sync se dice una vez y en el
+/// marco, nunca una tarjeta sobre el contenido.
+class AvisoFotoFicha extends StatelessWidget {
+  final String estado;
+  final VoidCallback? onReintentar;
+
+  const AvisoFotoFicha({super.key, required this.estado, this.onReintentar});
+
+  @override
+  Widget build(BuildContext context) {
+    if (estado == 'error') {
+      return Material(
+        color: AppColores.error.withValues(alpha: 0.10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadio.md),
+          side: BorderSide(
+              color: AppColores.error.withValues(alpha: 0.45)),
+        ),
+        child: InkWell(
+          onTap: onReintentar,
+          borderRadius: BorderRadius.circular(AppRadio.md),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.md),
+              child: Row(
+                children: [
+                  Icon(Icons.cloud_off_rounded,
+                      size: 18, color: AppColores.errorTexto(context)),
+                  const SizedBox(width: AppEspacio.sm),
+                  Expanded(
+                    child: Text('La foto no se pudo subir',
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  if (onReintentar != null)
+                    Text('Reintentar',
+                        style: AppTexto.metadato.copyWith(
+                            color: AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final texto = estado == 'subiendo'
+        ? 'Subiendo la foto…'
+        : estado == 'confirmando'
+            ? 'Confirmando la foto…'
+            : 'Foto en cola de subida';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppEspacio.xs),
+      child: Row(
+        children: [
+          Icon(
+              estado == 'subiendo'
+                  ? Icons.cloud_upload_rounded
+                  : Icons.schedule_rounded,
+              size: 16,
+              color: AppColores.textoSecundario(context)),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(
+            child: Text(texto,
+                style: AppTexto.metadato.copyWith(
+                    color: AppColores.textoSecundario(context)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+          ),
         ],
       ),
     );
@@ -654,256 +807,16 @@ class FilaInfoFicha extends StatelessWidget {
   }
 }
 
-class BarraMesFicha extends StatelessWidget {
-  /// Fecha (cruda) del primer pago del período; null si
-  /// no hay pagos.
-  final String? fechaInicioRaw;
-
-  /// pagado_hasta crudo del cliente.
-  final String? pagadoHastaRaw;
-
-  /// 1.25 T13: membresía congelada — la barra se pinta en
-  /// pausa (gris) y el texto lo explica: el vencimiento no
-  /// está corriendo.
-  final bool pausada;
-
-  const BarraMesFicha(
-      {super.key,
-      this.fechaInicioRaw,
-      this.pagadoHastaRaw,
-      this.pausada = false});
-
-  @override
-  Widget build(BuildContext context) {
-    // 1.25 T53: el cálculo vive en progresoPeriodoFicha
-    // (lo comparten la barra, el anillo del avatar y la
-    // línea de texto de la ficha).
-    final prog = progresoPeriodoFicha(
-        fechaInicioRaw: fechaInicioRaw,
-        pagadoHastaRaw: pagadoHastaRaw);
-    if (prog == null) {
-      return const SizedBox.shrink();
-    }
-    final frac = prog.frac;
-    final diasRest = prog.diasRest;
-    final total = prog.totalDias;
-    final color = pausada
-        ? AppColores.bannerGrisB
-        : diasRest < 0
-            ? AppColores.error
-            : diasRest <= 7
-                ? AppColores.alerta
-                : AppColores.exito;
-    return Padding(
-      padding: const EdgeInsets.only(top: AppEspacio.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadio.circular),
-            // 1.36 H-B1 (136-513): la barra CRECE animada
-            // hasta su fracción (antes saltaba al valor).
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0, end: frac),
-              duration: AppMovimiento.media,
-              curve: AppMovimiento.curva,
-              builder: (ctx, v, hijo) => LinearProgressIndicator(
-                value: v,
-                minHeight: 8,
-                backgroundColor:
-                    AppColores.borde(context).withValues(alpha: 0.3),
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            pausada
-                ? 'Período de congelación: mensualidad congelada '
-                    '(el vencimiento no corre)'
-                : diasRest < 0
-                    ? 'Vencido hace ${-diasRest} día${-diasRest == 1 ? '' : 's'}'
-                    : diasRest == 0
-                        ? 'Vence hoy'
-                        // 1.25 T117 (F1-31): el texto dice
-                        // el período REAL por su duración
-                        // (la barra también sirve a la
-                        // semana de 7 y la quincena de 15:
-                        // antes todo era «del mes pagado»).
-                        : 'Quedan $diasRest días '
-                            '${total <= 7 ? 'de la semana pagada' : total <= 15 ? 'de la quincena pagada' : total <= 31 ? 'del mes pagado' : 'del período pagado'}',
-            style: AppTexto.secundario,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class Resumen360Ficha extends StatelessWidget {
-  /// Agregados precalculados por la ficha (D-13).
-  final ({int n, double total, String metodoTop}) resumen;
-
-  /// 1.25 T55: montos de los últimos cobros en orden
-  /// cronológico para el mini-gráfico de regularidad.
-  /// Vacía o con un solo pago: no se pinta gráfico.
-  final List<double> serieMontos;
-
-  /// 1.30 FICHA-05: comprado de por vida (suplementos +
-  /// servicios), precalculado por la ficha. Sin compras
-  /// (ambos en 0), la línea no se pinta.
-  final ({double cup, double usd}) compradoVida;
-
-  const Resumen360Ficha(
-      {super.key,
-      required this.resumen,
-      this.serieMontos = const [],
-      this.compradoVida = const (cup: 0, usd: 0)});
-
-  @override
-  Widget build(BuildContext context) {
-    // Argón #7B-7: la cortesía (regalo, monto 0) no es un pago ni
-    // un método preferido. D-13 (1.21): los agregados vienen
-    // precalculados de _cargar (_resumenPagos), no se recorren
-    // en cada build.
-    final total = resumen.total;
-    final metodoTop = resumen.metodoTop;
-    return Padding(
-      padding:
-          const EdgeInsets.only(bottom: AppEspacio.md),
-      child: Tarjeta(
-        color:
-            AppColores.naranja.withValues(alpha: 0.08),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-          mainAxisAlignment:
-              MainAxisAlignment.spaceAround,
-          children: [
-            // 1.36 H-C1 (136-508): cada cifra va en
-            // Expanded con FittedBox (una cifra larga se
-            // encoge, no desborda) y el total se formatea
-            // con fmtMonto, como el resto de la ficha.
-            Expanded(
-              child: Column(
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text('${resumen.n}',
-                        style: AppTexto.displayPequeno
-                            .copyWith(
-                                color:
-                                    AppColores.naranja)),
-                  ),
-                  const Text('pagos',
-                      style: AppTexto.secundario),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Column(
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(fmtMonto(total),
-                        style: AppTexto.displayPequeno
-                            .copyWith(
-                                color:
-                                    AppColores.naranja)),
-                  ),
-                  const Text('CUP total',
-                      style: AppTexto.secundario),
-                ],
-              ),
-            ),
-            if (metodoTop.isNotEmpty)
-              Column(
-                children: [
-                  Icon(
-                      metodoTop == 'efectivo'
-                          ? Icons.payments_rounded
-                          : Icons.smartphone_rounded,
-                      color: AppColores.textoSecundario(context),
-                      size: 28),
-                  const Text('prefiere',
-                      style: AppTexto.secundario),
-                ],
-              ),
-              ],
-            ),
-            // 1.30 FICHA-05: lo comprado de por vida, en
-            // una línea — el Resumen contaba lo PAGADO de
-            // mensualidad y las compras no salían en
-            // ningún total de la ficha.
-            if (compradoVida.cup > 0 || compradoVida.usd > 0)
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Text(
-                  'Comprado en total: ${fmtMonto(compradoVida.cup)} CUP'
-                  '${compradoVida.usd > 0 ? ' · ${fmtMonto(compradoVida.usd)} USD' : ''}',
-                  style: AppTexto.secundario,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            // 1.25 T55: con menos de 2 cobros no hay
-            // regularidad que enseñar.
-            if (serieMontos.length >= 2) _miniGrafico(context),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 1.25 T55: las barritas de los últimos cobros bajo las
-  /// cifras — la regularidad del pago se ve de un vistazo.
-  Widget _miniGrafico(BuildContext context) {
-    final maximo = serieMontos.fold<double>(
-        0, (m, v) => v > m ? v : m);
-    return Padding(
-      padding: const EdgeInsets.only(top: AppEspacio.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 30,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var i = 0; i < serieMontos.length; i++)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 2),
-                      child: Container(
-                        height: maximo > 0
-                            ? 4 + 26 * (serieMontos[i] / maximo)
-                            : 4,
-                        decoration: BoxDecoration(
-                          color: i == serieMontos.length - 1
-                              ? AppColores.naranja
-                              : AppColores.naranja
-                                  .withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(
-                              AppRadio.sm),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-              'Últimos ${serieMontos.length} cobros · '
-              'el más reciente, a la derecha',
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context))),
-        ],
-      ),
-    );
-  }
-}
+/// 1.41 (G41-FICHA): BarraMesFicha y Resumen360Ficha
+/// MUEREN aquí. La barra del período vive solo en la
+/// cabecera (única, de 4 dp) y los agregados de por
+/// vida del antiguo Resumen 360 viven como líneas
+/// discretas con alcance declarado DENTRO de la tarjeta
+/// del Historial (ver lineasHistorico de
+/// TarjetaHistorialFicha y _lineasHistoricoFicha en la
+/// ficha). El mini-gráfico de regularidad y el «método
+/// preferido» salen enteros de la ficha (adjudicación
+/// de la cabecera, matices M1 y la banda adoptada).
 
 /// 1.30 (Oleada 10, FICHA-09): normaliza un texto para
 /// buscar en el historial: minúsculas y sin tildes (la
@@ -997,6 +910,16 @@ class TarjetaHistorialFicha extends StatefulWidget {
   /// la ficha la historia completa del espejo local.
   final VoidCallback? onVerAnteriores;
 
+  /// 1.41 (G41-FICHA): las líneas de histórico de por vida
+  /// que sobreviven a la muerte de Resumen360Ficha, DENTRO
+  /// de esta tarjeta y bajo su título, con el alcance
+  /// declarado («Cuotas (histórico): N pagos · X CUP»,
+  /// «Compras (histórico): Y CUP (· Z USD)»). Las compone
+  /// la ficha (con su regla anti-duplicidad: si el
+  /// histórico coincide con el único grupo de mes visible,
+  /// la línea no nace). Vacía = no se pinta nada.
+  final List<String> lineasHistorico;
+
   const TarjetaHistorialFicha(
       {super.key,
       required this.entradas,
@@ -1010,7 +933,8 @@ class TarjetaHistorialFicha extends StatefulWidget {
       required this.onVerComprobante,
       required this.onCorregirPago,
       required this.onConciliar,
-      this.onVerAnteriores});
+      this.onVerAnteriores,
+      this.lineasHistorico = const []});
 
   @override
   State<TarjetaHistorialFicha> createState() =>
@@ -1164,6 +1088,16 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
               ),
             ],
           ),
+          // 1.41 (G41-FICHA): los agregados de por vida,
+          // discretos bajo el título y con el alcance
+          // declarado en la propia línea (la antigua
+          // banda Resumen360Ficha mezclaba alcances sin
+          // decirlos: FC-17/20).
+          if (widget.lineasHistorico.isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.xs),
+            for (final linea in widget.lineasHistorico)
+              Text(linea, style: AppTexto.secundario),
+          ],
           const SizedBox(height: AppEspacio.sm),
           Wrap(
             spacing: 8,

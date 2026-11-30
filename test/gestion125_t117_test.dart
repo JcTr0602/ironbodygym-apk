@@ -50,50 +50,12 @@ Widget _historial(List<Map<String, dynamic>> entradas,
     );
 
 void main() {
-  testWidgets('BarraMesFicha: 7 días dice «la semana pagada»',
-      (t) async {
-    final hoy = ahoraHabana();
-    await t.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: BarraMesFicha(
-          fechaInicioRaw: _iso(hoy.subtract(const Duration(days: 2))),
-          pagadoHastaRaw: _iso(hoy.add(const Duration(days: 5))),
-        ),
-      ),
-    ));
-    expect(find.text('Quedan 5 días de la semana pagada'),
-        findsOneWidget);
-  });
-
-  testWidgets('BarraMesFicha: 15 días dice «la quincena pagada»',
-      (t) async {
-    final hoy = ahoraHabana();
-    await t.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: BarraMesFicha(
-          fechaInicioRaw: _iso(hoy.subtract(const Duration(days: 5))),
-          pagadoHastaRaw: _iso(hoy.add(const Duration(days: 10))),
-        ),
-      ),
-    ));
-    expect(find.text('Quedan 10 días de la quincena pagada'),
-        findsOneWidget);
-  });
-
-  testWidgets('BarraMesFicha: 60 días dice «el período pagado»',
-      (t) async {
-    final hoy = ahoraHabana();
-    await t.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: BarraMesFicha(
-          fechaInicioRaw: _iso(hoy.subtract(const Duration(days: 10))),
-          pagadoHastaRaw: _iso(hoy.add(const Duration(days: 50))),
-        ),
-      ),
-    ));
-    expect(find.text('Quedan 50 días del período pagado'),
-        findsOneWidget);
-  });
+  // 1.41 (G41-FICHA): los tres casos de BarraMesFicha
+  // («la semana/quincena/período pagado») salen con la
+  // clase — la barra del período vive solo en la
+  // cabecera y el cálculo que la alimenta
+  // (progresoPeriodoFicha: días restantes y duración
+  // total) sigue fijado en gestion125_t53_56_test.dart.
 
   // 1.25 T56: el tope de 8 con «Ver todo» (contrato de
   // T117/F1-38) lo sustituye el historial por meses
