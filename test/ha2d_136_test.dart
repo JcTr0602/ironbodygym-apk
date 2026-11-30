@@ -46,7 +46,10 @@ void main() {
     });
     test('nomina: apertura de Cierre de mes con _operando', () {
       final s = src('lib/ui/nomina.dart');
-      final i = s.indexOf('Cierre de mes');
+      // 1.41 (G41): la puerta del cierre es _puertaCierre
+      // (la tarjeta gigante salió de la cabecera); el ancla
+      // es su método, no la primera mención del texto.
+      final i = s.indexOf('Widget _puertaCierre(BuildContext context)');
       expect(i, greaterThan(0));
       final seg = s.substring(i, i + 500);
       expect(seg.contains('if (_operando) return;'), isTrue);
@@ -55,8 +58,13 @@ void main() {
 
   group('136-796 tarifa de nómina sin 150 silencioso', () {
     test('_guardarTarifa usa montoTolerante y no ?? 150', () {
-      final s = src('lib/ui/nomina.dart');
-      final i = s.indexOf('Future<void> _guardarTarifa() async {');
+      // 1.41 (G41, A1): el guardado de la tarifa se mudó
+      // de Nómina a Ajustes (_guardarTarifaNomina), con la
+      // misma validación: la regla se verifica donde vive
+      // ahora el método.
+      final s = src('lib/ui/ajustes.dart');
+      final i = s.indexOf('Future<void> _guardarTarifaNomina() async {');
+      expect(i, greaterThan(0));
       final seg = s.substring(i, i + 700);
       expect(seg.contains('montoTolerante(texto)'), isTrue);
       expect(seg.contains('?? 150'), isFalse);

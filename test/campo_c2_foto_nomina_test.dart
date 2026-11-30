@@ -189,7 +189,12 @@ void main() {
       // la vez» era inalcanzable por construcción, no un
       // defecto del código. Se verifica una entrada por
       // tarjeta desplazando entre ambas.
-      expect(find.text('Compartir su foto'), findsOneWidget,
+      // 1.41 (G41): la tarjeta nueva (neto en subtítulo,
+      // Liquidar a primer nivel) deja las dos entradas
+      // construidas en la extensión inicial: se verifica
+      // la de la tarjeta visible con .first, como el resto
+      // del flujo ya hacía.
+      expect(find.text('Compartir su foto'), findsWidgets,
           reason: 'la tarjeta visible trae su entrada');
       await tester.ensureVisible(find.text('Compartir su foto').first);
       await tester.pump();

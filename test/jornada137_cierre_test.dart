@@ -390,13 +390,13 @@ void main() {
       // dentro de la tarjeta del entrenador: se desplaza
       // hasta su título y se abre el pliegue antes de
       // buscar el botón de registrar.
-      await toques.scrollHasta(tester, find.text('Adelantos de Gabriel'),
+      await toques.scrollHasta(tester, find.text('Movimientos y ajustes').last,
           scrollable: find.byType(Scrollable).first);
       toques.n++;
       await tester.drag(
           find.byType(Scrollable).first, const Offset(0, -140));
       await tester.pumpAndSettle();
-      await toques.tap(tester, find.text('Adelantos de Gabriel'));
+      await toques.tap(tester, find.text('Movimientos y ajustes').last);
       await tester.pumpAndSettle();
       // Corrección ronda 3 (F-N2): la fila de vacío ya no
       // trae el botón duplicado «Registrar adelanto»; la
@@ -406,7 +406,7 @@ void main() {
           tester,
           find.descendant(
               of: find.ancestor(
-                  of: find.text('Adelantos de Gabriel'),
+                  of: find.text('Movimientos y ajustes').last,
                   matching: find.byType(ExpansionTile)),
               matching: find.text('Registrar')));
       await tester.pumpAndSettle();

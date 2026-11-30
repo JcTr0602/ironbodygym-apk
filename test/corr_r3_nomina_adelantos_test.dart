@@ -26,10 +26,23 @@ import 'jornada_ayudas.dart';
 
 const _tidGabriel = 1403501391;
 
-Finder _pliegueAdelantos(String nombre) => find.ancestor(
-      of: find.text('Adelantos de $nombre'),
-      matching: find.byType(ExpansionTile),
-    );
+/// 1.41 (G41): el pliegue se llama «Movimientos y
+/// ajustes» en las dos tarjetas (funde adelantos y bonos
+/// del entrenador); se distingue por el orden en que la
+/// pantalla pinta las tarjetas: Duany primero, Gabriel
+/// después.
+Finder _pliegueAdelantos(String nombre) {
+  final tiles = find.ancestor(
+    of: find.text('Movimientos y ajustes'),
+    matching: find.byType(ExpansionTile),
+  );
+  return nombre == 'Duany' ? tiles.first : tiles.last;
+}
+
+Finder _tituloPliegue(String nombre) {
+  final t = find.text('Movimientos y ajustes');
+  return nombre == 'Duany' ? t.first : t.last;
+}
 
 /// Baja la lista principal hasta que [finder] se
 /// construye (la lista de Nómina es perezosa). El orden
@@ -135,8 +148,8 @@ void main() {
     // primero): al desplegar su pliegue hay UNA sola acción
     // de registrar y la fila de vacío no desborda a 360 dp
     // con la letra a 1,45×.
-    await _bajarHasta(tester, find.text('Adelantos de Duany'));
-    await tester.tap(find.text('Adelantos de Duany'));
+    await _bajarHasta(tester, _tituloPliegue('Duany'));
+    await tester.tap(_tituloPliegue('Duany'));
     await jornadaDrenar(tester, vueltas: 8);
     final duany = _pliegueAdelantos('Duany');
     expect(
@@ -166,7 +179,7 @@ void main() {
 
     // 1 · El subtítulo de Gabriel: «2 movimientos · 0 CUP»,
     // sin el «−0» fantasma en ninguna parte.
-    await _bajarHasta(tester, find.text('Adelantos de Gabriel'));
+    await _bajarHasta(tester, _tituloPliegue('Gabriel'));
     expect(
         find.descendant(
             of: _pliegueAdelantos('Gabriel'),
