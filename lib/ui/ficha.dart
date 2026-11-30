@@ -537,6 +537,57 @@ bool estadoSyncSinErrorParaHoja(SyncStatus s) =>
 /// desplegable del banner y que G10 dejó sin superficie
 /// al plegar la cabecera — con las dos salidas directas:
 /// «Reintentar» (el ciclo del motor) y «Ver qué quedó»
+/// 1.41 (lote 1.41 · pieza 10, veredicto de campo de Jc
+/// 2026-11-30): la banda de sync DE LA FICHA. Mientras
+/// el motor está en curso (subiendo, descargando o con
+/// fotos), la ficha enseña solo UNA LÍNEA FINA Y
+/// TRANQUILA en el marco — 2 dp, sin tarjeta, sin
+/// porcentaje y sin barra gruesa interrumpiendo el
+/// contenido (la tarjeta «Descargando datos — 55 %…»
+/// en mitad de la ficha era la pieza cazada en campo).
+/// La sincronización se dice una vez y en el marco:
+/// el detalle con palabras vive en el icono de sync de
+/// la barra plegada y en el resto de estados, que
+/// siguen siendo la banda de siempre (la tira de error
+/// de 48 dp de G10 incluida). Fuera de curso, delega en
+/// SyncBanner tal cual.
+class _BandaSyncFicha extends StatelessWidget {
+  const _BandaSyncFicha({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<SyncStatus>(
+      stream: SyncEngine.instance.statusStream,
+      initialData: SyncEngine.instance.currentStatus,
+      builder: (ctx, snap) {
+        final s = snap.data!;
+        final enCurso = s.phase == SyncPhase.uploading ||
+            s.phase == SyncPhase.downloading ||
+            s.phase == SyncPhase.photos;
+        if (!enCurso) return const SyncBanner();
+        return Semantics(
+          label: 'Sincronizando',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppEspacio.xs),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: s.progreso,
+                minHeight: 2,
+                backgroundColor:
+                    AppColores.borde(context).withValues(alpha: 0.35),
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                    AppColores.info),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// (cierra la hoja y abre RepararSyncScreen: un solo
 /// salto, no la tira repetida dentro de la hoja).
 ///
@@ -715,7 +766,9 @@ int pestanaDeSeccionFicha(Widget w) {
   if (w is SeccionQueFaltaFicha) return 0;
   if (w is SeccionFotoPersonal) return 0;
   if (w is TarjetaHistorialFicha) return 0;
-  if (w is Resumen360Ficha) return 0;
+  // 1.41 (G41-FICHA): la rama de Resumen360Ficha se
+  // retira con la clase (la banda muere; sus agregados
+  // viven como líneas dentro de TarjetaHistorialFicha).
   if (w is Tarjeta) {
     if (_subarbolDice(w.child, 'Panel del dueño')) return 2;
     if (_subarbolDice(w.child, 'Marcas en la app')) return 1;
@@ -1039,19 +1092,63 @@ class _FichaScreenState extends State<FichaScreen> {
   // precalculados en _cargar (antes se reconstruían, ordenaban
   // y recorrían en CADA build de la ficha).
   List<Map<String, dynamic>> _entradasCache = [];
-  // 1.25 T55: montos de los últimos cobros (cronológica,
-  // sin cortesías) para el mini-gráfico del Resumen.
-  List<double> _seriePagos = const [];
-
   // E3-F (F-A §1.4): el campo _ultimaMedida (1.25 T57) se
   // retira con su tarjeta — la última medida vive en la
   // tarjeta de Medidas, que abre la pestaña «Progreso».
 
+  // 1.41 (G41-FICHA): metodoTop queda calculado pero ya
+  // no se pinta — el «método preferido» SALE de la ficha
+  // con la muerte de Resumen360Ficha (mezclaba la muestra
+  // de 10 con totales de por vida y, con precios por
+  // método desde el 2026-12-01, inducía a error).
   ({int n, double total, String metodoTop}) _resumenPagos =
       (n: 0, total: 0, metodoTop: '');
   // 1.30 FICHA-05: comprado de por vida (suplementos +
   // servicios) para la línea del Resumen 360.
+  // 1.41 (G41-FICHA): alimenta la línea «Compras
+  // (histórico)» dentro de la tarjeta del Historial.
   ({double cup, double usd}) _compradoVida = (cup: 0, usd: 0);
+
+  /// 1.41 (G41-FICHA): las líneas de histórico de por
+  /// vida que viven DENTRO de la tarjeta del Historial,
+  /// bajo su título y con el alcance declarado — lo que
+  /// sobrevive de la banda Resumen360Ficha (que muere
+  /// como tarjeta). Regla anti-duplicidad de la
+  /// adjudicación: si el histórico coincide con el
+  /// ÚNICO grupo de mes visible (mismo conteo y misma
+  /// suma), la línea no nace — el grupo ya lo dice. La
+  /// comparación es contra los totales de por vida: si
+  /// la muestra reciente no los cubre, los números no
+  /// coinciden y la línea nace (el sentido seguro).
+  /// «Compras» nace aunque no haya pagos de mensualidad
+  /// (cura N7: Casa y compradores sueltos).
+  List<String> _lineasHistoricoFicha() {
+    final grupos = gruposHistorialPorMes(
+        _entradasCache.where((e) => e['tipo'] != 'fiado').toList());
+    final unico = grupos.length == 1 ? grupos.first : null;
+    final lineas = <String>[];
+    final r = _resumenPagos;
+    if (r.n > 0) {
+      final duplica = unico != null &&
+          unico.nPagos == r.n &&
+          unico.sumaPagos == r.total;
+      if (!duplica) {
+        lineas.add('Cuotas (histórico): ${r.n} '
+            'pago${r.n == 1 ? '' : 's'} · ${fmtMonto(r.total)} CUP');
+      }
+    }
+    final cv = _compradoVida;
+    if (cv.cup > 0 || cv.usd > 0) {
+      final duplica = unico != null &&
+          unico.sumaVentasCup == cv.cup &&
+          unico.sumaVentasUsd == cv.usd;
+      if (!duplica) {
+        lineas.add('Compras (histórico): ${fmtMonto(cv.cup)} CUP'
+            '${cv.usd > 0 ? ' · ${fmtMonto(cv.usd)} USD' : ''}');
+      }
+    }
+    return lineas;
+  }
   // 1.25 T15: el último pago REAL (sin cortesía): de él
   // salen la fila «Último pago», el «Tipo» y el arranque de
   // la barra del período. Antes salían del movimiento más
@@ -1513,16 +1610,10 @@ class _FichaScreenState extends State<FichaScreen> {
                   .reduce((a, b) => a.value >= b.value ? a : b)
                   .key,
         );
-        // 1.25 T55: la serie del mini-gráfico — últimos 12
-        // pagos reales (monto > 0), de más antiguo a más
-        // reciente (_pagos viene de más reciente a antiguo).
-        _seriePagos = pagosReales
-            .where((p) => ((p['monto'] as num?)?.toDouble() ?? 0) > 0)
-            .take(12)
-            .map((p) => (p['monto'] as num?)?.toDouble() ?? 0)
-            .toList()
-            .reversed
-            .toList();
+        // 1.41 (G41-FICHA): la serie del mini-gráfico de
+        // regularidad (1.25 T55) se retira con él — el
+        // gráfico sale ENTERO de la ficha (matiz M1 de la
+        // adjudicación: no se pre-construye su traslado).
         // 1.30 FICHA-05.
         _compradoVida = compradoVida;
       });
@@ -3832,7 +3923,9 @@ class _FichaScreenState extends State<FichaScreen> {
         appBar: appBarIron(context, nombre),
         body: Column(
           children: [
-            const SyncBanner(),
+            // 1.41 (pieza 10): también aquí la sync en
+            // curso es la línea fina, no la tarjeta.
+            const _BandaSyncFicha(),
             Container(
               width: double.infinity,
               color: AppColores.naranja.withValues(alpha: 0.12),
@@ -4270,7 +4363,7 @@ class _FichaScreenState extends State<FichaScreen> {
                                   ? const SizedBox.shrink(
                                       key: ValueKey(
                                           'ficha-banda-sync-plegada'))
-                                  : const SyncBanner(
+                                  : const _BandaSyncFicha(
                                       key: ValueKey(
                                           'ficha-banda-sync')),
                             ),
@@ -4462,19 +4555,26 @@ class _FichaScreenState extends State<FichaScreen> {
     // estado vive en la barra fija inferior (que sigue la
     // acción del momento). Aquí quedan foto, nombre,
     // estado y la voz de sync.
+    // 1.41 (G41-FICHA): la barra dice el estado con el
+    // vocabulario ÚNICO del sello de la cabecera, en
+    // llano — «Al día · N días», «Vence en N día(s)»,
+    // «Vence hoy», «Vencido N día(s)», «Congelado»,
+    // «Sin pagos», «Cuenta a la Casa» — con
+    // singular/plural correctos: la forma plegada ya no
+    // escribe el mismo estado de otra forma (FC-11/15).
     final textoEstadoBarra = esCasa
         ? 'Cuenta a la Casa'
         : congelado
-            ? 'En congelación ❄ · el vencimiento no corre'
+            ? 'Congelado'
             : dias == null
                 ? 'Sin pagos'
                 : dias < 0
-                    ? 'Vencido hace ${-dias} días'
+                    ? 'Vencido ${-dias} día${-dias == 1 ? '' : 's'}'
                     : dias == 0
                         ? 'Vence hoy'
                         : dias <= 7
-                            ? 'Vence en $dias días'
-                            : 'Al día';
+                            ? 'Vence en $dias día${dias == 1 ? '' : 's'}'
+                            : 'Al día · $dias días';
     // 1.33: la barra se monta EN FLUJO en el hueco de la
     // cabecera plegada (el AnimatedSize del build la anima
     // al entrar y al salir). Hasta la 1.32 era un overlay
@@ -4531,12 +4631,10 @@ class _FichaScreenState extends State<FichaScreen> {
                             ),
                             const SizedBox(width: 6),
                             // Flexible + elipsis, como el nombre
-                            // de encima: un estado largo («En
-                            // pausa ❄ · el vencimiento no
-                            // corre», «Vencido hace N días»)
-                            // recorta en vez de desbordar la
-                            // barra cuando compite con el
-                            // botón de acción.
+                            // de encima: un estado largo
+                            // («Vencido N días», «Al día · N
+                            // días» con N grande) recorta en
+                            // vez de desbordar la barra.
                             Flexible(
                               child: Text(textoEstadoBarra,
                                   style: AppTexto.secundario,
@@ -4705,12 +4803,13 @@ class _FichaScreenState extends State<FichaScreen> {
                             ? () => _verFotoGrande()
                             : null,
                         onCambiarFoto: _cambiarFoto,
-                        // FOTO-IMPL-4: etiqueta de confirmación
-                        // sobre la foto + su reintento en error.
-                        estadoFoto: _estadoFoto,
-                        onReintentarFoto: _estadoFoto == 'error'
-                            ? _reintentarFoto
-                            : null,
+                        // 1.41 (G41-FICHA): el estado de
+                        // confirmación de la foto SALE de la
+                        // cabecera (ya no es un chip sobre el
+                        // avatar): vive en el marco, como
+                        // AvisoFotoFicha bajo la cabecera
+                        // (ver la pieza siguiente de la
+                        // lista).
                         // 1.25 T117 (F1-47): la cabecera
                         // enseña el candado si el rol no
                         // puede editar fichas (el dueño
@@ -4745,13 +4844,49 @@ class _FichaScreenState extends State<FichaScreen> {
                             : fmtFecha(
                                 c['pagado_hasta'] as String?),
                         // 136-191: el contacto sube a la
-                        // tira de la credencial cuando hay
-                        // teléfono válido.
-                        telefonoTexto:
-                            _telefonoEfectivoWa(c).isNotEmpty
+                        // cabecera cuando hay teléfono.
+                        // 1.41 (G41-FICHA): es el ANCLA derecha
+                        // del piso operativo — el número
+                        // visible (los 8 dígitos locales; si
+                        // la forma local no existe, los
+                        // dígitos wa) y su destino verdadero
+                        // (matiz M2): WhatsApp si el número
+                        // vale para wa.me (la misma vara de
+                        // siempre, ≥10 dígitos); si no,
+                        // «Teléfono» y el toque llama.
+                        telefonoTexto: _telefonoEfectivoWa(c).isEmpty
+                            ? null
+                            : _telefonoEfectivoVisible(c) != '—'
                                 ? _telefonoEfectivoVisible(c)
-                                : null,
+                                : _telefonoEfectivoWa(c),
+                        telefonoEsWa:
+                            _telefonoEfectivoWa(c).length >= 10,
+                        onTelefonoTap: _telefonoEfectivoWa(c).isEmpty
+                            ? null
+                            : _telefonoEfectivoWa(c).length >= 10
+                                ? _abrirWhatsAppTelefono
+                                : _llamarTelefonoFicha,
+                        // 1.41 (G41-FICHA): la micro-etiqueta
+                        // MENOR de la fila de sellos (la
+                        // condición sale del carnet, la misma
+                        // fuente de la tarifa de menores).
+                        esMenor: esMenor(c['carnet']?.toString()),
                         ),
+                      // 1.41 (G41-FICHA): el estado de la foto,
+                      // en el marco y bajo la cabecera — en
+                      // curso, una línea discreta; en error,
+                      // el aviso compacto de 48 dp con su
+                      // reintento (AvisoFotoFicha). Sin foto
+                      // pendiente de confirmar, no nace.
+                      if (_estadoFoto != null) ...[
+                        const SizedBox(height: AppEspacio.sm),
+                        AvisoFotoFicha(
+                          estado: _estadoFoto!,
+                          onReintentar: _estadoFoto == 'error'
+                              ? _reintentarFoto
+                              : null,
+                        ),
+                      ],
                       // E3-F (F-A §1.4): la cabecera pierde
                       // la fila Editar | Vender — comía
                       // ~48 dp fijos en las 3 pestañas.
@@ -4965,17 +5100,19 @@ class _FichaScreenState extends State<FichaScreen> {
                       // «Información personal» (plegada tras
                       // el Historial desde la 1.38/G13) y la
                       // «Mensualidad», en orden de lectura:
-                      // (a) estado en llano y pagado hasta
-                      // con la barra del período; (b) último
-                      // pago y tipo, tarifa especial y
-                      // detalle de Casa si aplican, Plus
-                      // residual e inscripción; (c)
-                      // teléfono (tocable a WhatsApp),
-                      // carnet, edad/cumpleaños, sexo,
+                      // (b) último pago y tipo, tarifa
+                      // especial y detalle de Casa si
+                      // aplican, Plus residual e inscripción;
+                      // (c) carnet, edad/cumpleaños, sexo,
                       // inscrito por; (d) notas — solo si
                       // hay nota: sin nota la fila no existe
                       // (la edición vive en el icono Editar
-                      // de la cabecera). La transferencia
+                      // de la cabecera). 1.41 (G41-FICHA):
+                      // el antiguo (a) — estado en llano,
+                      // pagado hasta, barra del período y la
+                      // fila del teléfono — sale entero: la
+                      // tarjeta conserva solo lo que no vive
+                      // en la cabecera. La transferencia
                       // por conciliar conserva su aviso
                       // ARRIBA del bloque: es dinero en el
                       // aire y manda.
@@ -5049,33 +5186,19 @@ class _FichaScreenState extends State<FichaScreen> {
                                 style: AppTexto.titulo),
                             const SizedBox(
                                 height: AppEspacio.sm),
-                            // (a) Estado en llano y pagado
-                            // hasta con la barra del período.
-                            FilaInfoFicha(
-                                icono: Icons.info_rounded,
-                                etiqueta: 'Estado',
-                                valor: textoEstadoLlanoFicha(
-                                    esCasa: esCasa,
-                                    pausado: pausado,
-                                    dias: dias)),
-                            FilaInfoFicha(
-                                icono:
-                                    Icons.event_available_rounded,
-                                etiqueta: 'Pagado hasta',
-                                valor: esCasa
-                                    ? 'Sin vencimiento'
-                                    : fmtFecha(c['pagado_hasta']
-                                        as String?)),
-                            if (!esCasa)
-                              BarraMesFicha(
-                                fechaInicioRaw: _ultimoPagoReal ==
-                                        null
-                                    ? null
-                                    : '${_ultimoPagoReal!['fecha'] ?? ''}',
-                                pagadoHastaRaw:
-                                    '${c['pagado_hasta'] ?? ''}',
-                                pausada: pausado,
-                              ),
+                            // 1.41 (G41-FICHA): el antiguo
+                            // apartado (a) — la fila «Estado»
+                            // en llano, la fila «Pagado hasta»
+                            // y la BarraMesFicha de 8 dp —
+                            // MUERE entero: eran la segunda y
+                            // tercera vez que la ficha decía
+                            // el estado, los días, la fecha y
+                            // el progreso del período (FC-11).
+                            // Todo eso vive UNA vez, en la
+                            // cabecera (sello único + ancla de
+                            // vigencia + barra de 4 dp). Esta
+                            // tarjeta conserva solo lo que no
+                            // vive en la cabecera.
                             // (b) La cuenta: último pago,
                             // tipo, tarifa, Casa, Plus,
                             // inscripción.
@@ -5112,61 +5235,14 @@ class _FichaScreenState extends State<FichaScreen> {
                             FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', valor: fmtFecha(c[
                                         'fecha_inscripcion']
                                     as String?)),
-                            // (c) La persona: teléfono
-                            // tocable para WhatsApp (abre
-                            // wa.me, no registra nada),
-                            // carnet, edad, cumpleaños, sexo,
-                            // inscrito por.
-                            InkWell(
-                              onTap: _telefonoEfectivoWa(c).isNotEmpty
-                              ? _abrirWhatsAppTelefono
-                              : null,
-                              borderRadius: BorderRadius.circular(
-                                  AppRadio.sm),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(
-                                        vertical: AppEspacio.sm),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.phone_rounded,
-                                        color: AppColores.textoSecundario(context),
-                                        size: 20),
-                                    const SizedBox(
-                                        width: AppEspacio.md),
-                                    const Expanded(
-                                        child: Text('Teléfono',
-                                            style:
-                                                AppTexto.cuerpo)),
-                                    Expanded(
-                                      flex: 2,
-                                      child: Text(
-                                        _telefonoEfectivoVisible(c),
-                                        style: AppTexto.cuerpo
-                                            .copyWith(
-                                                fontWeight:
-                                                    FontWeight.w600,
-                                                // 136-203: sin teléfono
-                                                // válido, el «—» se
-                                                // pinta como dato
-                                                // ausente (secundario),
-                                                // no en verde de éxito.
-                                                color: _telefonoEfectivoWa(c)
-                                                            .length >=
-                                                        10
-                                                    ? AppColores
-                                                        .exitoTexto(context)
-                                                    : AppColores
-                                                        .textoSecundario(
-                                                            context)),
-                                        textAlign:
-                                            TextAlign.right,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                            // (c) La persona: carnet, edad,
+                            // cumpleaños, sexo, inscrito por.
+                            // 1.41 (G41-FICHA): la fila
+                            // «Teléfono» MUERE aquí — el
+                            // teléfono vive una sola vez, en
+                            // el ancla tocable de la cabecera
+                            // (antes: tira no tocable +
+                            // esta fila tocable, FC-11).
                             FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet'] ?? '—'}'),
                             if (edadDeCarnet(
                                     '${c['carnet'] ?? ''}') !=
@@ -5374,15 +5450,12 @@ class _FichaScreenState extends State<FichaScreen> {
                         onVerAnteriores: _historialCompleto
                             ? null
                             : _verHistorialCompleto,
+                        // 1.41 (G41-FICHA): los agregados de
+                        // por vida viven DENTRO de la tarjeta
+                        // como líneas con alcance declarado
+                        // (la banda Resumen360Ficha muere).
+                        lineasHistorico: _lineasHistoricoFicha(),
                       ),
-                      const SizedBox(
-                          height: AppEspacio.md),
-                      // Resumen 360
-                      if (_pagos.isNotEmpty)
-                        Resumen360Ficha(
-                            resumen: _resumenPagos,
-                            serieMontos: _seriePagos,
-                            compradoVida: _compradoVida),
                       // (El Historial subió tras «Qué le
                       // falta» — 1.38, G13: ver su bloque.)
                       const SizedBox(
@@ -5908,6 +5981,26 @@ class _FichaScreenState extends State<FichaScreen> {
         await launchUrl(url, mode: LaunchMode.externalApplication);
     if (!ok && mounted) {
       mostrarSnack(context, 'No se pudo abrir WhatsApp.',
+          significado: SignificadoChip.alerta);
+    }
+  }
+
+  /// 1.41 (G41-FICHA, matiz M2): el toque del ancla del
+  /// teléfono de la cabecera cuando el número NO vale
+  /// para wa.me — la etiqueta dice «Teléfono» y el toque
+  /// LLAMA (el mismo tel:+53 de Buscar). Como el toque
+  /// de WhatsApp: solo abre el marcador, no registra
+  /// nada.
+  Future<void> _llamarTelefonoFicha() async {
+    final c = _c;
+    if (c == null) return;
+    final visible = _telefonoEfectivoVisible(c);
+    final local = visible != '—' ? visible : _telefonoEfectivoWa(c);
+    if (local.isEmpty) return;
+    final ok = await launchUrl(Uri.parse('tel:+53$local'),
+        mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      mostrarSnack(context, 'No se pudo abrir el marcador.',
           significado: SignificadoChip.alerta);
     }
   }
