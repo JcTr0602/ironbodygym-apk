@@ -151,6 +151,36 @@ bool esExcepcionDeTransporte(Object e) =>
     e is http.ClientException ||
     e is HandshakeException;
 
+/// G-INT-11 (adjudicación del pase de integración): los
+/// fantasmas del espejo de incidencias — ids del espejo
+/// que el servidor ya no enseña y que no tienen trabajo
+/// local 'pending' que los proteja. Se calcula en Dart
+/// (no en un NOT IN gigante contra SQLite viejo) y los
+/// nulos se filtran de los tres conjuntos: un solo null
+/// en la lista de vistos anulaba el NOT IN entero en la
+/// versión SQL. Pura, para test.
+List<String> fantasmasIncidencias({
+  required Iterable<Object?> idsEspejo,
+  required Set<Object?> vistosServidor,
+  required Iterable<Object?> idsPendientesLocales,
+}) {
+  final vistos = <String>{
+    for (final v in vistosServidor)
+      if (v != null) v.toString(),
+  };
+  final protegidos = <String>{
+    for (final v in idsPendientesLocales)
+      if (v != null) v.toString(),
+  };
+  return <String>[
+    for (final v in idsEspejo)
+      if (v != null &&
+          !vistos.contains(v.toString()) &&
+          !protegidos.contains(v.toString()))
+        v.toString(),
+  ];
+}
+
 /// SYNC-12 (1.35, paso 2): la novedad de la foto del motor
 /// desde lecturas ya hechas. Función pura (la costura que
 /// `_construirFoto` no tenía: leía LocalDb directo y su
@@ -14215,22 +14245,34 @@ class SyncEngine {
   /// conjunto visto vacío, el espejo entero es fantasma
   /// (misma protección). Nunca lanza: la purga es autocura,
   /// no un paso del que dependa la pasada.
+  /// G-INT-11: los sobrantes se calculan en Dart
+  /// ([fantasmasIncidencias]) y se borran en lotes de ≤500.
+  /// La versión anterior armaba un DELETE con un '?' por
+  /// cada id visto: con ≥1.000 incidencias vistas, un
+  /// SQLite anterior a 3.32 (límite de 999 variables) hacía
+  /// fallar la purga en CADA pasada completa y los
+  /// fantasmas nunca se limpiaban en ese aparato.
   Future<void> _purgarFantasmasIncidencias(
       Set<Object?> vistosServidor) async {
     try {
       final d = await _db.db;
-      const protegePendientes = 'id NOT IN (SELECT id FROM '
-          "incidencias_local WHERE sync_estado = 'pending')";
-      if (vistosServidor.isEmpty) {
+      final espejo =
+          await d.query('incidencias_mirror', columns: ['id']);
+      if (espejo.isEmpty) return;
+      final pendientes = await d.query('incidencias_local',
+          columns: ['id'], where: "sync_estado = 'pending'");
+      final sobrantes = fantasmasIncidencias(
+        idsEspejo: espejo.map((f) => f['id']),
+        vistosServidor: vistosServidor,
+        idsPendientesLocales: pendientes.map((f) => f['id']),
+      );
+      for (var i = 0; i < sobrantes.length; i += 500) {
+        final lote = sobrantes.sublist(i,
+            i + 500 > sobrantes.length ? sobrantes.length : i + 500);
+        final marcas = List.filled(lote.length, '?').join(',');
         await d.delete('incidencias_mirror',
-            where: protegePendientes);
-        return;
+            where: 'id IN ($marcas)', whereArgs: lote);
       }
-      final marcas =
-          List.filled(vistosServidor.length, '?').join(',');
-      await d.delete('incidencias_mirror',
-          where: 'id NOT IN ($marcas) AND $protegePendientes',
-          whereArgs: vistosServidor.toList());
     } catch (e) {
       AppLog.error('sync', 'purga_fantasmas_incidencias', d: '$e');
     }
