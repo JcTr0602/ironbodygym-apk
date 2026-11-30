@@ -316,8 +316,9 @@ class _PinLockScreenState extends State<PinLockScreen>
     return PopScope(
       canPop: false,
       child: Scaffold(
-      // 1.30 D1 (UI130-29): SOLO el arte de marca del rayo
-      // como fondo decorativo de ESTA pantalla; la lógica
+      // 1.30 D1 (UI130-29): SOLO el logo del gym
+      // como fondo decorativo de ESTA pantalla (1.41-12:
+      // antes era el arte del rayo); la lógica
       // del PIN (4 dígitos, hash+salt, bloqueo por
       // inactividad) no se toca. El arte vive tras una
       // cortina del color de fondo al 86 %: se insinúa sin
@@ -328,14 +329,16 @@ class _PinLockScreenState extends State<PinLockScreen>
         fit: StackFit.expand,
         children: [
           Image.asset(
-            'assets/arte_marca_rayo.jpg',
+            // 1.41-12 (veredicto de campo de Jc, 2026-11-30):
+            // el logo REAL del gym sustituye al arte del rayo.
+            'assets/logo.jpg',
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => const SizedBox.expand(),
           ),
           Container(
             // 1.35 (UX-06): la misma puerta que la de
             // entrar — la cortina se aligera (0.86 → 0.80)
-            // y el arte del rayo respira más; el teclado
+            // y el logo respira más; el teclado
             // y los puntos conservan su contraste porque
             // sus superficies son opacas.
             color: AppColores.fondo(context).withValues(alpha: 0.80),

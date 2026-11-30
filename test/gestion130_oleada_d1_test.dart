@@ -395,21 +395,26 @@ void main() {
     });
   });
 
-  group('D1 · UI130-29 PIN con arte (fuente y activos)', () {
-    test('la pantalla monta el arte y conserva su lógica intacta', () {
+  group('D1 · UI130-29 PIN con fondo (fuente y activos)', () {
+    test('la pantalla monta el logo y conserva su lógica intacta', () {
       final f = File('lib/ui/pin_lock.dart').readAsStringSync();
-      expect(f, contains("'assets/arte_marca_rayo.jpg'"));
+      // 1.41-12 (veredicto de campo de Jc, 2026-11-30):
+      // el fondo es el logo REAL; el arte del rayo salió.
+      expect(f, contains("'assets/logo.jpg'"));
+      expect(f, isNot(contains('arte_marca_rayo')));
       expect(f, contains('verificarPin'),
           reason: 'la verificación del PIN no se tocó');
       expect(f, contains('canPop: false'),
           reason: 'la compuerta de salida sigue cerrada');
-      expect(File('assets/arte_marca_rayo.jpg').existsSync(), isTrue);
+      expect(File('assets/logo.jpg').existsSync(), isTrue);
     });
 
-    test('pubspec declara el arte y las 5 portadas', () {
+    test('pubspec declara las 5 portadas', () {
       final p = File('pubspec.yaml').readAsStringSync();
+      // 1.41-12: el arte del rayo ya no se declara ni existe.
+      expect(p, isNot(contains('arte_marca_rayo')));
+      expect(File('assets/arte_marca_rayo.jpg').existsSync(), isFalse);
       for (final a in [
-        'assets/arte_marca_rayo.jpg',
         'assets/gympedia_entrenamiento.jpg',
         'assets/gympedia_nutricion.jpg',
         'assets/gympedia_suplementos.jpg',

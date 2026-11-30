@@ -51,26 +51,13 @@ class CabeceraTarjetaIron extends StatelessWidget {
         borderRadius:
             BorderRadius.vertical(top: Radius.circular(15)),
       ),
-      child: Row(
+      // 1.41-12 (veredicto de campo de Jc, 2026-11-30):
+      // fuera la miniatura del rayo (arte_marca_rayo.jpg)
+      // — no es el logo del gym y junto al wordmark no
+      // decía nada. El wordmark en texto queda solo.
+      child: const Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Image.asset(
-              'assets/arte_marca_rayo.jpg',
-              width: 26,
-              height: 26,
-              fit: BoxFit.cover,
-              // 1.36 H-B1 (136-388): si el arte de marca no
-              // carga, la cabecera no se rompe — rayo de
-              // marca de respaldo.
-              errorBuilder: (_, __, ___) => const Icon(
-                  Icons.bolt_rounded,
-                  size: 26,
-                  color: AppColores.naranja),
-            ),
-          ),
-          const SizedBox(width: 10),
-          const Text(
+          Text(
             'IRON BODY GYM',
             style: TextStyle(
               color: Colors.white,

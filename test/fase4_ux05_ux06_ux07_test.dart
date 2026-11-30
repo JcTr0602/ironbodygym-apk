@@ -69,10 +69,13 @@ void main() {
   });
 
   group('UX-06 · puerta única', () {
-    test('login: escenario del rayo, sin degradado '
+    test('login: escenario del logo real, sin degradado '
         'carbón ni logo en círculo', () {
       final f = _fuente('lib/ui/login.dart');
-      expect(f.contains('assets/arte_marca_rayo.jpg'), isTrue);
+      // 1.41-12 (veredicto de campo de Jc, 2026-11-30):
+      // el logo REAL sustituye al arte del rayo.
+      expect(f.contains('assets/logo.jpg'), isTrue);
+      expect(f.contains('assets/arte_marca_rayo.jpg'), isFalse);
       expect(f.contains('gradienteCarbon'), isFalse);
       expect(f.contains('AppRadio.circular'), isFalse,
           reason: 'el logo ya no se recorta en círculo');
@@ -83,7 +86,9 @@ void main() {
 
     test('PIN: la misma puerta, cortina más ligera', () {
       final f = _fuente('lib/ui/pin_lock.dart');
-      expect(f.contains('assets/arte_marca_rayo.jpg'), isTrue);
+      // 1.41-12: el logo REAL sustituye al arte del rayo.
+      expect(f.contains('assets/logo.jpg'), isTrue);
+      expect(f.contains('assets/arte_marca_rayo.jpg'), isFalse);
       expect(f.contains('withValues(alpha: 0.80)'), isTrue);
       expect(f.contains('withValues(alpha: 0.86)'), isFalse);
     });

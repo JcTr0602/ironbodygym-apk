@@ -263,8 +263,9 @@ class _LoginScreenState extends State<LoginScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       // 1.35 (UX-06): UNA sola puerta con la del PIN —
-      // el arte del rayo a pantalla completa como
-      // escenario y el velo grafito calculado para que
+      // el logo del gym a pantalla completa como
+      // escenario (1.41-12: antes era el arte del rayo)
+      // y el velo grafito calculado para que
       // los campos se lean igual que sobre el degradado
       // carbón de antes (más denso al pie, donde viven
       // los campos). Si el activo fallara, el velo solo
@@ -273,7 +274,9 @@ class _LoginScreenState extends State<LoginScreen>
         fit: StackFit.expand,
         children: [
           Image.asset(
-            'assets/arte_marca_rayo.jpg',
+            // 1.41-12 (veredicto de campo de Jc, 2026-11-30):
+            // el logo REAL del gym sustituye al arte del rayo.
+            'assets/logo.jpg',
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => const SizedBox.expand(),
           ),
@@ -283,7 +286,7 @@ class _LoginScreenState extends State<LoginScreen>
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 // El velo respira arriba (la zona del
-                // logo: el arte se reconoce) y se cierra
+                // logo: la marca se reconoce) y se cierra
                 // donde viven los campos (su contraste
                 // es el de siempre: cristal grafito
                 // sobre velo denso).
