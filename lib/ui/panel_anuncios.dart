@@ -1384,7 +1384,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
       // usaCamposNuevos/SERVIDOR_SIN_SOPORTE si se activa.
       republicar: _republicar,
       // G1 (push): la orden de empujar de este guardado.
-      enviarPush: _enviarPush,
+      // G-INT-12: forzada a false al editar sin
+      // republicar (la UI además deshabilita el
+      // interruptor en ese estado): un guardado que no
+      // publica no puede pedir empuje.
+      enviarPush: _enviarPush && (!_esEdicion || _republicar),
       // ANUNCIOS J-07: la foto (path ya subido o el que
       // _enviar acaba de subir).
       imagenPath: _imagenPath,
@@ -2010,15 +2014,28 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
             // empuje es una decisión de ruido. Solo empuja
             // si este guardado publica (nuevo o «volver a
             // mostrar»): el subtítulo lo dice tal cual.
+            // G-INT-12: al EDITAR sin «volver a mostrar»,
+            // el interruptor queda DESHABILITADO y forzado
+            // a apagado — encendido ahí no empujaba nada
+            // (el servidor solo encola al publicar) y el
+            // dueño creía haber avisado. En creación sigue
+            // libre: el INSERT siempre publica.
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Enviar aviso al teléfono'),
-              subtitle: const Text(
-                  'Al publicar (nuevo o «volver a mostrar»), '
-                  'llega además como notificación al '
-                  'teléfono de su audiencia'),
-              value: _enviarPush,
-              onChanged: (v) => setState(() => _enviarPush = v),
+              subtitle: Text(_esEdicion && !_republicar
+                  ? 'Al editar, solo empuja si activas '
+                      '«Volver a mostrar a quienes ya lo '
+                      'cerraron» en este mismo editor'
+                  : 'Al publicar (nuevo o «volver a '
+                      'mostrar»), llega además como '
+                      'notificación al teléfono de su '
+                      'audiencia'),
+              value:
+                  _esEdicion && !_republicar ? false : _enviarPush,
+              onChanged: _esEdicion && !_republicar
+                  ? null
+                  : (v) => setState(() => _enviarPush = v),
             ),
             const SizedBox(height: 4),
             const Text('Categoría', style: AppTexto.cuerpo),
