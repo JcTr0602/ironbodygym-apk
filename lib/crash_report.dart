@@ -57,6 +57,13 @@ class CrashReport {
     t = t.replaceAll(
         RegExp(r'(?:\+53|\b53)[\s-]?\d{4}[\s-]?\d{4}'),
         '[telefono]');
+    // Móvil local CON separador tras el cuarto dígito y
+    // sin prefijo de país (5819 1577 / 5819-1577): la
+    // forma que una persona escribe a mano en un mensaje
+    // de error. Yunque 1.40 (S-1): sin esta regla viajaba
+    // en claro a Crashlytics.
+    t = t.replaceAll(
+        RegExp(r'\b[56]\d{3}[\s-]\d{4}\b'), '[telefono]');
     // Móvil local: 8 dígitos empezando por 5 o por 6.
     t = t.replaceAll(RegExp(r'\b[56]\d{7}\b'), '[telefono]');
     return t;
