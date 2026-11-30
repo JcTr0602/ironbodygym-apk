@@ -6688,10 +6688,19 @@ class SyncEngine {
   /// candado, comprueba primero en local si quedan ops de
   /// foto 'enviada' (sin red si ya confirmaron) y aplica
   /// _syncOpStatus como hacía el sondeo síncrono.
+  /// G-INT-13: _syncOpStatus aplica estados de TODAS las
+  /// ops 'enviada', no solo las de foto: si confirma el
+  /// rechazo de una mutación de cliente, enciende el pull
+  /// protegido o anota un refresco sin-escritura — y la
+  /// sonda debe CONSUMIRLOS al salir, como hace el barrido
+  /// diferido de A-02. Sin esto, los datos optimistas
+  /// quedaban sin revertir hasta un ciclo posterior.
   Future<void> _sondeoFotoDiferido() async {
     await _conLock(() async {
       if (!await _hayOpsFotoEnviadas()) return;
       await _syncOpStatus();
+      await _pullSiProtegidoPendiente();
+      await _refrescarClientesSinEscrituraPendientes();
     }, registrarEnDiario: false);
   }
 
