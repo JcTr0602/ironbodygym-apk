@@ -56,9 +56,11 @@ void main() {
           const Duration(seconds: 16));
     });
 
-    test('vencimiento ya pasado dispara de inmediato', () {
+    test('vencimiento ya pasado no se arma (anti-giro)', () {
+      // El push que acaba de correr ya lo intentó; re-empujar
+      // en el acto giraría en caliente sin conexión.
       final vence = ahora.subtract(const Duration(seconds: 30));
-      expect(demoraEmpujePorVencimiento(vence, ahora), Duration.zero);
+      expect(demoraEmpujePorVencimiento(vence, ahora), isNull);
     });
 
     test('la pausa del candado (+6 h) queda fuera del tope', () {

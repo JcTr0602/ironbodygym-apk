@@ -1476,8 +1476,13 @@ bool enviadaDebeResetear(String? enviadaTs, int corteEpochMs) {
 /// - Vencimiento más allá del [tope] → null: la pausa del
 ///   candado (+6 h) no se persigue con un temporizador; la
 ///   despierta el desbloqueo, como hoy.
-/// - Vencimiento ya pasado → Duration.zero (disparo
-///   inmediato: el push juzgará si ya es reclamable).
+/// - Vencimiento ya pasado → null (NO disparo inmediato):
+///   quien re-arma al cierre de un push no puede re-empujar
+///   en el acto por una op que ese mismo push ya intentó —
+///   sin conexión, la op seguiría vencida tras cada intento
+///   y el temporizador giraría en caliente. Su siguiente
+///   oportunidad es la de siempre (conectividad, segundo
+///   plano, próximo encolado).
 /// Pura: la cubren los tests sin motor ni reloj real.
 Duration? demoraEmpujePorVencimiento(
   DateTime? vencimiento,
@@ -1487,7 +1492,7 @@ Duration? demoraEmpujePorVencimiento(
   if (vencimiento == null) return null;
   final demora =
       vencimiento.difference(ahora) + const Duration(seconds: 1);
-  if (demora <= Duration.zero) return Duration.zero;
+  if (demora <= Duration.zero) return null;
   if (demora > tope) return null;
   return demora;
 }
@@ -5044,7 +5049,18 @@ class SyncEngine {
   /// lectura de la cola falla, no se arma nada y los
   /// gatillos de siempre (ciclo de 2 min, vuelta a primer
   /// plano, WorkManager) siguen cubriendo.
+  ///
+  /// Sin el gancho de segundo plano conectado no se arma
+  /// nada: ese gancho lo conecta SOLO main() al arrancar,
+  /// antes de que exista pantalla alguna, y es la marca de
+  /// que el motor está ensamblado en la app real. Armar
+  /// temporizadores en un motor desnudo (una prueba que
+  /// maneja pantallas con el singleton a pelo, otro
+  /// anfitrión) dejaría empujes diferidos sin supervisión —
+  /// y de hecho rompió las jornadas de cobro, que terminaban
+  /// con el temporizador de 15 s pendiente.
   Future<void> programarEmpujeAlVencerRetencion() async {
+    if (onArrancarSegundoPlano == null) return;
     try {
       String? uid;
       try {
