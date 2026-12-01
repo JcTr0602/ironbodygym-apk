@@ -99,7 +99,8 @@ class _ServidorFalso {
 
   Future<void> _atender(HttpRequest req) async {
     final path = req.uri.path;
-    final cuerpo = await utf8.decoder.bind(req).join();
+    // Se drena el cuerpo (el doble no lo inspecciona).
+    await utf8.decoder.bind(req).join();
     try {
       if (path == '/auth/v1/token') {
         return _responder(req, 200, _auth());
