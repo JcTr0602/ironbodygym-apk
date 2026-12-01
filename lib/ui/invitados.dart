@@ -1926,6 +1926,51 @@ String tituloLote(String accion) => switch (accion) {
       _ => 'Extender vida',
     };
 
+/// G142 — días personalizados (1–365) en el diálogo de lote.
+/// v1.12.0 (F3) los abrió solo para 'vida_extender'; G142 los
+/// abre también para 'plus_cortesia' (el servidor ya acepta
+/// 1–365 en ambas). 'plus_quitar' no lleva días: no muestra
+/// ni presets ni campo. Puro: el diálogo delega aquí y los
+/// tests cazan la decisión sin bombear el widget privado.
+@visibleForTesting
+bool admiteDiasPersonalizadosLote(String accion) =>
+    accion == 'vida_extender' || accion == 'plus_cortesia';
+
+/// G142: días efectivos — el personalizado (1–365) manda sobre
+/// el preset; vacío o inválido fuera de rango cae al preset
+/// (el botón se bloquea por [diasPersonalizadoInvalidoLote],
+/// no por aquí). Puro.
+@visibleForTesting
+int diasEfectivosLote({
+  required String accion,
+  required int preset,
+  required String texto,
+}) {
+  final n = int.tryParse(texto.trim());
+  if (admiteDiasPersonalizadosLote(accion) &&
+      n != null &&
+      n >= 1 &&
+      n <= 365) {
+    return n;
+  }
+  return preset;
+}
+
+/// G142: ¿el texto personalizado bloquea Confirmar? — Puro.
+/// Vacío = usa el preset (el campo es opcional, igual que en
+/// F3); no numérico o fuera de 1–365 = inválido. Solo aplica
+/// a acciones con días personalizados.
+@visibleForTesting
+bool diasPersonalizadoInvalidoLote({
+  required String accion,
+  required String texto,
+}) {
+  final t = texto.trim();
+  if (!admiteDiasPersonalizadosLote(accion) || t.isEmpty) return false;
+  final n = int.tryParse(t);
+  return n == null || n < 1 || n > 365;
+}
+
 /// Hoja de confirmación de una acción (individual o en lote):
 /// presets de días cerrados (J2) y motivo OBLIGATORIO en las
 /// acciones Plus (chips + texto corto).
@@ -1949,6 +1994,8 @@ class _DialogoLoteState extends State<_DialogoLote> {
   // v1.12.0 (F3): vida personalizada al extender (contrato
   // servidor 59f2ffd: vida_extender acepta 1–365 días). Si el
   // campo trae un número válido, manda sobre los presets.
+  // G142: el mismo campo vale para la cortesía (plus_cortesia
+  // también acepta 1–365 en el servidor).
   final _diasCtrl = TextEditingController();
 
   @override
@@ -1973,23 +2020,18 @@ class _DialogoLoteState extends State<_DialogoLote> {
   /// v1.12.0 (F3): días efectivos — el personalizado (1–365) manda
   /// sobre el preset; vacío o inválido fuera de rango bloquea el
   /// botón (el servidor rechazaría fuera de 1–365 de todos modos).
-  int get _diasEfectivos {
-    final n = int.tryParse(_diasCtrl.text.trim());
-    if (widget.accion == 'vida_extender' &&
-        n != null &&
-        n >= 1 &&
-        n <= 365) {
-      return n;
-    }
-    return _dias;
-  }
+  /// G142: también para 'plus_cortesia'. Delega en
+  /// [diasEfectivosLote] (puro, cazado en test).
+  int get _diasEfectivos => diasEfectivosLote(
+        accion: widget.accion,
+        preset: _dias,
+        texto: _diasCtrl.text,
+      );
 
-  bool get _diasInvalido {
-    final t = _diasCtrl.text.trim();
-    if (widget.accion != 'vida_extender' || t.isEmpty) return false;
-    final n = int.tryParse(t);
-    return n == null || n < 1 || n > 365;
-  }
+  bool get _diasInvalido => diasPersonalizadoInvalidoLote(
+        accion: widget.accion,
+        texto: _diasCtrl.text,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -2048,7 +2090,8 @@ class _DialogoLoteState extends State<_DialogoLote> {
               ),
               // v1.12.0 (F3): días personalizados (1–365) solo al
               // extender vida; vacío = usa el preset elegido.
-              if (widget.accion == 'vida_extender') ...[
+              // G142: también en la cortesía (plus_cortesia).
+              if (admiteDiasPersonalizadosLote(widget.accion)) ...[
                 const SizedBox(height: AppEspacio.sm),
                 TextField(
                   controller: _diasCtrl,
