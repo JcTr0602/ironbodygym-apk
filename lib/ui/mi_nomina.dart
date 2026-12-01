@@ -573,6 +573,17 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   bool get _puedeVerConteo =>
       AuthService().isOwner || PermisosEntrenador().canVerCifras;
 
+  /// N141-01-04 (Neon, MEDIO confirmado): hay CIFRAS
+  /// congeladas que enseñar — el mes está liquidado Y la
+  /// foto trae importes. La liquidación puede existir
+  /// sin foto legible (filas legadas sin importes, el
+  /// estado real en producción): entonces la tarjeta
+  /// enseña cifras VIVAS y el sello «LIQUIDACIÓN
+  /// CONGELADA» mentiría. Es el criterio de la 1.40,
+  /// recuperado para el sello.
+  bool get _cifrasCongeladas =>
+      _mesLiquidado && _impFotoMes != null;
+
   /// N141-01-03 (Neon, ALTO confirmado): la tarifa
   /// CONGELADA en la foto de liquidación — la tupla de
   /// importes SÍ la trae (`tarifa_por_cliente`); la
@@ -888,12 +899,17 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
             const SizedBox(height: AppEspacio.md),
             // B3: sello obligatorio, en cabecera.
             // 1.41 (G41, FR-11): el sello es DINÁMICO — con
-            // el mes liquidado dice que la cifra está
+            // cifras congeladas dice que la cifra está
             // CONGELADA (verde); si no, la vista previa en
             // vivo de siempre. Antes la banda naranja era
             // permanente y la tarjeta repetía «Mes
             // liquidado…» en prosa: ahora el estado se dice
             // UNA vez, aquí.
+            // N141-01-04: «congelada» exige foto CON
+            // importes (_cifrasCongeladas), no solo la
+            // liquidación — sin foto legible las cifras
+            // son vivas y el sello de la vista previa es
+            // el verdadero.
             // 1.38 (DES-NE-02): la línea de frescura de sync
             // sigue fuera — el estado de sincronización se
             // dice una sola vez por pantalla, en el marco.
@@ -904,7 +920,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                     horizontal: AppEspacio.md,
                     vertical: AppEspacio.sm),
                 decoration: BoxDecoration(
-                  color: (_mesLiquidado
+                  color: (_cifrasCongeladas
                           ? AppColores.exito
                           : AppColores.naranja)
                       .withValues(alpha: 0.12),
@@ -912,13 +928,14 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                       BorderRadius.circular(AppRadio.md),
                 ),
                 child: Text(
-                  _mesLiquidado
+                  _cifrasCongeladas
                       ? 'LIQUIDACIÓN CONGELADA'
                       : kSelloVistaPreviaNomina,
                   style: AppTexto.cuerpo.copyWith(
                       fontWeight: FontWeight.w700,
-                      color:
-                          _mesLiquidado ? AppColores.exito : null),
+                      color: _cifrasCongeladas
+                          ? AppColores.exito
+                          : null),
                 ),
               ),
             ),

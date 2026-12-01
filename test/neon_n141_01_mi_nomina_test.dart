@@ -137,6 +137,77 @@ void main() {
     expect(explicaciones.single, isNot(contains('250')));
   });
 
+  testWidgets(
+      'N141-01-04a · liquidación SIN foto legible (fila '
+      'legada sin importes): el sello NO dice congelada',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionEntrenador(tester);
+    await _permisosGabrielConCifras();
+    final pref = _prefAnterior();
+    await tester.runAsync(() async {
+      await LocalDb.instance.setMeta(
+          'usuarios_apk',
+          jsonEncode([
+            {
+              'id': 'gabriel',
+              'username': 'gabriel',
+              'nombre': 'Gabriel',
+              'telegram_id': _tidGabriel,
+            },
+          ]));
+      await LocalDb.instance.upsertMirrorTexto(
+          'nomina_liquidada', '$pref|gabriel', {
+        'id': '$pref|gabriel',
+        'mes': pref,
+        'entrenador': 'gabriel',
+        'entrenador_telegram_id': _tidGabriel,
+      }, 10);
+      // La fila de foto existe pero SIN importes (legado):
+      // importesDeFotoLiquidacion devuelve null y las
+      // cifras que se enseñan son las vivas.
+      await LocalDb.instance.upsertMirrorTexto(
+          'nomina_liquidada_snapshot', '$pref|gabriel', {
+        'id': '$pref|gabriel',
+        'mes': pref,
+        'entrenador': 'gabriel',
+        'entrenador_telegram_id': _tidGabriel,
+      }, 11);
+    });
+    tester.view.physicalSize = const Size(420, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        const MaterialApp(home: MiNominaScreen()));
+    await jornadaDrenar(tester, vueltas: 14);
+    await tester.tap(find.byTooltip('Mes anterior'));
+    await jornadaDrenar(tester, vueltas: 14);
+    await jornadaEsperar(
+        tester, find.textContaining('VISTA PREVIA EN VIVO'));
+    expect(find.text('LIQUIDACIÓN CONGELADA'), findsNothing);
+  });
+
+  testWidgets(
+      'N141-01-04b · liquidación CON foto de importes: el '
+      'sello dice LIQUIDACIÓN CONGELADA',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionEntrenador(tester);
+    await _permisosGabrielConCifras();
+    final pref = _prefAnterior();
+    await _semillaMesLiquidado(tester, pref);
+    tester.view.physicalSize = const Size(420, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        const MaterialApp(home: MiNominaScreen()));
+    await jornadaDrenar(tester, vueltas: 14);
+    await tester.tap(find.byTooltip('Mes anterior'));
+    await jornadaDrenar(tester, vueltas: 14);
+    await jornadaEsperar(
+        tester, find.text('LIQUIDACIÓN CONGELADA'));
+  });
+
   group('N141-01-03 · textoReciboNomina con base de foto', () {
     test('el desglose se imprime si cuadra con la base '
         'congelada', () {
