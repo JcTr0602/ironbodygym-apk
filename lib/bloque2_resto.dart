@@ -1043,15 +1043,17 @@ double? parsePrecioCampo(String texto) {
 /// 1.25 Panel 10: claves de precio C6 sin valor válido en
 /// [ajustes] — la «decisión pendiente» del módulo de
 /// Precios (un precio sin fijar rompe su cobro).
-/// precio_app_plus no cuenta cuando la clave falta: su
-/// default vigente es 1000, el de su pantalla.
+/// INV-RESTOS-G142 (N4): precio_app_plus SIN fijar cuenta
+/// como las demás — antes se inyectaba un 1000 silencioso
+/// si la clave faltaba en el móvil y el «sin fijar» nunca
+/// se veía, mientras el servidor (plus_cotizar) rechaza
+/// con PLUS_NO_CONFIGURADO. La app NO inventa el precio:
+/// lo marca sin fijar y la superficie avisa «precio del
+/// Plus sin fijar».
 List<String> clavesPrecioSinFijar(Map<String, dynamic> ajustes) {
   return [
     for (final c in kClavesPreciosC6)
-      if (parsePrecioCampo(
-              '${ajustes[c] ?? (c == 'precio_app_plus' ? 1000 : '')}') ==
-          null)
-        c,
+      if (parsePrecioCampo('${ajustes[c] ?? ''}') == null) c,
   ];
 }
 
@@ -1065,9 +1067,13 @@ const kClavesAjustesH1 = ['metodos_aceptados', 'textos_base'];
 /// op `actualizar_config_gym` al servidor (que los guarda como
 /// flags 0/1), republicación a `info_publica` con el MISMO
 /// nombre (Gestión directo + puente) y lectura en el servidor
-/// por plus_cotizar/plus_estado. El cripto nace listo y
-/// DORMIDO: su interruptor existe y se publica, pero ningún
-/// flujo de pago cripto existe aún que lo consulte.
+/// por plus_cotizar/plus_estado.
+/// INV-RESTOS-G142 (F4): el pago cripto NO existe y está
+/// DESCARTADO por decisión de Jc (2026-11-30, no re-proponer).
+/// La clave se conserva en la lista solo para seguir
+/// publicando su valor forzado a '0' (ver
+/// [ajustesComoInfoPublica] en invitados.dart): la app ya no
+/// lo ofrece ni lo puede encender.
 const kClavesVentaPlus = [
   'plus_venta_activa',
   'plus_venta_transferencia',
@@ -1077,9 +1083,15 @@ const kClavesVentaPlus = [
 /// PLUS-TOGGLES, PURO: el estado de los interruptores de venta
 /// del Plus desde los ajustes, con los defaults del
 /// comportamiento vigente cuando la clave aún no existe
-/// (venta y transferencia ACTIVAS; cripto APAGADO/dormido).
-/// Con la clave presente manda su valor con el lector
-/// tolerante de flags de la casa.
+/// (venta y transferencia ACTIVAS). Con la clave presente
+/// manda su valor con el lector tolerante de flags de la casa.
+/// INV-RESTOS-G142 (F4): `cripto` sale SIEMPRE en false,
+/// aunque el ajuste local guardado diga 1 — el móvil del
+/// dueño conservaba el interruptor encendido de cuando
+/// «nacía dormido» y cada republicación volvía a publicar
+/// plus_venta_cripto='1' en el servidor, deshaciendo el
+/// arreglo de servidor. El pago cripto no existe: no se
+/// ofrece, no se enciende, no se publica en encendido.
 ({bool activa, bool transferencia, bool cripto}) ventaPlusDesdeAjustes(
     Map<String, dynamic> ajustes) {
   bool flag(String clave, bool defecto) {
@@ -1090,7 +1102,8 @@ const kClavesVentaPlus = [
   return (
     activa: flag('plus_venta_activa', true),
     transferencia: flag('plus_venta_transferencia', true),
-    cripto: flag('plus_venta_cripto', false),
+    // F4-G142: forzado a apagado; el ajuste local ya no manda.
+    cripto: false,
   );
 }
 

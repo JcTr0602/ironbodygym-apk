@@ -95,8 +95,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Dashboard 1.19 (H1/Q6 Argón): urgencias del bloque superior,
   // balance y fila Plus/Casa. _nominaProy queda en null hasta que
   // el cálculo devuelve un número (nunca se muestra un neto
-  // inventado); _plusVigentes null = sin dato (sin red o más
-  // invitados que el tope de la página), la fila lo omite.
+  // inventado); _plusVigentes null = sin dato (sin red o la
+  // RPC de resumen no respondió), la fila lo omite. Su fuente
+  // es invitados_resumen().plus (F12-G142), no un conteo local.
   int _vencenHoy = 0;
   int _cumpleHoy = 0;
   double? _nominaProy;
@@ -222,7 +223,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         cuentasCasaActivasCount(),
         alertasStockBajo(),
         turnosAbiertosAyer(),
-        InvitadosService().contarPlusVigentes(),
+        // INV-RESTOS-G142 (F12): los Plus vigentes salen de
+        // invitados_resumen().plus — la MISMA fuente que la
+        // lista de invitados —, no de contar la página de
+        // listar() (sobrecontaba a los convertidos con Plus).
+        // resumen() degrada a null sin lanzar: la fila se
+        // omite y se conserva el valor anterior.
+        InvitadosService().resumen().then((r) => r?.plus),
         // T4 (1.20): transferencias por comprobar del dueño.
         // Un fallo degrada a -1 y se conserva el valor anterior.
         ConciliacionService.instance

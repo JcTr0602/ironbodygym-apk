@@ -1517,8 +1517,9 @@ class InvitadosService {
 
   /// Campo 2026-11-02 (1.22): tope de las LECTURAS por RPC.
   /// Sin timeout, una conexión colgada dejaba el Dashboard en
-  /// «Cargando panel…» eterno: contarPlusVigentes espera la
-  /// RPC dentro de la carga inicial y un cuelgue no es un
+  /// «Cargando panel…» eterno: la lectura de Plus vigentes
+  /// (hoy resumen(), INV-RESTOS-G142/F12) espera la RPC dentro
+  /// de la carga inicial y un cuelgue no es un
   /// error, así que ningún catch lo resolvía (la misma clase
   /// de fallo que la ficha offline del 2026-11-02). Las
   /// ESCRITURAS no llevan timeout a propósito: un corte del
@@ -1563,26 +1564,16 @@ class InvitadosService {
     return limpias;
   }
 
-  /// Dashboard 1.19 (Q6 Argón): cuántos invitados tienen Plus
-  /// vigente. El Plus NO vive en ningún espejo local (solo en la
-  /// RPC `invitados_listar`), así que el conteo es best-effort
-  /// contra el servidor: una página de 500. Si la página viene
-  /// llena (hay más invitados que el tope) o la RPC falla, devuelve
-  /// null y la UI omite el dato en vez de mostrar un conteo falso.
-  /// Sin sesión no toca la red.
-  Future<int?> contarPlusVigentes() async {
-    try {
-      final lista = await listar(filtro: 'todos', limite: 500);
-      if (lista.length >= 500) return null;
-      return lista.where((i) => i.plusActivo).length;
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// Conteos de cabecera (RPC `invitados_resumen`). Devuelve null
   /// si la RPC aún no existe (oleada SQL sin aplicar): la cabecera
   /// simplemente no se pinta, sin romper la bandeja.
+  /// INV-RESTOS-G142 (F12): `plus` de este resumen es LA fuente
+  /// de «Plus vigentes» en toda la app — también en el
+  /// Dashboard, que antes contaba la página de `listar()`
+  /// (contarPlusVigentes, retirado) y sobrecontaba a los
+  /// convertidos con Plus residual. El resumen del servidor
+  /// excluye convertidos, igual que el filtro «plus» de la
+  /// lista: una sola cifra, una sola fuente.
   Future<InvitadosConteos?> resumen() async {
     try {
       final res = await _rpcLectura('invitados_resumen');
@@ -2545,13 +2536,23 @@ const kClavesInfoPublicaDesdeAjustes = [
 /// numérico se normaliza a su entero en texto; un valor de texto
 /// va recortado. Clave sin ajuste local = sin verdad que imponer
 /// (no entra en el mapa). Función PURA.
+/// INV-RESTOS-G142 (F4): `plus_venta_cripto` se publica
+/// SIEMPRE como '0', diga lo que diga el ajuste local — el
+/// pago cripto no existe (descartado por Jc el 2026-11-30) y
+/// el interruptor local encendido del móvil volvía a subir
+/// '1' al servidor en cada reconciliación, revirtiendo el
+/// arreglo de servidor. Con el '0' forzado, la propia
+/// reconciliación (derivaInfoPublica) re-marca y corrige un
+/// '1' público en la siguiente sync.
 Map<String, String> ajustesComoInfoPublica(
     Map<String, dynamic> ajustes) {
   final res = <String, String>{};
   for (final clave in kClavesInfoPublicaDesdeAjustes) {
     final v = ajustes[clave];
     if (v == null) continue;
-    res[clave] = v is num ? '${v.round()}' : '$v'.trim();
+    res[clave] = clave == 'plus_venta_cripto'
+        ? '0'
+        : (v is num ? '${v.round()}' : '$v'.trim());
   }
   return res;
 }

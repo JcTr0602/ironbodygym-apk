@@ -26,10 +26,11 @@ void main() {
         containsAll(['pago_semanal', 'tasa_usd']));
     expect(clavesPrecioSinFijar(aj).length, 2);
   });
-  test('precio_app_plus ausente NO cuenta (default 1000)', () {
+  test('precio_app_plus ausente SÍ cuenta (N4-G142: sin 1000 '
+      'inyectado)', () {
     final aj = Map<String, dynamic>.from(completos)
       ..remove('precio_app_plus');
-    expect(clavesPrecioSinFijar(aj), isEmpty);
+    expect(clavesPrecioSinFijar(aj), ['precio_app_plus']);
   });
   test('precio_app_plus en cero SÍ cuenta', () {
     final aj = Map<String, dynamic>.from(completos)
