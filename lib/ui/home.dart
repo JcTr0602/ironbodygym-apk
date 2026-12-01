@@ -1861,15 +1861,30 @@ class _HomeScreenState extends State<HomeScreen>
       final sinCup = await recogidoSinAplicarPorEntrenador();
       final sinUsd =
           await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+      // N141-03-01: las claves de los mapas que no están
+      // en el roster (entrenador bloqueado o de baja con
+      // exceso vivo) también tienen fila — el panel
+      // cruzaba solo el roster y ese dinero desaparecía
+      // de la foto y del «Total recogido sin aplicar»,
+      // aunque Caja lo sigue enseñando.
+      final huerfanos = tidsSinAplicarFueraDeRoster(
+        enRoster: opciones.map((o) => o.telegramId),
+        sinAplicarCup: sinCup,
+        sinAplicarUsd: sinUsd,
+      );
+      final opcionesPanel = [
+        ...opciones,
+        ...await cargarOpcionesHuerfanasRecogida(huerfanos),
+      ];
       final pendUsd = <int, double>{};
-      for (final o in opciones) {
+      for (final o in opcionesPanel) {
         final u = await pendienteEntregaUsd(o.telegramId);
         if (u > 0.01) pendUsd[o.telegramId] = u;
       }
       if (!mounted || gen != _recogidasGen) return;
       setState(() {
         _recogidasPanel = filasRecogidasPanel(
-          opciones: opciones,
+          opciones: opcionesPanel,
           pendienteUsdPorTid: pendUsd,
           sinAplicarCup: sinCup,
           sinAplicarUsd: sinUsd,
@@ -5732,6 +5747,27 @@ List<
         f.sinAplicarUsd > 0.01) {
       out.add(f);
     }
+  }
+  return out;
+}
+
+/// 1.41 (N141-03-01, PURO): los telegramId presentes en
+/// los mapas de «recogido sin aplicar» que NO están en
+/// el roster de opciones del panel — el entrenador
+/// bloqueado o de baja cuyo exceso sigue vivo en el
+/// libro C1. Sin estas claves convertidas en filas
+/// huérfanas, [filasRecogidasPanel] las descarta en
+/// silencio (cruza solo el roster) y el dinero sale
+/// también del «Total recogido sin aplicar».
+List<int> tidsSinAplicarFueraDeRoster({
+  required Iterable<int> enRoster,
+  required Map<int, double> sinAplicarCup,
+  required Map<int, double> sinAplicarUsd,
+}) {
+  final roster = enRoster.toSet();
+  final out = <int>[];
+  for (final t in {...sinAplicarCup.keys, ...sinAplicarUsd.keys}) {
+    if (!roster.contains(t)) out.add(t);
   }
   return out;
 }

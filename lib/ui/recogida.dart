@@ -164,6 +164,41 @@ Future<List<({int telegramId, String nombre, double pendiente})>>
   return out;
 }
 
+/// 1.41 (N141-03-01): las opciones del panel «El dinero»
+/// para los telegramId con «recogido sin aplicar» que
+/// están FUERA del roster del selector (bloqueados o de
+/// baja con exceso vivo en el libro C1). La foto de
+/// [recogidoSinAplicarPorEntrenador] existe para que una
+/// anticipada NUNCA quede invisible (ARGON-138 P3-A1);
+/// si el panel cruzara solo el roster, ese dinero
+/// desaparecería de sus filas y de su total aunque Caja
+/// lo siga enseñando. El nombre se resuelve desde
+/// usuarios_apk sin filtro de rol ni de bloqueo (es
+/// solo el rótulo de la fila) y, en su defecto, vale el
+/// genérico de la casa; el «en mano» CUP es el mismo
+/// pendiente neto C1 del selector.
+Future<List<({int telegramId, String nombre, double pendiente})>>
+    cargarOpcionesHuerfanasRecogida(List<int> tids) async {
+  if (tids.isEmpty) return const [];
+  final nombrePorTid = <int, String>{};
+  for (final u in await usuariosApk()) {
+    final tid = LocalDb.normalizarTelegramId(u['telegram_id']);
+    if (tid != null && tids.contains(tid)) {
+      final n = '${u['nombre'] ?? ''}'.trim();
+      if (n.isNotEmpty) nombrePorTid[tid] = n;
+    }
+  }
+  final out = <({int telegramId, String nombre, double pendiente})>[];
+  for (final tid in tids) {
+    out.add((
+      telegramId: tid,
+      nombre: nombrePorTid[tid] ?? 'Entrenador',
+      pendiente: await pendienteDeltaC1(tid),
+    ));
+  }
+  return out;
+}
+
 /// PURO (ARGON-USD-APP 5.1): el texto de prellenado del
 /// monto del diálogo — el pendiente EXACTO, con sus
 /// centavos. Compone desde los centavos enteros (el
