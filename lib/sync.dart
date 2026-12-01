@@ -1467,6 +1467,31 @@ bool enviadaDebeResetear(String? enviadaTs, int corteEpochMs) {
   return inst.millisecondsSinceEpoch < corteEpochMs;
 }
 
+/// G41 (AUD-CONFIRMACIONES A1): cuánto debe esperar el
+/// temporizador de vencimiento para disparar el push que
+/// recoge una op retenida (la retención Deshacer del cobro
+/// o un backoff). El disparo va 1 s DESPUÉS del vencimiento:
+/// la op es reclamable al vencer, no un instante antes.
+/// - Sin vencimiento → null (nada que armar).
+/// - Vencimiento más allá del [tope] → null: la pausa del
+///   candado (+6 h) no se persigue con un temporizador; la
+///   despierta el desbloqueo, como hoy.
+/// - Vencimiento ya pasado → Duration.zero (disparo
+///   inmediato: el push juzgará si ya es reclamable).
+/// Pura: la cubren los tests sin motor ni reloj real.
+Duration? demoraEmpujePorVencimiento(
+  DateTime? vencimiento,
+  DateTime ahora, {
+  Duration tope = const Duration(minutes: 10),
+}) {
+  if (vencimiento == null) return null;
+  final demora =
+      vencimiento.difference(ahora) + const Duration(seconds: 1);
+  if (demora <= Duration.zero) return Duration.zero;
+  if (demora > tope) return null;
+  return demora;
+}
+
 /// 1.37 (ASYNC-01, SYNC-02 adjudicado): qué candidatas
 /// atascadas en 'enviada' pueden degradarse a 'pendiente'
 /// tras consultar al servidor. PURA y probada.
@@ -2214,6 +2239,16 @@ class SyncEngine {
   /// el pull/run de siempre barre las 'enviada' que queden.
   Timer? _timerBarridoDiferido1;
   Timer? _timerBarridoDiferido2;
+
+  /// G41 (AUD-CONFIRMACIONES A1): temporizador de
+  /// vencimiento de retención/backoff — el único gatillo
+  /// que recoge una op retenida AL VENCER, sin depender de
+  /// gestos ajenos (salir del recibo, el ciclo de 2 min,
+  /// volver a primer plano). Se (re)arma desde el encolado
+  /// del cobro y al cierre de cada push(); coalescido: un
+  /// solo temporizador vivo, siempre para el vencimiento
+  /// más próximo.
+  Timer? _timerEmpujeRetencion;
   // SYNC-1 B-03: temporizadores del sondeo diferido de
   // confirmación de fotos (los de FOTO-IMPL-3, antes
   // síncronos dentro de _doPush).
@@ -4959,6 +4994,59 @@ class SyncEngine {
     }());
   }
 
+  /// G41 (AUD-CONFIRMACIONES A1): (re)arma el temporizador
+  /// de vencimiento para el `proximo_reintento` futuro más
+  /// próximo de la cola (retención Deshacer del cobro o
+  /// backoff por fallo). Al vencer (+1 s) dispara
+  /// [pushEnSegundoPlano], que recoge la op ya reclamable;
+  /// el cierre de ese push re-arma para el siguiente
+  /// vencimiento que quede. Coalescido: cada llamada
+  /// cancela el temporizador anterior y deja como mucho
+  /// uno vivo. Es una optimización de recogida — si la
+  /// lectura de la cola falla, no se arma nada y los
+  /// gatillos de siempre (ciclo de 2 min, vuelta a primer
+  /// plano, WorkManager) siguen cubriendo.
+  Future<void> programarEmpujeAlVencerRetencion() async {
+    try {
+      String? uid;
+      try {
+        uid = _auth.userId;
+      } catch (_) {}
+      final vence = await _db.proximoVencimientoReintento(uid);
+      final demora = demoraEmpujePorVencimiento(vence, DateTime.now());
+      _cancelarEmpujeRetencion();
+      if (demora == null) return;
+      _timerEmpujeRetencion = Timer(demora, () {
+        _timerEmpujeRetencion = null;
+        pushEnSegundoPlano();
+      });
+    } catch (_) {
+      // Silencioso por diseño (ver el doc de arriba).
+    }
+  }
+
+  void _cancelarEmpujeRetencion() {
+    _timerEmpujeRetencion?.cancel();
+    _timerEmpujeRetencion = null;
+  }
+
+  /// Costura de test (G41 A1): arma el temporizador de
+  /// vencimiento con una demora y una acción inyectadas,
+  /// sin pasar por la cola real.
+  @visibleForTesting
+  void armarEmpujeRetencionParaTest(
+      Duration demora, void Function() accion) {
+    _cancelarEmpujeRetencion();
+    _timerEmpujeRetencion = Timer(demora, accion);
+  }
+
+  /// Costura de test (G41 A1): cancela el temporizador de
+  /// vencimiento armado (el singleton sobrevive a la suite).
+  @visibleForTesting
+  void cancelarEmpujeRetencionParaTest() {
+    _cancelarEmpujeRetencion();
+  }
+
   /// Solo subida (cada hora o manual).
   /// v1.8.0 (Frente 5): devuelve el [SyncResultado] de la corrida
   /// (o el «no corrió» si el lock/sesión lo impidió). Si el push
@@ -5170,6 +5258,12 @@ class SyncEngine {
         disparadorCorrida:
             desdeForeground ? 'segundo_plano' : 'ciclo');
     if (noCorrio != null) return SyncResultado.noCorrio(noCorrio);
+    // G41 (AUD-CONFIRMACIONES A1): si la corrida dejó ops
+    // retenidas (retención Deshacer o backoff), el
+    // temporizador de vencimiento queda armado para su
+    // vencimiento más próximo: la recogida no espera al
+    // siguiente ciclo ni a un gesto del usuario.
+    unawaited(programarEmpujeAlVencerRetencion());
     // S2: fotos fuera del candado (ver _lanzarFotosIncidencias).
     // Con esperarIncidencias ya corrieron dentro: no relanzar.
     if (!esperarIncidencias) _lanzarFotosIncidencias();
@@ -6801,6 +6895,10 @@ class SyncEngine {
     _timerBarridoDiferido2?.cancel();
     _timerBarridoDiferido1 = null;
     _timerBarridoDiferido2 = null;
+    // G41 (AUD-CONFIRMACIONES A1): el temporizador de
+    // vencimiento es la misma clase de optimización de la
+    // sesión que empujó/encoló: cae con ella.
+    _cancelarEmpujeRetencion();
     // SYNC-1 B-03: las sondas de foto son la misma clase de
     // optimización de la sesión que empujó: caen con ella.
     cancelarSondeoFoto();
