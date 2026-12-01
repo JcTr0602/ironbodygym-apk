@@ -2061,7 +2061,7 @@ class _TarjetaSuplemento extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadio.md),
           side: BorderSide(
-            color: AppColores.borde(context),
+            color: AppColores.bordeTarjeta(context),
             width: 1,
           ),
         ),

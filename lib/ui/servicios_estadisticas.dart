@@ -1227,7 +1227,7 @@ class _ServiciosEstadisticasScreenState
           decoration: BoxDecoration(
             color: AppColores.superficie(context),
             borderRadius: BorderRadius.circular(AppRadio.md),
-            border: Border.all(color: AppColores.borde(context)),
+            border: Border.all(color: AppColores.bordeTarjeta(context)),
             // 1.29 D-18: valor exacto de la sombra de tarjeta
             // de la clase deprecada, escrito en el sitio.
             boxShadow: [

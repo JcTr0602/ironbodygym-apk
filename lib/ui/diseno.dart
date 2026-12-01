@@ -134,6 +134,17 @@ class AppColores {
   static const superficieOscuro = Color(0xFF1E1E1E);
   static const bordeOscuro = Color(0xFF3A3A3A);
 
+  // 1.42 · DISENO-C11-ENMARCADO-SYNC (hallazgo de campo de Jc,
+  // 2026-12-01; aplicado en Clientes 1.2 y reflejado aquí):
+  // marco VISIBLE de tarjetas y secciones — blanco al 25 %
+  // en oscuro, gris acero en claro. DEROGA la decisión de
+  // diseño «separa sin el peso del borde de tarjeta»: en
+  // oscuro el borde sutil no distinguía una sección de
+  // otra. `borde`/`bordeOscuro`/`bordeClaro` conservan su
+  // rol de contorno de controles, entradas y divisores.
+  static const bordeTarjetaOscuro = Color(0x40FFFFFF);
+  static const bordeTarjetaClaro = Color(0xFFA9B4C4);
+
   // --- Textos ---
   static const textoClaro = Color(0xFF1A1A1A);
   // 1.30 D1 (UI130-04): #757575 daba 4,23 sobre fondoClaro
@@ -166,6 +177,22 @@ class AppColores {
   /// contraste). Igual que [superficie], no ignora el alto contraste.
   static Color borde(BuildContext context) =>
       Theme.of(context).colorScheme.outline;
+
+  /// Marco visible de tarjeta/sección según el tema actual
+  /// (1.42 · DISENO-C11-ENMARCADO-SYNC). En alto contraste
+  /// manda el blanco/negro puro, como el `outline` del tema
+  /// — el borde de tarjeta anterior era ese mismo outline,
+  /// así que el alto contraste no cambia de aspecto.
+  static Color bordeTarjeta(BuildContext context) {
+    if (esAltoContraste(context)) {
+      return Theme.of(context).brightness == Brightness.dark
+          ? Colors.white
+          : Colors.black;
+    }
+    return Theme.of(context).brightness == Brightness.dark
+        ? bordeTarjetaOscuro
+        : bordeTarjetaClaro;
+  }
 
   /// Color de texto principal según el brillo actual.
   static Color texto(BuildContext context) =>
@@ -1686,13 +1713,16 @@ class AppTema {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
               (tactico && !oscuro) ? AppRadio.md : AppRadio.lg),
-          // 1.36 (136-272): el oscuro táctico gana su borde
-          // luminoso explícito (luzBarra) en vez de heredar
-          // un borde a 1,51:1; el Sol conserva su 1,5 dp de
-          // grafito del plano §4.1.
+          // 1.42 (DISENO-C11-ENMARCADO-SYNC): el oscuro
+          // táctico pinta el marco VISIBLE de tarjeta
+          // (bordeTarjeta, blanco 25 %) — luzBarra era
+          // blanco 24 %, el mismo marco con otro nombre.
+          // El Sol conserva su 1,5 dp de grafito del plano
+          // §4.1 (ya visible; no se debilita a A9B4C4).
           side: tactico
               ? (oscuro
-                  ? const BorderSide(color: AppColores.luzBarra, width: 1)
+                  ? const BorderSide(
+                      color: AppColores.bordeTarjetaOscuro, width: 1)
                   : const BorderSide(
                       color: AppColores.sobreMarca, width: 1.5))
               : BorderSide(color: borde),

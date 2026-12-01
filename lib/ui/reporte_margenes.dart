@@ -230,7 +230,7 @@ class _ReporteMargenesScreenState
                     // fondo: casi invisible).
                     color: AppColores.superficie(context),
                     border:
-                        Border.all(color: AppColores.borde(context)),
+                        Border.all(color: AppColores.bordeTarjeta(context)),
                     borderRadius:
                         BorderRadius.circular(AppRadio.md),
                   ),

@@ -774,13 +774,17 @@ class Tarjeta extends StatelessWidget {
           )
         : null;
     final radio = BorderRadius.circular(AppRadio.lg);
+    // 1.42 (DISENO-C11-ENMARCADO-SYNC): el borde por defecto
+    // de la tarjeta es el marco VISIBLE (bordeTarjeta) —
+    // antes el borde sutil no distinguía una sección de
+    // otra. `colorBorde` explícito sigue ganando.
     if (onTap == null) {
       return Container(
         decoration: BoxDecoration(
           color: color ?? colorTema ?? AppColores.superficie(context),
           borderRadius: radio,
           border: Border.all(
-              color: colorBorde ?? AppColores.borde(context)),
+              color: colorBorde ?? AppColores.bordeTarjeta(context)),
           boxShadow: [sombra],
         ),
         // Cierre §17 (×30): el contenido va sobre un Material
@@ -831,7 +835,7 @@ class Tarjeta extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: radio,
               border: Border.all(
-              color: colorBorde ?? AppColores.borde(context)),
+              color: colorBorde ?? AppColores.bordeTarjeta(context)),
             ),
             // 1.35 (UX-09): la misma línea de luz de la
             // rama sin toque, bajo la onda del InkWell.

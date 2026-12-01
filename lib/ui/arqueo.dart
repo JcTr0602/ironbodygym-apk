@@ -1753,7 +1753,7 @@ class _DialogoConfirmarLiquidacionState
               padding: const EdgeInsets.all(AppEspacio.md),
               decoration: BoxDecoration(
                 color: AppColores.superficie(context),
-                border: Border.all(color: AppColores.borde(context)),
+                border: Border.all(color: AppColores.bordeTarjeta(context)),
                 borderRadius: BorderRadius.circular(AppRadio.md),
               ),
               child: Column(

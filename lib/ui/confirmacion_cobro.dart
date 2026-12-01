@@ -344,7 +344,7 @@ class _ConfirmacionOperacionScreenState
                       borderRadius:
                           BorderRadius.circular(AppRadio.lg),
                       border:
-                          Border.all(color: AppColores.borde(context)),
+                          Border.all(color: AppColores.bordeTarjeta(context)),
                     ),
                     child: Column(
                       children: [
@@ -435,7 +435,7 @@ class _ConfirmacionOperacionScreenState
                         borderRadius:
                             BorderRadius.circular(AppRadio.lg),
                         border: Border.all(
-                            color: AppColores.borde(context)),
+                            color: AppColores.bordeTarjeta(context)),
                       ),
                       padding: const EdgeInsets.all(AppEspacio.lg),
                       child: Column(
