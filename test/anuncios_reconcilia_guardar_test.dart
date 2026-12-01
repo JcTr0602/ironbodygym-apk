@@ -1,9 +1,12 @@
 /// ANUNCIOS RECONCILIA (Gestión) — guardar contra el
 /// contrato SQL final (impl_tmp/SQL.md §3):
 /// - el envío usa p_imagen_path (path en el bucket
-///   anuncios-imagenes) y NO manda p_imagen_url ni
-///   p_cta_mensaje (ese parámetro no existe: el mensaje
-///   prellenado de WhatsApp no se persiste);
+///   anuncios-imagenes) y NO manda p_imagen_url;
+/// - ANUNCIOS P1 (2026-12-01): el envío SÍ manda
+///   p_cta_mensaje — el parámetro ya existe en la RPC
+///   viva y el mensaje prellenado de WhatsApp se
+///   persiste (antes este test fijaba lo contrario:
+///   el contrato viejo lo tiraba a la basura);
 /// - el tipo CTA viaja en el vocabulario del contrato
 ///   (ruta_interna|url_https|whatsapp) y al parsear se
 ///   traduce al del editor (pantalla|web|whatsapp);
@@ -23,13 +26,14 @@ import 'anuncios_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('RECONCILIA · _guardarReal manda p_imagen_path y no manda '
-      'p_imagen_url ni p_cta_mensaje', () {
+  test('RECONCILIA · _guardarReal manda p_imagen_path y '
+      'p_cta_mensaje, y no manda p_imagen_url', () {
     final fuente =
         File('lib/ui/panel_anuncios.dart').readAsStringSync();
     expect(fuente, contains("'p_imagen_path': d.imagenPath"));
     expect(fuente, isNot(contains("'p_imagen_url'")));
-    expect(fuente, isNot(contains("'p_cta_mensaje':")));
+    // ANUNCIOS P1: el mensaje prellenado ya se persiste.
+    expect(fuente, contains("'p_cta_mensaje': d.ctaMensaje"));
     // Los parámetros confirmados del contrato van todos.
     for (final p in [
       'p_fijado',
@@ -37,6 +41,7 @@ void main() {
       'p_cta_texto',
       'p_cta_tipo',
       'p_cta_destino',
+      'p_cta_mensaje',
       'p_republicar',
       'p_imagen_path',
     ]) {
