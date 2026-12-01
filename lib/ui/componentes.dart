@@ -5369,30 +5369,18 @@ class SelectorMes extends StatelessWidget {
   }
 
   Future<void> _elegirDirecto(BuildContext context) async {
-    final ctrl = TextEditingController(text: pref);
+    // N141-01-06 (Neon, MEDIO confirmado): el diálogo es
+    // dueño de su TextEditingController (_DialogoIrAMes):
+    // antes se creaba aquí fuera y se liberaba tras el
+    // await — si el selector salía del árbol con el
+    // diálogo abierto (p. ej. el marco al detectar un
+    // cambio de sesión), el dispose caía con el diálogo
+    // aún montado («used after being disposed») y el
+    // valor escrito se perdía sin «Ir».
     final elegido = await showDialog<String>(
       context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Ir a un mes',
-        contenido: CampoTexto(
-          controller: ctrl,
-          etiqueta: 'Mes (AAAA-MM)',
-          hint: '2026-09',
-          teclado: TextInputType.datetime,
-        ),
-        acciones: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Ir'),
-          ),
-        ],
-      ),
+      builder: (ctx) => _DialogoIrAMes(prefInicial: pref),
     );
-    ctrl.dispose();
     if (elegido == null || !context.mounted) return;
     if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(elegido) ||
         elegido.compareTo(prefMaximo) > 0) {
@@ -5438,6 +5426,56 @@ class SelectorMes extends StatelessWidget {
               ? null
               : () => onCambio(_mover(1)),
           icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ],
+    );
+  }
+}
+
+/// N141-01-06: el diálogo «Ir a un mes» como widget
+/// PROPIO, dueño de su TextEditingController: lo crea en
+/// el estado y lo libera en `State.dispose()` — el
+/// patrón de la casa (CampoFecha) —, así el controlador
+/// vive exactamente lo que vive el diálogo, se cierre
+/// como se cierre. Devuelve el texto escrito al pulsar
+/// «Ir»; la validación del formato sigue en el llamador.
+class _DialogoIrAMes extends StatefulWidget {
+  const _DialogoIrAMes({required this.prefInicial});
+
+  final String prefInicial;
+
+  @override
+  State<_DialogoIrAMes> createState() => _DialogoIrAMesState();
+}
+
+class _DialogoIrAMesState extends State<_DialogoIrAMes> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.prefInicial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DialogoApp(
+      titulo: 'Ir a un mes',
+      contenido: CampoTexto(
+        controller: _ctrl,
+        etiqueta: 'Mes (AAAA-MM)',
+        hint: '2026-09',
+        teclado: TextInputType.datetime,
+      ),
+      acciones: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('Ir'),
         ),
       ],
     );
