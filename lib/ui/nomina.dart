@@ -1658,7 +1658,13 @@ class _NominaScreenState extends State<NominaScreen> {
                 )
               else
                 for (final b in bonosEnt) _buildFilaBono(context, b),
-              if (esDueno && !_soloLectura)
+              // N141-01-05 (Neon, MEDIO confirmado):
+              // espejo de «Registrar» — con el entrenador
+              // ya liquidado el botón no se ofrece: la
+              // guarda N-6 del guardado rechazaba el bono
+              // tras el rodeo de la hoja («ya está
+              // liquidado»), una pared al final del camino.
+              if (esDueno && !_soloLectura && !liquidada)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(

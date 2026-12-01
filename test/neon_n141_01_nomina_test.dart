@@ -126,6 +126,30 @@ void main() {
   });
 
   testWidgets(
+      'N141-01-05 · mes a medias: «Agregar bono» solo en la '
+      'tarjeta del NO liquidado (espejo de «Registrar»)',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    final pref = _prefAnterior();
+    await _semillaBase(tester, pref);
+    await _semillaLiquidada(tester, pref, 'duany', _tidDuany);
+    await _montarNominaMes(tester, pref);
+    await jornadaEsperar(tester, find.text('Liquidar nómina'));
+    // Los bonos viven en el plegable «Movimientos y
+    // ajustes» de cada tarjeta: se despliegan los dos.
+    final plegables = find.text('Movimientos y ajustes');
+    expect(plegables, findsNWidgets(2));
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(plegables.at(i));
+      await jornadaDrenar(tester, vueltas: 4);
+    }
+    // Una sola oferta de bono: la de Gabriel. La tarjeta
+    // de Duany (liquidado) ya no la ofrece.
+    expect(find.text('Agregar bono'), findsOneWidget);
+  });
+
+  testWidgets(
       'N141-01-01c · mes pasado TODO liquidado: sin botón '
       'y pie «Mes liquidado · solo lectura»', (tester) async {
     await jornadaPreparar(tester);
