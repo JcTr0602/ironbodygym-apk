@@ -6362,6 +6362,13 @@ class SyncEngine {
   /// Declarado (nº 24): una op puede quedar `enviada` hasta
   /// el próximo pull() (≤2 min), porque _syncOpStatus solo
   /// corre al cierre de _download.
+  ///
+  /// G41 (AUD-CONFIRMACIONES A5): la declaración anterior
+  /// ya no es entera: este viaje AHORA también confirma
+  /// las ops (ver el cuerpo). Una op puede seguir
+  /// `enviada` si el puente aún no la aplicó cuando este
+  /// viaje pasa — entonces la cazan los barridos diferidos
+  /// con rearmes (A4) o el pull de siempre.
   Future<int> _doPullConfirmacion({CorteManifiesto? corte}) async {
     if (!await _jwtVigente()) {
       // Mismo juicio que _download: transporte ≠ sesión
@@ -6390,6 +6397,22 @@ class SyncEngine {
             ? seqConfirmado
             : null;
     if (_serverSeqConfirmadoEnCorrida == null) return 0;
+    // G41 (AUD-CONFIRMACIONES A5): la confirmación ligera
+    // confirma también LAS OPS. Hasta hoy este viaje leía
+    // el estado y el mapa pero no preguntaba por las ops
+    // en 'enviada': su desenlace solo llegaba al cierre de
+    // la bajada completa o por los barridos diferidos, y un
+    // push con éxito no programaba ninguna comprobación
+    // inmediata del resultado de sus propias ops.
+    // _syncOpStatus es el mismo batch en lote del barrido,
+    // se autoprotege (sin 'enviada' vuelve sin red; su
+    // fallo queda en AppLog y no tumba esta confirmación)
+    // y no toca `server_seq`: la guarda G3 nº 21 queda
+    // intacta. Va ANTES de la compuerta: si los borrados
+    // escalan a pull completo, la bajada barre de nuevo al
+    // cierre, sin daño; si no escalan, las ops ya quedaron
+    // confirmadas en este mismo viaje.
+    await _syncOpStatus();
     // Compuerta de borrados e incidencias.
     final lecturaMapa = await _leerMapaTablasSeq();
     if (lecturaMapa == null) return 0;
