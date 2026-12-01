@@ -103,4 +103,46 @@ void main() {
               'la adjudicación)');
     });
   });
+
+  group('N141-02-05 · importes en cero no se pintan', () {
+    test('histórico solo en USD: sin «0 CUP»', () {
+      expect(textoComprasHistoricoFicha(cup: 0, usd: 25),
+          'Compras (histórico): 25 USD');
+    });
+
+    test('histórico en ambas monedas: las dos, como '
+        'siempre', () {
+      expect(textoComprasHistoricoFicha(cup: 1500, usd: 25),
+          'Compras (histórico): 1.500 CUP · 25 USD');
+    });
+
+    test('histórico solo en CUP y en cero', () {
+      expect(textoComprasHistoricoFicha(cup: 1500, usd: 0),
+          'Compras (histórico): 1.500 CUP');
+      expect(textoComprasHistoricoFicha(cup: 0, usd: 0), '');
+    });
+
+    test('hermana: el resumen del mes solo-USD tampoco '
+        'pinta el «0 CUP»', () {
+      expect(
+          textoResumenMesFicha(
+              nPagos: 0,
+              sumaPagos: 0,
+              nVentas: 2,
+              sumaVentasCup: 0,
+              sumaVentasUsd: 40,
+              nMovimientos: 2),
+          '2 ventas · 40 USD');
+      // Y con ambas monedas, la composición no cambia.
+      expect(
+          textoResumenMesFicha(
+              nPagos: 0,
+              sumaPagos: 0,
+              nVentas: 2,
+              sumaVentasCup: 1200,
+              sumaVentasUsd: 40,
+              nMovimientos: 2),
+          '2 ventas · 1.200 CUP · 40 USD');
+    });
+  });
 }

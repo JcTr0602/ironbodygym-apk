@@ -509,6 +509,10 @@ void main() {
               sumaVentasUsd: 0,
               nMovimientos: 3),
           '3 movimientos');
+      // N141-02-05 (pieza hermana de la adjudicación de
+      // Ficha): el mes solo-USD ya no pinta el «0 CUP» —
+      // solo las monedas con importe, como manda la
+      // regla de la casa. Contrato actualizado.
       expect(
           textoResumenMesFicha(
               nPagos: 0,
@@ -517,7 +521,7 @@ void main() {
               sumaVentasCup: 0,
               sumaVentasUsd: 25,
               nMovimientos: 1),
-          '1 venta · 0 CUP · 25 USD');
+          '1 venta · 25 USD');
     });
 
     test('totalesCompradoVida: suplementos por moneda y '

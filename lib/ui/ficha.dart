@@ -1143,8 +1143,11 @@ class _FichaScreenState extends State<FichaScreen> {
           unico.sumaVentasCup == cv.cup &&
           unico.sumaVentasUsd == cv.usd;
       if (!duplica) {
-        lineas.add('Compras (histórico): ${fmtMonto(cv.cup)} CUP'
-            '${cv.usd > 0 ? ' · ${fmtMonto(cv.usd)} USD' : ''}');
+        // N141-02-05: la composición vive en
+        // textoComprasHistoricoFicha — solo las monedas
+        // con importe, nada de «0 CUP · 25 USD».
+        lineas.add(
+            textoComprasHistoricoFicha(cup: cv.cup, usd: cv.usd));
       }
     }
     return lineas;

@@ -1774,13 +1774,39 @@ String textoResumenMesFicha({
     if (nPagos > 0)
       '$nPagos pago${nPagos == 1 ? '' : 's'} · ${fmtMonto(sumaPagos)} CUP',
     if (nVentas > 0)
-      '$nVentas venta${nVentas == 1 ? '' : 's'} · ${fmtMonto(sumaVentasCup)} CUP'
-          '${sumaVentasUsd > 0 ? ' · ${fmtMonto(sumaVentasUsd)} USD' : ''}',
+      // N141-02-05 (pieza hermana): solo las monedas con
+      // importe — un mes de ventas solo en USD se leía
+      // «5 ventas · 0 CUP · 25 USD», contra la regla de
+      // la casa de no pintar importes en cero.
+      <String>[
+        '$nVentas venta${nVentas == 1 ? '' : 's'}',
+        if (sumaVentasCup > 0) '${fmtMonto(sumaVentasCup)} CUP',
+        if (sumaVentasUsd > 0) '${fmtMonto(sumaVentasUsd)} USD',
+      ].join(' · '),
   ];
   if (partes.isEmpty) {
     return '$nMovimientos movimiento${nMovimientos == 1 ? '' : 's'}';
   }
   return partes.join(' — ');
+}
+
+/// N141-02-05: la línea «Compras (histórico)» de la
+/// ficha, solo con las monedas con importe: un cliente
+/// que solo compra en USD leía «0 CUP · 25 USD» — un
+/// importe en cero pintado, contra la regla de la casa.
+/// Sin importe en ninguna moneda devuelve '' (la línea
+/// no nace; la guarda del llamador ya lo exige, esto es
+/// la red de seguridad de la composición).
+String textoComprasHistoricoFicha({
+  required double cup,
+  required double usd,
+}) {
+  final partes = <String>[
+    if (cup > 0) '${fmtMonto(cup)} CUP',
+    if (usd > 0) '${fmtMonto(usd)} USD',
+  ];
+  if (partes.isEmpty) return '';
+  return 'Compras (histórico): ${partes.join(' · ')}';
 }
 
 /// 1.28 (M4-C2): entrada de UNA sección de la ficha
