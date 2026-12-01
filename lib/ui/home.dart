@@ -2841,6 +2841,16 @@ class _HomeScreenState extends State<HomeScreen>
           onSuplemento:
               esDueno ? () => _ir(const SuplementosScreen()) : null,
           onGasto: esDueno ? () => _ir(const GastosScreen()) : null,
+          // 1.41 (recogida siempre visible): la puerta
+          // «Recogida» vive en el Dock del dueño y NO
+          // dentro de la banda EL DINERO — la banda no
+          // se monta en cero total y la recogida
+          // adelantada se quedaba sin puerta en la
+          // principal (campo 2026-12-01). El botón de
+          // la banda (_zonaRecogidas) se queda como
+          // está cuando la banda se muestra.
+          onRecogida:
+              esDueno ? () => _registrarRecogidaPanel() : null,
         ),
         ),
       ],
@@ -3013,7 +3023,10 @@ class _HomeScreenState extends State<HomeScreen>
         // E3-G (G-A): la banda de dinero fundida (hoy +
         // mes). En cero total pasa a null, como las
         // zonas 1 y 3 desde C4-02/DES-PR-05: la sección
-        // no existe, sin hueco.
+        // no existe, sin hueco. 1.41 (recogida siempre
+        // visible): eso YA no esconde la puerta de la
+        // recogida — «Recogida» vive en el Dock del
+        // dueño, fuera de la banda.
         dinero: _bandaDineroVacia ? null : _bandaDinero(),
         // E3-G (G-A): el bloque Acción fundido (bandeja
         // + Buzón en una superficie) abre la pantalla.

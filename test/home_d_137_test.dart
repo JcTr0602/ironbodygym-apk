@@ -132,7 +132,8 @@ void _testsD2() {
 
 void _testsD8D9() {
   testWidgets('HOME-D8: Dock del dueño a 360 dp con '
-      'las 6 etiquetas completas y flex por layout',
+      'las 7 etiquetas completas y flex por layout '
+      '(1.41: la 7ª es «Recogida», fuera de la banda)',
       (t) async {
     t.view.physicalSize = const Size(360, 800);
     t.view.devicePixelRatio = 1.0;
@@ -149,6 +150,7 @@ void _testsD8D9() {
             onInscribir: () {},
             onSuplemento: () {},
             onGasto: () {},
+            onRecogida: () {},
           ),
         ]),
       ),
@@ -156,6 +158,7 @@ void _testsD8D9() {
     await t.pump();
     for (final etiqueta in [
       'Cobrar',
+      'Recogida',
       'Servicio',
       'Pase',
       'Inscribir',

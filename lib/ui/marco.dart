@@ -663,7 +663,10 @@ class _DestinoGrafito extends StatelessWidget {
 /// de mostrador a 1 toque (hoja/pantalla según la tarea, como
 /// manda la pieza premium 4). «Cobrar» es EL botón de marca
 /// (naranja reservado); el resto va en superficie. Para el
-/// dueño suma Suplemento y Gasto (G-05).
+/// dueño suma Suplemento y Gasto (G-05) y Recogida (1.41:
+/// la puerta de la recogida adelantada vive AQUÍ, fuera de
+/// la banda EL DINERO — la banda no se monta en cero total
+/// y la recogida se quedaba sin puerta en la principal).
 class DockMostrador extends StatelessWidget {
   final bool esDueno;
   final VoidCallback onCobrar;
@@ -672,6 +675,7 @@ class DockMostrador extends StatelessWidget {
   final VoidCallback onInscribir;
   final VoidCallback? onSuplemento;
   final VoidCallback? onGasto;
+  final VoidCallback? onRecogida;
 
   const DockMostrador({
     super.key,
@@ -682,6 +686,7 @@ class DockMostrador extends StatelessWidget {
     required this.onInscribir,
     this.onSuplemento,
     this.onGasto,
+    this.onRecogida,
   });
 
   @override
@@ -779,11 +784,33 @@ class DockMostrador extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 1.37 (HOME-D8): flex por largo de etiqueta
-            // cuando van las 6 del dueño; con las 4 del
+            // cuando van las 7 del dueño; con las 4 del
             // entrenador el reparto sigue siendo parejo.
+            // 1.41 (recogida siempre visible): la 7ª
+            // acción obliga a re-derivar los flex desde
+            // el largo real de cada etiqueta (Barlow
+            // 12/w700, medido): Gasto 4→5 y Recogida 7.
+            // A 360 dp las 7 no caben a escala 1 (310,7
+            // dp de texto contra 264 dp de presupuesto)
+            // y la red FittedBox encoge — la peor
+            // etiqueta (Suplemento) queda a ≈0,81; a
+            // 390 dp ≈0,90 y a 412 dp (el teléfono de
+            // Jc) ≈0,96. Ver el cazador recogida_dock.
             accion('dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
                 esCobrar: true, flex: esDueno ? 5 : 1),
             const SizedBox(width: AppEspacio.xs),
+            // 1.41 (recogida siempre visible): la puerta
+            // «Recogida» junto a Cobrar, solo del dueño.
+            // NO vive en la banda EL DINERO: la banda no
+            // se monta en cero total y la recogida
+            // adelantada se quedaba sin puerta en la
+            // principal (campo 2026-12-01).
+            if (esDueno && onRecogida != null) ...[
+              accion('dock-recogida', Icons.handshake_rounded,
+                  'Recogida', onRecogida,
+                  flex: 7),
+              const SizedBox(width: AppEspacio.xs),
+            ],
             accion('dock-servicio', Icons.science_rounded, 'Servicio',
                 onServicio,
                 flex: esDueno ? 6 : 1),
@@ -803,7 +830,7 @@ class DockMostrador extends StatelessWidget {
             if (esDueno && onGasto != null) ...[
               const SizedBox(width: AppEspacio.xs),
               accion('dock-gasto', Icons.money_off_rounded, 'Gasto', onGasto,
-                  flex: 4),
+                  flex: 5),
             ],
           ],
         ),
