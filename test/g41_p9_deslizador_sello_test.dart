@@ -6,8 +6,14 @@
 ///   barra se transforma (pulgar con ✓);
 /// - soltar a mitad NO confirma y el pulgar REBOTA a su
 ///   sitio;
-/// - un flick rápido con parte del carril recorrido
-///   también confirma;
+/// - un flick rápido SOLO confirma si ya pasó el suelo
+///   del 40 % del carril (1.42 G142 — antes el 25 %: el
+///   hallazgo N141-06-04 midió que en un diálogo de
+///   dinero a 360 dp eso eran ~44 px y un flick de 55 dp
+///   a 700 px/s ya confirmaba; el 40 % son ~70 px en
+///   ese carril, el suelo que la propia adjudicación
+///   sugería). Soltar JUSTO en el suelo NO confirma:
+///   el suelo es estricto, hay que pasarlo;
 /// - deshabilitado no se mueve.
 ///
 /// Del sello: un color por significado (pendiente =
@@ -66,22 +72,108 @@ void main() {
       await t.timedDrag(_pulgar, const Offset(140, 0),
           const Duration(milliseconds: 700));
       await t.pumpAndSettle();
+      // 1.42 (G142): 140/304 = 0,46 — el arrastre YA pasó
+      // el suelo del 40 %, pero es LENTO (~200 px/s) y no
+      // llega al 92 %: pasar el suelo no basta, el flick
+      // exige además velocidad. Sigue sin confirmar.
       expect(veces, 0);
       // El rebote elástico termina: el pulgar está en casa.
       expect(t.getCenter(_pulgar).dx, closeTo(xInicial, 1.5));
     });
 
-    testWidgets('un flick rápido confirma sin recorrer '
-        'todo el carril', (t) async {
+    // 1.42 (G142): el carril del arnés mide 360 dp y el
+    // recorrido útil es 360 − 56 = 304 px, así que el
+    // suelo del 40 % son 121,6 px. Los flicks de estos
+    // tests se calibran contra ese número.
+    testWidgets('un flick rápido que supera el suelo del '
+        '40 % confirma sin recorrer todo el carril',
+        (t) async {
       var veces = 0;
       await t.pumpWidget(_envolver(DeslizarConfirmar(
         texto: 'Desliza para liquidar',
         habilitado: true,
         onConfirmar: () => veces++,
       )));
-      await t.fling(_pulgar, const Offset(120, 0), 1200);
+      // 1.42 (G142): este test CAMBIÓ a propósito. El
+      // flick de la 1.41 era de 120 dp a 1200 px/s
+      // (120/304 = 0,395 del carril): confirmaba con el
+      // suelo del 25 % y YA NO confirma con el suelo del
+      // 40 % — ese caso vive ahora en el test siguiente
+      // («flick por debajo del suelo»). El flick que
+      // confirma es el de 160 dp (160/304 = 0,53).
+      await t.fling(_pulgar, const Offset(160, 0), 1200);
       await t.pumpAndSettle();
       expect(veces, 1);
+    });
+
+    testWidgets('un flick rápido por debajo del suelo NO '
+        'confirma', (t) async {
+      var veces = 0;
+      await t.pumpWidget(_envolver(DeslizarConfirmar(
+        texto: 'Desliza para liquidar',
+        habilitado: true,
+        onConfirmar: () => veces++,
+      )));
+      final xInicial = t.getCenter(_pulgar).dx;
+      // 100/304 = 0,33 < 0,40, a 1200 px/s: rápido pero
+      // corto — el caso de la 1.41 (flick de 120 dp) en
+      // su versión aún más corta. No confirma y rebota.
+      await t.fling(_pulgar, const Offset(100, 0), 1200);
+      await t.pumpAndSettle();
+      expect(veces, 0);
+      expect(t.getCenter(_pulgar).dx, closeTo(xInicial, 1.5));
+    });
+
+    testWidgets('el suelo es estricto: flick a 121 dp '
+        '(justo bajo el suelo) no confirma', (t) async {
+      var veces = 0;
+      await t.pumpWidget(_envolver(DeslizarConfirmar(
+        texto: 'Desliza para liquidar',
+        habilitado: true,
+        onConfirmar: () => veces++,
+      )));
+      // 121/304 = 0,398 — 1 dp por debajo del suelo.
+      await t.fling(_pulgar, const Offset(121, 0), 1200);
+      await t.pumpAndSettle();
+      expect(veces, 0);
+    });
+
+    testWidgets('el suelo es estricto: flick a 122 dp '
+        '(justo sobre el suelo) sí confirma', (t) async {
+      var veces = 0;
+      await t.pumpWidget(_envolver(DeslizarConfirmar(
+        texto: 'Desliza para liquidar',
+        habilitado: true,
+        onConfirmar: () => veces++,
+      )));
+      // 122/304 = 0,401 — 1 dp por encima del suelo.
+      // (No hay test de flick a EXACTAMENTE 121,6 dp: la
+      // igualdad en coma flotante lo haría inestable por
+      // construcción; el par 121/122 es el borde real.)
+      await t.fling(_pulgar, const Offset(122, 0), 1200);
+      await t.pumpAndSettle();
+      expect(veces, 1);
+    });
+
+    testWidgets('soltar justo en el suelo (arrastre lento '
+        'hasta el 40 %) no confirma', (t) async {
+      var veces = 0;
+      await t.pumpWidget(_envolver(DeslizarConfirmar(
+        texto: 'Desliza para liquidar',
+        habilitado: true,
+        onConfirmar: () => veces++,
+      )));
+      final xInicial = t.getCenter(_pulgar).dx;
+      // Arrastre LENTO hasta exactamente el suelo
+      // (121,6 dp = 0,40 del recorrido): ni velocidad de
+      // flick (~174 px/s) ni llegada al 92 %. Soltar
+      // justo en el suelo no confirma — hay que pasarlo
+      // Y con velocidad, o llegar al final.
+      await t.timedDrag(_pulgar, const Offset(121.6, 0),
+          const Duration(milliseconds: 700));
+      await t.pumpAndSettle();
+      expect(veces, 0);
+      expect(t.getCenter(_pulgar).dx, closeTo(xInicial, 1.5));
     });
 
     testWidgets('deshabilitado no confirma ni por flick',

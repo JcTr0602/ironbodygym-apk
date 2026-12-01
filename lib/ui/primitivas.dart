@@ -320,6 +320,27 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
   /// consume el manejador del arrastre absoluto.
   double _recorridoPx = 1;
 
+  /// 1.42 (G142): SUELO del flick — el gesto rápido solo
+  /// confirma si el pulgar ya PASÓ el 40 % del carril.
+  /// Reconcilia el hallazgo N141-06-04 con la decisión de
+  /// diseño de la pieza 9a (G41_SUELTAS §P9a): el flick
+  /// sigue existiendo (no se retira el gesto), pero su
+  /// suelo sube del 25 % al 40 %. Medido en la
+  /// adjudicación (ADJ_N141-06 §N141-06-04): en un
+  /// diálogo de dinero a 360 dp el carril mide 232 dp y
+  /// el recorrido útil 176 px, así que el 40 % son
+  /// ~70 px — el suelo absoluto que la propia
+  /// adjudicación sugería como vía de endurecimiento —
+  /// frente a los ~44 px del 25 % anterior, que un
+  /// flick de 55 dp a 700 px/s ya cruzaba (0,31 del
+  /// carril) y confirmaba dinero. Estricto (`>`): soltar
+  /// JUSTO en el suelo NO confirma; hay que pasarlo.
+  /// El umbral de velocidad (600 px/s) NO cambia: sigue
+  /// siendo lo que impide que un arrastre cuidadoso que
+  /// se suelta a mitad confirme sin querer. El arrastre
+  /// lento sigue exigiendo el 92 % de siempre.
+  static const _sueloFlick = 0.40;
+
   @override
   void initState() {
     super.initState();
@@ -599,11 +620,17 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                                 // suelta a mitad no llega); soltar
                                 // antes del umbral rebota con
                                 // la elástica.
+                                // 1.42 (G142): el suelo del
+                                // flick sube al 40 % del
+                                // carril (ver `_sueloFlick`):
+                                // un gesto rápido que no pasa
+                                // el suelo NO confirma, por
+                                // rápido que sea.
                                 final velocidad =
                                     d.primaryVelocity ?? 0;
                                 if (_progreso >= 0.92 ||
                                     (velocidad > 600 &&
-                                        _progreso > 0.25)) {
+                                        _progreso > _sueloFlick)) {
                                   _animarA(1, confirmar: true);
                                 } else {
                                   _animarA(0, rebote: true);
