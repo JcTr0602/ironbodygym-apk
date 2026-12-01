@@ -1228,15 +1228,35 @@ class _ScrollPropioConPistaState extends State<ScrollPropioConPista> {
   late bool _hayMasDerecha = widget.pistaDerechaInicial;
   bool _hayMasIzquierda = false;
 
-  bool _alDesplazar(ScrollNotification n) {
-    final derecha = n.metrics.extentAfter > 1;
-    final izquierda = n.metrics.extentBefore > 1;
+  /// El recálculo de las pistas desde UNA métrica, sea
+  /// cual sea la notificación que la traiga.
+  void _recalcularDesde(ScrollMetrics m) {
+    final derecha = m.extentAfter > 1;
+    final izquierda = m.extentBefore > 1;
     if (derecha != _hayMasDerecha || izquierda != _hayMasIzquierda) {
       setState(() {
         _hayMasDerecha = derecha;
         _hayMasIzquierda = izquierda;
       });
     }
+  }
+
+  bool _alDesplazar(ScrollNotification n) {
+    _recalcularDesde(n.metrics);
+    return false;
+  }
+
+  /// N141-06-05: la métrica INICIAL de un scrollable
+  /// llega por ScrollMetricsNotification, que NO es una
+  /// ScrollNotification: sin escucharla, un contenido
+  /// que no desborda (horizontal, tablet) dejaba la
+  /// pista derecha pintada para siempre — anunciaba
+  /// «hay más» sin nada que desplazar (medido en
+  /// ADJ-N141-06: opacidad 1,0 a 1500×800 sin desborde).
+  /// Es el equivalente, para esta primitiva sin
+  /// controlador propio, del post-frame de su gemela.
+  bool _alMedir(ScrollMetricsNotification n) {
+    _recalcularDesde(n.metrics);
     return false;
   }
 
@@ -1244,9 +1264,12 @@ class _ScrollPropioConPistaState extends State<ScrollPropioConPista> {
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        NotificationListener<ScrollNotification>(
-          onNotification: _alDesplazar,
-          child: widget.child,
+        NotificationListener<ScrollMetricsNotification>(
+          onNotification: _alMedir,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _alDesplazar,
+            child: widget.child,
+          ),
         ),
         _PistaBorde(
           haciaDerecha: true,
