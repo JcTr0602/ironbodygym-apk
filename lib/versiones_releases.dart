@@ -15,6 +15,7 @@
 library;
 
 import 'acceso_app_cache.dart';
+import 'tiempo.dart';
 import 'version_aviso.dart';
 import 'versiones_flota.dart';
 
@@ -275,8 +276,14 @@ String formatoTamanoRelease(int bytes) {
 }
 
 /// Fecha corta dd/mm/aaaa de un instante, o '' si no hay.
+/// N141-05-03: las fechas del servidor vienen en UTC y se
+/// pintaban crudas — una activación de las 8 pm en La
+/// Habana salía con la fecha del día siguiente. Se
+/// formatea sobre la pared habanera ([aHabana], que es
+/// solo para mostrar: este es exactamente su uso).
 String formatoFechaRelease(DateTime? f) {
   if (f == null) return '';
+  final h = aHabana(f);
   String dos(int n) => n.toString().padLeft(2, '0');
-  return '${dos(f.day)}/${dos(f.month)}/${f.year}';
+  return '${dos(h.day)}/${dos(h.month)}/${h.year}';
 }
