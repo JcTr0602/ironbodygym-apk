@@ -265,7 +265,14 @@ Map<ModuloPanel, List<ItemPorRevisar>> pendientesPorModulo(
         destino: DestinoPorRevisar.precios,
         icono: Icons.price_change_rounded,
         tinte: AppColores.moduloConfiguracion,
-        titulo: 'Precio sin fijar',
+        // INV-RESTOS-G142 (N4): el Plus se nombra en el
+        // aviso — «precio del Plus sin fijar» — en vez del
+        // genérico; sin este precio el servidor no cotiza
+        // (PLUS_NO_CONFIGURADO) y la app ya no lo enmascara
+        // con un 1000 inventado.
+        titulo: clave == 'precio_app_plus'
+            ? 'Precio del Plus sin fijar'
+            : 'Precio sin fijar',
         detalle: _etiquetaPrecio(clave),
       ),
   ];

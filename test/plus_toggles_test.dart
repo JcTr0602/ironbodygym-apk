@@ -23,7 +23,8 @@ void main() {
       expect(v.cripto, isFalse);
     });
 
-    test('valores numéricos 0/1 mandan', () {
+    test('valores numéricos 0/1 mandan (salvo cripto: F4-G142)',
+        () {
       final v = ventaPlusDesdeAjustes(const {
         'plus_venta_activa': 0,
         'plus_venta_transferencia': 0,
@@ -31,7 +32,9 @@ void main() {
       });
       expect(v.activa, isFalse);
       expect(v.transferencia, isFalse);
-      expect(v.cripto, isTrue);
+      // INV-RESTOS-G142 (F4): aunque el ajuste local diga 1,
+      // el cripto sale apagado — el pago cripto no existe.
+      expect(v.cripto, isFalse);
     });
 
     test('valores en texto y bool se leen con tolerancia', () {
@@ -42,7 +45,8 @@ void main() {
       });
       expect(v.activa, isFalse);
       expect(v.transferencia, isTrue);
-      expect(v.cripto, isTrue);
+      expect(v.cripto, isFalse,
+          reason: 'F4-G142: ni en texto se enciende el cripto');
     });
 
     test('una clave en null no apaga nada: manda su default', () {
@@ -114,19 +118,20 @@ void main() {
           'Venta apagada');
     });
 
-    test('ambos métodos se nombran', () {
+    test('el cripto ya no se nombra como método (F4-G142)', () {
       expect(
           textoEstadoVentaPlus(const {'plus_venta_cripto': 1}),
-          'Activa · Transferencia y Cripto');
+          'Activa · Transferencia');
     });
 
-    test('solo cripto', () {
+    test('solo cripto guardado = sin métodos activos (F4-G142)',
+        () {
       expect(
           textoEstadoVentaPlus(const {
             'plus_venta_transferencia': 0,
             'plus_venta_cripto': 1,
           }),
-          'Activa · Cripto');
+          'Activa · Sin métodos activos');
     });
 
     test('activa sin métodos activos se dice tal cual', () {
