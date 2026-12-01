@@ -4994,6 +4994,27 @@ class SyncEngine {
     }());
   }
 
+  /// G41 (AUD-CONFIRMACIONES A2): invoca el gancho de
+  /// arranque del FGS con la misma forma que el inicio de
+  /// [push] (sin esperar, con el error consumido). Existe
+  /// para los encolados críticos que NO llaman a push() al
+  /// nacer — el cobro con preview: su op nace retenida 15 s
+  /// y, sin este disparo, el único drenador de fondo (el
+  /// FGS, tick de 5 s) no nacía hasta que algo empujara.
+  /// El gancho decide por su cuenta (solo primer plano,
+  /// debounce de 400 ms, solo si hay trabajo — la retenida
+  /// cuenta en su conteo por estado): invocarlo nunca
+  /// arranca nada que no toque.
+  void arrancarSegundoPlanoSiToca() {
+    final gancho = onArrancarSegundoPlano;
+    if (gancho == null) return;
+    unawaited(() async {
+      try {
+        await gancho();
+      } catch (_) {}
+    }());
+  }
+
   /// G41 (AUD-CONFIRMACIONES A1): (re)arma el temporizador
   /// de vencimiento para el `proximo_reintento` futuro más
   /// próximo de la cola (retención Deshacer del cobro o
