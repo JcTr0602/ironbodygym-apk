@@ -275,7 +275,40 @@ void main() {
 
     test('RD-5 · el conmutador de Suplementos sin compact', () {
       final sup = _fuente('lib/ui/suplementos.dart');
-      expect(sup.contains('VisualDensity.compact'), isFalse);
+      // PIN-FIX-G41 (resolución del principal sobre
+      // ADJ-N141-06): el pin se ACOTA a la vista suelta.
+      // N141-06-01 (b175b74) introdujo el compacto SOLO
+      // para la vista embebida — sin él el contador
+      // quedaba a 0,0 dp a 360 dp (cazador:
+      // neon_n141_06_sueltas_test) — y la suelta conserva
+      // el RD-1 intacto. La garantía que queda fijada:
+      //  · VisualDensity.compact aparece UNA sola vez
+      //    en el archivo, dentro de _conmutadorVista y
+      //    tras su parámetro `compacto` (que nace en
+      //    false: apagado por defecto);
+      //  · `compacto: true` se pasa UNA sola vez en todo
+      //    el archivo, y dentro del bloque de la vista
+      //    embebida (if (widget.embebida));
+      //  · la llamada de la vista suelta sigue siendo
+      //    _conmutadorVista() a secas.
+      // Cualquier compacto fuera de la embebida (otra
+      // densidad suelta, otro `compacto: true`, un
+      // compacto fuera del conmutador) vuelve a fallar.
+      expect('VisualDensity.compact'.allMatches(sup).length, 1);
+      final iDef =
+          sup.indexOf('Widget _conmutadorVista({bool compacto = false})');
+      expect(iDef, greaterThanOrEqualTo(0));
+      expect(
+          sup
+              .substring(iDef, iDef + 1200)
+              .contains('VisualDensity.compact'),
+          isTrue);
+      expect('compacto: true'.allMatches(sup).length, 1);
+      final iEmbebida = sup.indexOf('if (widget.embebida)');
+      expect(iEmbebida, greaterThanOrEqualTo(0));
+      final iCompacta = sup.indexOf('_conmutadorVista(compacto: true)');
+      expect(iCompacta, greaterThan(iEmbebida));
+      expect(sup.contains('_conmutadorVista()'), isTrue);
     });
 
     test('RD-7 · el título de Por Decidir se acota a 2 líneas',

@@ -51,7 +51,17 @@ void main() {
       // es su método, no la primera mención del texto.
       final i = s.indexOf('Widget _puertaCierre(BuildContext context)');
       expect(i, greaterThan(0));
-      final seg = s.substring(i, i + 500);
+      // PIN-FIX-G41: la ventana fija de 500 caracteres
+      // quedó corta — N141-01-07 (el rótulo que nombra el
+      // mes, f1be4eb) empujó la guarda a 939 caracteres
+      // del ancla sin tocarla. El segmento pasa a ser el
+      // cuerpo ENTERO de _puertaCierre (del ancla al
+      // siguiente método de la clase): la guarda se
+      // sigue exigiendo DENTRO de la puerta y el pin
+      // sigue fallando si desaparece de ella.
+      final fin = s.indexOf('\n  Widget ', i + 1);
+      expect(fin, greaterThan(i));
+      final seg = s.substring(i, fin);
       expect(seg.contains('if (_operando) return;'), isTrue);
     });
   });
