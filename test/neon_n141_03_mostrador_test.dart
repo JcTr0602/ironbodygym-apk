@@ -209,4 +209,21 @@ void main() {
           t.getTopLeft(find.text('sábado 14 de noviembre')).dx);
     });
   });
+
+  group('N141-03-04 · el aire de hoy-accion es M1-08', () {
+    test('contrato de fuente: el padding superior del '
+        'slot depende solo de accionVisible', () {
+      final home = File('lib/ui/home.dart').readAsStringSync();
+      final i = home.indexOf("ValueKey('hoy-accion')");
+      expect(i, greaterThanOrEqualTo(0));
+      final slot = home.substring(i, i + 1200);
+      expect(slot, contains('accionVisible ? AppEspacio.md : 0'),
+          reason: 'sin nada visible en el bloque, el '
+              'aire es 0 aunque haya dinero delante');
+      expect(slot, isNot(contains('hayDinero || accionVisible')),
+          reason: 'la forma con hayDinero insertaba '
+              '12 dp de hueco muerto sobre un bloque '
+              'invisible');
+    });
+  });
 }

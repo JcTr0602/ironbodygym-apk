@@ -5484,10 +5484,15 @@ class _VistaHoyDueno extends StatelessWidget {
             // bloque, el aire superior es 0 — el slot
             // existe (la bandeja vive montada dentro)
             // pero no deja hueco muerto, como sus
-            // vecinos en cero. Con el dinero delante, el
-            // aire es el de separación entre bloques.
+            // vecinos en cero.
+            // N141-03-04: la forma M1-08 manda solo
+            // accionVisible — con dinero y día limpio, el
+            // «|| hayDinero» insertaba 12 dp de aire puro
+            // sobre un bloque sin contenido visible (la
+            // separación con las puertas ya la aporta el
+            // padding propio de hoy-puertas-slot).
             padding: EdgeInsets.fromLTRB(AppEspacio.lg,
-                hayDinero || accionVisible ? AppEspacio.md : 0,
+                accionVisible ? AppEspacio.md : 0,
                 AppEspacio.lg, 0),
             child: accion,
           ),
