@@ -130,12 +130,21 @@ void main() {
           }
         }
       }
-      expect(sitiosHomeVistos, 2,
-          reason: 'la excepción de home.dart vuelve a sus 2 '
-              'sitios con la restauración 1.38 de la principal '
-              '(diseño 1.36, decisión de Jc 2026-11-20): la '
-              'cifra héroe a 36 y el título del pulso a 21; '
-              'un tercer sitio rompería el censo');
+      // Re-fijado en la integración 1.41 citando la
+      // pieza 8 (veredicto de Jc 2026-11-30): la fila
+      // «Pagaron el mes» del entrenador suma su cifra
+      // protagonista a 36 con la misma composición que
+      // la cifra héroe — la excepción queda en 3 sitios
+      // exactos (36 héroe, 36 Pagaron-el-mes, 21 pulso);
+      // un cuarto sitio rompería el censo.
+      expect(sitiosHomeVistos, 3,
+          reason: 'la excepción de home.dart son sus 3 '
+              'sitios declarados: la cifra héroe a 36 y el '
+              'título del pulso a 21 de la restauración 1.38 '
+              '(diseño 1.36, decisión de Jc 2026-11-20) más '
+              'la cifra a 36 de «Pagaron el mes» del '
+              'entrenador (1.41, pieza 8); un cuarto sitio '
+              'rompería el censo');
       expect(fallos, isEmpty, reason: fallos.join('\n'));
     });
 
@@ -208,10 +217,17 @@ void main() {
       // la banda DINERO y la cifra de la fila mini del
       // mes —; un sexto w800 en la principal rompería
       // el censo.
-      expect(w800Home, 5,
-          reason: 'la excepción de home.dart son sus 5 sitios '
-              'de cifra protagonista de la principal G-A; '
-              'un sexto w800 en la principal rompería el censo');
+      // Re-fijado en la integración 1.41 citando la
+      // pieza 8: la cifra de «Pagaron el mes» del
+      // entrenador lleva el mismo w800 por copyWith que
+      // las demás cifras protagonistas — 6 sitios
+      // exactos; un séptimo rompería el censo.
+      expect(w800Home, 6,
+          reason: 'la excepción de home.dart son sus 6 sitios '
+              'de cifra protagonista: los 5 de la principal '
+              'G-A (INT-E3) más la cifra de «Pagaron el mes» '
+              'del entrenador (1.41, pieza 8); un séptimo '
+              'w800 en la principal rompería el censo');
     });
 
     test('el 600 de Barlow tiene uso declarado: pinDigitos', () {

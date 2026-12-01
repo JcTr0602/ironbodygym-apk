@@ -906,7 +906,10 @@ class _NominaScreenState extends State<NominaScreen> {
           InkWell(
             onTap: () async {
               await Navigator.of(context).push(
-                MaterialPageRoute(
+                // 1.41 (integración): por RutaIron, la ruta
+                // de la casa (136-288) — nada de rutas crudas
+                // nuevas fuera de diseno.dart.
+                RutaIron(
                     builder: (_) =>
                         PagaronMesScreen(pref: _prefVigente)),
               );
@@ -950,7 +953,8 @@ class _NominaScreenState extends State<NominaScreen> {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
+                  // 1.41 (integración): por RutaIron (136-288).
+                  RutaIron(
                       builder: (_) =>
                           const LiquidacionesHistorialScreen()),
                 ),
@@ -971,7 +975,8 @@ class _NominaScreenState extends State<NominaScreen> {
     return Tarjeta(
       onTap: () async {
         await Navigator.of(context).push(
-          MaterialPageRoute(
+          // 1.41 (integración): por RutaIron (136-288).
+          RutaIron(
               builder: (_) => const SolicitudesAdelantoScreen()),
         );
         if (!mounted) return;

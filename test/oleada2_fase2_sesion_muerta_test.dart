@@ -298,8 +298,14 @@ void main() {
     // hora del desenlace que el §7.2 manda componer.
     expect(await LocalDb.instance.getMeta('last_sync_error'),
         'sesion_invalida');
-    expect((await SyncEngine.instance.detalle()).error,
-        startsWith(SyncEngine.mensajeSesionInvalida));
+    // 1.41 (pieza 3): al colgar la hora, el compositor
+    // retira el punto final de la frase para que el «·»
+    // no quede suelto tras un punto — el detalle empieza
+    // por la sentencia canónica SIN su punto de cierre.
+    expect(
+        (await SyncEngine.instance.detalle()).error,
+        startsWith(SyncEngine.mensajeSesionInvalida
+            .replaceAll(RegExp(r'\.$'), '')));
     // Y la corrida del diario lo cuenta como fallida.
     final ultima = await DiarioSync.instance.ultimaCorrida();
     expect(ultima, isNotNull);

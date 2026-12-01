@@ -68,7 +68,7 @@ void main() {
 
   testWidgets(
       'DES-NE-07 · Nómina embebida: sin fila de botones; '
-      'icono de bajar y foto en el resumen', (tester) async {
+      'foto y bajar como iconos con tooltip', (tester) async {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
     jornadaViewport(tester);
@@ -85,16 +85,13 @@ void main() {
         findsNothing);
     // «Bajar cambios» vive como icono con su tooltip.
     expect(find.byTooltip('Bajar cambios'), findsOneWidget);
-    // «Foto del cierre» vive en la tarjeta de resumen.
-    await tester.scrollUntilVisible(
-        find.text('Foto del cierre'), 160,
-        scrollable: find.byType(Scrollable).first);
-    await jornadaDrenar(tester, vueltas: 4);
-    expect(
-        find.ancestor(
-            of: find.text('Foto del cierre'),
-            matching: find.byType(Tarjeta)),
-        findsOneWidget);
+    // 1.41 (integración): con el hub nuevo, «Foto del
+    // cierre» también vive como icono con tooltip en la
+    // barra de la pantalla (antes era un botón con texto
+    // dentro de la tarjeta de resumen): el contrato —
+    // sin fila de botones, acciones como iconos — se
+    // fija sobre su nueva forma.
+    expect(find.byTooltip('Foto del cierre'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -120,7 +117,7 @@ void main() {
   });
 
   testWidgets(
-      'DES-NE-09 · Cobros: las cuatro puertas son filas '
+      'DES-NE-09 · Cobros: las cinco puertas son filas '
       'de la anatomía común', (tester) async {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
@@ -148,12 +145,17 @@ void main() {
     expect(find.text('Ver historial por entrenador'),
         findsNothing);
     // Y las filas-destino están, con sus títulos.
-    expect(find.byType(FilaModuloPanel), findsNWidgets(4));
+    // 1.41 (integración): la sección suma la QUINTA fila
+    // — «Historial de liquidaciones» (adjudicación A2 de
+    // nómina: el historial no se orfana; también vive en
+    // Administración) — con la misma anatomía común.
+    expect(find.byType(FilaModuloPanel), findsNWidgets(5));
     for (final t in [
       'Arqueo del día',
       'Nómina del mes',
       'Vencidos por cobrar',
       'Historial por entrenador',
+      'Historial de liquidaciones',
     ]) {
       expect(find.text(t), findsOneWidget, reason: t);
     }

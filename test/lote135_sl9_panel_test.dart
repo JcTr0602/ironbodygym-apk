@@ -425,7 +425,15 @@ void main() {
           await _esperarHasta(tester, find.text('Registrar recogida')),
           isTrue,
           reason: 'el diálogo de recogida no abrió');
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Registrar'));
+      // 1.41 (pieza 9): el diálogo de recogida confirma
+      // con el deslizador de la casa, no con un botón
+      // «Registrar» — se arrastra el pulgar al final.
+      await tester.timedDrag(
+          find.byKey(const ValueKey('deslizar-pulgar')),
+          const Offset(400, 0),
+          const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(
           await _esperarHasta(
               tester, find.textContaining('No se pudo registrar')),

@@ -692,7 +692,7 @@ class SelloVeredicto extends StatelessWidget {
         return AppColores.errorOscuro;
       case SignificadoSello.dorado:
         return Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xFFD9A441)
+            ? AppColores.casaDorado
             : AppColores.casaMarco;
     }
   }
@@ -712,7 +712,10 @@ class SelloVeredicto extends StatelessWidget {
           texto.toUpperCase(),
           style: AppTexto.metadato.copyWith(
             color: color,
-            fontWeight: FontWeight.w800,
+            // 1.41 (integración): bold (w700) — los pesos
+            // de la UI están cerrados (136-315) y Barlow ni
+            // siquiera trae un w800 real.
+            fontWeight: FontWeight.bold,
             letterSpacing: 1.2,
             fontSize: (AppTexto.metadato.fontSize ?? 12) * escala,
           ),

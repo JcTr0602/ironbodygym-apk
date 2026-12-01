@@ -16,6 +16,20 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.41.0', [
+    'La pantalla principal pone el dinero primero: lo cobrado hoy y lo que hay por recoger mandan, y la sincronización se cuenta en una sola línea fina arriba, sin tarjetas enormes',
+    'Si eres entrenador, tu «Pagaron el mes» se ve en grande en la principal, con tu cifra y tu parte de los clientes activos',
+    '«Registrar recogida» vive también en la tarjeta del dinero de la principal, y ahí mismo ves lo recogido sin aplicar y lo que cada entrenador tiene en mano, en pesos y en dólares',
+    'Lo que «Te espera» cuenta solo lo que tú puedes resolver: fuera los conteos que mezclaban catálogo y avisos automáticos',
+    'La nómina se lee de un vistazo: el neto total del mes manda, cada entrenador trae su estado claro y liquidar se confirma deslizando; la tarifa por cliente se ajusta ahora en Ajustes',
+    'La ficha del cliente estrena cabecera: foto o iniciales en grande, el estado con los días dentro y el teléfono tocable; la sincronización ya no tapa los datos del cliente',
+    'En Cumpleaños puedes mirar cualquier mes y año, no solo el mes en curso',
+    'Una sincronización que se cortó a medias se dice «parcial» y en ámbar, no como un fallo: nada se perdió y sigue sola en el próximo ciclo',
+    'Los filtros del Directorio se deslizan suave y se quedan donde los dejas',
+    'Confirmar deslizando se siente mejor, y los sellos de estado dicen siempre la verdad: un solo color para cada significado',
+    'En la Tienda, los productos salen desde arriba: la cabecera ocupa una sola línea fina',
+    'El recibo de cobro y el cierre ya no traen la imagen del rayo: solo el nombre del gym, limpio; y al entrar, la pantalla de acceso y el candado muestran el logo del gym de verdad',
+  ]),
   Novedad('1.40.0', [
     'Los anuncios crecen: puedes fijar uno importante para que salga primero, ponerle categoría y un botón que lleve al cliente a donde quieras, duplicar el que funcionó y crear el de mercancía nueva en un toque desde el suplemento, en borrador hasta que tú lo publiques',
     'Al guardar un anuncio, el editor trae el interruptor «Enviar aviso al teléfono»: si lo enciendes, el anuncio llega también como aviso al teléfono de los clientes; nace apagado, nunca se manda solo',

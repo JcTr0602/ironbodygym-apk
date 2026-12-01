@@ -97,9 +97,20 @@ void main() {
       expect(s, contains('AnimatedSwitcher('));
       expect(s, contains("ValueKey('avatar-respaldo')"));
     });
-    test('136-388 · errorBuilder en la cabecera de tarjeta', () {
-      expect(_src('lib/ui/tarjeta_imagen.dart'),
-          contains('errorBuilder:'));
+    test('136-388 · la cabecera de tarjeta sin imagen '
+        '(1.41-12)', () {
+      // Contrato original: la cabecera pintaba una imagen
+      // con su errorBuilder. La pieza 1.41-12 (veredicto
+      // de campo de Jc 2026-11-30: «esa foto del rayo no
+      // es el logo del gym») RETIRA la imagen de la
+      // cabecera — queda solo el wordmark en texto — y el
+      // contrato se reescribe: sin rastro del arte del
+      // rayo y con el wordmark presente.
+      final s = _src('lib/ui/tarjeta_imagen.dart');
+      // Sin REFERENCIA al recurso (el comentario histórico
+      // que nombra el archivo no es una referencia).
+      expect(s.contains('assets/arte_marca_rayo'), isFalse);
+      expect(s.contains('IRON BODY GYM'), isTrue);
     });
     test('136-398 · Tacto al elegir punto', () {
       expect(_src('lib/ui/grafico_metrica.dart'),

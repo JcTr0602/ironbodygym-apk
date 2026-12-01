@@ -222,7 +222,7 @@ class CabeceraFicha extends StatelessWidget {
   /// borde e icono), distinto del ámbar de «por vencer»
   /// (N1 de la auditoría: dos significados opuestos no
   /// comparten tinte).
-  static const Color _doradoCasa = Color(0xFFD9A441);
+  static const Color _doradoCasa = AppColores.casaDorado;
 
   /// La insignia de estado: el sello ÚNICO de la ficha,
   /// con los días DENTRO y un solo vocabulario (1.41,

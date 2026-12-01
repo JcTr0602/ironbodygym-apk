@@ -53,18 +53,20 @@ void main() {
     expect(find.text('La bajada falló'), findsWidgets,
         reason: 'el banner nace del error persistido, sin '
             'esperar a que un ciclo nuevo falle en vivo');
-    // El texto vive en la TARJETA del banner (la que
-    // lleva a la Cola), no solo en una píldora.
+    // 1.41 (pieza 2, veredicto de campo de Jc): el aviso
+    // de sync del Mostrador ya no es una TARJETA enorme —
+    // es la TIRA fina de una línea (icono, texto y
+    // cierre). El contrato se mueve con él: el texto y
+    // su icono viven, y NO viven dentro de una Tarjeta.
+    expect(find.byIcon(Icons.sync_problem_rounded),
+        findsWidgets);
     expect(
         find.descendant(
             of: find.byType(Tarjeta),
             matching: find.text('La bajada falló')),
-        findsWidgets);
-    expect(
-        find.descendant(
-            of: find.byType(Tarjeta),
-            matching: find.byIcon(Icons.sync_problem_rounded)),
-        findsWidgets);
+        findsNothing,
+        reason: 'la tira fina sustituyó a la tarjeta del '
+            'banner (pieza 2 de la 1.41)');
     await jornadaCerrarCascara(tester);
   });
 

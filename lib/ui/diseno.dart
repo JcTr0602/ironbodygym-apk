@@ -587,6 +587,15 @@ class AppColores {
   /// Casa se leía como un aviso).
   static const casaMarco = Color(0xFFB8860B);
 
+  /// 1.41 (integración): el dorado REAL de la Casa sobre
+  /// superficies oscuras — el chip «CUENTA A LA CASA» de la
+  /// ficha (adjudicación de la cabecera: dorado real
+  /// #D9A441, no ámbar) y el sello dorado de veredicto
+  /// (pieza 9: dorado solo Casa y logros). Mismo valor que
+  /// moduloCaja/metodoEfectivo pero OTRO significado: no
+  /// mezclarlos — un color, un significado.
+  static const casaDorado = Color(0xFFD9A441);
+
   /// Dorado de la pastilla y la línea Plus de Invitados.
   static const doradoPlus = Color(0xFF9A7B0A);
 

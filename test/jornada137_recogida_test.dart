@@ -100,22 +100,44 @@ void main() {
     await jornadaDrenar(tester, vueltas: 6);
     await _esperar(tester, find.text('Pendiente visible: 0 CUP'));
 
-    // 1 toque (foco+tecleo): el monto. 1 toque: Registrar.
+    // 1 toque (foco+tecleo): el monto. La confirmación:
+    // 1.41 (pieza 9) — el diálogo confirma con el
+    // deslizador de la casa, no con un botón «Registrar»:
+    // se arrastra el pulgar hasta el final del carril
+    // (cuenta como el toque de confirmar de siempre).
     await toques.campo(tester, find.byType(TextField), '2000');
-    await toques.tap(tester, find.text('Registrar'));
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pump(const Duration(milliseconds: 250));
+    // El deslizador vive en el CONTENIDO del diálogo
+    // (pieza 9c), que en la superficie del test se
+    // desplaza: hay que traerlo a la vista antes de
+    // arrastrar (el botón viejo vivía en las acciones,
+    // siempre visibles).
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('deslizar-pulgar')));
+    await tester.pump();
+    await tester.drag(find.byKey(const ValueKey('deslizar-pulgar')),
+        const Offset(600, 0));
+    toques.n++;
+    // La confirmación del deslizador corre en el reloj
+    // falso (200 ms): se avanza antes de leer.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
 
     // Dato en su sitio: libro local con marca anticipada y op en
-    // cola. La lectura va INMEDIATAMENTE tras registrar: el ciclo
+    // cola. La lectura va tras registrar, sondeando en
+    // tiempo real hasta que la fila aterriza: el ciclo
     // de sync del arnés corre contra un servidor muerto y, al
     // procesar el «rechazo», la fila optimista del libro se
     // limpia (el mismo trato que una rechazada real); la op
     // queda en la cola con su estado de fallo.
-    final libro = await tester.runAsync(() async {
-      final d = await LocalDb.instance.db;
-      return d.query('entregas_efectivo');
-    });
+    List<Map<String, Object?>>? libro;
+    for (var i = 0; i < 25; i++) {
+      libro = await tester.runAsync(() async {
+        final d = await LocalDb.instance.db;
+        return d.query('entregas_efectivo');
+      });
+      if (libro != null && libro.isNotEmpty) break;
+      await tester.pump(const Duration(milliseconds: 200));
+    }
     expect(libro, hasLength(1), reason: 'una fila en el libro de entregas');
     final ops = await tester.runAsync(
         () => jornadaOpsTodas('liquidar_entrega_efectivo'));

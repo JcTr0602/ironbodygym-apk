@@ -439,8 +439,14 @@ void main() {
           contains('EntradaCascada('));
       expect(_fuente('lib/ui/suplementos.dart'),
           contains('ItemCascada('));
+      // 1.41 (integración): el hub de Nómina anima ahora
+      // el NETO TOTAL (adjudicación A3: la banda única es
+      // el neto; la base quedó como subtítulo-puerta) —
+      // el ancla se mueve de «base» a «total», fijando lo
+      // mismo: la cifra protagonista de Nómina se anima
+      // con el contador de la casa.
       expect(_fuente('lib/ui/nomina.dart'),
-          contains('valorAnimado: base'));
+          contains('valorAnimado: total'));
     });
 
     testWidgets('FranjaResumenLista pinta principal y '

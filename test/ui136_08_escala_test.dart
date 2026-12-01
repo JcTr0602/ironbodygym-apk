@@ -75,21 +75,19 @@ void main() {
 
   group('UI136-08 · Nómina y Ficha', () {
     test('la fila de tarifa se envuelve en Wrap', () {
-      final s = _src('lib/ui/nomina.dart');
-      // La tarjeta de ajustes es la ÚLTIMA aparición del
-      // rótulo (la primera es un concepto contable).
-      final i = s.lastIndexOf("'Tarifa por cliente'");
+      // 1.41 (integración): la tarifa SALIÓ de Nómina —
+      // adjudicación A1 de la revisión de nómina: se
+      // edita en Ajustes (grupo «Nómina»), escribiendo la
+      // misma clave compartida. El contrato (la fila del
+      // campo es un Wrap con su rótulo íntegro, para que
+      // la escala de letra grande no la rompa) se sigue
+      // fijando, en su nueva casa.
+      final s = _src('lib/ui/ajustes.dart');
+      final i = s.indexOf("'CUP por cada cliente que pagó:'");
       expect(i, greaterThanOrEqualTo(0));
-      // 1.40 (ADJ-SISG-02): la tarjeta de tarifa nace
-      // PLEGADA (ExpansionTile con la tarifa vigente en
-      // el subtítulo) — entre el rótulo y la fila Wrap
-      // hay ahora la cabecera del pliegue, y la ventana
-      // de lectura se amplía para seguir fijando lo
-      // mismo: la fila del campo es un Wrap con su
-      // rótulo íntegro.
-      final t = s.substring(i, i + 1600);
+      // El Wrap abre la fila justo antes del rótulo.
+      final t = s.substring(i - 800 < 0 ? 0 : i - 800, i);
       expect(t.contains('Wrap('), isTrue);
-      expect(t.contains('CUP por cada cliente que pagó:'), isTrue);
     });
     test('el «Pagado hasta» editable lleva Expanded', () {
       final s = _src('lib/ui/ficha.dart');

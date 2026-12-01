@@ -222,14 +222,19 @@ void main() {
       // en la zona falsa del test hay que darle tiempo real
       // para que la cabecera la pinte (en el teléfono es al
       // momento).
-      await _esperaReal(
-          tester, () => find.text('Cambiar foto').evaluate().isNotEmpty);
+      // 1.41 (integración): el botón de foto de la
+      // cabecera nueva es SOLO-ICONO (48×48, adjudicación
+      // de la cabecera) — «Cambiar foto» vive como su
+      // tooltip, no como texto. Se espera y se toca por
+      // el tooltip; el flujo que se fija no cambia.
+      await _esperaReal(tester,
+          () => find.byTooltip('Cambiar foto').evaluate().isNotEmpty);
       final toques = ContadorToques();
 
       // Doble toque deliberado, sin asentar entre toques:
       // el segundo cae sobre la guarda G-1.
-      await toques.tap(tester, find.text('Cambiar foto'));
-      await toques.tap(tester, find.text('Cambiar foto'));
+      await toques.tap(tester, find.byTooltip('Cambiar foto'));
+      await toques.tap(tester, find.byTooltip('Cambiar foto'));
       // Sin pumpAndSettle: el botón enseña el indicador de
       // apertura de G-1 (animación continua) mientras el
       // diálogo nace.
@@ -273,7 +278,7 @@ void main() {
       expect(espejo['foto_local'], isNot(equals(_fotoVieja.path)),
           reason: 'la ficha ya trabaja con la foto nueva '
               'desde local, sin esperar a la sync');
-      expect(find.text('Cambiar foto'), findsOneWidget,
+      expect(find.byTooltip('Cambiar foto'), findsOneWidget,
           reason: 'la cabecera sigue anclada en su sitio '
               'tras el flujo');
       expect(toques.n, 4,

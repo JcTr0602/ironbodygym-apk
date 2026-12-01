@@ -290,9 +290,15 @@ void main() {
       // antes de que exista el tema), tarjetas_wa (27: el
       // lienzo fijo del póster) y vista_previa_cliente (1:
       // el subtítulo de la vista simulada de la otra app).
+      // 1.41 (integración, pieza 8): home 2→3 — la fila
+      // «Pagaron el mes» del entrenador (veredicto de campo
+      // de Jc 2026-11-30) pinta su cifra protagonista con
+      // la MISMA composición que la cifra héroe de
+      // «Cobrado hoy» (display + 36 + w800): es el tercer
+      // sitio declarado, ni uno más.
       expect(conteo, {
         'lib/main.dart': 1,
-        'lib/ui/home.dart': 2,
+        'lib/ui/home.dart': 3,
         'lib/ui/panel_comunidad.dart': 1,
         'lib/ui/tarjetas_wa.dart': 27,
         'lib/ui/vista_previa_cliente.dart': 1,
