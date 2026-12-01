@@ -87,4 +87,20 @@ void main() {
               'a ancho 0: es el dato del ancla izquierda');
     });
   });
+
+  group('N141-02-03 · la línea de etiqueta compartida', () {
+    testWidgets('con toque, «WhatsApp» nace a la misma '
+        'altura que «Pagado hasta»', (t) async {
+      await t.pumpWidget(_cabecera(
+        telefonoTexto: '58191577',
+        onTelefonoTap: () {},
+      ));
+      final yVigencia = t.getTopLeft(find.text('Pagado hasta')).dy;
+      final yTelefono = t.getTopLeft(find.text('WhatsApp')).dy;
+      expect(yTelefono, yVigencia,
+          reason: 'centrada en sus 48 dp, el ancla caía '
+              '4,0 dp bajo la línea compartida (medido en '
+              'la adjudicación)');
+    });
+  });
 }

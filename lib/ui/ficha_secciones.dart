@@ -520,7 +520,11 @@ class CabeceraFicha extends StatelessWidget {
           // Suelo táctil de 48 también en el ancla.
           constraints: const BoxConstraints(minHeight: 48),
           child: Align(
-            alignment: Alignment.centerRight,
+            // N141-02-03: arriba, no centrada — centrada,
+            // el ancla (~44 dp) nacía 4 dp bajo la línea
+            // de etiqueta compartida del piso; el suelo
+            // táctil de 48 se conserva.
+            alignment: Alignment.topRight,
             widthFactor: 1,
             child: ancla,
           ),
