@@ -20,6 +20,8 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/nomina.dart';
 
+import 'package:ironbody_gym/ui/componentes.dart';
+
 import 'jornada_ayudas.dart';
 
 const _tidDuany = 969869611;
@@ -27,6 +29,8 @@ const _tidGabriel = 1403501391;
 
 /// El mes anterior al en curso (el que el Cierre guiado
 /// estaría cerrando hoy).
+String _prefActual() => hoyHabanaIso().substring(0, 7);
+
 String _prefAnterior() {
   final hoy = hoyHabanaIso();
   final d = DateTime(
@@ -210,6 +214,42 @@ void main() {
     expect(subtitulos.single, contains('20 pagados'));
     expect(subtitulos.single, contains('150'));
     expect(subtitulos.single, isNot(contains('250')));
+  });
+
+  testWidgets(
+      'N141-01-07a · mirando el mes en curso, la puerta del '
+      'cierre NOMBRA el mes anterior (el que cerraría)',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    await _semillaBase(tester, _prefActual());
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        const MaterialApp(home: NominaScreen()));
+    await jornadaDrenar(tester, vueltas: 14);
+    final nombrePrev = nombreMesDePref(_prefAnterior());
+    final esperado = 'Cierre de mes guiado · '
+        '${nombrePrev[0].toUpperCase()}${nombrePrev.substring(1)}';
+    await tester.scrollUntilVisible(
+        find.text(esperado), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text(esperado), findsOneWidget);
+  });
+
+  testWidgets(
+      'N141-01-07b · mirando el propio mes del cierre, el '
+      'rótulo queda genérico', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    final pref = _prefAnterior();
+    await _semillaBase(tester, pref);
+    await _montarNominaMes(tester, pref);
+    await tester.scrollUntilVisible(
+        find.text('Cierre de mes guiado'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Cierre de mes guiado'), findsOneWidget);
   });
 
   testWidgets(

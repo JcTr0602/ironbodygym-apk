@@ -1082,6 +1082,22 @@ class _NominaScreenState extends State<NominaScreen> {
   /// abría la pantalla.
   Widget _puertaCierre(BuildContext context) {
     final progreso = _cierreProgreso;
+    // N141-01-07 (Neon, BAJO confirmado): la puerta
+    // NOMBRA el mes que el cierre cerraría cuando no es
+    // el de la pantalla: mirando el mes en curso, el
+    // progreso X/6 y el destino son del mes ANTERIOR
+    // (_prefCierre) y el rótulo genérico lo escondía —
+    // el chip contaba los pasos de un mes que la tarjeta
+    // no nombraba.
+    var rotuloCierre = 'Cierre de mes guiado';
+    if (_prefCierre.isNotEmpty && _prefCierre != _prefVigente) {
+      final nombreCierre = nombreMesDePref(_prefCierre);
+      if (nombreCierre.isNotEmpty) {
+        rotuloCierre = 'Cierre de mes guiado · '
+            '${nombreCierre[0].toUpperCase()}'
+            '${nombreCierre.substring(1)}';
+      }
+    }
     return Tarjeta(
       onTap: () async {
         // (136-776) guarda síncrona: un doble toque no
@@ -1105,9 +1121,8 @@ class _NominaScreenState extends State<NominaScreen> {
         children: [
           IconoModuloBadge.verde(Icons.event_available_rounded),
           const SizedBox(width: AppEspacio.md),
-          const Expanded(
-            child: Text('Cierre de mes guiado',
-                style: AppTexto.subtitulo),
+          Expanded(
+            child: Text(rotuloCierre, style: AppTexto.subtitulo),
           ),
           if (progreso != null)
             ChipEstado.semantico(
