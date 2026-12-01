@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../localdb.dart';
+import '../negocio.dart' show parsearMontoTeclado;
 import '../tipos_pago.dart';
 
 /// Claves de ajustes que son MONTOS (con su etiqueta visible).
@@ -60,9 +61,12 @@ Map<String, double> parsearCambiosMontos(
     Map<String, TextEditingController> montos) {
   final cambios = <String, double>{};
   for (final (clave, _) in clavesMontoConfig) {
-    final v = double.tryParse(
-        (montos[clave]?.text ?? '').replaceAll(',', '.'));
-    if (v != null && v.isFinite && v > 0) cambios[clave] = v;
+    // 1.42 INV-BANDEJA (X5): parseo de dinero tecleado de la
+    // casa — «1,000» vale mil, no 1 (antes el replaceAll de
+    // coma a punto fijaba el precio del Plus en 1 CUP en
+    // silencio). La finitud la garantiza el propio parser.
+    final v = parsearMontoTeclado(montos[clave]?.text ?? '');
+    if (v != null && v > 0) cambios[clave] = v;
   }
   return cambios;
 }
@@ -80,8 +84,10 @@ Map<String, double> parsearCambiosMontos(
   for (final (clave, _) in clavesMontoConfig) {
     final texto = (montos[clave]?.text ?? '').trim();
     if (texto.isEmpty) continue;
-    final v = double.tryParse(texto.replaceAll(',', '.'));
-    if (v == null || !v.isFinite) {
+    // 1.42 INV-BANDEJA (X5): el mismo parser de dinero
+    // tecleado que la bandeja (F3) — «1,000» = mil.
+    final v = parsearMontoTeclado(texto);
+    if (v == null) {
       errores[clave] = 'Escribe un importe válido';
     } else if (v <= 0) {
       errores[clave] = 'Debe ser mayor que 0';

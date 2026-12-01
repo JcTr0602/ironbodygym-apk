@@ -138,6 +138,139 @@ bool cotizacionPlusSeguramenteVencida({
     creadoEn != null &&
     ahora.difference(creadoEn) > const Duration(hours: 24);
 
+/// 1.42 INV-BANDEJA (F23): ¿el identificador del reporte es
+/// un entero válido para decidir? El contrato dice que el id
+/// es entero, pero si alguna respuesta trajera un id dañado,
+/// decidir encolaría `reporte_id: 0` y la decisión rebotaría
+/// en el servidor como incidencia tras un «Decisión encolada»
+/// falso. La guarda vive aquí (pura) y la aplican tanto la UI
+/// (sin botones de decisión) como [encolarDecisionPlus]
+/// (no encola nada). Función pura.
+bool idReportePlusValido(String id) {
+  final n = int.tryParse(id.trim());
+  return n != null && n > 0;
+}
+
+/// 1.42 INV-BANDEJA (D3): el instante en que cierra la
+/// ventana de decisión de un reporte (creación + 24 h, la
+/// ventana de la cotización). Sin fecha de creación no hay
+/// ventana calculable: null, y la fila ordena al final.
+DateTime? ventanaCierrePlus(ReportePlus r) =>
+    r.creadoEn?.add(const Duration(hours: 24));
+
+/// 1.42 INV-BANDEJA (D3): orden de la bandeja por la ventana
+/// que se acaba — el reporte cuya ventana cierra ANTES va
+/// primero (con ventanas uniformes de 24 h equivale al FIFO
+/// por creación, pero el criterio queda explícito y sobrevive
+/// a ventanas futuras no uniformes). Sin ventana legible, al
+/// final; el desempate es la creación. Función pura: no
+/// muta la lista recibida.
+List<ReportePlus> ordenarPorVentanaPlus(List<ReportePlus> lista) {
+  final copia = [...lista];
+  copia.sort((a, b) {
+    final va = ventanaCierrePlus(a);
+    final vb = ventanaCierrePlus(b);
+    if (va == null && vb == null) {
+      return (a.creadoEn ?? DateTime(9999))
+          .compareTo(b.creadoEn ?? DateTime(9999));
+    }
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return va.compareTo(vb);
+  });
+  return copia;
+}
+
+/// 1.42 INV-BANDEJA (D3): el rótulo operativo de la tarjeta —
+/// cuánto queda para decidir, no hace cuánto se reportó.
+/// «quedan 21 h para decidir» / «quedan 45 min para
+/// decidir» / «la ventana de 24 h ya cerró». Sin fecha de
+/// creación, null (la tarjeta no inventa un plazo).
+String? textoQuedanParaDecidirPlus({
+  required DateTime? creadoEn,
+  required DateTime ahora,
+}) {
+  if (creadoEn == null) return null;
+  final resto =
+      creadoEn.add(const Duration(hours: 24)).difference(ahora);
+  if (resto.isNegative || resto == Duration.zero) {
+    return 'la ventana de 24 h ya cerró';
+  }
+  if (resto.inHours >= 1) return 'quedan ${resto.inHours} h para decidir';
+  final min = resto.inMinutes < 1 ? 1 : resto.inMinutes;
+  return 'quedan $min min para decidir';
+}
+
+/// 1.42 INV-BANDEJA (HD4): el precio VIGENTE del paquete de
+/// [meses] meses con la base por mes [base] — la fórmula del
+/// servidor (`privado.plus_precio_paquete` viva, 2026-12-01):
+/// base × meses, con 20 % de descuento solo en el paquete de
+/// 12 meses, redondeado. Función pura.
+num precioVigentePaquetePlus({required num base, required int meses}) {
+  final m = meses < 1 ? 1 : meses;
+  return (base * m * (m == 12 ? 0.8 : 1)).round();
+}
+
+/// 1.42 INV-BANDEJA (HD4 acotado + F5, parte de app): el
+/// caso en que la tarjeta debe enseñar «Reportado: X ·
+/// Vigente: Y» y el botón «Confirmar por Y CUP» — la
+/// cotización venció seguro (reporte de más de 24 h, el
+/// único vencimiento que la app puede afirmar: la RPC no
+/// trae el `expira_en` de la cotización, hueco de servidor
+/// documentado en el informe del carril) Y el precio vigente
+/// del paquete ya no es el reportado. Si el precio no
+/// cambió, confirmar al monto reportado es correcto y la
+/// tarjeta sigue como siempre. Función pura.
+bool cotizacionVencidaConPrecioCambiadoPlus({
+  required DateTime? creadoEn,
+  required DateTime ahora,
+  required num montoReportado,
+  required num? precioVigentePaquete,
+}) =>
+    precioVigentePaquete != null &&
+    (precioVigentePaquete - montoReportado).abs() > 0.01 &&
+    cotizacionPlusSeguramenteVencida(creadoEn: creadoEn, ahora: ahora);
+
+/// 1.42 INV-BANDEJA (F3): ¿el descuadre entre el monto
+/// tecleado y el reportado es GRAVE — la clase de error de
+/// tecleo que pide una segunda confirmación expresa (un
+/// cero de menos/más)? Grave = fuera de la banda [½, 2×]
+/// del reportado. Dentro de la banda manda el aviso ámbar
+/// en vivo de siempre (Multimes D3). Función pura.
+bool descuadreMontoPlusGrave({
+  required num montoReportado,
+  required num? montoEditado,
+}) {
+  if (!montoPlusDescuadrado(
+      montoReportado: montoReportado, montoEditado: montoEditado)) {
+    return false;
+  }
+  final e = montoEditado!;
+  return e < montoReportado * 0.5 || e > montoReportado * 2;
+}
+
+/// 1.42 INV-BANDEJA (ND8): los reportes DECIDIDOS en el día
+/// de [ahora] (hora de La Habana, la del llamador), del más
+/// reciente al más viejo. La fecha de decisión es
+/// `resueltoEn`; sin ella se cae a `creadoEn` (la misma
+/// precedencia que usa C5 para fechar el ingreso). Función
+/// pura.
+List<ReportePlus> decididosDelDiaPlus(
+    List<ReportePlus> decididos, DateTime ahora) {
+  bool mismoDia(DateTime? f) =>
+      f != null &&
+      f.year == ahora.year &&
+      f.month == ahora.month &&
+      f.day == ahora.day;
+  final delDia = [
+    for (final r in decididos)
+      if (mismoDia(r.resueltoEn ?? r.creadoEn)) r,
+  ];
+  delDia.sort((a, b) => (b.resueltoEn ?? b.creadoEn ?? DateTime(0))
+      .compareTo(a.resueltoEn ?? a.creadoEn ?? DateTime(0)));
+  return delDia;
+}
+
 /// Un reporte de pago App Plus pendiente, tal como lo devuelve
 /// `plus_reportes_listar` (el parseo es tolerante: campos
 /// ausentes caen a vacío/0 y la fila se descarta solo si falta el
@@ -210,6 +343,13 @@ class ReportePlus {
   /// la de este reporte.
   final bool alertaReferenciaVencida;
 
+  /// 1.42 INV-BANDEJA (ND8): el estado del reporte tal como
+  /// lo trae la RPC ('pendiente' | 'confirmado' |
+  /// 'rechazado' | 'vencido'); la lista «Decidido hoy» lo
+  /// rotula sin adivinar de qué lectura vino la fila.
+  /// Ausente en respuestas anteriores → null.
+  final String? estado;
+
   const ReportePlus({
     required this.id,
     required this.invitadoId,
@@ -229,6 +369,7 @@ class ReportePlus {
     this.activoHastaProyectado,
     this.comprasPrevias = 0,
     this.alertaReferenciaVencida = false,
+    this.estado,
   });
 
   /// El `reporte_id` del contrato es entero (el id viaja como
@@ -319,6 +460,7 @@ class ReportePlus {
       comprasPrevias: _enteroTolerante(j['compras_previas']),
       alertaReferenciaVencida: _banderaTolerante(
           j['alerta_referencia_vencida']),
+      estado: j['estado'] is String ? j['estado'] as String : null,
     );
   }
 }
@@ -421,6 +563,47 @@ class PlusReportesService {
         .timeout(duracionTimeoutLecturaRpc);
   }
 
+  /// 1.42 INV-BANDEJA (F2 + X3): lectura PAGINADA hasta agotar
+  /// de un estado de la RPC — el núcleo que [confirmados] ya
+  /// usaba desde la corrección del panel 1.11 y que pendientes
+  /// y vencidos no tenían: pendientes() cortaba en silencio en
+  /// 100 (los más nuevos no existían para el dueño) y
+  /// vencidos() leía solo la primera página FIFO, así que con
+  /// 100 vencidos viejos la sección «recientes» quedaba vacía
+  /// para siempre. Dedup por id (H-04: el OFFSET sobre una
+  /// lista viva puede repetir filas entre páginas), guarda de
+  /// progreso y tope absoluto de 50 páginas (auditoría 1.21
+  /// B-02). Lanza si la RPC falla: cada llamador decide.
+  Future<List<ReportePlus>> _listarPaginado(String estado,
+      {String? estadoAtencion}) async {
+    final todos = <ReportePlus>[];
+    final vistos = <String>{};
+    var desde = 0;
+    while (true) {
+      final params = {
+        'p_estado': estado,
+        if (estadoAtencion != null)
+          'p_estado_atencion': estadoAtencion,
+        'p_limite': kLimiteReportesPlus,
+        'p_desde': desde,
+      };
+      final res = await _rpcLectura(kRpcListarReportesPlus, params);
+      final pagina = parsearReportesPlus(res);
+      var nuevos = 0;
+      for (final r in pagina) {
+        if (vistos.add(r.id)) {
+          todos.add(r);
+          nuevos++;
+        }
+      }
+      if (pagina.length < kLimiteReportesPlus) break;
+      if (nuevos == 0) break;
+      if (desde ~/ kLimiteReportesPlus >= 50) break;
+      desde += kLimiteReportesPlus;
+    }
+    return todos;
+  }
+
   /// Reportes Plus pendientes de decisión, más antiguos primero
   /// (FIFO, como la bandeja de reservas; la RPC ya ordena así y
   /// el orden local es solo un seguro). Lanza si la RPC falla:
@@ -428,15 +611,11 @@ class PlusReportesService {
   /// tolerante; la pantalla muestra error con reintento).
   /// v1.12.0 (C5): se filtra por estado_atencion = 'pendiente'
   /// (DESACOPLADO de telegram_enviado; contrato servidor 59f2ffd).
+  /// 1.42 (F2): pagina hasta agotar — la bandeja dice el total
+  /// real y llega a TODOS los pendientes, sin corte en 100.
   Future<List<ReportePlus>> pendientes() async {
-    const params = {
-      'p_estado': kEstadoReportesPendientes,
-      'p_estado_atencion': 'pendiente',
-      'p_limite': kLimiteReportesPlus,
-      'p_desde': 0,
-    };
-    final res = await _rpcLectura(kRpcListarReportesPlus, params);
-    final lista = parsearReportesPlus(res);
+    final lista = await _listarPaginado(kEstadoReportesPendientes,
+        estadoAtencion: 'pendiente');
     lista.sort((a, b) => (a.creadoEn ?? DateTime(9999))
         .compareTo(b.creadoEn ?? DateTime(9999)));
     return lista;
@@ -450,14 +629,11 @@ class PlusReportesService {
   /// [vencidosRecientesPlus]. Lanza si la RPC falla: el
   /// llamador de la sección lo tolera en silencio (la
   /// sección simplemente no se pinta).
+  /// 1.42 (X3): pagina hasta agotar — los recientes se buscan
+  /// entre TODOS los vencidos, no solo entre los 100 más
+  /// viejos que traía la primera página FIFO.
   Future<List<ReportePlus>> vencidos() async {
-    const params = {
-      'p_estado': 'vencido',
-      'p_limite': kLimiteReportesPlus,
-      'p_desde': 0,
-    };
-    final res = await _rpcLectura(kRpcListarReportesPlus, params);
-    return parsearReportesPlus(res);
+    return _listarPaginado('vencido');
   }
 
   /// Reportes Plus CONFIRMADOS (para la línea propia de C5 en la
@@ -470,40 +646,18 @@ class PlusReportesService {
   /// en total, los meses viejos desaparecían del C5 en silencio
   /// (la pantalla contaba solo lo recibido).
   Future<List<ReportePlus>> confirmados() async {
-    final todos = <ReportePlus>[];
-    final vistos = <String>{};
-    var desde = 0;
-    while (true) {
-      final params = {
-        'p_estado': 'confirmado',
-        'p_limite': kLimiteReportesPlus,
-        'p_desde': desde,
-      };
-      final res = await _rpcLectura(kRpcListarReportesPlus, params);
-      final pagina = parsearReportesPlus(res);
-      // H-04 Plus (Argón, 1.20): la paginación es por OFFSET
-      // sobre una lista viva — si un reporte entra o sale del
-      // estado entre página y página, la ventana se desplaza
-      // y una fila puede venir dos veces (y sumarse dos veces
-      // en el C5). Dedup por id al acumular; el SQL compañero
-      // añade id como desempate del ORDER BY de la RPC.
-      var nuevos = 0;
-      for (final r in pagina) {
-        if (vistos.add(r.id)) {
-          todos.add(r);
-          nuevos++;
-        }
-      }
-      if (pagina.length < kLimiteReportesPlus) break;
-      // Auditoría 1.21 B-02: guarda de progreso — si una página
-      // llena no aporta ningún id nuevo, la RPC no está honrando
-      // p_desde y seguir paginando sería un bucle infinito
-      // martilleando el servidor. Tope absoluto de páginas como
-      // segunda red (50 × 100 = 5000 reportes).
-      if (nuevos == 0) break;
-      if (desde ~/ kLimiteReportesPlus >= 50) break;
-      desde += kLimiteReportesPlus;
-    }
+    final todos = await _listarPaginado('confirmado');
+    todos.sort((a, b) => (a.creadoEn ?? DateTime(9999))
+        .compareTo(b.creadoEn ?? DateTime(9999)));
+    return todos;
+  }
+
+  /// 1.42 INV-BANDEJA (ND8): reportes Plus RECHAZADOS, con la
+  /// misma paginación que [confirmados] — la mitad que le
+  /// faltaba a la lista «Decidido hoy» de la bandeja (los
+  /// datos de los confirmados ya llegaban con [confirmados]).
+  Future<List<ReportePlus>> rechazados() async {
+    final todos = await _listarPaginado('rechazado');
     todos.sort((a, b) => (a.creadoEn ?? DateTime(9999))
         .compareTo(b.creadoEn ?? DateTime(9999)));
     return todos;
@@ -523,6 +677,15 @@ Future<String> encolarDecisionPlus(
   num? montoCup,
   required String opUuid,
 }) async {
+  // 1.42 INV-BANDEJA (F23): un identificador dañado se
+  // rechaza AQUÍ, en el teléfono: encolar con reporte_id 0
+  // viajaría a fallar en el servidor y la UI ya habría dicho
+  // «Decisión encolada». Lanza ArgumentError; la UI además
+  // ni ofrece los botones en ese caso.
+  if (!idReportePlusValido(reporte.id)) {
+    throw ArgumentError.value(
+        reporte.id, 'reporte.id', 'identificador de reporte dañado');
+  }
   if (confirmar) {
     await db.queueOp(
       opUuid: opUuid,

@@ -1245,6 +1245,56 @@ double? parseMontoEditable(String texto) {
   return v;
 }
 
+/// 1.42 INV-BANDEJA (F3 + X5): parseo de un monto TECLEADO en
+/// campos de DINERO donde un separador de miles mal leído
+/// cuesta dinero real (confirmar un pago App Plus, fijar
+/// precios en Administración). La regla que [parseMontoEditable]
+/// no cubre: «1,000» vale MIL, no uno — un único separador
+/// (coma o punto) seguido de exactamente 3 dígitos, con la
+/// parte entera de 1–3 dígitos y sin cero a la izquierda, es
+/// separador de MILES. Con ambos separadores, el último es el
+/// decimal y el otro es miles («1.000,50» y «1,000.50» valen
+/// 1000.5). Grupos repetidos solo valen como miles si cada
+/// grupo tras el primero trae 3 dígitos; cualquier otra forma
+/// rara devuelve null (inválido VISIBLE, nunca un 1 silencioso).
+/// Función pura.
+double? parsearMontoTeclado(String texto) {
+  final t = texto.trim().replaceAll(RegExp(r'\s'), '');
+  if (t.isEmpty) return null;
+  final conComa = t.contains(',');
+  final conPunto = t.contains('.');
+  String normal;
+  if (conComa && conPunto) {
+    normal = t.lastIndexOf(',') > t.lastIndexOf('.')
+        ? t.replaceAll('.', '').replaceAll(',', '.')
+        : t.replaceAll(',', '');
+  } else if (conComa || conPunto) {
+    final sep = conComa ? ',' : '.';
+    final partes = t.split(sep);
+    if (partes.length == 2 &&
+        partes[1].length == 3 &&
+        partes[0].isNotEmpty &&
+        partes[0].length <= 3 &&
+        !partes[0].startsWith('0')) {
+      normal = partes.join();
+    } else if (partes.length > 2) {
+      if (partes.first.isEmpty ||
+          partes.first.length > 3 ||
+          partes.skip(1).any((p) => p.length != 3)) {
+        return null;
+      }
+      normal = partes.join();
+    } else {
+      normal = t.replaceAll(',', '.');
+    }
+  } else {
+    normal = t;
+  }
+  final v = double.tryParse(normal);
+  if (v == null || !v.isFinite) return null;
+  return v;
+}
+
 /// v1.4.6: línea «Cobró: …» del historial de pagos de la ficha
 /// del cliente. `registrado_por` ya viaja en el espejo de pagos
 /// (también en las filas optimistas locales aún sin sincronizar).
