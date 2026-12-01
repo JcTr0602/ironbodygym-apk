@@ -622,7 +622,16 @@ class CabeceraFicha extends StatelessWidget {
                 ),
                 if (telefonoTexto != null) ...[
                   const SizedBox(width: AppEspacio.md),
-                  _anclaTelefono(context),
+                  // N141-02-02: el ancla derecha va en
+                  // Flexible — como hijo no flex recibía
+                  // ancho infinito, su ellipsis nunca
+                  // actuaba y con la forma wa de 10
+                  // dígitos a escala de accesibilidad la
+                  // fecha de vigencia quedaba a ancho 0
+                  // (overflow incluido). Acotada, el
+                  // ellipsis del valor trabaja y la
+                  // vigencia conserva su riel.
+                  Flexible(child: _anclaTelefono(context)),
                 ],
               ],
             ),

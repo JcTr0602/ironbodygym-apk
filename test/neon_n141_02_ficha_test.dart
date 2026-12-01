@@ -63,4 +63,28 @@ void main() {
       expect(find.text('Pagado hasta'), findsNothing);
     });
   });
+
+  group('N141-02-02 · el ancla del teléfono acotada', () {
+    testWidgets('forma wa de 10 dígitos a escala 2,0 y '
+        '320 dp: sin overflow y la fecha conserva ancho',
+        (t) async {
+      t.view.physicalSize = const Size(320, 800);
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MediaQuery(
+        data: const MediaQueryData(
+            textScaler: TextScaler.linear(2.0)),
+        child: _cabecera(
+          telefonoTexto: '5358191577',
+          onTelefonoTap: () {},
+        ),
+      ));
+      expect(t.takeException(), isNull,
+          reason: 'sin Flexible el Row desbordaba');
+      final fecha = t.getSize(find.text('05/12/2026'));
+      expect(fecha.width, greaterThan(0),
+          reason: 'la fecha de vigencia no puede quedar '
+              'a ancho 0: es el dato del ancla izquierda');
+    });
+  });
 }
