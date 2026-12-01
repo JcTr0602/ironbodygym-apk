@@ -1090,6 +1090,13 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
   /// vuelve a su posición y se dice (patrón _togglePromo).
   Future<void> _toggleVentaPlus(String clave, bool v) async {
     if (!AuthService().isOwner) return;
+    // INV-RESTOS-G142 (F4): el cripto jamás se enciende — el
+    // pago con cripto no existe (descartado por Jc el
+    // 2026-11-30). Su interruptor va deshabilitado en la UI;
+    // esta guarda es la segunda barrera por si alguna vía
+    // futura lo intentara: ni se guarda el ajuste ni se
+    // publica '1'.
+    if (clave == 'plus_venta_cripto' && v) return;
     if (_guardandoVentaPlus != null) return;
     final anterior = switch (clave) {
       'plus_venta_activa' => _ventaPlusActiva,
@@ -1209,6 +1216,44 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                 const SizedBox(height: 20),
                 const Divider(),
                 const SizedBox(height: 8),
+                // INV-RESTOS-G142 (N4): aviso VISIBLE cuando el
+                // precio del Plus no está fijado en este móvil.
+                // Antes la app inyectaba 1000 en silencio y el
+                // hueco no se veía nunca; el servidor rechaza
+                // la cotización con PLUS_NO_CONFIGURADO. Sin
+                // precio inventado: se dice y se deja fijarlo
+                // en el campo «App Plus (A++)» de arriba.
+                if ((_valores['precio_app_plus'] ?? 0) <= 0) ...[
+                  Container(
+                    padding: const EdgeInsets.all(AppEspacio.md),
+                    decoration: BoxDecoration(
+                      color:
+                          AppColores.alerta.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: AppColores.alerta
+                              .withValues(alpha: 0.45)),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            size: 20, color: AppColores.alerta),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Precio del Plus sin fijar: escribe el '
+                            'precio en «App Plus (A++)» — sin él, '
+                            'la venta del App Plus no puede '
+                            'cotizar.',
+                            style: AppTexto.cuerpo,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 // PLUS-TOGGLES (orden de Jc 2026-11-26): la
                 // venta del App Plus se enciende y se apaga
                 // aquí, junto a su precio — sin actualizar la
@@ -1251,19 +1296,23 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                           _toggleVentaPlus('plus_venta_transferencia', v)
                       : null,
                 ),
+                // INV-RESTOS-G142 (F4): interruptor de cripto
+                // APAGADO y DESHABILITADO (onChanged null): el
+                // pago con cripto no existe y está descartado
+                // (Jc, 2026-11-30). Antes se podía encender y
+                // su '1' se republicaba al servidor, ofreciendo
+                // en Clientes un método que no se puede pagar.
                 SwitchListTile(
-                  value: _ventaPlusCripto,
+                  value: false,
                   activeThumbColor: AppColores.naranja,
                   title: const Text('Pago con cripto',
                       style: AppTexto.cuerpo),
                   subtitle: const Text(
-                      'Aún no disponible: el interruptor queda '
-                      'listo y dormido hasta que exista el pago '
-                      'con cripto',
+                      'No disponible: el pago con cripto no '
+                      'existe, así que la venta del App Plus no '
+                      'lo ofrece',
                       style: AppTexto.secundario),
-                  onChanged: _guardandoVentaPlus == null
-                      ? (v) => _toggleVentaPlus('plus_venta_cripto', v)
-                      : null,
+                  onChanged: null,
                 ),
               ],
             ),

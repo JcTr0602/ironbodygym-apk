@@ -117,9 +117,13 @@ void main() {
       // solicitudes de inscripción ya no existe.
       expect(find.text('Solicitudes de inscripción'),
           findsNothing);
+      // 1.42 (INV-INICIO · C6): el renglón de Plus sale de
+      // la bandeja (vive solo en la tarjeta de Inicio); su
+      // conteo sigue en el titular. Tras incidencias van
+      // directamente las congelaciones.
+      expect(find.text('Reportes App Plus por confirmar'),
+          findsNothing);
       expect(y('Incidencias de sincronización'),
-          lessThan(y('Reportes App Plus por confirmar')));
-      expect(y('Reportes App Plus por confirmar'),
           lessThan(y('Congelaciones por decidir')));
       expect(y('Congelaciones por decidir'),
           lessThan(y('Vales de premio por aprobar')));

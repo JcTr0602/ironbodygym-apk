@@ -626,6 +626,20 @@ class AppColores {
   /// Dorado de la pastilla y la línea Plus de Invitados.
   static const doradoPlus = Color(0xFF9A7B0A);
 
+  /// 1.42 (INV-INICIO · D12): par OSCURO del dorado Plus —
+  /// todo color nuevo de la sección Invitados/Plus declara
+  /// su par para el tema oscuro antes de darse por cerrado
+  /// (el #9A7B0A de claro se apaga sobre grafito). Lo usa la
+  /// tarjeta «Invitados · App Plus» de Inicio vía
+  /// [doradoPlusDe].
+  static const doradoPlusOscuro = Color(0xFFD4AF37);
+
+  /// Dorado Plus según el brillo actual (D12).
+  static Color doradoPlusDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? doradoPlusOscuro
+          : doradoPlus;
+
   /// Fondo de la vista previa del comprobante, tal y como lo
   /// recibirá el cliente (venta y detalle de suplemento).
   static const comprobanteFondo = Color(0xFFE7F6EC);

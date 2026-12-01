@@ -1362,7 +1362,11 @@ class _AdminScreenState extends State<AdminScreen> {
           .putIfAbsent(clave, () => TextEditingController())
           .text = v != null
               ? (v == v.roundToDouble() ? '${v.toInt()}' : '$v')
-              : (clave == 'precio_app_plus' ? '1000' : '');
+              : '';
+      // INV-RESTOS-G142 (N4): precio_app_plus sin fijar queda
+      // VACÍO, como las demás claves — antes se pre-rellenaba
+      // 1000 en silencio y el precio parecía fijado sin
+      // estarlo (el servidor cotiza con PLUS_NO_CONFIGURADO).
     }
     // v1.2.4: datos bancarios (strings) + titular (v0.6.0).
     for (final clave

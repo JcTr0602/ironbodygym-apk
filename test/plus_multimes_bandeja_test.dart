@@ -160,8 +160,9 @@ void main() {
   });
 
   testWidgets(
-      'plu06_ H6a: confirmar deja la tarjeta en «Decisión '
-      'encolada» y el reporte se encola UNA sola vez',
+      'plu06_ H6a: confirmar SACA la tarjeta de la bandeja '
+      '(D8 1.42: flujo continuo, «Bandeja limpia ✓») y el '
+      'reporte se encola UNA sola vez',
       (tester) async {
     // Servicio de UN solo reporte: los botones del árbol son
     // los de esta tarjeta y solo esta.
@@ -185,14 +186,15 @@ void main() {
     expect(await _esperarTexto(tester, 'Confirmar pago App Plus'),
         isTrue);
     await tester.tap(find.text('Confirmar').last);
-    // La tarjeta pasa a «Decisión encolada» y los botones
-    // de decisión desaparecen: no hay segundo toque posible.
-    expect(
-        await _esperarTexto(tester, 'Decisión encolada'), isTrue,
-        reason: 'la tarjeta refleja la decisión encolada');
-    expect(
-        find.text('Decisión encolada: se aplica al sincronizar'),
-        findsOneWidget);
+    // 1.42 (D8): la tarjeta decidida SALE de la bandeja sin
+    // recargar (la siguiente subiría en su lugar) y, al
+    // vaciarse, la bandeja cierra con «Bandeja limpia ✓» y
+    // el total confirmado hoy. No hay segundo toque posible:
+    // la tarjeta ya no existe.
+    expect(await _esperarTexto(tester, 'Bandeja limpia'), isTrue,
+        reason: 'la bandeja vacía tras decidir muestra el '
+            'cierre positivo de D8');
+    expect(find.text('Marta'), findsNothing);
     expect(find.text('Confirmar'), findsNothing);
     expect(find.text('Rechazar'), findsNothing);
     // Y en la cola hay EXACTAMENTE una op de confirmación

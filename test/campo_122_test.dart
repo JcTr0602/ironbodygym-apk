@@ -191,15 +191,19 @@ void main() {
   });
 
   group('CAMPO dashboard: RPC de invitados colgada', () {
-    test('contarPlusVigentes corta por timeout y degrada a null',
-        () {
+    // INV-RESTOS-G142 (F12): el Dashboard lee los Plus
+    // vigentes de resumen() (invitados_resumen.plus), ya no
+    // de contarPlusVigentes (retirado). El contrato de campo
+    // se conserva sobre la fuente nueva: timeout → null.
+    test('resumen() corta por timeout y degrada a null', () {
       fakeAsync((async) {
         final svc = InvitadosService(
             rpc: (nombre, params) =>
                 Completer<dynamic>().future);
-        int? resultado = -999;
+        InvitadosConteos? resultado =
+            const InvitadosConteos(total: -999);
         var termino = false;
-        svc.contarPlusVigentes().then((v) {
+        svc.resumen().then((v) {
           resultado = v;
           termino = true;
         });
