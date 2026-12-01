@@ -2239,6 +2239,12 @@ class SyncEngine {
   /// el pull/run de siempre barre las 'enviada' que queden.
   Timer? _timerBarridoDiferido1;
   Timer? _timerBarridoDiferido2;
+  // G41 (AUD-CONFIRMACIONES A4): temporizadores de los
+  // REARMES acotados de la cadena de confirmación (etapas
+  // 3 y 4): solo nacen si tras la etapa anterior aún
+  // quedan ops 'enviada' en vuelo.
+  Timer? _timerBarridoDiferido3;
+  Timer? _timerBarridoDiferido4;
 
   /// G41 (AUD-CONFIRMACIONES A1): temporizador de
   /// vencimiento de retención/backoff — el único gatillo
@@ -2261,6 +2267,17 @@ class SyncEngine {
   /// mayoría de los cobros aislados).
   static const duracionBarridoDiferido1 = Duration(seconds: 25);
   static const duracionBarridoDiferido2 = Duration(seconds: 65);
+
+  /// G41 (AUD-CONFIRMACIONES A4): instantes ABSOLUTOS
+  /// (desde el armado) de los dos rearmes acotados de la
+  /// cadena de confirmación: S3 queda acotado por
+  /// temporizadores propios sin esperar al ciclo de
+  /// bajada. Contra lo medido el 2026-11-30, el rearme de
+  /// +150 s cubre el máximo del puente en horario de gym
+  /// (78,4 s) con margen; el de +300 s es el último, y la
+  /// cadena se detiene ahí (tope: 2 rearmes).
+  static const duracionBarridoDiferido3 = Duration(seconds: 150);
+  static const duracionBarridoDiferido4 = Duration(seconds: 300);
 
   /// FOTO-IMPL-3: esperas del sondeo corto de confirmación de
   /// las ops de foto tras el segundo _uploadOps (2 comprobaciones
@@ -6750,12 +6767,79 @@ class SyncEngine {
   /// red. El barrido NO escribe la meta `server_seq` al alza ni
   /// toca `_doPullConfirmacion` (guarda G3 nº 21 intacta): solo
   /// aplica estados de ops vía [barridoConfirmacion].
+  ///
+  /// G41 (AUD-CONFIRMACIONES A4): la cadena ya no muere en
+  /// el segundo barrido. Si tras el de +65 s aún quedan ops
+  /// en vuelo, se rearma UN barrido a +150 s y, si aún
+  /// quedan, otro a +300 s (tope: 2 rearmes). Antes, una op
+  /// cuyo puente tardó más que el segundo barrido — el p90
+  /// en horario de gym (60,4 s) cae justo tras él — quedaba
+  /// en «Confirmación pendiente» hasta el pull de 2 min
+  /// aunque ya estuviera aplicada.
   void _armarBarridosDiferidosConfirmacion() {
-    _armarBarridosDiferidos(
-      accion: _barridoDiferidoConfirmacion,
+    _armarCadenaBarridosConfirmacion(
       primero: duracionBarridoDiferido1,
       segundo: duracionBarridoDiferido2,
+      tercero: duracionBarridoDiferido3,
+      cuarto: duracionBarridoDiferido4,
     );
+  }
+
+  /// G41 (A4): la cadena de barridos de confirmación con
+  /// sus cuatro instantes absolutos desde el armado. Las
+  /// etapas 1 y 2 se arman siempre; la 3 solo nace si la 2
+  /// dejó ops en vuelo, y la 4 si la 3 también (los
+  /// temporizadores de rearme esperan la DIFERENCIA hasta
+  /// su instante absoluto). Coalescida como E-2: re-armar
+  /// cancela toda la cadena anterior.
+  void _armarCadenaBarridosConfirmacion({
+    required Duration primero,
+    required Duration segundo,
+    required Duration tercero,
+    required Duration cuarto,
+  }) {
+    _cancelarTimersBarridoConfirmacion();
+    Future<void> disparar(int etapa) async {
+      var quedan = false;
+      try {
+        quedan = await _barridoDiferidoConfirmacion();
+      } catch (_) {
+        // Silencioso por diseño (como los barridos de E-2):
+        // sin saldo fiable no se rearma; el pull/run de
+        // siempre confirma las 'enviada' que queden.
+        return;
+      }
+      if (!quedan) return;
+      if (etapa == 2) {
+        final demora =
+            tercero > segundo ? tercero - segundo : Duration.zero;
+        _timerBarridoDiferido3 =
+            Timer(demora, () => unawaited(disparar(3)));
+      } else if (etapa == 3) {
+        final demora =
+            cuarto > tercero ? cuarto - tercero : Duration.zero;
+        _timerBarridoDiferido4 =
+            Timer(demora, () => unawaited(disparar(4)));
+      }
+      // Etapa 4: tope de la cadena (2 rearmes). Lo que
+      // quede lo barre el ciclo de siempre.
+    }
+
+    _timerBarridoDiferido1 =
+        Timer(primero, () => unawaited(disparar(1)));
+    _timerBarridoDiferido2 =
+        Timer(segundo, () => unawaited(disparar(2)));
+  }
+
+  void _cancelarTimersBarridoConfirmacion() {
+    _timerBarridoDiferido1?.cancel();
+    _timerBarridoDiferido2?.cancel();
+    _timerBarridoDiferido3?.cancel();
+    _timerBarridoDiferido4?.cancel();
+    _timerBarridoDiferido1 = null;
+    _timerBarridoDiferido2 = null;
+    _timerBarridoDiferido3 = null;
+    _timerBarridoDiferido4 = null;
   }
 
   /// SYNC-1 A-02 (auditoría Neon 4, CONFIRMADA): el barrido
@@ -6770,12 +6854,22 @@ class SyncEngine {
   /// candado, tras el barrido consume también el pull
   /// protegido y el refresco sin-escritura pendientes — el
   /// barrido puede ser justo el desenlace que los pidió.
-  Future<void> _barridoDiferidoConfirmacion() async {
+  /// Devuelve si tras el barrido aún quedan ops sin
+  /// confirmar en local (el saldo que la cadena de A4 usa
+  /// para decidir el rearme). Si el candado lo tiene un
+  /// ciclo en curso, el barrido no corre y devuelve false:
+  /// ese ciclo barre solo al confirmar (doctrina A-02).
+  Future<bool> _barridoDiferidoConfirmacion() async {
+    var quedan = false;
     await _conLock(() async {
       await barridoSiHayEnviadas();
+      // G41 (A4): el saldo tras barrer — lectura local sin
+      // red sobre el mismo conjunto que dispara el barrido.
+      quedan = (await _db.opsEnviadasOSospechosas()).isNotEmpty;
       await _pullSiProtegidoPendiente();
       await _refrescarClientesSinEscrituraPendientes();
     }, registrarEnDiario: false);
+    return quedan;
   }
 
   /// Costura de test (SYNC-1 A-02): arma los barridos
@@ -6783,15 +6877,20 @@ class SyncEngine {
   /// cortas inyectadas (las de producción, 25/65 s, harían el
   /// test inviable; la costura E-2 inyecta la acción entera y
   /// no prueba la de producción).
+  /// G41 (A4): la costura arma la CADENA completa: [tercero]
+  /// y [cuarto] son los instantes absolutos de los rearmes.
   @visibleForTesting
   void armarBarridosDiferidosConfirmacionParaTest({
     Duration primero = const Duration(milliseconds: 60),
     Duration segundo = const Duration(milliseconds: 200),
+    Duration tercero = const Duration(milliseconds: 400),
+    Duration cuarto = const Duration(milliseconds: 600),
   }) {
-    _armarBarridosDiferidos(
-      accion: _barridoDiferidoConfirmacion,
+    _armarCadenaBarridosConfirmacion(
       primero: primero,
       segundo: segundo,
+      tercero: tercero,
+      cuarto: cuarto,
     );
   }
 
@@ -6912,10 +7011,9 @@ class SyncEngine {
   /// siguiente usuario del teléfono. Cancelar sin nada
   /// armado es un no-op.
   void cancelarBarridosDiferidos() {
-    _timerBarridoDiferido1?.cancel();
-    _timerBarridoDiferido2?.cancel();
-    _timerBarridoDiferido1 = null;
-    _timerBarridoDiferido2 = null;
+    // G41 (A4): la cancelación cubre la cadena entera
+    // (también los rearmes 3/4 si ya nacieron).
+    _cancelarTimersBarridoConfirmacion();
     // G41 (AUD-CONFIRMACIONES A1): el temporizador de
     // vencimiento es la misma clase de optimización de la
     // sesión que empujó/encoló: cae con ella.
