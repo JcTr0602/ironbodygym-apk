@@ -1024,6 +1024,39 @@ String etiquetaEstadoOp(String estado) => switch (estado) {
       _ => estado,
     };
 
+/// G41 (AUD-CONFIRMACIONES C2): el texto de edad de una
+/// fila de la cola. Para una op 'enviada', la edad que
+/// manda es la del ENVÍO (enviada_ts), no la del encolado:
+/// medirla desde creada_ts atribuía a la confirmación todo
+/// el tiempo que la op pasó SIN subir (caso espina: la fila
+/// decía «hace 41 minutos» cuando la op llevaba segundos
+/// enviada). La fila dice los dos tiempos — dónde se quemó
+/// cada tramo — y para el resto de estados conserva el
+/// comportamiento de siempre (relativo al encolado; si el
+/// sello no se puede leer, el sello crudo recortado).
+String textoEdadOpCola({
+  required String estado,
+  required String creadaTs,
+  required String? enviadaTs,
+}) {
+  final haceCreada = tiempoRelativo(creadaTs);
+  if (estado == 'enviada' && enviadaTs != null && enviadaTs.isNotEmpty) {
+    final haceEnviada = tiempoRelativo(enviadaTs);
+    if (haceEnviada != 'Sin accesos registrados') {
+      if (haceCreada == 'Sin accesos registrados') {
+        return 'enviada $haceEnviada';
+      }
+      return 'encolada $haceCreada · enviada $haceEnviada';
+    }
+  }
+  if (haceCreada == 'Sin accesos registrados') {
+    return creadaTs
+        .substring(0, creadaTs.length > 16 ? 16 : creadaTs.length)
+        .replaceAll('T', ' ');
+  }
+  return haceCreada;
+}
+
 /// 1.31 (Yunque A): «dd/MM HH:mm» de un sello de sincronización
 /// en hora de La Habana. Los sellos se parsean en UTC y antes se
 /// imprimían crudos (16:35 por las 11:35 de La Habana).
@@ -4878,8 +4911,15 @@ class _ColaScreenState extends State<ColaScreen> {
                         !esDescarteDefinitivoDueno(
                             '${op['error'] ?? ''}'));
                 // v1.0.14: tiempo relativo para saber hace cuánto espera
-                final creada = '${op['creada_ts'] ?? ''}';
-                final hace = tiempoRelativo(creada);
+                // G41 (C2): para 'enviada' manda el sello de
+                // envío — textoEdadOpCola dice los dos tiempos.
+                final textoEdad = textoEdadOpCola(
+                  estado: estado,
+                  creadaTs: '${op['creada_ts'] ?? ''}',
+                  enviadaTs: op['enviada_ts'] == null
+                      ? null
+                      : '${op['enviada_ts']}',
+                );
                 return Padding(
                   padding:
                       const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -4945,11 +4985,7 @@ class _ColaScreenState extends State<ColaScreen> {
                                 fontWeight: FontWeight.w600),
                           ),
                         Text(
-                          hace == 'Sin accesos registrados'
-                              ? creada.substring(0,
-                                      creada.length > 16 ? 16 : creada.length)
-                                  .replaceAll('T', ' ')
-                              : hace,
+                          textoEdad,
                           style: AppTexto.metadato,
                         ),
                         // 1.28 (M1-C5): la fila dice el MOTIVO en
