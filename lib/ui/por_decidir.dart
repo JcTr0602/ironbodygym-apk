@@ -43,7 +43,6 @@ import 'incidencias/lista_incidencias.dart';
 import 'panel_comunidad.dart';
 import 'panel_premios.dart';
 import 'panel_premios_hub.dart';
-import 'reportes_plus.dart';
 import 'suplementos.dart';
 
 /// Conteos remotos de la bandeja: null en un campo = esa
@@ -736,14 +735,15 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
               'Incidencias: no se pudo leer el espejo local.',
               style: AppTexto.metadato,
             ),
-          fila(
-            icono: Icons.workspace_premium_rounded,
-            titulo: 'Reportes App Plus por confirmar',
-            valor: vPlus.valor,
-            deFoto: vPlus.deFoto,
-            localOk: false,
-            onTap: () => widget.onIr(const ReportesPlusScreen()),
-          ),
+          // 1.42 (INV-INICIO · C6, resolución de la
+          // auditoría de diseño §2): el renglón «Reportes
+          // App Plus por confirmar» SALE de Por Decidir —
+          // el aviso de reportes vive en UN solo sitio de
+          // la portada: la tarjeta «Invitados · App Plus»
+          // de Inicio, que es la casa del Plus. El CONTEO
+          // no se pierde: vPlus sigue sumando al titular
+          // de la bandeja y al «N cosas te esperan» del
+          // bloque Acción, como decidió la adjudicación.
           fila(
             icono: Icons.ac_unit_rounded,
             titulo: 'Congelaciones por decidir',
