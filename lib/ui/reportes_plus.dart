@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../invitados.dart' show InvitadosService;
 import '../localdb.dart';
 import '../negocio.dart';
 import '../plus_reportes.dart';
@@ -32,6 +33,7 @@ import '../tiempo.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'ficha.dart';
 import 'widgets.dart';
 
 class ReportesPlusScreen extends StatefulWidget {
@@ -40,7 +42,32 @@ class ReportesPlusScreen extends StatefulWidget {
   final PlusReportesService? servicio;
   final bool? esDueno;
 
-  const ReportesPlusScreen({super.key, this.servicio, this.esDueno});
+  /// 1.42 INV-BANDEJA (D4): el reporte que debe abrir
+  /// RESALTADO al llegar desde la ficha del invitado (salto
+  /// con foco). Null = apertura normal de la bandeja.
+  final String? reporteDestacadoId;
+
+  /// 1.42 INV-BANDEJA (HD5/X2): mapa invitadoId → clienteId
+  /// de los invitados YA convertidos, para marcar sus
+  /// reportes en la bandeja. Inyectable en tests; null = se
+  /// deriva de `invitados_listar` (tolerante: si falla, la
+  /// bandeja sigue sin marcas, nunca se bloquea por esto).
+  final Future<Map<String, int?>> Function()? cargarConvertidos;
+
+  /// 1.42 INV-BANDEJA (HD4): la base por mes VIGENTE del
+  /// precio App Plus, para comparar contra el monto
+  /// reportado cuando la cotización venció. Inyectable en
+  /// tests; null = se lee del ajuste local `precio_app_plus`.
+  final Future<double?> Function()? cargarPrecioBasePlus;
+
+  const ReportesPlusScreen({
+    super.key,
+    this.servicio,
+    this.esDueno,
+    this.reporteDestacadoId,
+    this.cargarConvertidos,
+    this.cargarPrecioBasePlus,
+  });
 
   @override
   State<ReportesPlusScreen> createState() => _ReportesPlusScreenState();
@@ -64,6 +91,62 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   final Set<String> _enCurso = {};
   bool _cargando = true;
   String? _error;
+
+  /// 1.42 INV-BANDEJA (HD5/X2): invitadoId → clienteId de
+  /// los invitados ya convertidos (vacío si la lectura
+  /// tolerante falló: sin marca, la bandeja sigue).
+  Map<String, int?> _convertidos = const {};
+
+  /// 1.42 INV-BANDEJA (HD4): base por mes vigente del Plus
+  /// (ajuste local); null = no se pudo leer y la comparación
+  /// de precio cambiado no se ofrece.
+  double? _precioBasePlus;
+
+  /// 1.42 INV-BANDEJA (ND8): decididos de HOY según el
+  /// servidor (confirmados + rechazados del día).
+  List<ReportePlus> _decididosHoyServidor = const [];
+
+  /// 1.42 INV-BANDEJA (D8 + ND8): decisiones tomadas EN
+  /// ESTA pantalla que aún no bajan del servidor — alimentan
+  /// el «Bandeja limpia ✓» y la lista «Decidido hoy» sin
+  /// esperar a la sync.
+  final List<({ReportePlus reporte, bool confirmado, num monto})>
+      _decididosSesion = [];
+
+  /// 1.42 INV-BANDEJA (D4): el reporte resaltado unos
+  /// segundos al llegar desde la ficha, y la llave de su
+  /// tarjeta para desplazarla a la vista.
+  String? _destacadoId;
+  Timer? _timerDestacado;
+  final Map<String, GlobalKey> _clavesTarjeta = {};
+
+  @override
+  void dispose() {
+    _timerDestacado?.cancel();
+    super.dispose();
+  }
+
+  /// HD5/X2 (fuente real): los convertidos salen de
+  /// `invitados_listar` (la RPC de reportes no trae el
+  /// estado del invitado — hueco anotado en el informe).
+  /// Una página amplia, como contarPlusVigentes; si la
+  /// página viniera llena puede faltar alguno: la marca es
+  /// una ayuda de decisión, no una compuerta.
+  Future<Map<String, int?>> _convertidosDesdeServidor() async {
+    final lista =
+        await InvitadosService().listar(filtro: 'todos', limite: 500);
+    return {
+      for (final i in lista)
+        if (i.convertido) i.id: i.clienteId,
+    };
+  }
+
+  Future<double?> _precioBaseDesdeAjustes() async {
+    final aj = await LocalDb.instance.getAjustes();
+    final v = aj['precio_app_plus'];
+    final n = v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+    return (n != null && n.isFinite && n > 0) ? n : null;
+  }
 
   bool get _puedeDecidir => puedeDecidirReportesPlus(
       esDueno: widget.esDueno ?? AuthService().isOwner);
@@ -130,14 +213,108 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // puente) la tarjeta se desbloqueaba y admitía la decisión
     // CONTRARIA sobre el mismo reporte, que luego rebotaba en
     // el servidor como REPORTE_YA_RESUELTO.
+    // 1.42 INV-BANDEJA: lecturas TOLERANTES de apoyo — los
+    // convertidos (HD5/X2), la base de precio vigente (HD4)
+    // y los decididos de hoy (ND8). Ninguna bloquea la
+    // bandeja: si falla, su pieza simplemente no se pinta.
+    var convertidos = _convertidos;
+    try {
+      convertidos = await (widget.cargarConvertidos ??
+          _convertidosDesdeServidor)();
+    } catch (_) {}
+    var precioBase = _precioBasePlus;
+    try {
+      precioBase =
+          await (widget.cargarPrecioBasePlus ?? _precioBaseDesdeAjustes)();
+    } catch (_) {}
+    var decididosHoy = _decididosHoyServidor;
+    try {
+      final conf = await _svc.confirmados();
+      final rech = await _svc.rechazados();
+      decididosHoy =
+          decididosDelDiaPlus([...conf, ...rech], ahoraHabana());
+    } catch (_) {}
     if (!mounted || gen != _genCarga) return;
     setState(() {
-      if (lista != null) _reportes = lista;
+      // D3: la bandeja ordena por la ventana que se acaba.
+      if (lista != null) _reportes = ordenarPorVentanaPlus(lista);
       _vencidos = vencidos;
       _error = error;
       _conOpPendiente = reportesPlusConOpPendiente(ops);
+      _convertidos = convertidos;
+      _precioBasePlus = precioBase;
+      _decididosHoyServidor = decididosHoy;
       _cargando = false;
     });
+    _aplicarDestacado();
+  }
+
+  /// 1.42 INV-BANDEJA (D4): si se llegó desde la ficha con
+  /// un reporte elegido, su tarjeta se desplaza a la vista y
+  /// queda resaltada (borde de marca) unos segundos.
+  void _aplicarDestacado() {
+    final id = widget.reporteDestacadoId;
+    if (id == null || _cargando || _error != null) return;
+    if (!_reportes.any((r) => r.id == id)) return;
+    setState(() => _destacadoId = id);
+    _timerDestacado?.cancel();
+    _timerDestacado = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _destacadoId = null);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _clavesTarjeta[id]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 350),
+            alignment: 0.15);
+      }
+    });
+  }
+
+  /// 1.42 INV-BANDEJA (ND8): decididos de hoy = los del
+  /// servidor + los decididos en esta sesión que aún no
+  /// bajan (sin duplicar por id cuando la sync ya los trae).
+  List<({String nombre, String estado, num monto})>
+      get _decididosHoyVista {
+    final vistos = <String>{};
+    final filas =
+        <({String nombre, String estado, num monto})>[];
+    for (final d in _decididosSesion.reversed) {
+      if (!vistos.add(d.reporte.id)) continue;
+      filas.add((
+        nombre: d.reporte.nombre,
+        estado: d.confirmado
+            ? 'Confirmado · en camino'
+            : 'Rechazado · en camino',
+        monto: d.monto,
+      ));
+    }
+    for (final r in _decididosHoyServidor) {
+      if (!vistos.add(r.id)) continue;
+      filas.add((
+        nombre: r.nombre,
+        estado: r.estado == 'rechazado' ? 'Rechazado' : 'Confirmado',
+        monto: r.monto,
+      ));
+    }
+    return filas;
+  }
+
+  /// Total confirmado hoy (para el «Bandeja limpia ✓» de
+  /// D8): confirmados del servidor de hoy + los confirmados
+  /// en esta sesión que aún no bajan.
+  num get _totalConfirmadoHoy {
+    final vistos = <String>{};
+    num total = 0;
+    for (final d in _decididosSesion) {
+      if (d.confirmado && vistos.add(d.reporte.id)) total += d.monto;
+    }
+    for (final r in _decididosHoyServidor) {
+      if (r.estado != 'rechazado' && vistos.add(r.id)) {
+        total += r.monto;
+      }
+    }
+    return total;
   }
 
   /// PLUS-IMPL-5: la línea «vigente → resultante» de la
@@ -191,17 +368,28 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     setState(() {
       _enCurso.remove(r.id);
       _conOpPendiente = {..._conOpPendiente, r.id};
+      // 1.42 INV-BANDEJA (D8): flujo continuo — la tarjeta
+      // decidida SALE y la siguiente sube sin recargar la
+      // pantalla; la decisión queda registrada en la sesión
+      // para el «Bandeja limpia ✓» y el «Decidido hoy» (ND8).
+      // (Sustituye el «Decisión encolada» congelado de H-05:
+      // ya no hay tarjeta que descongelar.)
+      _reportes = [for (final x in _reportes) if (x.id != r.id) x];
+      _decididosSesion.add((
+        reporte: r,
+        confirmado: confirmar,
+        monto: montoCup ?? r.monto,
+      ));
     });
     mostrarSnack(context, confirmar
             ? 'Confirmación encolada: el Plus se activa al sincronizar'
             : 'Rechazo encolado: se aplica al sincronizar', significado: SignificadoChip.exito);
-    // H-05 Plus (Argón, 1.20): al terminar el push se recarga;
-    // sin esto la tarjeta quedaba congelada en «Decisión
-    // encolada» hasta salir y volver a entrar, aunque la op
-    // ya hubiera salido de la cola.
-    unawaited(SyncEngine.instance.push().then((_) {
-      if (mounted) _cargar();
-    }, onError: (_) {}));
+    // El push sale en segundo plano SIN recargar la bandeja
+    // (D8): si la op aún no se aplicó al volver a entrar, el
+    // reporte reaparece bloqueado por _conOpPendiente, como
+    // siempre; si ya se aplicó, el servidor ya no lo lista.
+    unawaited(SyncEngine.instance.push().then((_) {},
+        onError: (_) {}));
   }
 
   /// 1.39 (Argón M6-01, residuo — el hallazgo mayor era
@@ -239,8 +427,32 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     }
   }
 
+  /// 1.42 INV-BANDEJA (HD4): el precio vigente del paquete
+  /// de este reporte según la base actual; null si la base
+  /// no se pudo leer.
+  num? _precioVigentePaquete(ReportePlus r) => _precioBasePlus == null
+      ? null
+      : precioVigentePaquetePlus(base: _precioBasePlus!, meses: r.meses);
+
+  /// HD4 acotado: cotización vencida seguro y precio del
+  /// paquete cambiado desde el reporte.
+  bool _hd4Aplica(ReportePlus r) => cotizacionVencidaConPrecioCambiadoPlus(
+        creadoEn: r.creadoEn,
+        ahora: ahoraHabana(),
+        montoReportado: r.monto,
+        precioVigentePaquete: _precioVigentePaquete(r),
+      );
+
+  /// 1.42 INV-BANDEJA (HD5/X2): el invitado de este reporte
+  /// ya es cliente (convertido) — confirmar acredita el Plus
+  /// RESIDUAL, no una compra nueva.
+  bool _esConvertido(ReportePlus r) => _convertidos.containsKey(r.invitadoId);
+
   Future<void> _confirmar(ReportePlus r0) async {
     if (_bloqueado(r0)) return;
+    // F23: con el identificador dañado no se abre ni el
+    // diálogo (la guarda dura está en encolarDecisionPlus).
+    if (!idReportePlusValido(r0.id)) return;
     final r = await _refrescarSiVencida(r0);
     if (r == null || !mounted || _bloqueado(r)) return;
     // El contrato pide `monto_cup` en la confirmación: el dueño
@@ -251,6 +463,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // (_DialogoConfirmarPlus); antes se disponía al resolver
     // el showDialog con el campo aún reconstruyéndose en la
     // animación de salida (defecto D-B1-08).
+    final hd4 = _hd4Aplica(r);
     final monto = await showDialog<double>(
       context: context,
       builder: (_) => _DialogoConfirmarPlus(
@@ -266,6 +479,13 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         // antes de habilitar «Confirmar».
         cotizacionVencida: cotizacionPlusSeguramenteVencida(
             creadoEn: r.creadoEn, ahora: ahoraHabana()),
+        // 1.42 (HD4 acotado): con la cotización vencida y el
+        // precio cambiado, el campo nace en el precio
+        // VIGENTE y el descuadre se mide contra él.
+        precioVigente: hd4 ? _precioVigentePaquete(r) : null,
+        // 1.42 (HD5/X2): el diálogo de un convertido dice
+        // que lo que se acredita es el Plus residual.
+        esResidual: _esConvertido(r),
       ),
     );
     if (monto != null && mounted) {
@@ -275,6 +495,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
 
   Future<void> _rechazar(ReportePlus r0) async {
     if (_bloqueado(r0)) return;
+    if (!idReportePlusValido(r0.id)) return; // F23
     // 1.39 (Argón M6-01, residuo): el mismo refresco
     // previo que al confirmar (ver _refrescarSiVencida).
     final r = await _refrescarSiVencida(r0);
@@ -382,15 +603,57 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                 ),
               ),
             ),
+          // 1.42 INV-BANDEJA (F2): el total de pendientes,
+          // sin corte silencioso — pendientes() ya pagina
+          // hasta agotar, así que la cifra es el total real.
+          if (_reportes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.md),
+              child: Text(
+                _reportes.length == 1
+                    ? '1 reporte por decidir'
+                    : '${_reportes.length} reportes por decidir',
+                style: AppTexto.titulo,
+              ),
+            ),
           if (_reportes.isEmpty)
-            const EstadoVacio(
-              icono: Icons.star_outline_rounded,
-              titulo: 'Sin reportes pendientes',
-              subtitulo:
-                  'Cuando un invitado reporte el pago de su App '
-                  'Plus, aparecerá aquí para que el dueño lo '
-                  'confirme.',
-            )
+            // 1.42 INV-BANDEJA (D8): al vaciar la bandeja
+            // decidiendo, el cierre es positivo y con cifra,
+            // no un vacío mudo.
+            if (_decididosHoyVista.isNotEmpty)
+              Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.check_circle_rounded,
+                            color: AppColores.exito),
+                        const SizedBox(width: AppEspacio.sm),
+                        const Expanded(
+                          child: Text('Bandeja limpia ✓',
+                              style: AppTexto.titulo),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppEspacio.xs),
+                    Text(
+                      'Confirmado hoy: '
+                      '${fmtMonto(_totalConfirmadoHoy)} CUP',
+                      style: AppTexto.secundario,
+                    ),
+                  ],
+                ),
+              )
+            else
+              const EstadoVacio(
+                icono: Icons.star_outline_rounded,
+                titulo: 'Sin reportes pendientes',
+                subtitulo:
+                    'Cuando un invitado reporte el pago de su App '
+                    'Plus, aparecerá aquí para que el dueño lo '
+                    'confirme.',
+              )
           else
             for (final r in _reportes) _tarjeta(r),
           // PLUS-IMPL-5 (G2): los vencidos de la semana,
@@ -399,7 +662,70 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
           // pendientes. Sin vencidos, la sección no
           // existe (cero espacios muertos).
           if (_vencidos.isNotEmpty) _seccionVencidos(),
+          // 1.42 INV-BANDEJA (ND8): al pie, los decididos
+          // del día — solo si los hay (fila en cero no se
+          // pinta).
+          if (_decididosHoyVista.isNotEmpty) _pieDecididosHoy(),
         ],
+      ),
+    );
+  }
+
+  /// ND8: la fila «Decidido hoy (N) ›» y su hoja con cada
+  /// decisión del día, su estado y su monto.
+  Widget _pieDecididosHoy() {
+    final filas = _decididosHoyVista;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppEspacio.md),
+      child: Tarjeta(
+        onTap: () {
+          showModalBottomSheet<void>(
+            context: context,
+            builder: (_) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(AppEspacio.lg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Decidido hoy', style: AppTexto.titulo),
+                    const SizedBox(height: AppEspacio.sm),
+                    for (final f in filas)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                            top: AppEspacio.xs),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(f.nombre,
+                                  style: AppTexto.etiqueta),
+                            ),
+                            Text(f.estado, style: AppTexto.metadato),
+                            const SizedBox(width: AppEspacio.sm),
+                            Text('${fmtMonto(f.monto)} CUP',
+                                style: AppTexto.metadato),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+        child: Row(
+          children: [
+            Icon(Icons.history_rounded,
+                color: AppColores.textoSecundario(context)),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Text('Decidido hoy (${filas.length})',
+                  style: AppTexto.titulo),
+            ),
+            Icon(Icons.chevron_right_rounded,
+                color: AppColores.textoSecundario(context)),
+          ],
+        ),
       ),
     );
   }
@@ -482,9 +808,17 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     // PLUS-IMPL-5: el tipo de la operación, calculado una
     // vez para el chip y la línea de impacto.
     final tipo = r.tipoEfectivo(ahoraHabana());
+    // 1.42 INV-BANDEJA: HD4 (precio cambiado con cotización
+    // vencida), HD5/X2 (ya cliente) y F23 (id dañado).
+    final hd4 = _hd4Aplica(r);
+    final convertido = _esConvertido(r);
+    final idValido = idReportePlusValido(r.id);
+    final destacado = _destacadoId == r.id;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppEspacio.md),
       child: Tarjeta(
+        key: _clavesTarjeta.putIfAbsent(r.id, () => GlobalKey()),
+        colorBorde: destacado ? AppColores.naranja : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -545,9 +879,14 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             if (r.movilOrigen.isNotEmpty)
               _fila(Icons.smartphone_rounded,
                   'Desde el móvil ${r.movilOrigen}'),
+            // 1.42 INV-BANDEJA (D3): el dato operativo es
+            // cuánto queda para decidir, no hace cuánto se
+            // reportó (la antigüedad sigue visible en el
+            // texto cuando la ventana ya cerró).
             if (r.creadoEn != null)
               _fila(Icons.schedule_rounded,
-                  'Reportado ${hace(r.creadoEn)}'),
+                  '${textoQuedanParaDecidirPlus(creadoEn: r.creadoEn, ahora: ahoraHabana())}'
+                  ' · reportado ${hace(r.creadoEn)}'),
             // Alerta del servidor (ajuste 1 de Argón): la
             // referencia ya apareció en un reporte rechazado. Se
             // avisa; NO se bloquea la confirmación.
@@ -601,7 +940,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             // reporte venció seguro (reporte de más de 24 h):
             // se avisa en la tarjeta y el diálogo de
             // confirmación exigirá aceptarlo expresamente.
-            if (!bloqueado &&
+            // 1.42: si además el precio cambió, manda la
+            // fila HD4 de abajo (confirmar por el vigente),
+            // no esta (que acepta el monto reportado).
+            if (!bloqueado && !hd4 &&
                 cotizacionPlusSeguramenteVencida(
                     creadoEn: r.creadoEn, ahora: ahoraHabana()))
               Padding(
@@ -618,6 +960,76 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                         '(más de 24 h): el precio puede haber '
                         'cambiado. Al confirmar aceptas el monto '
                         'reportado tal cual.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            // 1.42 INV-BANDEJA (HD4 acotado): cotización
+            // vencida y precio del paquete cambiado — la
+            // tarjeta enseña ambos precios y el botón de
+            // confirmar pasa a ser por el VIGENTE.
+            if (hd4)
+              Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.sell_rounded,
+                        size: 16, color: AppColores.alerta),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'La cotización venció y el precio cambió: '
+                        'Reportado: ${fmtMonto(r.monto)} · '
+                        'Vigente: ${fmtMonto(_precioVigentePaquete(r))}',
+                        style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            // 1.42 INV-BANDEJA (HD5/X2): el invitado ya es
+            // cliente — se marca y confirmar deja de ser el
+            // gesto primario (abajo, «Confirmar residual»).
+            if (convertido)
+              Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.person_rounded,
+                        size: 16, color: AppColores.info),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Ya es cliente: si confirmas, el pago '
+                        'acredita su Plus residual (Plan y '
+                        'Progreso), no una compra nueva.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.info, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            // 1.42 INV-BANDEJA (F23): identificador dañado —
+            // la decisión se rechaza en el teléfono y no
+            // viaja al servidor; sin botones.
+            if (!idValido)
+              Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.error_outline_rounded,
+                        size: 16, color: AppColores.alerta),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Este reporte llegó con un identificador '
+                        'dañado: no se puede decidir desde el '
+                        'teléfono.',
                         style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -656,12 +1068,62 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     ),
                 ],
               )
+            else if (_puedeDecidir && !idValido)
+              const SizedBox.shrink()
+            else if (_puedeDecidir && convertido)
+              // HD5: «Confirmar» baja a secundario
+              // («Confirmar residual») y aparece «Ver
+              // cliente ›» — aprobar ya no es el gesto por
+              // inercia en un reporte de quien ya es cliente.
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: BotonSecundario(
+                          texto: 'Confirmar residual',
+                          icono: Icons.check_rounded,
+                          onPressed: () => _confirmar(r),
+                        ),
+                      ),
+                      const SizedBox(width: AppEspacio.sm),
+                      Expanded(
+                        child: BotonSecundario(
+                          texto: 'Rechazar',
+                          icono: Icons.close_rounded,
+                          onPressed: () => _rechazar(r),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_convertidos[r.invitadoId] != null)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                          RutaIron(
+                            builder: (_) => FichaScreen(
+                                clienteId: _convertidos[r.invitadoId]!),
+                          ),
+                        ),
+                        child: const Text('Ver cliente ›'),
+                      ),
+                    ),
+                ],
+              )
             else if (_puedeDecidir)
               Row(
                 children: [
                   Expanded(
                     child: BotonPrimario(
-                      texto: 'Confirmar',
+                      // HD4: el botón dice el monto VIGENTE
+                      // cuando la cotización venció y el
+                      // precio cambió.
+                      texto: hd4
+                          ? 'Confirmar por '
+                              '${fmtMonto(_precioVigentePaquete(r))} CUP'
+                          : 'Confirmar',
                       icono: Icons.check_rounded,
                       onPressed: () => _confirmar(r),
                     ),
@@ -713,11 +1175,24 @@ class _DialogoConfirmarPlus extends StatefulWidget {
     this.meses = 1,
     this.cotizacionVencida = false,
     this.impacto,
+    this.precioVigente,
+    this.esResidual = false,
   });
 
   final String nombre;
   final double monto;
   final String referencia;
+
+  /// 1.42 INV-BANDEJA (HD4 acotado): con la cotización
+  /// vencida y el precio cambiado, el precio VIGENTE del
+  /// paquete: el campo nace en él y el descuadre se mide
+  /// contra él (confirmar por el vigente es lo correcto,
+  /// no un descuadre). Null = caso normal.
+  final num? precioVigente;
+
+  /// 1.42 INV-BANDEJA (HD5/X2): el invitado ya es cliente;
+  /// el diálogo lo dice: se acredita el Plus residual.
+  final bool esResidual;
 
   /// PLUS-IMPL-5: la línea «vigente → resultante» con la
   /// proyección del servidor (la misma de la tarjeta);
@@ -745,13 +1220,22 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
   bool _errorMonto = false;
   bool _aceptoVencida = false;
 
+  /// 1.42 INV-BANDEJA (F3): con un descuadre GRAVE, el
+  /// primer toque en «Confirmar» no confirma: arma la
+  /// segunda confirmación expresa.
+  bool _exigeSegunda = false;
+
+  /// El precio contra el que se mide el descuadre: el
+  /// VIGENTE si HD4 lo trae; si no, el reportado (el precio
+  /// congelado de la cotización, como siempre).
+  num get _precioBase => widget.precioVigente ?? widget.monto;
+
   @override
   void initState() {
     super.initState();
+    final inicial = _precioBase;
     _ctrl = TextEditingController(
-        text: widget.monto % 1 == 0
-            ? '${widget.monto.toInt()}'
-            : '${widget.monto}');
+        text: inicial % 1 == 0 ? '${inicial.toInt()}' : '$inicial');
   }
 
   @override
@@ -760,12 +1244,24 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
     super.dispose();
   }
 
+  /// 1.42 (F3): el monto tecleado se lee con el parser de
+  /// dinero de la casa — «1,000» vale mil, no uno.
+  double? get _montoTeclado => parsearMontoTeclado(_ctrl.text);
+
   void _confirmar() {
-    final v = double.tryParse(_ctrl.text.trim().replaceAll(',', '.'));
-    // Finito y > 0: tryParse acepta «NaN»/«Infinity» y con
-    // NaN ninguna comparación los frenaría.
+    final v = _montoTeclado;
+    // Finito y > 0: el parser ya rechaza «NaN»/«Infinity»
+    // (no finitos) y la validez de rango se exige aquí.
     if (!montoConfirmacionPlusValido(v)) {
       setState(() => _errorMonto = true);
+      return;
+    }
+    // F3: descuadre grave (un cero de menos/más) = segunda
+    // confirmación expresa antes de otorgar el paquete.
+    if (!_exigeSegunda &&
+        descuadreMontoPlusGrave(
+            montoReportado: _precioBase, montoEditado: v)) {
+      setState(() => _exigeSegunda = true);
       return;
     }
     Navigator.pop(context, v);
@@ -784,9 +1280,8 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
   /// ingreso. Texto ilegible o inválido no es descuadre (lo
   /// marca el error del campo al confirmar).
   bool get _descuadra {
-    final v = double.tryParse(_ctrl.text.trim().replaceAll(',', '.'));
     return montoPlusDescuadrado(
-        montoReportado: widget.monto, montoEditado: v);
+        montoReportado: _precioBase, montoEditado: _montoTeclado);
   }
 
   @override
@@ -813,6 +1308,32 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
                 style: AppTexto.secundario
                     .copyWith(fontWeight: FontWeight.w600)),
           ],
+          // 1.42 (HD5/X2): un convertido no compra de nuevo:
+          // el diálogo nombra el residual que se acredita.
+          if (widget.esResidual) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(
+              'Este invitado ya es cliente: al confirmar, el '
+              'pago acredita su Plus residual (Plan y '
+              'Progreso), no una compra nueva.',
+              style: AppTexto.secundario.copyWith(
+                  color: AppColores.info,
+                  fontWeight: FontWeight.w600),
+            ),
+          ],
+          // 1.42 (HD4 acotado): reportado vs vigente, a la
+          // vista antes de teclear nada.
+          if (widget.precioVigente != null) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(
+              'Reportado: ${fmtMonto(widget.monto)} · Vigente: '
+              '${fmtMonto(widget.precioVigente)} — el monto '
+              'nace en el precio vigente.',
+              style: AppTexto.secundario.copyWith(
+                  color: AppColores.alerta,
+                  fontWeight: FontWeight.w600),
+            ),
+          ],
           // Yunque B (YB-FLU-03): reconfirmación expresa con
           // la cotización vencida — sin marcarla, «Confirmar»
           // queda deshabilitado.
@@ -834,8 +1355,9 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
               value: _aceptoVencida,
               onChanged: (v) =>
                   setState(() => _aceptoVencida = v ?? false),
-              title: const Text(
-                  'Confirmo de todos modos, al monto reportado'),
+              title: Text(widget.precioVigente != null
+                  ? 'Confirmo de todos modos, al precio vigente'
+                  : 'Confirmo de todos modos, al monto reportado'),
             ),
           ],
           const SizedBox(height: AppEspacio.md),
@@ -844,8 +1366,10 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true),
             // Multimes: repintar al teclear para que el aviso
-            // de descuadre aparezca en vivo.
-            onChanged: (_) => setState(() {}),
+            // de descuadre aparezca en vivo. 1.42 (F3): un
+            // cambio de texto desarma la segunda confirmación
+            // — hay que volver a pedirla para el monto nuevo.
+            onChanged: (_) => setState(() => _exigeSegunda = false),
             decoration: InputDecoration(
               labelText: 'Monto confirmado (CUP)',
               border: const OutlineInputBorder(),
@@ -863,12 +1387,29 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
             Text(
               'Ojo: el monto no coincide con el paquete de '
               '${widget.meses == 1 ? '1 mes' : '${widget.meses} meses'} '
-              '(${fmtMonto(widget.monto)} CUP): el invitado '
+              '(${fmtMonto(_precioBase)} CUP): el invitado '
               'recibirá igualmente los $_dias días del paquete '
               'y el ingreso quedará por el monto que confirmes.',
               style: AppTexto.secundario.copyWith(
                   color: AppColores.alerta,
                   fontWeight: FontWeight.w600),
+            ),
+          ],
+          // 1.42 (F3): la segunda confirmación, ya armada —
+          // el próximo toque confirma DE VERDAD por el monto
+          // tecleado, muy distinto del precio del paquete.
+          if (_exigeSegunda) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(
+              '⚠️ El monto tecleado '
+              '(${fmtMonto(_montoTeclado)} CUP) es muy distinto '
+              'del precio del paquete '
+              '(${fmtMonto(_precioBase)} CUP). Si es un error '
+              'de tecleo, corrígelo; si es el monto real, '
+              'toca «Confirmar» otra vez.',
+              style: AppTexto.secundario.copyWith(
+                  color: AppColores.error,
+                  fontWeight: FontWeight.w700),
             ),
           ],
         ],
@@ -884,13 +1425,13 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
           // 1.36 H-C3 (136-1041, GF-077): la validez del monto
           // se recalcula EN VIVO (onChanged ya repinta): con
           // el monto inválido el botón nace deshabilitado, no
-          // espera al toque para decirlo.
+          // espera al toque para decirlo. 1.42 (F3): la
+          // validez usa el parser de dinero de la casa.
           onPressed: (widget.cotizacionVencida && !_aceptoVencida) ||
-                  !montoConfirmacionPlusValido(double.tryParse(
-                      _ctrl.text.trim().replaceAll(',', '.')))
+                  !montoConfirmacionPlusValido(_montoTeclado)
               ? null
               : _confirmar,
-          child: const Text('Confirmar'),
+          child: Text(_exigeSegunda ? 'Confirmar de todos modos' : 'Confirmar'),
         ),
       ],
     );
