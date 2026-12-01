@@ -2266,6 +2266,19 @@ class SyncEngine {
   Timer? _timerSondeoFoto1;
   Timer? _timerSondeoFoto2;
 
+  /// N141-04-01: generación de la familia de barridos y
+  /// empuje diferidos (la cadena A4 y el temporizador
+  /// A1). cancelarBarridosDiferidos() la incrementa: un
+  /// rearme cuyo barrido estaba EN VUELO durante la
+  /// cancelación (la red no se puede cancelar) detecta
+  /// el cambio tras su await y no rearma — sin esta
+  /// guarda, la cadena resucitaba tras la pérdida de
+  /// sesión y, con otro usuario ya dentro, consultaba
+  /// las 'enviada' de la sesión anterior con su token
+  /// (el caso extremo de Y-07). Es el patrón de
+  /// _genLatido aplicado a los diferidos.
+  int _genBarridos = 0;
+
   /// Duraciones de los barridos diferidos de E-2 (adjudicación:
   /// dos barridos, 25 s y 65 s — con el puente actual, uno solo
   /// a 12–15 s caería antes de que el puente despierte en la
@@ -5061,12 +5074,19 @@ class SyncEngine {
   /// con el temporizador de 15 s pendiente.
   Future<void> programarEmpujeAlVencerRetencion() async {
     if (onArrancarSegundoPlano == null) return;
+    // N141-04-01: la generación al entrar. Esta función
+    // corre FUERA de _conLock y arma tras un await de
+    // BD: si la sesión cae en ese hueco, la cancelación
+    // ya pasó y el temporizador nacería igual, disparando
+    // en la sesión siguiente o sin sesión.
+    final gen = _genBarridos;
     try {
       String? uid;
       try {
         uid = _auth.userId;
       } catch (_) {}
       final vence = await _db.proximoVencimientoReintento(uid);
+      if (gen != _genBarridos) return;
       final demora = demoraEmpujePorVencimiento(vence, DateTime.now());
       _cancelarEmpujeRetencion();
       if (demora == null) return;
@@ -6838,6 +6858,11 @@ class SyncEngine {
     required Duration cuarto,
   }) {
     _cancelarTimersBarridoConfirmacion();
+    // N141-04-01: la generación de ESTA cadena. Si la
+    // sesión cae mientras un barrido espera la red,
+    // cancelarBarridosDiferidos() la invalida y el
+    // rearme no nace aunque el barrido vuelva con saldo.
+    final gen = _genBarridos;
     Future<void> disparar(int etapa) async {
       var quedan = false;
       try {
@@ -6848,6 +6873,7 @@ class SyncEngine {
         // siempre confirma las 'enviada' que queden.
         return;
       }
+      if (gen != _genBarridos) return;
       if (!quedan) return;
       if (etapa == 2) {
         final demora =
@@ -7050,6 +7076,11 @@ class SyncEngine {
   /// siguiente usuario del teléfono. Cancelar sin nada
   /// armado es un no-op.
   void cancelarBarridosDiferidos() {
+    // N141-04-01: la generación avanza ANTES de cancelar
+    // — los temporizadores armados caen abajo, y los
+    // barridos EN VUELO (await de red en curso) quedan
+    // invalidados: al volver no rearman nada.
+    _genBarridos++;
     // G41 (A4): la cancelación cubre la cadena entera
     // (también los rearmes 3/4 si ya nacieron).
     _cancelarTimersBarridoConfirmacion();
