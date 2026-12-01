@@ -1024,6 +1024,48 @@ String etiquetaEstadoOp(String estado) => switch (estado) {
       _ => estado,
     };
 
+/// G41 (AUD-CONFIRMACIONES C3): ¿la op está en su ventana
+/// de retención a punto de vencer? Una 'pendiente' cuyo
+/// `proximo_reintento` cae dentro del próximo minuto no
+/// está esperando conexión ni fallando: está esperando su
+/// ventana de Deshacer (15 s en el cobro) y sale sola al
+/// vencer (gatillos A1/A2). La comparación va por instante
+/// (el sello trae su offset; [ahora] es el instante real,
+/// el mismo criterio que pendientesParaEnvio). Una
+/// retención lejana (la pausa del candado, +6 h) NO cuenta:
+/// no sale «en unos segundos».
+bool opRetenidaPorVencer(
+  String estado,
+  String? proximoReintentoIso, {
+  DateTime? ahora,
+}) {
+  if (estado != 'pendiente' ||
+      proximoReintentoIso == null ||
+      proximoReintentoIso.isEmpty) {
+    return false;
+  }
+  final vence = DateTime.tryParse(proximoReintentoIso);
+  if (vence == null) return false;
+  final ref = ahora ?? DateTime.now();
+  return vence.isAfter(ref) &&
+      vence.difference(ref) <= const Duration(seconds: 60);
+}
+
+/// G41 (C3): la etiqueta de estado nombrando la retención:
+/// «Sale en unos segundos» en vez del «Pendiente» genérico
+/// (o del «Se subirá cuando haya conexión» de la fila, que
+/// era falso: no espera conexión, espera su ventana).
+String etiquetaOpConRetencion(
+  String estado, {
+  required String? proximoReintentoIso,
+  DateTime? ahora,
+}) {
+  if (opRetenidaPorVencer(estado, proximoReintentoIso, ahora: ahora)) {
+    return 'Sale en unos segundos';
+  }
+  return etiquetaEstadoOp(estado);
+}
+
 /// G41 (AUD-CONFIRMACIONES C2): el texto de edad de una
 /// fila de la cola. Para una op 'enviada', la edad que
 /// manda es la del ENVÍO (enviada_ts), no la del encolado:
@@ -3780,7 +3822,8 @@ class _ColaScreenState extends State<ColaScreen> {
             const SizedBox(height: 8),
             // F6-05: el estado traducido (la lista ya usa el
             // chip; el diálogo enseñaba el código crudo).
-            Text('Estado: ${etiquetaEstadoOp(estado)}'),
+            // G41 (C3): con la retención nombrada, como la fila.
+            Text('Estado: ${etiquetaOpConRetencion(estado, proximoReintentoIso: op['proximo_reintento'] == null ? null : '${op['proximo_reintento']}')}'),
             for (final d in detalles) ...[
               const SizedBox(height: 4),
               Text(d),
@@ -5046,7 +5089,16 @@ class _ColaScreenState extends State<ColaScreen> {
                             padding:
                                 const EdgeInsets.only(top: AppEspacio.xs),
                             child: Text(
-                              'Se subirá cuando haya conexión',
+                              // G41 (C3): una retenida por
+                              // vencer no espera conexión —
+                              // espera su ventana de Deshacer
+                              // y sale sola.
+                              opRetenidaPorVencer(estado,
+                                      op['proximo_reintento'] == null
+                                          ? null
+                                          : '${op['proximo_reintento']}')
+                                  ? 'Sale en unos segundos'
+                                  : 'Se subirá cuando haya conexión',
                               style: AppTexto.secundario.copyWith(
                                   color: AppColores
                                       .textoSecundario(
