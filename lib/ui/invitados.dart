@@ -752,7 +752,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           decoration: BoxDecoration(
             color: Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(AppRadio.lg),
-            border: Border.all(color: AppColores.borde(context)),
+            border: Border.all(color: AppColores.bordeTarjeta(context)),
             boxShadow: AppElevacion.sombra(context, 2),
           ),
           padding: const EdgeInsets.symmetric(

@@ -1160,7 +1160,7 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                   decoration: BoxDecoration(
                     color: AppColores.superficie(context),
                     border: Border.all(
-                        color: AppColores.borde(context)),
+                        color: AppColores.bordeTarjeta(context)),
                     borderRadius: BorderRadius.circular(AppRadio.md),
                   ),
                   child: Row(

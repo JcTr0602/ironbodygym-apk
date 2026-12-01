@@ -2024,7 +2024,7 @@ class _TarjetaEjercicioEditorState
       decoration: BoxDecoration(
         color: AppColores.superficie(context),
         borderRadius: BorderRadius.circular(AppRadio.lg),
-        border: Border.all(color: AppColores.borde(context)),
+        border: Border.all(color: AppColores.bordeTarjeta(context)),
         // La misma elevación que da Tarjeta (D-18).
         boxShadow: [
           BoxShadow(

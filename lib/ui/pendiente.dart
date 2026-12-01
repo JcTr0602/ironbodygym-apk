@@ -2606,7 +2606,7 @@ class _DiaTileState extends State<_DiaTile> {
         color: AppColores.superficie(context),
         borderRadius: BorderRadius.circular(AppRadio.md),
         border: Border.all(
-            color: AppColores.borde(context)),
+            color: AppColores.bordeTarjeta(context)),
       ),
       // v1.3.2 → 1.23: el texto se blinda con el TOKEN de texto
       // del tema (antes black87 fijo sobre el fondo claro fijo).

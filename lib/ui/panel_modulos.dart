@@ -320,7 +320,7 @@ class FranjaPorRevisar extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColores.superficie(context),
           borderRadius: BorderRadius.circular(AppRadio.lg),
-          border: Border.all(color: AppColores.borde(context)),
+          border: Border.all(color: AppColores.bordeTarjeta(context)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -372,7 +372,7 @@ class _TarjetaCierreTurnoScreenState
                     borderRadius:
                         BorderRadius.circular(AppRadio.lg),
                     border:
-                        Border.all(color: AppColores.borde(context)),
+                        Border.all(color: AppColores.bordeTarjeta(context)),
                   ),
                   child: Column(
                     children: [

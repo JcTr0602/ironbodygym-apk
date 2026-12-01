@@ -1351,7 +1351,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       padding: const EdgeInsets.all(AppEspacio.md),
       decoration: BoxDecoration(
         color: AppColores.superficie(context),
-        border: Border.all(color: AppColores.borde(context)),
+        border: Border.all(color: AppColores.bordeTarjeta(context)),
         borderRadius: BorderRadius.circular(AppRadio.md),
       ),
       child: Column(
@@ -1447,7 +1447,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       padding: const EdgeInsets.all(AppEspacio.md),
       decoration: BoxDecoration(
         color: AppColores.superficie(context),
-        border: Border.all(color: AppColores.borde(context)),
+        border: Border.all(color: AppColores.bordeTarjeta(context)),
         borderRadius: BorderRadius.circular(AppRadio.md),
       ),
       child: SingleChildScrollView(

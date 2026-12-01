@@ -822,7 +822,7 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(AppEspacio.md),
             decoration: BoxDecoration(
-              border: Border.all(color: AppColores.borde(context)),
+              border: Border.all(color: AppColores.bordeTarjeta(context)),
               borderRadius: BorderRadius.circular(AppRadio.sm),
             ),
             child: Text(_textoElegido),

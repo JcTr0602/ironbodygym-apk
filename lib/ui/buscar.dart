@@ -1390,7 +1390,7 @@ class _BuscarScreenState extends State<BuscarScreen>
                     color: AppColores.superficieHundida(context),
                     borderRadius: BorderRadius.circular(AppRadio.lg),
                     border:
-                        Border.all(color: AppColores.borde(context)),
+                        Border.all(color: AppColores.bordeTarjeta(context)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1425,7 +1425,7 @@ class _BuscarScreenState extends State<BuscarScreen>
                             borderRadius:
                                 BorderRadius.circular(AppRadio.md),
                             side: BorderSide(
-                                color: AppColores.borde(context)),
+                                color: AppColores.bordeTarjeta(context)),
                           ),
                           child: FilaCliente(
                             cliente: c,
