@@ -352,6 +352,44 @@ class NominaCalc {
     });
   }
 
+  /// PURO (testeable sin BD): cuántos clientes tienen el mes
+  /// [pref] PAGADO según el snapshot vigente del espejo
+  /// `clientes` — la cifra de COBERTURA que la banda de la
+  /// pantalla de Nómina enseña junto a la base («Con el mes
+  /// pagado: M») para que las dos no se confundan: la base
+  /// cuenta pagos de mensualidad FECHADOS en el mes; esta
+  /// cuenta COBERTURA vigente, venga de cuando venga el pago
+  /// (el 2026-12-01 la base de diciembre era 0 y la cobertura
+  /// 125, y en la pantalla parecían la misma cifra).
+  ///
+  /// Regla única (principal, 2026-12-01): cuenta la fila del
+  /// espejo con estado activo — la misma lectura que
+  /// [LocalDb.mirrorPorEstado]: `estado == 'activo'` o estado
+  /// ausente (las filas viejas sin estado son activos) —, que
+  /// NO sea Cuenta a la Casa ([LocalDb.cuentaCasaDe], el
+  /// punto único de verdad del flag) y cuyo `pagado_hasta`
+  /// interpretable ([_fechaCalendario]) sea mayor o igual
+  /// que el primer día de [pref]: su cobertura alcanza el
+  /// mes. Un `pagado_hasta` nulo o no interpretable NO
+  /// cuenta (sin fecha no se puede probar cobertura).
+  ///
+  /// Es SOLO información para la banda: no alimenta la base
+  /// ni ningún cálculo de dinero, ni la foto de nómina.
+  static int conteoConMesPagado(
+      List<Map<String, dynamic>> filasClientes, String pref) {
+    final inicio = '$pref-01';
+    var n = 0;
+    for (final f in filasClientes) {
+      final estado = f['estado'];
+      if (estado != null && '$estado' != 'activo') continue;
+      if (LocalDb.cuentaCasaDe(f)) continue;
+      final hasta = _fechaCalendario(f['pagado_hasta']);
+      if (hasta == null) continue;
+      if (hasta.compareTo(inicio) >= 0) n++;
+    }
+    return n;
+  }
+
   /// Primer día del mes siguiente a [pref] ('YYYY-MM') como
   /// 'YYYY-MM-DD'.
   static String _inicioMesSiguiente(String pref) {
