@@ -606,7 +606,14 @@ class CabeceraFicha extends StatelessWidget {
               children: [
                 Expanded(
                   child: _ancla(context,
+                      // N141-02-01: el congelado no «venció» —
+                      // su sello dice CONGELADO y el ancla no
+                      // lo contradice (el mismo criterio de
+                      // _selloDias: congelado manda sobre los
+                      // días, aunque el pagado_hasta crudo ya
+                      // haya pasado).
                       etiqueta: (!esCasa &&
+                              !congelado &&
                               dias != null &&
                               dias! < 0)
                           ? 'Venció el'

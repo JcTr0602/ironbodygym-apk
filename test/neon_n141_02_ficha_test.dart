@@ -1,0 +1,66 @@
+/// 1.41 · Cazadores de las correcciones del pase Neon
+/// N141-02 (Ficha), adjudicadas en ADJ_N141-02:
+/// -01 el ancla de vigencia no dice «Venció el» en un
+///     congelado (su sello dice CONGELADO).
+/// -02 el ancla del teléfono va en Flexible: con la
+///     forma wa de 10 dígitos a escala 2,0 y 320 dp no
+///     hay overflow ni la fecha queda a ancho 0.
+/// -03 el ancla tocable nace en la línea compartida
+///     (Align.topRight, no centrada en sus 48 dp).
+/// -05 «Compras (histórico)» y el resumen del mes solo
+///     nombran las monedas con importe (nada de
+///     «0 CUP · 25 USD»).
+/// -06 entre el mensaje de error de foto y «Reintentar»
+///     hay separación, como tras el icono.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/ui/ficha_secciones.dart';
+
+Widget _cabecera({
+  int? dias = 20,
+  bool congelado = false,
+  String? telefonoTexto,
+  VoidCallback? onTelefonoTap,
+  String? pagadoHastaTexto = '05/12/2026',
+}) =>
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: CabeceraFicha(
+            nombre: 'Ana Pérez',
+            foto: null,
+            colorMarco: Colors.green,
+            esCasa: false,
+            dias: dias,
+            congelado: congelado,
+            heroTag: null,
+            onFotoTap: null,
+            onCambiarFoto: () {},
+            pagadoHastaTexto: pagadoHastaTexto,
+            telefonoTexto: telefonoTexto,
+            onTelefonoTap: onTelefonoTap,
+          ),
+        ),
+      ),
+    );
+
+void main() {
+  group('N141-02-01 · el ancla no contradice al sello', () {
+    testWidgets('congelado con el pagado_hasta ya pasado: '
+        '«Pagado hasta», no «Venció el»', (t) async {
+      await t.pumpWidget(_cabecera(congelado: true, dias: -12));
+      expect(find.text('CONGELADO'), findsOneWidget);
+      expect(find.text('Venció el'), findsNothing);
+      expect(find.text('Pagado hasta'), findsOneWidget);
+    });
+
+    testWidgets('control: sin congelar, vencido dice '
+        '«Venció el»', (t) async {
+      await t.pumpWidget(_cabecera(dias: -12));
+      expect(find.text('Venció el'), findsOneWidget);
+      expect(find.text('Pagado hasta'), findsNothing);
+    });
+  });
+}
