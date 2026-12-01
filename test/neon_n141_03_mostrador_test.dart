@@ -87,4 +87,22 @@ void main() {
               'fuentes de la foto');
     });
   });
+
+  group('N141-03-02 · la guarda de la banda y su fuente', () {
+    test('contrato de fuente: _bandaDineroVacia mira el '
+        'panel entero, no solo el sin-aplicar', () {
+      final home = File('lib/ui/home.dart').readAsStringSync();
+      final i = home.indexOf('bool get _bandaDineroVacia');
+      expect(i, greaterThanOrEqualTo(0));
+      final guarda = home.substring(i, home.indexOf(';', i));
+      expect(guarda, contains('_recogidasPanel.isEmpty'),
+          reason: 'una fila que nace del «en mano» (la '
+              'venta de servicio aún en cola) también es '
+              'contenido: la banda no puede esconderse '
+              'con filas reales');
+      expect(guarda, isNot(contains('sinAplicarCup > 0.01')),
+          reason: 'el término parcial viejo dejaba fuera '
+              'enManoCup/enManoUsd');
+    });
+  });
 }

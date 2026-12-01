@@ -3809,8 +3809,14 @@ class _HomeScreenState extends State<HomeScreen>
       // más cifras también es contenido del panel — la
       // recogida anticipada nunca queda invisible tras
       // el piso 0 del pendiente.
-      !_recogidasPanel.any((f) =>
-          f.sinAplicarCup > 0.01 || f.sinAplicarUsd > 0.01) &&
+      // N141-03-02: la guarda mira el panel ENTERO, no
+      // solo el sin-aplicar — una fila también nace del
+      // «en mano» (CUP/USD) y esas fuentes no son las de
+      // _zonaDineroVacia (la venta de servicio aún en
+      // cola local crea fila sin que pendientePorEntrenador
+      // la vea): paridad 1:1 entre la guarda y la fuente
+      // que pinta _zonaRecogidas.
+      _recogidasPanel.isEmpty &&
       !_pagoEntrenadoresNetoSinLeer;
 
   /// E3-G (dirección G-A, aprobada por Jc 2026-11-26):
