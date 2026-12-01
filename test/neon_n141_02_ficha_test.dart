@@ -145,4 +145,29 @@ void main() {
           '2 ventas · 1.200 CUP · 40 USD');
     });
   });
+
+  group('N141-02-06 · el aviso de foto respira', () {
+    testWidgets('entre el mensaje de error y «Reintentar» '
+        'hay separación también al elidir', (t) async {
+      t.view.physicalSize = const Size(320, 800);
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(const MediaQuery(
+        data: MediaQueryData(textScaler: TextScaler.linear(1.8)),
+        child: MaterialApp(
+          home: Scaffold(
+            body: AvisoFotoFicha(estado: 'error', onReintentar: _noop),
+          ),
+        ),
+      ));
+      final mensaje = t.getRect(find.text('La foto no se pudo subir'));
+      final reintentar = t.getRect(find.text('Reintentar'));
+      expect(reintentar.left - mensaje.right, greaterThan(0),
+          reason: 'sin el SizedBox el hueco medido era 0,0: '
+              'el mensaje elidido quedaba pegado a '
+              '«Reintentar»');
+    });
+  });
 }
+
+void _noop() {}

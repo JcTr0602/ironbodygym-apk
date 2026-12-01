@@ -729,6 +729,12 @@ class AvisoFotoFicha extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
+                  // N141-02-06: la misma separación que la
+                  // fila ya usa tras el icono — sin ella, al
+                  // elidir, el mensaje quedaba pegado a
+                  // «Reintentar» (hueco medido: 0,0).
+                  if (onReintentar != null)
+                    const SizedBox(width: AppEspacio.sm),
                   if (onReintentar != null)
                     Text('Reintentar',
                         style: AppTexto.metadato.copyWith(
