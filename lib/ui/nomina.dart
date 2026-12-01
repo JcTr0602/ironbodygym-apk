@@ -924,6 +924,41 @@ class _NominaScreenState extends State<NominaScreen> {
             : 'Mes pasado · solo lectura')
         : '$proyeccion — no es la cifra final. '
             'El pago se hace el último día del mes.';
+    // N141-01-02 (Neon, ALTO confirmado): con TODAS las
+    // claves liquidadas, el subtítulo se compone de la
+    // FOTO (base y tarifa congeladas al liquidar), no del
+    // conteo y la tarifa vivos: la banda enseña el neto
+    // congelado y debajo pintaba «N × tarifa de hoy» —
+    // dos cifras del mismo mes peleadas en la misma
+    // tarjeta (noviembre liquidado a 150 enseñaba la base
+    // recalculada a 250 tras el cambio de tarifa). La
+    // base de la foto es la base GLOBAL del mes — la
+    // misma en la foto de cada entrenador —: se TOMA de
+    // la primera foto con importes, no se suma (sumarla
+    // la duplicaría). Sin foto legible no se inventa la
+    // cifra: queda el cálculo vivo, como manda N-5 para
+    // el propio neto.
+    var textoBase = 'Base: $_clientesPagados '
+        '${_clientesPagados == 1 ? 'pagado' : 'pagados'} × '
+        '${fmtMonto(_tarifa)} CUP = ${fmtMonto(base)} CUP';
+    if (todasLiquidadas) {
+      for (final ent in _clavesEntrenadoresNomina()) {
+        final imp = _desgloseEntrenador(ent, base).foto;
+        if (imp?.base == null) continue;
+        final baseFoto = imp!.base!;
+        final tarifaFoto = imp.tarifa;
+        if (tarifaFoto != null && tarifaFoto > 0) {
+          final conteoFoto = (baseFoto / tarifaFoto).round();
+          textoBase = 'Base: $conteoFoto '
+              '${conteoFoto == 1 ? 'pagado' : 'pagados'} × '
+              '${fmtMonto(tarifaFoto)} CUP = '
+              '${fmtMonto(baseFoto)} CUP';
+        } else {
+          textoBase = 'Base: ${fmtMonto(baseFoto)} CUP';
+        }
+        break;
+      }
+    }
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppEspacio.lg),
@@ -959,9 +994,7 @@ class _NominaScreenState extends State<NominaScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    'Base: $_clientesPagados '
-                    '${_clientesPagados == 1 ? 'pagado' : 'pagados'} × '
-                    '${fmtMonto(_tarifa)} CUP = ${fmtMonto(base)} CUP',
+                    textoBase,
                     style: AppTexto.cuerpo.copyWith(
                         color: AppColores.textoSobreOscuro),
                   ),

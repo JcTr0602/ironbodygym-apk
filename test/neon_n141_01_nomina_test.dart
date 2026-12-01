@@ -143,6 +143,52 @@ void main() {
   });
 
   testWidgets(
+      'N141-01-02 · mes liquidado: el subtítulo de la banda '
+      'sale de la FOTO (150), no de la tarifa viva (250)',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    final pref = _prefAnterior();
+    await _semillaBase(tester, pref);
+    await _semillaLiquidada(tester, pref, 'duany', _tidDuany);
+    await _semillaLiquidada(tester, pref, 'gabriel', _tidGabriel);
+    await tester.runAsync(() async {
+      // La tarifa VIVA hoy es 250 (cambió el día 1); la
+      // foto del mes quedó a 150, con base 3.000 (20 × 150).
+      await LocalDb.instance.setConfigNegocio(
+          'pago_entrenador_por_cliente', '250', 'test');
+      for (final ent in ['duany', 'gabriel']) {
+        await LocalDb.instance.upsertMirrorTexto(
+            'nomina_liquidada_snapshot', '$pref|$ent', {
+          'id': '$pref|$ent',
+          'mes': pref,
+          'entrenador': ent,
+          'entrenador_telegram_id':
+              ent == 'duany' ? _tidDuany : _tidGabriel,
+          'base': 3000,
+          'tarifa_por_cliente': 150,
+          'bonos': 0,
+          'comisiones': 0,
+          'adelantos': 0,
+          'deuda_entrante': 0,
+          'neto': 3000,
+        }, 11);
+      }
+    });
+    await _montarNominaMes(tester, pref);
+    await jornadaEsperar(tester, find.textContaining('pagados'));
+    final subtitulos = tester
+        .widgetList<Text>(find.textContaining('pagados'))
+        .map((t) => t.data ?? '')
+        .where((s) => s.startsWith('Base:'))
+        .toList();
+    expect(subtitulos, hasLength(1));
+    expect(subtitulos.single, contains('20 pagados'));
+    expect(subtitulos.single, contains('150'));
+    expect(subtitulos.single, isNot(contains('250')));
+  });
+
+  testWidgets(
       'N141-01-01d · mes pasado MARCADO CERRADO en el '
       'Cierre guiado (sin liquidar): sin botón',
       (tester) async {
