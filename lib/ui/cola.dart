@@ -1024,6 +1024,15 @@ String etiquetaEstadoOp(String estado) => switch (estado) {
       _ => estado,
     };
 
+/// N141-04-03: ¿la op está pausada por el candado de
+/// acceso? La marca vive en `resultado_servidor` (el
+/// código ACCESO_PAUSADO con el que el puente la
+/// retuvo) — el mismo criterio LIKE '%ACCESO_PAUSADO%'
+/// con el que LocalDb la despierta al caer el candado.
+bool opPausadaPorCandado(String? resultadoServidor) =>
+    resultadoServidor != null &&
+    resultadoServidor.contains('ACCESO_PAUSADO');
+
 /// G41 (AUD-CONFIRMACIONES C3): ¿la op está en su ventana
 /// de retención a punto de vencer? Una 'pendiente' cuyo
 /// `proximo_reintento` cae dentro del próximo minuto no
@@ -1034,11 +1043,22 @@ String etiquetaEstadoOp(String estado) => switch (estado) {
 /// el mismo criterio que pendientesParaEnvio). Una
 /// retención lejana (la pausa del candado, +6 h) NO cuenta:
 /// no sale «en unos segundos».
+/// N141-04-03: la pausa del candado tampoco cuenta en
+/// su ÚLTIMO minuto — vive en 'pendiente' con su
+/// `proximo_reintento` y sin tocar intentos, así que al
+/// acercarse el vencimiento de las +6 h heredaba esta
+/// etiqueta aunque no es una ventana de Deshacer (al
+/// reclamarse, lo probable es que el servidor la pause
+/// otra vez). El distintivo raíz es la marca
+/// ACCESO_PAUSADO ([pausadaPorCandado]), no los
+/// intentos: una pausa al primer envío los lleva a 0.
 bool opRetenidaPorVencer(
   String estado,
   String? proximoReintentoIso, {
   DateTime? ahora,
+  bool pausadaPorCandado = false,
 }) {
+  if (pausadaPorCandado) return false;
   if (estado != 'pendiente' ||
       proximoReintentoIso == null ||
       proximoReintentoIso.isEmpty) {
@@ -1059,8 +1079,10 @@ String etiquetaOpConRetencion(
   String estado, {
   required String? proximoReintentoIso,
   DateTime? ahora,
+  bool pausadaPorCandado = false,
 }) {
-  if (opRetenidaPorVencer(estado, proximoReintentoIso, ahora: ahora)) {
+  if (opRetenidaPorVencer(estado, proximoReintentoIso,
+      ahora: ahora, pausadaPorCandado: pausadaPorCandado)) {
     return 'Sale en unos segundos';
   }
   return etiquetaEstadoOp(estado);
@@ -3823,7 +3845,9 @@ class _ColaScreenState extends State<ColaScreen> {
             // F6-05: el estado traducido (la lista ya usa el
             // chip; el diálogo enseñaba el código crudo).
             // G41 (C3): con la retención nombrada, como la fila.
-            Text('Estado: ${etiquetaOpConRetencion(estado, proximoReintentoIso: op['proximo_reintento'] == null ? null : '${op['proximo_reintento']}')}'),
+            // N141-04-03: la pausa del candado no se
+            // nombra como retención de Deshacer.
+            Text('Estado: ${etiquetaOpConRetencion(estado, proximoReintentoIso: op['proximo_reintento'] == null ? null : '${op['proximo_reintento']}', pausadaPorCandado: opPausadaPorCandado(op['resultado_servidor'] == null ? null : '${op['resultado_servidor']}'))}'),
             for (final d in detalles) ...[
               const SizedBox(height: 4),
               Text(d),
@@ -5092,11 +5116,20 @@ class _ColaScreenState extends State<ColaScreen> {
                               // G41 (C3): una retenida por
                               // vencer no espera conexión —
                               // espera su ventana de Deshacer
-                              // y sale sola.
+                              // y sale sola. N141-04-03: la
+                              // pausa del candado no es esa
+                              // ventana, ni en su último
+                              // minuto.
                               opRetenidaPorVencer(estado,
                                       op['proximo_reintento'] == null
                                           ? null
-                                          : '${op['proximo_reintento']}')
+                                          : '${op['proximo_reintento']}',
+                                      pausadaPorCandado:
+                                          opPausadaPorCandado(op[
+                                                      'resultado_servidor'] ==
+                                                  null
+                                              ? null
+                                              : '${op['resultado_servidor']}'))
                                   ? 'Sale en unos segundos'
                                   : 'Se subirá cuando haya conexión',
                               style: AppTexto.secundario.copyWith(

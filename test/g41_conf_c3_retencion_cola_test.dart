@@ -94,4 +94,38 @@ void main() {
           'Falló');
     });
   });
+
+  group('N141-04-03 · la pausa del candado no es '
+      'retención de Deshacer', () {
+    test('opPausadaPorCandado lee la marca del resultado '
+        'guardado', () {
+      expect(
+          opPausadaPorCandado(
+              '{"codigo":"ACCESO_PAUSADO","error":"acceso pausado"}'),
+          isTrue);
+      expect(opPausadaPorCandado('{"ok":true}'), isFalse);
+      expect(opPausadaPorCandado(null), isFalse);
+      expect(opPausadaPorCandado(''), isFalse);
+    });
+
+    test('la pausa en su último minuto NO es «por '
+        'vencer» aunque el vencimiento esté a segundos',
+        () {
+      final vence = iso(ahora.add(const Duration(seconds: 30)));
+      expect(
+          opRetenidaPorVencer('pendiente', vence,
+              ahora: ahora, pausadaPorCandado: true),
+          isFalse);
+      expect(
+          etiquetaOpConRetencion('pendiente',
+              proximoReintentoIso: vence,
+              ahora: ahora,
+              pausadaPorCandado: true),
+          'Pendiente');
+      // Control: la misma ventana sin la marca sí es la
+      // retención del cobro.
+      expect(opRetenidaPorVencer('pendiente', vence, ahora: ahora),
+          isTrue);
+    });
+  });
 }
