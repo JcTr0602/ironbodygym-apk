@@ -753,12 +753,26 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               child: Row(
                 children: [
                   if (_esDueno)
-                    FilledButton.tonalIcon(
-                      // 1.37 (HOME-D2): tonal de verdad.
-                      style: AppTema.estiloBotonTonal(context),
-                      onPressed: () => _irEditar(null),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Nuevo'),
+                    // N141-06-01: en embebida «Nuevo» va
+                    // SOLO ICONO, con su tooltip (la misma
+                    // palabra que la acción del AppBar en
+                    // suelto). Con la etiqueta, los cuatro
+                    // controles fijos de la fila se comían
+                    // el contador: a 360 dp quedaba a 0,0 dp
+                    // de ancho — invisible — ya a escala
+                    // 1,0 (medido en ADJ-N141-06). Los
+                    // controles de icono no crecen con la
+                    // escala de texto: la fila deja de
+                    // depender de ella.
+                    Tooltip(
+                      message: 'Nuevo suplemento',
+                      child: FilledButton.tonal(
+                        // 1.37 (HOME-D2): tonal de verdad.
+                        style: AppTema.estiloBotonTonal(context),
+                        onPressed: () => _irEditar(null),
+                        child:
+                            const Icon(Icons.add_rounded, size: 18),
+                      ),
                     ),
                   // El contador, con el mismo texto que
                   // pinta _cuerpo en suelto (_textoContador):
@@ -800,7 +814,12 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
                       },
                     ),
                   if (!_cargando && _filtrados.isNotEmpty)
-                    _conmutadorVista(),
+                    // N141-06-01: en embebida el conmutador
+                    // va compacto (la vista suelta conserva
+                    // el RD-1): cada dp fijo que la fila
+                    // suelta es un dp que respira el
+                    // contador.
+                    _conmutadorVista(compacto: true),
                   IconButton(
                     icon: const Icon(Icons.more_vert_rounded),
                     tooltip: 'Más opciones',
@@ -1243,7 +1262,10 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   /// 1.41 (pieza 11): el conmutador cuadrícula/lista,
   /// compartido por la fila de _cuerpo (suelto) y la fila
   /// fina fusionada (embebida).
-  Widget _conmutadorVista() {
+  /// N141-06-01: [compacto] solo lo pide la fila embebida
+  /// (ver el porqué en la fila): densidad compacta para
+  /// devolver ancho al contador; en suelto manda el RD-1.
+  Widget _conmutadorVista({bool compacto = false}) {
     return SegmentedButton<bool>(
       segments: const [
         ButtonSegment(
@@ -1263,6 +1285,10 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
       // compacta — el conmutador hereda el mínimo
       // táctil de 48 del tema, como el resto de
       // SegmentedButton de la app.
+      style: compacto
+          ? const ButtonStyle(
+              visualDensity: VisualDensity.compact)
+          : null,
     );
   }
 
