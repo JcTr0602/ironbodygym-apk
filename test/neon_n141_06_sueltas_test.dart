@@ -11,7 +11,12 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/tiempo.dart';
+import 'package:ironbody_gym/ui/cumpleanos.dart';
 import 'package:ironbody_gym/ui/primitivas.dart';
+
+import 'jornada_ayudas.dart';
 
 void main() {
   group('N141-06-05 · ScrollPropioConPista sin desborde', () {
@@ -59,6 +64,78 @@ void main() {
         'pista derecha SÍ anuncia', (t) async {
       await montar(t, anchoVista: 360, anchoContenido: 2000);
       expect(opacidadDerecha(t), 1);
+    });
+  });
+
+  group('N141-06-03 · Cumpleaños juzga con el año mirado',
+      () {
+    setUpAll(() async {
+      await jornadaSetUpAll();
+      await jornadaCargarRoboto();
+    });
+
+    testWidgets('mirando enero del año que viene, el '
+        'regalado ESTE año no sale regalado ni con el '
+        'botón apagado', (t) async {
+      await jornadaPreparar(t);
+      await jornadaSesionDueno(t);
+      final hoy = ahoraHabana();
+      await t.runAsync(() async {
+        // Dos clientes de enero (día 15): el 77 con el
+        // regalo del año EN CURSO sembrado (la meta
+        // anual que lee _regaladosDelAnio) y el 78 sin
+        // nada, como control.
+        for (final id in [77, 78]) {
+          await LocalDb.instance.upsertMirror('clientes', id, {
+            'id': id,
+            'nombre': 'Enero Caso $id',
+            'estado': 'activo',
+            'fecha_nacimiento': '1990-01-15',
+            'protegido': 0,
+            'pagado_hasta': '2027-06-01',
+          }, id);
+        }
+        await LocalDb.instance.setMeta(
+          'regalo_cumple_77_${hoy.year}',
+          '{"anterior":"2026-12-01","nuevo":"2027-01-01"}',
+        );
+      });
+      jornadaViewport(t);
+      await t.pumpWidget(MaterialApp(
+        theme: ThemeData(fontFamily: 'Roboto'),
+        home: const CumpleanosScreen(),
+      ));
+      await jornadaDrenar(t, vueltas: 24, ms: 100);
+      await t.tap(find.text('Mes completo'));
+      await jornadaDrenar(t, vueltas: 12, ms: 100);
+      // Avanzar el selector hasta enero del año que
+      // viene (desde el mes en curso: 13 - mes toques).
+      for (var i = 0; i < 13 - hoy.month; i++) {
+        await t.tap(find.byTooltip('Mes siguiente'));
+        await jornadaDrenar(t, vueltas: 8, ms: 100);
+      }
+      await jornadaEsperar(
+          t, find.text('enero de ${hoy.year + 1}'));
+      expect(find.text('Enero Caso 77'), findsOneWidget);
+      expect(find.text('Enero Caso 78'), findsOneWidget);
+      // En el año MIRADO nadie ha regalado nada: ni el
+      // icono de «ya regalado», ni su tooltip, ni el
+      // botón apagado del 77 (antes el regalo del año
+      // en curso se heredaba y el botón salía null).
+      expect(find.byIcon(Icons.card_giftcard_rounded),
+          findsNothing);
+      expect(find.byTooltip('Mes ya regalado este año'),
+          findsNothing);
+      expect(find.byIcon(Icons.redeem_rounded),
+          findsNWidgets(2));
+      final botones = t.widgetList<IconButton>(find.ancestor(
+        of: find.byIcon(Icons.redeem_rounded),
+        matching: find.byType(IconButton),
+      ));
+      expect(botones.every((b) => b.onPressed != null),
+          isTrue,
+          reason: 'ningún botón de regalar puede nacer '
+              'deshabilitado por un regalo de otro año');
     });
   });
 }

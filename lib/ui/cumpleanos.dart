@@ -70,6 +70,12 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   }
   Set<String> _felicitados = {};
   Set<int> _regaladosAnio = {};
+  // N141-06-03: estados de la pestaña del mes juzgados
+  // con el AÑO MIRADO (_anioSel), en sets paralelos a
+  // los del año en curso: mirando otro año, las tarjetas
+  // no pueden heredar el felicitado/regalado de este.
+  Set<String> _felicitadosMes = {};
+  Set<int> _regaladosMes = {};
   bool _cargando = true;
   late String _anio;
   // #4 (Argón cumpleaños): regalos en curso por cliente. Sin esto,
@@ -124,7 +130,13 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
   }
 
   /// Clave de "Felicitado": incluye el año para caducar solo (Argón).
-  String _claveFelicitado(int id) => 'felicitado_${_anio}_$id';
+  String _claveFelicitado(int id) => _claveFelicitadoDe(id, _anio);
+
+  /// La clave de felicitado de un año DADO: la pestaña
+  /// del mes juzga sus tarjetas con el año mirado
+  /// (N141-06-03), no siempre con el año en curso.
+  String _claveFelicitadoDe(int id, String anio) =>
+      'felicitado_${anio}_$id';
 
   // 1.36 H-C1 (136-588): generación de carga — una
   // respuesta vieja no pisa la lista más nueva.
@@ -178,6 +190,25 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
           (c['id'] as num?)?.toInt() ?? 0,
       }..removeWhere((i) => i <= 0);
       final regalados = await _regaladosDelAnio(ids, anioFijado);
+      // N141-06-03: los estados de la pestaña del mes se
+      // cargan TAMBIÉN para el año MIRADO (_anioSel): con
+      // solo el año en curso, mirando enero de 2027 un
+      // regalo de 2026 pintaba «ya regalado» y apagaba el
+      // botón de quien no ha recibido nada en 2027.
+      final anioMirado = '$_anioSel';
+      final felicitadosMes = <String>{};
+      for (final c in mes) {
+        final id = (c['id'] as num?)?.toInt() ?? 0;
+        final clave = _claveFelicitadoDe(id, anioMirado);
+        if (prefs.getBool(clave) == true) {
+          felicitadosMes.add(clave);
+        }
+      }
+      final idsMes = <int>{
+        for (final c in mes) (c['id'] as num?)?.toInt() ?? 0,
+      }..removeWhere((i) => i <= 0);
+      final regaladosMes =
+          await _regaladosDelAnio(idsMes, anioMirado);
       if (!mounted || gen != _cargaGen) return;
       if (mounted) {
         setState(() {
@@ -185,6 +216,8 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
           _mes = mes;
           _felicitados = felicitados;
           _regaladosAnio = regalados;
+          _felicitadosMes = felicitadosMes;
+          _regaladosMes = regaladosMes;
           _cargando = false;
         });
       }
@@ -262,9 +295,16 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     }
   }
 
-  Future<void> _setFelicitado(int id, bool valor) async {
+  /// Marca o desmarca «Felicitado». [anio] es el año de
+  /// la clave cuando la marca nace en la pestaña del mes
+  /// (la tarjeta tocada juzga con el año MIRADO,
+  /// N141-06-03); sin [anio], el año en curso, como
+  /// siempre.
+  Future<void> _setFelicitado(int id, bool valor,
+      {String? anio}) async {
     final prefs = await SharedPreferences.getInstance();
-    final clave = _claveFelicitado(id);
+    final anioEfectivo = anio ?? _anio;
+    final clave = _claveFelicitadoDe(id, anioEfectivo);
     if (valor) {
       await prefs.setBool(clave, true);
     } else {
@@ -275,21 +315,35 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // el aviso «cumple» de hoy allí, y desmarcar lo revierte.
     // Antes cada pantalla marcaba en su propio almacén y el
     // cliente podía recibir dos felicitaciones el mismo día.
-    try {
-      if (valor) {
-        await LocalDb.instance
-            .marcarAvisoWaContactado(id, 'cumple', hoyHabanaIso());
-      } else {
-        await LocalDb.instance.desmarcarAvisoWaContactado(
-            id, 'cumple', hoyHabanaIso());
-      }
-    } catch (_) {}
+    // N141-06-03: la marca compartida es de HOY — solo
+    // viaja cuando la clave es del año en curso; marcar un
+    // año futuro al planear no apaga el aviso de hoy.
+    if (anioEfectivo == _anio) {
+      try {
+        if (valor) {
+          await LocalDb.instance
+              .marcarAvisoWaContactado(id, 'cumple', hoyHabanaIso());
+        } else {
+          await LocalDb.instance.desmarcarAvisoWaContactado(
+              id, 'cumple', hoyHabanaIso());
+        }
+      } catch (_) {}
+    }
     if (mounted) {
       setState(() {
-        if (valor) {
-          _felicitados.add(clave);
-        } else {
-          _felicitados.remove(clave);
+        if (anioEfectivo == _anio) {
+          if (valor) {
+            _felicitados.add(clave);
+          } else {
+            _felicitados.remove(clave);
+          }
+        }
+        if (anioEfectivo == '$_anioSel') {
+          if (valor) {
+            _felicitadosMes.add(clave);
+          } else {
+            _felicitadosMes.remove(clave);
+          }
         }
       });
     }
@@ -562,7 +616,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     }
     unawaited(SyncEngine.instance.push());
     if (mounted) {
-      setState(() => _regaladosAnio.add(id));
+      setState(() {
+        _regaladosAnio.add(id);
+        // N141-06-03: si la pestaña del mes mira el año
+        // en curso, su set paralelo es el mismo año: el
+        // regalo recién aplicado se pinta también ahí
+        // sin esperar a la recarga.
+        if ('$_anioSel' == _anio) _regaladosMes.add(id);
+      });
     }
     // d) La felicitación del regalo (formato de FichaScreen).
     // #1 (Argón cumpleaños + regla de Jc): el regalo YA se aplicó
@@ -955,10 +1016,16 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       );
     }
     // v1.3.8 (2A/2D): el contador refleja las tarjetas visibles.
-    final fel = items
-        .where((c) => _felicitados
-            .contains(_claveFelicitado((c['id'] as num?)?.toInt() ?? 0)))
-        .length;
+    // N141-06-03: en la pestaña del mes el conteo juzga
+    // con el año MIRADO, igual que sus tarjetas.
+    final enMes = mesEnCurso != null;
+    final fel = items.where((c) {
+      final id = (c['id'] as num?)?.toInt() ?? 0;
+      return enMes
+          ? _felicitadosMes
+              .contains(_claveFelicitadoDe(id, '$_anioSel'))
+          : _felicitados.contains(_claveFelicitado(id));
+    }).length;
     return RefrescoIron(
       onRefresh: _cargar,
       child: ListView.builder(
@@ -989,8 +1056,17 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
 
   Widget _tarjeta(Map<String, dynamic> c, {bool? mesEnCurso}) {
     final id = (c['id'] as num?)?.toInt() ?? 0;
-    final felicitado = _felicitados.contains(_claveFelicitado(id));
-    final regalado = _regaladosAnio.contains(id);
+    // N141-06-03: en la pestaña del mes (mesEnCurso !=
+    // null) los estados se juzgan con el AÑO MIRADO: un
+    // regalo o una felicitación del año en curso no
+    // pinta sobre las tarjetas de otro año. En Próximos
+    // manda el año en curso, como siempre.
+    final enMes = mesEnCurso != null;
+    final felicitado = enMes
+        ? _felicitadosMes.contains(_claveFelicitadoDe(id, '$_anioSel'))
+        : _felicitados.contains(_claveFelicitado(id));
+    final regalado =
+        enMes ? _regaladosMes.contains(id) : _regaladosAnio.contains(id);
     // 1.32 (D-1): «tiene teléfono» también por el efectivo —
     // el migrado con número solo en `movil` SÍ tiene.
     final tieneTelefono = telefonoEfectivoWa(c).isNotEmpty;
@@ -1052,7 +1128,12 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                 // Check "Felicitado" con su propia área táctil.
                 InkWell(
                   borderRadius: BorderRadius.circular(AppRadio.lg),
-                  onTap: () => _setFelicitado(id, !felicitado),
+                  // N141-06-03: la marca nace en la tarjeta
+                  // que se tocó: en la pestaña del mes la
+                  // clave es del año mirado, para que el
+                  // check pinte lo que acaba de marcar.
+                  onTap: () => _setFelicitado(id, !felicitado,
+                      anio: enMes ? '$_anioSel' : null),
                   child: Padding(
                     padding: const EdgeInsets.all(AppEspacio.sm),
                     child: Icon(
