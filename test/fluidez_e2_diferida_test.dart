@@ -451,21 +451,29 @@ void main() {
       expect(res.corrio, isTrue, reason: 'motivo=${res.motivoNoCorrio}');
 
       // El Paso 3 del PRIMER _uploadOps quedó sustituido: tras
-      // el POST corre UN solo batch de confirmación — el del
+      // el POST corre UN batch del barrido en-corrida — el del
       // segundo _uploadOps de _doPush, que ve la recién enviada
       // como «previa» y conserva su barrido de siempre (antes
-      // de E-2 corrían DOS: el Paso 3 de cada llamada). Y ese
-      // barrido en-corrida no confirma: el puente del doble
-      // aplica a los 3 s, así que la op sigue 'enviada' al
-      // volver push() — el hueco exacto que tapan los diferidos.
+      // de E-2 corrían DOS: el Paso 3 de cada llamada).
+      // INT-G41-FINAL (contrato desplazado por G41 A5): tras el
+      // barrido corre UN batch más, el _syncOpStatus que A5
+      // sumó a la confirmación ligera post-push
+      // (_doPullConfirmacion) para que el desenlace de las ops
+      // llegue en el mismo viaje — no es el Paso 3 resucitado:
+      // el conteo exacto es 2 y la op sigue 'enviada' al
+      // volver. Y ese barrido en-corrida no confirma: el
+      // puente del doble aplica a los 3 s, así que la op
+      // sigue 'enviada' al volver push() — el hueco exacto
+      // que tapan los diferidos.
       final idxPost = servidor.eventos
           .indexWhere((e) => e.startsWith('post:'));
       expect(idxPost, greaterThanOrEqualTo(0));
       final trasPost = servidor.eventos.sublist(idxPost + 1);
       expect(
-          trasPost.where((e) => e.startsWith('batch:')).length, 1,
-          reason: 'un solo barrido en-corrida (el del segundo '
-              '_uploadOps); el Paso 3 del primero quedó diferido');
+          trasPost.where((e) => e.startsWith('batch:')).length, 2,
+          reason: 'un barrido en-corrida (el del segundo '
+              '_uploadOps) + el _syncOpStatus de la confirmación '
+              'ligera (A5); el Paso 3 del primero quedó diferido');
       expect(await _estadoDe(_uuidLimpia), 'enviada');
       final serverSeqTrasPush = await db.getMeta('server_seq');
 

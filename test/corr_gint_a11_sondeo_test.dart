@@ -39,8 +39,13 @@ void main() {
         reason: 'el refresco sin-escritura también');
 
     // El espejo de referencia (A-02) sigue intacto.
+    // INT-G41-FINAL (contrato desplazado por G41 A4): el
+    // barrido ahora devuelve su saldo (Future<bool>) para
+    // que la cadena de rearmes decida si sigue; el espejo
+    // A-02 no cambia: tras barrer consume el pull protegido
+    // y el refresco sin-escritura dentro del mismo candado.
     final barrido =
-        cuerpoDe('Future<void> _barridoDiferidoConfirmacion()', 500);
+        cuerpoDe('Future<bool> _barridoDiferidoConfirmacion()', 500);
     expect(barrido.contains('await _pullSiProtegidoPendiente();'),
         isTrue);
     expect(
