@@ -12946,6 +12946,63 @@ class LocalDb {
     return r.isNotEmpty;
   }
 
+  /// G41 (AUD-CONFIRMACIONES A1): el vencimiento de
+  /// `proximo_reintento` más próximo en el futuro entre las
+  /// ops vivas (pendiente/error): la retención Deshacer del
+  /// cobro (15 s) o un backoff por fallo. Es el instante que
+  /// el temporizador de vencimiento del motor
+  /// (SyncEngine.programarEmpujeAlVencerRetencion) persigue
+  /// para recoger la op AL VENCER, sin esperar al ciclo de
+  /// 2 min ni a un gesto del usuario. La comparación va por
+  /// instante (epoch vía strftime), como
+  /// [pendientesParaEnvio]; el filtro de autor es el del
+  /// push (propias o sin autor). Null si ninguna op viva
+  /// tiene un vencimiento por delante.
+  Future<DateTime?> proximoVencimientoReintento(String? userId) async {
+    final d = await db;
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final where = StringBuffer("estado IN ('pendiente','error')"
+        ' AND proximo_reintento IS NOT NULL AND '
+        "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ?");
+    final args = <dynamic>[ahoraEpoch];
+    if (userId != null) {
+      where.write(' AND (user_id = ? OR user_id IS NULL)');
+      args.add(userId);
+    }
+    final r = await d.rawQuery(
+        "SELECT MIN(CAST(strftime('%s', proximo_reintento) "
+        'AS INTEGER)) AS m FROM ops_queue WHERE $where',
+        args);
+    final m = r.first['m'];
+    if (m == null) return null;
+    return DateTime.fromMillisecondsSinceEpoch((m as int) * 1000);
+  }
+
+  /// G41 (AUD-CONFIRMACIONES A3): ¿hay una op en su
+  /// ventana de RETENCIÓN a punto de vencer? Retención =
+  /// 'pendiente' que nunca se intentó (intentos = 0) con
+  /// `proximo_reintento` dentro de la [ventana] (la del
+  /// cobro son 15 s). Es la señal que el cortacircuitos
+  /// del FGS necesita para no contar esos ticks como
+  /// «sin progreso»: la op no está fallando, está
+  /// ESPERANDO su ventana. Un backoff (intentos > 0) no
+  /// es retención y no cuenta; la pausa del candado
+  /// (+6 h) queda fuera de la ventana por construcción.
+  Future<bool> hayRetencionPorVencer({
+    Duration ventana = const Duration(seconds: 60),
+  }) async {
+    final d = await db;
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final hastaEpoch = ahoraEpoch + ventana.inSeconds;
+    final r = await d.rawQuery(
+        "SELECT COUNT(*) c FROM ops_queue WHERE estado = 'pendiente' "
+        'AND intentos = 0 AND proximo_reintento IS NOT NULL AND '
+        "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ? AND "
+        "CAST(strftime('%s', proximo_reintento) AS INTEGER) <= ?",
+        [ahoraEpoch, hastaEpoch]);
+    return ((r.first['c'] as int?) ?? 0) > 0;
+  }
+
   /// v1.3.4 Ítem 5 (Argón): incluye 'enviada' — una op enviada pero no
   /// confirmada sigue en vuelo y usando la red; las fotos no deben
   /// competir con ella (Regla de Hierro de fotos_cola). NO incluye

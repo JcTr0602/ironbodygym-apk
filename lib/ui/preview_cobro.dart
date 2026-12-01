@@ -16,12 +16,15 @@
 /// la op se borra porque nunca salió del teléfono.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../comprobantes.dart';
 import '../localdb.dart';
+import '../sync.dart';
 import '../negocio.dart';
 import '../permisos_entrenador.dart';
 import '../precio_cobro.dart';
@@ -885,6 +888,19 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
     payload: payloadOp,
     retenerHastaIso: retenerHasta,
   );
+  // G41 (AUD-CONFIRMACIONES A1+A2): la op nace retenida
+  // 15 s y este flujo no llama a push() al encolar — sin
+  // estos disparos, ningún gatillo la recogía al vencer
+  // la retención (caso espina 2026-11-30: 41 min encolada
+  // hasta que Jc reabrió la app). A1: el temporizador de
+  // vencimiento dispara el push a los ~16 s con la app
+  // viva. A2: el gancho arranca el FGS si toca, para que
+  // el drenado de fondo (tick de 5 s) también la recoja
+  // si la app pasa a segundo plano. Son optimizaciones
+  // con sus redes detrás: si fallan, la cola conserva
+  // la op.
+  SyncEngine.instance.arrancarSegundoPlanoSiToca();
+  unawaited(SyncEngine.instance.programarEmpujeAlVencerRetencion());
   // Actualización optimista del espejo con el nuevo vencimiento.
   if (clienteId != null && vencRaw.isNotEmpty) {
     try {

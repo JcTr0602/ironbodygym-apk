@@ -1467,6 +1467,36 @@ bool enviadaDebeResetear(String? enviadaTs, int corteEpochMs) {
   return inst.millisecondsSinceEpoch < corteEpochMs;
 }
 
+/// G41 (AUD-CONFIRMACIONES A1): cuánto debe esperar el
+/// temporizador de vencimiento para disparar el push que
+/// recoge una op retenida (la retención Deshacer del cobro
+/// o un backoff). El disparo va 1 s DESPUÉS del vencimiento:
+/// la op es reclamable al vencer, no un instante antes.
+/// - Sin vencimiento → null (nada que armar).
+/// - Vencimiento más allá del [tope] → null: la pausa del
+///   candado (+6 h) no se persigue con un temporizador; la
+///   despierta el desbloqueo, como hoy.
+/// - Vencimiento ya pasado → null (NO disparo inmediato):
+///   quien re-arma al cierre de un push no puede re-empujar
+///   en el acto por una op que ese mismo push ya intentó —
+///   sin conexión, la op seguiría vencida tras cada intento
+///   y el temporizador giraría en caliente. Su siguiente
+///   oportunidad es la de siempre (conectividad, segundo
+///   plano, próximo encolado).
+/// Pura: la cubren los tests sin motor ni reloj real.
+Duration? demoraEmpujePorVencimiento(
+  DateTime? vencimiento,
+  DateTime ahora, {
+  Duration tope = const Duration(minutes: 10),
+}) {
+  if (vencimiento == null) return null;
+  final demora =
+      vencimiento.difference(ahora) + const Duration(seconds: 1);
+  if (demora <= Duration.zero) return null;
+  if (demora > tope) return null;
+  return demora;
+}
+
 /// 1.37 (ASYNC-01, SYNC-02 adjudicado): qué candidatas
 /// atascadas en 'enviada' pueden degradarse a 'pendiente'
 /// tras consultar al servidor. PURA y probada.
@@ -2214,6 +2244,22 @@ class SyncEngine {
   /// el pull/run de siempre barre las 'enviada' que queden.
   Timer? _timerBarridoDiferido1;
   Timer? _timerBarridoDiferido2;
+  // G41 (AUD-CONFIRMACIONES A4): temporizadores de los
+  // REARMES acotados de la cadena de confirmación (etapas
+  // 3 y 4): solo nacen si tras la etapa anterior aún
+  // quedan ops 'enviada' en vuelo.
+  Timer? _timerBarridoDiferido3;
+  Timer? _timerBarridoDiferido4;
+
+  /// G41 (AUD-CONFIRMACIONES A1): temporizador de
+  /// vencimiento de retención/backoff — el único gatillo
+  /// que recoge una op retenida AL VENCER, sin depender de
+  /// gestos ajenos (salir del recibo, el ciclo de 2 min,
+  /// volver a primer plano). Se (re)arma desde el encolado
+  /// del cobro y al cierre de cada push(); coalescido: un
+  /// solo temporizador vivo, siempre para el vencimiento
+  /// más próximo.
+  Timer? _timerEmpujeRetencion;
   // SYNC-1 B-03: temporizadores del sondeo diferido de
   // confirmación de fotos (los de FOTO-IMPL-3, antes
   // síncronos dentro de _doPush).
@@ -2226,6 +2272,17 @@ class SyncEngine {
   /// mayoría de los cobros aislados).
   static const duracionBarridoDiferido1 = Duration(seconds: 25);
   static const duracionBarridoDiferido2 = Duration(seconds: 65);
+
+  /// G41 (AUD-CONFIRMACIONES A4): instantes ABSOLUTOS
+  /// (desde el armado) de los dos rearmes acotados de la
+  /// cadena de confirmación: S3 queda acotado por
+  /// temporizadores propios sin esperar al ciclo de
+  /// bajada. Contra lo medido el 2026-11-30, el rearme de
+  /// +150 s cubre el máximo del puente en horario de gym
+  /// (78,4 s) con margen; el de +300 s es el último, y la
+  /// cadena se detiene ahí (tope: 2 rearmes).
+  static const duracionBarridoDiferido3 = Duration(seconds: 150);
+  static const duracionBarridoDiferido4 = Duration(seconds: 300);
 
   /// FOTO-IMPL-3: esperas del sondeo corto de confirmación de
   /// las ops de foto tras el segundo _uploadOps (2 comprobaciones
@@ -4959,6 +5016,91 @@ class SyncEngine {
     }());
   }
 
+  /// G41 (AUD-CONFIRMACIONES A2): invoca el gancho de
+  /// arranque del FGS con la misma forma que el inicio de
+  /// [push] (sin esperar, con el error consumido). Existe
+  /// para los encolados críticos que NO llaman a push() al
+  /// nacer — el cobro con preview: su op nace retenida 15 s
+  /// y, sin este disparo, el único drenador de fondo (el
+  /// FGS, tick de 5 s) no nacía hasta que algo empujara.
+  /// El gancho decide por su cuenta (solo primer plano,
+  /// debounce de 400 ms, solo si hay trabajo — la retenida
+  /// cuenta en su conteo por estado): invocarlo nunca
+  /// arranca nada que no toque.
+  void arrancarSegundoPlanoSiToca() {
+    final gancho = onArrancarSegundoPlano;
+    if (gancho == null) return;
+    unawaited(() async {
+      try {
+        await gancho();
+      } catch (_) {}
+    }());
+  }
+
+  /// G41 (AUD-CONFIRMACIONES A1): (re)arma el temporizador
+  /// de vencimiento para el `proximo_reintento` futuro más
+  /// próximo de la cola (retención Deshacer del cobro o
+  /// backoff por fallo). Al vencer (+1 s) dispara
+  /// [pushEnSegundoPlano], que recoge la op ya reclamable;
+  /// el cierre de ese push re-arma para el siguiente
+  /// vencimiento que quede. Coalescido: cada llamada
+  /// cancela el temporizador anterior y deja como mucho
+  /// uno vivo. Es una optimización de recogida — si la
+  /// lectura de la cola falla, no se arma nada y los
+  /// gatillos de siempre (ciclo de 2 min, vuelta a primer
+  /// plano, WorkManager) siguen cubriendo.
+  ///
+  /// Sin el gancho de segundo plano conectado no se arma
+  /// nada: ese gancho lo conecta SOLO main() al arrancar,
+  /// antes de que exista pantalla alguna, y es la marca de
+  /// que el motor está ensamblado en la app real. Armar
+  /// temporizadores en un motor desnudo (una prueba que
+  /// maneja pantallas con el singleton a pelo, otro
+  /// anfitrión) dejaría empujes diferidos sin supervisión —
+  /// y de hecho rompió las jornadas de cobro, que terminaban
+  /// con el temporizador de 15 s pendiente.
+  Future<void> programarEmpujeAlVencerRetencion() async {
+    if (onArrancarSegundoPlano == null) return;
+    try {
+      String? uid;
+      try {
+        uid = _auth.userId;
+      } catch (_) {}
+      final vence = await _db.proximoVencimientoReintento(uid);
+      final demora = demoraEmpujePorVencimiento(vence, DateTime.now());
+      _cancelarEmpujeRetencion();
+      if (demora == null) return;
+      _timerEmpujeRetencion = Timer(demora, () {
+        _timerEmpujeRetencion = null;
+        pushEnSegundoPlano();
+      });
+    } catch (_) {
+      // Silencioso por diseño (ver el doc de arriba).
+    }
+  }
+
+  void _cancelarEmpujeRetencion() {
+    _timerEmpujeRetencion?.cancel();
+    _timerEmpujeRetencion = null;
+  }
+
+  /// Costura de test (G41 A1): arma el temporizador de
+  /// vencimiento con una demora y una acción inyectadas,
+  /// sin pasar por la cola real.
+  @visibleForTesting
+  void armarEmpujeRetencionParaTest(
+      Duration demora, void Function() accion) {
+    _cancelarEmpujeRetencion();
+    _timerEmpujeRetencion = Timer(demora, accion);
+  }
+
+  /// Costura de test (G41 A1): cancela el temporizador de
+  /// vencimiento armado (el singleton sobrevive a la suite).
+  @visibleForTesting
+  void cancelarEmpujeRetencionParaTest() {
+    _cancelarEmpujeRetencion();
+  }
+
   /// Solo subida (cada hora o manual).
   /// v1.8.0 (Frente 5): devuelve el [SyncResultado] de la corrida
   /// (o el «no corrió» si el lock/sesión lo impidió). Si el push
@@ -5170,6 +5312,12 @@ class SyncEngine {
         disparadorCorrida:
             desdeForeground ? 'segundo_plano' : 'ciclo');
     if (noCorrio != null) return SyncResultado.noCorrio(noCorrio);
+    // G41 (AUD-CONFIRMACIONES A1): si la corrida dejó ops
+    // retenidas (retención Deshacer o backoff), el
+    // temporizador de vencimiento queda armado para su
+    // vencimiento más próximo: la recogida no espera al
+    // siguiente ciclo ni a un gesto del usuario.
+    unawaited(programarEmpujeAlVencerRetencion());
     // S2: fotos fuera del candado (ver _lanzarFotosIncidencias).
     // Con esperarIncidencias ya corrieron dentro: no relanzar.
     if (!esperarIncidencias) _lanzarFotosIncidencias();
@@ -6230,6 +6378,13 @@ class SyncEngine {
   /// Declarado (nº 24): una op puede quedar `enviada` hasta
   /// el próximo pull() (≤2 min), porque _syncOpStatus solo
   /// corre al cierre de _download.
+  ///
+  /// G41 (AUD-CONFIRMACIONES A5): la declaración anterior
+  /// ya no es entera: este viaje AHORA también confirma
+  /// las ops (ver el cuerpo). Una op puede seguir
+  /// `enviada` si el puente aún no la aplicó cuando este
+  /// viaje pasa — entonces la cazan los barridos diferidos
+  /// con rearmes (A4) o el pull de siempre.
   Future<int> _doPullConfirmacion({CorteManifiesto? corte}) async {
     if (!await _jwtVigente()) {
       // Mismo juicio que _download: transporte ≠ sesión
@@ -6258,6 +6413,22 @@ class SyncEngine {
             ? seqConfirmado
             : null;
     if (_serverSeqConfirmadoEnCorrida == null) return 0;
+    // G41 (AUD-CONFIRMACIONES A5): la confirmación ligera
+    // confirma también LAS OPS. Hasta hoy este viaje leía
+    // el estado y el mapa pero no preguntaba por las ops
+    // en 'enviada': su desenlace solo llegaba al cierre de
+    // la bajada completa o por los barridos diferidos, y un
+    // push con éxito no programaba ninguna comprobación
+    // inmediata del resultado de sus propias ops.
+    // _syncOpStatus es el mismo batch en lote del barrido,
+    // se autoprotege (sin 'enviada' vuelve sin red; su
+    // fallo queda en AppLog y no tumba esta confirmación)
+    // y no toca `server_seq`: la guarda G3 nº 21 queda
+    // intacta. Va ANTES de la compuerta: si los borrados
+    // escalan a pull completo, la bajada barre de nuevo al
+    // cierre, sin daño; si no escalan, las ops ya quedaron
+    // confirmadas en este mismo viaje.
+    await _syncOpStatus();
     // Compuerta de borrados e incidencias.
     final lecturaMapa = await _leerMapaTablasSeq();
     if (lecturaMapa == null) return 0;
@@ -6635,12 +6806,79 @@ class SyncEngine {
   /// red. El barrido NO escribe la meta `server_seq` al alza ni
   /// toca `_doPullConfirmacion` (guarda G3 nº 21 intacta): solo
   /// aplica estados de ops vía [barridoConfirmacion].
+  ///
+  /// G41 (AUD-CONFIRMACIONES A4): la cadena ya no muere en
+  /// el segundo barrido. Si tras el de +65 s aún quedan ops
+  /// en vuelo, se rearma UN barrido a +150 s y, si aún
+  /// quedan, otro a +300 s (tope: 2 rearmes). Antes, una op
+  /// cuyo puente tardó más que el segundo barrido — el p90
+  /// en horario de gym (60,4 s) cae justo tras él — quedaba
+  /// en «Confirmación pendiente» hasta el pull de 2 min
+  /// aunque ya estuviera aplicada.
   void _armarBarridosDiferidosConfirmacion() {
-    _armarBarridosDiferidos(
-      accion: _barridoDiferidoConfirmacion,
+    _armarCadenaBarridosConfirmacion(
       primero: duracionBarridoDiferido1,
       segundo: duracionBarridoDiferido2,
+      tercero: duracionBarridoDiferido3,
+      cuarto: duracionBarridoDiferido4,
     );
+  }
+
+  /// G41 (A4): la cadena de barridos de confirmación con
+  /// sus cuatro instantes absolutos desde el armado. Las
+  /// etapas 1 y 2 se arman siempre; la 3 solo nace si la 2
+  /// dejó ops en vuelo, y la 4 si la 3 también (los
+  /// temporizadores de rearme esperan la DIFERENCIA hasta
+  /// su instante absoluto). Coalescida como E-2: re-armar
+  /// cancela toda la cadena anterior.
+  void _armarCadenaBarridosConfirmacion({
+    required Duration primero,
+    required Duration segundo,
+    required Duration tercero,
+    required Duration cuarto,
+  }) {
+    _cancelarTimersBarridoConfirmacion();
+    Future<void> disparar(int etapa) async {
+      var quedan = false;
+      try {
+        quedan = await _barridoDiferidoConfirmacion();
+      } catch (_) {
+        // Silencioso por diseño (como los barridos de E-2):
+        // sin saldo fiable no se rearma; el pull/run de
+        // siempre confirma las 'enviada' que queden.
+        return;
+      }
+      if (!quedan) return;
+      if (etapa == 2) {
+        final demora =
+            tercero > segundo ? tercero - segundo : Duration.zero;
+        _timerBarridoDiferido3 =
+            Timer(demora, () => unawaited(disparar(3)));
+      } else if (etapa == 3) {
+        final demora =
+            cuarto > tercero ? cuarto - tercero : Duration.zero;
+        _timerBarridoDiferido4 =
+            Timer(demora, () => unawaited(disparar(4)));
+      }
+      // Etapa 4: tope de la cadena (2 rearmes). Lo que
+      // quede lo barre el ciclo de siempre.
+    }
+
+    _timerBarridoDiferido1 =
+        Timer(primero, () => unawaited(disparar(1)));
+    _timerBarridoDiferido2 =
+        Timer(segundo, () => unawaited(disparar(2)));
+  }
+
+  void _cancelarTimersBarridoConfirmacion() {
+    _timerBarridoDiferido1?.cancel();
+    _timerBarridoDiferido2?.cancel();
+    _timerBarridoDiferido3?.cancel();
+    _timerBarridoDiferido4?.cancel();
+    _timerBarridoDiferido1 = null;
+    _timerBarridoDiferido2 = null;
+    _timerBarridoDiferido3 = null;
+    _timerBarridoDiferido4 = null;
   }
 
   /// SYNC-1 A-02 (auditoría Neon 4, CONFIRMADA): el barrido
@@ -6655,12 +6893,22 @@ class SyncEngine {
   /// candado, tras el barrido consume también el pull
   /// protegido y el refresco sin-escritura pendientes — el
   /// barrido puede ser justo el desenlace que los pidió.
-  Future<void> _barridoDiferidoConfirmacion() async {
+  /// Devuelve si tras el barrido aún quedan ops sin
+  /// confirmar en local (el saldo que la cadena de A4 usa
+  /// para decidir el rearme). Si el candado lo tiene un
+  /// ciclo en curso, el barrido no corre y devuelve false:
+  /// ese ciclo barre solo al confirmar (doctrina A-02).
+  Future<bool> _barridoDiferidoConfirmacion() async {
+    var quedan = false;
     await _conLock(() async {
       await barridoSiHayEnviadas();
+      // G41 (A4): el saldo tras barrer — lectura local sin
+      // red sobre el mismo conjunto que dispara el barrido.
+      quedan = (await _db.opsEnviadasOSospechosas()).isNotEmpty;
       await _pullSiProtegidoPendiente();
       await _refrescarClientesSinEscrituraPendientes();
     }, registrarEnDiario: false);
+    return quedan;
   }
 
   /// Costura de test (SYNC-1 A-02): arma los barridos
@@ -6668,15 +6916,20 @@ class SyncEngine {
   /// cortas inyectadas (las de producción, 25/65 s, harían el
   /// test inviable; la costura E-2 inyecta la acción entera y
   /// no prueba la de producción).
+  /// G41 (A4): la costura arma la CADENA completa: [tercero]
+  /// y [cuarto] son los instantes absolutos de los rearmes.
   @visibleForTesting
   void armarBarridosDiferidosConfirmacionParaTest({
     Duration primero = const Duration(milliseconds: 60),
     Duration segundo = const Duration(milliseconds: 200),
+    Duration tercero = const Duration(milliseconds: 400),
+    Duration cuarto = const Duration(milliseconds: 600),
   }) {
-    _armarBarridosDiferidos(
-      accion: _barridoDiferidoConfirmacion,
+    _armarCadenaBarridosConfirmacion(
       primero: primero,
       segundo: segundo,
+      tercero: tercero,
+      cuarto: cuarto,
     );
   }
 
@@ -6797,10 +7050,13 @@ class SyncEngine {
   /// siguiente usuario del teléfono. Cancelar sin nada
   /// armado es un no-op.
   void cancelarBarridosDiferidos() {
-    _timerBarridoDiferido1?.cancel();
-    _timerBarridoDiferido2?.cancel();
-    _timerBarridoDiferido1 = null;
-    _timerBarridoDiferido2 = null;
+    // G41 (A4): la cancelación cubre la cadena entera
+    // (también los rearmes 3/4 si ya nacieron).
+    _cancelarTimersBarridoConfirmacion();
+    // G41 (AUD-CONFIRMACIONES A1): el temporizador de
+    // vencimiento es la misma clase de optimización de la
+    // sesión que empujó/encoló: cae con ella.
+    _cancelarEmpujeRetencion();
     // SYNC-1 B-03: las sondas de foto son la misma clase de
     // optimización de la sesión que empujó: caen con ella.
     cancelarSondeoFoto();

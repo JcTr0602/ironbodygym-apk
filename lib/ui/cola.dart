@@ -502,10 +502,20 @@ bool comprobanteVisibleParaActor(Map<String, dynamic> fila,
 /// conteos crudos de diagnóstico no se reponen en ninguna
 /// zona nueva. [horaCorta] es la hora ya formateada por la
 /// pantalla (horaCortaHabana). PURO y probado.
+///
+/// G41 (AUD-CONFIRMACIONES C1): [pendientes] es SOLO lo
+/// que falta por subir (pendiente + error). Las ops ya
+/// enviadas que esperan confirmación NO son «por subir»
+/// — decirlo era la mentira de la captura del 2026-11-30
+/// (el héroe decía «Confirmación pendiente» y esta línea,
+/// «2 por subir», de las mismas 2 ops ya subidas) — y se
+/// dicen aparte en [esperandoConfirmacion], como ya hace
+/// el héroe de la misma pantalla.
 String textoLineaUltimaSync({
   required String? horaCorta,
   required int pendientes,
   required int fallidos,
+  int esperandoConfirmacion = 0,
 }) {
   if (horaCorta == null) {
     return 'Aún no se ha sincronizado en este teléfono';
@@ -514,10 +524,13 @@ String textoLineaUltimaSync({
   if (fallidos > 0) {
     return '$base · $fallidos por revisar';
   }
-  if (pendientes > 0) {
-    return '$base · $pendientes por subir';
-  }
-  return '$base · todo subido';
+  final partes = <String>[
+    if (pendientes > 0) '$pendientes por subir',
+    if (esperandoConfirmacion > 0)
+      '$esperandoConfirmacion esperando confirmación',
+  ];
+  if (partes.isEmpty) return '$base · todo subido';
+  return '$base · ${partes.join(' · ')}';
 }
 
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
@@ -1010,6 +1023,81 @@ String etiquetaEstadoOp(String estado) => switch (estado) {
       'necesita_revision' => 'Requiere revisión',
       _ => estado,
     };
+
+/// G41 (AUD-CONFIRMACIONES C3): ¿la op está en su ventana
+/// de retención a punto de vencer? Una 'pendiente' cuyo
+/// `proximo_reintento` cae dentro del próximo minuto no
+/// está esperando conexión ni fallando: está esperando su
+/// ventana de Deshacer (15 s en el cobro) y sale sola al
+/// vencer (gatillos A1/A2). La comparación va por instante
+/// (el sello trae su offset; [ahora] es el instante real,
+/// el mismo criterio que pendientesParaEnvio). Una
+/// retención lejana (la pausa del candado, +6 h) NO cuenta:
+/// no sale «en unos segundos».
+bool opRetenidaPorVencer(
+  String estado,
+  String? proximoReintentoIso, {
+  DateTime? ahora,
+}) {
+  if (estado != 'pendiente' ||
+      proximoReintentoIso == null ||
+      proximoReintentoIso.isEmpty) {
+    return false;
+  }
+  final vence = DateTime.tryParse(proximoReintentoIso);
+  if (vence == null) return false;
+  final ref = ahora ?? DateTime.now();
+  return vence.isAfter(ref) &&
+      vence.difference(ref) <= const Duration(seconds: 60);
+}
+
+/// G41 (C3): la etiqueta de estado nombrando la retención:
+/// «Sale en unos segundos» en vez del «Pendiente» genérico
+/// (o del «Se subirá cuando haya conexión» de la fila, que
+/// era falso: no espera conexión, espera su ventana).
+String etiquetaOpConRetencion(
+  String estado, {
+  required String? proximoReintentoIso,
+  DateTime? ahora,
+}) {
+  if (opRetenidaPorVencer(estado, proximoReintentoIso, ahora: ahora)) {
+    return 'Sale en unos segundos';
+  }
+  return etiquetaEstadoOp(estado);
+}
+
+/// G41 (AUD-CONFIRMACIONES C2): el texto de edad de una
+/// fila de la cola. Para una op 'enviada', la edad que
+/// manda es la del ENVÍO (enviada_ts), no la del encolado:
+/// medirla desde creada_ts atribuía a la confirmación todo
+/// el tiempo que la op pasó SIN subir (caso espina: la fila
+/// decía «hace 41 minutos» cuando la op llevaba segundos
+/// enviada). La fila dice los dos tiempos — dónde se quemó
+/// cada tramo — y para el resto de estados conserva el
+/// comportamiento de siempre (relativo al encolado; si el
+/// sello no se puede leer, el sello crudo recortado).
+String textoEdadOpCola({
+  required String estado,
+  required String creadaTs,
+  required String? enviadaTs,
+}) {
+  final haceCreada = tiempoRelativo(creadaTs);
+  if (estado == 'enviada' && enviadaTs != null && enviadaTs.isNotEmpty) {
+    final haceEnviada = tiempoRelativo(enviadaTs);
+    if (haceEnviada != 'Sin accesos registrados') {
+      if (haceCreada == 'Sin accesos registrados') {
+        return 'enviada $haceEnviada';
+      }
+      return 'encolada $haceCreada · enviada $haceEnviada';
+    }
+  }
+  if (haceCreada == 'Sin accesos registrados') {
+    return creadaTs
+        .substring(0, creadaTs.length > 16 ? 16 : creadaTs.length)
+        .replaceAll('T', ' ');
+  }
+  return haceCreada;
+}
 
 /// 1.31 (Yunque A): «dd/MM HH:mm» de un sello de sincronización
 /// en hora de La Habana. Los sellos se parsean en UTC y antes se
@@ -3734,7 +3822,8 @@ class _ColaScreenState extends State<ColaScreen> {
             const SizedBox(height: 8),
             // F6-05: el estado traducido (la lista ya usa el
             // chip; el diálogo enseñaba el código crudo).
-            Text('Estado: ${etiquetaEstadoOp(estado)}'),
+            // G41 (C3): con la retención nombrada, como la fila.
+            Text('Estado: ${etiquetaOpConRetencion(estado, proximoReintentoIso: op['proximo_reintento'] == null ? null : '${op['proximo_reintento']}')}'),
             for (final d in detalles) ...[
               const SizedBox(height: 4),
               Text(d),
@@ -4696,7 +4785,18 @@ class _ColaScreenState extends State<ColaScreen> {
               Text(
                 textoLineaUltimaSync(
                   horaCorta: _hora(_det.ultimaSyncOk),
-                  pendientes: totalPendiente,
+                  // G41 (C1): el total del héroe incluye las
+                  // 'enviada' (countPendingOps las cuenta) y
+                  // esta línea no puede llamarlas «por
+                  // subir»: se descuentan y se dicen aparte.
+                  // En la vista del entrenador su total solo
+                  // suma 'pendiente' propias — nunca incluyó
+                  // enviadas y no se descuenta nada; sus
+                  // enviadas (enLimbo, ya filtradas por
+                  // autor) se nombran igual.
+                  pendientes:
+                      totalPendiente - (_esDueno ? enLimbo : 0),
+                  esperandoConfirmacion: enLimbo,
                   fallidos: totalError,
                 ),
                 textAlign: TextAlign.center,
@@ -4854,8 +4954,15 @@ class _ColaScreenState extends State<ColaScreen> {
                         !esDescarteDefinitivoDueno(
                             '${op['error'] ?? ''}'));
                 // v1.0.14: tiempo relativo para saber hace cuánto espera
-                final creada = '${op['creada_ts'] ?? ''}';
-                final hace = tiempoRelativo(creada);
+                // G41 (C2): para 'enviada' manda el sello de
+                // envío — textoEdadOpCola dice los dos tiempos.
+                final textoEdad = textoEdadOpCola(
+                  estado: estado,
+                  creadaTs: '${op['creada_ts'] ?? ''}',
+                  enviadaTs: op['enviada_ts'] == null
+                      ? null
+                      : '${op['enviada_ts']}',
+                );
                 return Padding(
                   padding:
                       const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -4921,11 +5028,7 @@ class _ColaScreenState extends State<ColaScreen> {
                                 fontWeight: FontWeight.w600),
                           ),
                         Text(
-                          hace == 'Sin accesos registrados'
-                              ? creada.substring(0,
-                                      creada.length > 16 ? 16 : creada.length)
-                                  .replaceAll('T', ' ')
-                              : hace,
+                          textoEdad,
                           style: AppTexto.metadato,
                         ),
                         // 1.28 (M1-C5): la fila dice el MOTIVO en
@@ -4986,7 +5089,16 @@ class _ColaScreenState extends State<ColaScreen> {
                             padding:
                                 const EdgeInsets.only(top: AppEspacio.xs),
                             child: Text(
-                              'Se subirá cuando haya conexión',
+                              // G41 (C3): una retenida por
+                              // vencer no espera conexión —
+                              // espera su ventana de Deshacer
+                              // y sale sola.
+                              opRetenidaPorVencer(estado,
+                                      op['proximo_reintento'] == null
+                                          ? null
+                                          : '${op['proximo_reintento']}')
+                                  ? 'Sale en unos segundos'
+                                  : 'Se subirá cuando haya conexión',
                               style: AppTexto.secundario.copyWith(
                                   color: AppColores
                                       .textoSecundario(
@@ -5075,7 +5187,15 @@ class _ColaScreenState extends State<ColaScreen> {
                                 Text(
                                   _resumenAuxiliares(
                                       tituloHeroe: titulo,
-                                      totalPendiente: totalPendiente,
+                                      // G41 (C1): el mismo
+                                      // descuento que la línea
+                                      // de última sync — este
+                                      // subtítulo también dice
+                                      // «N por subir» y tampoco
+                                      // puede contar las ya
+                                      // enviadas.
+                                      totalPendiente: totalPendiente -
+                                          (_esDueno ? enLimbo : 0),
                                       // 1.39 (GD-03): las
                                       // bloqueadas que se
                                       // quedan dentro se
