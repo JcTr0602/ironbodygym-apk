@@ -15,15 +15,26 @@
 ///  * Al fijar la mínima de Clientes, la pantalla dice
 ///    cuántos clientes quedan por debajo ANTES de
 ///    guardar.
+///  * G41-VERSIONES (P2 del actualizador, diseño §6.2):
+///    las RELEASES de Clientes (tabla app_releases) con
+///    su gobierno de oleada — activar por fases con la
+///    estimación de afectados antes de confirmar, pausar
+///    y revocar — vía las RPC admin_releases_listar /
+///    admin_release_accion (puerta de dueño en el
+///    servidor). Las releases nacen en borrador desde el
+///    pipeline; aquí no se sube ninguna APK.
 ///
 /// El mecanismo SOLO notifica (decisión de Jc
 /// 2026-11-26): ni aquí ni en las apps se bloquea nada;
-/// la mínima solo endurece el texto del aviso.
+/// la mínima solo endurece el texto del aviso. Activar
+/// una release tampoco sube la mínima: son acciones
+/// separadas (diseño §5.2).
 library;
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../acceso_app_cache.dart';
 import '../app_log.dart';
@@ -31,12 +42,24 @@ import '../bloque2_resto.dart';
 import '../localdb.dart';
 import '../version_aviso.dart';
 import '../versiones_flota.dart';
+import '../versiones_releases.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'primitivas.dart';
 
 class VersionesAppsScreen extends StatefulWidget {
-  const VersionesAppsScreen({super.key});
+  /// Costuras de la sección de releases (tests): si son
+  /// null, la pantalla usa las RPC reales de Supabase.
+  final Future<Map<String, dynamic>> Function()? cargarReleases;
+  final Future<Map<String, dynamic>> Function(
+      Map<String, dynamic> payload)? ejecutarAccionRelease;
+
+  const VersionesAppsScreen({
+    super.key,
+    this.cargarReleases,
+    this.ejecutarAccionRelease,
+  });
 
   @override
   State<VersionesAppsScreen> createState() =>
@@ -133,6 +156,44 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
       _flota = AccesoAppCache.instance.todos;
       _flotaCargando = false;
     });
+  }
+
+  /// G41-VERSIONES: lectura real de las releases. Una
+  /// RPC que el servidor aún no conoce (PGRST202) se
+  /// traduce a SERVIDOR_SIN_SOPORTE: la sección lo dice
+  /// en llano y el resto de la pantalla sigue viva.
+  Future<Map<String, dynamic>> _cargarReleasesReal() async {
+    try {
+      final res = await Supabase.instance.client
+          .rpc('admin_releases_listar')
+          .timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+      throw StateError(
+          'admin_releases_listar: respuesta no es un mapa');
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202') {
+        return {'ok': false, 'error': 'SERVIDOR_SIN_SOPORTE'};
+      }
+      rethrow;
+    }
+  }
+
+  /// G41-VERSIONES: acción real sobre una release
+  /// (activar/pausar/revocar) por admin_release_accion.
+  Future<Map<String, dynamic>> _ejecutarAccionReleaseReal(
+      Map<String, dynamic> payload) async {
+    try {
+      final res = await Supabase.instance.client
+          .rpc('admin_release_accion', params: payload)
+          .timeout(const Duration(seconds: 12));
+      if (res is Map) return Map<String, dynamic>.from(res);
+      return {};
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202') {
+        return {'ok': false, 'error': 'SERVIDOR_SIN_SOPORTE'};
+      }
+      rethrow;
+    }
   }
 
   /// Guarda los umbrales de [app] ('clientes'|'gestion').
@@ -239,6 +300,14 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
                     _seccionUmbrales('clientes', 'App de Clientes'),
                     const SizedBox(height: AppEspacio.lg),
                     _seccionUmbrales('gestion', 'App de Gestión'),
+                    const SizedBox(height: AppEspacio.lg),
+                    SeccionReleasesActualizador(
+                      cargarReleases: widget.cargarReleases ??
+                          _cargarReleasesReal,
+                      ejecutarAccion: widget.ejecutarAccionRelease ??
+                          _ejecutarAccionReleaseReal,
+                      flota: _flota,
+                    ),
                     const SizedBox(height: AppEspacio.lg),
                     _seccionFlota(),
                   ],
@@ -417,5 +486,416 @@ class _VersionesAppsScreenState extends State<VersionesAppsScreen> {
           ),
         ),
     ];
+  }
+}
+
+/// G41-VERSIONES · Sección «Actualizaciones de Clientes»
+/// del panel: la lista de releases del actualizador con
+/// su gobierno de oleada (diseño §6.2). Vive dentro de la
+/// pantalla existente, no es otra consola. Las costuras
+/// [cargarReleases]/[ejecutarAccion] son las RPC reales
+/// en producción y dobles en los tests; [flota] alimenta
+/// la estimación de afectados de cada fase (si aún no
+/// cargó, el diálogo lo dice y no estima a ciegas).
+class SeccionReleasesActualizador extends StatefulWidget {
+  final Future<Map<String, dynamic>> Function() cargarReleases;
+  final Future<Map<String, dynamic>> Function(
+      Map<String, dynamic> payload) ejecutarAccion;
+  final List<AccesoCliente>? flota;
+
+  const SeccionReleasesActualizador({
+    super.key,
+    required this.cargarReleases,
+    required this.ejecutarAccion,
+    required this.flota,
+  });
+
+  @override
+  State<SeccionReleasesActualizador> createState() =>
+      _SeccionReleasesActualizadorState();
+}
+
+class _SeccionReleasesActualizadorState
+    extends State<SeccionReleasesActualizador> {
+  List<ReleaseActualizacion>? _releases;
+  bool _cargando = true;
+  String? _error;
+  String? _mensaje;
+  bool _actuando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.cargarReleases();
+      if (!mounted) return;
+      final codigo = errorDeRespuestaReleases(res);
+      setState(() {
+        _cargando = false;
+        if (codigo != null) {
+          _error = mensajeErrorRelease(codigo);
+        } else {
+          _releases = releasesDeRespuesta(res);
+        }
+      });
+    } catch (e) {
+      AppLog.error('versiones', 'cargar_releases_fallo', d: '$e');
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = 'No se pudieron cargar las actualizaciones. '
+            'Revisa la conexión e inténtalo de nuevo.';
+      });
+    }
+  }
+
+  /// Ejecuta una acción ya confirmada y deja el resultado
+  /// en la sección; la lista se recarga siempre (la verdad
+  /// es el servidor, también cuando la acción rebota).
+  Future<void> _ejecutar(
+      ReleaseActualizacion r, AccionRelease accion,
+      {int? porcentaje}) async {
+    setState(() {
+      _actuando = true;
+      _mensaje = null;
+    });
+    try {
+      final res = await widget.ejecutarAccion(payloadAccionRelease(
+          id: r.id, accion: accion, porcentaje: porcentaje));
+      if (!mounted) return;
+      final codigo = errorDeRespuestaReleases(res);
+      setState(() {
+        _actuando = false;
+        if (codigo != null) {
+          _mensaje = mensajeErrorRelease(codigo);
+        } else if (accion == AccionRelease.activar) {
+          final previa = versionPausadaPrevia(res);
+          _mensaje = 'La versión ${r.versionName} quedó activa '
+              'en la fase del $porcentaje %.'
+              '${previa == null ? '' : ' La versión $previa, que estaba activa, quedó pausada.'}';
+        } else if (accion == AccionRelease.pausar) {
+          _mensaje = 'La versión ${r.versionName} quedó pausada: '
+              'no se ofrecen descargas nuevas.';
+        } else {
+          _mensaje = 'La versión ${r.versionName} quedó revocada: '
+              'ningún teléfono podrá instalarla.';
+        }
+      });
+    } catch (e) {
+      AppLog.error('versiones', 'accion_release_fallo', d: '$e');
+      if (!mounted) return;
+      setState(() {
+        _actuando = false;
+        _mensaje = 'No se pudo completar la acción. '
+            'Revisa la conexión e inténtalo de nuevo.';
+      });
+    }
+    await _cargar();
+  }
+
+  Future<void> _confirmarActivar(ReleaseActualizacion r) async {
+    final otraActiva = _releases
+        ?.where((x) => x.esActiva && x.id != r.id)
+        .firstOrNull;
+    var porcentaje = r.cohortPercent > 0 ? r.cohortPercent : 5;
+    if (!fasesReleaseSugeridas.contains(porcentaje)) porcentaje = 5;
+    final elegido = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, fijar) {
+          final flota = widget.flota;
+          final est = flota == null
+              ? null
+              : estimacionFaseRelease(
+                  flota: flota, release: r, porcentaje: porcentaje);
+          return DialogoApp(
+            titulo:
+                '${rotuloActivarRelease(r.estado).replaceAll('…', '')} '
+                '· ${r.versionName}',
+            contenido: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Elige qué parte de los clientes recibirá '
+                  'la oferta de actualización. Puedes ampliar '
+                  'la fase después; subirla solo añade '
+                  'teléfonos, nunca expulsa a quien ya entró.',
+                  style: AppTexto.secundario,
+                ),
+                const SizedBox(height: AppEspacio.md),
+                Wrap(
+                  spacing: AppEspacio.sm,
+                  runSpacing: AppEspacio.xs,
+                  children: [
+                    for (final f in fasesReleaseSugeridas)
+                      ChoiceChip(
+                        label: Text('$f %'),
+                        selected: porcentaje == f,
+                        onSelected: (_) =>
+                            fijar(() => porcentaje = f),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: AppEspacio.md),
+                if (est == null)
+                  const Text(
+                    'La flota aún no se ha cargado: no puedo '
+                    'estimar cuántos caen en esta fase.',
+                    style: AppTexto.secundario,
+                  )
+                else if (est.elegibles == 0)
+                  const Text(
+                    'Ningún cliente con versión registrada '
+                    'está por debajo de esta versión: la '
+                    'fase no alcanzaría a nadie conocido.',
+                    style: AppTexto.secundario,
+                  )
+                else
+                  Text(
+                    'De ${est.conVersion} clientes con '
+                    'versión registrada, ${est.elegibles} '
+                    'están por debajo de la ${r.versionName}; '
+                    'con la fase del $porcentaje % la '
+                    'recibirían ≈${est.estimados} '
+                    '(estimación: el servidor asigna cada '
+                    'instalación a su cubeta). '
+                    'Ya reportan esta versión o una mayor: '
+                    '${est.yaEnNueva}.',
+                    style: AppTexto.secundario,
+                  ),
+                if (otraActiva != null) ...[
+                  const SizedBox(height: AppEspacio.md),
+                  Text(
+                    'La versión ${otraActiva.versionName}, '
+                    'hoy activa, quedará pausada.',
+                    style: AppTexto.secundario,
+                  ),
+                ],
+              ],
+            ),
+            acciones: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, porcentaje),
+                child: const Text('Activar fase'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (elegido == null || !mounted) return;
+    await _ejecutar(r, AccionRelease.activar, porcentaje: elegido);
+  }
+
+  Future<void> _confirmarPausar(ReleaseActualizacion r) async {
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Pausar la versión ${r.versionName}',
+      mensaje: 'Mientras esté pausada no se ofrecen '
+          'descargas nuevas. Quien ya descargó y verificó '
+          'la APK puede instalarla. Puedes reanudar la '
+          'fase cuando quieras.',
+      aceptar: 'Pausar',
+      icono: Icons.pause_circle_outline_rounded,
+    );
+    if (!ok || !mounted) return;
+    await _ejecutar(r, AccionRelease.pausar);
+  }
+
+  Future<void> _confirmarRevocar(ReleaseActualizacion r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Revocar la versión ${r.versionName}',
+        iconoTitulo: Icons.block_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Revocar es definitivo: ningún teléfono '
+              'podrá instalar esta versión, ni siquiera '
+              'con la APK ya descargada y verificada. '
+              'Úsalo solo si el binario salió defectuoso '
+              'o inseguro; la salida es publicar una '
+              'versión superior corregida.',
+              style: AppTexto.cuerpo,
+            ),
+            const SizedBox(height: AppEspacio.md),
+            DeslizarConfirmar(
+              texto: 'Desliza para revocar',
+              textoConfirmando: 'Revocando…',
+              habilitado: true,
+              onConfirmar: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _ejecutar(r, AccionRelease.revocar);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Actualizaciones de Clientes',
+                    style: AppTexto.titulo),
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded),
+                tooltip: 'Actualizar la lista',
+                onPressed: _cargando ? null : _cargar,
+              ),
+            ],
+          ),
+          const Text(
+            'Las versiones nuevas nacen en borrador desde '
+            'el pipeline. Desde aquí gobiernas la oleada: '
+            'activar por fases, pausar o revocar. Activar '
+            'una versión no sube la mínima.',
+            style: AppTexto.secundario,
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          if (_cargando && _releases == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppEspacio.md),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_error != null && _releases == null) ...[
+            Text(_error!, style: AppTexto.secundario),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _cargar,
+                child: const Text('Reintentar'),
+              ),
+            ),
+          ] else if (_releases == null || _releases!.isEmpty)
+            const Text(
+              'Aún no hay actualizaciones registradas. '
+              'Cuando el pipeline publique una versión, '
+              'aparecerá aquí en borrador.',
+              style: AppTexto.secundario,
+            )
+          else
+            for (final r in _releases!) _filaRelease(r),
+          if (_mensaje != null) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(_mensaje!, style: AppTexto.secundario),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _filaRelease(ReleaseActualizacion r) {
+    final colorEstado = r.esActiva
+        ? AppColores.verdeDe(context)
+        : r.esPausada
+            ? AppColores.ambarDe(context)
+            : r.esRevocada
+                ? AppColores.rojoDe(context)
+                : AppColores.textoSecundario(context);
+    final detalles = <String>[
+      'código ${r.versionCode}',
+      formatoTamanoRelease(r.sizeBytes),
+      if (r.createdAt != null)
+        'creada el ${formatoFechaRelease(r.createdAt)}',
+      if (r.esActiva && r.activatedAt != null)
+        'activa desde el ${formatoFechaRelease(r.activatedAt)}',
+      if (r.esPausada && r.pausedAt != null)
+        'pausada el ${formatoFechaRelease(r.pausedAt)}',
+      if (r.esRevocada && r.revokedAt != null)
+        'revocada el ${formatoFechaRelease(r.revokedAt)}',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: AppEspacio.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Clientes ${r.versionName}',
+                    style: AppTexto.cuerpo
+                        .copyWith(fontWeight: FontWeight.w700)),
+              ),
+              Text(
+                etiquetaEstadoRelease(r),
+                style: AppTexto.secundario.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: colorEstado,
+                ),
+              ),
+            ],
+          ),
+          Text(detalles.join(' · '), style: AppTexto.secundario),
+          if (r.notes != null) ...[
+            const SizedBox(height: AppEspacio.xs),
+            Text(r.notes!, style: AppTexto.secundario),
+          ],
+          if (accionesDeRelease(r.estado).isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Wrap(
+              spacing: AppEspacio.sm,
+              runSpacing: AppEspacio.xs,
+              children: [
+                for (final a in accionesDeRelease(r.estado))
+                  if (a == AccionRelease.activar)
+                    FilledButton(
+                      onPressed: _actuando
+                          ? null
+                          : () => _confirmarActivar(r),
+                      child: Text(rotuloActivarRelease(r.estado)),
+                    )
+                  else if (a == AccionRelease.pausar)
+                    OutlinedButton(
+                      onPressed: _actuando
+                          ? null
+                          : () => _confirmarPausar(r),
+                      child: const Text('Pausar'),
+                    )
+                  else
+                    TextButton(
+                      onPressed: _actuando
+                          ? null
+                          : () => _confirmarRevocar(r),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColores.rojoDe(context),
+                      ),
+                      child: const Text('Revocar'),
+                    ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
