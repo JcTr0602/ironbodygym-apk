@@ -211,4 +211,136 @@ void main() {
       expect(find.textContaining('quedará pausada'), findsNothing);
     });
   });
+
+  group('N141-05-05 · sin «Subir fase» al 100 % y sin '
+      'bajar la cohorte', () {
+    test('accionesDeRelease: la activa al 100 % no '
+        'ofrece activar', () {
+      expect(accionesDeRelease('activa', cohortPercent: 100),
+          [AccionRelease.pausar, AccionRelease.revocar]);
+      expect(accionesDeRelease('activa', cohortPercent: 25),
+          contains(AccionRelease.activar));
+    });
+
+    testWidgets('activa al 100 %: no hay botón «Subir '
+        'fase…»', (t) async {
+      final doble = _DobleRpc([
+        {
+          'ok': true,
+          'releases': [_release(estado: 'activa', cohort: 100)],
+        },
+      ]);
+      await t.pumpWidget(_envolver(
+          cargar: doble.cargar, actuar: doble.actuar));
+      await t.pumpAndSettle();
+      expect(find.text('Activa · fase 100 %'), findsOneWidget);
+      expect(find.text('Subir fase…'), findsNothing);
+      expect(find.text('Pausar'), findsOneWidget);
+      expect(find.text('Revocar'), findsOneWidget);
+    });
+
+    testWidgets('activa al 50 %: el diálogo solo ofrece '
+        'fases mayores', (t) async {
+      final doble = _DobleRpc([
+        {
+          'ok': true,
+          'releases': [_release(estado: 'activa', cohort: 50)],
+        },
+      ]);
+      await t.pumpWidget(_envolver(
+          cargar: doble.cargar, actuar: doble.actuar));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Subir fase…'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Fase actual: 50 %'),
+          findsOneWidget);
+      expect(find.text('5 %'), findsNothing);
+      expect(find.text('25 %'), findsNothing);
+      expect(find.text('50 %'), findsNothing);
+      expect(find.text('100 %'), findsOneWidget);
+    });
+
+    testWidgets('activa al 25 %: confirmar sin tocar '
+        'chips sube a la menor fase mayor (50), no '
+        'repite la vigente', (t) async {
+      final doble = _DobleRpc([
+        {
+          'ok': true,
+          'releases': [_release(estado: 'activa', cohort: 25)],
+        },
+        {
+          'ok': true,
+          'releases': [_release(estado: 'activa', cohort: 50)],
+        },
+      ]);
+      await t.pumpWidget(_envolver(
+          cargar: doble.cargar, actuar: doble.actuar));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Subir fase…'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Activar fase'));
+      await t.pumpAndSettle();
+      expect(doble.acciones, [
+        {
+          'p_id': '9ac4c84c-ed32-4835-ae4a-ae629db2cabc',
+          'p_accion': 'activar',
+          'p_cohort_percent': 50,
+        },
+      ]);
+    });
+
+    testWidgets('cohorte no estándar (10 %): se muestra '
+        'como actual y jamás se rebaja a 5 en silencio',
+        (t) async {
+      final doble = _DobleRpc([
+        {
+          'ok': true,
+          'releases': [_release(estado: 'activa', cohort: 10)],
+        },
+        {
+          'ok': true,
+          'releases': [_release(estado: 'activa', cohort: 25)],
+        },
+      ]);
+      await t.pumpWidget(_envolver(
+          cargar: doble.cargar, actuar: doble.actuar));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Subir fase…'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Fase actual: 10 %'),
+          findsOneWidget);
+      expect(find.text('5 %'), findsNothing);
+      await t.tap(find.text('Activar fase'));
+      await t.pumpAndSettle();
+      // Sin tocar chips manda la menor fase mayor: 25.
+      expect(doble.acciones.single['p_cohort_percent'], 25);
+    });
+
+    testWidgets('pausada al 25 %: reanudar en su misma '
+        'fase sigue posible (los chips solo suben)',
+        (t) async {
+      final doble = _DobleRpc([
+        {
+          'ok': true,
+          'releases': [_release(estado: 'pausada', cohort: 25)],
+        },
+        {
+          'ok': true,
+          'releases': [_release(estado: 'activa', cohort: 25)],
+        },
+      ]);
+      await t.pumpWidget(_envolver(
+          cargar: doble.cargar, actuar: doble.actuar));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Reanudar fase…'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Fase actual: 25 %'),
+          findsOneWidget);
+      expect(find.text('5 %'), findsNothing);
+      await t.tap(find.text('Activar fase'));
+      await t.pumpAndSettle();
+      expect(doble.acciones.single['p_cohort_percent'], 25);
+      expect(find.text('Activa · fase 25 %'), findsOneWidget);
+    });
+  });
 }

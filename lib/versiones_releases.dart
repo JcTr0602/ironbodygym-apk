@@ -114,13 +114,20 @@ String nombreCableAccionRelease(AccionRelease a) => switch (a) {
 /// revocar; pausada → reanudar, revocar; revocada →
 /// ninguna (es terminal). Un estado desconocido no
 /// ofrece nada: no se actúa sobre lo que no se entiende.
-List<AccionRelease> accionesDeRelease(String estado) => switch (estado) {
+/// N141-05-05: una activa al 100 % no ofrece activar —
+/// no hay fase superior y «Subir fase…» prometería una
+/// operación nula.
+List<AccionRelease> accionesDeRelease(String estado,
+        {int cohortPercent = 0}) =>
+    switch (estado) {
       'borrador' => const [AccionRelease.activar],
-      'activa' => const [
-          AccionRelease.activar,
-          AccionRelease.pausar,
-          AccionRelease.revocar,
-        ],
+      'activa' => cohortPercent >= 100
+          ? const [AccionRelease.pausar, AccionRelease.revocar]
+          : const [
+              AccionRelease.activar,
+              AccionRelease.pausar,
+              AccionRelease.revocar,
+            ],
       'pausada' => const [AccionRelease.activar, AccionRelease.revocar],
       _ => const [],
     };

@@ -620,8 +620,29 @@ class _SeccionReleasesActualizadorState
     final otraActiva = _releases
         ?.where((x) => x.esActiva && x.id != r.id && x.app == r.app)
         .firstOrNull;
-    var porcentaje = r.cohortPercent > 0 ? r.cohortPercent : 5;
-    if (!fasesReleaseSugeridas.contains(porcentaje)) porcentaje = 5;
+    // N141-05-05: el diálogo solo ofrece fases
+    // ESTRICTAMENTE MAYORES que la vigente — bajar la
+    // cohorte expulsaría de la oferta a quien aún no
+    // entró, contra lo que el propio texto del diálogo
+    // promete, y confirmar la vigente en una activa
+    // sería una operación nula. Una cohorte no estándar
+    // (p. ej. 10 %) se muestra como valor actual de solo
+    // lectura, nunca se rebaja a 5 en silencio.
+    final fasesOfrecidas = [
+      for (final f in fasesReleaseSugeridas)
+        if (f > r.cohortPercent) f,
+    ];
+    // Valor inicial: al subir fase (activa), la menor
+    // fase ofrecida; al reanudar (pausada), su propia
+    // fase — reanudar en la misma fase es la operación
+    // legítima de «Reanudar fase…» y no lleva chip: los
+    // chips solo sirven para subirla al reanudar —; al
+    // nacer (borrador), la fase de arranque de siempre.
+    var porcentaje = r.esActiva
+        ? (fasesOfrecidas.isNotEmpty
+            ? fasesOfrecidas.first
+            : r.cohortPercent)
+        : (r.cohortPercent > 0 ? r.cohortPercent : 5);
     final elegido = await showDialog<int>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -646,12 +667,24 @@ class _SeccionReleasesActualizadorState
                   'teléfonos, nunca expulsa a quien ya entró.',
                   style: AppTexto.secundario,
                 ),
+                if (r.cohortPercent > 0) ...[
+                  const SizedBox(height: AppEspacio.md),
+                  Text(
+                    r.esPausada
+                        ? 'Fase actual: ${r.cohortPercent} %. '
+                            'Si confirmas sin elegir otra '
+                            'fase, se reanuda en esa misma.'
+                        : 'Fase actual: ${r.cohortPercent} %. '
+                            'Solo se ofrecen fases mayores.',
+                    style: AppTexto.secundario,
+                  ),
+                ],
                 const SizedBox(height: AppEspacio.md),
                 Wrap(
                   spacing: AppEspacio.sm,
                   runSpacing: AppEspacio.xs,
                   children: [
-                    for (final f in fasesReleaseSugeridas)
+                    for (final f in fasesOfrecidas)
                       ChoiceChip(
                         label: Text('$f %'),
                         selected: porcentaje == f,
@@ -891,13 +924,13 @@ class _SeccionReleasesActualizadorState
             const SizedBox(height: AppEspacio.xs),
             Text(r.notes!, style: AppTexto.secundario),
           ],
-          if (accionesDeRelease(r.estado).isNotEmpty) ...[
+          if (accionesDeRelease(r.estado, cohortPercent: r.cohortPercent).isNotEmpty) ...[
             const SizedBox(height: AppEspacio.sm),
             Wrap(
               spacing: AppEspacio.sm,
               runSpacing: AppEspacio.xs,
               children: [
-                for (final a in accionesDeRelease(r.estado))
+                for (final a in accionesDeRelease(r.estado, cohortPercent: r.cohortPercent))
                   if (a == AccionRelease.activar)
                     FilledButton(
                       onPressed: _actuando
