@@ -211,6 +211,14 @@ enum DecisionTickFgs {
   /// seguir esperando al siguiente tick.
   contarSinProgreso,
 
+  /// G41 (AUD-CONFIRMACIONES A3): sin progreso porque la
+  /// única op viva está en su ventana de retención (aún no
+  /// es reclamable): seguir esperando SIN contar el tick
+  /// como sin-progreso. Sin esto, el cortacircuitos
+  /// apagaba el servicio a los ~15-20 s, justo cuando la
+  /// retención del cobro vencía y la op podía subir.
+  esperarRetencion,
+
   /// Sin progreso hasta el límite: detenerse por
   /// cortacircuitos (y avisar si quedan pendientes propios).
   detenerCortacircuitos,
@@ -225,9 +233,15 @@ DecisionTickFgs decisionTickFgs({
   required bool quedan,
   required int ticksSinProgreso,
   int maxTicksSinProgreso = 3,
+  // G41 (AUD-CONFIRMACIONES A3): la falta de progreso se
+  // debe a una op en retención por vencer (ver
+  // LocalDb.hayRetencionPorVencer): ese tick ESPERA, no
+  // falla — no alimenta el cortacircuitos.
+  bool esperandoRetencion = false,
 }) {
   if (!quedan) return DecisionTickFgs.detenerTerminado;
   if (progreso > 0) return DecisionTickFgs.seguir;
+  if (esperandoRetencion) return DecisionTickFgs.esperarRetencion;
   if (ticksSinProgreso + 1 >= maxTicksSinProgreso) {
     return DecisionTickFgs.detenerCortacircuitos;
   }
@@ -380,6 +394,13 @@ class _SyncTaskHandler extends TaskHandler {
           comprobantesDespues > 0 ||
           fotosIncDespues > 0 ||
           (res != null && (res.porSubir > 0 || res.conError > 0));
+      // G41 (AUD-CONFIRMACIONES A3): sin progreso, ¿la
+      // causa viva es una retención por vencer? (la op del
+      // cobro en su ventana de 15 s: cuenta como pendiente
+      // en el resultado del push pero aún no es reclamable).
+      // Solo se consulta la BD cuando el tick no progresó.
+      final esperandoRetencion = progreso == 0 &&
+          await LocalDb.instance.hayRetencionPorVencer();
       final decision = decisionTickFgs(
         progreso: progreso,
         // Si push() lanzó, el estado de las ops se desconoce:
@@ -388,10 +409,19 @@ class _SyncTaskHandler extends TaskHandler {
         quedan: res == null || quedanReclamables,
         ticksSinProgreso: _ticksSinProgreso,
         maxTicksSinProgreso: _maxTicksSinProgreso,
+        esperandoRetencion: esperandoRetencion,
       );
       switch (decision) {
         case DecisionTickFgs.detenerTerminado:
           await FlutterForegroundTask.stopService();
+        case DecisionTickFgs.esperarRetencion:
+          // G41 A3: la op está en su ventana de retención:
+          // el tick no cuenta como sin-progreso ni detiene
+          // el servicio. Al vencer la ventana, el siguiente
+          // tick la sube y el contador se reinicia por
+          // progreso. (El break es necesario: un case vacío
+          // caería en el cuerpo de `seguir`.)
+          break;
         case DecisionTickFgs.seguir:
           _ticksSinProgreso = 0;
           await FlutterForegroundTask.updateService(

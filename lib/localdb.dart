@@ -12978,6 +12978,31 @@ class LocalDb {
     return DateTime.fromMillisecondsSinceEpoch((m as int) * 1000);
   }
 
+  /// G41 (AUD-CONFIRMACIONES A3): ¿hay una op en su
+  /// ventana de RETENCIÓN a punto de vencer? Retención =
+  /// 'pendiente' que nunca se intentó (intentos = 0) con
+  /// `proximo_reintento` dentro de la [ventana] (la del
+  /// cobro son 15 s). Es la señal que el cortacircuitos
+  /// del FGS necesita para no contar esos ticks como
+  /// «sin progreso»: la op no está fallando, está
+  /// ESPERANDO su ventana. Un backoff (intentos > 0) no
+  /// es retención y no cuenta; la pausa del candado
+  /// (+6 h) queda fuera de la ventana por construcción.
+  Future<bool> hayRetencionPorVencer({
+    Duration ventana = const Duration(seconds: 60),
+  }) async {
+    final d = await db;
+    final ahoraEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final hastaEpoch = ahoraEpoch + ventana.inSeconds;
+    final r = await d.rawQuery(
+        "SELECT COUNT(*) c FROM ops_queue WHERE estado = 'pendiente' "
+        'AND intentos = 0 AND proximo_reintento IS NOT NULL AND '
+        "CAST(strftime('%s', proximo_reintento) AS INTEGER) > ? AND "
+        "CAST(strftime('%s', proximo_reintento) AS INTEGER) <= ?",
+        [ahoraEpoch, hastaEpoch]);
+    return ((r.first['c'] as int?) ?? 0) > 0;
+  }
+
   /// v1.3.4 Ítem 5 (Argón): incluye 'enviada' — una op enviada pero no
   /// confirmada sigue en vuelo y usando la red; las fotos no deben
   /// competir con ella (Regla de Hierro de fotos_cola). NO incluye
