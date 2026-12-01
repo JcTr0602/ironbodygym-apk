@@ -2606,16 +2606,27 @@ class _HomeScreenState extends State<HomeScreen>
   /// 1.41 (pieza 2): la frescura vive ahora en la
   /// SEGUNDA línea de la franja (con el turno), como
   /// parte de esa línea tranquila.
-  Widget _frescuraContexto() {
-    return Flexible(
-      child: Padding(
-        padding: const EdgeInsets.only(left: AppEspacio.sm),
-        child: Text(_textoActCorto(),
-            key: const ValueKey('home-act'),
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-            style: AppTexto.metadato),
-      ),
+  /// N141-03-03: junto al turno, la frescura ya NO
+  /// compite en el reparto flex — dos Flexible 1:1
+  /// topaban el turno a exactamente el 50 % del ancho y
+  /// «Turno de Gabriel hasta las 12:00» se truncaba con
+  /// espacio libre a su derecha. Ahora ocupa su
+  /// intrínseco (con su elipsis) y el turno es el único
+  /// hijo flex de la línea. La guarda de escala extrema
+  /// de la 1.36 sobrevive solo en la rama sin línea de
+  /// contexto, donde la frescura y el botón van solos en
+  /// la fila y allí sí la envuelve un Flexible.
+  /// [conTurno] manda también su aire: el padding
+  /// izquierdo solo existe con turno delante; sin turno,
+  /// la frescura abre la línea alineada con la fecha.
+  Widget _frescuraContexto({bool conTurno = false}) {
+    return Padding(
+      padding: EdgeInsets.only(left: conTurno ? AppEspacio.sm : 0),
+      child: Text(_textoActCorto(),
+          key: const ValueKey('home-act'),
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: AppTexto.metadato),
     );
   }
 
@@ -2705,7 +2716,12 @@ class _HomeScreenState extends State<HomeScreen>
                                         TextOverflow.ellipsis,
                                     style: AppTexto.metadato),
                               ),
-                            _frescuraContexto(),
+                            // N141-03-03: fuera del reparto
+                            // flex — su intrínseco junto al
+                            // turno, único hijo flex.
+                            _frescuraContexto(
+                                conTurno:
+                                    partesContexto.turno.isNotEmpty),
                           ],
                         ),
                       ],
@@ -2714,7 +2730,13 @@ class _HomeScreenState extends State<HomeScreen>
                 )
               else ...[
                 const Spacer(),
-                _frescuraContexto(),
+                // 1.36 (marco 200 %): sin línea de
+                // contexto, la frescura y el botón van
+                // solos en la fila — aquí el Flexible de
+                // la guarda de escala extrema se conserva
+                // (N141-03-03 solo la saca del reparto
+                // junto al turno).
+                Flexible(child: _frescuraContexto()),
               ],
               IconButton(
                 key: const ValueKey('mostrador-personalizar'),

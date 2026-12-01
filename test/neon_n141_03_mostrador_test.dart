@@ -17,7 +17,10 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/home.dart'
     show filasRecogidasPanel, tidsSinAplicarFueraDeRoster;
 
@@ -103,6 +106,107 @@ void main() {
       expect(guarda, isNot(contains('sinAplicarCup > 0.01')),
           reason: 'el término parcial viejo dejaba fuera '
               'enManoCup/enManoUsd');
+    });
+  });
+
+  group('N141-03-03 · la frescura fuera del reparto flex', () {
+    test('contrato de fuente: el turno es el único hijo '
+        'flex de la segunda línea', () {
+      final home = File('lib/ui/home.dart').readAsStringSync();
+      expect(home,
+          contains('Widget _frescuraContexto({bool conTurno = false})'));
+      expect(
+          home,
+          contains('_frescuraContexto(\n'
+              '                                conTurno:'),
+          reason: 'junto al turno, la frescura se monta '
+              'sin Flexible y con su aire condicionado');
+      expect(home, contains('Flexible(child: _frescuraContexto())'),
+          reason: 'la guarda de escala extrema de la '
+              '1.36 sobrevive en la rama sin línea de '
+              'contexto');
+      final i = home.indexOf('Widget _frescuraContexto({bool');
+      final cuerpo = home.substring(i, home.indexOf('\n  }', i));
+      expect(cuerpo, isNot(contains('Flexible(')),
+          reason: 'la frescura ya no nace envuelta en '
+              'Flexible: no compite 1:1 con el turno');
+      expect(cuerpo,
+          contains("left: conTurno ? AppEspacio.sm : 0"),
+          reason: 'sin turno delante, la frescura no '
+              'arrastra el desplazamiento de AppEspacio.sm');
+    });
+
+    // Réplica fiel de la estructura NUEVA de la segunda
+    // línea (mismo método que la adjudicación: estilos
+    // reales de la casa; la fuente del arnés dibuja cada
+    // glifo a ~fontSize dp, así que lo que se mide es el
+    // mecanismo, no las anchuras de campo).
+    testWidgets('el turno ya no topa al 50 %: con la '
+        'frescura a su intrínseco, la frase cabe', (t) async {
+      const turno = 'Turno de Gabriel hasta las 12:00';
+      await t.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 732,
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(turno,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTexto.metadato),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(left: AppEspacio.sm),
+                  child: Text('act. 14:43',
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTexto.metadato),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ));
+      final parrafo =
+          t.renderObject<RenderParagraph>(find.text(turno));
+      expect(parrafo.size.width, greaterThan(366),
+          reason: 'con el reparto 1:1 el turno topaba a '
+              '366 (el 50 % de 732) y se truncaba sobrando '
+              'espacio');
+      expect(parrafo.didExceedMaxLines, isFalse,
+          reason: 'la frase del turno cabe entera junto a '
+              'la frescura');
+    });
+
+    testWidgets('sin turno, la frescura abre alineada '
+        'con la fecha (sin el desplazamiento de 8 dp)',
+        (t) async {
+      await t.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('sábado 14 de noviembre',
+                  style: AppTexto.secundario),
+              Row(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(left: 0),
+                    child: Text('act. 14:43',
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTexto.metadato),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ));
+      expect(t.getTopLeft(find.text('act. 14:43')).dx,
+          t.getTopLeft(find.text('sábado 14 de noviembre')).dx);
     });
   });
 }
