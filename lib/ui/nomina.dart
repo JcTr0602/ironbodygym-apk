@@ -66,8 +66,10 @@ class _NominaScreenState extends State<NominaScreen> {
   int _clientesPagados = 0;
   // 1.41 (G41): el mes SELECCIONADO en el selector de la
   // cabecera ('YYYY-MM'); vacío = el mes en curso. Un mes
-  // pasado se consulta en SOLO LECTURA (sus cifras son las
-  // congeladas de cada liquidación, como manda la foto).
+  // pasado CERRADO se consulta en solo lectura (sus
+  // cifras son las congeladas de cada liquidación, como
+  // manda la foto); un mes pasado aún abierto sigue
+  // operable (N141-01-01, ver _soloLectura).
   String _prefSel = '';
   // 1.41 (G41): solicitudes de adelanto pendientes de
   // resolver (solo dueño): alimentan el banner condicional
@@ -101,13 +103,36 @@ class _NominaScreenState extends State<NominaScreen> {
       ? _prefCargado
       : hoyHabanaIso().substring(0, 7);
 
-  /// 1.41 (G41): ¿el mes cargado es el mes en curso? Un mes
-  /// pasado se pinta en solo lectura: sin liquidar, sin
-  /// registrar/anular adelantos y sin tocar bonos — la
-  /// consulta de un mes cerrado no reescribe su historia.
+  /// 1.41 (G41): ¿el mes cargado es el mes en curso?
   bool get _esMesActual =>
       _prefVigente == hoyHabanaIso().substring(0, 7);
-  bool get _soloLectura => !_esMesActual;
+
+  bool get _esMesPasado =>
+      _prefVigente.compareTo(hoyHabanaIso().substring(0, 7)) < 0;
+
+  /// ¿Están liquidados TODOS los entrenadores en el mes
+  /// cargado? El mapa de liquidadas de la foto trae a
+  /// todas las personas, no solo a las visibles en esta
+  /// sesión.
+  bool get _todasLiquidadas {
+    if (_nominaLiquidadaMes.isEmpty) return false;
+    return _nominaLiquidadaMes.values.every((v) => v == true);
+  }
+
+  /// 1.41 (G41) + N141-01-01 (Neon, confirmado): un mes
+  /// pasado se pinta en solo lectura SOLO si su historia
+  /// ya está cerrada — todos los entrenadores liquidados
+  /// o el mes marcado cerrado en el Cierre guiado. Un mes
+  /// pasado AÚN ABIERTO (sin liquidar, o liquidado a
+  /// medias) sigue operable: el Cierre guiado manda a
+  /// esta pantalla con «Ir a liquidar» sobre el mes del
+  /// cierre, y una liquidación vencida no puede quedar
+  /// sin ninguna vía en la app tras la medianoche del
+  /// día 1. La consulta de un mes cerrado, eso sí, no
+  /// reescribe su historia.
+  bool get _soloLectura =>
+      !_esMesActual &&
+      (!_esMesPasado || _todasLiquidadas || _mesMarcadoCerrado);
   // v1.3.9: lista de bonos por entrenador [{id, entrenador, monto, nota}]
   List<Map<String, dynamic>> _bonos = [];
   double _tarifa = 150;
@@ -123,6 +148,11 @@ class _NominaScreenState extends State<NominaScreen> {
   Map<String, MesLibroAdelantos> _libroMes = {};
   Map<String, List<Map<String, dynamic>>> _eventosAdelantos = {};
   Map<String, bool> _nominaLiquidadaMes = {};
+  // N141-01-01: el mes cargado está marcado cerrado en
+  // el Cierre guiado (su constancia `cerradoEn` en la
+  // meta `cierre_mes_<pref>`): alimenta el solo lectura
+  // aunque la foto de liquidadas no haya bajado aún.
+  bool _mesMarcadoCerrado = false;
   // 1.39 (G-A-26): de las liquidadas, cuáles SOLO constan
   // por la op aún en cola de este teléfono (sin espejo ni
   // op aplicada): su chip se rotula «Marcada como pagada ·
@@ -302,6 +332,10 @@ class _NominaScreenState extends State<NominaScreen> {
           ? cierre_logica.prefMesAnterior()
           : pref;
       ({int verificados, int total})? cierreProgreso;
+      // N141-01-01: si el mes del cierre ES el cargado (un
+      // mes pasado), su constancia de cierre alimenta el
+      // solo lectura de la pantalla.
+      var mesMarcadoCerrado = false;
       try {
         final estadoCierre =
             await cierre_logica.evaluarCierreMes(prefCierre);
@@ -309,6 +343,10 @@ class _NominaScreenState extends State<NominaScreen> {
           verificados: estadoCierre.verificados,
           total: estadoCierre.pasos.length,
         );
+        if (prefCierre == pref) {
+          mesMarcadoCerrado = estadoCierre.cerradoEn != null ||
+              estadoCierre.constanciaInvalida;
+        }
       } catch (_) {}
       // #7 (Argón nómina): el doble chequeo era redundante.
       // (M2-A A4) y si una carga más nueva ya arrancó, esta
@@ -320,6 +358,7 @@ class _NominaScreenState extends State<NominaScreen> {
         _libroMes = foto.libroMes;
         _eventosAdelantos = foto.eventosPorEnt;
         _nominaLiquidadaMes = foto.liquidadas;
+        _mesMarcadoCerrado = mesMarcadoCerrado;
         _nominaPendienteSyncMes = pendientesSync;
         _fotosLiquidadas = fotosLiq;
         _confirmacionMes = foto.confirmaciones;
@@ -660,9 +699,9 @@ class _NominaScreenState extends State<NominaScreen> {
     if (!AuthService().isOwner) return;
     // N-7 (1.22): guarda anti-doble toque (no la tenía).
     if (_operando) return;
-    // 1.41 (G41): en un mes pasado (solo lectura) tampoco
-    // se eliminan bonos (el botón ya nace deshabilitado;
-    // esto cubre cualquier otra vía).
+    // 1.41 (G41): en un mes pasado cerrado (solo lectura)
+    // tampoco se eliminan bonos (el botón ya nace
+    // deshabilitado; esto cubre cualquier otra vía).
     if (_soloLectura) return;
     // N-6 (1.22): tampoco se eliminan bonos de un mes ya
     // liquidado (misma foto que no se debe reescribir).
@@ -755,8 +794,8 @@ class _NominaScreenState extends State<NominaScreen> {
   /// suelta: selector de mes a la izquierda y, a la
   /// derecha, la foto conjunta (solo dueño) y el refresco,
   /// siempre en el mismo sitio (FR-08/FR-15). Cambiar de
-  /// mes recarga la foto de ESE mes; un mes pasado queda
-  /// en solo lectura.
+  /// mes recarga la foto de ESE mes; un mes pasado
+  /// cerrado queda en solo lectura (N141-01-01).
   Widget _cabeceraMes(BuildContext context) {
     final esDueno = AuthService().isOwner;
     return Row(

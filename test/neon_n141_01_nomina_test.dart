@@ -1,0 +1,162 @@
+/// Correcciones del pase Neon N141-01 (Gestión 1.41),
+/// adjudicación ADJ_N141-01: 7/7 hallazgos CONFIRMADOS.
+///
+/// N141-01-01 (BLOQUEANTE): el Cierre guiado manda a la
+/// Nómina del mes del cierre con «Ir a liquidar», pero la
+/// pantalla pintaba TODO mes pasado en solo lectura por
+/// puro calendario y escondía el botón «Liquidar nómina»:
+/// un mes que cruzaba el día 1 sin liquidar (o liquidado
+/// a medias) quedaba sin ninguna vía de liquidación en
+/// la app. La regla nueva: solo lectura solo si el mes
+/// pasado está cerrado de verdad (todos liquidados o
+/// marcado cerrado en el Cierre guiado).
+library;
+
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/tiempo.dart';
+import 'package:ironbody_gym/ui/nomina.dart';
+
+import 'jornada_ayudas.dart';
+
+const _tidDuany = 969869611;
+const _tidGabriel = 1403501391;
+
+/// El mes anterior al en curso (el que el Cierre guiado
+/// estaría cerrando hoy).
+String _prefAnterior() {
+  final hoy = hoyHabanaIso();
+  final d = DateTime(
+      int.parse(hoy.substring(0, 4)), int.parse(hoy.substring(5, 7)) - 1);
+  return '${d.year}-${d.month.toString().padLeft(2, '0')}';
+}
+
+void _viewportAlto(WidgetTester tester) {
+  tester.view.physicalSize = const Size(420, 2600);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+}
+
+Future<void> _semillaBase(WidgetTester tester, String pref) async {
+  await tester.runAsync(() async {
+    await LocalDb.instance.setMeta(
+        'usuarios_apk',
+        jsonEncode([
+          {
+            'id': 'duany',
+            'username': 'duany',
+            'nombre': 'Duany',
+            'telegram_id': _tidDuany,
+          },
+          {
+            'id': 'gabriel',
+            'username': 'gabriel',
+            'nombre': 'Gabriel',
+            'telegram_id': _tidGabriel,
+          },
+        ]));
+    await LocalDb.instance.upsertMirror('pagos', 501, {
+      'id': 501,
+      'cliente_id': 31,
+      'fecha': '$pref-15',
+      'monto': 2000,
+      'metodo': 'efectivo',
+      'telegram_user_id': _tidGabriel,
+      'registrado_por': 'Gabriel',
+      'periodo': 'mensual',
+    }, 1);
+  });
+}
+
+Future<void> _semillaLiquidada(
+    WidgetTester tester, String pref, String ent, int tid) async {
+  await tester.runAsync(() async {
+    await LocalDb.instance.upsertMirrorTexto(
+        'nomina_liquidada', '$pref|$ent', {
+      'id': '$pref|$ent',
+      'mes': pref,
+      'entrenador': ent,
+      'entrenador_telegram_id': tid,
+    }, 10);
+  });
+}
+
+Future<void> _montarNominaMes(WidgetTester tester, String pref) async {
+  _viewportAlto(tester);
+  await tester.pumpWidget(
+      MaterialApp(home: NominaScreen(mesInicial: pref)));
+  await jornadaDrenar(tester, vueltas: 14);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await jornadaSetUpAll();
+    await jornadaCargarRoboto();
+  });
+
+  testWidgets(
+      'N141-01-01a · mes pasado ABIERTO: «Liquidar nómina» '
+      'vive en las dos tarjetas', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    final pref = _prefAnterior();
+    await _semillaBase(tester, pref);
+    await _montarNominaMes(tester, pref);
+    await jornadaEsperar(tester, find.text('Liquidar nómina'));
+    expect(find.text('Liquidar nómina'), findsNWidgets(2));
+  });
+
+  testWidgets(
+      'N141-01-01b · mes pasado liquidado a MEDIAS: el '
+      'botón vive solo en la tarjeta sin liquidar',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    final pref = _prefAnterior();
+    await _semillaBase(tester, pref);
+    await _semillaLiquidada(tester, pref, 'gabriel', _tidGabriel);
+    await _montarNominaMes(tester, pref);
+    await jornadaEsperar(tester, find.text('Liquidar nómina'));
+    expect(find.text('Liquidar nómina'), findsOneWidget);
+  });
+
+  testWidgets(
+      'N141-01-01c · mes pasado TODO liquidado: sin botón '
+      'y pie «Mes liquidado · solo lectura»', (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    final pref = _prefAnterior();
+    await _semillaBase(tester, pref);
+    await _semillaLiquidada(tester, pref, 'duany', _tidDuany);
+    await _semillaLiquidada(tester, pref, 'gabriel', _tidGabriel);
+    await _montarNominaMes(tester, pref);
+    await jornadaEsperar(
+        tester, find.textContaining('Mes liquidado'));
+    expect(find.text('Liquidar nómina'), findsNothing);
+    expect(find.textContaining('Mes liquidado · solo lectura'),
+        findsOneWidget);
+  });
+
+  testWidgets(
+      'N141-01-01d · mes pasado MARCADO CERRADO en el '
+      'Cierre guiado (sin liquidar): sin botón',
+      (tester) async {
+    await jornadaPreparar(tester);
+    await jornadaSesionDueno(tester);
+    final pref = _prefAnterior();
+    await _semillaBase(tester, pref);
+    await tester.runAsync(() async {
+      await LocalDb.instance.setMeta(
+          'cierre_mes_$pref',
+          jsonEncode({'cerradoEn': '${hoyHabanaIso()}T00:05:00.000'}));
+    });
+    await _montarNominaMes(tester, pref);
+    await jornadaEsperar(tester, find.textContaining('NETO TOTAL'));
+    expect(find.text('Liquidar nómina'), findsNothing);
+  });
+}
