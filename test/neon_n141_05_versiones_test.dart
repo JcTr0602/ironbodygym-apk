@@ -177,4 +177,38 @@ void main() {
       expect(find.text('Activa · fase 5 %'), findsOneWidget);
     });
   });
+
+  group('N141-05-04 · la sección solo gobierna Clientes', () {
+    testWidgets('una release de otra app no se lista ni '
+        'provoca el aviso «quedará pausada»', (t) async {
+      final doble = _DobleRpc([
+        {
+          'ok': true,
+          'releases': [
+            _release(
+              id: 'aaaaaaa1-0000-0000-0000-000000000001',
+              app: 'gestion',
+              version: '9.9.9',
+              estado: 'activa',
+              cohort: 50,
+            ),
+            _release(),
+          ],
+        },
+      ]);
+      await t.pumpWidget(_envolver(
+          cargar: doble.cargar, actuar: doble.actuar));
+      await t.pumpAndSettle();
+      // La fila ajena no aparece (sin el filtro saldría
+      // rotulada «Clientes 9.9.9», que es otra app).
+      expect(find.text('Clientes 9.9.9'), findsNothing);
+      expect(find.text('Clientes 1.0.0'), findsOneWidget);
+      // Y activar la de Clientes no anuncia la pausa de
+      // una activa que el servidor no pausaría (es de
+      // otra app).
+      await t.tap(find.text('Activar fase…'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('quedará pausada'), findsNothing);
+    });
+  });
 }

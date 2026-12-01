@@ -543,7 +543,14 @@ class _SeccionReleasesActualizadorState
         if (codigo != null) {
           _error = mensajeErrorRelease(codigo);
         } else {
-          _releases = releasesDeRespuesta(res);
+          // N141-05-04: admin_releases_listar devuelve las
+          // releases de TODAS las apps y esta sección solo
+          // gobierna la de Clientes (su rótulo, su flota y
+          // su estimación son de Clientes): el filtro vive
+          // aquí, al cargar.
+          _releases = releasesDeRespuesta(res)
+              .where((r) => r.app == 'clientes')
+              .toList();
         }
       });
     } catch (e) {
@@ -607,8 +614,11 @@ class _SeccionReleasesActualizadorState
   }
 
   Future<void> _confirmarActivar(ReleaseActualizacion r) async {
+    // N141-05-04 (defensa en profundidad): el servidor
+    // solo pausa la activa de la MISMA app; el aviso
+    // «quedará pausada» compara también la app de la fila.
     final otraActiva = _releases
-        ?.where((x) => x.esActiva && x.id != r.id)
+        ?.where((x) => x.esActiva && x.id != r.id && x.app == r.app)
         .firstOrNull;
     var porcentaje = r.cohortPercent > 0 ? r.cohortPercent : 5;
     if (!fasesReleaseSugeridas.contains(porcentaje)) porcentaje = 5;
