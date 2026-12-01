@@ -49,9 +49,12 @@ void main() {
     )));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    // La de Plus (2) vive; las de cero verificado, fuera.
+    // 1.42 (INV-INICIO · C6): el renglón de Plus ya NO vive
+    // en Por Decidir — su aviso vive solo en la tarjeta
+    // «Invitados · App Plus» de Inicio; su conteo (2) sigue
+    // sumando al titular. Las de cero verificado, fuera.
     expect(find.text('Reportes App Plus por confirmar'),
-        findsOneWidget);
+        findsNothing);
     expect(find.text('Vales de premio por aprobar'), findsNothing);
     expect(find.text('Reportes de Comunidad'), findsNothing);
     expect(find.text('Solicitudes de inscripción'), findsNothing);

@@ -16,6 +16,7 @@ import '../bloque3.dart';
 import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart';
+import '../invitados.dart';
 import '../plus_reportes.dart';
 import '../nomina_calc.dart';
 import '../nomina_precalc.dart';
@@ -71,8 +72,11 @@ import 'pilar_clientes.dart';
 import 'pilar_negocio.dart';
 import 'pilar_tienda.dart';
 import 'primitivas.dart';
+import 'invitados.dart';
 import 'por_decidir.dart';
 import 'recogida.dart';
+import 'reportes_plus.dart';
+import 'tarjeta_invitados_plus.dart';
 import 'salud_sync_screen.dart';
 import 'hub_turnos.dart';
 import 'indice_secciones.dart';
@@ -346,6 +350,16 @@ class _HomeScreenState extends State<HomeScreen>
   // señal, como las filas del Panel.
   SenalAtencion _atencion = const SenalAtencion();
   int _atencionGen = 0;
+  // 1.42 (INV-INICIO-G142): la foto de la tarjeta
+  // «Invitados · App Plus» — la compone el MISMO segundo
+  // pase que la señal de atención (_cargarAtencionDueno),
+  // con la MISMA llamada a pendientes(): una sola fuente
+  // por pase para la barra, la tarjeta y el titular de
+  // Por Decidir (C2). Null hasta el primer pase: la
+  // tarjeta no se pinta antes de saber (ni un cero
+  // inventado ni un «todo en orden» sin verificar).
+  FotoInvitadosInicio? _fotoInvitados;
+  List<ReportePlus>? _reportesPendientesFoto;
   // 1.29 (Oleada 5, FB-12): buzón del dueño — reservas,
   // adelantos y rellenos por responder, contados en
   // segundo pase SOLO con datos locales (ver
@@ -1781,11 +1795,57 @@ class _HomeScreenState extends State<HomeScreen>
     // nunca).
     var reportes = _atencion.reportesPlus;
     var reportesSinVerificar = _atencion.reportesSinVerificar;
+    // 1.42 (INV-INICIO): la lista de pendientes de ESTE pase
+    // es la única fuente de reportes de la portada — la
+    // señal de la barra y la tarjeta salen de ella (C2).
+    List<ReportePlus>? pendientes = _reportesPendientesFoto;
+    var pendientesSinVerificar = false;
     try {
-      reportes = (await PlusReportesService().pendientes()).length;
+      pendientes = await PlusReportesService().pendientes();
+      reportes = pendientes.length;
       reportesSinVerificar = false;
     } catch (_) {
       reportesSinVerificar = true;
+      pendientesSinVerificar = true;
+    }
+    // 1.42 (INV-INICIO): el bloque resumen de la tarjeta,
+    // por su propia fuente (C1/C2: degrada solo, sin
+    // contaminar los reportes). Sin lectura buena y sin
+    // foto previa, la caché offline sostiene SOLO este
+    // bloque y solo si trae resumen (la caché no guarda
+    // cifra de reportes: ese bloque queda «sin verificar»).
+    InvitadosConteos? resumen = _fotoInvitados?.resumen;
+    var resumenDeFoto = _fotoInvitados?.resumenDeFoto ?? false;
+    var resumenSinVerificar = false;
+    try {
+      final r = await InvitadosService().resumen();
+      if (r != null) {
+        resumen = r;
+        resumenDeFoto = false;
+      } else if (resumen == null) {
+        resumenSinVerificar = true;
+      }
+    } catch (_) {
+      resumenSinVerificar = true;
+    }
+    if (resumen == null) {
+      try {
+        final cache = await InvitadosService().leerCacheInvitados();
+        if (cache?.resumen != null) {
+          resumen = cache!.resumen;
+          resumenDeFoto = true;
+          resumenSinVerificar = true;
+        }
+      } catch (_) {}
+    }
+    // 1.42 (INV-INICIO · F21): los vencidos de la línea
+    // plegada, también por su fuente.
+    List<ReportePlus>? vencidos = _fotoInvitados?.vencidos;
+    var vencidosSinVerificar = false;
+    try {
+      vencidos = await PlusReportesService().vencidos();
+    } catch (_) {
+      vencidosSinVerificar = true;
     }
     if (!mounted || gen != _atencionGen) return;
     setState(() {
@@ -1793,7 +1853,35 @@ class _HomeScreenState extends State<HomeScreen>
         reportesPlus: reportes,
         reportesSinVerificar: reportesSinVerificar,
       );
+      _reportesPendientesFoto = pendientes;
+      _fotoInvitados = FotoInvitadosInicio(
+        resumen: resumen,
+        resumenDeFoto: resumenDeFoto,
+        resumenSinVerificar: resumenSinVerificar,
+        pendientes: pendientes,
+        pendientesSinVerificar: pendientesSinVerificar,
+        vencidos: vencidos,
+        vencidosSinVerificar: vencidosSinVerificar,
+      );
     });
+  }
+
+  /// 1.42 (INV-INICIO): la tarjeta «Invitados · App Plus»
+  /// del Mostrador del dueño (3.ª posición, §3). Cada cifra
+  /// abre la lista en su filtro (F22: `filtroInicial`, que
+  /// existía sin llamadores) y los reportes abren la
+  /// bandeja; la navegación va por [_ir], así que al
+  /// volver la portada recarga y la tarjeta se refresca
+  /// sola (C3).
+  Widget _tarjetaInvitadosInicio() {
+    return TarjetaInvitadosPlus(
+      foto: _fotoInvitados!,
+      ahora: ahoraHabana(),
+      onAbrirLista: (filtro) =>
+          _ir(InvitadosScreen(filtroInicial: filtro)),
+      onAbrirReportes: () => _ir(const ReportesPlusScreen()),
+      onReintentar: () => unawaited(_cargarAtencionDueno()),
+    );
   }
 
   /// SL-3 (G01-2): el aviso «sin verificar» de la atención
@@ -3044,6 +3132,13 @@ class _HomeScreenState extends State<HomeScreen>
         // deja los 12 dp muertos que dejaba el Padding
         // incondicional.
         accionVisible: _hayAlgoEnBloqueAccion,
+        // 1.42 (INV-INICIO · §3): la tarjeta «Invitados ·
+        // App Plus» en 3.ª posición — tras la Acción y
+        // antes de las Puertas, visible sin bajar en un
+        // día normal. Solo existe tras el primer pase del
+        // dueño (sin foto no se pinta nada inventado).
+        invitados:
+            _fotoInvitados == null ? null : _tarjetaInvitadosInicio(),
         // E3-G (G-A): la rejilla de puertas del dueño.
         puertas: _rejillaPuertas(esDueno: true),
         onPersonalizar: _personalizarEstacion,
@@ -5427,8 +5522,12 @@ class _VistaHoyDueno extends StatelessWidget {
   // sigue montada e invisible dentro: es quien reporta
   // cuando aparece algo).
   final bool accionVisible;
+  // 1.42 (INV-INICIO · §3): la tarjeta «Invitados · App
+  // Plus», tercera en la pila. Null hasta que el segundo
+  // pase del dueño trae su primera foto.
+  final Widget? invitados;
   // E3-G (G-A): la rejilla de puertas, siempre
-  // visible en tercera posición. No la gobierna
+  // visible cerrando la pila. No la gobierna
   // ningún bloque: es puerta permanente, como el
   // cierre.
   final Widget puertas;
@@ -5446,6 +5545,7 @@ class _VistaHoyDueno extends StatelessWidget {
     required this.dinero,
     required this.accion,
     required this.accionVisible,
+    required this.invitados,
     required this.puertas,
     required this.onPersonalizar,
     required this.porDecidirTiene,
@@ -5511,13 +5611,28 @@ class _VistaHoyDueno extends StatelessWidget {
           ),
         ),
       ),
-      // E3-G (G-A): la rejilla de puertas, tercera —
+      // 1.42 (INV-INICIO · §3): la tarjeta «Invitados ·
+      // App Plus», tercera — entre la Acción y las
+      // Puertas, visible sin bajar en un día normal.
+      if (invitados != null)
+        KeyedSubtree(
+          key: const ValueKey('hoy-invitados'),
+          child: ItemCascada(
+            indice: 2,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: invitados!,
+            ),
+          ),
+        ),
+      // E3-G (G-A): la rejilla de puertas cierra la pila —
       // visible sin bajar en un día normal, con cada
       // destino una sola vez.
       KeyedSubtree(
         key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
-          indice: 2,
+          indice: 3,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
