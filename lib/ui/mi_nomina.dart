@@ -573,15 +573,42 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   bool get _puedeVerConteo =>
       AuthService().isOwner || PermisosEntrenador().canVerCifras;
 
+  /// N141-01-03 (Neon, ALTO confirmado): la tarifa
+  /// CONGELADA en la foto de liquidación — la tupla de
+  /// importes SÍ la trae (`tarifa_por_cliente`); la
+  /// pantalla cargaba la viva y nunca usaba esta.
+  int? get _tarifaFoto => _impFotoMes?.tarifa?.round();
+
+  /// El conteo que la base de la foto implica (al
+  /// liquidar, base = conteo × tarifa): sin él no se
+  /// puede componer un desglose «N × tarifa» con cifras
+  /// congeladas.
+  int? get _conteoFoto {
+    final imp = _impFotoMes;
+    final b = imp?.base;
+    final t = imp?.tarifa;
+    if (b == null || t == null || t <= 0) return null;
+    return (b / t).round();
+  }
+
   String get _recibo => textoReciboNomina(
         pref: _pref,
-        clientesPagados: _clientesPagados,
-        tarifa: _tarifa,
+        // N141-01-03 (misma familia): con foto de
+        // liquidación, el recibo se compone con las
+        // cifras CONGELADAS (base tal cual, y bonos /
+        // adelantos / deuda de la foto), como la tarjeta:
+        // con el conteo y la tarifa vivos, el texto que
+        // el entrenador reenvía contradecía su propia
+        // tarjeta del mes liquidado.
+        clientesPagados: _conteoFoto ?? _clientesPagados,
+        tarifa: _tarifaFoto ?? _tarifa,
+        baseFoto: _impFotoMes?.base,
         dosis: _dosis,
         comision: _comisionVista,
-        bonos: _bonosMes,
-        adelantosMes: _adelantosMes,
-        deudaEntrante: _deudaEntrante,
+        bonos: _impFotoMes?.bonos ?? _bonosMes,
+        adelantosMes: _impFotoMes?.adelantos ?? _adelantosMes,
+        deudaEntrante:
+            _impFotoMes?.deudaEntrante ?? _deudaEntrante,
         mostrarConteo: _puedeVerConteo,
         sello: kSelloVistaPreviaNomina,
         syncTexto: _syncTexto,
@@ -1002,9 +1029,25 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
                           // de cifras, el conteo global no
                           // se muestra (solo el monto base
                           // propio).
-                          _puedeVerConteo
+                          // N141-01-03 (Neon, ALTO
+                          // confirmado): con foto de
+                          // liquidación, la explicación usa
+                          // las cifras DE LA FOTO (su tarifa
+                          // y el conteo que su base
+                          // implica), como la fila «Base»
+                          // de encima — con el conteo y la
+                          // tarifa vivos, la explicación
+                          // recalculaba a la tarifa de hoy
+                          // el mes ya pagado a la antigua.
+                          // Sin tarifa en la foto no hay
+                          // desglose congelado que
+                          // explicar: queda el monto.
+                          _puedeVerConteo &&
+                                  (_impFotoMes == null ||
+                                      _conteoFoto != null)
                               ? textoBaseNominaExplicada(
-                                  _clientesPagados, _tarifa)
+                                  _conteoFoto ?? _clientesPagados,
+                                  _tarifaFoto ?? _tarifa)
                               : 'Tu base este mes: '
                                   '${fmtMonto(_base)} CUP.',
                           style: AppTexto.cuerpo,
@@ -1581,8 +1624,14 @@ String textoReciboNomina({
   // no se pudo leer — adelantos/deuda no existen como dato
   // (los 0 del llamador son fingidos) y el neto es PARCIAL.
   bool libroFallo = false,
+  // N141-01-03: la base CONGELADA de la foto de
+  // liquidación: si viene, manda sobre conteo × tarifa
+  // (el llamador pasa conteo/tarifa de la foto cuando la
+  // foto los trae; el desglose impreso solo se compone
+  // si cuadra con esta base).
+  double? baseFoto,
 }) {
-  final base = clientesPagados * tarifa.toDouble();
+  final base = baseFoto ?? clientesPagados * tarifa.toDouble();
   // Con el libro fallido no se resta lo que no se leyó: el
   // neto parcial es base + comisión + bonos, como en la
   // tarjeta (cuyos getters también caen a 0 sin libro).
@@ -1598,7 +1647,13 @@ String textoReciboNomina({
   b.writeln('Mes: $pref');
   // #1 (Argón nómina): sin permiso de cifras, la base va sin el
   // conteo global.
-  if (mostrarConteo) {
+  // N141-01-03: con base de foto, el desglose «N × tarifa»
+  // solo se imprime si cuadra con la base congelada — si
+  // la foto no trae tarifa, no se inventa un desglose con
+  // cifras vivas contra la base congelada.
+  final desgloseCuadra = baseFoto == null ||
+      (clientesPagados * tarifa.toDouble() - baseFoto).abs() < 0.01;
+  if (mostrarConteo && desgloseCuadra) {
     b.writeln(
         'Base: $clientesPagados clientes × $tarifa = ${fmtMonto(base)} CUP');
   } else {
