@@ -64,6 +64,14 @@ class _NominaScreenState extends State<NominaScreen> {
   // dinero de esta pantalla (bono, tarifa) contra doble toque.
   bool _operando = false;
   int _clientesPagados = 0;
+  // 1.41 (G41): cobertura del mes cargado (clientes con el
+  // mes pagado según su pagado_hasta vigente, sin Cuentas a
+  // la Casa): la línea secundaria de la banda, junto a la
+  // base, para que no se confundan (la base cuenta pagos
+  // FECHADOS en el mes; esta cuenta cobertura). null si la
+  // lectura falló — la línea no nace, nunca un número
+  // inventado. Solo información: no alimenta ningún cálculo.
+  int? _conMesPagado;
   // 1.41 (G41): el mes SELECCIONADO en el selector de la
   // cabecera ('YYYY-MM'); vacío = el mes en curso. Un mes
   // pasado CERRADO se consulta en solo lectura (sus
@@ -325,6 +333,19 @@ class _NominaScreenState extends State<NominaScreen> {
               .length;
         } catch (_) {}
       }
+      // 1.41 (G41): la cobertura del mes cargado para la
+      // línea secundaria de la banda («Con el mes pagado»),
+      // desde el snapshot vigente del espejo de clientes.
+      // Un fallo de lectura deja la línea sin nacer — nunca
+      // un número inventado (mismo patrón que el banner de
+      // solicitudes de arriba).
+      int? conMesPagado;
+      try {
+        final filasClientes =
+            await LocalDb.instance.allMirror('clientes');
+        conMesPagado =
+            NominaCalc.conteoConMesPagado(filasClientes, pref);
+      } catch (_) {}
       // La puerta del cierre apunta al mes que se estaría
       // cerrando: el seleccionado si es pasado; si se está
       // en el mes en curso, el anterior (el cerrable).
@@ -363,6 +384,7 @@ class _NominaScreenState extends State<NominaScreen> {
         _fotosLiquidadas = fotosLiq;
         _confirmacionMes = foto.confirmaciones;
         _clientesPagados = clientesPagados;
+        _conMesPagado = conMesPagado;
         _bonos = bonos;
         _tarifa = foto.tarifa.toDouble();
         _solicitudesPendientes = solicitudesPendientes;
@@ -1004,6 +1026,22 @@ class _NominaScreenState extends State<NominaScreen> {
               ],
             ),
           ),
+          // 1.41 (G41): la cobertura junto a la base, en
+          // secundario y en el mismo bloque, para que no se
+          // confundan: la base cuenta pagos FECHADOS en el
+          // mes; esta línea, clientes CON EL MES PAGADO
+          // según su pagado_hasta vigente (sin Cuentas a la
+          // Casa). Solo información — no alimenta ningún
+          // cálculo de dinero. Si la lectura falló
+          // (_conMesPagado null), la línea no nace.
+          if (_conMesPagado != null) ...[
+            const SizedBox(height: AppEspacio.xs),
+            Text(
+              'Con el mes pagado: $_conMesPagado',
+              style: AppTexto.etiqueta.copyWith(
+                  color: AppColores.textoSobreOscuroSuave),
+            ),
+          ],
           const SizedBox(height: AppEspacio.sm),
           Text(
             pie,
