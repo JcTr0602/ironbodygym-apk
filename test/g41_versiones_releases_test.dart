@@ -96,19 +96,18 @@ void main() {
       expect(releasesDeRespuesta({'ok': true}), isEmpty);
     });
 
-    test('releaseDeRespuestaAccion y versionPausadaPrevia', () {
+    test('versionPausadaPrevia', () {
+      // N141-05-02: releaseDeRespuestaAccion se retiró —
+      // era un helper sin llamadores en lib/ (la tarjeta
+      // depende de la recarga, que ahora avisa si falla).
       final res = {
         'ok': true,
         'release': _jsonRelease(estado: 'activa', cohort: 25),
         'pausada_previa': {'id': 'otra', 'version_name': '0.12.0'},
       };
-      final r = releaseDeRespuestaAccion(res);
-      expect(r, isNotNull);
-      expect(r!.cohortPercent, 25);
       expect(versionPausadaPrevia(res), '0.12.0');
       expect(versionPausadaPrevia({'ok': true, 'pausada_previa': null}),
           isNull);
-      expect(releaseDeRespuestaAccion({'ok': true}), isNull);
     });
   });
 

@@ -167,15 +167,6 @@ List<ReleaseActualizacion> releasesDeRespuesta(Map<String, dynamic> res) {
   ];
 }
 
-/// La release que devuelve admin_release_accion en
-/// 'release', o null si no viene utilizable.
-ReleaseActualizacion? releaseDeRespuestaAccion(Map<String, dynamic> res) {
-  final c = res['release'];
-  if (c is! Map) return null;
-  final r = ReleaseActualizacion.fromJson(Map<String, dynamic>.from(c));
-  return r.id.isEmpty ? null : r;
-}
-
 /// La versión que una activación dejó pausada sola
 /// (diseño §5.2), para que el panel lo diga en voz alta.
 String? versionPausadaPrevia(Map<String, dynamic> res) {

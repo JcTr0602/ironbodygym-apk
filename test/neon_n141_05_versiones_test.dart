@@ -103,4 +103,78 @@ void main() {
       );
     });
   });
+
+  group('N141-05-02 · la recarga fallida se ve y _actuando '
+      'aguanta hasta la recarga', () {
+    testWidgets('acción con éxito + recarga que falla: la '
+        'lista vieja se queda, pero avisada', (t) async {
+      final doble = _DobleRpc([
+        {
+          'ok': true,
+          'releases': [_release()],
+        },
+        {'ok': false, 'error': 'SOLO_DUENO'},
+      ]);
+      await t.pumpWidget(_envolver(
+          cargar: doble.cargar, actuar: doble.actuar));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Activar fase…'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Activar fase'));
+      await t.pumpAndSettle();
+      // La acción SÍ ocurrió en el servidor (el mensaje lo
+      // dice) y la recarga falló: la tarjeta vieja sigue…
+      expect(find.textContaining('quedó activa en la fase '
+          'del 5 %'), findsOneWidget);
+      expect(find.text('Clientes 1.0.0'), findsOneWidget);
+      expect(find.text('En borrador'), findsOneWidget);
+      // …pero el fallo de la recarga SE VE sobre la lista.
+      expect(
+        find.textContaining('No se pudo actualizar la '
+            'lista; lo que ves puede estar viejo'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('los botones del estado viejo quedan '
+        'bloqueados mientras la recarga está en vuelo',
+        (t) async {
+      var cargas = 0;
+      final recarga = Completer<Map<String, dynamic>>();
+      Future<Map<String, dynamic>> cargar() {
+        cargas++;
+        if (cargas == 1) {
+          return Future.value({
+            'ok': true,
+            'releases': [_release()],
+          });
+        }
+        return recarga.future;
+      }
+
+      await t.pumpWidget(_envolver(
+        cargar: cargar,
+        actuar: (p) async => {'ok': true},
+      ));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Activar fase…'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Activar fase'));
+      await t.pump();
+      await t.pump();
+      // La acción ya respondió pero la recarga sigue en
+      // vuelo: el botón de la tarjeta vieja NO es
+      // interactivo (antes _actuando ya se había liberado).
+      final boton = t.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Activar fase…'));
+      expect(boton.onPressed, isNull,
+          reason: '_actuando solo se libera tras la recarga');
+      recarga.complete({
+        'ok': true,
+        'releases': [_release(estado: 'activa', cohort: 5)],
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Activa · fase 5 %'), findsOneWidget);
+    });
+  });
 }

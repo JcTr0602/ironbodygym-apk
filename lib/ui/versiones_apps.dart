@@ -560,6 +560,11 @@ class _SeccionReleasesActualizadorState
   /// Ejecuta una acción ya confirmada y deja el resultado
   /// en la sección; la lista se recarga siempre (la verdad
   /// es el servidor, también cuando la acción rebota).
+  /// N141-05-02: [_actuando] se libera SOLO cuando la
+  /// recarga termina — antes los botones del estado viejo
+  /// quedaban interactivos durante la recarga y el
+  /// resultado de la acción se juzgaba contra una lista
+  /// que aún no lo reflejaba.
   Future<void> _ejecutar(
       ReleaseActualizacion r, AccionRelease accion,
       {int? porcentaje}) async {
@@ -573,7 +578,6 @@ class _SeccionReleasesActualizadorState
       if (!mounted) return;
       final codigo = errorDeRespuestaReleases(res);
       setState(() {
-        _actuando = false;
         if (codigo != null) {
           _mensaje = mensajeErrorRelease(codigo);
         } else if (accion == AccionRelease.activar) {
@@ -593,12 +597,13 @@ class _SeccionReleasesActualizadorState
       AppLog.error('versiones', 'accion_release_fallo', d: '$e');
       if (!mounted) return;
       setState(() {
-        _actuando = false;
         _mensaje = 'No se pudo completar la acción. '
             'Revisa la conexión e inténtalo de nuevo.';
       });
     }
     await _cargar();
+    if (!mounted) return;
+    setState(() => _actuando = false);
   }
 
   Future<void> _confirmarActivar(ReleaseActualizacion r) async {
@@ -803,8 +808,24 @@ class _SeccionReleasesActualizadorState
               'aparecerá aquí en borrador.',
               style: AppTexto.secundario,
             )
-          else
+          else ...[
+            // N141-05-02: con lista ya pintada, un fallo de
+            // recarga no puede quedar invisible (antes el
+            // error solo se pintaba sin lista): la lista
+            // vieja se queda, pero AVISADA de que está vieja.
+            if (_error != null) ...[
+              Text(
+                'No se pudo actualizar la lista; lo que ves '
+                'puede estar viejo. $_error',
+                style: AppTexto.secundario.copyWith(
+                  color: AppColores.rojoDe(context),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: AppEspacio.xs),
+            ],
             for (final r in _releases!) _filaRelease(r),
+          ],
           if (_mensaje != null) ...[
             const SizedBox(height: AppEspacio.sm),
             Text(_mensaje!, style: AppTexto.secundario),
