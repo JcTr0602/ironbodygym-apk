@@ -29,6 +29,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/ui/admin.dart';
 import 'package:ironbody_gym/ui/ajustes.dart';
 import 'package:ironbody_gym/ui/cumpleanos.dart';
 import 'package:ironbody_gym/ui/gastos.dart';
@@ -248,6 +249,17 @@ void main() {
     // igual») resuelven por el resolvedor único a su
     // casa nueva (salto de pilar o pantalla genérica):
     // cada uno se fija aquí con su efecto observable.
+    // FIX-TIPOS-G41: «Tipos de pago» y «Datos bancarios»
+    // ya NO resuelven a la pantalla genérica «Ajustes»
+    // (destino equivocado, confirmado en campo): van al
+    // Panel clásico con la sección pedida. Aquí se fija
+    // el DESTINO y su parámetro (la costura de este
+    // archivo: navegación y pantalla, no contenido
+    // cargado — la carga pesada del Panel no completa
+    // con la factory aislada de este arnés); la apertura
+    // efectiva de la sección tras la carga se fija en
+    // fix_tipos_g41_test.dart, con el arnés NoIsolate de
+    // los tests del Panel (F501/papelera).
 
     Future<void> tocarFilaIndice(
         WidgetTester tester, String id) async {
@@ -285,16 +297,33 @@ void main() {
               'Gastos (no la sección atada al Panel)');
     });
 
-    testWidgets('contrato: «Tipos de pago» abre Ajustes',
-        (tester) async {
+    // FIX-TIPOS-G41: el destino de estos dos ids es el
+    // Panel clásico con la sección pedida en
+    // [AdminScreen.seccionInicial]; se lee el widget
+    // empujado (también fuera de escena: cuando la
+    // sección se abre, el Panel queda debajo).
+    void expectDestinoSeccion(WidgetTester tester, String seccion) {
+      expect(find.byType(AjustesScreen), findsNothing,
+          reason: 'la pantalla genérica «Ajustes» ya no es '
+              'el destino');
+      final panel = tester.widget<AdminScreen>(
+          find.byType(AdminScreen, skipOffstage: false));
+      expect(panel.seccionInicial, seccion,
+          reason: 'el Panel clásico se empuja con la '
+              'sección «$seccion» pedida');
+    }
+
+    testWidgets('contrato: «Tipos de pago» abre el Panel '
+        'clásico con su sección de tipos', (tester) async {
       await tocarFilaIndice(tester, 'tipos_pago');
-      expect(find.byType(AjustesScreen), findsOneWidget);
+      expectDestinoSeccion(tester, 'tipos');
     });
 
-    testWidgets('contrato: «Datos bancarios» abre Ajustes',
+    testWidgets('contrato: «Datos bancarios» abre el '
+        'Panel clásico con su sección de bancarios',
         (tester) async {
       await tocarFilaIndice(tester, 'bancarios');
-      expect(find.byType(AjustesScreen), findsOneWidget);
+      expectDestinoSeccion(tester, 'bancarios');
     });
 
     testWidgets('contrato: «Pago base» salta a Nómina del '

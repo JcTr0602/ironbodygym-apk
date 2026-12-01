@@ -20,7 +20,7 @@ import '../auth.dart';
 import '../cliente_banco.dart';
 import '../cliente_protegido.dart';
 import '../localdb.dart';
-import 'ajustes.dart';
+import 'admin.dart';
 import 'app_bar.dart';
 import 'auditoria.dart';
 import 'auditoria_persona.dart';
@@ -306,11 +306,17 @@ Future<void> abrirFuncionLupa(BuildContext context, String id,
     case 'precios_metodo':
       ir(const PreciosMetodoScreen());
     case 'tipos_pago':
-      ir(const AjustesScreen());
+      // FIX-TIPOS-G41: el destino es el Panel clásico con
+      // la sección 'tipos' abierta — los handlers de tipos
+      // viven en su estado; la pantalla genérica «Ajustes»
+      // era el destino equivocado (confirmado en campo).
+      ir(const AdminScreen(seccionInicial: 'tipos'));
     case 'tarifas':
       ir(const TarifasScreen());
     case 'bancarios':
-      ir(const AjustesScreen());
+      // FIX-TIPOS-G41: idem 'tipos_pago', sección
+      // 'bancarios'.
+      ir(const AdminScreen(seccionInicial: 'bancarios'));
     case 'pago_base':
       irPilar(() => MarcoNav.irANegocio('nomina'));
     case 'ajustes_gym':

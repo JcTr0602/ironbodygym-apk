@@ -159,7 +159,17 @@ List<String> lineasDiffTipos(
 }
 
 class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key});
+  /// FIX-TIPOS-G41: sección de Ajustes a abrir UNA vez en
+  /// cuanto la carga inicial complete ('tipos' |
+  /// 'bancarios'). La Lupa y «Todas las secciones» navegan
+  /// aquí con la sección pedida: los handlers de tipos y
+  /// bancarios viven en el estado de ESTA pantalla (única
+  /// fuente de verdad) y el destino viejo de esos ids —
+  /// la pantalla genérica «Ajustes» — no los tiene. Sin
+  /// [seccionInicial], el comportamiento es el de siempre.
+  final String? seccionInicial;
+
+  const AdminScreen({super.key, this.seccionInicial});
   @override
   State<AdminScreen> createState() => _AdminScreenState();
 }
@@ -186,6 +196,10 @@ class _AdminScreenState extends State<AdminScreen> {
   // v1.2.4: datos bancarios (strings, no montos)
   final Map<String, TextEditingController> _bancarios = {};
   bool _cargando = true;
+  // FIX-TIPOS-G41: la sección inicial pedida se abre una
+  // sola vez; las recargas posteriores (al volver de
+  // cualquier pantalla) no la reabren.
+  bool _seccionInicialAbierta = false;
   // Panel delta Luna ALTO: doble toque en «Recogida» abría dos
   // diálogos y podía registrar la misma recogida dos veces.
   bool _recogidaEnCurso = false;
@@ -400,6 +414,10 @@ class _AdminScreenState extends State<AdminScreen> {
     if (!AuthService().isOwner) return;
     try {
       await _cargarReal();
+      // FIX-TIPOS-G41: con la foto de configuración ya
+      // aplicada (_tipos y _bancarios cargados), la
+      // sección inicial pedida se abre — una sola vez.
+      _abrirSeccionInicialSiToca();
     } finally {
       // El spinner nunca se queda puesto: si algo no
       // aislado revienta en _cargarReal, el Panel abre
@@ -408,6 +426,28 @@ class _AdminScreenState extends State<AdminScreen> {
         setState(() => _cargando = false);
       }
     }
+  }
+
+  /// FIX-TIPOS-G41: abre la sección pedida por
+  /// [AdminScreen.seccionInicial] con el MISMO mecanismo
+  /// de las tarjetas de Precios (_irConfig sobre
+  /// _pantallaAjustes: al volver se recarga la
+  /// configuración). La guarda [_seccionInicialAbierta]
+  /// la hace de una sola vez: _cargar corre de nuevo al
+  /// volver de cada pantalla y la sección no se reabre
+  /// sola. El empuje va en post-frame: _cargar completa
+  /// fuera del build, pero así nunca se navega a mitad
+  /// de un frame.
+  void _abrirSeccionInicialSiToca() {
+    final seccion = widget.seccionInicial;
+    if (seccion == null || _seccionInicialAbierta || !mounted) {
+      return;
+    }
+    _seccionInicialAbierta = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _irConfig(_pantallaAjustes(seccion: seccion));
+    });
   }
 
   Future<void> _cargarReal() async {
