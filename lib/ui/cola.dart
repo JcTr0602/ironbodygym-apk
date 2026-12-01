@@ -502,10 +502,20 @@ bool comprobanteVisibleParaActor(Map<String, dynamic> fila,
 /// conteos crudos de diagnóstico no se reponen en ninguna
 /// zona nueva. [horaCorta] es la hora ya formateada por la
 /// pantalla (horaCortaHabana). PURO y probado.
+///
+/// G41 (AUD-CONFIRMACIONES C1): [pendientes] es SOLO lo
+/// que falta por subir (pendiente + error). Las ops ya
+/// enviadas que esperan confirmación NO son «por subir»
+/// — decirlo era la mentira de la captura del 2026-11-30
+/// (el héroe decía «Confirmación pendiente» y esta línea,
+/// «2 por subir», de las mismas 2 ops ya subidas) — y se
+/// dicen aparte en [esperandoConfirmacion], como ya hace
+/// el héroe de la misma pantalla.
 String textoLineaUltimaSync({
   required String? horaCorta,
   required int pendientes,
   required int fallidos,
+  int esperandoConfirmacion = 0,
 }) {
   if (horaCorta == null) {
     return 'Aún no se ha sincronizado en este teléfono';
@@ -514,10 +524,13 @@ String textoLineaUltimaSync({
   if (fallidos > 0) {
     return '$base · $fallidos por revisar';
   }
-  if (pendientes > 0) {
-    return '$base · $pendientes por subir';
-  }
-  return '$base · todo subido';
+  final partes = <String>[
+    if (pendientes > 0) '$pendientes por subir',
+    if (esperandoConfirmacion > 0)
+      '$esperandoConfirmacion esperando confirmación',
+  ];
+  if (partes.isEmpty) return '$base · todo subido';
+  return '$base · ${partes.join(' · ')}';
 }
 
 /// 1.35 (SP-05): conteos del panel POR FOTO, no por
@@ -4696,7 +4709,18 @@ class _ColaScreenState extends State<ColaScreen> {
               Text(
                 textoLineaUltimaSync(
                   horaCorta: _hora(_det.ultimaSyncOk),
-                  pendientes: totalPendiente,
+                  // G41 (C1): el total del héroe incluye las
+                  // 'enviada' (countPendingOps las cuenta) y
+                  // esta línea no puede llamarlas «por
+                  // subir»: se descuentan y se dicen aparte.
+                  // En la vista del entrenador su total solo
+                  // suma 'pendiente' propias — nunca incluyó
+                  // enviadas y no se descuenta nada; sus
+                  // enviadas (enLimbo, ya filtradas por
+                  // autor) se nombran igual.
+                  pendientes:
+                      totalPendiente - (_esDueno ? enLimbo : 0),
+                  esperandoConfirmacion: enLimbo,
                   fallidos: totalError,
                 ),
                 textAlign: TextAlign.center,
@@ -5075,7 +5099,15 @@ class _ColaScreenState extends State<ColaScreen> {
                                 Text(
                                   _resumenAuxiliares(
                                       tituloHeroe: titulo,
-                                      totalPendiente: totalPendiente,
+                                      // G41 (C1): el mismo
+                                      // descuento que la línea
+                                      // de última sync — este
+                                      // subtítulo también dice
+                                      // «N por subir» y tampoco
+                                      // puede contar las ya
+                                      // enviadas.
+                                      totalPendiente: totalPendiente -
+                                          (_esDueno ? enLimbo : 0),
                                       // 1.39 (GD-03): las
                                       // bloqueadas que se
                                       // quedan dentro se
