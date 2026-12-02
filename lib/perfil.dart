@@ -755,8 +755,7 @@ class PerfilService {
               .getConfigNegocioFila('pago_entrenador_por_cliente');
           if (fila != null &&
               fila.syncEstado == 'pending' &&
-              fila.actualizadoPor != null &&
-              fila.actualizadoPor != 'sync' &&
+              fila.actualizadoPor == 'dueno' &&
               fila.valor != '$n') {
             final ln = int.tryParse(fila.valor);
             if (ln != null && ln > 0) {

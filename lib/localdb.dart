@@ -12189,9 +12189,10 @@ class LocalDb {
 
   /// YUNQUE 1.42 (D-01): la fila completa de config_negocio
   /// (valor + estado + autoría), para distinguir una
-  /// edición LOCAL aún no viajada (pendiente y de autoría
-  /// no-'sync') del eco del write-through (autoría 'sync').
-  /// Null si la clave no existe.
+  /// edición LOCAL del dueño aún no viajada (pendiente y
+  /// de autoría 'dueno', la que escribe setPagoEntrenador)
+  /// del eco del write-through (autoría 'sync') y de la
+  /// semilla de creación ('synced'). Null si no existe.
   Future<({String valor, String syncEstado, String? actualizadoPor})?>
       getConfigNegocioFila(String clave) async {
     final d = await db;
