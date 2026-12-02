@@ -12,15 +12,137 @@ import '../app_log.dart';
 import '../auth.dart';
 import '../permisos_entrenador.dart';
 
-class EditorPlanNutricional extends StatefulWidget {
+/// Plan del invitado — contenido desde el `detalle` (jsonb) de
+/// `sync_planes_invitados`: espeja las dos formas que el editor
+/// de clientes ya tolera al cargar (Map con `contenido`, o el
+/// propio string Markdown).
+String contenidoDesdeDetallePlan(dynamic detalle) {
+  if (detalle is Map) return '${detalle['contenido'] ?? ''}';
+  if (detalle is String) return detalle;
+  return '';
+}
+
+/// A3 (Hydrogen adjudicado, 2026-12-01): destino del plan con
+/// TIPO SELLADO — cliente o invitado, sin flags sueltos: es
+/// imposible construir un guardado de invitado contra la tabla
+/// de clientes o al revés, porque cada subtipo lleva SU id y
+/// cada vía lee su propio tipo.
+sealed class PlanDestino {
+  const PlanDestino();
+}
+
+final class PlanDestinoCliente extends PlanDestino {
   final String clienteId;
+  const PlanDestinoCliente(this.clienteId);
+}
+
+final class PlanDestinoInvitado extends PlanDestino {
+  final String invitadoId;
+  const PlanDestinoInvitado(this.invitadoId);
+}
+
+/// Plan del invitado — parámetros EXACTOS de la RPC gemela
+/// `guardar_plan_invitado` (contrato vivo del servidor): el
+/// detalle es el jsonb objeto con el Markdown en `contenido`
+/// — el formato EXACTO con el que el servidor guarda el plan
+/// del cliente en sync_planes_nutricionales (la batería del
+/// carril de servidor lo probó así: detalle:{contenido:…}) y
+/// el que la validación A4 de la RPC exige (clave `contenido`
+/// string no vacía, ≤30000). El objetivo es obligatorio en el
+/// servidor (vacío → la RPC rebota): la UI lo valida antes.
+Map<String, dynamic> paramsGuardarPlanInvitado({
+  required String invitadoId,
+  required String objetivo,
+  required String contenido,
+}) =>
+    {
+      'p_invitado_id': invitadoId,
+      'p_objetivo': objetivo.trim(),
+      'p_detalle': {'contenido': contenido},
+    };
+
+/// A3: interpretación sellada de la respuesta de
+/// `obtener_plan_invitado` ({existe, objetivo, detalle,
+/// actualizado_en, creado_por}):
+/// - nulo o forma inesperada → FALLO de carga (el editor se
+///   bloquea y ofrece reintentar; NUNCA formulario vacío
+///   editable, que al guardar pisaría el plan real);
+/// - existe=false → sin plan todavía (editor vacío editable);
+/// - existe=true → el plan guardado, para editarlo.
+sealed class CargaPlanInvitado {
+  const CargaPlanInvitado();
+}
+
+final class CargaPlanInvitadoFallo extends CargaPlanInvitado {
+  const CargaPlanInvitadoFallo();
+}
+
+final class CargaPlanInvitadoSinPlan extends CargaPlanInvitado {
+  const CargaPlanInvitadoSinPlan();
+}
+
+final class CargaPlanInvitadoConPlan extends CargaPlanInvitado {
+  final String objetivo;
+  final String contenido;
+  final String? creadoPor;
+  final DateTime? actualizadoEn;
+  const CargaPlanInvitadoConPlan({
+    required this.objetivo,
+    required this.contenido,
+    this.creadoPor,
+    this.actualizadoEn,
+  });
+}
+
+CargaPlanInvitado interpretarObtenerPlanInvitado(dynamic res) {
+  dynamic data = res;
+  if (data is List) {
+    if (data.isEmpty) return const CargaPlanInvitadoFallo();
+    data = data.first;
+  }
+  if (data is! Map) return const CargaPlanInvitadoFallo();
+  final m = Map<String, dynamic>.from(data);
+  if (!m.containsKey('existe')) return const CargaPlanInvitadoFallo();
+  if (m['existe'] != true) return const CargaPlanInvitadoSinPlan();
+  final ae = m['actualizado_en'];
+  return CargaPlanInvitadoConPlan(
+    objetivo: '${m['objetivo'] ?? ''}',
+    contenido: contenidoDesdeDetallePlan(m['detalle']),
+    creadoPor: m['creado_por']?.toString(),
+    actualizadoEn: ae != null ? DateTime.tryParse('$ae') : null,
+  );
+}
+
+class EditorPlanNutricional extends StatefulWidget {
+  final PlanDestino destino;
   final String nombreCliente;
 
-  const EditorPlanNutricional({
+  /// A3: en modo invitado, true si ese invitado YA se
+  /// convirtió en cliente: el modo queda bloqueado (su plan
+  /// pasa a ser el de cliente, en sync_planes_nutricionales).
+  final bool invitadoConvertido;
+
+  // No const: el destino sellado se construye con el id que
+  // llega por parámetro (no es un valor constante).
+  EditorPlanNutricional({
     super.key,
-    required this.clienteId,
+    required String clienteId,
     required this.nombreCliente,
-  });
+  })  : destino = PlanDestinoCliente(clienteId),
+        invitadoConvertido = false;
+
+  /// Vía del invitado: el MISMO editor, con el invitado como
+  /// destinatario (lee con `obtener_plan_invitado` y guarda
+  /// con `guardar_plan_invitado`).
+  EditorPlanNutricional.invitado({
+    super.key,
+    required String invitadoId,
+    required String nombreInvitado,
+    this.invitadoConvertido = false,
+  })  : destino = PlanDestinoInvitado(invitadoId),
+        nombreCliente = nombreInvitado;
+
+  bool get esInvitado => destino is PlanDestinoInvitado;
 
   @override
   State<EditorPlanNutricional> createState() =>
@@ -30,6 +152,10 @@ class EditorPlanNutricional extends StatefulWidget {
 class _EditorPlanNutricionalState
     extends State<EditorPlanNutricional> {
   final _ctrl = TextEditingController();
+  // Solo vía invitado: el objetivo del plan (columna `objetivo`
+  // de sync_planes_invitados / p_objetivo de la RPC gemela).
+  final _ctrlObjetivo = TextEditingController();
+  String _objetivoCargado = '';
   bool _cargando = true;
   bool _guardando = false;
   // Yunque R3-M6-5: la carga del plan falló (o devolvió una
@@ -43,7 +169,10 @@ class _EditorPlanNutricionalState
   // salir con el texto cambiado pide confirmación.
   String _contenidoCargado = '';
   bool get _hayCambios =>
-      !_cargando && !_falloCarga && _ctrl.text != _contenidoCargado;
+      !_cargando &&
+      !_falloCarga &&
+      (_ctrl.text != _contenidoCargado ||
+          (widget.esInvitado && _ctrlObjetivo.text != _objetivoCargado));
   String? _actualizadoPor;
   String? _creadoPor;
   DateTime? _actualizadoEn;
@@ -64,21 +193,83 @@ class _EditorPlanNutricionalState
   void initState() {
     super.initState();
     _ctrl.addListener(_alCambiarTexto);
+    _ctrlObjetivo.addListener(_alCambiarTexto);
     _cargar();
   }
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _ctrlObjetivo.dispose();
     super.dispose();
   }
 
+  /// A3: modo invitado bloqueado si ya se convirtió en
+  /// cliente (su plan vive ya en la ficha de cliente).
+  bool get _bloqueadoConvertido =>
+      widget.esInvitado && widget.invitadoConvertido;
+
+  String get _clienteId =>
+      (widget.destino as PlanDestinoCliente).clienteId;
+  String get _invitadoId =>
+      (widget.destino as PlanDestinoInvitado).invitadoId;
+
   Future<void> _cargar() async {
+    if (_bloqueadoConvertido) {
+      setState(() => _cargando = false);
+      return;
+    }
     setState(() {
       _cargando = true;
       _falloCarga = false;
     });
     try {
+      if (widget.esInvitado) {
+        // A3: la carga va por la RPC de staff
+        // `obtener_plan_invitado` (la despliega el carril de
+        // servidor; aquí solo se consume). Su contrato
+        // distingue «sin plan» (existe=false) de FALLO
+        // (respuesta nula o forma inesperada): el fallo
+        // bloquea la edición igual que en la vía cliente —
+        // nunca un formulario vacío guardable encima del
+        // plan real.
+        final res = await Supabase.instance.client
+            .rpc('obtener_plan_invitado',
+                params: {'p_invitado_id': _invitadoId})
+            .timeout(const Duration(seconds: 12));
+        if (!mounted) return;
+        switch (interpretarObtenerPlanInvitado(res)) {
+          case CargaPlanInvitadoFallo():
+            setState(() {
+              _falloCarga = true;
+              _cargando = false;
+            });
+          case CargaPlanInvitadoSinPlan():
+            setState(() {
+              _ctrl.text = '';
+              _contenidoCargado = '';
+              _ctrlObjetivo.text = '';
+              _objetivoCargado = '';
+              _cargando = false;
+            });
+          case CargaPlanInvitadoConPlan(
+              :final objetivo,
+              :final contenido,
+              :final creadoPor,
+              :final actualizadoEn
+            ):
+            setState(() {
+              _ctrl.text = contenido;
+              _contenidoCargado = contenido;
+              _ctrlObjetivo.text = objetivo;
+              _objetivoCargado = objetivo;
+              _creadoPor = creadoPor;
+              _actualizadoEn = actualizadoEn;
+              _cargando = false;
+            });
+        }
+        return;
+      }
       // Autoauditoría 1.22 #2: la LECTURA con timeout (12 s):
       // sin tope, una conexión colgada dejaba el editor en
       // «cargando» eterno. (El comentario histórico decía que
@@ -88,7 +279,7 @@ class _EditorPlanNutricionalState
       final res = await Supabase.instance.client
           .rpc(
             'obtener_plan_cliente',
-            params: {'p_cliente_id': widget.clienteId},
+            params: {'p_cliente_id': _clienteId},
           )
           .timeout(const Duration(seconds: 12));
       // 1.36 H-C2 (136-960): una respuesta NULA del
@@ -178,24 +369,48 @@ class _EditorPlanNutricionalState
           significado: SignificadoChip.error);
       return;
     }
+    if (_bloqueadoConvertido || _falloCarga) return;
     final texto = _ctrl.text.trim();
     if (texto.isEmpty) {
       mostrarSnack(context, 'El plan no puede estar vacío', significado: SignificadoChip.alerta);
       return;
     }
+    // La RPC viva rebota objetivo vacío: se valida aquí con
+    // mensaje claro en vez de dejar llegar el error crudo.
+    if (widget.esInvitado && _ctrlObjetivo.text.trim().isEmpty) {
+      mostrarSnack(context, 'El objetivo del plan no puede estar vacío', significado: SignificadoChip.alerta);
+      return;
+    }
     setState(() => _guardando = true);
     try {
-      await Supabase.instance.client
-          .rpc('guardar_plan_nutricional', params: {
-            'p_cliente_id': widget.clienteId,
-            'p_contenido': texto,
-          })
-          // 1.24 Bloque 4: timeout de escritura (12 s).
-          .timeout(const Duration(seconds: 12));
+      if (widget.destino case PlanDestinoInvitado(:final invitadoId)) {
+        // RPC gemela del carril de servidor: al guardar, la
+        // solicitud pendiente del invitado queda atendida en
+        // el servidor (no hay paso extra en la app). El
+        // destino sellado hace imposible que este guardado
+        // caiga en la tabla de clientes.
+        await Supabase.instance.client
+            .rpc('guardar_plan_invitado',
+                params: paramsGuardarPlanInvitado(
+                  invitadoId: invitadoId,
+                  objetivo: _ctrlObjetivo.text,
+                  contenido: texto,
+                ))
+            .timeout(const Duration(seconds: 12));
+      } else {
+        await Supabase.instance.client
+            .rpc('guardar_plan_nutricional', params: {
+              'p_cliente_id': _clienteId,
+              'p_contenido': texto,
+            })
+            // 1.24 Bloque 4: timeout de escritura (12 s).
+            .timeout(const Duration(seconds: 12));
+      }
       if (mounted) {
         // 136-960: lo recién guardado ES la base — el
         // pop de salida no debe pedir confirmación.
         _contenidoCargado = _ctrl.text;
+        _objetivoCargado = _ctrlObjetivo.text;
         mostrarSnack(context, 'Plan guardado', significado: SignificadoChip.exito);
         Navigator.pop(context, true);
       }
@@ -259,6 +474,64 @@ class _EditorPlanNutricionalState
     }
   }
 
+  /// A3: distintivo visible del modo invitado — nadie edita
+  /// un plan de App Plus creyendo que es el de un cliente.
+  Widget _distintivoInvitado() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
+      color: AppColores.doradoPlus.withValues(alpha: 0.18),
+      child: Text(
+        'INVITADO · App Plus',
+        textAlign: TextAlign.center,
+        style: AppTexto.etiqueta.copyWith(
+            color: AppColores.texto(context),
+            fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  /// A3: pantalla del modo invitado BLOQUEADO por conversión:
+  /// explica por qué y a dónde ir, sin editor ni guardado.
+  Widget _vistaBloqueadoConvertido() {
+    return Column(
+      children: [
+        _distintivoInvitado(),
+        Expanded(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(AppEspacio.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.lock_rounded,
+                      size: 40, color: AppColores.alerta),
+                  const SizedBox(height: AppEspacio.md),
+                  const Text(
+                    'Este invitado ya es cliente',
+                    textAlign: TextAlign.center,
+                    style: AppTexto.subtitulo,
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                  Text(
+                    'Su plan nutricional ahora es el de cliente: '
+                    'se edita desde su ficha de cliente, no desde '
+                    'la de invitado.',
+                    textAlign: TextAlign.center,
+                    style: AppTexto.secundario.copyWith(
+                        color:
+                            AppColores.textoSecundario(context)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final puedeEditar = AuthService().isOwner ||
@@ -290,7 +563,7 @@ class _EditorPlanNutricionalState
         context,
         'Plan: ${widget.nombreCliente}',
         acciones: [
-          if (puedeEditar && !_cargando && !_falloCarga)
+          if (puedeEditar && !_cargando && !_falloCarga && !_bloqueadoConvertido)
             IconButton(
               // (1.36 H-B4 136-961) el guardado se ve en el
               // propio botón.
@@ -307,7 +580,9 @@ class _EditorPlanNutricionalState
             ),
         ],
       ),
-      body: _cargando
+      body: _bloqueadoConvertido
+          ? _vistaBloqueadoConvertido()
+          : _cargando
           ? const Center(
               child: CircularProgressIndicator())
           : _falloCarga
@@ -322,6 +597,7 @@ class _EditorPlanNutricionalState
                 )
               : Column(
               children: [
+                if (widget.esInvitado) _distintivoInvitado(),
                 if (_actualizadoPor != null || _creadoPor != null)
                   Padding(
                     padding: const EdgeInsets.all(AppEspacio.sm),
@@ -390,6 +666,25 @@ class _EditorPlanNutricionalState
                     ),
                   ),
                 const SizedBox(height: 8),
+                if (widget.esInvitado) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.lg),
+                    child: TextField(
+                      controller: _ctrlObjetivo,
+                      readOnly: !puedeEditar,
+                      decoration: InputDecoration(
+                        labelText: 'Objetivo del plan',
+                        hintText: 'Ej.: bajar de peso, ganar masa…',
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(AppRadio.md),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
