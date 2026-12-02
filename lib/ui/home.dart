@@ -1814,30 +1814,35 @@ class _HomeScreenState extends State<HomeScreen>
     // foto previa, la caché offline sostiene SOLO este
     // bloque y solo si trae resumen (la caché no guarda
     // cifra de reportes: ese bloque queda «sin verificar»).
-    InvitadosConteos? resumen = _fotoInvitados?.resumen;
-    var resumenDeFoto = _fotoInvitados?.resumenDeFoto ?? false;
-    var resumenSinVerificar = false;
+    // YUNQUE 1.42 (B-01): la resolución del bloque vive en
+    // la pura resolverResumenPaseInvitados — un pase sin
+    // lectura (resumen() devuelve null en fallo, nunca
+    // lanza) conserva el previo pero SIN VERIFICAR, tenga
+    // o no foto previa; antes el «else if» solo marcaba
+    // cuando no había foto y el colapso ND7 podía afirmar
+    // un cero no verificado en ese pase.
+    InvitadosConteos? leido;
     try {
-      final r = await InvitadosService().resumen();
-      if (r != null) {
-        resumen = r;
-        resumenDeFoto = false;
-      } else if (resumen == null) {
-        resumenSinVerificar = true;
-      }
+      leido = await InvitadosService().resumen();
     } catch (_) {
-      resumenSinVerificar = true;
+      leido = null;
     }
-    if (resumen == null) {
+    InvitadosConteos? cacheResumen;
+    if (leido == null && _fotoInvitados?.resumen == null) {
       try {
-        final cache = await InvitadosService().leerCacheInvitados();
-        if (cache?.resumen != null) {
-          resumen = cache!.resumen;
-          resumenDeFoto = true;
-          resumenSinVerificar = true;
-        }
+        cacheResumen =
+            (await InvitadosService().leerCacheInvitados())?.resumen;
       } catch (_) {}
     }
+    final resuelto = resolverResumenPaseInvitados(
+      leido: leido,
+      previo: _fotoInvitados?.resumen,
+      previoDeFoto: _fotoInvitados?.resumenDeFoto ?? false,
+      cache: cacheResumen,
+    );
+    final resumen = resuelto.resumen;
+    final resumenDeFoto = resuelto.deFoto;
+    final resumenSinVerificar = resuelto.sinVerificar;
     // 1.42 (INV-INICIO · F21): los vencidos de la línea
     // plegada, también por su fuente.
     List<ReportePlus>? vencidos = _fotoInvitados?.vencidos;

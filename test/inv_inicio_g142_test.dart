@@ -238,6 +238,61 @@ void main() {
           reason: 'los vencidos no se verificaron: no se '
               'afirma «Todo en orden»');
     });
+
+    // YUNQUE 1.42 (B-01): la alimentación del resumen en
+    // Home — resumen() devuelve null en fallo (nunca
+    // lanza); con foto previa en cero, el pase fallido
+    // dejaba resumenSinVerificar en falso y la tarjeta
+    // colapsaba sobre un resumen no verificado en ese
+    // pase. El resolvedor puro marca SIEMPRE sin
+    // verificar cuando el pase no trajo lectura.
+    group('B-01: resolverResumenPaseInvitados', () {
+      const cero = InvitadosConteos();
+
+      test('con lectura buena manda ella, verificada', () {
+        final r = resolverResumenPaseInvitados(
+            leido: cero, previo: null, previoDeFoto: false, cache: null);
+        expect(r.resumen, cero);
+        expect(r.deFoto, isFalse);
+        expect(r.sinVerificar, isFalse);
+      });
+
+      test('pase fallido con previo en cero: se conserva '
+          'pero SIN VERIFICAR (no colapsa ND7)', () {
+        final r = resolverResumenPaseInvitados(
+            leido: null,
+            previo: cero,
+            previoDeFoto: false,
+            cache: null);
+        expect(r.resumen, cero);
+        expect(r.sinVerificar, isTrue);
+        final foto = _foto(
+            resumen: r.resumen,
+            resumenDeFoto: r.deFoto,
+            resumenSinVerificar: r.sinVerificar,
+            pendientes: const []);
+        expect(foto.todoEnCeroVerificado(_ahora), isFalse,
+            reason: 'el cero del pase anterior no se afirma '
+                'en un pase que no leyó');
+      });
+
+      test('sin previo, la caché sostiene como foto y sin '
+          'verificar', () {
+        final r = resolverResumenPaseInvitados(
+            leido: null, previo: null, previoDeFoto: false, cache: cero);
+        expect(r.resumen, cero);
+        expect(r.deFoto, isTrue);
+        expect(r.sinVerificar, isTrue);
+      });
+
+      test('sin lectura, sin previo y sin caché: null y '
+          'sin verificar', () {
+        final r = resolverResumenPaseInvitados(
+            leido: null, previo: null, previoDeFoto: false, cache: null);
+        expect(r.resumen, isNull);
+        expect(r.sinVerificar, isTrue);
+      });
+    });
   });
 
   group('widget de la tarjeta', () {

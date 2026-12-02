@@ -126,6 +126,37 @@ class FotoInvitadosInicio {
   }
 }
 
+/// YUNQUE 1.42 (B-01): resolución del bloque resumen de la
+/// foto tras UN pase de lectura de Home. `resumen()` nunca
+/// lanza: en fallo devuelve null (el error queda en su
+/// canal lateral). Si el pase no trajo lectura, el resumen
+/// previo se conserva pero marcado SIN VERIFICAR — antes,
+/// con foto previa, el pase fallido dejaba la marca en
+/// falso y la tarjeta podía colapsar a «Todo en orden ✓»
+/// (ND7) sobre un resumen no verificado en ese pase: la
+/// violación que el fix DEF-P3H1-01 cerraba por el getter
+/// volvía por la alimentación. Sin previo, la caché
+/// sostiene el bloque como foto, también sin verificar.
+/// Función pura.
+({InvitadosConteos? resumen, bool deFoto, bool sinVerificar})
+    resolverResumenPaseInvitados({
+  required InvitadosConteos? leido,
+  required InvitadosConteos? previo,
+  required bool previoDeFoto,
+  required InvitadosConteos? cache,
+}) {
+  if (leido != null) {
+    return (resumen: leido, deFoto: false, sinVerificar: false);
+  }
+  if (previo != null) {
+    return (resumen: previo, deFoto: previoDeFoto, sinVerificar: true);
+  }
+  if (cache != null) {
+    return (resumen: cache, deFoto: true, sinVerificar: true);
+  }
+  return (resumen: null, deFoto: false, sinVerificar: true);
+}
+
 /// Una celda tocable de la rejilla (D1/D11): su filtro de
 /// la lista (`null` = abre la bandeja de reportes).
 class CeldaInvitadosInicio {
