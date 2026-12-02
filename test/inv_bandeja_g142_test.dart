@@ -358,6 +358,145 @@ void main() {
     });
   });
 
+  group('B-02 (Yunque) - la cotización real de la RPC manda', () {
+    final ahora = DateTime(2026, 12, 1, 12);
+
+    ReportePlus conCotizacion({
+      DateTime? creadoEn,
+      DateTime? expiraEn,
+      bool vencida = false,
+    }) =>
+        ReportePlus(
+          id: '7',
+          invitadoId: 'inv-7',
+          nombre: 'Beto',
+          telefono: '58190000',
+          monto: 1000,
+          referencia: 'REF7',
+          banco: 'BANDEC',
+          movilOrigen: '',
+          creadoEn: creadoEn,
+          cotizacionExpiraEn: expiraEn,
+          cotizacionVencidaServidor: vencida,
+        );
+
+    test('fromJson parsea los campos de la cotización (F5)',
+        () {
+      final r = ReportePlus.fromJson(const {
+        'id': 7,
+        'invitado_id': 'inv-7',
+        'nombre': 'Beto',
+        'monto_cup': 1000,
+        'creado_en': '2026-12-01T10:00:00Z',
+        'cotizacion_expira_en': '2026-12-01T11:00:00Z',
+        'cotizacion_estado': 'vencida',
+        'cotizacion_vencida': true,
+      });
+      expect(r, isNotNull);
+      expect(r!.cotizacionExpiraEn, isNotNull);
+      expect(r.cotizacionEstado, 'vencida');
+      expect(r.cotizacionVencidaServidor, isTrue);
+      // Sin los campos (respuesta anterior), todo cae al
+      // comportamiento histórico.
+      final viejo = ReportePlus.fromJson(const {
+        'id': 8,
+        'invitado_id': 'inv-8',
+        'monto_cup': 1000,
+        'creado_en': '2026-12-01T10:00:00Z',
+      });
+      expect(viejo!.cotizacionExpiraEn, isNull);
+      expect(viejo.cotizacionVencidaServidor, isFalse);
+    });
+
+    test('la ventana entre la cotización vencida y las 24 h '
+        'del reporte ya no confirma a ciegas: HD4 aplica con '
+        'el veredicto del servidor', () {
+      // Reporte de hace 2 h (la cota vieja decía «no se
+      // puede afirmar»), cotización ya vencida según la
+      // RPC y precio cambiado: HD4 debe aplicar.
+      expect(
+          cotizacionVencidaConPrecioCambiadoPlus(
+              creadoEn: ahora.subtract(const Duration(hours: 2)),
+              ahora: ahora,
+              montoReportado: 1000,
+              precioVigentePaquete: 1200,
+              vencidaServidor: true),
+          isTrue);
+      // Y con el expira_en en el pasado, igual.
+      expect(
+          cotizacionVencidaConPrecioCambiadoPlus(
+              creadoEn: ahora.subtract(const Duration(hours: 2)),
+              ahora: ahora,
+              montoReportado: 1000,
+              precioVigentePaquete: 1200,
+              expiraEn: ahora.subtract(const Duration(hours: 1))),
+          isTrue);
+      // Con el expira_en en el futuro, no.
+      expect(
+          cotizacionVencidaConPrecioCambiadoPlus(
+              creadoEn: ahora.subtract(const Duration(hours: 2)),
+              ahora: ahora,
+              montoReportado: 1000,
+              precioVigentePaquete: 1200,
+              expiraEn: ahora.add(const Duration(hours: 3))),
+          isFalse);
+    });
+
+    test('cotizacionVencidaEfectiva: manda el servidor, '
+        'luego el expira_en, luego la cota', () {
+      expect(
+          conCotizacion(
+                  creadoEn:
+                      ahora.subtract(const Duration(hours: 1)),
+                  vencida: true)
+              .cotizacionVencidaEfectiva(ahora),
+          isTrue);
+      expect(
+          conCotizacion(
+                  creadoEn:
+                      ahora.subtract(const Duration(hours: 1)),
+                  expiraEn:
+                      ahora.subtract(const Duration(minutes: 5)))
+              .cotizacionVencidaEfectiva(ahora),
+          isTrue);
+      expect(
+          conCotizacion(
+                  creadoEn:
+                      ahora.subtract(const Duration(hours: 1)),
+                  expiraEn: ahora.add(const Duration(hours: 2)))
+              .cotizacionVencidaEfectiva(ahora),
+          isFalse);
+      expect(
+          conCotizacion(
+                  creadoEn:
+                      ahora.subtract(const Duration(hours: 25)))
+              .cotizacionVencidaEfectiva(ahora),
+          isTrue,
+          reason: 'sin campos de la RPC, la cota de 24 h '
+              'del reporte sigue afirmando');
+      expect(
+          conCotizacion(
+                  creadoEn:
+                      ahora.subtract(const Duration(hours: 2)))
+              .cotizacionVencidaEfectiva(ahora),
+          isFalse);
+    });
+
+    test('la ventana y el orden usan el expira_en real', () {
+      final r = conCotizacion(
+          creadoEn: ahora.subtract(const Duration(hours: 1)),
+          expiraEn: ahora.add(const Duration(hours: 3)));
+      expect(ventanaCierrePlus(r),
+          ahora.add(const Duration(hours: 3)));
+      expect(
+          textoQuedanParaDecidirPlus(
+              creadoEn: r.creadoEn,
+              ahora: ahora,
+              expiraEn: r.cotizacionExpiraEn),
+          'quedan 3 h para decidir');
+    });
+  });
+
   group('ND8 - decididos del día', () {
     test('filtra por resueltoEn del día y ordena reciente '
         'primero', () {

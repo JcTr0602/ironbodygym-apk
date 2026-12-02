@@ -123,12 +123,12 @@ bool montoPlusDescuadrado({
 /// anterior a la del reporte: si el reporte tiene más de
 /// 24 h, la cotización venció sí o sí, y confirmar sería
 /// aceptar un precio que ya no está vigente. Con menos de
-/// 24 h de reporte la cotización puede estar viva o vencida
-/// — la app no recibe su `expira_en` (plus_reportes_listar
-/// no lo trae; que lo traiga y que `plus_confirmar` lo
-/// imponga al confirmar es la mitad SERVIDOR de este
-/// arreglo, verificada ausente el 2026-11-09 y anotada como
-/// pendiente fuera de esta oleada). Función pura: ambos
+/// 24 h de reporte la cotización puede estar viva o vencida.
+/// YUNQUE 1.42 (B-02): desde F5-servidor la RPC SÍ trae el
+/// `expira_en` y el veredicto de vencida (ver
+/// [ReportePlus.cotizacionVencidaEfectiva], que manda sobre
+/// esta cota); esta función queda como el respaldo para
+/// respuestas anteriores al contrato. Función pura: ambos
 /// instantes van en el mismo marco (creadoEn nace de
 /// instanteServidorHabana; el llamador pasa ahoraHabana()).
 bool cotizacionPlusSeguramenteVencida({
@@ -152,11 +152,13 @@ bool idReportePlusValido(String id) {
 }
 
 /// 1.42 INV-BANDEJA (D3): el instante en que cierra la
-/// ventana de decisión de un reporte (creación + 24 h, la
-/// ventana de la cotización). Sin fecha de creación no hay
-/// ventana calculable: null, y la fila ordena al final.
-DateTime? ventanaCierrePlus(ReportePlus r) =>
-    r.creadoEn?.add(const Duration(hours: 24));
+/// ventana de decisión de un reporte. YUNQUE 1.42 (B-02):
+/// manda el `expira_en` REAL de la cotización que trae la
+/// RPC; la creación del reporte + 24 h queda como cota
+/// para respuestas anteriores al contrato F5. Sin ninguna
+/// fecha no hay ventana calculable: null, y la fila
+/// ordena al final.
+DateTime? ventanaCierrePlus(ReportePlus r) => r.ventanaCierreReal;
 
 /// 1.42 INV-BANDEJA (D3): orden de la bandeja por la ventana
 /// que se acaba — el reporte cuya ventana cierra ANTES va
@@ -189,10 +191,15 @@ List<ReportePlus> ordenarPorVentanaPlus(List<ReportePlus> lista) {
 String? textoQuedanParaDecidirPlus({
   required DateTime? creadoEn,
   required DateTime ahora,
+  DateTime? expiraEn,
 }) {
-  if (creadoEn == null) return null;
-  final resto =
-      creadoEn.add(const Duration(hours: 24)).difference(ahora);
+  // YUNQUE 1.42 (B-02): con el expira_en de la cotización,
+  // el plazo se mide contra él, no contra la cota del
+  // reporte.
+  final cierre =
+      expiraEn ?? creadoEn?.add(const Duration(hours: 24));
+  if (cierre == null) return null;
+  final resto = cierre.difference(ahora);
   if (resto.isNegative || resto == Duration.zero) {
     return 'la ventana de 24 h ya cerró';
   }
@@ -214,22 +221,29 @@ num precioVigentePaquetePlus({required num base, required int meses}) {
 /// 1.42 INV-BANDEJA (HD4 acotado + F5, parte de app): el
 /// caso en que la tarjeta debe enseñar «Reportado: X ·
 /// Vigente: Y» y el botón «Confirmar por Y CUP» — la
-/// cotización venció seguro (reporte de más de 24 h, el
-/// único vencimiento que la app puede afirmar: la RPC no
-/// trae el `expira_en` de la cotización, hueco de servidor
-/// documentado en el informe del carril) Y el precio vigente
-/// del paquete ya no es el reportado. Si el precio no
-/// cambió, confirmar al monto reportado es correcto y la
-/// tarjeta sigue como siempre. Función pura.
+/// cotización venció Y el precio vigente del paquete ya
+/// no es el reportado. Si el precio no cambió, confirmar
+/// al monto reportado es correcto y la tarjeta sigue como
+/// siempre. Función pura. YUNQUE 1.42 (B-02): el
+/// vencimiento ya no se limita a la cota de las 24 h del
+/// reporte — mandan el veredicto y el `expira_en` que la
+/// RPC trae desde F5-servidor (parámetros opcionales;
+/// sin ellos, la cota histórica).
 bool cotizacionVencidaConPrecioCambiadoPlus({
   required DateTime? creadoEn,
   required DateTime ahora,
   required num montoReportado,
   required num? precioVigentePaquete,
+  bool vencidaServidor = false,
+  DateTime? expiraEn,
 }) =>
     precioVigentePaquete != null &&
     (precioVigentePaquete - montoReportado).abs() > 0.01 &&
-    cotizacionPlusSeguramenteVencida(creadoEn: creadoEn, ahora: ahora);
+    (vencidaServidor ||
+        (expiraEn != null
+            ? ahora.isAfter(expiraEn)
+            : cotizacionPlusSeguramenteVencida(
+                creadoEn: creadoEn, ahora: ahora)));
 
 /// 1.42 INV-BANDEJA (F3): ¿el descuadre entre el monto
 /// tecleado y el reportado es GRAVE — la clase de error de
@@ -350,6 +364,21 @@ class ReportePlus {
   /// Ausente en respuestas anteriores → null.
   final String? estado;
 
+  /// YUNQUE 1.42 (B-02): la cotización que originó el
+  /// reporte, según la RPC (F5 del carril de servidor:
+  /// `plus_reportes_listar` ya devuelve su `expira_en`, su
+  /// estado y si venció). La app los ignoraba y calculaba
+  /// la ventana desde la creación del REPORTE + 24 h —
+  /// pero la cotización nace ANTES que el reporte: había
+  /// una ventana real con la cotización vencida (y el
+  /// precio quizá cambiado) en la que la bandeja confirmaba
+  /// por el monto reportado sin aviso ni checkbox.
+  /// Ausentes en respuestas anteriores → null/false y
+  /// manda la cota de siempre.
+  final DateTime? cotizacionExpiraEn;
+  final String? cotizacionEstado;
+  final bool cotizacionVencidaServidor;
+
   const ReportePlus({
     required this.id,
     required this.invitadoId,
@@ -370,7 +399,30 @@ class ReportePlus {
     this.comprasPrevias = 0,
     this.alertaReferenciaVencida = false,
     this.estado,
+    this.cotizacionExpiraEn,
+    this.cotizacionEstado,
+    this.cotizacionVencidaServidor = false,
   });
+
+  /// YUNQUE 1.42 (B-02): el cierre REAL de la ventana de
+  /// decisión: el `expira_en` de la cotización; sin él, la
+  /// aproximación histórica (creación del reporte + 24 h,
+  /// una cota tardía porque la cotización nació antes).
+  DateTime? get ventanaCierreReal =>
+      cotizacionExpiraEn ??
+      creadoEn?.add(const Duration(hours: 24));
+
+  /// YUNQUE 1.42 (B-02): ¿la cotización está vencida con
+  /// la mejor evidencia disponible? Manda el veredicto
+  /// del servidor; sin él, su `expira_en`; sin ninguno,
+  /// la cota de las 24 h del reporte.
+  bool cotizacionVencidaEfectiva(DateTime ahora) {
+    if (cotizacionVencidaServidor) return true;
+    final e = cotizacionExpiraEn;
+    if (e != null) return ahora.isAfter(e);
+    return cotizacionPlusSeguramenteVencida(
+        creadoEn: creadoEn, ahora: ahora);
+  }
 
   /// El `reporte_id` del contrato es entero (el id viaja como
   /// texto en la UI; al encolar se convierte).
@@ -461,6 +513,15 @@ class ReportePlus {
       alertaReferenciaVencida: _banderaTolerante(
           j['alerta_referencia_vencida']),
       estado: j['estado'] is String ? j['estado'] as String : null,
+      // YUNQUE 1.42 (B-02): la cotización según la RPC
+      // (F5-servidor), tolerante como todo el contrato.
+      cotizacionExpiraEn:
+          instanteServidorHabana(j['cotizacion_expira_en']),
+      cotizacionEstado: j['cotizacion_estado'] is String
+          ? j['cotizacion_estado'] as String
+          : null,
+      cotizacionVencidaServidor:
+          _banderaTolerante(j['cotizacion_vencida']),
     );
   }
 }

@@ -411,8 +411,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   /// siendo el juez final. Devuelve el reporte FRESCO a
   /// decidir, o null si ya venció.
   Future<ReportePlus?> _refrescarSiVencida(ReportePlus r) async {
-    final vencida = cotizacionPlusSeguramenteVencida(
-        creadoEn: r.creadoEn, ahora: ahoraHabana());
+    // YUNQUE 1.42 (B-02): manda la evidencia de la RPC
+    // (veredicto/expira_en de la cotización), no solo la
+    // cota de las 24 h del reporte.
+    final vencida = r.cotizacionVencidaEfectiva(ahoraHabana());
     if (!vencida) return r;
     try {
       final frescos = await _svc.pendientes();
@@ -446,6 +448,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         ahora: ahoraHabana(),
         montoReportado: r.monto,
         precioVigentePaquete: _precioVigentePaquete(r),
+        // YUNQUE 1.42 (B-02): el vencimiento real de la
+        // cotización según la RPC (F5-servidor).
+        vencidaServidor: r.cotizacionVencidaServidor,
+        expiraEn: r.cotizacionExpiraEn,
       );
 
   /// 1.42 INV-BANDEJA (HD5/X2): el invitado de este reporte
@@ -482,8 +488,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         // Yunque B (YB-FLU-03): con la cotización vencida el
         // diálogo exige aceptarlo expresamente (checkbox)
         // antes de habilitar «Confirmar».
-        cotizacionVencida: cotizacionPlusSeguramenteVencida(
-            creadoEn: r.creadoEn, ahora: ahoraHabana()),
+        cotizacionVencida: r.cotizacionVencidaEfectiva(ahoraHabana()),
         // 1.42 (HD4 acotado): con la cotización vencida y el
         // precio cambiado, el campo nace en el precio
         // VIGENTE y el descuadre se mide contra él.
@@ -890,7 +895,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             // texto cuando la ventana ya cerró).
             if (r.creadoEn != null)
               _fila(Icons.schedule_rounded,
-                  '${textoQuedanParaDecidirPlus(creadoEn: r.creadoEn, ahora: ahoraHabana())}'
+                  '${textoQuedanParaDecidirPlus(creadoEn: r.creadoEn, ahora: ahoraHabana(), expiraEn: r.cotizacionExpiraEn)}'
                   ' · reportado ${hace(r.creadoEn)}'),
             // Alerta del servidor (ajuste 1 de Argón): la
             // referencia ya apareció en un reporte rechazado. Se
@@ -942,15 +947,17 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                 ),
               ),
             // Yunque B (YB-FLU-03): la cotización de este
-            // reporte venció seguro (reporte de más de 24 h):
-            // se avisa en la tarjeta y el diálogo de
-            // confirmación exigirá aceptarlo expresamente.
+            // reporte venció: se avisa en la tarjeta y el
+            // diálogo de confirmación exigirá aceptarlo
+            // expresamente. YUNQUE 1.42 (B-02): el
+            // vencimiento se afirma con la evidencia de la
+            // RPC (veredicto/expira_en), no solo con la cota
+            // de las 24 h del reporte.
             // 1.42: si además el precio cambió, manda la
             // fila HD4 de abajo (confirmar por el vigente),
             // no esta (que acepta el monto reportado).
             if (!bloqueado && !hd4 &&
-                cotizacionPlusSeguramenteVencida(
-                    creadoEn: r.creadoEn, ahora: ahoraHabana()))
+                r.cotizacionVencidaEfectiva(ahoraHabana()))
               Padding(
                 padding: EdgeInsets.only(top: AppEspacio.sm),
                 child: Row(
@@ -961,8 +968,8 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'La cotización de este reporte ya venció '
-                        '(más de 24 h): el precio puede haber '
+                        'La cotización de este reporte ya venció: '
+                        'el precio puede haber '
                         'cambiado. Al confirmar aceptas el monto '
                         'reportado tal cual.',
                         style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
