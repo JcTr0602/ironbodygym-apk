@@ -27,6 +27,7 @@ import '../tiempo.dart';
 import '../visitas_invitados.dart';
 import 'panel_resto_caja.dart';
 import 'app_bar.dart';
+import 'editor_plan_nutricional.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'ficha.dart';
@@ -3711,6 +3712,28 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             icon: const Icon(Icons.chat_rounded),
             label: const Text('Escribir por WhatsApp'),
             onPressed: _whatsapp,
+          ),
+          const SizedBox(height: AppEspacio.sm),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.restaurant_menu_rounded),
+            // Plan nutricional del invitado: el MISMO editor
+            // de planes del cliente, con el invitado como
+            // destinatario sellado (carga con
+            // obtener_plan_invitado; guarda con
+            // guardar_plan_invitado y el servidor marca
+            // atendida su solicitud pendiente). A3: si ya se
+            // convirtió en cliente, el editor abre BLOQUEADO
+            // explicando que su plan ya es el de cliente.
+            label: const Text('Plan nutricional'),
+            onPressed: () => Navigator.of(context).push(
+              RutaIron(
+                builder: (_) => EditorPlanNutricional.invitado(
+                  invitadoId: d.id,
+                  nombreInvitado: d.nombre,
+                  invitadoConvertido: d.convertido,
+                ),
+              ),
+            ),
           ),
           if (!d.convertido) ...[
             const SizedBox(height: AppEspacio.sm),
