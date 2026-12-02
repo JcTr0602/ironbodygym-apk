@@ -263,6 +263,107 @@ Map<String, int> letrasInvitados(List<InvitadoResumen> lista) {
 }
 
 // ---------------------------------------------------------------------------
+// 1.42 INV-LISTA: señales y diseño de la lista de invitados
+// (F7/F13/F19 + D5 del listado de diseño de la sección)
+// ---------------------------------------------------------------------------
+
+/// 1.42 (F13): ¿es este invitado candidato a hacerse cliente?
+/// Mismo criterio que pinta su insignia en la lista y en la
+/// ficha: visitas locales (30 días) al umbral vigente y ni
+/// convertido ni en conversión. Función pura: la UI le pasa
+/// el conteo ya cargado de la tabla local de visitas.
+bool esCandidatoInvitado(
+  InvitadoResumen inv, {
+  required int visitas,
+  required int umbral,
+}) =>
+    !inv.convertido &&
+    !inv.enConversion &&
+    visitas >= umbral &&
+    visitas > 0;
+
+/// 1.42 (F13): filtro LOCAL de candidatos sobre lo cargado
+/// (como la búsqueda: no pide otra página al servidor; el
+/// pie «cargar más» sigue contando sobre lo cargado).
+List<InvitadoResumen> filtrarInvitadosCandidatos(
+  List<InvitadoResumen> lista, {
+  required Map<String, int> visitasPorId,
+  required int umbral,
+}) =>
+    [
+      for (final inv in lista)
+        if (esCandidatoInvitado(inv,
+            visitas: visitasPorId[inv.id] ?? 0, umbral: umbral))
+          inv,
+    ];
+
+/// 1.42 (F7): filtro LOCAL de invitados con un reporte Plus
+/// por confirmar, sobre lo cargado. Los ids salen de la
+/// misma lectura de pendientes que alimenta el contador de
+/// la cabecera (`plus_reportes_listar` estado pendiente).
+List<InvitadoResumen> filtrarInvitadosConReporte(
+  List<InvitadoResumen> lista, {
+  required Set<String> idsConReporte,
+}) =>
+    [for (final inv in lista) if (idsConReporte.contains(inv.id)) inv];
+
+/// Una insignia de la fila de la lista: [clave] dice QUÉ es
+/// (para que la UI pinte el candidato como botón cuando le
+/// toca hueco) y [texto] lo que se lee.
+typedef InsigniaFilaInvitado = ({String clave, String texto});
+
+/// 1.42 (D5): plan de insignias de una fila — MÁXIMO 2
+/// insignias; el resto baja, en el mismo orden fijo, a la
+/// línea de metadatos en texto. Prioridad fija del diseño:
+/// reporte pendiente > estado > conversión local >
+/// auto-convertido > candidato > estado del convertido >
+/// teléfono también de cliente > visitas. Función pura.
+({List<InsigniaFilaInvitado> insignias, List<String> metadatos})
+    planInsigniasFilaInvitado({
+  String? estado,
+  bool reportePendiente = false,
+  String? conversionLocal,
+  bool autoConvertido = false,
+  bool candidato = false,
+  String? estadoConvertido,
+  bool telefonoYaCliente = false,
+  int visitas = 0,
+}) {
+  final orden = <InsigniaFilaInvitado>[
+    if (reportePendiente)
+      (clave: 'reporte', texto: '⭐ Reporte por confirmar'),
+    if (estado != null) (clave: 'estado', texto: estado),
+    if (conversionLocal != null)
+      (clave: 'conversion', texto: conversionLocal),
+    if (autoConvertido)
+      (clave: 'auto', texto: '🤖 Auto-convertido'),
+    if (candidato) (clave: 'candidato', texto: '⭐ Candidato a cliente'),
+    if (estadoConvertido != null)
+      (clave: 'convertido', texto: estadoConvertido),
+    if (telefonoYaCliente)
+      (clave: 'telefono', texto: '📱 También es cliente'),
+    if (visitas > 0)
+      (clave: 'visitas', texto: '👣 $visitas visitas (30 días)'),
+  ];
+  return (
+    insignias: orden.take(2).toList(),
+    metadatos: [for (final i in orden.skip(2)) i.texto],
+  );
+}
+
+/// 1.42 (D5): la ÚNICA plantilla de la línea Plus de la fila,
+/// en orden fijo: «Plus hasta el 31/12/2026 · origen: pago».
+/// Sin origen conocido, la plantilla cierra en la fecha.
+String lineaPlusInvitado({
+  required String fechaHasta,
+  required String? origen,
+}) {
+  final base = 'Plus hasta el $fechaHasta';
+  if (origen == null) return base;
+  return '$base · origen: ${origen == 'cortesia' ? 'cortesía' : origen}';
+}
+
+// ---------------------------------------------------------------------------
 // B3/B5: sello de frescura de la nómina en vivo
 // ---------------------------------------------------------------------------
 
