@@ -18,6 +18,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/invitados.dart';
 import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/plus_reportes.dart';
+import 'package:ironbody_gym/ui/reportes_plus.dart' as ui_rep;
 import 'package:ironbody_gym/ui/invitados.dart' as ui_inv;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -133,6 +135,54 @@ void main() {
 
     test('HD9: el umbral de por vencer de la ficha es 7', () {
       expect(ui_inv.kDiasPlusPorVencerFicha, 7);
+    });
+
+    test('D4: el id destacado se resuelve entre los pendientes del invitado',
+        () {
+      ReportePlus rep(String id, String inv, double monto, String fecha) =>
+          ReportePlus(
+            id: id,
+            invitadoId: inv,
+            nombre: 'Uno',
+            telefono: '58112233',
+            monto: monto,
+            referencia: 'ref',
+            banco: 'BANDEC',
+            movilOrigen: '58112233',
+            creadoEn: DateTime.parse(fecha),
+          );
+      final pendientes = [
+        rep('7', 'otro', 1000, '2026-11-30T10:00:00'),
+        rep('8', 'inv-1', 500, '2026-11-28T10:00:00'),
+        rep('9', 'inv-1', 1000, '2026-11-30T10:01:00'),
+      ];
+      expect(
+          ui_inv.idReportePendienteDestacado(
+              invitadoId: 'inv-1',
+              pendientes: pendientes,
+              montoCup: 1000,
+              fecha: DateTime.parse('2026-11-30T10:00:00')),
+          '9',
+          reason: 'con varios, gana igual monto y fecha cercana');
+      expect(
+          ui_inv.idReportePendienteDestacado(
+              invitadoId: 'inv-1',
+              pendientes: [pendientes[1]],
+              montoCup: 1000),
+          '8',
+          reason: 'uno solo del invitado: ese');
+      expect(
+          ui_inv.idReportePendienteDestacado(
+              invitadoId: 'nadie', pendientes: pendientes),
+          isNull);
+    });
+
+    test('X2 servidor: REPORTES_PLUS_PENDIENTES se mapea a texto llano', () {
+      final e = mapearErrorInvitado(
+          Exception('P0001: REPORTES_PLUS_PENDIENTES'));
+      expect(e.codigo, 'REPORTES_PLUS_PENDIENTES');
+      expect(e.mensaje,
+          'Tiene un reporte Plus sin decidir: decídelo antes de convertirlo.');
     });
   });
 
@@ -365,6 +415,24 @@ void main() {
       // EF5: la cortesía no se cuenta dos veces.
       expect(find.textContaining('Cortesía de 15 días'),
           findsOneWidget);
+
+      // D7·F8 + D4: tocar la fila del reporte pendiente abre
+      // la bandeja (con el destacado resuelto si se puede;
+      // en el test el servicio real no responde y abre sin
+      // destacado, que es el degradado previsto). La fila se
+      // trae a la vista y se da tiempo a que la resolución
+      // del id falle contra el servidor de mentira.
+      await tester.scrollUntilVisible(
+          find.textContaining('Reporte de pago pendiente'), -300,
+          scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(
+          find.textContaining('Reporte de pago pendiente'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Reporte de pago pendiente'));
+      await drenar(tester, vueltas: 30);
+      expect(find.byType(ui_rep.ReportesPlusScreen), findsOneWidget);
+      await tester.pageBack();
+      await drenar(tester, vueltas: 6);
 
       // EF1: «Sumar cortesía» abre su diálogo con el aviso
       // (está ARRIBA de la línea de tiempo: se sube).

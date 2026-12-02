@@ -62,6 +62,14 @@ InvitadoError mapearErrorInvitado(Object e) {
         'La conversión ya no es válida (fue confirmada o '
         'cancelada). Actualiza la bandeja.');
   }
+  if (texto.contains('REPORTES_PLUS_PENDIENTES')) {
+    // G142 (carril servidor, X2): al confirmar la conversión
+    // el servidor rechaza con P0001 si el invitado tiene un
+    // reporte Plus sin decidir — texto llano, no el genérico.
+    return const InvitadoError('REPORTES_PLUS_PENDIENTES',
+        'Tiene un reporte Plus sin decidir: decídelo antes '
+        'de convertirlo.');
+  }
   if (texto.contains('CLAVE_INVALIDA') ||
       (texto.contains('DATOS_INVALIDOS') && texto.contains('clave'))) {
     return const InvitadoError('CLAVE_INVALIDA',

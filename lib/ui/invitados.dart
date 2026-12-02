@@ -2443,10 +2443,14 @@ class EventoLineaInvitado {
   final String texto;
   final DateTime? fecha;
   final String tipo;
+  // G142 · D4: monto del evento (para desempatar el reporte
+  // pendiente al resolver su id camino a la bandeja).
+  final double? montoCup;
   const EventoLineaInvitado({
     required this.texto,
     required this.tipo,
     this.fecha,
+    this.montoCup,
   });
 
   /// El reporte pendiente es la acción primaria de la ficha
@@ -2474,6 +2478,7 @@ List<EventoLineaInvitado> lineaTiempoInvitado(
       texto: textoHistorialPlusInvitado(h),
       tipo: h.tipo,
       fecha: h.fecha,
+      montoCup: h.montoCup,
     ));
   }
   for (final a in staff) {
@@ -2493,6 +2498,44 @@ List<EventoLineaInvitado> lineaTiempoInvitado(
     return b.fecha!.compareTo(a.fecha!);
   });
   return eventos;
+}
+
+/// G142 · D4 (llamador de la ficha): el detalle NO trae el
+/// id del reporte pendiente (el historial del Plus no lleva
+/// reporte_id — verificado en la definición viva de
+/// invitado_detalle), así que el id se resuelve contra la
+/// bandeja: los pendientes DE ESTE invitado; con varios,
+/// gana el de igual monto y fecha más cercana al evento
+/// tocado. null = la bandeja abre sin destacado (degradado
+/// limpio, nunca un id inventado). Puro.
+@visibleForTesting
+String? idReportePendienteDestacado({
+  required String invitadoId,
+  required List<ReportePlus> pendientes,
+  double? montoCup,
+  DateTime? fecha,
+}) {
+  final delInvitado = [
+    for (final r in pendientes)
+      if (r.invitadoId == invitadoId) r,
+  ];
+  if (delInvitado.isEmpty) return null;
+  if (delInvitado.length == 1) return delInvitado.single.id;
+  var mejor = delInvitado.first;
+  var mejorPuntos = -1;
+  for (final r in delInvitado) {
+    var puntos = 0;
+    if (montoCup != null && r.monto == montoCup) puntos += 2;
+    if (fecha != null && r.creadoEn != null) {
+      final dif = r.creadoEn!.difference(fecha).inMinutes.abs();
+      if (dif <= 5) puntos += 2;
+    }
+    if (puntos > mejorPuntos) {
+      mejorPuntos = puntos;
+      mejor = r;
+    }
+  }
+  return mejor.id;
 }
 
 /// G142 · X6: fin de la ventana residual de Plan y Progreso
@@ -3987,6 +4030,32 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     );
   }
 
+  /// G142 · D7·F8 + D4: tocar la fila del reporte pendiente
+  /// lleva a la bandeja con ESE reporte destacado. El id se
+  /// resuelve contra los pendientes vivos (el detalle no lo
+  /// trae); si la resolución falla, la bandeja abre igual,
+  /// sin destacado. Al volver, la ficha se recarga (la
+  /// decisión pudo cambiar el Plus y el historial).
+  Future<void> _abrirReportePendiente(EventoLineaInvitado e) async {
+    String? id;
+    try {
+      final pendientes = await PlusReportesService().pendientes();
+      id = idReportePendienteDestacado(
+        invitadoId: widget.invitadoId,
+        pendientes: pendientes,
+        montoCup: e.montoCup,
+        fecha: e.fecha,
+      );
+    } catch (_) {
+      id = null;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(RutaIron(
+      builder: (_) => ReportesPlusScreen(reporteDestacadoId: id),
+    ));
+    if (mounted) await _cargar();
+  }
+
   /// G142 · D19·EF5·HD10: UNA línea de tiempo con los
   /// eventos del servidor (historial del Plus + acciones
   /// del equipo, sin duplicados), plegada a los últimos 3
@@ -4025,11 +4094,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               ),
               child: e.esReportePendiente
                   ? InkWell(
-                      onTap: () => Navigator.of(context).push(
-                        RutaIron(
-                            builder: (_) =>
-                                const ReportesPlusScreen()),
-                      ),
+                      // G142 · D4: la bandeja abre con ESTE
+                      // reporte destacado (scroll + resaltado
+                      // 4 s del carril INV-BANDEJA).
+                      onTap: () => _abrirReportePendiente(e),
                       child: Row(
                         children: [
                           Expanded(
