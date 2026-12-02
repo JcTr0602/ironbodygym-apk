@@ -106,11 +106,16 @@ class FotoInvitadosInicio {
           : vencidosRecientesPlus(vencidos!, ahora);
 
   /// ND7: todo en cero VERIFICADO — resumen leído, reportes
-  /// leídos y ninguna cifra (ni la línea plegada) con algo.
+  /// leídos, vencidos leídos y ninguna cifra (ni la línea
+  /// plegada) con algo.
   bool todoEnCeroVerificado(DateTime ahora) {
     final r = resumen;
-    if (r == null || pendientes == null) return false;
-    if (resumenSinVerificar || pendientesSinVerificar) return false;
+    if (r == null || pendientes == null || vencidos == null) return false;
+    if (resumenSinVerificar ||
+        pendientesSinVerificar ||
+        vencidosSinVerificar) {
+      return false;
+    }
     return r.total == 0 &&
         r.nuevos == 0 &&
         r.plus == 0 &&

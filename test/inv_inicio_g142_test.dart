@@ -222,14 +222,11 @@ void main() {
           isFalse,
           reason: 'la línea plegada tiene algo: no es «todo '
               'en cero»');
-      // DEFECTO DE PRODUCTO DETECTADO (ver result.json del
-      // carril): con vencidos NUNCA leídos (null) y su marca
-      // sin verificar, todoEnCeroVerificado devuelve true:
-      // la tarjeta colapsa a «Todo en orden ✓» sin haber
-      // leído la fuente de vencidos. El getter solo exige
-      // resumen y pendientes; la expectativa ND7 estricta
-      // («ningún cero sin verificar») queda cazada aquí y
-      // el test se activa al corregir lib/.
+      // DEF-P3H1-01 (corregido): con vencidos NUNCA leídos
+      // (null) y su marca sin verificar, el getter no puede
+      // afirmar el cero — la tarjeta no colapsa a «Todo en
+      // orden ✓» sin haber leído la fuente de vencidos
+      // (ND7 estricta: «ningún cero sin verificar»).
       expect(
           _foto(
                   resumen: cero,
@@ -240,12 +237,7 @@ void main() {
           isFalse,
           reason: 'los vencidos no se verificaron: no se '
               'afirma «Todo en orden»');
-    },
-        skip: 'Defecto de producto detectado por P3-H1: '
-            'todoEnCeroVerificado no exige la fuente de '
-            'vencidos (tarjeta_invitados_plus.dart). '
-            'Reportado en el result.json del carril; no se '
-            'toca lib/ en este carril.');
+    });
   });
 
   group('widget de la tarjeta', () {
