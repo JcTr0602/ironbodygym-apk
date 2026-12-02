@@ -16,6 +16,18 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.42.0', [
+    '«Registrar recogida» vive siempre en la barra de abajo, junto a Cobrar: ya no hay que buscarla dentro de la tarjeta del dinero',
+    'Las tarjetas se distinguen mejor: su borde se ve de verdad, en claro y en oscuro, sin que la pantalla se sienta pesada',
+    'Confirmar deslizando pide recorrer casi medio carril: un roce o un toque rápido ya no confirma un cobro ni una liquidación por accidente',
+    'La nómina de diciembre ya sale con la tarifa vigente de 250 por cliente: la app lee la tarifa de los ajustes del servidor, no de una copia vieja guardada en el teléfono',
+    'Inicio estrena la tarjeta «Invitados · App Plus»: invitados, Plus activos, por vencer y reportes por confirmar de un vistazo, y cada cifra te lleva a su lista ya filtrada; si no hay nada que atender, la tarjeta se recoge en una sola línea',
+    'El detalle del invitado ya muestra su tarjeta Plus: desde ahí mismo das el Plus de cortesía por los días que quieras —de 1 a 365, no solo 15 o 30—, sumas cortesía sobre un Plus activo sin tocar lo pagado y lo quitas con su confirmación',
+    'La ficha del invitado se lee mejor: el nombre manda, el estado va junto a él, el nacimiento trae la edad, la historia es una sola línea de tiempo recogida y el WhatsApp vive solo en la fila del teléfono, con llamar y copiar',
+    'La lista de invitados marca quién tiene un reporte por confirmar y quién también es cliente, los filtros sin nada que mostrar no ocupan espacio, y sin conexión la búsqueda y los filtros siguen funcionando sobre lo guardado',
+    'La bandeja de reportes Plus ordena por lo que vence primero y dice cuántas horas quedan para decidir; al confirmar, escribir «1,000» vale mil, y si el precio cambió la tarjeta enseña lo reportado y lo vigente antes de confirmar',
+    'La venta del Plus ya no ofrece pago en cripto en ningún sitio, y si el precio del Plus no está fijado la app lo avisa en vez de trabajar con un precio inventado',
+  ]),
   Novedad('1.41.0', [
     'La pantalla principal pone el dinero primero: lo cobrado hoy y lo que hay por recoger mandan, y la sincronización se cuenta en una sola línea fina arriba, sin tarjetas enormes',
     'Si eres entrenador, tu «Pagaron el mes» se ve en grande en la principal, con tu cifra y tu parte de los clientes activos',
