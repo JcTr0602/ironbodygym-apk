@@ -24,6 +24,7 @@ const novedades = [
     'Inicio estrena la tarjeta «Invitados · App Plus»: invitados, Plus activos, por vencer y reportes por confirmar de un vistazo, y cada cifra te lleva a su lista ya filtrada; si no hay nada que atender, la tarjeta se recoge en una sola línea',
     'El detalle del invitado ya muestra su tarjeta Plus: desde ahí mismo das el Plus de cortesía por los días que quieras —de 1 a 365, no solo 15 o 30—, sumas cortesía sobre un Plus activo sin tocar lo pagado y lo quitas con su confirmación',
     'La ficha del invitado se lee mejor: el nombre manda, el estado va junto a él, el nacimiento trae la edad, la historia es una sola línea de tiempo recogida y el WhatsApp vive solo en la fila del teléfono, con llamar y copiar',
+    'El invitado ya tiene su plan nutricional en Gestión: desde su ficha abres el mismo editor de planes del cliente, con su nombre sellado como destinatario, y al guardar su solicitud queda atendida',
     'La lista de invitados marca quién tiene un reporte por confirmar y quién también es cliente, los filtros sin nada que mostrar no ocupan espacio, y sin conexión la búsqueda y los filtros siguen funcionando sobre lo guardado',
     'La bandeja de reportes Plus ordena por lo que vence primero y dice cuántas horas quedan para decidir; al confirmar, escribir «1,000» vale mil, y si el precio cambió la tarjeta enseña lo reportado y lo vigente antes de confirmar',
     'La venta del Plus ya no ofrece pago en cripto en ningún sitio, y si el precio del Plus no está fijado la app lo avisa en vez de trabajar con un precio inventado',
