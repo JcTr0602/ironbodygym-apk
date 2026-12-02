@@ -69,13 +69,15 @@ Map<String, dynamic> payloadGuardarAnuncio(DatosAnuncio d) {
     // fallo de conexión. RECONCILIA: el contrato
     // usa p_imagen_path (path en el bucket; '' =
     // limpiar la foto — aquí solo se manda cuando
-    // el formulario trae path, y NULL conserva) y
-    // NO existe p_cta_mensaje: el mensaje
-    // prellenado de WhatsApp que recoge el editor
-    // NO se persiste con este contrato (se queda
-    // fuera del envío; la app de Clientes compone
-    // su propio texto al abrir wa.me). El tipo CTA
-    // viaja en el vocabulario del contrato
+    // el formulario trae path, y NULL conserva).
+    // ANUNCIOS P1 (2026-12-01): p_cta_mensaje YA
+    // existe — el servidor lo persiste (columna
+    // cta_mensaje) y la app de Clientes lo usa como
+    // texto prellenado al abrir wa.me, en vez de
+    // componer el suyo. Viaja en este mismo bloque
+    // extendido: sin el SQL desplegado degrada a
+    // SERVIDOR_SIN_SOPORTE como el resto. El tipo
+    // CTA viaja en el vocabulario del contrato
     // (ruta_interna|url_https|whatsapp).
     if (d.usaCamposNuevos) ...{
       'p_fijado': d.fijado,
@@ -83,6 +85,7 @@ Map<String, dynamic> payloadGuardarAnuncio(DatosAnuncio d) {
       'p_cta_tipo': ctaTipoServidorDesdeEditor(d.ctaTipo),
       'p_cta_texto': d.ctaTexto,
       'p_cta_destino': d.ctaDestino,
+      'p_cta_mensaje': d.ctaMensaje,
       'p_imagen_path': d.imagenPath,
       'p_republicar': d.republicar,
       // G1 (push): el interruptor «Enviar aviso al
@@ -2239,18 +2242,11 @@ class _DialogoEditorAnuncioState extends State<_DialogoEditorAnuncio> {
                       'dentro de esa ventana.',
               style: AppTexto.secundario,
             ),
-            // ANUNCIOS P-17 (adjudicación AN-11d): la nota
-            // de re-publicación al editar se muestra
-            // SIEMPRE al editar, como línea propia (antes
-            // solo aparecía si había fechas y sin fechas
-            // se leía «se publica al guardar», omitiendo
-            // el hecho).
-            if (_esEdicion)
-              const Text(
-                'Editar un anuncio lo re-publica para '
-                'quien lo había descartado.',
-                style: AppTexto.secundario,
-              ),
+            // ANUNCIOS P1 (adjudicación 2026-11-30): la
+            // nota heredada P-17 («Editar un anuncio lo
+            // re-publica…») se eliminó: afirmaba lo
+            // contrario del interruptor J-04 apagado.
+            // Manda el interruptor.
             // ANUNCIOS J-04: el dueño decide por edición
             // si el anuncio vuelve a quienes lo cerraron.
             // APAGADO por defecto. (Con el comportamiento

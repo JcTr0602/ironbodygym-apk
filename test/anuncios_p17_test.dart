@@ -1,8 +1,12 @@
 /// ANUNCIOS P-17 — textos y fechas honestos del editor:
-/// nota de re-publicación siempre al editar, ayuda del
-/// filtro según el modo, «Quitar» libera la ventana
-/// inválida y una ventana ya vencida avisa antes de
-/// guardar (adjudicación AN-11d + AH-11).
+/// ayuda del filtro según el modo, «Quitar» libera la
+/// ventana inválida y una ventana ya vencida avisa
+/// antes de guardar (adjudicación AN-11d + AH-11).
+/// ANUNCIOS P1 (adjudicación 2026-11-30): la nota de
+/// re-publicación de P-17 se ELIMINÓ del editor —
+/// afirmaba lo contrario del interruptor J-04
+/// apagado; manda el interruptor. El primer test lo
+/// fija: la nota ya no existe y el interruptor sigue.
 library;
 
 import 'package:flutter/material.dart';
@@ -47,13 +51,23 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(prepararSupabaseAnuncios);
 
-  testWidgets('P-17 · editar SIN fechas muestra la nota de '
-      're-publicación', (tester) async {
+  testWidgets('P1 · editar SIN fechas ya NO muestra la nota '
+      'P-17 y el interruptor J-04 sigue presente',
+      (tester) async {
     await _abrirEditor(tester,
         fila: filaAnuncio(), guardar: (_) async => const {'ok': true});
+    // La nota heredada afirmaba lo contrario del
+    // interruptor apagado: fuera.
     expect(
         find.text('Editar un anuncio lo re-publica para '
             'quien lo había descartado.'),
+        findsNothing);
+    // Manda J-04: el interruptor y su explicación.
+    expect(find.text('Volver a mostrar a quienes ya lo cerraron'),
+        findsOneWidget);
+    expect(
+        find.textContaining('Apagado = quien lo cerró no lo '
+            'vuelve a ver'),
         findsOneWidget);
     expect(find.textContaining('Sin fechas: se publica al guardar'),
         findsOneWidget);

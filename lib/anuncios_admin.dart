@@ -256,6 +256,9 @@ class DatosAnuncio {
       fijado ||
       categoria != null ||
       ctaTipo != null ||
+      // ANUNCIOS P1: el mensaje prellenado también
+      // exige el SQL nuevo (p_cta_mensaje).
+      ctaMensaje != null ||
       imagenPath != null ||
       republicar ||
       enviarPush;
@@ -658,6 +661,9 @@ bool anuncioReflejaGuardado({
     if (actual.ctaTipo != enviado.ctaTipo) return false;
     if (actual.ctaTexto != enviado.ctaTexto) return false;
     if (actual.ctaDestino != enviado.ctaDestino) return false;
+    // ANUNCIOS P1: el mensaje prellenado también se
+    // verifica contra la fila recargada.
+    if (actual.ctaMensaje != enviado.ctaMensaje) return false;
     if (actual.imagenPath != enviado.imagenPath) return false;
   }
   return _mismaVentana(actual.desde, desdeIsoEnviado) &&
