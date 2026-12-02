@@ -1090,13 +1090,10 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
   /// vuelve a su posición y se dice (patrón _togglePromo).
   Future<void> _toggleVentaPlus(String clave, bool v) async {
     if (!AuthService().isOwner) return;
-    // INV-RESTOS-G142 (F4): el cripto jamás se enciende — el
-    // pago con cripto no existe (descartado por Jc el
-    // 2026-11-30). Su interruptor va deshabilitado en la UI;
-    // esta guarda es la segunda barrera por si alguna vía
-    // futura lo intentara: ni se guarda el ajuste ni se
-    // publica '1'.
-    if (clave == 'plus_venta_cripto' && v) return;
+    // YUNQUE 1.42 (Y-1): la guarda que impedía encender
+    // el cripto se retira — Jc reabrió el pago con cripto
+    // el 2026-12-02 y el interruptor es suyo, como el de
+    // transferencia.
     if (_guardandoVentaPlus != null) return;
     final anterior = switch (clave) {
       'plus_venta_activa' => _ventaPlusActiva,
@@ -1296,23 +1293,25 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                           _toggleVentaPlus('plus_venta_transferencia', v)
                       : null,
                 ),
-                // INV-RESTOS-G142 (F4): interruptor de cripto
-                // APAGADO y DESHABILITADO (onChanged null): el
-                // pago con cripto no existe y está descartado
-                // (Jc, 2026-11-30). Antes se podía encender y
-                // su '1' se republicaba al servidor, ofreciendo
-                // en Clientes un método que no se puede pagar.
+                // YUNQUE 1.42 (Y-1): interruptor de cripto
+                // VIVO, como el de transferencia — Jc reabrió
+                // el pago con cripto el 2026-12-02 (la venta
+                // nace encendida con Clientes 1.2) y el
+                // interruptor de Administración es del dueño.
                 SwitchListTile(
-                  value: false,
+                  value: _ventaPlusCripto,
                   activeThumbColor: AppColores.naranja,
                   title: const Text('Pago con cripto',
                       style: AppTexto.cuerpo),
                   subtitle: const Text(
-                      'No disponible: el pago con cripto no '
-                      'existe, así que la venta del App Plus no '
-                      'lo ofrece',
+                      'El invitado paga en criptomoneda desde '
+                      'su app y el Plus se activa solo al '
+                      'confirmarse el pago',
                       style: AppTexto.secundario),
-                  onChanged: null,
+                  onChanged: _guardandoVentaPlus == null
+                      ? (v) => _toggleVentaPlus(
+                          'plus_venta_cripto', v)
+                      : null,
                 ),
               ],
             ),

@@ -2544,23 +2544,25 @@ const kClavesInfoPublicaDesdeAjustes = [
 /// numérico se normaliza a su entero en texto; un valor de texto
 /// va recortado. Clave sin ajuste local = sin verdad que imponer
 /// (no entra en el mapa). Función PURA.
-/// INV-RESTOS-G142 (F4): `plus_venta_cripto` se publica
-/// SIEMPRE como '0', diga lo que diga el ajuste local — el
-/// pago cripto no existe (descartado por Jc el 2026-11-30) y
-/// el interruptor local encendido del móvil volvía a subir
-/// '1' al servidor en cada reconciliación, revirtiendo el
-/// arreglo de servidor. Con el '0' forzado, la propia
-/// reconciliación (derivaInfoPublica) re-marca y corrige un
-/// '1' público en la siguiente sync.
+/// YUNQUE 1.42 (Y-1, adjudicación sobre F4): el forzado a
+/// '0' de `plus_venta_cripto` se retira. F4 nació del
+/// descarte del cripto del 2026-11-30, pero Jc lo reabrió
+/// el 2026-12-02 (NOWPayments probado con pago real; la
+/// venta cripto nace encendida con Clientes 1.2 y su
+/// interruptor en Administración es del dueño, como los
+/// demás métodos). Con el '0' forzado, cualquier sync de
+/// Gestión 1.42 apagaba la venta en el servidor en
+/// silencio y el dueño no tenía vía en la app para
+/// reencenderla. La clave se publica como las demás: el
+/// valor del ajuste local manda, y sin ajuste local no
+/// entra en el mapa (sin verdad que imponer).
 Map<String, String> ajustesComoInfoPublica(
     Map<String, dynamic> ajustes) {
   final res = <String, String>{};
   for (final clave in kClavesInfoPublicaDesdeAjustes) {
     final v = ajustes[clave];
     if (v == null) continue;
-    res[clave] = clave == 'plus_venta_cripto'
-        ? '0'
-        : (v is num ? '${v.round()}' : '$v'.trim());
+    res[clave] = v is num ? '${v.round()}' : '$v'.trim();
   }
   return res;
 }

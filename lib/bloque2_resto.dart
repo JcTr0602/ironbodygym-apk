@@ -1085,13 +1085,13 @@ const kClavesVentaPlus = [
 /// comportamiento vigente cuando la clave aún no existe
 /// (venta y transferencia ACTIVAS). Con la clave presente
 /// manda su valor con el lector tolerante de flags de la casa.
-/// INV-RESTOS-G142 (F4): `cripto` sale SIEMPRE en false,
-/// aunque el ajuste local guardado diga 1 — el móvil del
-/// dueño conservaba el interruptor encendido de cuando
-/// «nacía dormido» y cada republicación volvía a publicar
-/// plus_venta_cripto='1' en el servidor, deshaciendo el
-/// arreglo de servidor. El pago cripto no existe: no se
-/// ofrece, no se enciende, no se publica en encendido.
+/// YUNQUE 1.42 (Y-1): `cripto` vuelve a leer su ajuste
+/// como los demás métodos — el forzado a false de F4
+/// quedó derogado por la reapertura del cripto del
+/// 2026-12-02 (decisión de Jc: la venta cripto nace
+/// encendida con Clientes 1.2 y el interruptor es del
+/// dueño). Sin la clave, el defecto es apagado: el
+/// método nace dormido hasta que el dueño lo enciende.
 ({bool activa, bool transferencia, bool cripto}) ventaPlusDesdeAjustes(
     Map<String, dynamic> ajustes) {
   bool flag(String clave, bool defecto) {
@@ -1102,8 +1102,7 @@ const kClavesVentaPlus = [
   return (
     activa: flag('plus_venta_activa', true),
     transferencia: flag('plus_venta_transferencia', true),
-    // F4-G142: forzado a apagado; el ajuste local ya no manda.
-    cripto: false,
+    cripto: flag('plus_venta_cripto', false),
   );
 }
 

@@ -23,8 +23,9 @@ void main() {
       expect(v.cripto, isFalse);
     });
 
-    test('valores numéricos 0/1 mandan (salvo cripto: F4-G142)',
-        () {
+    test('valores numéricos 0/1 mandan, también el cripto '
+        '(Yunque Y-1: el forzado de F4 quedó derogado por '
+        'la reapertura del 2026-12-02)', () {
       final v = ventaPlusDesdeAjustes(const {
         'plus_venta_activa': 0,
         'plus_venta_transferencia': 0,
@@ -32,9 +33,7 @@ void main() {
       });
       expect(v.activa, isFalse);
       expect(v.transferencia, isFalse);
-      // INV-RESTOS-G142 (F4): aunque el ajuste local diga 1,
-      // el cripto sale apagado — el pago cripto no existe.
-      expect(v.cripto, isFalse);
+      expect(v.cripto, isTrue);
     });
 
     test('valores en texto y bool se leen con tolerancia', () {
@@ -45,8 +44,9 @@ void main() {
       });
       expect(v.activa, isFalse);
       expect(v.transferencia, isTrue);
-      expect(v.cripto, isFalse,
-          reason: 'F4-G142: ni en texto se enciende el cripto');
+      expect(v.cripto, isTrue,
+          reason: 'Yunque Y-1: el cripto sigue a su ajuste '
+              'como los demás métodos');
     });
 
     test('una clave en null no apaga nada: manda su default', () {
@@ -118,20 +118,21 @@ void main() {
           'Venta apagada');
     });
 
-    test('el cripto ya no se nombra como método (F4-G142)', () {
+    test('el cripto se nombra como método cuando su ajuste '
+        'está encendido (Yunque Y-1)', () {
       expect(
           textoEstadoVentaPlus(const {'plus_venta_cripto': 1}),
-          'Activa · Transferencia');
+          'Activa · Transferencia y Cripto');
     });
 
-    test('solo cripto guardado = sin métodos activos (F4-G142)',
+    test('solo cripto encendido = método activo (Yunque Y-1)',
         () {
       expect(
           textoEstadoVentaPlus(const {
             'plus_venta_transferencia': 0,
             'plus_venta_cripto': 1,
           }),
-          'Activa · Sin métodos activos');
+          'Activa · Cripto');
     });
 
     test('activa sin métodos activos se dice tal cual', () {

@@ -5,9 +5,12 @@
 ///
 /// - F4 (app): la app republicaba plus_venta_cripto='1' a
 ///   info_publica desde Ajustes y revertía el arreglo de
-///   servidor. El pago cripto no existe (descartado por Jc
-///   el 2026-11-30): la publicación lleva cripto en '0'
-///   aunque el estado local diga otra cosa.
+///   servidor. La corrección original forzó la publicación
+///   a '0' (el cripto estaba descartado por Jc el
+///   2026-11-30); el YUNQUE 1.42 (Y-1) la re-adjudicó:
+///   Jc reabrió el cripto el 2026-12-02, así que la clave
+///   se publica y se lee como las demás y el interruptor
+///   es del dueño (ver el grupo F4 de abajo).
 /// - N4 (app): clavesPrecioSinFijar inyectaba 1000 si
 ///   faltaba precio_app_plus; ahora cuenta como sin fijar
 ///   y la franja «Por revisar» lo nombra «Precio del Plus
@@ -35,29 +38,45 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
-  group('F4 — el cripto nunca se publica encendido', () {
-    test('el payload publicado lleva cripto en 0 aunque el '
-        'ajuste local diga 1', () {
+  group('F4 re-adjudicado (Yunque Y-1) — el cripto se '
+      'publica y se lee como los demás métodos', () {
+    test('el payload publicado lleva el valor del ajuste '
+        'local (1 enciende, como mandó Jc el 2026-12-02)',
+        () {
       final pub = ajustesComoInfoPublica(const {
         'plus_venta_activa': 1,
         'plus_venta_transferencia': 1,
         'plus_venta_cripto': 1,
       });
-      expect(pub['plus_venta_cripto'], '0');
+      expect(pub['plus_venta_cripto'], '1');
       expect(pub['plus_venta_activa'], '1');
       expect(pub['plus_venta_transferencia'], '1');
     });
 
-    test('el payload también fuerza 0 con el ajuste en texto',
-        () {
-      final pub = ajustesComoInfoPublica(const {
-        'plus_venta_cripto': '1',
-      });
-      expect(pub['plus_venta_cripto'], '0');
+    test('el payload también respeta el ajuste en texto y '
+        'el apagado', () {
+      expect(
+          ajustesComoInfoPublica(const {
+            'plus_venta_cripto': '1',
+          })['plus_venta_cripto'],
+          '1');
+      expect(
+          ajustesComoInfoPublica(const {
+            'plus_venta_cripto': 0,
+          })['plus_venta_cripto'],
+          '0');
     });
 
-    test('la reconciliación re-marca el 1 público con el 0 '
-        'forzado (se autocorrige en la siguiente sync)', () {
+    test('sin ajuste local de cripto, la clave no se '
+        'publica (sin verdad que imponer)', () {
+      final pub = ajustesComoInfoPublica(const {
+        'plus_venta_activa': 1,
+      });
+      expect(pub.containsKey('plus_venta_cripto'), isFalse);
+    });
+
+    test('la reconciliación ya NO re-marca un 1 público a 0: '
+        'con el ajuste en 1 no hay deriva', () {
       final locales = ajustesComoInfoPublica(const {
         'plus_venta_cripto': 1,
       });
@@ -65,18 +84,27 @@ void main() {
         locales: locales,
         publicos: const {'plus_venta_cripto': '1'},
       );
-      expect(deriva, {'plus_venta_cripto': '0'});
+      expect(deriva, isEmpty);
     });
 
-    test('el estado leído de ajustes nunca enciende cripto',
-        () {
+    test('el estado leído de ajustes sigue al ajuste de '
+        'cripto; sin clave, nace dormido', () {
       expect(
           ventaPlusDesdeAjustes(const {'plus_venta_cripto': 1})
               .cripto,
-          isFalse);
+          isTrue);
       expect(
-          textoEstadoVentaPlus(const {'plus_venta_cripto': 1}),
-          isNot(contains('Cripto')));
+          ventaPlusDesdeAjustes(const {'plus_venta_cripto': 0})
+              .cripto,
+          isFalse);
+      expect(ventaPlusDesdeAjustes(const {}).cripto, isFalse);
+      expect(
+          textoEstadoVentaPlus(const {
+            'plus_venta_activa': 1,
+            'plus_venta_transferencia': 0,
+            'plus_venta_cripto': 1,
+          }),
+          contains('Cripto'));
     });
   });
 
