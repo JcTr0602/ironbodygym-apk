@@ -34,6 +34,7 @@ import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/plus_reportes.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/invitados.dart' as ui_inv;
+import 'package:ironbody_gym/ui/reportes_plus.dart' as ui_rep;
 import 'package:ironbody_gym/visitas_invitados.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -136,6 +137,18 @@ Future<void> _drenar(WidgetTester tester,
       await Future<void>.delayed(Duration(milliseconds: ms));
     });
     await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+/// Asentado de cierre (P3-H8): agota los temporizadores
+/// que la bandeja/AppLog dejan programados (volcado de
+/// logs a los 10 s) para el invariante de fin de test.
+Future<void> _asentar(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump(const Duration(seconds: 4));
   }
 }
 
@@ -485,5 +498,126 @@ void main() {
     await _drenar(tester, vueltas: 4);
     expect(find.text('Beto Ruiz'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  // Panel Neon 1.42 (P3-H8): X8 de verdad — se toca el
+  // chip, se entra a la bandeja, se vuelve, y contador e
+  // insignias llegan RELEÍDOS (la cabecera del archivo lo
+  // declaraba sin que ningún test navegara).
+  testWidgets(
+      'X8: al volver de la bandeja, el contador y las '
+      'insignias se recargan sin refresco manual',
+      (tester) async {
+    var lecturas = 0;
+    var pendientes = [_reporte('a')];
+    ui_inv.reportesPendientesParaTest = () async {
+      lecturas++;
+      return pendientes;
+    };
+    await montar(tester);
+    expect(find.text('Reportes Plus por atender (1)'), findsOneWidget);
+    expect(find.text('⭐ Reporte por confirmar'), findsOneWidget);
+    final lecturasAntes = lecturas;
+    // El chip puede nacer fuera del borde a 360 dp.
+    await tester
+        .ensureVisible(find.text('Reportes Plus por atender (1)'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Reportes Plus por atender (1)'));
+    await _drenar(tester, vueltas: 8);
+    expect(find.byType(ui_rep.ReportesPlusScreen), findsOneWidget,
+        reason: 'el chip abre la bandeja de reportes');
+    // Mientras tanto, el reporte se decidió en otro
+    // teléfono: la fuente ya no lo trae pendiente.
+    pendientes = const [];
+    await tester.pageBack();
+    await _drenar(tester, vueltas: 8);
+    expect(lecturas, greaterThan(lecturasAntes),
+        reason: 'al volver, la lista RELEYÓ los pendientes '
+            '(la vía _cargar tras el pop)');
+    expect(find.text('Reportes Plus por atender (1)'), findsNothing,
+        reason: 'el contador volvió actualizado: ya no hay '
+            'reportes por atender');
+    expect(find.text('⭐ Reporte por confirmar'), findsNothing,
+        reason: 'la insignia de la fila también se recargó');
+    expect(find.text('Ana Torres'), findsOneWidget,
+        reason: 'la lista sigue viva tras el viaje');
+    expect(tester.takeException(), isNull);
+    await _asentar(tester);
+  });
+
+  // Panel Neon 1.42 (P3-H8): F16 con los chips PULSADOS
+  // en su escenario de diseño — la conexión cae CON LA
+  // PANTALLA ABIERTA (los pendientes ya se leyeron en la
+  // sesión): al refrescar, el primer frame pinta la caché
+  // conservando los ids, el chip local filtra sobre lo
+  // guardado y el del servidor avisa en vez de fingir.
+  // (En frío total — app abierta ya sin red — los ids de
+  // reportes no viven en la caché G1, que guarda solo
+  // resumen+lista: el chip local no puede pintarse; queda
+  // anotado en el result.json del carril.)
+  testWidgets(
+      'F16 (P3-H8): cae la conexión con la lista abierta — '
+      'el chip local filtra la caché y el del servidor avisa',
+      (tester) async {
+    ui_inv.reportesPendientesParaTest = () async => [_reporte('a')];
+    await montar(tester);
+    expect(find.text('Con reporte · 1'), findsOneWidget,
+        reason: 'con red, el chip local nace de los '
+            'pendientes leídos');
+    // Cae la conexión y el dueño refresca a mano.
+    ui_inv.servicioInvitadosParaTest = _svc(falla: true);
+    await tester.fling(
+        find.byType(ListView), const Offset(0, 500), 1000);
+    await tester.pump();
+    await _drenar(tester, vueltas: 10);
+    expect(find.textContaining('solo lectura (conversión disponible)'),
+        findsOneWidget,
+        reason: 'la vista quedó en modo sin conexión '
+            'sobre la caché');
+    expect(find.text('Con reporte · 1'), findsOneWidget,
+        reason: 'los ids leídos en la sesión sobreviven '
+            'al refresco sin red: el chip local sigue');
+    // Chip LOCAL: filtra sobre lo guardado.
+    await tester.ensureVisible(find.text('Con reporte · 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Con reporte · 1'));
+    await _drenar(tester, vueltas: 4);
+    expect(find.text('Ana Torres'), findsOneWidget,
+        reason: 'la que tiene reporte sigue');
+    expect(find.text('Beto Ruiz'), findsNothing,
+        reason: 'el filtro local corrió sobre la caché, '
+            'sin red');
+    await tester.tap(find.text('Con reporte · 1'));
+    await _drenar(tester, vueltas: 4);
+    expect(find.text('Beto Ruiz'), findsOneWidget,
+        reason: 'al soltar el chip, la caché entera vuelve');
+    // Chip del SERVIDOR sin conexión: no finge el cambio.
+    await tester.ensureVisible(find.text('Plus · 1'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Plus · 1'));
+    // El aviso entra en la cola de snacks tras el del
+    // refresco fallido: se deja correr el reloj de test
+    // hasta que el suyo es el visible.
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      });
+      await tester.pump(const Duration(seconds: 1));
+      if (find
+          .textContaining('solo está guardada la vista «Todos»')
+          .evaluate()
+          .isNotEmpty) {
+        break;
+      }
+    }
+    expect(
+        find.textContaining('solo está guardada la vista «Todos»'),
+        findsOneWidget,
+        reason: 'el chip lo dice en vez de fingir el filtro');
+    expect(find.text('Ana Torres'), findsOneWidget);
+    expect(find.text('Beto Ruiz'), findsOneWidget,
+        reason: 'la vista no cambió: sigue la guardada');
+    expect(tester.takeException(), isNull);
+    await _asentar(tester);
   });
 }

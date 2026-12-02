@@ -88,5 +88,54 @@ void main() {
 
       expect(pago, 150);
     });
+
+    // Panel Neon 1.42 (P3-H11): el test de arriba no aísla
+    // el camino «sin fila» — la BD recién nacida trae la
+    // semilla de onCreate en 150 y el test leía la semilla,
+    // no el default. Aquí la fila se BORRA de verdad.
+    test('P3-H11: sin la fila en config_negocio (borrada), '
+        'el respaldo es el 150 histórico, no la semilla',
+        () async {
+      final db = await LocalDb.instance.db;
+      await db.delete('config_negocio',
+          where: 'clave = ?',
+          whereArgs: ['pago_entrenador_por_cliente']);
+      expect(
+          await LocalDb.instance
+              .getConfigNegocio('pago_entrenador_por_cliente'),
+          isNull,
+          reason: 'la fila no existe: el camino sin fila '
+              'queda aislado de la semilla');
+
+      final pago = await PerfilService.instance.getPagoEntrenador();
+
+      expect(pago, 150,
+          reason: 'sin ajustes, sin config y sin caché: el '
+              'default histórico de la casa');
+    });
+
+    // Panel Neon 1.42 (P3-H11): un ajuste inválido (0,
+    // negativo, null, texto) NO se escribe a la config por
+    // el write-through ni tapa el respaldo válido.
+    test('P3-H11: ajustes inválidos no corrompen el '
+        'write-through ni la config', () async {
+      for (final invalido in <dynamic>[0, -50, null, 'abc']) {
+        await LocalDb.instance
+            .setAjustes({'pago_entrenador_por_cliente': invalido});
+
+        final pago = await PerfilService.instance.getPagoEntrenador();
+
+        expect(pago, 150,
+            reason: 'con el ajuste en «$invalido» manda el '
+                'respaldo (la semilla de config), nunca el '
+                'inválido');
+        expect(
+            await LocalDb.instance
+                .getConfigNegocio('pago_entrenador_por_cliente'),
+            '150',
+            reason: 'el write-through no escribió '
+                '«$invalido» en la config local');
+      }
+    });
   });
 }

@@ -161,6 +161,60 @@ void main() {
         c.dispose();
       }
     });
+
+    // Panel Neon 1.42 (P3-H5): bordes del parser que la
+    // suite no ejercía — el cero, los negativos y los
+    // espacios. El parser SOLO parsea (devuelve el número,
+    // también 0 y negativos); la positividad la exige cada
+    // llamador (montoConfirmacionPlusValido en la bandeja,
+    // «Debe ser mayor que 0» en Administración).
+    test('P3-H5: cero y negativos parsean, pero ningún '
+        'validador los deja pasar', () {
+      expect(parsearMontoTeclado('0'), 0);
+      expect(parsearMontoTeclado('-100'), -100);
+      expect(parsearMontoTeclado('-1,000'), -1000);
+      expect(montoConfirmacionPlusValido(parsearMontoTeclado('0')),
+          isFalse);
+      expect(
+          montoConfirmacionPlusValido(parsearMontoTeclado('-100')),
+          isFalse);
+      expect(
+          montoConfirmacionPlusValido(parsearMontoTeclado('-1,000')),
+          isFalse);
+      expect(
+          montoConfirmacionPlusValido(parsearMontoTeclado('1,000')),
+          isTrue);
+    });
+
+    test('P3-H5: los espacios se normalizan (fuera y dentro)',
+        () {
+      expect(parsearMontoTeclado(' 1,000 '), 1000);
+      expect(parsearMontoTeclado('1 000'), 1000);
+      expect(parsearMontoTeclado('   '), isNull);
+    });
+
+    test('P3-H5/X5: Administración marca error en texto '
+        'inválido, en cero y en negativos — sin cambio', () {
+      final ctrls = {
+        for (final (clave, _) in clavesMontoConfig)
+          clave: TextEditingController(),
+      };
+      ctrls['precio_app_plus']!.text = 'abc';
+      var r = parsearCambiosMontosConErrores(ctrls);
+      expect(r.errores['precio_app_plus'], 'Escribe un importe válido');
+      expect(r.cambios.containsKey('precio_app_plus'), isFalse);
+      ctrls['precio_app_plus']!.text = '0';
+      r = parsearCambiosMontosConErrores(ctrls);
+      expect(r.errores['precio_app_plus'], 'Debe ser mayor que 0');
+      expect(r.cambios.containsKey('precio_app_plus'), isFalse);
+      ctrls['precio_app_plus']!.text = '-100';
+      r = parsearCambiosMontosConErrores(ctrls);
+      expect(r.errores['precio_app_plus'], 'Debe ser mayor que 0');
+      expect(r.cambios.containsKey('precio_app_plus'), isFalse);
+      for (final c in ctrls.values) {
+        c.dispose();
+      }
+    });
   });
 
   group('F3 - descuadre grave', () {
@@ -180,6 +234,50 @@ void main() {
           isFalse);
       expect(
           descuadreMontoPlusGrave(montoReportado: 1000, montoEditado: null),
+          isFalse);
+    });
+
+    // Panel Neon 1.42 (P3-H5): los bordes EXACTOS de la
+    // banda [½, 2×] — dentro de la banda (bordes incluidos)
+    // no es grave; un peso fuera, sí. Si alguien mueve un
+    // < a <= en la banda, este test lo caza.
+    test('P3-H5: bordes exactos de la banda mitad/doble', () {
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 1000, montoEditado: 500),
+          isFalse,
+          reason: 'justo la mitad: dentro de la banda');
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 1000, montoEditado: 499),
+          isTrue,
+          reason: 'un peso bajo la mitad: grave');
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 1000, montoEditado: 2000),
+          isFalse,
+          reason: 'justo el doble: dentro de la banda');
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 1000, montoEditado: 2001),
+          isTrue,
+          reason: 'un peso sobre el doble: grave');
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 1000, montoEditado: 0),
+          isTrue,
+          reason: 'cero contra mil: descuadre total, grave '
+              '(el diálogo además lo bloquea por inválido)');
+    });
+
+    test('P3-H5: reportado en cero o ausente no explota', () {
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 0, montoEditado: 100),
+          isTrue,
+          reason: 'contra un reportado de 0, todo positivo '
+              'queda fuera de la banda: pide segunda '
+              'confirmación (dirección segura)');
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 0, montoEditado: 0),
+          isFalse,
+          reason: 'sin descuadre no hay gravedad');
+      expect(
+          descuadreMontoPlusGrave(montoReportado: 0, montoEditado: null),
           isFalse);
     });
   });
@@ -285,10 +383,30 @@ void main() {
   });
 
   group('F2/X3 - paginación del servicio', () {
-    PlusReportesService paginado(List<Map<String, dynamic>> filas) =>
+    // Panel Neon 1.42 (P3-H10): el mock VALIDA el contrato
+    // — nombre de la RPC y p_estado de cada llamada — y
+    // sirve cubos separados por estado: si pendientes(),
+    // vencidos() o rechazados() pidieran el estado
+    // equivocado, recibirían las filas de otro cubo (o el
+    // mock explota) y el test lo caza. Las llamadas quedan
+    // registradas en [llamadas] si se pasa la lista.
+    PlusReportesService paginado(
+      Map<String, List<Map<String, dynamic>>> cubos, {
+      List<({String nombre, String? estado, int desde})>? llamadas,
+      bool Function(int desde)? fallarEnPagina,
+    }) =>
         PlusReportesService(rpc: (nombre, params) async {
+          if (nombre != kRpcListarReportesPlus) {
+            throw StateError('RPC inesperada: $nombre');
+          }
+          final estado = params?['p_estado'] as String?;
           final desde = params?['p_desde'] as int? ?? 0;
           final limite = params?['p_limite'] as int? ?? 100;
+          llamadas?.add((nombre: nombre, estado: estado, desde: desde));
+          if (fallarEnPagina != null && fallarEnPagina(desde)) {
+            throw Exception('red caída en la página desde=$desde');
+          }
+          final filas = cubos[estado] ?? const [];
           if (desde >= filas.length) return const [];
           final fin =
               (desde + limite) > filas.length ? filas.length : desde + limite;
@@ -301,7 +419,7 @@ void main() {
         for (var i = 1; i <= 250; i++)
           _fila(id: i, nombre: 'Inv $i', monto: 1000),
       ];
-      final lista = await paginado(filas).pendientes();
+      final lista = await paginado({'pendiente': filas}).pendientes();
       expect(lista.length, 250);
     });
 
@@ -314,7 +432,7 @@ void main() {
       ];
       final reciente = _fila(
           id: 999, nombre: 'Reciente', monto: 1000, edad: const Duration(days: 2));
-      final svc = paginado([...viejos, reciente]);
+      final svc = paginado({'vencido': [...viejos, reciente]});
       final todos = await svc.vencidos();
       expect(todos.length, 151);
       final recientes = vencidosRecientesPlus(todos, ahoraHabana());
@@ -324,11 +442,76 @@ void main() {
     });
 
     test('rechazados() existe y parsea (ND8)', () async {
-      final svc = paginado([_fila(id: 7, nombre: 'Rech', monto: 500)]);
-      // paginado() no distingue estado; rechazados usa el
-      // mismo núcleo paginado.
+      final svc = paginado({
+        'rechazado': [_fila(id: 7, nombre: 'Rech', monto: 500)],
+      });
       final lista = await svc.rechazados();
       expect(lista.map((r) => r.id).toList(), ['7']);
+    });
+
+    test('P3-H10: cada método pide SU estado a la RPC de '
+        'listar (ni otro estado ni otro nombre)', () async {
+      final llamadas = <({String nombre, String? estado, int desde})>[];
+      final svc = paginado({
+        'pendiente': [_fila(id: 1, nombre: 'Pen', monto: 100)],
+        'vencido': [_fila(id: 2, nombre: 'Ven', monto: 100)],
+        'confirmado': [_fila(id: 3, nombre: 'Con', monto: 100)],
+        'rechazado': [_fila(id: 4, nombre: 'Rech', monto: 100)],
+      }, llamadas: llamadas);
+      expect((await svc.pendientes()).map((r) => r.id), ['1']);
+      expect((await svc.vencidos()).map((r) => r.id), ['2']);
+      expect((await svc.confirmados()).map((r) => r.id), ['3']);
+      expect((await svc.rechazados()).map((r) => r.id), ['4']);
+      expect(
+          llamadas.map((l) => l.estado).toList(),
+          ['pendiente', 'vencido', 'confirmado', 'rechazado'],
+          reason: 'cada método viajó con su p_estado: un '
+              'error tipográfico en el literal de un método '
+              'traería las filas de otro cubo');
+      expect(llamadas.every((l) => l.nombre == kRpcListarReportesPlus),
+          isTrue);
+    });
+
+    test('P3-H10: página exacta (100 y 200 filas) no corta '
+        'ni repite', () async {
+      final cien = [
+        for (var i = 1; i <= 100; i++)
+          _fila(id: i, nombre: 'Inv $i', monto: 1000),
+      ];
+      final llamadas = <({String nombre, String? estado, int desde})>[];
+      final lista =
+          await paginado({'pendiente': cien}, llamadas: llamadas)
+              .pendientes();
+      expect(lista.length, 100);
+      expect(lista.map((r) => r.id).toSet().length, 100,
+          reason: 'sin duplicados al cruzar la página exacta');
+      // Página llena (100) → una lectura más que vuelve
+      // vacía y cierra el ciclo: la condición de parada no
+      // se traga la página exacta ni se queda en bucle.
+      expect(llamadas.map((l) => l.desde).toList(), [0, 100]);
+
+      final doscientas = [
+        for (var i = 1; i <= 200; i++)
+          _fila(id: i, nombre: 'Inv $i', monto: 1000),
+      ];
+      final lista200 =
+          await paginado({'pendiente': doscientas}).pendientes();
+      expect(lista200.length, 200);
+      expect(lista200.map((r) => r.id).toSet().length, 200);
+    });
+
+    test('P3-H10: un fallo de red en la SEGUNDA página se '
+        'propaga (no hay truncado silencioso)', () async {
+      final filas = [
+        for (var i = 1; i <= 150; i++)
+          _fila(id: i, nombre: 'Inv $i', monto: 1000),
+      ];
+      final svc = paginado({'pendiente': filas},
+          fallarEnPagina: (desde) => desde > 0);
+      await expectLater(svc.pendientes(), throwsException,
+          reason: 'si la segunda página cae, el llamador se '
+              'entera: la bandeja muestra su error en vez de '
+              'una lista recortada que parece completa');
     });
   });
 
@@ -687,6 +870,240 @@ void main() {
             : Map<String, dynamic>.from(
                 jsonDecode(pl as String) as Map);
         expect(mapa['monto_cup'], 100);
+      });
+    });
+
+    // Panel Neon 1.42 (P3-H6): el flujo de RECHAZAR en
+    // pantalla — la suite solo lo cazaba a nivel de op.
+    testWidgets('P3-H6: rechazar retira la tarjeta, queda '
+        'en «Decidido hoy» como rechazado y NO suma a '
+        '«Confirmado hoy»', (tester) async {
+      await _abrirBandeja(
+          tester,
+          ReportesPlusScreen(
+            servicio: _svc(pendientes: [
+              _fila(
+                  id: 1,
+                  nombre: 'Ana',
+                  monto: 1000,
+                  edad: const Duration(hours: 2)),
+              _fila(id: 2, nombre: 'Beto', monto: 2000),
+            ]),
+            esDueno: true,
+            cargarConvertidos: () async => const {},
+            cargarPrecioBasePlus: () async => 1000,
+          ));
+      expect(await _esperarTexto(tester, 'Ana'), isTrue);
+      // Ana va primero (su ventana cierra antes, D3).
+      await tester.tap(find.text('Rechazar').first);
+      expect(
+          await _esperarTexto(tester, 'Rechazar reporte App Plus'),
+          isTrue);
+      // Sin motivo, «Rechazar» nace deshabilitado.
+      final botonRechazar = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Rechazar'));
+      expect(botonRechazar.onPressed, isNull,
+          reason: 'el motivo es obligatorio: sin él no se '
+              'puede rechazar');
+      await tester.enterText(
+          find.byType(TextField), 'La referencia no existe');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rechazar'));
+      expect(await _esperarTexto(tester, 'Decidido hoy (1)'), isTrue);
+      expect(find.text('Ana'), findsNothing,
+          reason: 'la tarjeta rechazada salió de la bandeja');
+      expect(find.text('Beto'), findsOneWidget);
+      // La hoja de decididos lo nombra rechazado, con su monto.
+      await tester.tap(find.text('Decidido hoy (1)'));
+      expect(
+          await _esperarTexto(tester, 'Rechazado · en camino'),
+          isTrue);
+      // La hoja se cierra tocando fuera (no hay botón atrás).
+      await tester.tapAt(const Offset(540, 150));
+      await tester.pumpAndSettle();
+      // La op encolada es la de RECHAZAR, con su motivo.
+      await tester.runAsync(() async {
+        final ops = await LocalDb.instance.pendingOps();
+        final deRechazo =
+            ops.where((o) => o['tipo'] == kTipoOpRechazarPlus).toList();
+        expect(deRechazo.length, 1);
+        expect(
+            ops.where((o) => o['tipo'] == kTipoOpConfirmarPlus),
+            isEmpty);
+        final pl = deRechazo.single['payload'];
+        final mapa = pl is Map
+            ? Map<String, dynamic>.from(pl)
+            : Map<String, dynamic>.from(
+                jsonDecode(pl as String) as Map);
+        expect(mapa['motivo'], 'La referencia no existe');
+      });
+      // Al confirmar a Beto, la bandeja se vacía y el
+      // total de hoy es SOLO lo de Beto: lo rechazado no
+      // suma como confirmado.
+      await tester.tap(find.text('Confirmar'));
+      expect(await _esperarTexto(tester, 'Confirmar pago App Plus'),
+          isTrue);
+      await tester.tap(find.text('Confirmar').last);
+      expect(await _esperarTexto(tester, 'Bandeja limpia ✓'), isTrue);
+      expect(find.text('Confirmado hoy: 2.000 CUP'), findsOneWidget,
+          reason: 'solo Beto (2.000): los 1.000 rechazados '
+              'de Ana no entraron al total confirmado');
+    });
+
+    // Panel Neon 1.42 (P3-H6): la doble decisión offline —
+    // se decide, la op queda en el teléfono y el servidor
+    // AÚN devuelve el reporte como pendiente (no sincronizó):
+    // al reabrir la bandeja, la tarjeta vuelve BLOQUEADA,
+    // sin botones de decisión.
+    testWidgets('P3-H6: al reabrir la bandeja con la '
+        'decisión aún sin sincronizar, el reporte no se '
+        'puede volver a decidir', (tester) async {
+      ReportesPlusScreen pantalla() => ReportesPlusScreen(
+            servicio: _svc(pendientes: [
+              _fila(id: 1, nombre: 'Ana', monto: 1000),
+            ]),
+            esDueno: true,
+            cargarConvertidos: () async => const {},
+            cargarPrecioBasePlus: () async => 1000,
+          );
+      await _abrirBandeja(tester, pantalla());
+      expect(await _esperarTexto(tester, 'Ana'), isTrue);
+      await tester.tap(find.text('Confirmar'));
+      expect(await _esperarTexto(tester, 'Confirmar pago App Plus'),
+          isTrue);
+      await tester.tap(find.text('Confirmar').last);
+      expect(await _esperarTexto(tester, 'Bandeja limpia ✓'), isTrue);
+      // Se desmonta y se reabre: el servidor (el servicio
+      // falso) sigue devolviendo el reporte pendiente,
+      // porque la op aún no viajó.
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump();
+      await _abrirBandeja(tester, pantalla());
+      expect(await _esperarTexto(tester, 'Ana'), isTrue,
+          reason: 'el reporte reaparece (el servidor aún '
+              'lo lista pendiente)');
+      expect(
+          find.text('Decisión encolada: se aplica al sincronizar'),
+          findsOneWidget);
+      expect(find.text('Confirmar'), findsNothing,
+          reason: 'sin botón de confirmar: ya está decidido '
+              'en este teléfono');
+      expect(find.text('Rechazar'), findsNothing,
+          reason: 'sin botón de rechazar: la decisión '
+              'contraria tampoco cabe');
+      // Y sigue habiendo UNA sola op de confirmación.
+      await tester.runAsync(() async {
+        final ops = await LocalDb.instance.pendingOps();
+        expect(
+            ops.where((o) => o['tipo'] == kTipoOpConfirmarPlus).length,
+            1);
+        expect(
+            ops.where((o) => o['tipo'] == kTipoOpRechazarPlus),
+            isEmpty);
+      });
+    });
+
+    // Panel Neon 1.42 (P3-H6): HD4 completo — sin marcar
+    // la aceptación expresa, Confirmar está bloqueado; al
+    // marcarla, la op viaja por el precio vigente (1200).
+    testWidgets('P3-H6/HD4: sin la aceptación expresa no '
+        'se confirma; al marcarla, la op viaja por 1200',
+        (tester) async {
+      await _abrirBandeja(
+          tester,
+          ReportesPlusScreen(
+            servicio: _svc(pendientes: [
+              _fila(
+                  id: 8,
+                  nombre: 'Leidis',
+                  monto: 1000,
+                  edad: const Duration(hours: 30)),
+            ]),
+            esDueno: true,
+            cargarConvertidos: () async => const {},
+            cargarPrecioBasePlus: () async => 1200,
+          ));
+      expect(
+          await _esperarTexto(tester, 'Confirmar por 1.200 CUP'),
+          isTrue);
+      await tester.tap(find.text('Confirmar por 1.200 CUP'));
+      expect(await _esperarTexto(tester, 'Confirmar pago App Plus'),
+          isTrue);
+      final boton = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Confirmar'));
+      expect(boton.onPressed, isNull,
+          reason: 'cotización vencida sin aceptación '
+              'expresa: Confirmar bloqueado');
+      await tester.runAsync(() async {
+        final ops = await LocalDb.instance.pendingOps();
+        expect(
+            ops.where((o) => o['tipo'] == kTipoOpConfirmarPlus),
+            isEmpty,
+            reason: 'bloqueado = nada encolado');
+      });
+      await tester
+          .tap(find.text('Confirmo de todos modos, al precio vigente'));
+      await tester.pump();
+      final boton2 = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Confirmar'));
+      expect(boton2.onPressed, isNotNull,
+          reason: 'con la aceptación marcada, Confirmar vive');
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+      expect(await _esperarTexto(tester, 'Bandeja limpia ✓'), isTrue);
+      await tester.runAsync(() async {
+        final ops = await LocalDb.instance.pendingOps();
+        final deConfirmacion = ops.where(
+            (o) => o['tipo'] == kTipoOpConfirmarPlus).toList();
+        expect(deConfirmacion.length, 1);
+        final pl = deConfirmacion.single['payload'];
+        final mapa = pl is Map
+            ? Map<String, dynamic>.from(pl)
+            : Map<String, dynamic>.from(
+                jsonDecode(pl as String) as Map);
+        expect(mapa['monto_cup'], 1200,
+            reason: 'la op viaja por el precio VIGENTE, no '
+                'por el reportado (1000)');
+      });
+    });
+
+    // Panel Neon 1.42 (P3-H5): teclear un monto inválido
+    // en el diálogo deja Confirmar deshabilitado y no
+    // encola op alguna.
+    testWidgets('P3-H5: un monto inválido en el diálogo no '
+        'se puede confirmar ni encola nada', (tester) async {
+      await _abrirBandeja(
+          tester,
+          ReportesPlusScreen(
+            servicio: _svc(pendientes: [
+              _fila(id: 3, nombre: 'Coco', monto: 1000),
+            ]),
+            esDueno: true,
+            cargarConvertidos: () async => const {},
+            cargarPrecioBasePlus: () async => 1000,
+          ));
+      expect(await _esperarTexto(tester, 'Coco'), isTrue);
+      await tester.tap(find.text('Confirmar'));
+      expect(await _esperarTexto(tester, 'Confirmar pago App Plus'),
+          isTrue);
+      for (final invalido in ['abc', '0', '-50']) {
+        await tester.enterText(find.byType(TextField), invalido);
+        await tester.pump();
+        final boton = tester.widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Confirmar'));
+        expect(boton.onPressed, isNull,
+            reason: '«$invalido» no es un monto confirmable: '
+                'el botón nace deshabilitado en vivo');
+      }
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        final ops = await LocalDb.instance.pendingOps();
+        expect(
+            ops.where((o) =>
+                o['tipo'] == kTipoOpConfirmarPlus ||
+                o['tipo'] == kTipoOpRechazarPlus),
+            isEmpty,
+            reason: 'ningún monto inválido viajó al servidor');
       });
     });
   });

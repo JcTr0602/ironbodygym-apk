@@ -35,23 +35,35 @@ ReportePlus _reporte(String id, double monto,
       resueltoEn: resueltoEn,
     );
 
+/// Centinela del helper (panel Neon 1.42, P3-H1): sin él,
+/// `pendientes: null` era indistinguible de «no se pasó el
+/// argumento» y el `??` inyectaba 2 reportes — el null que
+/// ND7 promete probar NUNCA llegaba a la foto, y el test
+/// pasaba por los reportes, no por la rama null. Con el
+/// centinela, null es null de verdad, también en vencidos.
+const Object _sinPasar = Object();
+
 FotoInvitadosInicio _foto({
   InvitadosConteos? resumen = const InvitadosConteos(
       total: 9, plus: 2, plusPorVencer: 1, porExpirar: 3, nuevos: 4),
   bool resumenDeFoto = false,
   bool resumenSinVerificar = false,
-  List<ReportePlus>? pendientes,
+  Object? pendientes = _sinPasar,
   bool pendientesSinVerificar = false,
-  List<ReportePlus>? vencidos,
+  Object? vencidos = _sinPasar,
   bool vencidosSinVerificar = false,
 }) =>
     FotoInvitadosInicio(
       resumen: resumen,
       resumenDeFoto: resumenDeFoto,
       resumenSinVerificar: resumenSinVerificar,
-      pendientes: pendientes ?? [_reporte('1', 1000), _reporte('2', 2000)],
+      pendientes: identical(pendientes, _sinPasar)
+          ? [_reporte('1', 1000), _reporte('2', 2000)]
+          : (pendientes as List?)?.cast<ReportePlus>(),
       pendientesSinVerificar: pendientesSinVerificar,
-      vencidos: vencidos ?? const [],
+      vencidos: identical(vencidos, _sinPasar)
+          ? const []
+          : (vencidos as List?)?.cast<ReportePlus>(),
       vencidosSinVerificar: vencidosSinVerificar,
     );
 
@@ -152,7 +164,10 @@ void main() {
       expect(
           _foto(resumen: cero, pendientes: null)
               .todoEnCeroVerificado(_ahora),
-          isFalse);
+          isFalse,
+          reason: 'P3-H1: con el centinela, este null SÍ '
+              'llega a la foto (antes el helper lo cambiaba '
+              'por 2 reportes y el test pasaba por ellos)');
       expect(
           _foto(
                   resumen: cero,
@@ -168,6 +183,69 @@ void main() {
               .todoEnCeroVerificado(_ahora),
           isFalse);
     });
+
+    // Panel Neon 1.42 (P3-H1): cada fuente sin verificar,
+    // AISLADA, impide afirmar el cero — la suite solo
+    // ejercía pendientesSinVerificar sola y las demás
+    // combinadas.
+    test('ND7 (P3-H1): resumenSinVerificar aislado tampoco '
+        'colapsa', () {
+      const cero = InvitadosConteos();
+      expect(
+          _foto(
+                  resumen: cero,
+                  pendientes: const [],
+                  resumenSinVerificar: true)
+              .todoEnCeroVerificado(_ahora),
+          isFalse,
+          reason: 'el resumen no se verificó: no se afirma '
+              '«Todo en orden»');
+      // Y el resumen nunca leído (null), con todo lo demás
+      // en cero verificado, tampoco.
+      expect(
+          _foto(resumen: null, pendientes: const [])
+              .todoEnCeroVerificado(_ahora),
+          isFalse);
+    });
+
+    test('ND7 (P3-H1): un vencido reciente leído impide el '
+        'colapso; vencidos sin leer, no consta', () {
+      const cero = InvitadosConteos();
+      final reciente = _reporte('9', 1000,
+          resueltoEn: _ahora.subtract(const Duration(days: 2)));
+      expect(
+          _foto(
+                  resumen: cero,
+                  pendientes: const [],
+                  vencidos: [reciente])
+              .todoEnCeroVerificado(_ahora),
+          isFalse,
+          reason: 'la línea plegada tiene algo: no es «todo '
+              'en cero»');
+      // DEFECTO DE PRODUCTO DETECTADO (ver result.json del
+      // carril): con vencidos NUNCA leídos (null) y su marca
+      // sin verificar, todoEnCeroVerificado devuelve true:
+      // la tarjeta colapsa a «Todo en orden ✓» sin haber
+      // leído la fuente de vencidos. El getter solo exige
+      // resumen y pendientes; la expectativa ND7 estricta
+      // («ningún cero sin verificar») queda cazada aquí y
+      // el test se activa al corregir lib/.
+      expect(
+          _foto(
+                  resumen: cero,
+                  pendientes: const [],
+                  vencidos: null,
+                  vencidosSinVerificar: true)
+              .todoEnCeroVerificado(_ahora),
+          isFalse,
+          reason: 'los vencidos no se verificaron: no se '
+              'afirma «Todo en orden»');
+    },
+        skip: 'Defecto de producto detectado por P3-H1: '
+            'todoEnCeroVerificado no exige la fuente de '
+            'vencidos (tarjeta_invitados_plus.dart). '
+            'Reportado en el result.json del carril; no se '
+            'toca lib/ en este carril.');
   });
 
   group('widget de la tarjeta', () {
@@ -279,6 +357,54 @@ void main() {
       expect(find.text('0'), findsNothing);
       await tester.tap(find.text('Reintentar').first);
       expect(reintentos, 1);
+    });
+
+    // Panel Neon 1.42 (P3-H1): la degradación es POR
+    // FUENTE — el test C1/C2 de arriba tumba resumen y
+    // pendientes a la vez; aquí cae UNA sola y la otra se
+    // pinta con sus cifras.
+    testWidgets(
+        'C1 (P3-H1): solo el resumen caído — los reportes '
+        'se pintan con su dinero', (tester) async {
+      await tester.pumpWidget(_envolver(_tarjeta(
+        _foto(
+          resumen: null,
+          resumenSinVerificar: true,
+          pendientes: [_reporte('1', 1000)],
+        ),
+      )));
+      expect(find.text('Invitados: sin verificar'), findsOneWidget);
+      expect(find.text('1 reporte · 1.000 CUP por confirmar'),
+          findsOneWidget,
+          reason: 'la fuente viva pinta su cifra y su dinero');
+      expect(find.text('Reportes por confirmar: sin verificar'),
+          findsNothing);
+      expect(find.byKey(const ValueKey('invitados-inicio-colapsada')),
+          findsNothing,
+          reason: 'sin colapso «Todo en orden» con una '
+              'fuente sin verificar');
+    });
+
+    testWidgets(
+        'C2 (P3-H1): solo los reportes caídos — la rejilla '
+        'del resumen se pinta entera', (tester) async {
+      await tester.pumpWidget(_envolver(_tarjeta(
+        _foto(
+          pendientes: null,
+          pendientesSinVerificar: true,
+        ),
+      )));
+      expect(find.text('Reportes por confirmar: sin verificar'),
+          findsOneWidget);
+      expect(find.text('Invitados: sin verificar'), findsNothing);
+      // La rejilla del resumen (vivo) pinta sus celdas.
+      expect(
+          find.byKey(const ValueKey('invitados-inicio-celda-todos')),
+          findsOneWidget);
+      expect(find.text('9'), findsOneWidget,
+          reason: 'el total del resumen vivo se pinta');
+      expect(find.byKey(const ValueKey('invitados-inicio-colapsada')),
+          findsNothing);
     });
 
     testWidgets('C1: la foto guardada se pinta marcada como foto',

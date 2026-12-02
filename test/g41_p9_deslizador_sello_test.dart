@@ -155,6 +155,63 @@ void main() {
       expect(veces, 1);
     });
 
+    // Panel Neon 1.42 (P3-H4): el borde EXACTO del suelo.
+    // El par 121/122 sobre 304 no distingue `>` de `>=`
+    // (ambos operadores dan lo mismo a 0,398 y a 0,401).
+    // Con un carril de 356 dp el recorrido útil es 300 px
+    // y el 40 % son 120 px EXACTOS, sin error flotante:
+    // un flick de 120 px deja el progreso en 0,40 justo —
+    // si el operador muta a `>=`, este test lo caza.
+    testWidgets('el suelo es estricto: flick a exactamente '
+        'el 40 % (120 de 300 px) NO confirma', (t) async {
+      var veces = 0;
+      await t.pumpWidget(MaterialApp(
+        theme: AppTema.tacticoOscuro(),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 356,
+              child: DeslizarConfirmar(
+                texto: 'Desliza para liquidar',
+                habilitado: true,
+                onConfirmar: () => veces++,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await t.fling(_pulgar, const Offset(120, 0), 1200);
+      await t.pumpAndSettle();
+      expect(veces, 0,
+          reason: 'progreso == 0,40 exacto: el suelo es '
+              'estricto (>) y soltar justo en él no confirma');
+    });
+
+    testWidgets('y un pelo sobre el suelo exacto (121 de '
+        '300 px) sí confirma', (t) async {
+      var veces = 0;
+      await t.pumpWidget(MaterialApp(
+        theme: AppTema.tacticoOscuro(),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 356,
+              child: DeslizarConfirmar(
+                texto: 'Desliza para liquidar',
+                habilitado: true,
+                onConfirmar: () => veces++,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await t.fling(_pulgar, const Offset(121, 0), 1200);
+      await t.pumpAndSettle();
+      expect(veces, 1,
+          reason: '121/300 = 0,4033 > 0,40: pasado el suelo '
+              'con velocidad, confirma');
+    });
+
     testWidgets('soltar justo en el suelo (arrastre lento '
         'hasta el 40 %) no confirma', (t) async {
       var veces = 0;

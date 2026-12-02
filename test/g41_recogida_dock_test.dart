@@ -80,6 +80,37 @@ Future<void> _fijarSesionDueno() async {
 
 String _fuente(String ruta) => File(ruta).readAsStringSync();
 
+/// Panel Neon 1.42 (P3-H2): la carpeta material_fonts del
+/// SDK se resuelve DINÁMICAMENTE — la ruta absoluta de una
+/// máquina concreta (/home/hatch/…) mataba este archivo en
+/// cualquier otra estación (el banco de InstaBox, otro
+/// equipo). Candidatos, en orden: $FLUTTER_ROOT, la ruta
+/// del ejecutable de Dart del propio SDK (bin/cache/
+/// dart-sdk/bin/dart → bin/cache/artifacts) y, como último
+/// recurso controlado, la ruta histórica de esta máquina.
+/// Si ninguno existe, el error dice qué se buscó.
+String _dirMaterialFonts() {
+  final candidatos = <String>[];
+  final raiz = Platform.environment['FLUTTER_ROOT'];
+  if (raiz != null && raiz.isNotEmpty) {
+    candidatos.add(p.join(raiz, 'bin', 'cache', 'artifacts',
+        'material_fonts'));
+  }
+  // resolvedExecutable = <sdk>/bin/cache/dart-sdk/bin/dart
+  final cache = p.dirname(
+      p.dirname(p.dirname(Platform.resolvedExecutable)));
+  candidatos.add(p.join(cache, 'artifacts', 'material_fonts'));
+  candidatos.add(
+      '/home/hatch/flutter-sdk/flutter/bin/cache/artifacts/material_fonts');
+  for (final c in candidatos) {
+    if (File(p.join(c, 'Roboto-Regular.ttf')).existsSync()) {
+      return c;
+    }
+  }
+  throw StateError('material_fonts no encontrado; buscado '
+      'en: ${candidatos.join(' · ')}');
+}
+
 /// Escala real a la que se pinta una etiqueta del Dock:
 /// ancho disponible en su FittedBox / ancho natural con
 /// la Barlow real. 1.0 = entera a escala 1.
@@ -161,14 +192,14 @@ void main() {
     }
     await loaderBarlow.load();
     final loaderRoboto = FontLoader('Roboto');
+    final dirFuentes = _dirMaterialFonts();
     for (final f in [
       'Roboto-Regular.ttf',
       'Roboto-Medium.ttf',
       'Roboto-Bold.ttf',
     ]) {
-      final bytes = await File(
-              '/home/hatch/flutter-sdk/flutter/bin/cache/artifacts/material_fonts/$f')
-          .readAsBytes();
+      final bytes =
+          await File(p.join(dirFuentes, f)).readAsBytes();
       loaderRoboto.addFont(Future.value(ByteData.view(bytes.buffer)));
     }
     await loaderRoboto.load();
@@ -201,10 +232,23 @@ void main() {
     test('home.dart: la Home cablea el Dock al MISMO '
         'flujo compartido de Caja', () {
       final home = _fuente('lib/ui/home.dart');
-      expect(home, contains('onRecogida:'));
-      expect(home, contains('_registrarRecogidaPanel'),
-          reason: 'la puerta del Dock corre el flujo del panel');
-      expect(home, contains('registrarRecogidaDesdeRoster(context)'),
+      // Panel Neon 1.42 (P3-H12): la aserción ancla la
+      // ASIGNACIÓN, no tres cadenas sueltas — con los
+      // contains() independientes, un `onRecogida: () {}`
+      // pasaba mientras el resto siguiera existiendo.
+      final plano = home.replaceAll(RegExp(r'\s+'), ' ');
+      expect(
+          plano,
+          contains('onRecogida: esDueno '
+              '? () => _registrarRecogidaPanel() : null'),
+          reason: 'la puerta del Dock ES el flujo del '
+              'panel, y solo para el dueño');
+      // Y el cuerpo de ese método llama al flujo
+      // compartido de Caja (no a una copia).
+      final inicio = home.indexOf('Future<void> _registrarRecogidaPanel()');
+      expect(inicio, greaterThanOrEqualTo(0));
+      final cuerpo = home.substring(inicio, home.indexOf('\n  }', inicio));
+      expect(cuerpo, contains('registrarRecogidaDesdeRoster(context)'),
           reason: 'el MISMO flujo de Caja, sin duplicar');
     });
 
@@ -241,8 +285,6 @@ void main() {
       var peorEtiqueta = '';
       for (final e in _etiquetasDueno) {
         final escala = _escalaEtiqueta(t, e);
-        // ignore: avoid_print
-        print('ESCALA 360 $e: ${escala.toStringAsFixed(2)}');
         if (escala < peor) {
           peor = escala;
           peorEtiqueta = e;
@@ -268,8 +310,6 @@ void main() {
       var peorEtiqueta = '';
       for (final e in _etiquetasDueno) {
         final escala = _escalaEtiqueta(t, e);
-        // ignore: avoid_print
-        print('ESCALA 412 $e: ${escala.toStringAsFixed(2)}');
         if (escala < peor) {
           peor = escala;
           peorEtiqueta = e;

@@ -467,5 +467,160 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
     });
+
+    // Panel Neon 1.42 (P3-H7): el diálogo REAL de la
+    // cortesía (el mismo _DialogoLote de la lista, abierto
+    // desde la ficha): días personalizados en el campo de
+    // verdad y el motivo OBLIGATORIO bloqueando Confirmar
+    // aunque los días sean válidos — la suite solo cazaba
+    // las funciones puras.
+    testWidgets('P3-H7: «Sumar cortesía» en el diálogo '
+        'real — días 1–365 y motivo obligatorio en vivo',
+        (tester) async {
+      await fijarSesion(tester, 'jctr0602@ironbody.gym');
+      Map<String, dynamic>? paramsLote;
+      ui_inv.servicioInvitadosParaTest = InvitadosService(
+        rpc: (nombre, params) async {
+          if (nombre == 'invitado_detalle') return detalleJson();
+          if (nombre == 'invitado_accion_lote') {
+            paramsLote = params;
+            return {
+              'ok': true,
+              'accion': 'plus_cortesia',
+              'aplicados': 1,
+              'omitidos': 0,
+              'fallidos': 0,
+              'items': [
+                {
+                  'id': 'inv-1',
+                  'ok': true,
+                  'codigo': 'aplicada',
+                  'plus_hasta': '2027-03-31T00:00:00Z',
+                },
+              ],
+            };
+          }
+          return <String, dynamic>{};
+        },
+      );
+      await tester.pumpWidget(const MaterialApp(
+          home: ui_inv.InvitadoDetalleScreen(invitadoId: 'inv-1')));
+      await drenar(tester);
+      await tester.scrollUntilVisible(
+          find.text('Sumar cortesía'), 300,
+          scrollable: find.byType(Scrollable).first);
+      await drenar(tester, vueltas: 4);
+      await tester.ensureVisible(
+          find.widgetWithText(FilledButton, 'Sumar cortesía'));
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.widgetWithText(FilledButton, 'Sumar cortesía'));
+      await drenar(tester, vueltas: 6);
+
+      final dialogo = find.byType(AlertDialog);
+      expect(dialogo, findsOneWidget);
+      Finder botonConfirmar() => find.descendant(
+          of: dialogo,
+          matching: find.widgetWithText(FilledButton, 'Confirmar'));
+      Finder campoDias() => find.descendant(
+          of: dialogo, matching: find.byType(TextField)).first;
+
+      // El campo de días personalizados EXISTE en el
+      // diálogo real de la cortesía (no solo en la función
+      // pura).
+      expect(
+          find.descendant(
+              of: dialogo,
+              matching:
+                  find.text('Días personalizados (1–365, opcional)')),
+          findsOneWidget);
+      // Sin motivo, Confirmar nace bloqueado.
+      expect(tester.widget<FilledButton>(botonConfirmar()).onPressed,
+          isNull,
+          reason: 'motivo obligatorio: sin él no se confirma');
+
+      // Días fuera de rango o no numéricos: error en el
+      // campo y bloqueo.
+      for (final malo in ['0', '366', 'abc']) {
+        await tester.enterText(campoDias(), malo);
+        await tester.pump();
+        expect(
+            tester.widget<FilledButton>(botonConfirmar()).onPressed,
+            isNull,
+            reason: '«$malo» no es un día válido 1–365');
+      }
+      expect(
+          find.descendant(
+              of: dialogo, matching: find.text('Entre 1 y 365 días')),
+          findsOneWidget);
+
+      // Días VÁLIDOS (90) sin motivo: Confirmar SIGUE
+      // bloqueado — el motivo manda aunque el resto esté
+      // bien (el hueco exacto que señaló el panel).
+      await tester.enterText(campoDias(), '90');
+      await tester.pump();
+      expect(
+          find.descendant(
+              of: dialogo, matching: find.text('Días efectivos: 90')),
+          findsOneWidget);
+      expect(tester.widget<FilledButton>(botonConfirmar()).onPressed,
+          isNull,
+          reason: 'con días válidos pero sin motivo, '
+              'Confirmar no se habilita');
+
+      // Con motivo (chip), Confirmar vive y la RPC viaja
+      // con p_dias=90 y el motivo.
+      await tester.tap(find.descendant(
+          of: dialogo, matching: find.text('Cortesía')));
+      await tester.pump();
+      expect(tester.widget<FilledButton>(botonConfirmar()).onPressed,
+          isNotNull);
+      await tester.tap(botonConfirmar());
+      await drenar(tester, vueltas: 8);
+      expect(paramsLote, isNotNull,
+          reason: 'la acción de lote llegó a la RPC');
+      expect(paramsLote?['p_accion'], 'plus_cortesia');
+      expect(paramsLote?['p_dias'], 90,
+          reason: 'el personalizado del diálogo manda '
+              'sobre el preset');
+      expect(paramsLote?['p_motivo'], contains('Cortesía'));
+      expect(tester.takeException(), isNull);
+    });
+
+    // Panel Neon 1.42 (P3-H7): el texto de la conversión
+    // dice la verdad del residual (H07) — ninguna aserción
+    // del repo lo cazaba: +90 días, Plan y Progreso, sin
+    // «pausa» ni «revive».
+    testWidgets('P3-H7: la tarjeta «Convertir en cliente» '
+        'dice el residual: Plan y Progreso hasta 90 días '
+        'después del fin del Plus', (tester) async {
+      await fijarSesion(tester, 'jctr0602@ironbody.gym');
+      ui_inv.servicioInvitadosParaTest = InvitadosService(
+        rpc: (nombre, params) async {
+          if (nombre == 'invitado_detalle') return detalleJson();
+          return <String, dynamic>{};
+        },
+      );
+      await tester.pumpWidget(const MaterialApp(
+          home: ui_inv.InvitadoDetalleScreen(invitadoId: 'inv-1')));
+      await drenar(tester);
+      await tester.scrollUntilVisible(
+          find.textContaining('Si tiene Plus, al convertirse'),
+          300,
+          scrollable: find.byType(Scrollable).first);
+      await drenar(tester, vueltas: 4);
+      final texto = tester.widget<Text>(
+          find.textContaining('Si tiene Plus, al convertirse'));
+      expect(texto.data, contains('hasta 90 días después del fin'),
+          reason: 'la ventana residual es el fin del Plus '
+              '+ 90 días, fijo (X6/H07)');
+      expect(texto.data, contains('su Plan y su Progreso'),
+          reason: 'lo que sigue abierto es Plan y Progreso');
+      expect(texto.data, isNot(contains('pausa')),
+          reason: 'el residual no «pausa»: sigue abierto');
+      expect(texto.data, isNot(contains('revive')),
+          reason: 'ni «revive»: nunca se cerró');
+      expect(tester.takeException(), isNull);
+    });
   });
 }

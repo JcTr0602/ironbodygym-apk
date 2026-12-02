@@ -18,10 +18,21 @@
 ///   con Plus residual NO suma.
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/bloque2_resto.dart';
 import 'package:ironbody_gym/invitados.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/permisos_entrenador.dart';
+import 'package:ironbody_gym/ui/dashboard.dart';
 import 'package:ironbody_gym/ui/panel_por_revisar.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   group('F4 — el cripto nunca se publica encendido', () {
@@ -166,4 +177,200 @@ void main() {
               'desde listar() era el defecto F12');
     });
   });
+
+  // Panel Neon 1.42 (P3-H3): el consumidor REAL de F12 —
+  // los tests de arriba prueban el servicio contra su
+  // propio mock (se auto-confirman); este monta el
+  // Dashboard de verdad contra un servidor HTTP falso
+  // cuyo resumen dice plus=2 mientras su página de
+  // listar trae 3 plus_activo (el convertido incluido):
+  // si el Dashboard volviera a contar desde listar(),
+  // pintaría «Plus vigentes: 3» y este test lo caza.
+  group('F12 — el Dashboard real pinta el plus del resumen', () {
+    late HttpServer server;
+
+    Future<void> drenar(WidgetTester tester,
+        {int vueltas = 24, int ms = 120}) async {
+      for (var i = 0; i < vueltas; i++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(Duration(milliseconds: ms));
+        });
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    setUpAll(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfiNoIsolate;
+      SharedPreferences.setMockInitialValues({});
+      HttpOverrides.global = _HttpRealRestos();
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        final res = req.response;
+        try {
+          final path = req.uri.path;
+          res.headers.contentType = ContentType.json;
+          if (req.method == 'POST' &&
+              path.endsWith('obtener_mis_permisos')) {
+            // La compuerta del panel: en producción la abre
+            // Home con PermisosEntrenador().cargar() antes de
+            // pintar el Dashboard; sin esta respuesta el
+            // panel se queda en «Cargando tus permisos…».
+            res.write(jsonEncode({
+              'es_admin': true,
+              'activo': true,
+              'permisos': <String, dynamic>{},
+            }));
+          } else if (req.method == 'POST' &&
+              path.endsWith('invitados_resumen')) {
+            res.write(jsonEncode({
+              'total': 9,
+              'plus': 2,
+              'plus_por_vencer': 0,
+              'por_expirar': 0,
+              'nuevos': 4,
+              'caducados': 0,
+              'convertidos': 4,
+            }));
+          } else if (req.method == 'POST' &&
+              path.endsWith('invitados_listar')) {
+            res.write(jsonEncode({
+              'invitados': [
+                {
+                  'id': '1',
+                  'nombre': 'Activo Uno',
+                  'estado': 'activo',
+                  'plus_activo': true,
+                },
+                {
+                  'id': '2',
+                  'nombre': 'Activo Dos',
+                  'estado': 'activo',
+                  'plus_activo': true,
+                },
+                {
+                  'id': '3',
+                  'nombre': 'Convertido Con Plus',
+                  'estado': 'convertido',
+                  'plus_activo': true,
+                },
+              ],
+            }));
+          } else if (req.method == 'GET') {
+            res.write('[]');
+          } else {
+            res.statusCode = 201;
+            res.write('[]');
+          }
+        } finally {
+          await res.close();
+        }
+      });
+      await Supabase.initialize(
+        url: 'http://${server.address.host}:${server.port}',
+        publishableKey: 'anon-falsa',
+      );
+    });
+
+    tearDownAll(() async {
+      await server.close(force: true);
+    });
+
+    /// Sesión de dueño de mentira (el patrón de
+    /// inv_ficha_g142): sin ella el Dashboard toma la ruta
+    /// del entrenador, que nunca pide el resumen.
+    Future<void> fijarSesionDueno() async {
+      String b64(Map<String, dynamic> m) => base64Url
+          .encode(utf8.encode(jsonEncode(m)))
+          .replaceAll('=', '');
+      final header = b64({'alg': 'HS256', 'typ': 'JWT'});
+      final payload = b64({
+        'sub': '00000000-0000-0000-0000-0000000000aa',
+        'aud': 'authenticated',
+        'exp': 4102444800,
+        'iat': 1700000000,
+        'email': 'jctr0602@ironbody.gym',
+        'role': 'authenticated',
+      });
+      final sesion = jsonEncode({
+        'access_token': '$header.$payload.firma-de-mentira',
+        'token_type': 'bearer',
+        'expires_in': 3600,
+        'refresh_token': 'refresh-de-mentira',
+        'user': {
+          'id': '00000000-0000-0000-0000-0000000000aa',
+          'aud': 'authenticated',
+          'email': 'jctr0602@ironbody.gym',
+          'app_metadata': {'provider': 'email'},
+          'user_metadata': <String, dynamic>{},
+          'created_at': '2024-01-01T00:00:00.000Z',
+        },
+      });
+      await Supabase.instance.client.auth.setInitialSession(sesion);
+    }
+
+    setUp(() async {
+      final dir = await getDatabasesPath();
+      for (final sufijo in ['', '-wal', '-shm']) {
+        try {
+          await File('${p.join(dir, 'ironbody.db')}$sufijo').delete();
+        } catch (_) {}
+      }
+      await LocalDb.resetParaTest();
+      await LocalDb.instance.db;
+      await fijarSesionDueno();
+      // El paso que Home hace en producción antes del
+      // panel: cargar los permisos (contra el servidor
+      // falso, que responde es_admin).
+      await PermisosEntrenador().cargar();
+    });
+
+    testWidgets('pinta «Plus vigentes: 2» (del resumen), '
+        'no 3 (de la página)', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester
+          .pumpWidget(const MaterialApp(home: DashboardScreen()));
+      await drenar(tester);
+      // La fila Plus/Casa vive bajo el balance: se trae a
+      // la vista si hace falta.
+      final fila = find.text('Plus vigentes: 2');
+      if (fila.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(fila, 300,
+            scrollable: find.byType(Scrollable).first);
+        await drenar(tester, vueltas: 6);
+      }
+      expect(fila, findsOneWidget,
+          reason: 'el Dashboard consumió invitados_resumen '
+              '(plus=2): el convertido con Plus residual no '
+              'suma');
+      expect(find.textContaining('Plus vigentes: 3'), findsNothing,
+          reason: 'contar desde listar() daría 3: es el '
+              'defecto F12 que este test caza si regresa');
+      expect(tester.takeException(), isNull);
+      // Cierre: desmontar el panel y agotar los
+      // temporizadores de una vez que la sesión/panel dejan
+      // programados (refresco de sesión, reintentos de
+      // sync): sin esto el invariante de timers pendientes
+      // tumba el test aunque las aserciones pasen.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(hours: 2));
+    });
+  });
+}
+
+/// HttpOverrides que devuelve el HttpClient REAL (el
+/// binding de test instala uno falso que responde 400:
+/// aquí el servidor falso es local y de verdad).
+class _HttpRealRestos extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    HttpOverrides.global = null;
+    try {
+      return HttpClient(context: context);
+    } finally {
+      HttpOverrides.global = this;
+    }
+  }
 }
