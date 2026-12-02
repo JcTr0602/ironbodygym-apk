@@ -144,6 +144,17 @@ void main() {
       expect(parsearMontoTeclado('NaN'), isNull);
       expect(parsearMontoTeclado('1000'), 1000);
     });
+    test('D-04 (Yunque): más de 3 dígitos tras un separador '
+        'único ya no colapsa en silencio', () {
+      expect(parsearMontoTeclado('1,0000'), isNull,
+          reason: 'antes devolvía 1,0: un monto tecleado mal '
+              'pasaba por válido');
+      expect(parsearMontoTeclado('1.0000'), isNull);
+      // Lo fijado por F3/X5 se respeta: 3 decimales como
+      // decimal («0,500» = 0,5) y los miles de siempre.
+      expect(parsearMontoTeclado('0,500'), 0.5);
+      expect(parsearMontoTeclado('1,000'), 1000);
+    });
     test('X5: los precios de Administración usan el mismo '
         'parser', () {
       final ctrls = {

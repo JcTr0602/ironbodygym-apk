@@ -1583,7 +1583,11 @@ class _BuscarScreenState extends State<BuscarScreen>
             BorderRadius.circular(
                 AppRadio.md),
         side: BorderSide(
-            color: AppColores.borde(
+            // YUNQUE 1.42 (E-01): la fila de resultados
+            // quedó con el borde viejo al migrar el resto
+            // de la pantalla al enmarcado C11 — misma
+            // tarjeta, mismo borde que recientes.
+            color: AppColores.bordeTarjeta(
                 context)),
       ),
       child: FilaCliente(

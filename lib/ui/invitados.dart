@@ -2673,19 +2673,30 @@ String textoHistorialPlusInvitado(PlusHistorialItem h) {
 /// de Quitar lo avisa; junto al botón no va texto de dinero).
 @visibleForTesting
 double? montoPagadoPlus(List<PlusHistorialItem> historial) {
+  // YUNQUE 1.42 (B-05): el historial baja del servidor en
+  // orden DESC por fecha. Entre los pagos CON fecha manda
+  // la mayor; un pago SIN fecha no puede pisar a uno
+  // fechado ni a otro sin fecha anterior en la lista —
+  // antes, con todas las fechas en null, la función
+  // devolvía el ÚLTIMO de la lista (el pago más viejo) y
+  // el aviso de «Quitar Plus» llevaba la cifra equivocada.
   double? monto;
   DateTime? fechaMonto;
+  double? montoSinFecha;
   for (final h in historial) {
     if (h.tipo != 'reporte_confirmado' || h.montoCup == null) {
       continue;
     }
-    if (fechaMonto == null ||
-        (h.fecha != null && h.fecha!.isAfter(fechaMonto))) {
+    if (h.fecha == null) {
+      montoSinFecha ??= h.montoCup;
+      continue;
+    }
+    if (fechaMonto == null || h.fecha!.isAfter(fechaMonto)) {
       monto = h.montoCup;
       fechaMonto = h.fecha;
     }
   }
-  return monto;
+  return monto ?? montoSinFecha;
 }
 
 /// Un evento de la línea de tiempo única de la ficha (G142 ·
@@ -2794,8 +2805,15 @@ String? idReportePendienteDestacado({
 /// G142 · X6: fin de la ventana residual de Plan y Progreso
 /// de un convertido: el fin REAL del Plus + 90 días, fijo
 /// (decisión congelada H07; ni «en pausa» ni «revive»).
+/// YUNQUE 1.42 (B-04): con el Plus REVOCADO no hay
+/// residual que prometer — F11 del servidor cortó los
+/// 90 días al quitar la cortesía (acceso, caducidad y
+/// purga), así que la ficha no puede anunciar una ventana
+/// que la app del cliente no abrirá.
 @visibleForTesting
-DateTime? finVentanaResidualPlus(DateTime? hasta) {
+DateTime? finVentanaResidualPlus(DateTime? hasta,
+    {String? estado}) {
+  if (estado == 'revocado') return null;
   if (hasta == null) return null;
   // Suma de CALENDARIO (no Duration): cruzar el cambio de
   // hora no debe mover la hora de pared del vencimiento.
@@ -4148,7 +4166,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       'revocado' => 'Revocado (lo quitó el dueño; no venció solo)',
       _ => 'Sin Plus',
     };
-    final finResidual = finVentanaResidualPlus(p.hasta);
+    final finResidual =
+        finVentanaResidualPlus(p.hasta, estado: p.estado);
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4219,8 +4238,15 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           if (!p.activo && _precioPlus != null) ...[
             const SizedBox(height: AppEspacio.sm),
             Text(
-              'Precio del Plus: ${fmtMonto(_precioPlus!)} CUP · '
-              'se cambia en Precios',
+              // YUNQUE 1.42 (C-4): un precio en 0 es «sin
+              // fijar» (la misma verdad de N4 en Precios y
+              // Por revisar), no un «0 CUP» con apariencia
+              // de precio.
+              _precioPlus! > 0
+                  ? 'Precio del Plus: ${fmtMonto(_precioPlus!)} CUP · '
+                      'se cambia en Precios'
+                  : 'Precio del Plus sin fijar · se fija en '
+                      'Precios',
               style: AppTexto.secundario,
             ),
           ],

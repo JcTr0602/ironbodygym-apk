@@ -88,6 +88,10 @@ const destinosSoloDuenoLupa = <String>{
   'congelaciones',
   'congeladas',
   'usuarios',
+  // YUNQUE 1.42 (F-02): la bandeja de reportes Plus decide
+  // dinero del dueño; su destino queda declarado solo-dueño
+  // como los demás, no solo protegido por los llamadores.
+  'reportes_plus',
 };
 
 /// ¿El destino [id] de la Lupa es solo del dueño?

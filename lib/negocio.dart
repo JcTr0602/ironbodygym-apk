@@ -1285,6 +1285,16 @@ double? parsearMontoTeclado(String texto) {
       }
       normal = partes.join();
     } else {
+      // YUNQUE 1.42 (D-04, aplicado parcial): un único
+      // separador con MÁS de 3 dígitos detrás no es miles
+      // (3) ni decimal (≤3, p. ej. «0,500» = 0,5, fijado
+      // por el test de F3/X5): es forma rara y devuelve
+      // null VISIBLE — antes «1,0000» caía al parseo
+      // decimal y devolvía 1,0 en silencio, contra la
+      // especificación de esta función.
+      if (partes.length == 2 && partes[1].length > 3) {
+        return null;
+      }
       normal = t.replaceAll(',', '.');
     }
   } else {

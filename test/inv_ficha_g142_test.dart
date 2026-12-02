@@ -85,6 +85,26 @@ void main() {
       expect(ui_inv.montoPagadoPlus(const []), isNull);
     });
 
+    test('B-05 (Yunque): sin fechas, el monto es el PRIMERO '
+        'de la lista (el historial baja en orden descendente), '
+        'no el último', () {
+      PlusHistorialItem sinFecha(double monto) => PlusHistorialItem(
+          tipo: 'reporte_confirmado', montoCup: monto);
+      expect(
+          ui_inv.montoPagadoPlus([sinFecha(1000), sinFecha(500)]),
+          1000,
+          reason: 'la lista viene de más nuevo a más viejo: '
+              'el último de la lista es el pago más VIEJO');
+      // Con fechas, la mayor manda aunque haya un pago sin
+      // fecha delante.
+      expect(
+          ui_inv.montoPagadoPlus([
+            sinFecha(999),
+            _h('reporte_confirmado', '2026-11-20', monto: 1000),
+          ]),
+          1000);
+    });
+
     test('D19/EF5: línea única ordenada y sin duplicados; sin visitas',
         () {
       final eventos = ui_inv.lineaTiempoInvitado(
@@ -131,6 +151,23 @@ void main() {
       expect(ui_inv.finVentanaResidualPlus(DateTime(2026, 12, 31)),
           DateTime(2027, 3, 31));
       expect(ui_inv.finVentanaResidualPlus(null), isNull);
+    });
+
+    test('B-04 (Yunque): con el Plus revocado NO hay ventana '
+        'residual que prometer (F11 la cortó en el servidor)',
+        () {
+      expect(
+          ui_inv.finVentanaResidualPlus(DateTime(2026, 12, 31),
+              estado: 'revocado'),
+          isNull);
+      expect(
+          ui_inv.finVentanaResidualPlus(DateTime(2026, 12, 31),
+              estado: 'vencido'),
+          DateTime(2027, 3, 31));
+      expect(
+          ui_inv.finVentanaResidualPlus(DateTime(2026, 12, 31),
+              estado: 'activo'),
+          DateTime(2027, 3, 31));
     });
 
     test('HD9: el umbral de por vencer de la ficha es 7', () {
