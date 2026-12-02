@@ -720,8 +720,48 @@ class PerfilService {
   /// Fix #20 (Sol): usa tabla config_negocio (preparada para sync;
   /// el push/pull completo viene en próxima iteración).
   /// SharedPreferences queda como caché offline.
+  ///
+  /// 1.42 (tarifa FUENTE ÚNICA): el orden de lectura se invierte —
+  /// primero mandan los AJUSTES sincronizados (la clave
+  /// `pago_entrenador_por_cliente` de la tabla meta del servidor,
+  /// la misma que lee el bot en _tarifa_nomina). Hasta 1.41 se
+  /// leía primero config_negocio, cuya fila nace SEMBRADA a '150'
+  /// al crear la BD local (localdb.dart) y jamás se actualiza por
+  /// sync: esa semilla tapaba la vía buena y la tarifa fijada en
+  /// el servidor (250 desde el 2026-12-01) nunca llegaba a la
+  /// foto del mes — diciembre se proyectaba a 150 en la app
+  /// mientras el bot ya calculaba a 250. Al acertar, la lectura
+  /// REESCRIBE la config local y la caché con el valor del
+  /// servidor: las copias locales quedan alineadas y dejan de
+  /// taparlo. config_negocio queda como respaldo para el teléfono
+  /// que aún no sincronizó (o cuya edición local aún no viajó).
   Future<int> getPagoEntrenador() async {
-    // 1. Intentar desde la tabla sincronizada.
+    // 1. Ajustes sincronizados: la fuente única (meta del servidor).
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      final v = aj['pago_entrenador_por_cliente'];
+      final n = v is num ? v.toInt() : int.tryParse('$v');
+      if (n != null && n > 0) {
+        (await _p).setInt('pago_entrenador', n);
+        // Write-through: la config local se alinea con el
+        // servidor (solo si difiere, para no mover su sello en
+        // cada lectura).
+        try {
+          final actual = await LocalDb.instance
+              .getConfigNegocio('pago_entrenador_por_cliente');
+          if (actual != '$n') {
+            await LocalDb.instance.setConfigNegocio(
+              'pago_entrenador_por_cliente',
+              '$n',
+              'sync',
+            );
+          }
+        } catch (_) {}
+        return n;
+      }
+    } catch (_) {}
+    // 2. Respaldo: la tabla local (edición en este teléfono que
+    // aún no viajó, o teléfono que aún no sincronizó ajustes).
     try {
       final v = await LocalDb.instance
           .getConfigNegocio('pago_entrenador_por_cliente');
@@ -734,19 +774,7 @@ class PerfilService {
         }
       }
     } catch (_) {}
-    // 1.15 (Panel A4): publicado por el servidor en ajustes (vía
-    // actualizar_config_gym); es el camino que usan los entrenadores
-    // (en su teléfono la tabla local nunca se escribe).
-    try {
-      final aj = await LocalDb.instance.getAjustes();
-      final v = aj['pago_entrenador_por_cliente'];
-      final n = v is num ? v.toInt() : int.tryParse('$v');
-      if (n != null && n > 0) {
-        (await _p).setInt('pago_entrenador', n);
-        return n;
-      }
-    } catch (_) {}
-    // 2. Fallback a caché local.
+    // 3. Fallback a caché local.
     return (await _p).getInt('pago_entrenador') ?? 150;
   }
 
