@@ -229,8 +229,10 @@ void main() {
     await tester.pumpWidget(const MaterialApp(
         home: ui_inv.InvitadoDetalleScreen(invitadoId: 'inv-1')));
     await _drenar(tester);
+    // G142 · D19: las acciones del equipo viven ahora en la
+    // línea de tiempo única, titulada «Historial».
     await tester.scrollUntilVisible(
-        find.text('Acciones del equipo'), 300,
+        find.text('Historial'), 300,
         scrollable: find.byType(Scrollable).first);
     await _drenar(tester, vueltas: 4);
 
@@ -260,6 +262,10 @@ void main() {
     await tester.pumpWidget(const MaterialApp(
         home: ui_inv.InvitadoDetalleScreen(invitadoId: 'inv-1')));
     await _drenar(tester);
+    // G142 · D14: WhatsApp vive SOLO en la fila del teléfono
+    // (arriba del todo): se cuenta AHÍ, antes de bajar — el
+    // ListView no construye la cabecera estando abajo.
+    // (El conteo de Convertir va tras el scroll, abajo.)
     // Se recorre TODA la ficha para que cada tarjeta exista.
     await tester.scrollUntilVisible(
         find.text('Ajustar acceso (clave)'), 300,
@@ -325,6 +331,13 @@ void main() {
       return tiene;
     }
 
+    // G142 · D14: el único WhatsApp está arriba (fila del
+    // teléfono): se vuelve arriba para que el ListView lo
+    // construya antes de contarlo.
+    await tester.scrollUntilVisible(
+        find.widgetWithText(TextButton, 'WhatsApp'), -300,
+        scrollable: find.byType(Scrollable).first);
+    await _drenar(tester, vueltas: 4);
     final whats = superficies([
       for (final tipo in tiposBoton)
         ...find

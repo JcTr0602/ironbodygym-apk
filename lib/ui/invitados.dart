@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_log.dart';
@@ -25,7 +26,6 @@ import '../plus_reportes.dart';
 import '../sync.dart';
 import '../tiempo.dart';
 import '../visitas_invitados.dart';
-import 'panel_resto_caja.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -1887,7 +1887,8 @@ String _n(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
 /// solo la explicación previa.)
 ({List<InvitadoResumen> aplicables, List<(InvitadoResumen, String)> excluidos})
     partirLote(List<InvitadoResumen> seleccion, String accion,
-        {Map<String, ConversionInvitado> locales = const {}}) {
+        {Map<String, ConversionInvitado> locales = const {},
+        bool permitirSumarCortesiaActivo = false}) {
   final aplicables = <InvitadoResumen>[];
   final excluidos = <(InvitadoResumen, String)>[];
   for (final inv in seleccion) {
@@ -1908,10 +1909,16 @@ String _n(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
       excluidos.add((inv, 'conversión en curso'));
     } else if (accion == 'plus_quitar' && !inv.plusActivo) {
       excluidos.add((inv, 'no tiene Plus activo'));
-    } else if (accion == 'plus_cortesia' && inv.plusActivo) {
+    } else if (accion == 'plus_cortesia' &&
+        inv.plusActivo &&
+        !permitirSumarCortesiaActivo) {
       // 1.28 (M4-A11/R1M4-B20): dar cortesía a quien YA tiene
       // Plus activo era aplicable en el lote (el detalle sí
       // lo impedía): la cortesía pisaba el Plus pagado.
+      // G142 · EF1: la RPC viva ya APILA sobre el vencimiento
+      // (no pisa), así que la FICHA pasa
+      // permitirSumarCortesiaActivo para su «Sumar cortesía»;
+      // el lote de la lista sigue excluyendo, como hasta hoy.
       excluidos.add((inv, 'ya tiene Plus activo'));
     } else {
       aplicables.add(inv);
@@ -1978,10 +1985,18 @@ class _DialogoLote extends StatefulWidget {
   final String accion;
   final List<InvitadoResumen> aplicables;
   final List<(InvitadoResumen, String)> excluidos;
+  // G142 · EF1: la ficha suma cortesía SOBRE un Plus activo
+  // (rótulo y aviso propios). El lote de la lista no lo pasa.
+  final bool sumarSobreActivo;
+  // G142 · D21 reformulado: al quitar un Plus de PAGO, el
+  // diálogo avisa cuánto se pagó (junto al botón, nada).
+  final double? montoPagadoPlus;
   const _DialogoLote({
     required this.accion,
     required this.aplicables,
     required this.excluidos,
+    this.sumarSobreActivo = false,
+    this.montoPagadoPlus,
   });
   @override
   State<_DialogoLote> createState() => _DialogoLoteState();
@@ -2037,7 +2052,10 @@ class _DialogoLoteState extends State<_DialogoLote> {
   Widget build(BuildContext context) {
     final n = widget.aplicables.length;
     return AlertDialog(
-      title: Text(tituloLote(widget.accion)),
+      title: Text(widget.sumarSobreActivo &&
+              widget.accion == 'plus_cortesia'
+          ? 'Sumar cortesía'
+          : tituloLote(widget.accion)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2048,9 +2066,16 @@ class _DialogoLoteState extends State<_DialogoLote> {
                 : 'Para $n invitado(s).'),
             if (widget.accion == 'plus_cortesia') ...[
               const SizedBox(height: AppEspacio.sm),
-              const Text(
-                'Es una cortesía: sin pago registrado y NO da '
-                'derecho a entrenar en el gym.',
+              Text(
+                widget.sumarSobreActivo
+                    ? 'Se suman los días sobre el vencimiento '
+                        'vigente, sin pisar lo pagado. Es una '
+                        'cortesía: sin cobro en caja, sin pago '
+                        'registrado y NO da derecho a entrenar '
+                        'en el gym.'
+                    : 'Es una cortesía: sin cobro en caja, sin '
+                        'pago registrado y NO da derecho a '
+                        'entrenar en el gym.',
                 style: AppTexto.secundario,
               ),
             ],
@@ -2061,6 +2086,19 @@ class _DialogoLoteState extends State<_DialogoLote> {
                 'pagos y reportes NO se toca.',
                 style: AppTexto.secundario,
               ),
+              // G142 · D21 reformulado: el aviso del dinero
+              // vive SOLO aquí, con el monto confirmado.
+              if (widget.montoPagadoPlus != null) ...[
+                const SizedBox(height: AppEspacio.sm),
+                Text(
+                  '⚠ Este Plus se pagó: se confirmaron '
+                  '${fmtMonto(widget.montoPagadoPlus!)} CUP por '
+                  'él. Quitarlo no devuelve ese pago.',
+                  style: AppTexto.cuerpo.copyWith(
+                      color: AppColores.alertaOscuro,
+                      fontWeight: FontWeight.w600),
+                ),
+              ],
             ],
             if (widget.excluidos.isNotEmpty) ...[
               const SizedBox(height: AppEspacio.sm),
@@ -2289,6 +2327,229 @@ String textoAccionStaffInvitado(AccionStaffInvitado a) {
       '${motivo != null ? ' · «$motivo»' : ''}';
 }
 
+/// G142 · HD9: «Plus por vencer» en la FICHA son 7 días, el
+/// mismo umbral que el servidor y las demás pantallas de la
+/// sección (el aviso urgente de 3 días de la lista,
+/// kDiasAvisoPlusPorVencer, es otra señal y no se toca aquí).
+const int kDiasPlusPorVencerFicha = 7;
+
+/// G142 · D15: edad calculada desde la fecha de nacimiento
+/// ('YYYY-MM-DD' o ISO). Puro: [hoy] lo pasa la UI desde
+/// ahoraHabana(); null si la fecha no se puede leer o aún no
+/// ha nacido.
+@visibleForTesting
+int? edadDesdeFechaNac(String? fechaNac, DateTime hoy) {
+  if (fechaNac == null || fechaNac.length < 10) return null;
+  final nac = DateTime.tryParse(fechaNac.substring(0, 10));
+  if (nac == null) return null;
+  var edad = hoy.year - nac.year;
+  if (hoy.month < nac.month ||
+      (hoy.month == nac.month && hoy.day < nac.day)) {
+    edad--;
+  }
+  return edad < 0 ? null : edad;
+}
+
+/// G142 · D15: «15/02/2003 · 23 años» (sin edad si no se
+/// puede calcular).
+@visibleForTesting
+String textoNacimientoConEdad(String? fechaNac, DateTime hoy) {
+  final base = fmtFecha(fechaNac);
+  final edad = edadDesdeFechaNac(fechaNac, hoy);
+  if (edad == null) return base;
+  return '$base · $edad ${edad == 1 ? 'año' : 'años'}';
+}
+
+/// G142 · D14: URI de llamada del teléfono del invitado
+/// (tel:+53 + 8 dígitos locales); null si no hay un número
+/// local utilizable.
+@visibleForTesting
+String? uriLlamadaInvitado(String telefono) {
+  var digitos = telefono.replaceAll(RegExp(r'\D'), '');
+  if (digitos.length == 10 && digitos.startsWith('53')) {
+    digitos = digitos.substring(2);
+  }
+  if (digitos.length != 8) return null;
+  return 'tel:+53$digitos';
+}
+
+/// G142 · F18 ampliado + X7: traductor del historial del Plus
+/// a lenguaje llano (vive fuera de la tarjeta: la línea de
+/// tiempo única D19 lo reusa). Confirmado/rechazado dicen
+/// QUIÉN decidió (actor) si el servidor lo trae; el reporte
+/// vencido sin decidir se nombra con su monto, no cae en el
+/// genérico «Acción registrada».
+@visibleForTesting
+String textoHistorialPlusInvitado(PlusHistorialItem h) {
+  final fecha =
+      h.fecha != null ? fmtFecha(h.fecha!.toIso8601String()) : '—';
+  switch (h.tipo) {
+    case 'plus_cortesia':
+      return '🎁 Cortesía de ${h.dias ?? ''} días · $fecha'
+          '${h.actor != null ? ' · ${h.actor}' : ''}'
+          '${h.motivo != null ? ' · «${h.motivo}»' : ''}';
+    case 'plus_quitar':
+      return '🚫 Revocado · $fecha'
+          '${h.actor != null ? ' · ${h.actor}' : ''}'
+          '${h.motivo != null ? ' · «${h.motivo}»' : ''}';
+    case 'reporte_confirmado':
+      return '💳 Pago confirmado · $fecha'
+          '${h.montoCup != null ? ' · ${fmtMonto(h.montoCup!)} CUP' : ''}'
+          '${h.actor != null ? ' · confirmado por ${h.actor}' : ''}'
+          '${h.hasta != null ? ' → Plus hasta el ${fmtFecha(h.hasta!.toIso8601String())}' : ''}';
+    case 'reporte_pendiente':
+      return '⏳ Reporte de pago pendiente · $fecha'
+          '${h.montoCup != null ? ' · ${fmtMonto(h.montoCup!)} CUP' : ''}';
+    case 'reporte_rechazado':
+      return '↩️ Reporte rechazado · $fecha'
+          '${h.actor != null ? ' · rechazado por ${h.actor}' : ''}'
+          '${h.motivo != null ? ' · «${h.motivo}»' : ''}';
+    case 'reporte_vencido':
+      return '⌛ Reporte vencido sin decidir · $fecha'
+          '${h.montoCup != null ? ' · ${fmtMonto(h.montoCup!)} CUP' : ''}';
+    case 'resetear_pin':
+      return '🔑 PIN de acceso restablecido · $fecha';
+    default:
+      // G12-7: nunca la clave cruda a pantalla.
+      return 'Acción registrada · $fecha';
+  }
+}
+
+/// G142 · D21: cuánto se pagó por el Plus vigente — el monto
+/// del último reporte confirmado del historial (el diálogo
+/// de Quitar lo avisa; junto al botón no va texto de dinero).
+@visibleForTesting
+double? montoPagadoPlus(List<PlusHistorialItem> historial) {
+  double? monto;
+  DateTime? fechaMonto;
+  for (final h in historial) {
+    if (h.tipo != 'reporte_confirmado' || h.montoCup == null) {
+      continue;
+    }
+    if (fechaMonto == null ||
+        (h.fecha != null && h.fecha!.isAfter(fechaMonto))) {
+      monto = h.montoCup;
+      fechaMonto = h.fecha;
+    }
+  }
+  return monto;
+}
+
+/// Un evento de la línea de tiempo única de la ficha (G142 ·
+/// D19·EF5·HD10): solo eventos del SERVIDOR (historial del
+/// Plus + acciones del equipo). Las visitas NO entran: son
+/// de este teléfono y viven solo en su tarjeta (HD8).
+class EventoLineaInvitado {
+  final String texto;
+  final DateTime? fecha;
+  final String tipo;
+  // G142 · D4: monto del evento (para desempatar el reporte
+  // pendiente al resolver su id camino a la bandeja).
+  final double? montoCup;
+  const EventoLineaInvitado({
+    required this.texto,
+    required this.tipo,
+    this.fecha,
+    this.montoCup,
+  });
+
+  /// El reporte pendiente es la acción primaria de la ficha
+  /// (G142 · D7·F8): su fila resaltada lleva a la bandeja.
+  bool get esReportePendiente => tipo == 'reporte_pendiente';
+}
+
+/// G142 · D19·EF5: UNA línea de tiempo con los eventos del
+/// servidor, ordenada de más nuevo a más viejo y SIN
+/// duplicados: la cortesía y la revocación viven en el
+/// historial del Plus y en las acciones del equipo a la vez,
+/// y aquí se cuentan una sola vez (manda el historial).
+@visibleForTesting
+List<EventoLineaInvitado> lineaTiempoInvitado(
+  List<PlusHistorialItem> historial,
+  List<AccionStaffInvitado> staff,
+) {
+  final eventos = <EventoLineaInvitado>[];
+  final claves = <String>{};
+  String clave(String tipo, DateTime? fecha) =>
+      '$tipo|${fecha?.toIso8601String() ?? ''}';
+  for (final h in historial) {
+    claves.add(clave(h.tipo, h.fecha));
+    eventos.add(EventoLineaInvitado(
+      texto: textoHistorialPlusInvitado(h),
+      tipo: h.tipo,
+      fecha: h.fecha,
+      montoCup: h.montoCup,
+    ));
+  }
+  for (final a in staff) {
+    // Las acciones de staff de Plus usan el mismo nombre
+    // que el historial: si ya están contadas, no se repiten.
+    if (claves.contains(clave(a.accion, a.fecha))) continue;
+    eventos.add(EventoLineaInvitado(
+      texto: textoAccionStaffInvitado(a),
+      tipo: a.accion,
+      fecha: a.fecha,
+    ));
+  }
+  eventos.sort((a, b) {
+    if (a.fecha == null && b.fecha == null) return 0;
+    if (a.fecha == null) return 1;
+    if (b.fecha == null) return -1;
+    return b.fecha!.compareTo(a.fecha!);
+  });
+  return eventos;
+}
+
+/// G142 · D4 (llamador de la ficha): el detalle NO trae el
+/// id del reporte pendiente (el historial del Plus no lleva
+/// reporte_id — verificado en la definición viva de
+/// invitado_detalle), así que el id se resuelve contra la
+/// bandeja: los pendientes DE ESTE invitado; con varios,
+/// gana el de igual monto y fecha más cercana al evento
+/// tocado. null = la bandeja abre sin destacado (degradado
+/// limpio, nunca un id inventado). Puro.
+@visibleForTesting
+String? idReportePendienteDestacado({
+  required String invitadoId,
+  required List<ReportePlus> pendientes,
+  double? montoCup,
+  DateTime? fecha,
+}) {
+  final delInvitado = [
+    for (final r in pendientes)
+      if (r.invitadoId == invitadoId) r,
+  ];
+  if (delInvitado.isEmpty) return null;
+  if (delInvitado.length == 1) return delInvitado.single.id;
+  var mejor = delInvitado.first;
+  var mejorPuntos = -1;
+  for (final r in delInvitado) {
+    var puntos = 0;
+    if (montoCup != null && r.monto == montoCup) puntos += 2;
+    if (fecha != null && r.creadoEn != null) {
+      final dif = r.creadoEn!.difference(fecha).inMinutes.abs();
+      if (dif <= 5) puntos += 2;
+    }
+    if (puntos > mejorPuntos) {
+      mejorPuntos = puntos;
+      mejor = r;
+    }
+  }
+  return mejor.id;
+}
+
+/// G142 · X6: fin de la ventana residual de Plan y Progreso
+/// de un convertido: el fin REAL del Plus + 90 días, fijo
+/// (decisión congelada H07; ni «en pausa» ni «revive»).
+@visibleForTesting
+DateTime? finVentanaResidualPlus(DateTime? hasta) {
+  if (hasta == null) return null;
+  // Suma de CALENDARIO (no Duration): cruzar el cambio de
+  // hora no debe mover la hora de pared del vencimiento.
+  return DateTime(hasta.year, hasta.month, hasta.day + 90,
+      hasta.hour, hasta.minute, hasta.second);
+}
+
 class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   // 1.32 (H-B5-1): la misma costura de test que la lista —
   // sin ella el detalle no se puede probar con RPC simulada.
@@ -2320,11 +2581,36 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   // ya la tenía; el detalle solo miraba mounted y una carga
   // vieja podía pintar sobre la nueva).
   int _cargaGen = 0;
+  // G142 · D19·HD10: la línea de tiempo única va plegada a
+  // los últimos 3 eventos hasta que se pide completa.
+  bool _verHistorialCompleto = false;
+  // G142 · EF2·D18: «Datos sincronizados» en cero va plegado
+  // a una línea; las explicaciones viven en el desplegable.
+  bool _syncExpandido = false;
+  // G142 · D13: precio vigente del Plus desde los ajustes
+  // locales (la misma fuente que Precios); solo se pinta
+  // como DATO y solo sin Plus activo. null = sin fijar o sin
+  // cargar: no se pinta nada (no se asume una cifra).
+  double? _precioPlus;
 
   @override
   void initState() {
     super.initState();
     _cargar();
+    unawaited(_cargarPrecioPlus());
+  }
+
+  /// G142 · D13: el precio del Plus se lee de los ajustes
+  /// locales sincronizados (sin RPC nueva; el detalle del
+  /// servidor no lo trae — hueco documentado en el informe).
+  Future<void> _cargarPrecioPlus() async {
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      if (!mounted) return;
+      final v = aj['precio_app_plus'];
+      setState(() => _precioPlus =
+          v is num ? v.toDouble() : double.tryParse('${v ?? ''}'));
+    } catch (_) {}
   }
 
   Future<void> _cargar({bool verificar = true}) async {
@@ -2531,6 +2817,31 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       AppLog.error('invitados', 'whatsapp_fallo', d: '$e');
       _snack('No se pudo abrir WhatsApp.');
     }
+  }
+
+  /// G142 · D14: llamar desde la propia fila del teléfono.
+  Future<void> _llamar() async {
+    final uri = uriLlamadaInvitado(_d?.telefono ?? '');
+    if (uri == null) {
+      _snack('El teléfono del invitado no es válido para llamar.');
+      return;
+    }
+    try {
+      final ok = await launchUrl(Uri.parse(uri),
+          mode: LaunchMode.externalApplication);
+      if (!ok) _snack('No se pudo abrir el marcador.');
+    } catch (e) {
+      AppLog.error('invitados', 'llamar_fallo', d: '$e');
+      _snack('No se pudo abrir el marcador.');
+    }
+  }
+
+  /// G142 · D14: copiar el teléfono desde su propia fila.
+  Future<void> _copiarTelefono() async {
+    final tel = _d?.telefono ?? '';
+    if (tel.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: tel));
+    _snack('Teléfono copiado');
   }
 
   Future<void> _convertir() async {
@@ -2789,7 +3100,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: appBarIron(context, 'Detalle del invitado'),
+      // G142 · D16: el nombre manda en la cabecera (como en
+      // la ficha del cliente); antes de cargar, el título
+      // genérico.
+      appBar: appBarIron(context, _d?.nombre ?? 'Detalle del invitado'),
       body: Column(
         children: [
           const SyncBanner(compact: true),
@@ -2843,7 +3157,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 borderRadius: BorderRadius.circular(AppRadio.md),
               ),
               child: Text(
-                '📴 Sin conexión · datos de '
+                // G142 · HD6 (parte de ficha): el aviso dice
+                // «Sin conexión · datos guardados». La parte
+                // de la bandeja es de otro carril (ver informe).
+                '📴 Sin conexión · datos guardados de '
                 '${_cacheAt != null ? hace(_cacheAt) : 'antes'}'
                 // Jornada 1.35: «(sin acciones)» era falso
                 // desde el campo nº 14 — esta misma pantalla
@@ -2867,12 +3184,22 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           ],
           const SizedBox(height: AppEspacio.md),
           _tarjetaConversion(d),
-          if (d.staffAcciones.isNotEmpty) ...[
+          // G142 · D19: UNA línea de tiempo (historial del
+          // Plus + acciones del equipo, sin duplicados ni
+          // visitas) en vez de las dos tarjetas de antes.
+          if (lineaTiempoInvitado(
+                  d.plus?.historial ?? const [], d.staffAcciones)
+              .isNotEmpty) ...[
             const SizedBox(height: AppEspacio.md),
-            _tarjetaStaff(d),
+            _tarjetaLineaTiempo(d),
           ],
-          const SizedBox(height: AppEspacio.md),
-          _tarjetaAcciones(d),
+          // G142 · D14: sin WhatsApp en Acciones, la tarjeta
+          // solo vive si queda una acción (Extender vida,
+          // que no aplica a un convertido).
+          if (!d.convertido) ...[
+            const SizedBox(height: AppEspacio.md),
+            _tarjetaAcciones(d),
+          ],
           // v1.12.0 (D6): tarjeta separada del dueño. El gate exterior
           // incluye admins: Ajustar acceso es de admin (no solo del
           // dueño); Eliminar sigue gated por isOwner dentro.
@@ -2891,18 +3218,30 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // G142 · D16·D17·EF3: el nombre manda en la cabecera
+          // de la tarjeta y el estado va como CHIP junto a él;
+          // desaparece la fila «Estado» sin icono.
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(Icons.person_rounded,
                   color: AppColores.textoSecundario(context)),
               const SizedBox(width: AppEspacio.sm),
               Expanded(
                   child: Text(d.nombre, style: AppTexto.titulo)),
+              const SizedBox(width: AppEspacio.sm),
+              _chip(_estadoLegibleInvitado(d.estado),
+                  d.caducado
+                      ? AppColores.error
+                      : d.convertido
+                          ? AppColores.exitoOscuro
+                          : AppColores.infoOscuro),
             ],
           ),
-          const SizedBox(height: AppEspacio.sm),
-          _chip('⚠ Teléfono no verificado', AppColores.alertaOscuro),
           const SizedBox(height: 2),
+          // G142 · F9: fuera el aviso permanente «teléfono no
+          // verificado» (un chip que nunca se puede quitar);
+          // queda la explicación.
           // v1.12.0 (D1): texto aprobado por Jc (letra pequeña).
           const Text(
             'Esta cuenta de invitado no está asociada a una '
@@ -2910,9 +3249,34 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             style: AppTexto.secundario,
           ),
           const SizedBox(height: AppEspacio.sm),
+          // G142 · D14·HD2: el teléfono es accionable EN su
+          // fila — WhatsApp, llamar y copiar viven SOLO aquí
+          // (fuera el botón de la tarjeta Acciones).
           _linea('📱 Teléfono', d.telefono),
+          Wrap(
+            spacing: AppEspacio.xs,
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.chat_rounded, size: 18),
+                label: const Text('WhatsApp'),
+                onPressed: _whatsapp,
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.call_rounded, size: 18),
+                label: const Text('Llamar'),
+                onPressed: _llamar,
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('Copiar'),
+                onPressed: _copiarTelefono,
+              ),
+            ],
+          ),
+          // G142 · D15: nacimiento con la edad calculada.
           if (d.fechaNac != null)
-            _linea('🎂 Nacimiento', fmtFecha(d.fechaNac)),
+            _linea('🎂 Nacimiento',
+                textoNacimientoConEdad(d.fechaNac, ahoraHabana())),
           // Carnet (0.9.1): los viejos no lo tienen → «Sin carnet».
           _linea('🪪 Carnet', d.carnet ?? 'Sin carnet'),
           // Ronda 3-9 #9: aviso si el carnet existe pero no tiene
@@ -2927,15 +3291,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               ),
             ),
           _linea('🗓 Registrado', fechaAbsoluta(d.creadoEn)),
+          // G142 · EF4: «Caduca» solo enseña la fecha, sin hora.
           _linea(
               '⏳ Caduca',
               d.convertido
                   ? 'ya convertido'
-                  : '${fechaAbsoluta(d.caducaEn)}${d.caducado ? ' (caducado)' : ''}'),
-          // F3-20: el estado se traduce a lenguaje llano
-          // (antes salía el crudo del servidor: «activo»,
-          // «en_conversion»…).
-          _linea('Estado', _estadoLegibleInvitado(d.estado)),
+                  : '${fmtFecha(d.caducaEn?.toIso8601String())}${d.caducado ? ' (caducado)' : ''}'),
+          // G142 · F19 ampliado (ficha): el aviso de teléfono
+          // compartido con un cliente ya vivía aquí; se queda.
           if (d.telefonoYaCliente)
             const Padding(
               padding: EdgeInsets.only(top: AppEspacio.sm),
@@ -2969,6 +3332,30 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// Ajuste 5 de Argón: lo sincronizado se ve ANTES de convertir;
   /// lo que siga en el teléfono del invitado se pierde al revocar.
   Widget _tarjetaSync(InvitadoDetalle d) {
+    // G142 · EF2·D18: en cero (sin medidas y contador en 0)
+    // la tarjeta se pliega a UNA línea; las explicaciones
+    // viven dentro del desplegable, no permanentes.
+    final enCero = d.mediciones.isEmpty && d.medicionesSincronizadas == 0;
+    if (enCero && !_syncExpandido) {
+      return Tarjeta(
+        child: InkWell(
+          onTap: () => setState(() => _syncExpandido = true),
+          child: Row(
+            children: [
+              Icon(Icons.sync_rounded,
+                  color: AppColores.textoSecundario(context)),
+              const SizedBox(width: AppEspacio.sm),
+              const Expanded(
+                child: Text(
+                    'Datos sincronizados · Sin medidas sincronizadas todavía',
+                    style: AppTexto.cuerpo),
+              ),
+              const Icon(Icons.expand_more_rounded),
+            ],
+          ),
+        ),
+      );
+    }
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2978,6 +3365,15 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               Icon(Icons.sync_rounded, color: AppColores.textoSecundario(context)),
               SizedBox(width: AppEspacio.sm),
               Text('Datos sincronizados', style: AppTexto.subtitulo),
+              if (enCero) ...[
+                const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.expand_less_rounded),
+                  tooltip: 'Plegar',
+                  onPressed: () =>
+                      setState(() => _syncExpandido = false),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: AppEspacio.sm),
@@ -3309,6 +3705,19 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                   'verá al confirmarse la conversión.',
                   style: AppTexto.cuerpo,
                 ),
+              // G142 · ND1 (decisión congelada H07): el texto
+              // de convertir dice la verdad del residual —
+              // conserva Plan y Progreso hasta 90 días después
+              // del fin de su Plus, fijo; ni «en pausa» ni
+              // «revive».
+              const SizedBox(height: AppEspacio.sm),
+              const Text(
+                'Si tiene Plus, al convertirse lo conserva como '
+                'cliente hasta su fin, y su Plan y su Progreso '
+                'siguen abiertos hasta 90 días después del fin '
+                'de su Plus.',
+                style: AppTexto.secundario,
+              ),
               const SizedBox(height: AppEspacio.md),
               BotonPrimario(
                 texto: 'Convertir en cliente',
@@ -3477,64 +3886,49 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     // vida NO se bloquea (vive en la tarjeta de Acciones).
     final plusBloqueado = eliminarInvitadoBloqueado(
         local: _local, enServidor: d.conversionPreparada);
-    String textoEstado() {
-      switch (p.estado) {
-        case 'activo':
-          return '⭐ Activo hasta el '
-              '${p.hasta != null ? fmtFecha(p.hasta!.toIso8601String()) : '—'}'
-              '${p.diasRestantes != null ? ' · quedan ${p.diasRestantes} ${p.diasRestantes == 1 ? 'día' : 'días'}' : ''}'
-              '${p.origen != null ? ' · origen: ${p.origen == 'cortesia' ? 'cortesía' : 'pago'}' : ''}';
-        case 'vencido':
-          return 'Vencido el '
-              '${p.hasta != null ? fmtFecha(p.hasta!.toIso8601String()) : '—'}';
-        case 'revocado':
-          return 'Revocado (lo quitó el dueño; no venció solo)';
-        default:
-          return 'Sin Plus';
-      }
-    }
-
-    String textoHistorial(PlusHistorialItem h) {
-      final fecha =
-          h.fecha != null ? fmtFecha(h.fecha!.toIso8601String()) : '—';
-      switch (h.tipo) {
-        case 'plus_cortesia':
-          return '🎁 Cortesía de ${h.dias ?? ''} días · $fecha'
-              '${h.actor != null ? ' · ${h.actor}' : ''}'
-              '${h.motivo != null ? ' · «${h.motivo}»' : ''}';
-        case 'plus_quitar':
-          return '🚫 Revocado · $fecha'
-              '${h.actor != null ? ' · ${h.actor}' : ''}'
-              '${h.motivo != null ? ' · «${h.motivo}»' : ''}';
-        case 'reporte_confirmado':
-          return '💳 Pago confirmado · $fecha'
-              '${h.montoCup != null ? ' · ${fmtMonto(h.montoCup!)} CUP' : ''}'
-              '${h.hasta != null ? ' → Plus hasta el ${fmtFecha(h.hasta!.toIso8601String())}' : ''}';
-        case 'reporte_pendiente':
-          return '⏳ Reporte de pago pendiente · $fecha';
-        case 'reporte_rechazado':
-          return '↩️ Reporte rechazado · $fecha'
-              '${h.motivo != null ? ' · «${h.motivo}»' : ''}';
-        case 'resetear_pin':
-          return '🔑 PIN de acceso restablecido · $fecha';
-        default:
-          // G12-7: nunca la clave cruda a pantalla.
-          return 'Acción registrada · $fecha';
-      }
-    }
-
+    // G142 · D20: el estado del Plus se ESTRUCTURA, no se
+    // narra en una frase corrida: estado en su línea, fecha
+    // y días en la siguiente, y el origen como chip.
+    final textoEstado = switch (p.estado) {
+      'activo' => '⭐ Activo',
+      'vencido' => 'Vencido',
+      'revocado' => 'Revocado (lo quitó el dueño; no venció solo)',
+      _ => 'Sin Plus',
+    };
+    final finResidual = finVentanaResidualPlus(p.hasta);
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('Invitado Plus', style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.sm),
-          Text(textoEstado(), style: AppTexto.cuerpo),
-          // v1.12.0 (C2): aviso urgente a 3 días (mismo umbral que
-          // la lista; distinto del filtro de exploración a 7 días).
+          Text(textoEstado,
+              style: AppTexto.cuerpo
+                  .copyWith(fontWeight: FontWeight.w700)),
+          if (p.hasta != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              p.estado == 'vencido'
+                  ? 'Venció el ${fmtFecha(p.hasta!.toIso8601String())}'
+                  : 'Hasta el ${fmtFecha(p.hasta!.toIso8601String())}'
+                      '${p.diasRestantes != null ? ' · quedan ${p.diasRestantes} ${p.diasRestantes == 1 ? 'día' : 'días'}' : ''}',
+              style: AppTexto.cuerpo,
+            ),
+          ],
+          if (p.origen != null) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _chip(
+                  'Origen: ${p.origen == 'cortesia' ? 'cortesía' : 'pago'}',
+                  _doradoPlus),
+            ),
+          ],
+          // G142 · HD9: «Plus por vencer» en la ficha = 7
+          // días, igual que en las demás pantallas.
           if (p.activo &&
               p.diasRestantes != null &&
-              p.diasRestantes! <= kDiasAvisoPlusPorVencer)
+              p.diasRestantes! <= kDiasPlusPorVencerFicha)
             Padding(
               padding: const EdgeInsets.only(top: AppEspacio.xs),
               child: Text(
@@ -3546,100 +3940,194 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                     fontWeight: FontWeight.w600),
               ),
             ),
-          if (d.convertido)
-            const Padding(
-              padding: EdgeInsets.only(top: AppEspacio.xs),
+          if (d.convertido) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.xs),
               child: Text(
-                // v1.12.0 (C1): regla completa, no cambio de regla.
+                // G142 · X6 (sustituye al texto «revive» de
+                // v1.12.0 C1, que contradecía H07): la ficha
+                // del invitado y la del cliente cuentan la
+                // misma historia — el Plus REAL con su fecha
+                // y, aparte, la ventana extra de Plan y
+                // Progreso (+90 días, fija).
                 'Ya es cliente: su Plus sigue vigente hasta su '
-                'vencimiento SIN dar crédito (la mensualidad manda), '
-                'queda inerte mientras paga el mes y revive solo si '
-                'su mensualidad cae. No se puede quitar desde la app.',
+                'vencimiento SIN dar crédito (la mensualidad '
+                'manda). No se puede quitar desde la app.'
+                '${finResidual != null ? ' Aparte, su Plan y su Progreso quedan abiertos hasta el ${fmtFecha(finResidual.toIso8601String())} (90 días después del fin de su Plus).' : ''}',
                 style: AppTexto.secundario,
               ),
             ),
-          if (p.historial.isNotEmpty) ...[
-            const SizedBox(height: AppEspacio.sm),
-            const Text('Historial', style: AppTexto.secundario),
-            // v1.12.0 (C3): historial en tarjetas, no en líneas.
-            for (final h in p.historial)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(top: AppEspacio.sm),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 10, vertical: AppEspacio.sm),
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(AppRadio.md),
-                ),
-                child: Text(textoHistorial(h),
-                    style: AppTexto.secundario),
-              ),
           ],
-          // v1.12.0 (C4): el precio del Plus se edita en la
-          // pantalla de Precios; desde aquí solo un enlace.
-          // 1.32 (Oleada 2 F1): el enlace va DIRECTO a Precios
-          // (PreciosMetodoScreen), sin abrir el Panel clásico.
-          if (esDueno) ...[
+          // G142 · D13·EF6: fuera la ACCIÓN global «Editar
+          // precio del Plus» de la ficha. El precio queda
+          // solo como DATO y solo sin Plus activo (con Plus
+          // activo vive en el diálogo de cotizar/renovar de
+          // la app del invitado, no aquí).
+          if (!p.activo && _precioPlus != null) ...[
             const SizedBox(height: AppEspacio.sm),
-            TextButton.icon(
-              icon: const Icon(Icons.tune_rounded, size: 18),
-              label: const Text(
-                  'Editar precio del Plus (en Precios)'),
-              onPressed: () => Navigator.of(context).push(
-                RutaIron(
-                    builder: (_) => const PreciosMetodoScreen()),
-              ),
+            Text(
+              'Precio del Plus: ${fmtMonto(_precioPlus!)} CUP · '
+              'se cambia en Precios',
+              style: AppTexto.secundario,
             ),
           ],
+          // G142 · EF1·HD3: con Plus activo, la cortesía se
+          // puede SUMAR sobre el vencimiento (la RPC ya
+          // apila; no pisa lo pagado). La acción se rotula
+          // «Sumar cortesía» — NO «Sumar tiempo» — con su
+          // aviso «sin cobro en caja» en el diálogo. Va a
+          // ancho completo; «Quitar Plus» debajo, separado
+          // y con estilo tenue de peligro (sin texto de
+          // dinero junto al botón: D21 vive en el diálogo).
           if (esDueno && !d.convertido) ...[
             const SizedBox(height: AppEspacio.md),
-            Wrap(
-              spacing: AppEspacio.sm,
-              children: [
-                if (!p.activo)
-                  FilledButton.icon(
-                    icon: const Icon(Icons.star_rounded, size: 18),
-                    label: const Text('Dar Plus de cortesía'),
-                    onPressed: _actuando || plusBloqueado
-                        ? null
-                        : () => _accionUnica('plus_cortesia'),
+            if (!p.activo)
+              FilledButton.icon(
+                icon: const Icon(Icons.star_rounded, size: 18),
+                label: const Text('Dar Plus de cortesía'),
+                onPressed: _actuando || plusBloqueado
+                    ? null
+                    : () => _accionUnica('plus_cortesia'),
+              ),
+            if (p.activo) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.star_rounded, size: 18),
+                  label: const Text('Sumar cortesía'),
+                  onPressed: _actuando || plusBloqueado
+                      ? null
+                      : () => _accionUnica('plus_cortesia',
+                          sumarSobreActivo: true),
+                ),
+              ),
+              const SizedBox(height: AppEspacio.md),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: Icon(Icons.star_border_rounded,
+                      size: 18,
+                      color: AppColores.error
+                          .withValues(alpha: 0.75)),
+                  label: Text('Quitar Plus',
+                      style: TextStyle(
+                          color: AppColores.error
+                              .withValues(alpha: 0.85))),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(
+                        color: AppColores.error
+                            .withValues(alpha: 0.45)),
                   ),
-                if (p.activo)
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.star_border_rounded,
-                        size: 18),
-                    label: const Text('Quitar Plus'),
-                    onPressed: _actuando || plusBloqueado
-                        ? null
-                        : () => _accionUnica('plus_quitar'),
-                  ),
-              ],
-            ),
+                  onPressed: _actuando || plusBloqueado
+                      ? null
+                      : () => _accionUnica('plus_quitar'),
+                ),
+              ),
+            ],
           ],
         ],
       ),
     );
   }
 
-  /// v1.8.0 — Historial de acciones de staff (diseño §5.7):
-  /// responde «¿quién le regaló el Plus / le extendió la vida?».
-  Widget _tarjetaStaff(InvitadoDetalle d) {
-    // G12-7: el traductor vive fuera como
-    // textoAccionStaffInvitado (testeable y sin clave cruda).
+  /// G142 · D7·F8 + D4: tocar la fila del reporte pendiente
+  /// lleva a la bandeja con ESE reporte destacado. El id se
+  /// resuelve contra los pendientes vivos (el detalle no lo
+  /// trae); si la resolución falla, la bandeja abre igual,
+  /// sin destacado. Al volver, la ficha se recarga (la
+  /// decisión pudo cambiar el Plus y el historial).
+  Future<void> _abrirReportePendiente(EventoLineaInvitado e) async {
+    String? id;
+    try {
+      final pendientes = await PlusReportesService().pendientes();
+      id = idReportePendienteDestacado(
+        invitadoId: widget.invitadoId,
+        pendientes: pendientes,
+        montoCup: e.montoCup,
+        fecha: e.fecha,
+      );
+    } catch (_) {
+      id = null;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(RutaIron(
+      builder: (_) => ReportesPlusScreen(reporteDestacadoId: id),
+    ));
+    if (mounted) await _cargar();
+  }
+
+  /// G142 · D19·EF5·HD10: UNA línea de tiempo con los
+  /// eventos del servidor (historial del Plus + acciones
+  /// del equipo, sin duplicados), plegada a los últimos 3
+  /// con «Ver historial completo (N)». Las visitas NO
+  /// entran (HD8): son de este teléfono y viven en su
+  /// tarjeta. Con reporte pendiente, su fila resaltada ES
+  /// la acción primaria (D7·F8): toca y lleva a la bandeja,
+  /// sin botón duplicado.
+  Widget _tarjetaLineaTiempo(InvitadoDetalle d) {
+    final eventos = lineaTiempoInvitado(
+        d.plus?.historial ?? const [], d.staffAcciones);
+    final visibles =
+        _verHistorialCompleto ? eventos : eventos.take(3).toList();
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Acciones del equipo',
-              style: AppTexto.subtitulo),
+          const Text('Historial', style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.sm),
-          for (final a in d.staffAcciones)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppEspacio.xs),
-              child: Text(textoAccionStaffInvitado(a),
-                  style: AppTexto.secundario),
+          for (final e in visibles)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: AppEspacio.sm),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 10, vertical: AppEspacio.sm),
+              decoration: BoxDecoration(
+                color: e.esReportePendiente
+                    ? AppColores.naranja.withValues(alpha: 0.14)
+                    : Colors.grey.withValues(alpha: 0.10),
+                border: e.esReportePendiente
+                    ? Border.all(
+                        color: AppColores.naranja
+                            .withValues(alpha: 0.65))
+                    : null,
+                borderRadius: BorderRadius.circular(AppRadio.md),
+              ),
+              child: e.esReportePendiente
+                  ? InkWell(
+                      // G142 · D4: la bandeja abre con ESTE
+                      // reporte destacado (scroll + resaltado
+                      // 4 s del carril INV-BANDEJA).
+                      onTap: () => _abrirReportePendiente(e),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(e.texto,
+                                style: AppTexto.cuerpo.copyWith(
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                          const Icon(Icons.chevron_right_rounded),
+                        ],
+                      ),
+                    )
+                  : Text(e.texto, style: AppTexto.secundario),
             ),
+          if (!_verHistorialCompleto && eventos.length > 3) ...[
+            const SizedBox(height: AppEspacio.sm),
+            TextButton(
+              onPressed: () =>
+                  setState(() => _verHistorialCompleto = true),
+              child:
+                  Text('Ver historial completo (${eventos.length})'),
+            ),
+          ],
+          if (_verHistorialCompleto && eventos.length > 3) ...[
+            const SizedBox(height: AppEspacio.sm),
+            TextButton(
+              onPressed: () =>
+                  setState(() => _verHistorialCompleto = false),
+              child: const Text('Ver menos'),
+            ),
+          ],
         ],
       ),
     );
@@ -3648,7 +4136,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// Acción individual por la RPC de lote (array de 1): mismo
   /// diálogo, mismo resultado y mismo ciclo de op_id que la
   /// multiselección de la lista.
-  Future<void> _accionUnica(String accion) async {
+  Future<void> _accionUnica(String accion,
+      {bool sumarSobreActivo = false}) async {
     final d = _d;
     if (d == null) return;
     // 1.39 (Argón M6-08): el ejecutor es compartido con
@@ -3677,7 +4166,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     // el detalle se podía quitar el Plus con la conversión en
     // curso, el hueco de IG-01 por la puerta de al lado).
     final parte = partirLote([resumen], accion,
-        locales: _local == null ? const {} : {d.id: _local!});
+        locales: _local == null ? const {} : {d.id: _local!},
+        permitirSumarCortesiaActivo: sumarSobreActivo);
     if (parte.aplicables.isEmpty) {
       _snack('No se puede aplicar: ${parte.excluidos.first.$2}.');
       return;
@@ -3688,6 +4178,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         accion: accion,
         aplicables: parte.aplicables,
         excluidos: parte.excluidos,
+        // G142 · EF1/D21: la cortesía sobre un Plus activo se
+        // rotula «Sumar cortesía» y el diálogo de Quitar un
+        // Plus de pago avisa cuánto se pagó.
+        sumarSobreActivo: sumarSobreActivo,
+        montoPagadoPlus: accion == 'plus_quitar' &&
+                (d.plus?.origen == 'pago')
+            ? montoPagadoPlus(d.plus?.historial ?? const [])
+            : null,
       ),
     );
     if (params == null || !mounted) return;
@@ -3744,17 +4242,15 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   }
 
   Widget _tarjetaAcciones(InvitadoDetalle d) {
+    // G142 · D14·HD2 (sustituye a SL-1): WhatsApp ya NO vive
+    // aquí — su única puerta es la fila del teléfono, con
+    // llamar y copiar. Aquí queda Extender vida.
     return Tarjeta(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('Acciones', style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.md),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.chat_rounded),
-            label: const Text('Escribir por WhatsApp'),
-            onPressed: _whatsapp,
-          ),
           if (!d.convertido) ...[
             const SizedBox(height: AppEspacio.sm),
             OutlinedButton.icon(
