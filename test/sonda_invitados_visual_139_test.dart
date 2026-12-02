@@ -333,7 +333,7 @@ void main() {
     ui_inv.servicioInvitadosParaTest = _svcFalso(vacio: true);
     await _montar(tester);
     _m('vacio.titulo',
-        find.text('No hay invitados en esta vista').evaluate().length);
+        find.text('Todavía no hay invitados').evaluate().length);
     final exc = tester.takeException();
     _m('excepcion', exc);
     expect(exc, isNull);

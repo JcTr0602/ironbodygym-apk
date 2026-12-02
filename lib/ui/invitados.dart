@@ -71,6 +71,13 @@ InvitadosService? servicioInvitadosParaTest;
 @visibleForTesting
 Future<int> Function()? conteoReportesPlusParaTest;
 
+/// 1.42 (INV-LISTA · F7): fuente de la LISTA de reportes
+/// pendientes (no solo el conteo): de ella salen los ids de
+/// invitados con reporte por confirmar, que la fila marca.
+/// Inyectable por la misma razón que el conteo.
+@visibleForTesting
+Future<List<ReportePlus>> Function()? reportesPendientesParaTest;
+
 class _InvitadosScreenState extends State<InvitadosScreen> {
   final _svcReal = InvitadosService();
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
@@ -140,6 +147,20 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   // v1.12.0 (C5): reportes Plus por atender (best-effort; null si
   // no se pudo consultar: no se pinta nada en vez de un 0 falso).
   int? _reportesPlusPendientes;
+  // 1.42 (INV-LISTA · F6): la consulta de reportes FALLÓ — la
+  // lista lo dice con su reintento en vez de esconder el chip
+  // en silencio (un null a secas era indistinguible de «sin
+  // pendientes» y la ventana de 24 h podía cerrarse invisible).
+  bool _conteoReportesFallo = false;
+  // 1.42 (INV-LISTA · F7): ids de invitados con un reporte
+  // Plus por confirmar, de la misma lectura que el contador:
+  // la fila de ESE invitado se marca, sin emparejar a ojo
+  // contra la bandeja.
+  Set<String> _idsConReportePendiente = {};
+  // 1.42 (INV-LISTA · F13): filtro LOCAL sobre lo cargado
+  // (como la búsqueda, no es vocabulario del servidor):
+  // 'candidatos' | 'con_reporte' | null.
+  String? _filtroLocal;
 
   @override
   void dispose() {
@@ -158,9 +179,50 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     if (_filtro == 'caducados') {
       lista = [for (final i in lista) if (i.caducado) i];
     }
+    // 1.42 (F13): el filtro local corre sobre lo cargado,
+    // antes de la búsqueda, con las visitas ya leídas.
+    if (_filtroLocal == 'candidatos') {
+      lista = filtrarInvitadosCandidatos(lista,
+          visitasPorId: _visitasLista, umbral: _umbralLista);
+    } else if (_filtroLocal == 'con_reporte') {
+      lista = filtrarInvitadosConReporte(lista,
+          idsConReporte: _idsConReportePendiente);
+    }
     lista = filtrarInvitadosBusqueda(lista, _busqueda);
     if (_orden != 'servidor') lista = ordenarInvitados(lista, _orden);
     return lista;
+  }
+
+  /// 1.42 (F13/ND6): conteos LOCALES de los chips de filtro
+  /// local, sobre la lista cargada (no son cifras del
+  /// servidor: por eso el chip se esconde en cero en vez de
+  /// prometer un total que la paginación no respalda).
+  int get _conteoCandidatos => filtrarInvitadosCandidatos(_lista,
+          visitasPorId: _visitasLista, umbral: _umbralLista)
+      .length;
+  int get _conteoConReporte => filtrarInvitadosConReporte(_lista,
+          idsConReporte: _idsConReportePendiente)
+      .length;
+
+  /// 1.42 (ND6): un chip de filtro con conteo en cero NO se
+  /// pinta (sustituye al «atenuar» de D6: en cero no ocupa
+  /// espacio). Excepciones: «Todos» (la puerta de vuelta) y
+  /// el chip activo (salir de él debe seguir siendo posible
+  /// aunque su conteo caiga a cero tras un refresco).
+  bool _chipFiltroVisible(({String id, String etiqueta}) f) {
+    if (f.id == 'todos' || _filtro == f.id) return true;
+    final c = _conteos;
+    if (c == null) return true;
+    final n = switch (f.id) {
+      'nuevos' => c.nuevos,
+      'por_expirar' => c.porExpirar,
+      'caducados' => c.caducados,
+      'plus' => c.plus,
+      'plus_por_vencer' => c.plusPorVencer,
+      'convertidos' => c.convertidos,
+      _ => null,
+    };
+    return n == null || n > 0;
   }
 
   Map<String, int> get _indiceLetras => letrasInvitados(_listaVisible);
@@ -342,7 +404,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         return;
       }
       // J3/G1: sin conexión, la caché manda en SOLO LECTURA y la
-      // vista se clava en «Todos» (sin chips, búsqueda ni acciones).
+      // vista se clava en «Todos». 1.42 (F16): los chips, la
+      // búsqueda y el orden YA NO se ocultan en este modo —
+      // corren sobre los datos guardados; lo que sigue
+      // clavado es la FUENTE (solo la vista «Todos» se cachea).
       if (e is InvitadoError && e.codigo == 'RED') {
         final cache = await _svc.leerCacheInvitados();
         if (!mounted || gen != _cargaGen) return;
@@ -397,22 +462,63 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// 1.29 (FB-05 · D-B1-05): el conteo de reportes Plus por
   /// atender, en SEGUNDO PLANO tras pintar la lista (antes
   /// _cargar lo esperaba y la pantalla quedaba en «cargando»
-  /// con la lista ya disponible). Best-effort con la semántica
-  /// de siempre: si la lectura falla, el conteo queda en null
-  /// y la insignia no sale. La guarda de generación descarta
-  /// el aterrizaje de una carga ya superada.
+  /// con la lista ya disponible). La guarda de generación
+  /// descarta el aterrizaje de una carga ya superada.
+  /// 1.42 (F6/F7): la lectura trae la LISTA de pendientes:
+  /// de ella salen el contador y los ids que marcan cada
+  /// fila (F7). Si la lectura FALLA, ya no se esconde: el
+  /// conteo queda en null y _conteoReportesFallo pinta el
+  /// aviso «sin verificar» con su reintento (F6).
   Future<void> _actualizarConteoReportes(int gen) async {
-    int? n;
     try {
-      final fuente = conteoReportesPlusParaTest;
-      n = fuente != null
-          ? await fuente()
-          : (await PlusReportesService().pendientes()).length;
+      final fuenteLista = reportesPendientesParaTest;
+      final fuenteConteo = conteoReportesPlusParaTest;
+      if (fuenteLista != null) {
+        final pendientes = await fuenteLista();
+        if (!mounted || gen != _cargaGen) return;
+        setState(() {
+          _reportesPlusPendientes = pendientes.length;
+          _idsConReportePendiente = {
+            for (final r in pendientes) r.invitadoId,
+          };
+          _conteoReportesFallo = false;
+        });
+      } else if (fuenteConteo != null) {
+        final n = await fuenteConteo();
+        if (!mounted || gen != _cargaGen) return;
+        setState(() {
+          _reportesPlusPendientes = n;
+          _conteoReportesFallo = false;
+        });
+      } else {
+        final pendientes = await PlusReportesService().pendientes();
+        if (!mounted || gen != _cargaGen) return;
+        setState(() {
+          _reportesPlusPendientes = pendientes.length;
+          _idsConReportePendiente = {
+            for (final r in pendientes) r.invitadoId,
+          };
+          _conteoReportesFallo = false;
+        });
+      }
     } catch (_) {
-      n = null;
+      if (!mounted || gen != _cargaGen) return;
+      setState(() {
+        _reportesPlusPendientes = null;
+        _conteoReportesFallo = true;
+      });
     }
-    if (!mounted || gen != _cargaGen) return;
-    setState(() => _reportesPlusPendientes = n);
+  }
+
+  /// 1.42 (X8): abrir la bandeja y, AL VOLVER, recargar la
+  /// lista: el contador de reportes y las insignias de fila
+  /// llegan actualizados, sin refresco manual. Antes el push
+  /// no se esperaba y la lista volvía con las cifras viejas.
+  Future<void> _abrirBandejaReportes() async {
+    await Navigator.of(context).push(
+      RutaIron(builder: (_) => const ReportesPlusScreen()),
+    );
+    if (mounted) _cargar();
   }
 
   String? _badgeLocal(ConversionInvitado? c) {
@@ -1142,14 +1248,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               ],
             ),
           ),
-        if (!_offline)
-          // 1.39 (campo): la fila de filtros lleva el
-          // degradado de la casa (el de Actividad desde
-          // 1.3.5: «nunca chips mutilados sin pista visual
-          // de scroll») — antes el chip que caía en el borde
-          // se cortaba en seco, sin señal de que hubiera
-          // más filtros a la derecha.
-          ShaderMask(
+        // 1.42 (F16): la fila de filtros YA NO desaparece sin
+        // conexión: vive sobre los datos guardados. Los chips
+        // del servidor no pueden traer otra vista sin red (la
+        // caché solo guarda «Todos», J3/G1) y lo dicen al
+        // tocarlos; los chips locales y la búsqueda sí corren.
+        ShaderMask(
             shaderCallback: (rect) => const LinearGradient(
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
@@ -1163,27 +1267,74 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
             child: Row(
               children: [
-                for (final f in _filtros) ...[
+                // 1.42 (ND6): los chips con conteo en cero no
+                // se pintan (ver _chipFiltroVisible).
+                for (final f in _filtros)
+                  if (_chipFiltroVisible(f)) ...[
+                    ChoiceChip(
+                      // 1.25 T119 (F3-19): el chip lleva su
+                      // conteo dentro — la línea de conteos
+                      // tappable duplicaba esta misma
+                      // navegación y ocupaba otra fila.
+                      label: Text(_etiquetaChip(f)),
+                      selected: _filtro == f.id && _filtroLocal == null,
+                      onSelected: (_) {
+                        // 1.42 (F16): sin conexión solo vive
+                        // la vista guardada («Todos»): el chip
+                        // lo dice en vez de fingir el cambio.
+                        if (_offline && f.id != 'todos') {
+                          mostrarSnack(context,
+                              'Sin conexión: solo está guardada '
+                              'la vista «Todos».',
+                              significado: SignificadoChip.alerta);
+                          return;
+                        }
+                        setState(() {
+                          _filtro = f.id;
+                          _filtroLocal = null;
+                          _seleccion.clear();
+                          // 1.36 H-B3 (136-707): la búsqueda
+                          // no sobrevive en silencio al cambio
+                          // de filtro (parecía que el filtro
+                          // nuevo estaba vacío).
+                          _busqueda = '';
+                          _busquedaCtrl.clear();
+                        });
+                        if (!_offline) _cargar();
+                      },
+                    ),
+                    const SizedBox(width: AppEspacio.sm),
+                  ],
+                // 1.42 (F13): filtros LOCALES sobre lo cargado
+                // (no son vocabulario del servidor). En cero
+                // no se pintan (ND6), salvo el activo.
+                if (_filtroLocal == 'candidatos' ||
+                    _conteoCandidatos > 0) ...[
                   ChoiceChip(
-                    // 1.25 T119 (F3-19): el chip lleva su
-                    // conteo dentro — la línea de conteos
-                    // tappable duplicaba esta misma
-                    // navegación y ocupaba otra fila.
-                    label: Text(_etiquetaChip(f)),
-                    selected: _filtro == f.id,
-                    onSelected: (_) {
-                      setState(() {
-                        _filtro = f.id;
-                        _seleccion.clear();
-                        // 1.36 H-B3 (136-707): la búsqueda
-                        // no sobrevive en silencio al cambio
-                        // de filtro (parecía que el filtro
-                        // nuevo estaba vacío).
-                        _busqueda = '';
-                        _busquedaCtrl.clear();
-                      });
-                      _cargar();
-                    },
+                    label: Text(
+                        'Candidatos a cliente · $_conteoCandidatos'),
+                    selected: _filtroLocal == 'candidatos',
+                    onSelected: (_) => setState(() {
+                      _filtroLocal = _filtroLocal == 'candidatos'
+                          ? null
+                          : 'candidatos';
+                      _seleccion.clear();
+                    }),
+                  ),
+                  const SizedBox(width: AppEspacio.sm),
+                ],
+                if (_filtroLocal == 'con_reporte' ||
+                    _conteoConReporte > 0) ...[
+                  ChoiceChip(
+                    label:
+                        Text('Con reporte · $_conteoConReporte'),
+                    selected: _filtroLocal == 'con_reporte',
+                    onSelected: (_) => setState(() {
+                      _filtroLocal = _filtroLocal == 'con_reporte'
+                          ? null
+                          : 'con_reporte';
+                      _seleccion.clear();
+                    }),
                   ),
                   const SizedBox(width: AppEspacio.sm),
                 ],
@@ -1193,17 +1344,29 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 // pliega a un chip con contador JUNTO a los
                 // filtros (v1.12.0 C5: solo si hay pendientes;
                 // sin red o sin pendientes no se pinta).
+                // 1.42 (X8): al volver de la bandeja, la lista
+                // se recarga (ver _abrirBandejaReportes).
                 if ((_reportesPlusPendientes ?? 0) > 0)
                   ActionChip(
                     avatar:
                         const Icon(Icons.star_rounded, size: 16),
                     label: Text('Reportes Plus por atender '
                         '($_reportesPlusPendientes)'),
-                    onPressed: () => Navigator.of(context).push(
-                      RutaIron(
-                          builder: (_) =>
-                              const ReportesPlusScreen()),
-                    ),
+                    onPressed: _abrirBandejaReportes,
+                  ),
+                // 1.42 (F6): si el conteo de reportes FALLÓ, la
+                // lista lo dice con su reintento — el chip no
+                // desaparece en silencio con reportes quizá
+                // pendientes dentro de su ventana de 24 h.
+                if (_conteoReportesFallo && !_offline)
+                  ActionChip(
+                    avatar: const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16),
+                    label: const Text(
+                        'Reportes Plus: sin verificar · Reintentar'),
+                    onPressed: () =>
+                        _actualizarConteoReportes(_cargaGen),
                   ),
               ],
             ),
@@ -1238,8 +1401,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         // 1.36 H-B3 (136-707): el campo se CONSERVA durante los
         // refrescos (antes desaparecía con _cargando y la
         // búsqueda activa quedaba invisible).
-        if (!_offline)
-          Padding(
+        // 1.42 (F16 + X9): el buscador y el orden YA NO se
+        // ocultan sin conexión — son funciones locales sobre
+        // lo cargado/guardado; con ellos visibles, nadie queda
+        // atrapado en una búsqueda invisible al caer la red.
+        Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
             // 1.36 H-B2 (136-704): en pantallas estrechas la
@@ -1320,6 +1486,24 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   ],
                 );
               },
+            ),
+          ),
+        // 1.42 (F14): pista VISIBLE para descubrir la
+        // selección múltiple — antes solo existía la pulsación
+        // larga y quien no la conocía nunca veía las acciones
+        // en lote. Vive bajo el buscador, fuera del modo
+        // selección (dentro manda la barra de selección).
+        if (!_offline && !_modoSeleccion && _lista.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Mantén pulsada una tarjeta para seleccionar '
+                'varios invitados.',
+                style: AppTexto.secundario,
+              ),
             ),
           ),
         // DES-FL-05: las franjas propias del enlace a
@@ -1413,35 +1597,63 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // 1.36 H-B3 (136-705): con búsqueda activa, el vacío
       // ofrece LIMPIARLA (antes ni «Ver todos» la limpiaba y
       // la vista parecía vacía sin salida).
+      // 1.42 (D9 · ND3): los TRES vacíos se pintan distintos —
+      // sin invitados (qué es un invitado, en una frase),
+      // búsqueda sin resultados («Sin resultados para "X"»)
+      // y filtro en cero — en vez de un único texto genérico.
       final conBusqueda = _busqueda.trim().isNotEmpty;
+      if (conBusqueda) {
+        return EstadoVacio(
+          ilustracion: 'assets/vacio_recepcion.webp',
+          icono: Icons.search_off_rounded,
+          titulo: 'Sin resultados para "${_busqueda.trim()}"',
+          subtitulo: 'Nada coincide con esa búsqueda en los '
+              'invitados cargados.',
+          textoAccion: 'Limpiar búsqueda',
+          onAccion: () => setState(() {
+            _busqueda = '';
+            _busquedaCtrl.clear();
+            _seleccion.clear();
+          }),
+        );
+      }
+      if (_filtroLocal != null || _filtro != 'todos') {
+        return EstadoVacio(
+          ilustracion: 'assets/vacio_recepcion.webp',
+          icono: Icons.filter_alt_off_rounded,
+          titulo: 'Sin invitados en este filtro',
+          subtitulo: 'Ningún invitado cargado cumple este '
+              'filtro ahora mismo.',
+          textoAccion: 'Ver todos',
+          onAccion: () {
+            final eraServidor = _filtro != 'todos';
+            setState(() {
+              _filtro = 'todos';
+              _filtroLocal = null;
+              _busqueda = '';
+              _busquedaCtrl.clear();
+              _seleccion.clear();
+            });
+            if (eraServidor && !_offline) _cargar();
+          },
+        );
+      }
       return EstadoVacio(
         ilustracion: 'assets/vacio_recepcion.webp',
         icono: Icons.people_outline_rounded,
-        titulo: 'No hay invitados en esta vista',
-        subtitulo: conBusqueda
-            ? 'Nada coincide con «${_busqueda.trim()}» en los '
-                'cargados.'
-            : 'Los registros nuevos desde la app de '
-                'clientes aparecen aquí.',
-        textoAccion: conBusqueda
-            ? 'Limpiar búsqueda'
-            : (_filtro != 'todos' ? 'Ver todos' : null),
-        onAccion: conBusqueda
-            ? () => setState(() {
-                  _busqueda = '';
-                  _busquedaCtrl.clear();
-                  _seleccion.clear();
-                })
-            : (_filtro != 'todos'
-                ? () {
-                    setState(() {
-                      _filtro = 'todos';
-                      _busqueda = '';
-                      _busquedaCtrl.clear();
-                    });
-                    _cargar();
-                  }
-                : null),
+        titulo: 'Todavía no hay invitados',
+        subtitulo: 'Un invitado es quien se registra en la '
+            'app de clientes antes de inscribirse en el gym: '
+            'cuando se registre, aparecerá aquí y podrás '
+            'convertirlo en cliente.',
+        // D9 pide además ofrecer compartir el enlace/QR de
+        // invitado: en Gestión NO existe hoy ninguna fuente
+        // de ese enlace (el alta es el autorregistro desde la
+        // app de Clientes; el alta manual es pieza P3 ND4) —
+        // hueco documentado en el informe del carril, sin
+        // botón inventado.
+        textoAccion: null,
+        onAccion: null,
       );
     }
     final visible = _listaVisible;
@@ -1499,11 +1711,25 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                                   )
                                 : const Icon(
                                     Icons.expand_more_rounded),
+                            // 1.42 (F15): el pie cuenta con el
+                            // MISMO denominador que muestra la
+                            // línea «X de Y cargados». Con
+                            // búsqueda o filtro local activos,
+                            // el numerador es lo CARGADO (no lo
+                            // visible tras filtrar: mezclarlos
+                            // hacía parecer que cargar más no
+                            // funcionaba).
                             label: Text(_cargandoMas
                                 ? 'Cargando…'
-                                : 'Cargar más invitados '
-                                    '(${visible.length} de '
-                                    '${_totalFiltroActual ?? visible.length})'),
+                                : (_busqueda.trim().isNotEmpty ||
+                                        _filtroLocal != null)
+                                    ? 'Cargar más invitados '
+                                        '(${_lista.length} de '
+                                        '${_totalFiltroActual ?? _lista.length} '
+                                        'cargados)'
+                                    : 'Cargar más invitados '
+                                        '(${visible.length} de '
+                                        '${_totalFiltroActual ?? visible.length})'),
                           ),
                         );
                       }
@@ -1514,6 +1740,72 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       final estConv = inv.convertido
                           ? _estadoConvertidoLista(inv)
                           : null;
+                      // 1.42 (D5/F7/F19): plan de insignias de
+                      // la fila — máximo 2, prioridad fija y el
+                      // resto a la línea de metadatos (función
+                      // pura en bloque3.dart). Aquí entran la
+                      // marca de reporte por confirmar (F7) y
+                      // el aviso de teléfono también de cliente
+                      // (F19: el campo ya llegaba en la lista;
+                      // la fila no lo pintaba).
+                      final planFila = planInsigniasFilaInvitado(
+                        estado: inv.convertido
+                            ? '✓ Convertido'
+                            : inv.enConversion
+                                ? 'En conversión'
+                                : inv.plusActivo
+                                    ? '⭐ PLUS'
+                                    : inv.caducado
+                                        ? 'Caducado'
+                                        : inv.caducaPronto
+                                            ? 'Caduca en '
+                                                '${inv.diasRestantes} '
+                                                '${inv.diasRestantes == 1 ? 'día' : 'días'}'
+                                            : null,
+                        reportePendiente:
+                            _idsConReportePendiente.contains(inv.id),
+                        conversionLocal: badge,
+                        autoConvertido: inv.autoConvertido,
+                        candidato: esCandidatoInvitado(inv,
+                            visitas: _visitasLista[inv.id] ?? 0,
+                            umbral: _umbralLista),
+                        estadoConvertido: estConv == null
+                            ? null
+                            : estConv.estado ==
+                                    EstadoConvertido.eliminado
+                                ? 'Cliente eliminado'
+                                : estConv.estado ==
+                                        EstadoConvertido
+                                            .sincronizandoFicha
+                                    ? 'Sincronizando ficha'
+                                    : null,
+                        telefonoYaCliente: inv.telefonoYaCliente,
+                        visitas: _visitasLista[inv.id] ?? 0,
+                      );
+                      Color colorInsignia(InsigniaFilaInvitado ins) {
+                        switch (ins.clave) {
+                          case 'reporte':
+                          case 'candidato':
+                            return _doradoPlus;
+                          case 'estado':
+                            if (inv.convertido) {
+                              return AppColores.exitoOscuro;
+                            }
+                            if (inv.plusActivo) return _doradoPlus;
+                            if (inv.caducado) return AppColores.error;
+                            if (inv.caducaPronto) {
+                              return AppColores.alertaOscuro;
+                            }
+                            return AppColores.infoOscuro;
+                          case 'convertido':
+                            return estConv?.estado ==
+                                    EstadoConvertido.eliminado
+                                ? AppColores.error
+                                : AppColores.infoOscuro;
+                          default:
+                            return AppColores.infoOscuro;
+                        }
+                      }
           final seleccionado = _seleccion.contains(inv.id);
           void alternar() => setState(() {
                 if (seleccionado) {
@@ -1591,94 +1883,53 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     style: AppTexto.secundario,
                   ),
                   const SizedBox(height: 4),
+                  // 1.42 (D5): máximo 2 insignias por fila; el
+                  // resto del plan baja a la línea de metadatos
+                  // bajo la envoltura, en el orden fijo de
+                  // planInsigniasFilaInvitado.
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
                     children: [
-                      // v1.8.0: pastilla de rango. Jerarquía:
-                      // Convertido > En conversión > PLUS > regular
-                      // (sin pastilla: la ausencia ES la señal).
-                      if (inv.convertido)
-                        _chip('✓ Convertido', AppColores.exitoOscuro)
-                      else if (inv.enConversion)
-                        _chip('En conversión', AppColores.infoOscuro)
-                      else if (inv.plusActivo)
-                        _chip('⭐ PLUS', _doradoPlus)
-                      else if (inv.caducado)
-                        _chip('Caducado', AppColores.error)
-                      else if (inv.caducaPronto)
-                        _chip(
-                            'Caduca en ${inv.diasRestantes} '
-                                '${inv.diasRestantes == 1 ? 'día' : 'días'}',
-                            AppColores.alertaOscuro),
-                      // 1.40 (conversión automática): la
-                      // conversión la hizo el sistema al
-                      // inscribirlo el staff con su mismo
-                      // teléfono, no la vía manual de la ficha.
-                      if (inv.autoConvertido)
-                        _chip('🤖 Auto-convertido',
-                            AppColores.infoOscuro),
-                      if (badge != null)
-                        _chip(badge, AppColores.infoOscuro),
-                      // 1.25 T87: las visitas y el
-                      // candidato se ven en la lista, no
-                      // solo dentro del detalle.
-                      if (!inv.convertido &&
-                          (_visitasLista[inv.id] ?? 0) > 0) ...[
-                        if ((_visitasLista[inv.id] ?? 0) >=
-                            _umbralLista)
-                          // 1.28 (M4-B2): el chip de
-                          // candidato ES el botón: un toque
-                          // abre la conversión (el flujo del
-                          // detalle), sin entrar a la ficha
-                          // del invitado. En conversión no se
-                          // ofrece (ya tiene su camino).
-                          if (!inv.enConversion)
-                            // 1.36 H-B3 (136-705): el chip ES un
-                            // botón — lleva semántica de botón y
-                            // su estado de carga se anuncia.
-                            Semantics(
-                              button: true,
-                              enabled: _convirtiendoId != inv.id,
-                              label: _convirtiendoId == inv.id
-                                  ? 'Preparando conversión'
-                                  : 'Convertir candidato a cliente',
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: _convirtiendoId == inv.id
-                                    ? null
-                                    : () => _convertirDesdeLista(inv),
-                                child: _chip(
-                                    _convirtiendoId == inv.id
-                                        ? '⭐ Preparando conversión…'
-                                        : '⭐ Candidato a cliente · '
-                                            'Convertir',
-                                    _doradoPlus),
-                              ),
-                            )
-                          else
-                            _chip('⭐ Candidato a cliente',
-                                _doradoPlus),
-                        _chip(
-                            '👣 ${_visitasLista[inv.id]} visitas (30 días)',
-                            AppColores.infoOscuro),
-                      ],
-                      // v1.12.0 (B3/B4): estado del convertido por el
-                      // resolver (3 estados). NUNCA «eliminado» por
-                      // retraso del espejo: sin fila y sin registro
-                      // de baja es «sincronizando ficha».
-                      if (estConv != null) ...[
-                        if (estConv.estado ==
-                            EstadoConvertido.eliminado)
-                          _chip('Cliente eliminado',
-                              AppColores.error)
-                        else if (estConv.estado ==
-                            EstadoConvertido.sincronizandoFicha)
-                          _chip('Sincronizando ficha',
-                              AppColores.infoOscuro),
-                      ],
+                      for (final ins in planFila.insignias)
+                        // 1.28 (M4-B2) + 1.36 H-B3 (136-705): si
+                        // el candidato gana hueco de insignia,
+                        // su chip ES el botón de conversión (un
+                        // toque, con semántica de botón); si el
+                        // plan lo bajó a metadatos, allí queda
+                        // como texto y la conversión vive en la
+                        // ficha.
+                        if (ins.clave == 'candidato')
+                          Semantics(
+                            button: true,
+                            enabled: _convirtiendoId != inv.id,
+                            label: _convirtiendoId == inv.id
+                                ? 'Preparando conversión'
+                                : 'Convertir candidato a cliente',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _convirtiendoId == inv.id
+                                  ? null
+                                  : () => _convertirDesdeLista(inv),
+                              child: _chip(
+                                  _convirtiendoId == inv.id
+                                      ? '⭐ Preparando conversión…'
+                                      : '⭐ Candidato a cliente · '
+                                          'Convertir',
+                                  _doradoPlus),
+                            ),
+                          )
+                        else
+                          _chip(ins.texto, colorInsignia(ins)),
                     ],
                   ),
+                  if (planFila.metadatos.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      planFila.metadatos.join(' · '),
+                      style: AppTexto.secundario,
+                    ),
+                  ],
                   // v1.12.0 (B3/B4): la línea del convertido según su
                   // estado (sin enlace roto cuando fue eliminado).
                   if (inv.convertido) ...[
@@ -1703,10 +1954,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   if (inv.plusActivo && !inv.convertido) ...[
                     const SizedBox(height: 4),
                     Text(
-                      '⭐ Plus hasta el '
-                      '${inv.plusHasta != null ? fmtFecha(inv.plusHasta!.toIso8601String()) : '—'}'
-                      '${inv.plusDiasRestantes != null ? ' · quedan ${inv.plusDiasRestantes} ${inv.plusDiasRestantes == 1 ? 'día' : 'días'}' : ''}'
-                      '${inv.plusOrigen != null ? ' · ${inv.plusOrigen == 'cortesia' ? 'cortesía' : 'pago'}' : ''}',
+                      // 1.42 (D5): plantilla ÚNICA de metadatos
+                      // del Plus, en orden fijo (fecha · origen);
+                      // «quedan N días» sale de la línea: la
+                      // urgencia la dice el aviso de abajo.
+                      '⭐ ${lineaPlusInvitado(fechaHasta: inv.plusHasta != null ? fmtFecha(inv.plusHasta!.toIso8601String()) : '—', origen: inv.plusOrigen)}',
                       style: AppTexto.secundario.copyWith(
                         color: inv.plusPorVencer
                             ? AppColores.alertaOscuro
