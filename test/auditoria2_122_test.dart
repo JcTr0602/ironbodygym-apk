@@ -248,8 +248,16 @@ void main() {
       // 1.23 B3 Paso 3: la config de precios se extrajo de
       // admin.dart a config_precios_bancarios.dart; la guarda
       // sigue la validación a su archivo nuevo.
+      // 1.42 (X5): la validación de los montos de
+      // configuración vive ahora en parsearMontoTeclado
+      // (lib/negocio.dart), que config_precios_bancarios
+      // consume para cada precio: la guarda sigue la
+      // finitud a esa función única.
       expect(_fuente('lib/ui/config_precios_bancarios.dart'),
-          contains('v.isFinite && v > 0'),
+          contains('parsearMontoTeclado'),
+          reason: 'la config parsea con la función única');
+      expect(_fuente('lib/negocio.dart'),
+          contains('!v.isFinite'),
           reason: 'montos de configuración: Infinity es > 0');
       expect(_fuente('lib/ui/centro_compras.dart'),
           contains('!monto.isFinite'));

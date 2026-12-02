@@ -1229,7 +1229,7 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                     decoration: BoxDecoration(
                       color:
                           AppColores.alerta.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(AppRadio.md),
                       border: Border.all(
                           color: AppColores.alerta
                               .withValues(alpha: 0.45)),

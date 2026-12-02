@@ -83,6 +83,10 @@ void main() {
       // el segundo pulso del esqueleto (el mismo 1200
       // documentado, en su otra clase).
       'lib/ui/ficha.dart': 'milliseconds: 250',
+      // 1.42 INV-BANDEJA (D4): el desplazamiento al
+      // reporte destacado de la bandeja, 350 ms con su
+      // comentario UI-13 en el sitio.
+      'lib/ui/reportes_plus.dart': 'milliseconds: 350',
     };
     supervivientes.forEach((f, lit) {
       final src = leer(f);
@@ -101,6 +105,8 @@ void main() {
     // pulso de skeleton) — cada literal del censo tiene
     // su comentario UI-13 en el sitio o su entrada en el
     // mapa de supervivientes.
+    // 1.42: el censo sube a 9 con el superviviente de la
+    // bandeja (350 ms, D4) del mapa de arriba.
     var total = 0;
     for (final e in Directory('lib/ui').listSync()) {
       if (e is File && e.path.endsWith('.dart')) {
@@ -109,6 +115,6 @@ void main() {
             .length;
       }
     }
-    expect(total, 8);
+    expect(total, 9);
   });
 }

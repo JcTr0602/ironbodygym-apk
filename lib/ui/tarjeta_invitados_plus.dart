@@ -467,7 +467,7 @@ class TarjetaInvitadosPlus extends StatelessWidget {
                     maxLines: 1,
                     style: AppTexto.conTabulares(
                         AppTexto.displayPequeno.copyWith(
-                            fontWeight: FontWeight.w800)),
+                            fontWeight: FontWeight.w700)),
                   ),
                 ),
                 const SizedBox(height: 2),

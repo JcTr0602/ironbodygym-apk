@@ -133,7 +133,13 @@ void main() {
       expect(find.text('12 decisiones pendientes'), findsOneWidget);
       expect(find.textContaining('Todo al día'), findsNothing);
       // Las no verificadas se presentan como foto, no como 0.
-      expect(find.text('2 · foto'), findsOneWidget);
+      // 1.42 (C6): el renglón de Reportes Plus salió de Por
+      // Decidir — su conteo sigue sumando al titular (12,
+      // arriba) pero su presentación como foto vive ahora
+      // en la tarjeta de Inicio (cobertura: inv_inicio
+      // G142, degradación «sin verificar» por fuente). Aquí
+      // ya no se pinta su «2 · foto».
+      expect(find.text('2 · foto'), findsNothing);
       expect(find.text('1 · foto'), findsOneWidget);
     });
 

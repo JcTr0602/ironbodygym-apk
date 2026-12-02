@@ -265,6 +265,11 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
       final ctx = _clavesTarjeta[id]?.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(ctx,
+            // UI-13: superviviente documentado — el
+            // desplazamiento al reporte destacado (D4) usa
+            // 350 ms, entre el token larga (300) y el de
+            // desplazamiento (450): es un viaje corto y
+            // local, no una transición de pantalla.
             duration: const Duration(milliseconds: 350),
             alignment: 0.15);
       }

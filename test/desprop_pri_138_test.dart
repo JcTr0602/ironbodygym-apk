@@ -62,8 +62,16 @@ void main() {
       // lecturas del mes se asienten: afirmar antes
       // cazaba el estado «sin leer», que por M1-03a NO
       // es un cero y sí monta la superficie.
+      // 1.42: la tarjeta de Invitados·Plus insertada en
+      // el Mostrador desplaza la rejilla entera fuera
+      // del tramo construido de la lista perezosa; la
+      // espera se ancla en la línea de contexto
+      // ('home-personalizar'), que abre el cuerpo ya
+      // cargado, y la celda se trae a la vista con
+      // scrollUntilVisible más abajo, como ya
+      // reconciliaba ADJ-TIPO-02.
       await jornadaEsperar(
-          tester, find.byKey(const ValueKey('home-todas-secciones')));
+          tester, find.byKey(const ValueKey('home-personalizar')));
       await jornadaDrenar(tester, vueltas: 10);
       // PR-05: BD vacía → las cifras LOCALES de hoy en
       // cero no existen (ni cobrado ni por recoger) y
