@@ -17,6 +17,7 @@ import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../invitados.dart';
+import '../planes_solicitudes.dart';
 import '../plus_reportes.dart';
 import '../nomina_calc.dart';
 import '../nomina_precalc.dart';
@@ -63,6 +64,7 @@ import 'inscribir.dart';
 import 'mi_nomina.dart';
 import 'mi_dia.dart';
 import 'mi_turno.dart';
+import 'planes_pendientes.dart';
 import '../fotos_cola.dart';
 import 'auditoria.dart';
 import 'foto_elegir.dart';
@@ -360,6 +362,13 @@ class _HomeScreenState extends State<HomeScreen>
   // inventado ni un «todo en orden» sin verificar).
   FotoInvitadosInicio? _fotoInvitados;
   List<ReportePlus>? _reportesPendientesFoto;
+
+  /// 1.42 · PLANES-INICIO: la foto de solicitudes de plan
+  /// sin atender del último pase del dueño (null = aún sin
+  /// lectura buena: la fila no se pinta y no se afirma un
+  /// cero) y si el último pase pudo leerlas.
+  List<SolicitudPlanPendiente>? _planesPendientes;
+  bool _planesSinVerificar = false;
   // 1.29 (Oleada 5, FB-12): buzón del dueño — reservas,
   // adelantos y rellenos por responder, contados en
   // segundo pase SOLO con datos locales (ver
@@ -1852,8 +1861,24 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (_) {
       vencidosSinVerificar = true;
     }
+    // 1.42 · PLANES-INICIO: las solicitudes de plan sin
+    // atender, por su propia fuente (la RPC hermana de la
+    // del puente) y con la misma disciplina: un fallo
+    // conserva la foto anterior y marca «sin verificar»;
+    // jamás un cero fingido (Jc las sufrió invisibles: la
+    // señal existe para que no vuelva a pasar).
+    var planes = _planesPendientes;
+    var planesSinVerificar = _planesSinVerificar;
+    try {
+      planes = await PlanesSolicitudesService().pendientes();
+      planesSinVerificar = false;
+    } catch (_) {
+      planesSinVerificar = true;
+    }
     if (!mounted || gen != _atencionGen) return;
     setState(() {
+      _planesPendientes = planes;
+      _planesSinVerificar = planesSinVerificar;
       _atencion = SenalAtencion(
         reportesPlus: reportes,
         reportesSinVerificar: reportesSinVerificar,
@@ -1906,7 +1931,12 @@ class _HomeScreenState extends State<HomeScreen>
             Expanded(
               child: Text(
                 'Atención sin verificar: no se pudieron consultar '
-                '${_atencion.textoSinVerificar}. Puede haber '
+                '${[
+                  if (_atencion.textoSinVerificar.isNotEmpty)
+                    _atencion.textoSinVerificar,
+                  if (_planesSinVerificar)
+                    'planes nutricionales pedidos',
+                ].join(' · ')}. Puede haber '
                 'personas esperando que esta pantalla no está '
                 'viendo.',
                 style: AppTexto.secundario,
@@ -2742,7 +2772,9 @@ class _HomeScreenState extends State<HomeScreen>
           key: const ValueKey('home-banner'), child: _bannerSync()),
       // SL-3 (G01-2): la atención del dueño sin verificar se
       // nombra aquí — no se apaga en un cero silencioso.
-      if (_atencion.sinVerificar)
+      // 1.42 · PLANES-INICIO: la fuente de planes pedidos se
+      // suma a este mismo aviso cuando su pase falla.
+      if (_atencion.sinVerificar || _planesSinVerificar)
         KeyedSubtree(
             key: const ValueKey('home-atencion-sin-verificar'),
             child: _bannerAtencionSinVerificar()),
@@ -5010,6 +5042,18 @@ class _HomeScreenState extends State<HomeScreen>
     // una fila de «Por Decidir» con el mismo conteo y el
     // mismo destino. El conteo sigue alimentando Por
     // Decidir y la insignia de urgencias de la barra.
+    // 1.42 · PLANES-INICIO: la fila de planes pedidos —
+    // solo con foto verificada y al menos una pendiente
+    // (sin foto no se pinta: no se afirma un cero no
+    // leído, y el pase fallido se nombra en el banner de
+    // atención sin verificar).
+    if (hayPlanesPendientes(_planesPendientes)) {
+      filas.add((icono: Icons.restaurant_menu_rounded,
+          texto: 'Planes nutricionales pedidos',
+          conteo: _planesPendientes!.length,
+          color: AppColores.exito,
+          ir: () => _ir(const PlanesPendientesScreen())));
+    }
     return filas;
   }
 
