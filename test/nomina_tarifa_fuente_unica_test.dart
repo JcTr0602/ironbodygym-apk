@@ -69,6 +69,37 @@ void main() {
               'servidor');
     });
 
+    // YUNQUE 1.42 (D-01): la ventana que el test de arriba
+    // no cubría — el teléfono SÍ tiene ajustes (con la
+    // tarifa vieja) y la edición local aún no completó la
+    // vuelta servidor→ajustes→pull. El write-through no
+    // puede pisar la edición ni la lectura devolver el
+    // valor viejo: si en esa ventana se liquida un mes, la
+    // foto congelaría la tarifa vieja (el daño de
+    // diciembre, al revés).
+    test(
+        'Y-1.42/D-01: con ajustes aún en 250, una edición '
+        'local del dueño a 300 NO se pisa ni se tapa',
+        () async {
+      await LocalDb.instance
+          .setAjustes({'pago_entrenador_por_cliente': 250.0});
+      // La edición real del dueño (escribe config con su
+      // autoría y encola la op que aún no viajó).
+      await PerfilService.instance.setPagoEntrenador(300);
+
+      final pago = await PerfilService.instance.getPagoEntrenador();
+
+      expect(pago, 300,
+          reason: 'la edición local no viajada es más nueva '
+              'que los ajustes: manda ella');
+      expect(
+          await LocalDb.instance
+              .getConfigNegocio('pago_entrenador_por_cliente'),
+          '300',
+          reason: 'el write-through no sobrescribió la '
+              'edición pendiente');
+    });
+
     test(
         'sin ajustes sincronizados, manda la config local '
         '(edición aún no viajada no se pierde)', () async {

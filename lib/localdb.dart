@@ -12187,6 +12187,27 @@ class LocalDb {
     return rows.first['valor'] as String?;
   }
 
+  /// YUNQUE 1.42 (D-01): la fila completa de config_negocio
+  /// (valor + estado + autoría), para distinguir una
+  /// edición LOCAL aún no viajada (pendiente y de autoría
+  /// no-'sync') del eco del write-through (autoría 'sync').
+  /// Null si la clave no existe.
+  Future<({String valor, String syncEstado, String? actualizadoPor})?>
+      getConfigNegocioFila(String clave) async {
+    final d = await db;
+    final rows = await d.query('config_negocio',
+        columns: ['valor', 'sync_estado', 'actualizado_por'],
+        where: 'clave = ?',
+        whereArgs: [clave],
+        limit: 1);
+    if (rows.isEmpty) return null;
+    return (
+      valor: rows.first['valor'] as String,
+      syncEstado: rows.first['sync_estado'] as String? ?? 'synced',
+      actualizadoPor: rows.first['actualizado_por'] as String?,
+    );
+  }
+
   /// Fix #20: escribe configuración (marca pending para sync futuro).
   Future<void> setConfigNegocio(
       String clave, String valor, String? actualizadoPor) async {

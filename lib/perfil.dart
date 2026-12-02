@@ -742,6 +742,29 @@ class PerfilService {
       final v = aj['pago_entrenador_por_cliente'];
       final n = v is num ? v.toInt() : int.tryParse('$v');
       if (n != null && n > 0) {
+        // YUNQUE 1.42 (D-01): una edición LOCAL del dueño
+        // aún no viajada (config pendiente de autoría
+        // local) es MÁS NUEVA que los ajustes: ni se pisa
+        // con el write-through ni se devuelve el valor
+        // viejo — si en esta ventana se liquida un mes, la
+        // foto congelaría la tarifa vieja. Cuando la op
+        // complete la vuelta, los ajustes traerán el mismo
+        // valor y manda el camino normal.
+        try {
+          final fila = await LocalDb.instance
+              .getConfigNegocioFila('pago_entrenador_por_cliente');
+          if (fila != null &&
+              fila.syncEstado == 'pending' &&
+              fila.actualizadoPor != null &&
+              fila.actualizadoPor != 'sync' &&
+              fila.valor != '$n') {
+            final ln = int.tryParse(fila.valor);
+            if (ln != null && ln > 0) {
+              (await _p).setInt('pago_entrenador', ln);
+              return ln;
+            }
+          }
+        } catch (_) {}
         (await _p).setInt('pago_entrenador', n);
         // Write-through: la config local se alinea con el
         // servidor (solo si difiere, para no mover su sello en
