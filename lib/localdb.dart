@@ -12209,10 +12209,35 @@ class LocalDb {
     );
   }
 
-  /// Fix #20: escribe configuración (marca pending para sync futuro).
+  /// Fix #20: escribe configuración.
+  ///
+  /// 1.43 (YUNQUE 1.42 · D-02): la fila ya no miente. Antes
+  /// TODA escritura dejaba `sync_estado='pending'` y
+  /// `version=1` fijos — también el write-through que alinea
+  /// la config con el valor que el servidor acaba de dar:
+  /// la fila quedaba «pendiente» para siempre (un futuro
+  /// push por 'pending' republicaría el eco del servidor)
+  /// y la versión no contaba nada. Verificado por grep:
+  /// ningún lector consume el sync_estado de esta tabla
+  /// salvo la guarda Y-3 (autoría 'dueno' exacta) y nadie
+  /// lee `version`. Regla: 'pending' SOLO para la edición
+  /// local del dueño (actualizadoPor == 'dueno', la que
+  /// encola su op y aún no viajó); el resto nace del
+  /// servidor o lo refleja → 'synced'. La versión nace en
+  /// 1, se conserva si el valor no cambia y sube 1 por
+  /// cambio de valor (nunca se reinicia).
   Future<void> setConfigNegocio(
       String clave, String valor, String? actualizadoPor) async {
     final d = await db;
+    final prev = await d.query('config_negocio',
+        columns: ['valor', 'version'],
+        where: 'clave = ?',
+        whereArgs: [clave],
+        limit: 1);
+    final versionPrevia =
+        prev.isEmpty ? 0 : (prev.first['version'] as num?)?.toInt() ?? 1;
+    final cambiaValor =
+        prev.isEmpty || prev.first['valor'] != valor;
     await d.insert(
       'config_negocio',
       {
@@ -12221,8 +12246,9 @@ class LocalDb {
         'actualizado_en':
             isoHabana(ahoraHabana()), // v1.3.4 (Argón)
         'actualizado_por': actualizadoPor,
-        'sync_estado': 'pending',
-        'version': 1,
+        'sync_estado':
+            actualizadoPor == 'dueno' ? 'pending' : 'synced',
+        'version': cambiaValor ? versionPrevia + 1 : versionPrevia,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
