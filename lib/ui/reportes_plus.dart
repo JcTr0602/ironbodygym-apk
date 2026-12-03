@@ -36,6 +36,39 @@ import 'diseno.dart';
 import 'ficha.dart';
 import 'widgets.dart';
 
+/// 1.43 (YUNQUE 1.42 · B-09): el mapa invitadoId → clienteId
+/// de los invitados YA convertidos, PAGINANDO
+/// `invitados_listar` hasta agotar (páginas de 500, dedup
+/// por id y guarda de progreso, el mismo patrón que
+/// pendientes()). Antes se leía UNA sola página de 500:
+/// un convertido más allá no se marcaba «Ya es cliente»,
+/// el botón volvía a ser el «Confirmar» primario y la
+/// confirmación rebotaba en el servidor como
+/// INVITADO_YA_CLIENTE. Función de nivel superior (con el
+/// servicio inyectado) para poder fijarla en tests.
+Future<Map<String, int?>> convertidosDesdeServidorPaginado(
+    InvitadosService svc) async {
+  const limite = 500;
+  final convertidos = <String, int?>{};
+  final vistos = <String>{};
+  var desde = 0;
+  while (true) {
+    final pagina =
+        await svc.listar(filtro: 'todos', limite: limite, desde: desde);
+    var nuevos = 0;
+    for (final i in pagina) {
+      if (!vistos.add(i.id)) continue;
+      nuevos++;
+      if (i.convertido) convertidos[i.id] = i.clienteId;
+    }
+    if (pagina.length < limite) break;
+    if (nuevos == 0) break;
+    if (desde ~/ limite >= 50) break;
+    desde += limite;
+  }
+  return convertidos;
+}
+
 class ReportesPlusScreen extends StatefulWidget {
   /// Inyectables en tests: servicio de listado y si el usuario es
   /// el dueño. Null = se resuelven de la sesión real.
@@ -129,17 +162,12 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   /// HD5/X2 (fuente real): los convertidos salen de
   /// `invitados_listar` (la RPC de reportes no trae el
   /// estado del invitado — hueco anotado en el informe).
-  /// Una página amplia, como contarPlusVigentes; si la
-  /// página viniera llena puede faltar alguno: la marca es
-  /// una ayuda de decisión, no una compuerta.
-  Future<Map<String, int?>> _convertidosDesdeServidor() async {
-    final lista =
-        await InvitadosService().listar(filtro: 'todos', limite: 500);
-    return {
-      for (final i in lista)
-        if (i.convertido) i.id: i.clienteId,
-    };
-  }
+  /// 1.43 (B-09): la lectura PAGINA hasta agotar vía
+  /// [convertidosDesdeServidorPaginado] — con una sola
+  /// página de 500, un convertido más allá quedaba sin
+  /// marca y su confirmación rebotaba en el servidor.
+  Future<Map<String, int?>> _convertidosDesdeServidor() =>
+      convertidosDesdeServidorPaginado(InvitadosService());
 
   Future<double?> _precioBaseDesdeAjustes() async {
     final aj = await LocalDb.instance.getAjustes();
