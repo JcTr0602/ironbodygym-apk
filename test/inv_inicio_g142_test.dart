@@ -122,12 +122,14 @@ void main() {
           '1 reporte · 1.000 CUP por confirmar');
     });
 
-    test('F2/§3: con la página llena la cifra es «100+»', () {
+    test('B-06 (1.43): el conteo es el exacto de la lista '
+        'paginada, coherente con el monto (fuera el «100+» de F2)',
+        () {
       final cien = [for (var i = 0; i < 100; i++) _reporte('$i', 1000)];
       final foto = _foto(pendientes: cien);
-      expect(foto.reportesTxt, '100+');
+      expect(foto.reportesTxt, '100');
       expect(textoReportesPorConfirmar(foto),
-          '100+ reportes · 100.000 CUP por confirmar');
+          '100 reportes · 100.000 CUP por confirmar');
     });
 
     test('F21/HD1: segmentos solo si hay; vencidos solo recientes (7 días)',

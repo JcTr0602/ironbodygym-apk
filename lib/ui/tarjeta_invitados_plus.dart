@@ -88,11 +88,13 @@ class FotoInvitadosInicio {
 
   int get reportes => pendientes?.length ?? 0;
 
-  /// F2 (§3): con la página llena, la cifra honesta es
-  /// «100+», no un exacto que el servidor no confirmó.
-  bool get reportesConTope => reportes >= kLimiteReportesPlus;
-
-  String get reportesTxt => reportesConTope ? '100+' : '$reportes';
+  /// 1.43 (YUNQUE 1.42 · B-06): el conteo es el EXACTO de la
+  /// lista. La regla F2 del «100+» era de la época de una
+  /// sola página; desde INV-BANDEJA, pendientes() pagina
+  /// hasta agotar y esta lista ES el universo completo —
+  /// el «100+» convivía con un monto que sumaba los 150
+  /// reales y con la señal de Home, que contaba exacto.
+  String get reportesTxt => '$reportes';
 
   /// D2: el dinero en juego de los reportes pendientes.
   double get montoReportes =>
@@ -264,8 +266,9 @@ List<SegmentoPlegadoInvitados> segmentosPlegadosInvitados(
 }
 
 /// D2 (PURO): la frase del dinero de los reportes —
-/// «3 reportes · 3 000 CUP por confirmar» («100+» con la
-/// página llena, F2).
+/// «3 reportes · 3 000 CUP por confirmar», con el conteo
+/// EXACTO de la lista paginada (B-06: fuera el «100+» de
+/// la época de una página, incoherente con el monto).
 String textoReportesPorConfirmar(FotoInvitadosInicio foto) {
   final n = foto.reportesTxt;
   final sustantivo = foto.reportes == 1 ? 'reporte' : 'reportes';
