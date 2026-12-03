@@ -119,7 +119,8 @@ class _BuscarScreenState extends State<BuscarScreen>
   // 1.36 H-C2 (136-597): la última búsqueda falló (lectura
   // del espejo): el vacío no debe fingir «sin resultados».
   bool _falloBusqueda = false;
-  String _filtro = 'todos'; // todos | aldia | vencidos | porvencer | sinfoto
+  String _filtro = 'todos'; // todos | aldia | vencidos | porvencer |
+  // sinfoto | sinmovil | sincarnet
   bool _enNotas = false; // v1.0.15: búsqueda avanzada en notas
   String _rangoEdad = 'todas'; // todas | menores | 18-25 | 26-35 | 36-50 | 50+
   // Bloque 1: contadores por estado (siempre visibles), frescura
@@ -255,8 +256,15 @@ class _BuscarScreenState extends State<BuscarScreen>
     // búsqueda; un valor desconocido se ignora.
     final f = widget.filtroInicial;
     if (f != null &&
-        const {'todos', 'aldia', 'vencidos', 'porvencer', 'sinfoto'}
-            .contains(f)) {
+        const {
+          'todos',
+          'aldia',
+          'vencidos',
+          'porvencer',
+          'sinfoto',
+          'sinmovil',
+          'sincarnet'
+        }.contains(f)) {
       _filtro = f;
     }
     _cargarConfig();
@@ -282,8 +290,15 @@ class _BuscarScreenState extends State<BuscarScreen>
     final f = widget.filtroInicial;
     if (f != oldWidget.filtroInicial &&
         f != null &&
-        const {'todos', 'aldia', 'vencidos', 'porvencer', 'sinfoto'}
-            .contains(f) &&
+        const {
+          'todos',
+          'aldia',
+          'vencidos',
+          'porvencer',
+          'sinfoto',
+          'sinmovil',
+          'sincarnet'
+        }.contains(f) &&
         f != _filtro) {
       setState(() => _filtro = f);
       unawaited(_buscar());
@@ -542,7 +557,14 @@ class _BuscarScreenState extends State<BuscarScreen>
     if (gen != _gen) return;
     // Filtros de estado de mensualidad.
     // v1.3.1: sin fecha = vencido (no "al día").
-    if (_filtro != 'todos' && _filtro != 'sinfoto') {
+    // 1.43: la familia «ficha incompleta» (sinfoto,
+    // sinmovil, sincarnet) NO entra por esta puerta — no
+    // es estado de mensualidad; tiene su bloque propio
+    // más abajo, tras el de edad.
+    if (_filtro != 'todos' &&
+        _filtro != 'sinfoto' &&
+        _filtro != 'sinmovil' &&
+        _filtro != 'sincarnet') {
       r = r.where((c) {
         // Cliente protegido (2026-10-26, Protegido 2 H2): ningún
         // filtro de estado lo deja pasar (su estado no se revela).
@@ -608,14 +630,26 @@ class _BuscarScreenState extends State<BuscarScreen>
     // aparecían erróneamente aquí. Yunque 3 (K5-8): el criterio es
     // el predicado compartido clienteSinFotoBuscar — sin foto en el
     // servidor Y sin foto local de este teléfono.
-    if (_filtro == 'sinfoto') {
+    // 1.43: el bloque juzga TODA la familia «ficha incompleta»
+    // (sin foto, sin móvil, sin carnet), cada una con su
+    // predicado compartido con el contador.
+    if (_filtro == 'sinfoto' ||
+        _filtro == 'sinmovil' ||
+        _filtro == 'sincarnet') {
       r = r.where((c) {
-        // Ronda 17 M7-H2: el filtro sinfoto tampoco deja
-        // pasar protegidos.
+        // Ronda 17 M7-H2: la familia de completitud tampoco
+        // deja pasar protegidos (como el filtro sinfoto).
         if (esVistaProtegida(c)) return false;
-        // Yunque 3 (K5-8): «sin foto» con el predicado
-        // compartido (también foto_local).
-        return clienteSinFotoBuscar(c);
+        switch (_filtro) {
+          case 'sinmovil':
+            return clienteSinMovilBuscar(c);
+          case 'sincarnet':
+            return clienteSinCarnetBuscar(c);
+          default:
+            // Yunque 3 (K5-8): «sin foto» con el predicado
+            // compartido (también foto_local).
+            return clienteSinFotoBuscar(c);
+        }
       }).toList();
     }
     // 1.24.2: orden a elegir (antes del rescate por id exacto,
@@ -2363,14 +2397,20 @@ class _BuscarScreenState extends State<BuscarScreen>
     }
   }
 
-  /// 1.38 (G14): las cinco opciones de filtro del
-  /// Directorio con su conteo y su punto de color — UNA
-  /// sola definición: la pintan el botón «Filtros» (la
-  /// activa, como resumen) y la hoja de filtros (todas).
+  /// 1.38 (G14): las opciones de filtro del Directorio
+  /// con su conteo y su punto de color — UNA sola
+  /// definición: la pintan el botón «Filtros» (la activa,
+  /// como resumen) y la hoja de filtros (todas).
   /// Sustituye a la fila permanente de chips (la regla de
   /// Jc del 2026-11-13: lo ocasional va plegado).
+  /// 1.43: las opciones viven en DOS grupos — el estado
+  /// de mensualidad y la familia «ficha incompleta»
+  /// (sin foto, sin móvil, sin carnet), que la hoja
+  /// separa con su divisor rotulado; el resumen del
+  /// botón no distingue grupos: enseña la activa, sea
+  /// del grupo que sea.
   List<({String valor, String etiqueta, Color? punto})>
-      get _opcionesFiltro => [
+      get _opcionesFiltroEstado => [
             (
               valor: 'todos',
               etiqueta: 'Todos (${_conteos['todos'] ?? 0})',
@@ -2391,47 +2431,92 @@ class _BuscarScreenState extends State<BuscarScreen>
               etiqueta: 'Vencidos (${_conteos['vencidos'] ?? 0})',
               punto: AppColores.error,
             ),
+          ];
+
+  List<({String valor, String etiqueta, Color? punto})>
+      get _opcionesFiltroFicha => [
             (
               valor: 'sinfoto',
               etiqueta: 'Sin foto (${_conteos['sinfoto'] ?? 0})',
               punto: null,
             ),
+            (
+              valor: 'sinmovil',
+              etiqueta: 'Sin móvil (${_conteos['sinmovil'] ?? 0})',
+              punto: null,
+            ),
+            (
+              valor: 'sincarnet',
+              etiqueta: 'Sin carnet (${_conteos['sincarnet'] ?? 0})',
+              punto: null,
+            ),
           ];
+
+  /// La lista plana de siempre (los dos grupos seguidos):
+  /// la consume el resumen del botón «Filtros».
+  List<({String valor, String etiqueta, Color? punto})>
+      get _opcionesFiltro =>
+          [..._opcionesFiltroEstado, ..._opcionesFiltroFicha];
 
   String _etiquetaFiltro(String valor) => _opcionesFiltro
       .firstWhere((o) => o.valor == valor,
           orElse: () => _opcionesFiltro.first)
       .etiqueta;
 
-  /// 1.38 (G14): la hoja de filtros — las cinco opciones
-  /// con su conteo y el punto de color de siempre; la
-  /// activa lleva la marca. Elegir aplica y cierra, con
-  /// la semántica que tenían los chips. Las opciones
-  /// cierran con el contexto de la HOJA (Builder), como
+  /// Una fila de la hoja de filtros: punto de color (o su
+  /// hueco), etiqueta con conteo y la marca en la activa.
+  /// Cierra con el contexto de la HOJA (Builder), como
   /// manda showHojaIron.
+  Widget _filaHojaFiltro(
+      ({String valor, String etiqueta, Color? punto}) o) {
+    return Builder(
+      builder: (ctx) => ListTile(
+        leading: o.punto == null
+            ? const SizedBox(width: 10)
+            : Icon(Icons.circle_rounded, size: 10, color: o.punto),
+        title: Text(o.etiqueta),
+        trailing: _filtro == o.valor
+            ? const Icon(Icons.check_rounded,
+                color: AppColores.naranja)
+            : null,
+        onTap: () => Navigator.pop(ctx, o.valor),
+      ),
+    );
+  }
+
+  /// 1.38 (G14): la hoja de filtros — las opciones con su
+  /// conteo y el punto de color de siempre; la activa
+  /// lleva la marca. Elegir aplica y cierra, con la
+  /// semántica que tenían los chips.
+  /// 1.43: la hoja ya no filtra «por estado» a secas —
+  /// título «Filtrar clientes» y dos grupos: primero el
+  /// estado y, tras un divisor rotulado «Ficha
+  /// incompleta», las tres de completitud.
   Future<void> _abrirHojaFiltros() async {
     final elegido = await showHojaIron<String>(
       context,
-      titulo: 'Filtrar por estado',
+      titulo: 'Filtrar clientes',
       icono: Icons.filter_list_rounded,
       cuerpo: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final o in _opcionesFiltro)
-            Builder(
-              builder: (ctx) => ListTile(
-                leading: o.punto == null
-                    ? const SizedBox(width: 10)
-                    : Icon(Icons.circle_rounded,
-                        size: 10, color: o.punto),
-                title: Text(o.etiqueta),
-                trailing: _filtro == o.valor
-                    ? const Icon(Icons.check_rounded,
-                        color: AppColores.naranja)
-                    : null,
-                onTap: () => Navigator.pop(ctx, o.valor),
+          for (final o in _opcionesFiltroEstado) _filaHojaFiltro(o),
+          const Divider(height: AppEspacio.lg),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.md, 0, AppEspacio.md, AppEspacio.xs),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Ficha incompleta',
+                style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context),
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
+          ),
+          for (final o in _opcionesFiltroFicha) _filaHojaFiltro(o),
         ],
       ),
     );
@@ -3409,6 +3494,28 @@ bool clienteSinFotoBuscar(Map<String, dynamic> c) {
       (local == null || local.isEmpty);
 }
 
+/// 1.43 (pedido de Jc, 2026-12-03): «sin móvil» para
+/// Buscar = NI `telefono` NI `movil` con dígitos válidos
+/// (la regla de la casa, [validarTelefono]: 8 dígitos
+/// empezando por 5/6). El caso que lo destapó: la ficha
+/// de Freddy Soler Pacheco, sin ninguno de los dos — sin
+/// este filtro no había forma de aislar los registros a
+/// los que no se les puede escribir. Que UN campo venga
+/// vacío no basta: el otro puede ser el válido. Lo usan
+/// el filtro `sinmovil` y el contador de [conteosDeBuscar]
+/// para que ambos juzguen igual, como el de sin foto.
+bool clienteSinMovilBuscar(Map<String, dynamic> c) {
+  return !validarTelefono('${c['telefono'] ?? ''}') &&
+      !validarTelefono('${c['movil'] ?? ''}');
+}
+
+/// 1.43 (pedido de Jc, 2026-12-03): «sin carnet» para
+/// Buscar = carnet vacío o nulo. Lo usan el filtro
+/// `sincarnet` y el contador de [conteosDeBuscar].
+bool clienteSinCarnetBuscar(Map<String, dynamic> c) {
+  return '${c['carnet'] ?? ''}'.trim().isEmpty;
+}
+
 Map<String, int> conteosDeBuscar(List<Map<String, dynamic>> base,
     {Set<int> congelados = const {}}) {
   final conteos = <String, int>{
@@ -3426,6 +3533,8 @@ Map<String, int> conteosDeBuscar(List<Map<String, dynamic>> base,
     'porvencer': 0,
     'vencidos': 0,
     'sinfoto': 0,
+    'sinmovil': 0,
+    'sincarnet': 0,
   };
   for (final c in base) {
     // Cliente protegido (2026-10-26, Protegido 2 H2): su estado
@@ -3466,6 +3575,18 @@ Map<String, int> conteosDeBuscar(List<Map<String, dynamic>> base,
     // Yunque 3 (K5-8): el predicado compartido con el filtro.
     if (clienteSinFotoBuscar(c) && !esVistaProtegida(c)) {
       conteos['sinfoto'] = conteos['sinfoto']! + 1;
+    }
+    // 1.43: la familia «ficha incompleta» entera sigue la
+    // misma regla que sinfoto — el protegido tampoco
+    // alimenta «sin móvil» ni «sin carnet» (su teléfono y
+    // su carnet son datos protegidos: el contador no debe
+    // revelar que le faltan). Predicados compartidos con
+    // sus filtros, para que ambos juzguen igual.
+    if (clienteSinMovilBuscar(c) && !esVistaProtegida(c)) {
+      conteos['sinmovil'] = conteos['sinmovil']! + 1;
+    }
+    if (clienteSinCarnetBuscar(c) && !esVistaProtegida(c)) {
+      conteos['sincarnet'] = conteos['sincarnet']! + 1;
     }
   }
   return conteos;

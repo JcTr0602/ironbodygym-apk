@@ -10,8 +10,9 @@
 ///   sus 48 dp de objetivo táctil);
 /// - filtros PLEGADOS: un botón «Filtros» que resume el
 ///   filtro activo con su conteo y abre la hoja con las
-///   cinco opciones y sus conteos (regla de Jc
-///   2026-11-13);
+///   opciones y sus conteos (regla de Jc 2026-11-13);
+///   desde la 1.43 son siete, en dos grupos (estado y
+///   «ficha incompleta»);
 /// - la frescura sigue en la franja de una línea.
 ///
 /// Arnés: el de ui135_ui08/ui135_ui06 (BD FFI + espejo
@@ -182,16 +183,22 @@ void main() {
             matching: find.byType(ChoiceChip)),
         findsNothing);
 
-    // La hoja enseña las cinco opciones con sus conteos.
+    // La hoja enseña las siete opciones con sus conteos,
+    // en dos grupos (1.43: la familia «ficha incompleta»
+    // trae Sin móvil y Sin carnet; la siembra lleva
+    // teléfono válido y ningún carnet: 0 y 4).
     await tester.tap(boton);
     await _drenar(tester, vueltas: 4);
-    expect(find.text('Filtrar por estado'), findsOneWidget);
+    expect(find.text('Filtrar clientes'), findsOneWidget);
+    expect(find.text('Ficha incompleta'), findsOneWidget);
     for (final etiqueta in [
       'Todos (4)',
       'Al día (2)',
       'Por vencer (1)',
       'Vencidos (1)',
       'Sin foto (4)',
+      'Sin móvil (0)',
+      'Sin carnet (4)',
     ]) {
       expect(find.text(etiqueta), findsOneWidget,
           reason: 'la hoja debe enseñar «$etiqueta»');
@@ -201,7 +208,7 @@ void main() {
     // el nuevo filtro y la lista enseña solo al vencido.
     await tester.tap(find.text('Vencidos (1)'));
     await _drenar(tester);
-    expect(find.text('Filtrar por estado'), findsNothing);
+    expect(find.text('Filtrar clientes'), findsNothing);
     expect(find.text('Filtros · Vencidos (1)'), findsOneWidget);
     expect(find.text('Vencido Uno'), findsOneWidget);
     expect(find.text('Al Dia Uno'), findsNothing);
