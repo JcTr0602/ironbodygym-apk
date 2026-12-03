@@ -60,7 +60,12 @@ class InvitadosScreen extends StatefulWidget {
 final _loteInvitados = AccionLoteInvitados();
 
 /// Dorado de la pastilla y la línea Plus (rango «Invitado Plus»).
-const _doradoPlus = AppColores.doradoPlus;
+/// 1.43 (YUNQUE 1.42 · E-03): NO es una constante: el dorado
+/// tiene par declarado por brillo (claro 0xFF9A7B0A / oscuro
+/// 0xFFD4AF37, [AppColores.doradoPlusDe]) — la constante
+/// anterior pintaba el de claro también en tema oscuro,
+/// donde se apaga sobre grafito. Cada consumidor resuelve
+/// el par con su contexto.
 
 /// 1.29 (FB-05 · D-B1-05): costuras de test (patrón de la casa,
 /// cf. leerNominaPermisosParaTest en panel_permisos.dart): el
@@ -1787,12 +1792,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         switch (ins.clave) {
                           case 'reporte':
                           case 'candidato':
-                            return _doradoPlus;
+                            return AppColores.doradoPlusDe(context);
                           case 'estado':
                             if (inv.convertido) {
                               return AppColores.exitoOscuro;
                             }
-                            if (inv.plusActivo) return _doradoPlus;
+                            if (inv.plusActivo) return AppColores.doradoPlusDe(context);
                             if (inv.caducado) return AppColores.error;
                             if (inv.caducaPronto) {
                               return AppColores.alertaOscuro;
@@ -1917,7 +1922,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                                       ? '⭐ Preparando conversión…'
                                       : '⭐ Candidato a cliente · '
                                           'Convertir',
-                                  _doradoPlus),
+                                  AppColores.doradoPlusDe(context)),
                             ),
                           )
                         else
@@ -1963,7 +1968,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       style: AppTexto.secundario.copyWith(
                         color: inv.plusPorVencer
                             ? AppColores.alertaOscuro
-                            : _doradoPlus,
+                            : AppColores.doradoPlusDe(context),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -2122,7 +2127,8 @@ Widget _chip(String texto, Color color) {
       frente = AppColores.infoTexto(context);
     } else if (color == AppColores.error) {
       frente = AppColores.errorTexto(context);
-    } else if (color == _doradoPlus) {
+    } else if (color == AppColores.doradoPlus ||
+        color == AppColores.doradoPlusOscuro) {
       frente = AppColores.textoNaranja(context);
     } else {
       frente = color;
@@ -4193,7 +4199,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               alignment: Alignment.centerLeft,
               child: _chip(
                   'Origen: ${p.origen == 'cortesia' ? 'cortesía' : 'pago'}',
-                  _doradoPlus),
+                  AppColores.doradoPlusDe(context)),
             ),
           ],
           // G142 · HD9: «Plus por vencer» en la ficha = 7
