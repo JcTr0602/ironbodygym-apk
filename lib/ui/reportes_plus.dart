@@ -305,6 +305,14 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     return filas;
   }
 
+  /// 1.43 (YUNQUE 1.42 · B-08): rechazados de hoy en la
+  /// vista (del servidor o de la sesión): la tarjeta de
+  /// cierre los rotula como lo que son en vez de dejar que
+  /// el día parezca un «Confirmado hoy: 0 CUP».
+  int get _rechazadosHoyVista => _decididosHoyVista
+      .where((f) => f.estado.startsWith('Rechazado'))
+      .length;
+
   /// Total confirmado hoy (para el «Bandeja limpia ✓» de
   /// D8): confirmados del servidor de hoy + los confirmados
   /// en esta sesión que aún no bajan.
@@ -647,11 +655,26 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                       ],
                     ),
                     const SizedBox(height: AppEspacio.xs),
-                    Text(
-                      'Confirmado hoy: '
-                      '${fmtMonto(_totalConfirmadoHoy)} CUP',
-                      style: AppTexto.secundario,
-                    ),
+                    // 1.43 (YUNQUE 1.42 · B-08): la línea de
+                    // dinero solo se pinta si suma de verdad
+                    // (regla de la casa: filas en cero no se
+                    // pintan); un día de solo rechazos se
+                    // rotula con sus rechazos, sin un
+                    // «Confirmado hoy: 0 CUP» falso.
+                    if (_totalConfirmadoHoy > 0)
+                      Text(
+                        'Confirmado hoy: '
+                        '${fmtMonto(_totalConfirmadoHoy)} CUP',
+                        style: AppTexto.secundario,
+                      ),
+                    if (_rechazadosHoyVista > 0)
+                      Text(
+                        _rechazadosHoyVista == 1
+                            ? '1 reporte rechazado hoy'
+                            : '$_rechazadosHoyVista reportes '
+                                'rechazados hoy',
+                        style: AppTexto.secundario,
+                      ),
                   ],
                 ),
               )
