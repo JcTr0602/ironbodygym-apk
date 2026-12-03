@@ -905,6 +905,14 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// primera (el ejecutor ahora también se niega, en
   /// [AccionLoteInvitados.ejecutar]).
   Future<void> _confirmarLote(String accion) async {
+    // 1.43 (YUNQUE 1.42 · F-01): re-chequeo de rol DENTRO del
+    // manejador, como en _eliminar/_ajustarClave: las acciones
+    // Plus (plus_cortesia / plus_quitar) son solo del dueño
+    // aunque un llamador futuro monte la celda para staff.
+    // vida_extender NO entra: es de staff por diseño (su
+    // celda se construye para todos y la RPC la declara de
+    // staff) — una guarda ciega la rompería para entrenadores.
+    if (accion != 'vida_extender' && !AuthService().isOwner) return;
     if (_ejecutandoLote || _loteInvitados.enVuelo) return;
     setState(() => _ejecutandoLote = true);
     try {
@@ -4423,6 +4431,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// multiselección de la lista.
   Future<void> _accionUnica(String accion,
       {bool sumarSobreActivo = false}) async {
+    // 1.43 (YUNQUE 1.42 · F-01): re-chequeo de rol DENTRO del
+    // manejador, como en _eliminar/_ajustarClave: las acciones
+    // Plus (plus_cortesia / plus_quitar) son solo del dueño
+    // aunque la sesión cambie a mitad o un llamador futuro
+    // monte el botón para staff. vida_extender NO entra: es
+    // de staff por diseño (la RPC la declara de staff).
+    if (accion != 'vida_extender' && !AuthService().isOwner) return;
     final d = _d;
     if (d == null) return;
     // 1.39 (Argón M6-08): el ejecutor es compartido con
