@@ -18,6 +18,7 @@ library;
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_log.dart';
 import 'invitados.dart' show instanteServidorHabana;
 
 /// Una solicitud de plan sin atender, tal como la trae la
@@ -129,5 +130,54 @@ class PlanesSolicitudesService {
                 params: {'p_limite': limite})
             .timeout(duracionTimeoutLecturaRpc);
     return parseSolicitudesPlanPendientes(res);
+  }
+
+  /// 1.43 · PLAN-CIERRE: marca atendida(s) la(s)
+  /// solicitud(es) pendientes de un CLIENTE tras guardar
+  /// su plan. La RPC `plan_solicitud_marcar_atendida`
+  /// (p_cliente_id text, espejo de guardar_plan_
+  /// nutricional) hace en el servidor el UPDATE que
+  /// `guardar_plan_invitado` ya hace para invitados:
+  /// `UPDATE privado.cliente_plan_solicitudes
+  /// SET atendida = true WHERE cliente_id = …
+  /// AND COALESCE(atendida, false) = false`.
+  /// Esta forma cruda PROPAGA el error, como
+  /// [pendientes]; el llamador de guardado usa
+  /// [intentarMarcarAtendidaCliente], que es la vía
+  /// best-effort.
+  Future<void> marcarAtendidaCliente(String clienteId) async {
+    final f = _rpcInyectado;
+    if (f != null) {
+      await f('plan_solicitud_marcar_atendida',
+          {'p_cliente_id': clienteId});
+      return;
+    }
+    await Supabase.instance.client
+        .rpc('plan_solicitud_marcar_atendida',
+            params: {'p_cliente_id': clienteId})
+        .timeout(duracionTimeoutLecturaRpc);
+  }
+
+  /// Vía BEST-EFFORT del cierre: NUNCA lanza. Si la RPC
+  /// falla — o aún no existe en el servidor porque su
+  /// despliegue va con la entrega de la 1.43 — el plan
+  /// ya guardado NO se deshace ni se muestra error: se
+  /// registra el fallo en la bitácora (o en
+  /// [registrarFallo], inyectable para tests) y se
+  /// devuelve false. True solo si la marca respondió.
+  Future<bool> intentarMarcarAtendidaCliente(String clienteId,
+      {void Function(Object error)? registrarFallo}) async {
+    try {
+      await marcarAtendidaCliente(clienteId);
+      return true;
+    } catch (e) {
+      if (registrarFallo != null) {
+        registrarFallo(e);
+      } else {
+        AppLog.error('planes_solicitudes', 'marcar_atendida_fallo',
+            d: '$e');
+      }
+      return false;
+    }
   }
 }

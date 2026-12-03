@@ -11,6 +11,7 @@ import 'componentes.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../permisos_entrenador.dart';
+import '../planes_solicitudes.dart';
 
 /// Plan del invitado — contenido desde el `detalle` (jsonb) de
 /// `sync_planes_invitados`: espeja las dos formas que el editor
@@ -60,6 +61,47 @@ Map<String, dynamic> paramsGuardarPlanInvitado({
       'p_objetivo': objetivo.trim(),
       'p_detalle': {'contenido': contenido},
     };
+
+/// 1.43 · PLAN-CIERRE: orquestación del guardado según el
+/// destino sellado, extraída del widget para poder probarla
+/// sin Supabase ni pantalla.
+/// - Invitado: SOLO su guardado — `guardar_plan_invitado`
+///   ya marca su solicitud atendida en el servidor; la
+///   marca nueva NO se llama en esta vía.
+/// - Cliente: guardado y, SOLO si este tuvo éxito, la marca
+///   de atendida(s) de ese cliente. La marca es BEST-EFFORT
+///   en dos capas: el servicio ya traga su fallo, y si aun
+///   así [marcarAtendidaCliente] lanzara, aquí se registra
+///   en AppLog (o en [registrarFalloMarca]) y el guardado
+///   se da por bueno — nunca se deshace ni se convierte en
+///   error visible.
+/// - Si el guardado (de cualquiera de las dos vías) falla,
+///   el error SÍ se propaga y la marca ni se intenta.
+Future<void> ejecutarGuardadoPlan({
+  required PlanDestino destino,
+  required Future<void> Function(String clienteId) guardarCliente,
+  required Future<void> Function(String invitadoId) guardarInvitado,
+  required Future<void> Function(String clienteId)
+      marcarAtendidaCliente,
+  void Function(Object error)? registrarFalloMarca,
+}) async {
+  switch (destino) {
+    case PlanDestinoInvitado(:final invitadoId):
+      await guardarInvitado(invitadoId);
+    case PlanDestinoCliente(:final clienteId):
+      await guardarCliente(clienteId);
+      try {
+        await marcarAtendidaCliente(clienteId);
+      } catch (e) {
+        if (registrarFalloMarca != null) {
+          registrarFalloMarca(e);
+        } else {
+          AppLog.error('plan_nutricional', 'marcar_atendida_fallo',
+              d: '$e');
+        }
+      }
+  }
+}
 
 /// A3: interpretación sellada de la respuesta de
 /// `obtener_plan_invitado` ({existe, objetivo, detalle,
@@ -383,29 +425,40 @@ class _EditorPlanNutricionalState
     }
     setState(() => _guardando = true);
     try {
-      if (widget.destino case PlanDestinoInvitado(:final invitadoId)) {
-        // RPC gemela del carril de servidor: al guardar, la
-        // solicitud pendiente del invitado queda atendida en
-        // el servidor (no hay paso extra en la app). El
-        // destino sellado hace imposible que este guardado
-        // caiga en la tabla de clientes.
-        await Supabase.instance.client
-            .rpc('guardar_plan_invitado',
-                params: paramsGuardarPlanInvitado(
-                  invitadoId: invitadoId,
-                  objetivo: _ctrlObjetivo.text,
-                  contenido: texto,
-                ))
-            .timeout(const Duration(seconds: 12));
-      } else {
-        await Supabase.instance.client
-            .rpc('guardar_plan_nutricional', params: {
-              'p_cliente_id': _clienteId,
-              'p_contenido': texto,
-            })
-            // 1.24 Bloque 4: timeout de escritura (12 s).
-            .timeout(const Duration(seconds: 12));
-      }
+      // 1.43 PLAN-CIERRE: la orquestación sellada decide la
+      // vía. Invitado: solo su RPC gemela (al guardar, la
+      // solicitud pendiente del invitado queda atendida en
+      // el servidor; no hay paso extra en la app y el
+      // destino sellado hace imposible que este guardado
+      // caiga en la tabla de clientes). Cliente: su RPC de
+      // siempre y, tras el éxito, la marca best-effort de
+      // su(s) solicitud(es) — su fallo jamás entra en este
+      // catch ni se muestra: el plan ya quedó guardado.
+      await ejecutarGuardadoPlan(
+        destino: widget.destino,
+        guardarInvitado: (invitadoId) async {
+          await Supabase.instance.client
+              .rpc('guardar_plan_invitado',
+                  params: paramsGuardarPlanInvitado(
+                    invitadoId: invitadoId,
+                    objetivo: _ctrlObjetivo.text,
+                    contenido: texto,
+                  ))
+              .timeout(const Duration(seconds: 12));
+        },
+        guardarCliente: (clienteId) async {
+          await Supabase.instance.client
+              .rpc('guardar_plan_nutricional', params: {
+                'p_cliente_id': clienteId,
+                'p_contenido': texto,
+              })
+              // 1.24 Bloque 4: timeout de escritura (12 s).
+              .timeout(const Duration(seconds: 12));
+        },
+        marcarAtendidaCliente: (clienteId) =>
+            PlanesSolicitudesService()
+                .intentarMarcarAtendidaCliente(clienteId),
+      );
       if (mounted) {
         // 136-960: lo recién guardado ES la base — el
         // pop de salida no debe pedir confirmación.
