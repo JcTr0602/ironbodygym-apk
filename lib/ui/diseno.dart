@@ -644,6 +644,15 @@ class AppColores {
   /// recibirá el cliente (venta y detalle de suplemento).
   static const comprobanteFondo = Color(0xFFE7F6EC);
 
+  /// Texto de la vista previa del comprobante sobre
+  /// [comprobanteFondo]: oscuro FIJO (gris azulado tipo
+  /// WhatsApp), jamás el color del tema. La vista previa
+  /// simula el papel que recibe el cliente; sin este token
+  /// el Text heredaba el color del tema y en modo oscuro
+  /// salía blanco sobre el fondo claro — ilegible (campo
+  /// de Jc, 2026-12-03: solo se veían los emojis).
+  static const comprobanteTexto = Color(0xFF111B21);
+
   /// Bloque «por revisar» del Panel: superficie cálida propia
   /// con su par claro/oscuro (distinta de alertaSuperficie).
   static const avisoPanelFondoClaro = Color(0xFFFFF6E5);

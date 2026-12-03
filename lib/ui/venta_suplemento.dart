@@ -734,7 +734,15 @@ class _VentaSuplementoScreenState
                 color: AppColores.comprobanteFondo,
                 borderRadius: BorderRadius.circular(AppRadio.md),
               ),
-              child: Text(c.texto.replaceAll('*', '')),
+              child: Text(
+                c.texto.replaceAll('*', ''),
+                // Color FIJO del comprobante: sobre el fondo
+                // claro de la vista previa el texto heredado
+                // del tema salía blanco en modo oscuro
+                // (ilegible, campo 2026-12-03).
+                style: AppTexto.cuerpo
+                    .copyWith(color: AppColores.comprobanteTexto),
+              ),
             ),
             if (difiere) ...[
               const SizedBox(height: 12),
