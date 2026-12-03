@@ -719,7 +719,7 @@ class DockMostrador extends StatelessWidget {
                   },
             child: Padding(
               padding: const EdgeInsets.symmetric(
-                  vertical: AppEspacio.sm, horizontal: AppEspacio.xs),
+                  vertical: AppEspacio.sm, horizontal: 1),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -778,27 +778,37 @@ class DockMostrador extends StatelessWidget {
       color: Theme.of(context).colorScheme.surface,
       elevation: 2,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(AppEspacio.sm, AppEspacio.sm,
-            AppEspacio.sm, AppEspacio.sm),
+        padding: const EdgeInsets.fromLTRB(
+            1, AppEspacio.sm, 1, AppEspacio.sm),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1.37 (HOME-D8): flex por largo de etiqueta
-            // cuando van las 7 del dueño; con las 4 del
-            // entrenador el reparto sigue siendo parejo.
-            // 1.41 (recogida siempre visible): la 7ª
-            // acción obliga a re-derivar los flex desde
-            // el largo real de cada etiqueta (Barlow
-            // 12/w700, medido): Gasto 4→5 y Recogida 7.
-            // A 360 dp las 7 no caben a escala 1 (310,7
-            // dp de texto contra 264 dp de presupuesto)
-            // y la red FittedBox encoge — la peor
-            // etiqueta (Suplemento) queda a ≈0,81; a
-            // 390 dp ≈0,90 y a 412 dp (el teléfono de
-            // Jc) ≈0,96. Ver el cazador recogida_dock.
+            // 1.43 (YUNQUE 1.42 · E-02): el Dock del dueño
+            // cumple el suelo táctil de la casa — cada una
+            // de las 7 acciones ≥48 dp de ANCHO. El reparto
+            // anterior por largo de etiqueta (total 41)
+            // dejaba a 360 dp Pase ≈31 y Cobrar/Gasto ≈39.
+            // Opciones medidas (Barlow 12/w700 real: las 7
+            // etiquetas suman 310,7 dp; «Suplemento» 67,4):
+            // flex igualado a secas daba 45,7 dp por acción
+            // con el espaciado viejo (fallaba) y hundía la
+            // escala de «Suplemento» a ≈0,66; dos filas
+            // pasaban pero duplicaban el alto (≈54→≈116);
+            // la fila desplazable escondía acciones.
+            // Aplicado: UNA fila, flex casi parejo (83 por
+            // acción y 102 para «Suplemento», la única que
+            // necesita más para no encogerse), huecos de
+            // 1 dp, margen horizontal exterior de 1 dp y
+            // acolchado interior horizontal de 1 dp.
+            // Presupuesto a 360: 360 − 2 − 6 = 352 →
+            // 48,7 dp por acción (Suplemento 59,8; su
+            // escala ≈0,86) y a 412: 55,9 (Suplemento
+            // 68,7; escala ≈0,99). Con las 4 del
+            // entrenador el reparto sigue parejo.
+            // Cazadores: yunque143_e02_dock + recogida_dock.
             accion('dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
-                esCobrar: true, flex: esDueno ? 5 : 1),
-            const SizedBox(width: AppEspacio.xs),
+                esCobrar: true, flex: esDueno ? 83 : 1),
+            const SizedBox(width: 1),
             // 1.41 (recogida siempre visible): la puerta
             // «Recogida» junto a Cobrar, solo del dueño.
             // NO vive en la banda EL DINERO: la banda no
@@ -808,29 +818,29 @@ class DockMostrador extends StatelessWidget {
             if (esDueno && onRecogida != null) ...[
               accion('dock-recogida', Icons.handshake_rounded,
                   'Recogida', onRecogida,
-                  flex: 7),
-              const SizedBox(width: AppEspacio.xs),
+                  flex: 83),
+              const SizedBox(width: 1),
             ],
             accion('dock-servicio', Icons.science_rounded, 'Servicio',
                 onServicio,
-                flex: esDueno ? 6 : 1),
-            const SizedBox(width: AppEspacio.xs),
+                flex: esDueno ? 83 : 1),
+            const SizedBox(width: 1),
             accion('dock-pase', Icons.today_rounded, 'Pase', onPase,
-                flex: esDueno ? 4 : 1),
-            const SizedBox(width: AppEspacio.xs),
+                flex: esDueno ? 83 : 1),
+            const SizedBox(width: 1),
             accion('dock-inscribir', Icons.person_add_rounded, 'Inscribir',
                 onInscribir,
-                flex: esDueno ? 6 : 1),
+                flex: esDueno ? 83 : 1),
             if (esDueno && onSuplemento != null) ...[
-              const SizedBox(width: AppEspacio.xs),
+              const SizedBox(width: 1),
               accion('dock-suplemento', Icons.medication_rounded,
                   'Suplemento', onSuplemento,
-                  flex: 8),
+                  flex: 102),
             ],
             if (esDueno && onGasto != null) ...[
-              const SizedBox(width: AppEspacio.xs),
+              const SizedBox(width: 1),
               accion('dock-gasto', Icons.money_off_rounded, 'Gasto', onGasto,
-                  flex: 5),
+                  flex: 83),
             ],
           ],
         ),
