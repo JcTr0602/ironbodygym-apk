@@ -11524,10 +11524,17 @@ class LocalDb {
     return (tabla: cual, wm: cual == null ? 0 : m);
   }
 
-  Future<Map<String, dynamic>> getAjustes({DatabaseExecutor? txn}) async {
+  Future<Map<String, dynamic>> getAjustes(
+      {DatabaseExecutor? txn, bool fresco = false}) async {
     // Caché 3ª-O4: solo fuera de transacción (ver [_ajustesCache])
     // y solo dentro de su TTL (ver [_ajustesCacheReloj]).
-    if (txn == null &&
+    // 1.43 (YUNQUE 1.42 · D-03): [fresco] salta la caché y lee
+    // de la BD — para lectores de DINERO (la tarifa de nómina)
+    // que no pueden servirse de una copia de hasta 60 s que el
+    // isolate de sync ya dejó vieja. La lectura fresca además
+    // re-sella la caché con lo leído.
+    if (!fresco &&
+        txn == null &&
         _ajustesCache != null &&
         _ajustesCacheReloj.elapsed < _ttlAjustesCache) {
       return Map<String, dynamic>.from(_ajustesCache!);

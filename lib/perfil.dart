@@ -737,8 +737,14 @@ class PerfilService {
   /// que aún no sincronizó (o cuya edición local aún no viajó).
   Future<int> getPagoEntrenador() async {
     // 1. Ajustes sincronizados: la fuente única (meta del servidor).
+    // 1.43 (YUNQUE 1.42 · D-03): lectura FRESCA, sin la caché
+    // de ajustes de 60 s — tras una sync con tarifa nueva, la
+    // foto de nómina no puede salir con la vieja por una copia
+    // en memoria que el isolate de sync no invalida. La guarda
+    // Y-3 de abajo no cambia: la edición local pendiente del
+    // dueño sigue mandando sobre el ajuste fresco.
     try {
-      final aj = await LocalDb.instance.getAjustes();
+      final aj = await LocalDb.instance.getAjustes(fresco: true);
       final v = aj['pago_entrenador_por_cliente'];
       final n = v is num ? v.toInt() : int.tryParse('$v');
       if (n != null && n > 0) {
