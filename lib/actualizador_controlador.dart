@@ -248,6 +248,19 @@ class ActualizadorControlador {
       await almacen.guardarEstado(pausado);
       return almacen.reconciliar(pausado);
     }
+    // Yunque 1.43 (A-06): la misma muerte a mitad de
+    // VERIFICAR (una excepción de E/S dentro de la
+    // verificación, no un veredicto de fallo) dejaba la
+    // fase en `verificando` para siempre — la pantalla
+    // pintaba «Comprobando…» sin ningún botón y sin
+    // transición de salida. Sin operación activa,
+    // `verificando` también es una pasada muerta: queda
+    // pausada con sus bytes y la reanudación re-verifica.
+    if (estado.fase == FaseDescarga.verificando) {
+      final pausado = estado.copyWith(fase: FaseDescarga.pausada);
+      await almacen.guardarEstado(pausado);
+      return almacen.reconciliar(pausado);
+    }
     return almacen.reconciliar(estado);
   }
 
@@ -591,8 +604,22 @@ class ActualizadorControlador {
 
     // El parche está entero en disco: su huella manda
     // (§2.6.2). En streaming, como todo lo de la casa.
-    final digest =
-        await sha256.bind(almacen.parcheParcial.openRead()).first;
+    // Yunque 1.43 (A-03): si el proceso murió tras
+    // promover el parche y antes de persistir
+    // `parcheListo`, la reconciliación adopta el tamaño
+    // del COMPLETO como descargado y el `.part` ya no
+    // existe: la huella se lee del archivo que haya
+    // (leer el `.part` ausente lanzaba y cada reintento
+    // repetía la excepción, sin salida a la completa),
+    // y la promoción no se repite (borraría el bueno).
+    final sobreCompleto = !await almacen.parcheParcial.exists() &&
+        await almacen.parcheCompleto.exists();
+    final digest = await sha256
+        .bind((sobreCompleto
+                ? almacen.parcheCompleto
+                : almacen.parcheParcial)
+            .openRead())
+        .first;
     if (digest.toString() != p.sha256.toLowerCase()) {
       return _trasDescarteParche(
         almacen: almacen,
@@ -601,7 +628,7 @@ class ActualizadorControlador {
         motivo: MotivoDelta.shaParche,
       );
     }
-    await almacen.promoverParcheACompleto();
+    if (!sobreCompleto) await almacen.promoverParcheACompleto();
     final listo = vigente.copyWith(
       fase: FaseDescarga.parcheListo,
       parcheDownloadedBytes: p.tamanoBytes,
@@ -753,6 +780,13 @@ class ActualizadorControlador {
         ultimoAvance = DateTime.now();
       } else if (DateTime.now().difference(ultimoAvance) >=
           cotaEstancamientoAplicacion) {
+        // Yunque 1.43 (A-04): antes de descartar, se
+        // CANCELA la aplicación nativa — sin esto el
+        // servicio seguía escribiendo el reconstruido
+        // borrado, con su wakelock, en competencia con
+        // la descarga completa que arranca tras el
+        // descarte.
+        await delta.cancelarAplicacion();
         return _trasDescarteParche(
           almacen: almacen,
           estado: estado,
@@ -1030,6 +1064,17 @@ class ActualizadorControlador {
         remoto == EstadoReleaseRemoto.borrador) {
       await almacen.descartar();
       return ResultadoInstalacion.revocada;
+    }
+    // Yunque 1.43 (A-01): tampoco se instala si el
+    // estado vivo NO se pudo confirmar (`desconocido`:
+    // el manifiesto fresco ya no ofrece esta release —
+    // la forma natural de retirarla — o no hubo
+    // respuesta). Fail-closed SIN descartar: lo
+    // descargado y verificado se conserva y, si la
+    // release sigue viva, el siguiente refresco lo
+    // confirma y el «Instalar» pasa.
+    if (remoto == EstadoReleaseRemoto.desconocido) {
+      return ResultadoInstalacion.error;
     }
     // 1.1 · P-36 (ADJ-YUNQUE-6): re-verificación BARATA
     // del APK definitivo al abrir el instalador. La

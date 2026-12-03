@@ -233,10 +233,16 @@ class FuenteActualizacionMixta implements FuenteActualizacion {
   @override
   Future<EstadoReleaseRemoto> estadoRemoto(String releaseId) async {
     final r = remota;
-    if (r != null) {
-      final vivo = await r.estadoRemoto(releaseId);
-      if (vivo != EstadoReleaseRemoto.desconocido) return vivo;
-    }
+    // Yunque 1.43 (A-01): habiendo remota, su veredicto
+    // manda TAMBIÉN cuando es `desconocido`. El respaldo
+    // al contenedor devolvía la foto VIEJA de la oferta
+    // tal como se descubrió («activa»), y con eso una
+    // release retirada dejando de ofrecerse se instalaba
+    // igual: la revocación no era fail-closed. El
+    // contenedor solo decide cuando no hay remota. El
+    // único consumidor de este método es la puerta de
+    // `instalar()` del controlador.
+    if (r != null) return r.estadoRemoto(releaseId);
     return simple.estadoRemoto(releaseId);
   }
 }

@@ -100,6 +100,13 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   EstadoDescarga? _estado;
   bool _cargando = true;
   bool _trabajando = false;
+
+  /// Yunque 1.43 (A-08): «Cancelar» tocado con la red
+  /// muda — la cancelación se honra entre bloques o al
+  /// saltar el timeout de inactividad (hasta 45 s); sin
+  /// esta bandera la pantalla seguía diciendo
+  /// «Descargando…» sin respuesta visible al toque.
+  bool _cancelando = false;
   bool _wifiOnly = true;
   Timer? _sondeo;
 
@@ -165,7 +172,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       setState(() => _estado = estado);
     } finally {
       _sondeo?.cancel();
-      if (mounted) setState(() => _trabajando = false);
+      if (mounted) {
+        setState(() {
+          _trabajando = false;
+          _cancelando = false;
+        });
+      }
     }
     _evaluarLigera();
   }
@@ -526,12 +538,17 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         hijos.addAll([
           // P3: la etapa en palabras en AMBAS vías (la
           // completa tampoco quedaba muda de texto).
+          // A-08: con la cancelación pedida, la etapa lo
+          // dice («Cancelando…») aunque el motor tarde
+          // en honrarla con la red muda.
           Padding(
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
             child: Text(
-                esParche
-                    ? 'Descargando la actualización ligera…'
-                    : 'Descargando la actualización…',
+                _cancelando
+                    ? 'Cancelando…'
+                    : esParche
+                        ? 'Descargando la actualización ligera…'
+                        : 'Descargando la actualización…',
                 style: AppTexto.cuerpo.copyWith(
                     color: AppColores.textoSecundario(context))),
           ),
@@ -553,7 +570,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           // corta la pasada y vuelve a la oferta con el
           // parcial a salvo.
           OutlinedButton.icon(
-            onPressed: () => _c.cancelarDescarga(),
+            onPressed: _cancelando
+                ? null
+                : () {
+                    setState(() => _cancelando = true);
+                    _c.cancelarDescarga();
+                  },
             icon: const Icon(Icons.close_rounded),
             label: const Text('Cancelar'),
           ),

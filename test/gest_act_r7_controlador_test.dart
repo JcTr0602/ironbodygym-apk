@@ -151,6 +151,9 @@ void main() {
     expect(lista?.fase, FaseDescarga.lista);
     expect(lista?.downloadedBytes, bytesApk.length);
 
+    // Yunque 1.43 (A-01): instalar exige el estado vivo
+    // CONFIRMADO; el doble declara la release activa.
+    fuente.remoto = EstadoReleaseRemoto.activa;
     final r = await c.instalar();
     expect(r, ResultadoInstalacion.instaladorAbierto);
     expect(puente.instaladas, hasLength(1));
@@ -183,6 +186,9 @@ void main() {
     await raf.setPosition(10);
     await raf.writeByte(0xAB);
     await raf.close();
+    // A-01: con el estado vivo confirmado, la negativa
+    // viene de la re-verificación (P-36), no de la puerta.
+    fuente.remoto = EstadoReleaseRemoto.activa;
     final r = await c.instalar();
     expect(r, ResultadoInstalacion.error);
     expect(puente.instaladas, isEmpty,
@@ -216,6 +222,9 @@ void main() {
   test('sin permiso de instalar: sinPermiso y no abre nada', () async {
     final c = controlador();
     await descargarHastaLista(c);
+    // A-01: estado vivo confirmado, para que la negativa
+    // sea la del permiso y no la de la puerta remota.
+    fuente.remoto = EstadoReleaseRemoto.activa;
     puente.permiso = false;
     expect(await c.instalar(), ResultadoInstalacion.sinPermiso);
     expect(puente.instaladas, isEmpty);

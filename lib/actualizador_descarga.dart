@@ -362,9 +362,15 @@ class DescargadorActualizacion {
     _enCurso = true;
     _pausaPedida = false;
     _cancelacionPedida = false;
-    var vigente = await reconciliar(estado);
-    final tramo = construirTramo(vigente);
+    // Yunque 1.43 (A-02): la reconciliación inicial va
+    // DENTRO del try — si la E/S de reconciliar lanza
+    // (fallo transitorio de disco), el candado se libera
+    // igual; fuera, `_enCurso` quedaba puesto para
+    // siempre y toda pasada posterior moría en
+    // `ya_en_curso` hasta reiniciar la app.
     try {
+      var vigente = await reconciliar(estado);
+      final tramo = construirTramo(vigente);
       return await _pasada(
         almacen: almacen,
         estado: vigente,
