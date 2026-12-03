@@ -2211,7 +2211,18 @@ class InvitadosService {
       // esta pasada; la siguiente sync reintenta.
       return;
     }
-    final deriva = derivaInfoPublica(locales: locales, publicos: publicos);
+    // 1.43 (C-3b): la deriva se calcula TAMBIÉN contra las
+    // marcas pendientes durables: una marca vieja que ya no
+    // refleja el ajuste local se sobrescribe en este pase,
+    // antes de la republicación, en vez de salir una vez.
+    var pendientes = const <String, String>{};
+    try {
+      pendientes = await LocalDb.instance.infoPublicaPendientes();
+    } catch (_) {
+      // Sin lectura de marcas, la deriva clásica sigue.
+    }
+    final deriva = derivaInfoPublica(
+        locales: locales, publicos: publicos, pendientes: pendientes);
     for (final e in deriva.entries) {
       await LocalDb.instance
           .marcarInfoPublicaPendiente(e.key, e.value);
@@ -2570,13 +2581,31 @@ Map<String, String> ajustesComoInfoPublica(
 /// Las parejas de [locales] cuyo valor público actual difiere
 /// (o no existe en [publicos]): son las que la reconciliación
 /// debe (re)marcar con el valor local. Función PURA.
+///
+/// 1.43 (YUNQUE 1.42 · C-3b): la deriva mira TAMBIÉN las
+/// marcas pendientes durables ([pendientes]). Una marca con
+/// un valor VIEJO (encolada por una app anterior) sobrevivía
+/// a la reconciliación cuando el valor público ya igualaba
+/// al local — sin deriva no había re-marca que la
+/// sobrescribiera — y se republicaba UNA vez, dejando el
+/// servidor en el valor viejo hasta la sync siguiente
+/// (oscilación de un ciclo). Si la marca difiere del ajuste
+/// local, hay deriva: la re-marca (INSERT OR REPLACE) la
+/// sobrescribe antes de republicar en el mismo pase. Una
+/// marca de una clave SIN ajuste local no se toca: sin
+/// verdad local que imponer (regla Y-1), es un guardado
+/// deliberado en vuelo.
 Map<String, String> derivaInfoPublica({
   required Map<String, String> locales,
   required Map<String, String> publicos,
+  Map<String, String> pendientes = const {},
 }) {
   return {
     for (final e in locales.entries)
-      if (publicos[e.key] != e.value) e.key: e.value,
+      if (publicos[e.key] != e.value ||
+          (pendientes.containsKey(e.key) &&
+              pendientes[e.key] != e.value))
+        e.key: e.value,
   };
 }
 
