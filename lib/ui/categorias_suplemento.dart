@@ -463,8 +463,6 @@ class _CategoriasSuplementoScreenState
                                         toggled: activa,
                                         child: Switch(
                                           value: activa,
-                                          activeThumbColor:
-                                              AppColores.naranja,
                                           onChanged: (v) =>
                                               _cambiarActiva(
                                                   c, v),

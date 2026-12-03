@@ -1270,7 +1270,6 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                 ),
                 SwitchListTile(
                   value: _ventaPlusActiva,
-                  activeThumbColor: AppColores.naranja,
                   title: const Text('Venta del App Plus',
                       style: AppTexto.cuerpo),
                   subtitle: const Text(
@@ -1282,7 +1281,6 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                 ),
                 SwitchListTile(
                   value: _ventaPlusTransferencia,
-                  activeThumbColor: AppColores.naranja,
                   title: const Text('Pago por transferencia',
                       style: AppTexto.cuerpo),
                   subtitle: const Text(
@@ -1300,7 +1298,6 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
                 // interruptor de Administración es del dueño.
                 SwitchListTile(
                   value: _ventaPlusCripto,
-                  activeThumbColor: AppColores.naranja,
                   title: const Text('Pago con cripto',
                       style: AppTexto.cuerpo),
                   subtitle: const Text(

@@ -1090,7 +1090,6 @@ class _VentaSuplementoScreenState
             const SizedBox(height: AppEspacio.sm),
             SwitchListTile(
               value: _esFiado,
-              activeThumbColor: AppColores.naranja,
               title: const Text('Vender a fiado',
                   style: AppTexto.cuerpo),
               subtitle: const Text(

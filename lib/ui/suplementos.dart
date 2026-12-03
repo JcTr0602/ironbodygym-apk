@@ -1227,7 +1227,12 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
             ),
             Switch(
               value: _promoActiva,
-              activeThumbColor: AppColores.naranja,
+              // SIN color de pulgar propio — manda el
+              // switchTheme (pulgar BLANCO sobre la pista
+              // naranja). El override naranja que llevaba
+              // fundía el pulgar con la pista y el
+              // interruptor se veía como una pastilla
+              // sólida sin botón (campo de Jc, 2026-12-03).
               // v1.2.1: solo el dueño la activa/desactiva.
               onChanged: _esDueno ? _togglePromo : null,
             ),
@@ -3310,7 +3315,6 @@ class _EditarSuplementoScreenState
                 const SizedBox(height: AppEspacio.sm),
                 SwitchListTile(
                   value: _activo,
-                  activeThumbColor: AppColores.naranja,
                   title: const Text('Activo en catálogo',
                       style: AppTexto.cuerpo),
                   onChanged: (v) => setState(() => _activo = v),
