@@ -1,0 +1,1162 @@
+// lib/actualizador_controlador.dart (Gestion)
+// PORTE 1.43 (espec de adaptacion del actualizador delta):
+// el controlador del receptor, trasplantado del de
+// Clientes 1.3 con las adaptaciones adjudicadas:
+//
+// - SIN guarda de entreno (adaptacion 3): Gestion no
+//   tiene sesion larga equivalente y no se inventa una
+//   guarda de turno; instalar es accion explicita del
+//   staff. `instalar()` no difiere por ninguna sonda.
+// - SIN modo invitado ni Novedades de Clientes: la
+//   fuente es la staff de `actualizador_fuente.dart`
+//   (adaptaciones 1 y 2) y la oferta no trae `notes`
+//   (adaptacion 8).
+// - El resto es el contrato de Clientes intacto:
+//   revocacion que manda, re-chequeo remoto antes de
+//   instalar, instalacion observada, puerta de espacio,
+//   decision de via con pre-validacion (tamano + SHA-256
+//   del APK instalado), archivos por tramo, caida a
+//   completa solo en Wi-Fi y oferta pausada con el
+//   tamano real en datos, candado anti-bucle por SHA de
+//   parche, `descartarOtras`/`descartarTodas` (N-07) y
+//   el gestor de sesion UNICO por proceso al final del
+//   archivo (N-02).
+import 'dart:async';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import 'actualizacion_app.dart';
+import 'actualizador_descarga.dart';
+import 'actualizador_estado.dart';
+import 'actualizador_fuente.dart';
+import 'actualizador_nativo.dart';
+import 'actualizador_telemetria.dart';
+import 'actualizador_verificacion.dart';
+import 'push_staff.dart';
+import 'version_app.dart';
+
+/// Las fuentes de la oferta (interfaz, contenedor,
+/// remota staff y mixta reducida) viven en
+/// `actualizador_fuente.dart` (pieza D5 de la espec):
+/// este controlador solo las recibe por constructor.
+
+enum ResultadoInstalacion {
+  instaladorAbierto,
+  revocada,
+  sinPermiso,
+  noLista,
+  error,
+}
+
+/// Marcadores persistidos en `ultimo_error` cuando la
+/// vía ligera se descarta y la completa queda esperando
+/// (la pantalla los traduce a los textos de §3; el de
+/// datos lleva la pregunta con el tamaño real).
+abstract final class MarcaCaida {
+  /// Caída con Wi-Fi: la completa arrancó sola; el
+  /// marcador informa en la pantalla mientras tanto.
+  static const wifi = 'ligera_fallo_wifi';
+
+  /// Caída sin Wi-Fi: la completa NO arrancó; espera el
+  /// toque del cliente (DECISIÓN JC de la adjudicación).
+  static const datos = 'ligera_fallo_datos';
+}
+
+class ActualizadorControlador {
+  ActualizadorControlador({
+    required this.fuente,
+    required this.puente,
+    required this.telemetria,
+    this.puenteDelta,
+    this.cotaEstancamientoAplicacion = const Duration(seconds: 60),
+    Future<Directory> Function()? raiz,
+    DescargadorActualizacion Function()? crearDescargador,
+  })  : _raiz = raiz ?? ActualizacionesRaiz.raiz,
+        _crearDescargador = crearDescargador ??
+            (() => DescargadorActualizacion(
+                  cliente: http.Client(),
+                  sondaWifi: ActualizadorNativo.instancia.sondaWifi,
+                  // P-37: la sonda de espacio del
+                  // reinicio por 200 sale del mismo
+                  // puente nativo.
+                  sondaEspacioLibreBytes: (ruta) =>
+                      ActualizadorNativo.instancia
+                          .espacioLibreBytes(ruta),
+                ));
+
+  final FuenteActualizacion fuente;
+  final PuenteActualizador puente;
+
+  /// P4 (corrección del actualizador): si el
+  /// porcentaje de aplicación del parche no avanza
+  /// durante este tiempo seguido, la aplicación se
+  /// declara ESTANCADA y sale por el error del
+  /// aplicador (con su salida a la completa), en vez
+  /// de colgar para siempre con el servicio «vivo»
+  /// reportando siempre el mismo %.
+  final Duration cotaEstancamientoAplicacion;
+
+  /// DELTA: el puente de la vía ligera. Sin él, la vía
+  /// ligera no se ofrece (la decisión lo registra como
+  /// `no_legible` y todo sigue por la completa).
+  final PuenteDelta? puenteDelta;
+
+  final TelemetriaActualizacion telemetria;
+
+  final Future<Directory> Function() _raiz;
+  final DescargadorActualizacion Function() _crearDescargador;
+
+  /// Margen de espacio sobre lo que falta por bajar.
+  static const int margenEspacioBytes = 256 * 1024 * 1024;
+
+  /// Guarda local de cordura de la vía ligera (§2.2.3):
+  /// el parche no puede pasar del 75 % del APK (el
+  /// servidor ya cortó en 70 %; esto es el cinturón).
+  static bool parcheDentroDeUmbral(ParcheOferta parche, int tamanoApk) =>
+      parche.tamanoBytes * 4 <= tamanoApk * 3;
+
+  DescargadorActualizacion? _descargador;
+  OfertaActualizacion? _oferta;
+
+  /// N-02: la operación en curso de ESTE proceso (una
+  /// descarga o una aplicación), identificada por un
+  /// runId creciente. Mientras exista, ninguna
+  /// reconciliación trata una fase como huérfana: la
+  /// pasada viva es la dueña del estado.
+  int _runContador = 0;
+  int? _runActivo;
+
+  bool get operacionActiva => _runActivo != null;
+
+  /// El progreso (0–100) de la aplicación del parche en
+  /// curso, para que la pantalla lo pinte sondeando —
+  /// el mismo patrón con el que sondea la descarga.
+  double? progresoAplicacionEnCurso;
+
+  bool _cancelacionAplicacionPedida = false;
+
+  /// La oferta con la que trabaja el controlador (la
+  /// última vista en refrescar/descargar).
+  OfertaActualizacion? get oferta => _oferta;
+
+  /// El descargador es UNA instancia por controlador
+  /// (N-02): su candado en memoria es lo que impide dos
+  /// pasadas simultáneas sobre el mismo estado aunque
+  /// la pantalla salga y vuelva.
+  DescargadorActualizacion get _motor =>
+      _descargador ??= _crearDescargador();
+
+  Future<int> versionCodeInstalado() async {
+    final info = await puente.infoInstalada();
+    if (info?.versionCode != null) return info!.versionCode;
+    final texto = await VersionApp.leer();
+    final mas = texto.lastIndexOf('+');
+    if (mas >= 0) return int.tryParse(texto.substring(mas + 1)) ?? 0;
+    return 0;
+  }
+
+  Future<AlmacenActualizacion> _almacenDe(
+      OfertaActualizacion oferta) async {
+    final raiz = await _raiz();
+    return ActualizacionesRaiz.almacenEn(raiz, oferta.releaseId);
+  }
+
+  /// Refresca el estado: lee la oferta vigente, aplica
+  /// revocación y detección de instalación observada, y
+  /// devuelve el estado persistido reconciliado (o null
+  /// si no hay oferta ni nada en disco).
+  ///
+  /// N-02: con una operación activa en este proceso, el
+  /// refresco devuelve el estado TAL CUAL está
+  /// persistido — reconciliar recortaría el parcial
+  /// bajo los pies de la pasada viva.
+  Future<EstadoDescarga?> refrescar() async {
+    final oferta = await fuente.ofertaVigente();
+    _oferta = oferta;
+    if (oferta == null) return null;
+    final almacen = await _almacenDe(oferta);
+    var estado = await almacen.leerEstado();
+    if (operacionActiva) return estado;
+    if (estado != null && !estado.coincideCon(oferta)) {
+      await almacen.descartar();
+      estado = null;
+    }
+    // Instalación observada: la app ya corre la release
+    // (o una superior) — la carpeta sobra y la banda
+    // VER deja de avisar porque el veredicto se cierra
+    // en el servidor al subir el app_version.
+    final instalado = await versionCodeInstalado();
+    if (instalado >= oferta.versionCode) {
+      if (estado != null) {
+        await telemetria.registrar(
+          EventoActualizacion.instalacionObservada,
+          releaseId: oferta.releaseId,
+          versionOrigen: estado.versionCode,
+          versionDestino: instalado,
+        );
+      }
+      // N-07: lo instalado ya alcanza la oferta — no se
+      // conserva NINGUNA carpeta en disco.
+      final raiz = await _raiz();
+      await ActualizacionesRaiz.descartarTodas(raiz);
+      return null;
+    }
+    if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
+        oferta.estadoRelease == EstadoReleaseRemoto.borrador) {
+      if (estado != null) {
+        final revocado = estado.copyWith(fase: FaseDescarga.revocada);
+        await almacen.guardarEstado(revocado);
+        return revocado;
+      }
+      return EstadoDescarga.deOferta(oferta)
+          .copyWith(fase: FaseDescarga.revocada);
+    }
+    // N-07: con oferta aplicable, las carpetas de las
+    // releases superadas se descartan AQUÍ (la fuga de
+    // ~130 MB por release queda cerrada).
+    final raiz = await _raiz();
+    await ActualizacionesRaiz.descartarOtras(raiz, oferta.releaseId);
+    if (estado == null) {
+      await telemetria.registrar(
+        EventoActualizacion.ofrecida,
+        releaseId: oferta.releaseId,
+        versionOrigen: instalado,
+        versionDestino: oferta.versionCode,
+        bytes: oferta.tamanoBytes,
+      );
+      return EstadoDescarga.deOferta(oferta);
+    }
+    // DELTA (N-04): el tramo parche se reconcilia con su
+    // propia identidad — un cambio del bloque parche
+    // limpia SOLO el tramo; con la fase en `lista`, el
+    // bloque parche ni se mira (lo verificado manda).
+    if (estado.fase != FaseDescarga.lista) {
+      estado = await _reconciliarTramoParche(almacen, estado, oferta);
+    }
+    // DELTA (N-06): muerte a mitad de APLICAR — la
+    // reconciliación de la máquina de estados del tramo.
+    if (estado.fase == FaseDescarga.aplicando) {
+      return _reconciliarAplicando(almacen, estado, oferta);
+    }
+    // Una fase `descargando` persistida sin operación
+    // activa es una pasada muerta (el proceso murió o la
+    // pantalla se fue): queda pausada, con su progreso.
+    if (estado.fase == FaseDescarga.descargando) {
+      final pausado = estado.copyWith(fase: FaseDescarga.pausada);
+      await almacen.guardarEstado(pausado);
+      return almacen.reconciliar(pausado);
+    }
+    return almacen.reconciliar(estado);
+  }
+
+  /// DELTA: si el tramo del estado ya no describe al
+  /// parche de la oferta (o la oferta ya no trae
+  /// parche), se limpia SOLO el tramo y su contador; el
+  /// resto del estado — incluido el parcial de la vía
+  /// completa — queda intacto.
+  Future<EstadoDescarga> _reconciliarTramoParche(
+    AlmacenActualizacion almacen,
+    EstadoDescarga estado,
+    OfertaActualizacion oferta,
+  ) async {
+    final tieneTramo =
+        estado.parcheSha256 != null || estado.parcheDownloadedBytes > 0;
+    if (!tieneTramo) return estado;
+    if (estado.coincideConParche(oferta)) {
+      return almacen.reconciliarParche(estado);
+    }
+    await almacen.limpiarTramoParche();
+    final limpio = estado.sinTramoParche();
+    await almacen.guardarEstado(limpio);
+    return limpio;
+  }
+
+  /// DELTA (§2.5): la reconciliación tras morir el
+  /// proceso a mitad de aplicar. El reconstruido a
+  /// medias se borra; con 2+ intentos el parche se
+  /// descarta por su SHA y la completa queda ofrecida;
+  /// con 1 intento y el parche íntegro se vuelve a
+  /// `parcheListo` — y la aplicación SOLO se relanza
+  /// desde una acción visible de la pantalla.
+  Future<EstadoDescarga> _reconciliarAplicando(
+    AlmacenActualizacion almacen,
+    EstadoDescarga estado,
+    OfertaActualizacion oferta,
+  ) async {
+    try {
+      if (await almacen.reconstruido.exists()) {
+        await almacen.reconstruido.delete();
+      }
+    } catch (_) {}
+    if (estado.intentosAplicacion >= 2) {
+      final shaDescartado = estado.parcheSha256;
+      await almacen.limpiarTramoParche();
+      var tras = estado.copyWith(
+        fase: FaseDescarga.ofrecida,
+        via: ViaDescarga.completa,
+        limpiarError: true,
+      );
+      if (shaDescartado != null) {
+        tras = tras.copyWith(parcheDescartadoSha256: shaDescartado);
+      }
+      tras = tras.sinTramoParche();
+      await almacen.guardarEstado(tras);
+      await telemetria.registrar(
+        EventoActualizacion.parcheDescartado,
+        releaseId: oferta.releaseId,
+        via: 'parche',
+        motivoDescarteParche: MotivoDelta.interrumpida2x,
+      );
+      return tras;
+    }
+    // 1 intento (o 0, defensivo): el parche debe seguir
+    // íntegro para volver a parcheListo.
+    final intacto = await _parcheIntegro(almacen, estado);
+    if (intacto) {
+      final listo = estado.copyWith(fase: FaseDescarga.parcheListo);
+      await almacen.guardarEstado(listo);
+      return listo;
+    }
+    await almacen.limpiarTramoParche();
+    final ofrecida = estado
+        .sinTramoParche()
+        .copyWith(fase: FaseDescarga.ofrecida);
+    await almacen.guardarEstado(ofrecida);
+    return ofrecida;
+  }
+
+  /// ¿El archivo del parche en reposo existe y mide lo
+  /// que el estado declara? (La huella se comprobó al
+  /// completarse la descarga; aquí basta tamaño +
+  /// presencia para decidir la vuelta a `parcheListo`.)
+  Future<bool> _parcheIntegro(
+      AlmacenActualizacion almacen, EstadoDescarga estado) async {
+    try {
+      if (estado.parcheSizeBytes <= 0) return false;
+      if (!await almacen.parcheCompleto.exists()) return false;
+      return await almacen.parcheCompleto.length() ==
+          estado.parcheSizeBytes;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Descarga o reanuda la release de la oferta vigente.
+  /// Decide la vía (DELTA §2.2) salvo que la pantalla
+  /// fuerce la completa (la acción secundaria discreta).
+  /// Por la vía parche, al completarse la descarga se
+  /// comprueba la huella del parche y el estado queda en
+  /// `parcheListo`: aplicar es otra acción (§2.5).
+  /// Al completarse por la vía completa verifica el APK
+  /// entero y lo promueve a definitivo solo si la
+  /// verificación pasa.
+  Future<EstadoDescarga?> descargarOReanudar({
+    bool? wifiOnly,
+    bool forzarCompleta = false,
+  }) async {
+    if (operacionActiva) return estadoPersistido();
+    final run = ++_runContador;
+    _runActivo = run;
+    try {
+      return await _descargarOReanudar(wifiOnly: wifiOnly,
+          forzarCompleta: forzarCompleta);
+    } finally {
+      if (_runActivo == run) _runActivo = null;
+    }
+  }
+
+  Future<EstadoDescarga?> _descargarOReanudar({
+    bool? wifiOnly,
+    bool forzarCompleta = false,
+  }) async {
+    final oferta = await fuente.ofertaVigente() ?? _oferta;
+    if (oferta == null) return null;
+    _oferta = oferta;
+    if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
+        oferta.estadoRelease == EstadoReleaseRemoto.borrador) {
+      return refrescar();
+    }
+    final almacen = await _almacenDe(oferta);
+    // N-07: la limpieza de releases superadas también al
+    // arrancar una descarga con oferta aplicable.
+    final raiz = await _raiz();
+    await ActualizacionesRaiz.descartarOtras(raiz, oferta.releaseId);
+    var estado = await almacen.leerEstado();
+    if (estado != null && !estado.coincideCon(oferta)) {
+      await almacen.descartar();
+      estado = null;
+    }
+    estado ??= EstadoDescarga.deOferta(oferta);
+    if (wifiOnly != null && wifiOnly != estado.wifiOnly) {
+      estado = estado.copyWith(wifiOnly: wifiOnly);
+    }
+    if (estado.fase == FaseDescarga.lista) return estado;
+
+    // El tramo parche se reconcilia con su identidad
+    // antes de decidir (un bloque cambiado limpia solo
+    // el tramo, N-04).
+    estado = await _reconciliarTramoParche(almacen, estado, oferta);
+
+    // Reanudación directa: el parche ya bajó entero en
+    // una pasada anterior y espera su comprobación o su
+    // aplicación.
+    if (!forzarCompleta &&
+        estado.via == ViaDescarga.parche &&
+        estado.fase == FaseDescarga.parcheListo) {
+      return estado;
+    }
+
+    // ── Decisión de vía (§2.2) ────────────────────────
+    var viaParche = false;
+    if (!forzarCompleta) {
+      final decision = await _decidirVia(almacen, estado, oferta);
+      estado = decision.estado;
+      viaParche = decision.parche;
+    }
+
+    if (viaParche) {
+      return _descargarParche(almacen, estado, oferta);
+    }
+    return _descargarCompleta(almacen, estado, oferta);
+  }
+
+  /// La decisión de vía de §2.2, en orden: bloque válido,
+  /// origen == instalado, cordura de tamaño,
+  /// pre-validación de los BYTES del APK instalado y
+  /// puerta de espacio de la vía parche. Cualquier «no»
+  /// deja la vía completa, exactamente el flujo actual;
+  /// los motivos de dispositivo quedan persistidos para
+  /// que las superficies no prometan lo que este
+  /// teléfono no puede (§3, N-13).
+  Future<({EstadoDescarga estado, bool parche})> _decidirVia(
+    AlmacenActualizacion almacen,
+    EstadoDescarga estado,
+    OfertaActualizacion oferta,
+  ) async {
+    final p = oferta.parche;
+    if (p == null) return (estado: estado, parche: false);
+    // El candado es por parche concreto (corrección 15):
+    // solo bloquea si el SHA descartado es ESTE parche.
+    if (estado.parcheDescartadoSha256 != null &&
+        estado.parcheDescartadoSha256 == p.sha256) {
+      return (estado: estado, parche: false);
+    }
+    // Un motivo de dispositivo ya registrado para esta
+    // release no se reintenta en cada pasada.
+    if (estado.motivoNoLigera != null) {
+      return (estado: estado, parche: false);
+    }
+    if (!parcheDentroDeUmbral(p, oferta.tamanoBytes)) {
+      await telemetria.registrar(
+        EventoActualizacion.viaElegida,
+        releaseId: oferta.releaseId,
+        via: 'completa',
+        error: 'sobre_umbral',
+      );
+      return (estado: estado, parche: false);
+    }
+    final instalado = await versionCodeInstalado();
+    if (p.desdeVersionCode != instalado) {
+      return (estado: estado, parche: false);
+    }
+
+    // Pre-validación (§2.2.4): los bytes del APK propio
+    // ANTES de pedir un byte al servidor.
+    final motivo = await _prevalidarOrigen(p);
+    if (motivo != null) {
+      final marcado = estado.copyWith(motivoNoLigera: motivo);
+      await almacen.guardarEstado(marcado);
+      await telemetria.registrar(
+        EventoActualizacion.viaElegida,
+        releaseId: oferta.releaseId,
+        via: 'completa',
+        motivoDescarteParche: motivo,
+      );
+      return (estado: marcado, parche: false);
+    }
+
+    // Puerta de espacio de la vía parche (§2.5): lo que
+    // falta del parche + el APK destino entero (el
+    // scratch de reconstrucción) + el margen vigente.
+    final faltaParche = p.tamanoBytes - estado.parcheDownloadedBytes;
+    final libre = await puente.espacioLibreBytes(almacen.directorio.path);
+    if (libre != null &&
+        libre < faltaParche + oferta.tamanoBytes + margenEspacioBytes) {
+      await telemetria.registrar(
+        EventoActualizacion.viaElegida,
+        releaseId: oferta.releaseId,
+        via: 'completa',
+        error: 'sin_espacio_parche',
+      );
+      return (estado: estado, parche: false);
+    }
+
+    // Vía ligera: el tramo adopta la identidad del
+    // parche ofrecido (si el tramo ya era de este
+    // parche, su progreso se conserva).
+    var adoptado = estado.copyWith(
+      via: ViaDescarga.parche,
+      parcheSha256: p.sha256,
+      parcheSizeBytes: p.tamanoBytes,
+      parcheEtag: p.etag,
+    );
+    if (estado.parcheSha256 != p.sha256) {
+      adoptado = adoptado.copyWith(parcheDownloadedBytes: 0);
+    }
+    await almacen.guardarEstado(adoptado);
+    await telemetria.registrar(
+      EventoActualizacion.viaElegida,
+      releaseId: oferta.releaseId,
+      via: 'parche',
+      bytes: p.tamanoBytes,
+    );
+    return (estado: adoptado, parche: true);
+  }
+
+  /// La pre-validación del origen (§2.2.4): null si el
+  /// APK instalado ES el origen del parche; el motivo
+  /// del rechazo si no. Tamaño primero (<1 ms) y SHA-256
+  /// en streaming después (~1 s): si no casa, la vía
+  /// ligera se descarta SIN gastar red.
+  Future<String?> _prevalidarOrigen(ParcheOferta p) async {
+    final delta = puenteDelta;
+    if (delta == null) return MotivoDelta.noLegible;
+    final ruta = await delta.rutaApkInstalada();
+    if (ruta == null) return MotivoDelta.noLegible;
+    if (ruta.haySplits) return MotivoDelta.splits;
+    try {
+      final archivo = File(ruta.ruta);
+      if (await archivo.length() != p.desdeTamanoBytes) {
+        return MotivoDelta.shaOrigen;
+      }
+      final digest = await sha256.bind(archivo.openRead()).first;
+      if (digest.toString() != p.desdeSha256.toLowerCase()) {
+        return MotivoDelta.shaOrigen;
+      }
+    } catch (_) {
+      return MotivoDelta.noLegible;
+    }
+    return null;
+  }
+
+  /// La pasada del tramo parche: descarga por el motor
+  /// parametrizado y, al completarse, comprobación de
+  /// la huella del parche. Si la huella no casa: se
+  /// borra el parche, descarte por SHA y caída (§2.7).
+  Future<EstadoDescarga?> _descargarParche(
+    AlmacenActualizacion almacen,
+    EstadoDescarga estado,
+    OfertaActualizacion oferta,
+  ) async {
+    final p = oferta.parche!;
+    var vigente = await almacen.reconciliarParche(estado);
+
+    if (vigente.parcheDownloadedBytes < p.tamanoBytes) {
+      final reanudada = vigente.parcheDownloadedBytes > 0;
+      await telemetria.registrar(
+        reanudada
+            ? EventoActualizacion.descargaReanudada
+            : EventoActualizacion.descargaIniciada,
+        releaseId: oferta.releaseId,
+        versionDestino: oferta.versionCode,
+        bytes: vigente.parcheDownloadedBytes,
+        red: await puente.tipoRed(),
+        via: 'parche',
+      );
+      final resultado = await _motor.descargarParche(
+        almacen: almacen,
+        estado: vigente,
+        oferta: oferta,
+        renovarUrl: fuente.renovarUrl,
+        bytesDestinoScratch: oferta.tamanoBytes,
+        margenEspacioBytes: margenEspacioBytes,
+      );
+      vigente = await almacen.leerEstado() ?? vigente;
+      if (resultado.pausada) {
+        await telemetria.registrar(
+          EventoActualizacion.descargaPausada,
+          releaseId: oferta.releaseId,
+          bytes: resultado.descargados,
+          via: 'parche',
+          error: resultado.pausa == MotivoPausaDescarga.corte
+              ? 'corte_flujo'
+              : null,
+        );
+        return vigente;
+      }
+      if (resultado.fallida || !resultado.completa) return vigente;
+    }
+
+    // El parche está entero en disco: su huella manda
+    // (§2.6.2). En streaming, como todo lo de la casa.
+    final digest =
+        await sha256.bind(almacen.parcheParcial.openRead()).first;
+    if (digest.toString() != p.sha256.toLowerCase()) {
+      return _trasDescarteParche(
+        almacen: almacen,
+        estado: vigente,
+        oferta: oferta,
+        motivo: MotivoDelta.shaParche,
+      );
+    }
+    await almacen.promoverParcheACompleto();
+    final listo = vigente.copyWith(
+      fase: FaseDescarga.parcheListo,
+      parcheDownloadedBytes: p.tamanoBytes,
+      limpiarError: true,
+    );
+    await almacen.guardarEstado(listo);
+    await telemetria.registrar(
+      EventoActualizacion.descargaCompletada,
+      releaseId: oferta.releaseId,
+      bytes: p.tamanoBytes,
+      via: 'parche',
+      bytesAhorrados: oferta.tamanoBytes - p.tamanoBytes,
+    );
+    return listo;
+  }
+
+  /// DELTA: aplica el parche ya descargado y verificado
+  /// (`parcheListo`) y deja la release en `lista` por la
+  /// cadena de verificación EXACTA de siempre. SOLO lo
+  /// llama una acción visible de la pantalla (§2.5):
+  /// refrescar() jamás aplica.
+  Future<EstadoDescarga?> aplicarParche() async {
+    if (operacionActiva) return estadoPersistido();
+    final run = ++_runContador;
+    _runActivo = run;
+    _cancelacionAplicacionPedida = false;
+    try {
+      return await _aplicarParche();
+    } finally {
+      if (_runActivo == run) _runActivo = null;
+      progresoAplicacionEnCurso = null;
+    }
+  }
+
+  Future<EstadoDescarga?> _aplicarParche() async {
+    final oferta = _oferta ?? await fuente.ofertaVigente();
+    if (oferta == null) return null;
+    _oferta = oferta;
+    final delta = puenteDelta;
+    final almacen = await _almacenDe(oferta);
+    var estado = await almacen.leerEstado();
+    if (estado == null || estado.fase != FaseDescarga.parcheListo) {
+      return estado;
+    }
+    if (delta == null || oferta.parche == null) return estado;
+
+    // El parche en reposo debe seguir íntegro; si
+    // desapareció o cambió, el tramo vuelve a ofrecida
+    // para bajarlo de nuevo (no es un descarte: nadie
+    // falló, el archivo no está).
+    if (!await _parcheIntegro(almacen, estado)) {
+      await almacen.limpiarTramoParche();
+      final ofrecida = estado
+          .sinTramoParche()
+          .copyWith(fase: FaseDescarga.ofrecida);
+      await almacen.guardarEstado(ofrecida);
+      return ofrecida;
+    }
+
+    // La puerta de espacio se REVALIDA al entrar en
+    // aplicando (corrección 16): entre la descarga y la
+    // aplicación pueden pasar horas y el disco, llenarse.
+    final libre = await puente.espacioLibreBytes(almacen.directorio.path);
+    if (libre != null && libre < oferta.tamanoBytes + margenEspacioBytes) {
+      final sinEspacio = estado.copyWith(
+        ultimoError: 'sin_espacio',
+      );
+      await almacen.guardarEstado(sinEspacio);
+      return sinEspacio;
+    }
+
+    final ruta = await delta.rutaApkInstalada();
+    if (ruta == null || ruta.haySplits) {
+      return _trasDescarteParche(
+        almacen: almacen,
+        estado: estado,
+        oferta: oferta,
+        motivo: MotivoDelta.noLegible,
+      );
+    }
+
+    // ANTES de arrancar: fase e intento persistidos. Si
+    // el proceso muere aplicando, la reconciliación de
+    // refrescar() lee exactamente esto (N-06).
+    estado = estado.copyWith(
+      fase: FaseDescarga.aplicando,
+      intentosAplicacion: estado.intentosAplicacion + 1,
+      limpiarError: true,
+    );
+    await almacen.guardarEstado(estado);
+    await telemetria.registrar(
+      EventoActualizacion.aplicacionIniciada,
+      releaseId: oferta.releaseId,
+      via: 'parche',
+    );
+    final inicio = DateTime.now();
+
+    final arrancada = await delta.aplicarParche(
+      rutaOrigen: ruta.ruta,
+      rutaParche: almacen.parcheCompleto.path,
+      rutaDestino: almacen.reconstruido.path,
+      tamanoDestinoBytes: oferta.tamanoBytes,
+    );
+    if (!arrancada) {
+      return _trasDescarteParche(
+        almacen: almacen,
+        estado: estado,
+        oferta: oferta,
+        motivo: MotivoDelta.errorAplicador,
+      );
+    }
+
+    // Sondeo del progreso real (el servicio nativo lo
+    // emite por porcentaje; Dart lo refleja para la
+    // pantalla, como en la descarga).
+    var inactivasSeguidas = 0;
+    // P4: el avance del porcentaje, vigilado aparte de
+    // la vida del servicio: un % congelado con el
+    // servicio «aplicando» no es vida, es estancamiento.
+    double? ultimoPorcentaje;
+    var ultimoAvance = inicio;
+    while (true) {
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (_cancelacionAplicacionPedida) {
+        await delta.cancelarAplicacion();
+        final listo = estado.copyWith(fase: FaseDescarga.parcheListo);
+        await almacen.guardarEstado(listo);
+        return listo;
+      }
+      final progreso = await delta.progresoAplicacion();
+      progresoAplicacionEnCurso = progreso.porcentaje;
+      if (progreso.terminada) break;
+      if (progreso.cancelada) {
+        final listo = estado.copyWith(fase: FaseDescarga.parcheListo);
+        await almacen.guardarEstado(listo);
+        return listo;
+      }
+      if (progreso.fallida) {
+        return _trasDescarteParche(
+          almacen: almacen,
+          estado: estado,
+          oferta: oferta,
+          motivo: MotivoDelta.errorAplicador,
+        );
+      }
+      // P4: la cota de estancamiento del porcentaje.
+      if (progreso.porcentaje != ultimoPorcentaje) {
+        ultimoPorcentaje = progreso.porcentaje;
+        ultimoAvance = DateTime.now();
+      } else if (DateTime.now().difference(ultimoAvance) >=
+          cotaEstancamientoAplicacion) {
+        return _trasDescarteParche(
+          almacen: almacen,
+          estado: estado,
+          oferta: oferta,
+          motivo: MotivoDelta.errorAplicador,
+        );
+      }
+      if (!progreso.aplicando) {
+        // Ni aplicando ni terminal: el servicio pudo
+        // morir sin reportar. Unas pasadas de gracia y
+        // se trata como error del aplicador (el
+        // reconstruido a medias jamás se ofrece).
+        inactivasSeguidas++;
+        if (inactivasSeguidas >= 10) {
+          return _trasDescarteParche(
+            almacen: almacen,
+            estado: estado,
+            oferta: oferta,
+            motivo: MotivoDelta.errorAplicador,
+          );
+        }
+      } else {
+        inactivasSeguidas = 0;
+      }
+    }
+    final duracionMs = DateTime.now().difference(inicio).inMilliseconds;
+
+    // La verificación de SIEMPRE, exacta, sobre el
+    // reconstruido (§2.6.3): tamaño, huella, paquete,
+    // versión y certificado.
+    final verificando = estado.copyWith(fase: FaseDescarga.verificando);
+    await almacen.guardarEstado(verificando);
+    final verificador = VerificadorActualizacion(puerto: puente);
+    final veredicto = await verificador.verificar(
+      archivo: almacen.reconstruido,
+      oferta: oferta,
+      versionCodeInstalado: await versionCodeInstalado(),
+    );
+    if (!veredicto.ok) {
+      await telemetria.registrar(
+        EventoActualizacion.verificacionFallida,
+        releaseId: oferta.releaseId,
+        error: veredicto.fallo?.name,
+        via: 'parche',
+      );
+      return _trasDescarteParche(
+        almacen: almacen,
+        estado: verificando,
+        oferta: oferta,
+        motivo: MotivoDelta.verificacionReconstruido,
+      );
+    }
+    await almacen.promoverADefinitivo(origen: almacen.reconstruido);
+    // Tras promover por vía parche, el tramo se limpia
+    // en el acto (N-07): ni el parche ni restos quedan.
+    await almacen.limpiarTramoParche();
+    final lista = verificando.copyWith(
+      fase: FaseDescarga.lista,
+      downloadedBytes: oferta.tamanoBytes,
+      limpiarError: true,
+    );
+    await almacen.guardarEstado(lista);
+    await telemetria.registrar(
+      EventoActualizacion.aplicacionCompletada,
+      releaseId: oferta.releaseId,
+      via: 'parche',
+      duracionAplicacionMs: duracionMs,
+      bytesAhorrados:
+          oferta.tamanoBytes - (oferta.parche?.tamanoBytes ?? 0),
+    );
+    return lista;
+  }
+
+  /// Pide la cancelación de la aplicación en curso: el
+  /// aplicador la honra entre bloques y el parche queda
+  /// en `parcheListo` (cancelar no es fallar).
+  Future<void> cancelarAplicacion() async {
+    _cancelacionAplicacionPedida = true;
+    await puenteDelta?.cancelarAplicacion();
+  }
+
+  /// DELTA (§2.7): el camino común tras descartar un
+  /// parche por un fallo propio de la vía. Marca el
+  /// descarte por el SHA concreto, limpia el tramo y:
+  /// - en Wi-Fi, la completa ARRANCA en esta misma
+  ///   pasada (con el marcador para la pantalla);
+  /// - en otra red, la completa NO arranca: queda
+  ///   ofrecida con el marcador de datos y espera el
+  ///   toque del cliente (DECISIÓN JC).
+  Future<EstadoDescarga?> _trasDescarteParche({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required String motivo,
+  }) async {
+    final p = oferta.parche;
+    try {
+      if (await almacen.reconstruido.exists()) {
+        await almacen.reconstruido.delete();
+      }
+    } catch (_) {}
+    await almacen.limpiarTramoParche();
+    var tras = estado.sinTramoParche().copyWith(
+          via: ViaDescarga.completa,
+          fase: FaseDescarga.ofrecida,
+        );
+    if (p != null) {
+      tras = tras.copyWith(parcheDescartadoSha256: p.sha256);
+    }
+    await almacen.guardarEstado(tras);
+    await telemetria.registrar(
+      EventoActualizacion.parcheDescartado,
+      releaseId: oferta.releaseId,
+      via: 'parche',
+      motivoDescarteParche: motivo,
+      bytesAhorrados:
+          p == null ? null : oferta.tamanoBytes - p.tamanoBytes,
+    );
+    final red = await puente.tipoRed();
+    if (red == 'wifi') {
+      final marcada = tras.copyWith(ultimoError: MarcaCaida.wifi);
+      await almacen.guardarEstado(marcada);
+      return _descargarCompleta(almacen, marcada, oferta);
+    }
+    final esperando = tras.copyWith(ultimoError: MarcaCaida.datos);
+    await almacen.guardarEstado(esperando);
+    return esperando;
+  }
+
+  /// La pasada de la vía completa, exactamente el flujo
+  /// de siempre: puerta de espacio, motor por rangos,
+  /// verificación completa y promoción.
+  Future<EstadoDescarga?> _descargarCompleta(
+    AlmacenActualizacion almacen,
+    EstadoDescarga estadoInicial,
+    OfertaActualizacion oferta,
+  ) async {
+    var estado = await almacen.reconciliar(estadoInicial);
+
+    // Puerta de espacio ANTES de pedir un solo byte.
+    final restantes = estado.sizeBytes - estado.downloadedBytes;
+    if (restantes > 0) {
+      final libre = await puente.espacioLibreBytes(almacen.directorio.path);
+      if (libre != null && libre < restantes + margenEspacioBytes) {
+        final sinEspacio = estado.copyWith(
+          fase: FaseDescarga.error,
+          ultimoError: 'sin_espacio',
+        );
+        await almacen.guardarEstado(sinEspacio);
+        return sinEspacio;
+      }
+    }
+
+    final reanudada = estado.downloadedBytes > 0;
+    await telemetria.registrar(
+      reanudada
+          ? EventoActualizacion.descargaReanudada
+          : EventoActualizacion.descargaIniciada,
+      releaseId: oferta.releaseId,
+      versionDestino: oferta.versionCode,
+      bytes: estado.downloadedBytes,
+      red: await puente.tipoRed(),
+    );
+
+    final resultado = await _motor.descargar(
+      almacen: almacen,
+      estado: estado,
+      oferta: oferta,
+      renovarUrl: fuente.renovarUrl,
+    );
+
+    var tras = await almacen.leerEstado() ?? estado;
+    if (resultado.pausada) {
+      await telemetria.registrar(
+        EventoActualizacion.descargaPausada,
+        releaseId: oferta.releaseId,
+        bytes: resultado.descargados,
+        // P-37: el corte del flujo (EOF limpio) se
+        // anota como lo que es, no como pausa del
+        // usuario.
+        error: resultado.pausa == MotivoPausaDescarga.corte
+            ? 'corte_flujo'
+            : null,
+      );
+      return tras;
+    }
+    if (resultado.fallida) return tras;
+    if (!resultado.completa) return tras;
+
+    await telemetria.registrar(
+      EventoActualizacion.descargaCompletada,
+      releaseId: oferta.releaseId,
+      bytes: resultado.descargados,
+    );
+
+    // Verificación completa ANTES de promover (§5.6).
+    tras = tras.copyWith(fase: FaseDescarga.verificando);
+    await almacen.guardarEstado(tras);
+    final verificador = VerificadorActualizacion(puerto: puente);
+    final veredicto = await verificador.verificar(
+      archivo: almacen.parcial,
+      oferta: oferta,
+      versionCodeInstalado: await versionCodeInstalado(),
+    );
+    if (!veredicto.ok) {
+      // Un APK que no verifica se borra: jamás queda un
+      // archivo instalable que no pasó la prueba.
+      try {
+        if (await almacen.parcial.exists()) {
+          await almacen.parcial.delete();
+        }
+      } catch (_) {}
+      final fallida = tras.copyWith(
+        fase: FaseDescarga.error,
+        downloadedBytes: 0,
+        ultimoError: 'verificacion_${veredicto.fallo?.name}',
+      );
+      await almacen.guardarEstado(fallida);
+      await telemetria.registrar(
+        EventoActualizacion.verificacionFallida,
+        releaseId: oferta.releaseId,
+        error: veredicto.fallo?.name,
+      );
+      return fallida;
+    }
+    await almacen.promoverADefinitivo();
+    final lista = tras.copyWith(
+      fase: FaseDescarga.lista,
+      downloadedBytes: oferta.tamanoBytes,
+      limpiarError: true,
+    );
+    await almacen.guardarEstado(lista);
+    return lista;
+  }
+
+  /// El estado persistido TAL CUAL, sin reconciliar:
+  /// la lectura segura MIENTRAS una pasada escribe (la
+  /// reconciliación recorta el parcial a lo persistido
+  /// y corrompería la descarga en curso — la pantalla
+  /// sondea con esto, nunca con refrescar()).
+  Future<EstadoDescarga?> estadoPersistido() async {
+    final oferta = _oferta;
+    if (oferta == null) return null;
+    final almacen = await _almacenDe(oferta);
+    return almacen.leerEstado();
+  }
+
+  /// Pausa la pasada en curso (se honra entre bloques).
+  void pausar() => _descargador?.pedirPausa();
+
+  /// P5 (corrección del actualizador): cancelar la
+  /// pasada de descarga en curso — también la del
+  /// parche. El motor corta entre bloques y el estado
+  /// vuelve a `ofrecida` con el parcial a salvo.
+  void cancelarDescarga() => _descargador?.pedirCancelacion();
+
+  /// Abre el instalador del sistema para la release ya
+  /// verificada, con las guardas del diseño (re-chequeo
+  /// remoto y re-verificación barata del definitivo).
+  /// SIN guarda de entreno (adaptación 3 de la espec).
+  Future<ResultadoInstalacion> instalar() async {
+    final oferta = _oferta ?? await fuente.ofertaVigente();
+    if (oferta == null) return ResultadoInstalacion.noLista;
+    _oferta = oferta;
+    final almacen = await _almacenDe(oferta);
+    final estado = await almacen.leerEstado();
+    if (estado == null || estado.fase != FaseDescarga.lista) {
+      return ResultadoInstalacion.noLista;
+    }
+    // Re-chequeo del estado remoto ANTES de instalar:
+    // una release revocada — o aún en borrador (Yunque
+    // 1.0, E-4) — no se instala ni verificada.
+    final remoto = await fuente.estadoRemoto(oferta.releaseId);
+    if (remoto == EstadoReleaseRemoto.revocada ||
+        remoto == EstadoReleaseRemoto.borrador) {
+      await almacen.descartar();
+      return ResultadoInstalacion.revocada;
+    }
+    // 1.1 · P-36 (ADJ-YUNQUE-6): re-verificación BARATA
+    // del APK definitivo al abrir el instalador. La
+    // verificación completa corrió al terminar la
+    // descarga, pero entre ese día y el toque en
+    // «Instalar» pueden pasar días: si el archivo se
+    // corrompió o se sustituyó en disco, la fase
+    // «lista» persistida ya no dice la verdad. Tamaño
+    // + huella contra la oferta; si no casa, la
+    // carpeta se descarta (jamás queda un archivo
+    // instalable que no pasó la prueba, como en la
+    // verificación de la descarga) y se devuelve
+    // error: la banda ofrecerá descargar de nuevo.
+    if (!await _definitivoIntegro(almacen, oferta)) {
+      await telemetria.registrar(
+        EventoActualizacion.verificacionFallida,
+        releaseId: oferta.releaseId,
+        error: 'reverificacion_instalar',
+      );
+      await almacen.descartar();
+      return ResultadoInstalacion.error;
+    }
+    if (!await puente.puedeInstalarPaquetes()) {
+      return ResultadoInstalacion.sinPermiso;
+    }
+    final abierto = await puente.instalarApk(almacen.definitivo.path);
+    if (!abierto) return ResultadoInstalacion.error;
+    await telemetria.registrar(
+      EventoActualizacion.instaladorAbierto,
+      releaseId: oferta.releaseId,
+      versionOrigen: await versionCodeInstalado(),
+      versionDestino: oferta.versionCode,
+    );
+    return ResultadoInstalacion.instaladorAbierto;
+  }
+
+  /// P-36: ¿el APK definitivo en disco sigue siendo
+  /// EXACTAMENTE el de la oferta (tamaño + SHA-256)?
+  /// La huella se compara normalizada, como en la
+  /// verificación completa (P-09). Un archivo ausente,
+  /// ilegible o distinto = no íntegro.
+  Future<bool> _definitivoIntegro(
+      AlmacenActualizacion almacen, OfertaActualizacion oferta) async {
+    try {
+      final definitivo = almacen.definitivo;
+      if (!await definitivo.exists()) return false;
+      if (await definitivo.length() != oferta.tamanoBytes) {
+        return false;
+      }
+      final digest = await sha256.bind(definitivo.openRead()).first;
+      return digest.toString() == oferta.sha256.toLowerCase();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Abre los ajustes del permiso de instalar (cuando
+  /// instalar() devolvió sinPermiso).
+  Future<bool> abrirAjustesInstalacion() =>
+      puente.abrirAjustesInstalacion();
+
+  /// El usuario abandona la actualización: se descarta
+  /// la carpeta de la release vigente.
+  Future<void> descartar() async {
+    final oferta = _oferta ?? await fuente.ofertaVigente();
+    if (oferta == null) return;
+    final almacen = await _almacenDe(oferta);
+    await almacen.descartar();
+  }
+}
+
+/// DELTA (corrección N-02): el gestor de sesión de
+/// actualización — UNA instancia de controlador por
+/// proceso, a la que la pantalla se suscribe al abrir y
+/// se desuscribe al cerrar, sin crear ni destruir nada.
+/// Es lo que hace imposible el bug latente de la vía
+/// completa clásica: salir y volver a la pantalla a
+/// mitad de descarga ya no crea un segundo controlador
+/// cuya reconciliación corrompa la pasada viva.
+///
+/// ADAPTACIÓN GESTIÓN: la fuente es la mixta REDUCIDA
+/// (contenedor + remota staff, sin invitado — ver
+/// `actualizador_fuente.dart`) y el hash de instalación
+/// de la telemetría sale del `installation_id` que el
+/// puente push de Gestión ya mantiene (`PushNativa`),
+/// hasheado, nunca en claro.
+class GestorSesionActualizacion {
+  GestorSesionActualizacion._();
+
+  static final GestorSesionActualizacion instancia =
+      GestorSesionActualizacion._();
+
+  FuenteActualizacionSimple? _simple;
+  ActualizadorControlador? _controlador;
+
+  /// El controlador del proceso, creado la primera vez
+  /// y reutilizado siempre. [oferta] alimenta el
+  /// contenedor de descubrimiento (la cáscara la trae
+  /// del manifiesto staff conocido).
+  Future<ActualizadorControlador> obtener({
+    required OfertaActualizacion? oferta,
+  }) async {
+    final simple = _simple ??= FuenteActualizacionSimple(oferta);
+    simple.oferta = oferta;
+    final existente = _controlador;
+    if (existente != null) return existente;
+    final raiz = await ActualizacionesRaiz.raiz();
+    final instalacionId = await PushNativa.instalacionId();
+    final telemetria = TelemetriaActualizacion(
+      directorioRaiz: raiz,
+      hashInstalacion: TelemetriaActualizacion.hashDeInstalacion(
+          instalacionId ?? 'gestion-sin-id'),
+    );
+    final creado = ActualizadorControlador(
+      fuente: FuenteActualizacionMixta(
+          simple: simple, remota: FuenteActualizacionRemota()),
+      puente: ActualizadorNativo.instancia,
+      puenteDelta: ActualizadorNativo.instancia,
+      telemetria: telemetria,
+    );
+    _controlador = creado;
+    return creado;
+  }
+
+  /// Solo para tests: olvida el controlador del proceso.
+  void reiniciarParaTest() {
+    _controlador = null;
+    _simple = null;
+  }
+}

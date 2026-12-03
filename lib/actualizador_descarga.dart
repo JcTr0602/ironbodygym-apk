@@ -1,0 +1,720 @@
+// lib/actualizador_descarga.dart (Gestion)
+// ACTUALIZADOR R4 (diseño §5.5): descargador por rangos
+// en streaming hacia disco. Nunca carga la APK en
+// memoria; el estado persistido (R3) manda y cada
+// bloque solo cuenta tras escribirse con flush.
+//
+// Protocolo de reanudación (§5.5):
+// 1. Se reconcilia el parcial con el estado (R3).
+// 2. Sin URL viva, se renueva por release_id ANTES de
+//    pedir bytes; el parcial no depende de la URL.
+// 3. GET con Range: bytes=<descargados>-.
+// 4. Se exige 206 y un Content-Range cuyo inicio sea
+//    exactamente el offset y cuyo total sea size_bytes.
+// 5. Un 200 a una petición con rango NO se anexa: se
+//    trunca y se reinicia desde cero con esa respuesta.
+// 6. Un 416 con descargados == tamaño = ya está entera
+//    (a verificación); con otro offset, el parcial no
+//    es válido para ese objeto: se descarta.
+// 7. Si el ETag del objeto cambia, el parcial se
+//    descarta: el objeto es inmutable por diseño.
+// 8. Timeout de inactividad (sin bytes), no total: una
+//    descarga lenta pero viva no se mata. El mismo
+//    timeout cubre la espera de las cabeceras.
+// 9. Error de red = pausa con el progreso persistido;
+//    el reintento con retroceso lo gobierna el
+//    controlador, con botón manual «Reanudar».
+// 10. Con «solo Wi-Fi» activo, si la red deja de ser
+//     Wi-Fi la descarga se pausa (no se queman datos).
+//
+// DELTA (1.3, corrección N-09): el motor se parametriza
+// con [ObjetivoDescarga]: el MISMO protocolo de
+// rangos/ETag/416/200/timeout sirve a `descarga.apk.part`
+// (vía completa) y a `parche.bsdiff.part` (vía ligera)
+// sin pisar los campos de estado del otro tramo. Lo que
+// cambia por tramo es solo el adaptador: qué archivo,
+// qué contador de bytes del estado, qué identidad se
+// comprueba tras renovar, qué se descarta cuando el
+// objeto cambia (la carpeta entera en la vía completa —
+// su comportamiento de siempre —; SOLO el tramo parche
+// en la ligera) y contra qué total se valida el espacio
+// en el reinicio por 200.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'actualizacion_app.dart';
+import 'actualizador_estado.dart';
+
+/// Clase de error de la descarga, en el vocabulario que
+/// la UX traduce a lenguaje llano (§5.8).
+enum ClaseErrorDescarga {
+  sinConexion,
+  urlCaducada,
+  renovacionFallida,
+  http,
+  rangoInvalido,
+  etagCambiado,
+  timeoutInactividad,
+  escritura,
+  sinEspacio,
+}
+
+/// Por qué se detuvo una descarga sin completar.
+/// 1.1 · P-37 (ADJ-YUNQUE-6): `corte` — el flujo se
+/// cerró antes del total sin error declarado (EOF
+/// limpio): no fue el usuario, y registrarlo como su
+/// pausa mentía en la telemetría.
+enum MotivoPausaDescarga { usuario, wifi, corte }
+
+/// El resultado de una pasada del descargador.
+class ResultadoDescarga {
+  /// downloaded_bytes == size_bytes al terminar.
+  final bool completa;
+  final MotivoPausaDescarga? pausa;
+  final ClaseErrorDescarga? error;
+
+  /// Detalle técnico corto para el estado (nunca la URL:
+  /// es una credencial temporal, §5.3).
+  final String? detalle;
+
+  /// Bytes en disco al terminar la pasada.
+  final int descargados;
+
+  /// La pasada se cortó porque el usuario CANCELÓ
+  /// (corrección del actualizador, P5): el parcial
+  /// queda a salvo y el estado vuelve a `ofrecida` —
+  /// no es pausa (no hay «seguir» pendiente) ni error.
+  final bool cancelada;
+
+  const ResultadoDescarga({
+    required this.descargados,
+    this.completa = false,
+    this.pausa,
+    this.error,
+    this.detalle,
+    this.cancelada = false,
+  });
+
+  bool get pausada => pausa != null;
+  bool get fallida => error != null;
+}
+
+/// DELTA (§2.8): el objetivo concreto de una pasada del
+/// motor — un archivo, su tamaño total, su ETag y los
+/// bytes con los que arranca. El motor no sabe si está
+/// bajando el APK entero o el parche: eso lo decide el
+/// adaptador de tramo que lo construye.
+class ObjetivoDescarga {
+  final File archivo;
+  final int tamanoBytes;
+  final String? etag;
+  final int bytesActuales;
+
+  const ObjetivoDescarga({
+    required this.archivo,
+    required this.tamanoBytes,
+    required this.etag,
+    required this.bytesActuales,
+  });
+}
+
+/// Parsea un Content-Range «bytes <ini>-<fin>/<total>».
+/// Devuelve null si no tiene esa forma exacta.
+({int inicio, int total})? parsearContentRange(String? valor) {
+  if (valor == null) return null;
+  final m = RegExp(r'^bytes (\d+)-(\d+)/(\d+)$').firstMatch(valor.trim());
+  if (m == null) return null;
+  return (inicio: int.parse(m[1]!), total: int.parse(m[3]!));
+}
+
+/// El adaptador de UN tramo sobre el estado compartido:
+/// cómo se leen/escriben SUS bytes, qué identidad se
+/// exige tras una renovación, de dónde sale SU URL y
+/// qué se descarta cuando su objeto cambia.
+class _Tramo {
+  final ObjetivoDescarga objetivo;
+
+  /// Lee los bytes del tramo desde el estado.
+  final int Function(EstadoDescarga) leerBytes;
+
+  /// El estado con los bytes del tramo sustituidos.
+  final EstadoDescarga Function(EstadoDescarga, int) conBytes;
+
+  /// ¿El estado sigue describiendo a la oferta renovada
+  /// (identidad del tramo: objeto/ETag o bloque parche)?
+  final bool Function(EstadoDescarga, OfertaActualizacion) coincide;
+
+  /// La URL viva del tramo dentro de una oferta.
+  final String? Function(OfertaActualizacion) urlDe;
+
+  /// ¿La URL del tramo sigue viva a ese instante?
+  final bool Function(OfertaActualizacion, DateTime) urlVivaDe;
+
+  /// Descarta lo que el tramo invalida (vía completa: la
+  /// carpeta; vía parche: solo el tramo).
+  final Future<void> Function() alDescartar;
+
+  /// Contra qué total se valida el espacio libre en un
+  /// reinicio por HTTP 200 (vía completa: el total del
+  /// APK, P-37; vía parche: total del parche + APK
+  /// destino + margen, §2.5).
+  final int bytesRequeridosReinicio200;
+
+  /// Al completarse el tramo, ¿se persiste la fase
+  /// `verificando`? La vía completa sí (su cadena sigue
+  /// en el verificador); el tramo parche no: su siguiente
+  /// fase la decide el controlador tras comprobar la
+  /// huella del parche (`parcheListo`).
+  final bool persisteVerificandoAlCompletar;
+
+  const _Tramo({
+    required this.objetivo,
+    required this.leerBytes,
+    required this.conBytes,
+    required this.coincide,
+    required this.urlDe,
+    required this.urlVivaDe,
+    required this.alDescartar,
+    required this.bytesRequeridosReinicio200,
+    required this.persisteVerificandoAlCompletar,
+  });
+}
+
+class DescargadorActualizacion {
+  DescargadorActualizacion({
+    required http.Client cliente,
+    this.timeoutInactividad = const Duration(seconds: 45),
+    this.intervaloVolcado = const Duration(milliseconds: 500),
+    this.sondaWifi,
+    this.sondaEspacioLibreBytes,
+    DateTime Function()? ahora,
+  })  : _cliente = cliente,
+        _ahora = ahora ?? DateTime.now;
+
+  final http.Client _cliente;
+
+  /// Sin bytes durante este tiempo = conexión colgada
+  /// (red hostil: timeout COLGADO, no «sin conexión»).
+  final Duration timeoutInactividad;
+
+  /// Corrección del actualizador (P2): el estado se
+  /// vuelca a disco también por TIEMPO, no solo al
+  /// acumular 1 MB — un tramo pequeño (el parche) deja
+  /// de ser invisible para el sondeo de la pantalla.
+  final Duration intervaloVolcado;
+
+  /// Sonda de red: true = Wi-Fi, false = otra red,
+  /// null = no se sabe (no se bloquea por ignorancia).
+  final Future<bool?> Function()? sondaWifi;
+
+  /// 1.1 · P-37: sonda de espacio libre (bytes) de la
+  /// carpeta del almacén; null = no se sabe (no se
+  /// bloquea por ignorancia, como la puerta del
+  /// controlador). Solo se consulta en el reinicio por
+  /// HTTP 200, donde la pasada va a escribir el objetivo
+  /// ENTERO y la puerta inicial solo validó el tramo
+  /// que faltaba.
+  final Future<int?> Function(String rutaCarpeta)?
+      sondaEspacioLibreBytes;
+
+  final DateTime Function() _ahora;
+
+  bool _pausaPedida = false;
+  bool _cancelacionPedida = false;
+  bool _enCurso = false;
+
+  /// Pide la pausa de la pasada en curso: el bucle la
+  /// honra entre bloques, con el progreso ya persistido.
+  void pedirPausa() {
+    _pausaPedida = true;
+  }
+
+  /// Pide la cancelación de la pasada en curso (P5):
+  /// el bucle la honra entre bloques y el estado vuelve
+  /// a `ofrecida` con el parcial a salvo.
+  void pedirCancelacion() {
+    _cancelacionPedida = true;
+  }
+
+  bool get enCurso => _enCurso;
+
+  /// Una pasada de descarga (o reanudación) de la
+  /// release de [oferta] sobre su [almacen], por la vía
+  /// COMPLETA. [estado] es el estado persistido vigente;
+  /// [renovarUrl] devuelve la oferta con una URL fresca
+  /// (misma release) o null si el servidor no la renueva.
+  /// [alProgreso] se llama tras cada bloque persistido.
+  Future<ResultadoDescarga> descargar({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required Future<OfertaActualizacion?> Function(OfertaActualizacion)
+        renovarUrl,
+    void Function(EstadoDescarga)? alProgreso,
+  }) async {
+    return _conCandado(
+      almacen: almacen,
+      estado: estado,
+      oferta: oferta,
+      renovarUrl: renovarUrl,
+      alProgreso: alProgreso,
+      reconciliar: almacen.reconciliar,
+      leerBytesEntrada: (e) => e.downloadedBytes,
+      construirTramo: (vigente) => _Tramo(
+        objetivo: ObjetivoDescarga(
+          archivo: almacen.parcial,
+          tamanoBytes: vigente.sizeBytes,
+          etag: vigente.objectEtag,
+          bytesActuales: vigente.downloadedBytes,
+        ),
+        leerBytes: (e) => e.downloadedBytes,
+        conBytes: (e, n) => e.copyWith(downloadedBytes: n),
+        coincide: (e, o) => e.coincideCon(o),
+        urlDe: (o) => o.urlDescarga,
+        urlVivaDe: (o, ahora) => o.urlVivaEn(ahora),
+        // El descarte de siempre de la vía completa: la
+        // carpeta entera (su comportamiento no cambia).
+        alDescartar: almacen.descartar,
+        bytesRequeridosReinicio200: vigente.sizeBytes,
+        persisteVerificandoAlCompletar: true,
+      ),
+    );
+  }
+
+  /// DELTA: una pasada de descarga del PARCHE de la
+  /// oferta, sobre `parche.bsdiff.part`, con el mismo
+  /// motor. [bytesDestinoScratch] es el tamaño del APK
+  /// destino: el reinicio por 200 del tramo se valida
+  /// contra (total del parche + APK destino + margen),
+  /// extendiendo la sonda de P-37 (§2.5).
+  Future<ResultadoDescarga> descargarParche({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required Future<OfertaActualizacion?> Function(OfertaActualizacion)
+        renovarUrl,
+    required int bytesDestinoScratch,
+    required int margenEspacioBytes,
+    void Function(EstadoDescarga)? alProgreso,
+  }) async {
+    final parche = oferta.parche;
+    if (parche == null) {
+      return ResultadoDescarga(
+          descargados: estado.parcheDownloadedBytes,
+          error: ClaseErrorDescarga.rangoInvalido,
+          detalle: 'sin_bloque_parche');
+    }
+    return _conCandado(
+      almacen: almacen,
+      estado: estado,
+      oferta: oferta,
+      renovarUrl: renovarUrl,
+      alProgreso: alProgreso,
+      reconciliar: almacen.reconciliarParche,
+      leerBytesEntrada: (e) => e.parcheDownloadedBytes,
+      construirTramo: (vigente) => _Tramo(
+        objetivo: ObjetivoDescarga(
+          archivo: almacen.parcheParcial,
+          tamanoBytes: parche.tamanoBytes,
+          etag: parche.etag,
+          bytesActuales: vigente.parcheDownloadedBytes,
+        ),
+        leerBytes: (e) => e.parcheDownloadedBytes,
+        conBytes: (e, n) => e.copyWith(parcheDownloadedBytes: n),
+        coincide: (e, o) => e.coincideConParche(o),
+        urlDe: (o) => o.parche?.urlDescarga,
+        urlVivaDe: (o, ahora) => o.parche?.urlVivaEn(ahora) ?? false,
+        // El descarte del tramo parche SOLO limpia el
+        // tramo: el parcial de la completa sobrevive.
+        alDescartar: almacen.limpiarTramoParche,
+        bytesRequeridosReinicio200:
+            parche.tamanoBytes + bytesDestinoScratch + margenEspacioBytes,
+        persisteVerificandoAlCompletar: false,
+      ),
+    );
+  }
+
+  Future<ResultadoDescarga> _conCandado({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required Future<OfertaActualizacion?> Function(OfertaActualizacion)
+        renovarUrl,
+    required void Function(EstadoDescarga)? alProgreso,
+    required Future<EstadoDescarga> Function(EstadoDescarga) reconciliar,
+    required int Function(EstadoDescarga) leerBytesEntrada,
+    required _Tramo Function(EstadoDescarga) construirTramo,
+  }) async {
+    if (_enCurso) {
+      // Candado en memoria (§5.5): dos pasadas jamás
+      // escriben a la vez — ni del mismo tramo ni de
+      // tramos distintos sobre el mismo estado. La
+      // reconciliación va DENTRO del candado por la
+      // misma razón: reconciliar recorta el parcial a
+      // lo persistido y corrompería la pasada en curso.
+      return ResultadoDescarga(
+          descargados: leerBytesEntrada(estado),
+          pausa: MotivoPausaDescarga.usuario,
+          detalle: 'ya_en_curso');
+    }
+    _enCurso = true;
+    _pausaPedida = false;
+    _cancelacionPedida = false;
+    var vigente = await reconciliar(estado);
+    final tramo = construirTramo(vigente);
+    try {
+      return await _pasada(
+        almacen: almacen,
+        estado: vigente,
+        oferta: oferta,
+        renovarUrl: renovarUrl,
+        alProgreso: alProgreso,
+        fijarEstado: (e) => vigente = e,
+        tramo: tramo,
+      );
+    } finally {
+      _enCurso = false;
+    }
+  }
+
+  Future<ResultadoDescarga> _pasada({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required Future<OfertaActualizacion?> Function(OfertaActualizacion)
+        renovarUrl,
+    required void Function(EstadoDescarga)? alProgreso,
+    required void Function(EstadoDescarga) fijarEstado,
+    required _Tramo tramo,
+  }) async {
+    var est = estado;
+    final total = tramo.objetivo.tamanoBytes;
+
+    Future<EstadoDescarga> persistir(EstadoDescarga e) async {
+      await almacen.guardarEstado(e);
+      fijarEstado(e);
+      alProgreso?.call(e);
+      return e;
+    }
+
+    Future<ResultadoDescarga> fallar(
+        ClaseErrorDescarga clase, String detalle) async {
+      est = await persistir(est.copyWith(
+        fase: FaseDescarga.error,
+        intentos: est.intentos + 1,
+        ultimoError: '${clase.name}:$detalle',
+      ));
+      return ResultadoDescarga(
+          descargados: tramo.leerBytes(est),
+          error: clase,
+          detalle: detalle);
+    }
+
+    // Ya está entera: nada que pedir.
+    if (tramo.leerBytes(est) >= total) {
+      if (tramo.persisteVerificandoAlCompletar) {
+        est = await persistir(est.copyWith(fase: FaseDescarga.verificando));
+      }
+      return ResultadoDescarga(
+          descargados: tramo.leerBytes(est), completa: true);
+    }
+
+    // «Solo Wi-Fi» antes de gastar un byte.
+    if (est.wifiOnly && sondaWifi != null) {
+      final wifi = await sondaWifi!();
+      if (wifi == false) {
+        est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+        return ResultadoDescarga(
+            descargados: tramo.leerBytes(est),
+            pausa: MotivoPausaDescarga.wifi);
+      }
+    }
+
+    // URL viva o renovación (§5.5.2). DELTA (§1.4): la
+    // renovación devuelve la oferta entera con AMBAS
+    // URLs frescas; cada tramo lee la suya.
+    var of = oferta;
+    if (!tramo.urlVivaDe(of, _ahora().toUtc())) {
+      final renovada = await renovarUrl(of);
+      if (renovada == null ||
+          renovada.releaseId != of.releaseId ||
+          !tramo.urlVivaDe(renovada, _ahora().toUtc())) {
+        return fallar(ClaseErrorDescarga.renovacionFallida, 'sin_url');
+      }
+      of = renovada;
+      // La renovación puede traer el ETag vigente: si
+      // cambió, el parcial ya no es de este objeto.
+      if (!tramo.coincide(est, of)) {
+        await tramo.alDescartar();
+        return ResultadoDescarga(
+            descargados: 0,
+            error: ClaseErrorDescarga.etagCambiado,
+            detalle: 'etag_distinto');
+      }
+    }
+
+    final offset = tramo.leerBytes(est);
+    final peticion = http.Request('GET', Uri.parse(tramo.urlDe(of)!));
+    if (offset > 0) {
+      peticion.headers['Range'] = 'bytes=$offset-';
+    }
+
+    // P2 (corrección del actualizador): la fase
+    // `descargando` se persiste ANTES de pedir el
+    // primer byte. La espera de cabeceras — la red que
+    // se queda muda — también tiene fase pintada, y el
+    // sondeo de la pantalla deja de ver `ofrecida` con
+    // el botón apagado durante toda la pasada (en la
+    // vía parche, con el umbral viejo de 1 MB, la fase
+    // no se persistía NUNCA: el parche entero cabe en
+    // ese umbral).
+    est = await persistir(tramo.conBytes(est, offset).copyWith(
+      fase: FaseDescarga.descargando,
+      limpiarError: true,
+    ));
+
+    http.StreamedResponse respuesta;
+    try {
+      // El timeout de inactividad también cubre la
+      // espera de CABECERAS: sin él, una red que se
+      // queda muda antes de responder colgaba la
+      // pasada para siempre, sin error ni telemetría
+      // (banco GymCuba 0.2, 2026-12-03). El desenlace
+      // es el MISMO timeoutInactividad que protege el
+      // cuerpo: no hay camino de error nuevo.
+      respuesta = await _cliente.send(peticion).timeout(timeoutInactividad);
+    } on TimeoutException {
+      return fallar(ClaseErrorDescarga.timeoutInactividad, 'sin_cabeceras');
+    } catch (e) {
+      return fallar(ClaseErrorDescarga.sinConexion, e.runtimeType.toString());
+    }
+
+    // ETag del objeto servido: si el servidor lo declara
+    // y difiere del que el parcial espera, el parcial se
+    // descarta (§5.5.7).
+    final etagRespuesta = respuesta.headers['etag'];
+    final etagEsperado = tramo.objetivo.etag;
+    if (etagRespuesta != null &&
+        etagEsperado != null &&
+        etagRespuesta != etagEsperado) {
+      await respuesta.stream.drain<void>().catchError((_) {});
+      await tramo.alDescartar();
+      return ResultadoDescarga(
+          descargados: 0,
+          error: ClaseErrorDescarga.etagCambiado,
+          detalle: 'etag_respuesta');
+    }
+
+    var desde = offset;
+    if (respuesta.statusCode == 200) {
+      // Sin rango (o rango ignorado): jamás anexar. Si
+      // había parcial, se trunca y esta misma respuesta
+      // reinicia desde cero (§5.5.5).
+      desde = 0;
+    } else if (respuesta.statusCode == 206) {
+      final rango = parsearContentRange(respuesta.headers['content-range']);
+      if (rango == null || rango.inicio != offset || rango.total != total) {
+        await respuesta.stream.drain<void>().catchError((_) {});
+        return fallar(ClaseErrorDescarga.rangoInvalido,
+            'content_range:${respuesta.headers['content-range']}');
+      }
+    } else if (respuesta.statusCode == 416) {
+      await respuesta.stream.drain<void>().catchError((_) {});
+      if (offset >= total) {
+        if (tramo.persisteVerificandoAlCompletar) {
+          est = await persistir(est.copyWith(fase: FaseDescarga.verificando));
+        }
+        return ResultadoDescarga(
+            descargados: tramo.leerBytes(est), completa: true);
+      }
+      // El parcial no es válido para ese objeto.
+      await tramo.alDescartar();
+      return ResultadoDescarga(
+          descargados: 0,
+          error: ClaseErrorDescarga.rangoInvalido,
+          detalle: '416');
+    } else if (respuesta.statusCode == 401 || respuesta.statusCode == 403) {
+      await respuesta.stream.drain<void>().catchError((_) {});
+      return fallar(ClaseErrorDescarga.urlCaducada,
+          'http_${respuesta.statusCode}');
+    } else {
+      await respuesta.stream.drain<void>().catchError((_) {});
+      return fallar(
+          ClaseErrorDescarga.http, 'http_${respuesta.statusCode}');
+    }
+
+    // 1.1 · P-37 (H2-M7-V2): reinicio por 200 con
+    // parcial — esta pasada va a escribir el objetivo
+    // ENTERO desde cero, pero la puerta de espacio del
+    // controlador validó solo el tramo que faltaba.
+    // Antes de truncar nada se valida contra el total
+    // que el tramo declara (la vía completa: el APK
+    // entero; el tramo parche: parche + destino +
+    // margen): sin sitio, la pasada falla como
+    // sinEspacio y el parcial queda intacto.
+    if (respuesta.statusCode == 200 &&
+        offset > 0 &&
+        sondaEspacioLibreBytes != null) {
+      final libre =
+          await sondaEspacioLibreBytes!(almacen.directorio.path);
+      if (libre != null && libre < tramo.bytesRequeridosReinicio200) {
+        await respuesta.stream.drain<void>().catchError((_) {});
+        return fallar(ClaseErrorDescarga.sinEspacio,
+            'reinicio_200:libre=$libre<total=${tramo.bytesRequeridosReinicio200}');
+      }
+    }
+
+    // Escritura en streaming: anexar en el offset
+    // exacto (tras reconciliar, el fin del archivo ES
+    // el offset). En el reinicio por 200, el parcial se
+    // trunca ANTES de abrir el handle de anexado: un
+    // truncate sobre el handle append deja la posición
+    // en el fin viejo y los bytes nuevos caerían tras
+    // un hueco de ceros.
+    await almacen.asegurar();
+    if (desde == 0 && offset > 0) {
+      try {
+        final previo =
+            await tramo.objetivo.archivo.open(mode: FileMode.writeOnly);
+        await previo.truncate(0);
+        await previo.close();
+        est = tramo.conBytes(est, 0);
+      } catch (e) {
+        await respuesta.stream.drain<void>().catchError((_) {});
+        return fallar(
+            ClaseErrorDescarga.escritura, e.runtimeType.toString());
+      }
+    }
+    RandomAccessFile raf;
+    try {
+      raf = await tramo.objetivo.archivo.open(mode: FileMode.writeOnlyAppend);
+    } catch (e) {
+      await respuesta.stream.drain<void>().catchError((_) {});
+      return fallar(ClaseErrorDescarga.escritura, e.runtimeType.toString());
+    }
+
+    var escritos = desde;
+    var sinFlushear = 0;
+    DateTime? ultimaSondaWifi;
+    ClaseErrorDescarga? errorFlujo;
+    String? detalleFlujo;
+    MotivoPausaDescarga? pausaFlujo;
+    var canceladaFlujo = false;
+
+    // P2: el volcado deja de ser solo «al llegar a
+    // 1 MB»: en tramos pequeños (< 4 MB) es por
+    // fracción (64 KB) y en todos también por tiempo
+    // (intervaloVolcado). Un parche de 648 KB produce
+    // progreso persistido desde el primer bloque.
+    var ultimoVolcado = _ahora();
+    final umbralVolcado =
+        total < 4 * 1024 * 1024 ? 64 * 1024 : 1024 * 1024;
+
+    Future<void> volcar() async {
+      await raf.flush();
+      sinFlushear = 0;
+      ultimoVolcado = _ahora();
+      est = await persistir(tramo.conBytes(est, escritos).copyWith(
+        fase: FaseDescarga.descargando,
+        limpiarError: true,
+      ));
+    }
+
+    try {
+      await for (final bloque
+          in respuesta.stream.timeout(timeoutInactividad)) {
+        if (_cancelacionPedida) {
+          canceladaFlujo = true;
+          break;
+        }
+        if (_pausaPedida) {
+          pausaFlujo = MotivoPausaDescarga.usuario;
+          break;
+        }
+        if (est.wifiOnly && sondaWifi != null) {
+          final ahora = _ahora();
+          if (ultimaSondaWifi == null ||
+              ahora.difference(ultimaSondaWifi!) >
+                  const Duration(seconds: 5)) {
+            ultimaSondaWifi = ahora;
+            if (await sondaWifi!() == false) {
+              pausaFlujo = MotivoPausaDescarga.wifi;
+              break;
+            }
+          }
+        }
+        // Nunca escribir más allá del tamaño declarado:
+        // lo que sobre no es de esta release.
+        final restante = total - escritos;
+        if (restante <= 0) break;
+        final util =
+            bloque.length <= restante ? bloque : bloque.sublist(0, restante);
+        await raf.writeFrom(util);
+        escritos += util.length;
+        sinFlushear += util.length;
+        if (sinFlushear >= umbralVolcado ||
+            (sinFlushear > 0 &&
+                !_ahora()
+                    .isBefore(ultimoVolcado.add(intervaloVolcado)))) {
+          await volcar();
+        }
+      }
+    } on TimeoutException {
+      errorFlujo = ClaseErrorDescarga.timeoutInactividad;
+      detalleFlujo = 'sin_bytes';
+    } catch (e) {
+      errorFlujo = ClaseErrorDescarga.sinConexion;
+      detalleFlujo = e.runtimeType.toString();
+    } finally {
+      try {
+        await raf.flush();
+        await raf.close();
+      } catch (_) {
+        // El cierre no inventa un error nuevo: los
+        // bytes contados son los que el flush confirmó.
+      }
+    }
+
+    if (escritos != tramo.leerBytes(est)) {
+      est = await persistir(tramo.conBytes(est, escritos));
+    }
+
+    if (canceladaFlujo || _cancelacionPedida) {
+      // P5: la cancelación manda sobre pausa y error —
+      // es la intención del usuario. El estado vuelve a
+      // `ofrecida` con los bytes a salvo: la pantalla
+      // enseña la oferta y una pasada futura reanuda
+      // desde el parcial.
+      est = await persistir(tramo.conBytes(est, escritos).copyWith(
+        fase: FaseDescarga.ofrecida,
+        limpiarError: true,
+      ));
+      return ResultadoDescarga(descargados: escritos, cancelada: true);
+    }
+
+    if (pausaFlujo != null) {
+      est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+      return ResultadoDescarga(
+          descargados: escritos, pausa: pausaFlujo);
+    }
+    if (errorFlujo != null) {
+      return fallar(errorFlujo, detalleFlujo ?? '');
+    }
+    if (escritos >= total) {
+      if (tramo.persisteVerificandoAlCompletar) {
+        est = await persistir(est.copyWith(fase: FaseDescarga.verificando));
+      }
+      return ResultadoDescarga(descargados: escritos, completa: true);
+    }
+    // El flujo se cerró antes del total sin error
+    // declarado: queda pausada con el progreso a salvo.
+    // P-37 (H2-M7-V3): el motivo es CORTE, no pausa del
+    // usuario — el usuario no tocó nada; la telemetría
+    // deja de mentir sobre quién detuvo la descarga.
+    est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+    return ResultadoDescarga(
+        descargados: escritos, pausa: MotivoPausaDescarga.corte);
+  }
+}
