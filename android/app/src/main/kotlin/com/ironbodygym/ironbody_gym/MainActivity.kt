@@ -46,6 +46,12 @@ class MainActivity : FlutterActivity() {
     // con fallback al wall clock).
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Actualizador propio (1.43): el puente nativo
+        // de actualizaciones (canal
+        // ironbody_gym/actualizador) — vive en su propia
+        // clase para no engordar esta actividad.
+        ActualizadorNativo(this)
+            .registrar(flutterEngine.dartExecutor.binaryMessenger)
         // Crashlytics (debate Firebase): el canal del
         // puente de errores Dart→Kotlin. Dart envía el
         // error YA saneado (crash_report.dart); aquí solo

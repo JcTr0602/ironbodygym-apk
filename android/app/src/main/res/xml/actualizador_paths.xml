@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ACTUALIZADOR R6: raíces del FileProvider del
+     actualizador. La carpeta «actualizaciones» del
+     receptor vive bajo el directorio de soporte de la
+     app (path_provider), que en Android cuelga de los
+     archivos internos; se cubren también los archivos
+     externos propios por si la plataforma resolviera
+     allí. Nada fuera de los datos de la app es
+     compartible por este provider. -->
+<paths>
+    <files-path name="internos" path="." />
+    <external-files-path name="externos" path="." />
+    <cache-path name="cache" path="." />
+</paths>

@@ -12,6 +12,19 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 1.43 (actualizador propio): sin este permiso la
+         app no puede abrir el instalador del sistema
+         para SU propia actualización. El permiso
+         efectivo es por app y lo concede el usuario en
+         ajustes (canRequestPackageInstalls); declararlo
+         no lo otorga. Trasplantado del manifest de
+         Clientes (ACTUALIZADOR R6). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- 1.43 (actualizador delta): el aplicador del
+         parche retiene un wakelock parcial con timeout
+         de 10 min durante la reconstrucción. En la base
+         1.42 NO estaba declarado; se añade aquí. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- 23/25: alarmas exactas de recordatorios (si el usuario no
          la concede en Ajustes, la app usa alarmas inexactas). -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
@@ -79,6 +92,33 @@
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
+        <!-- 1.43 (actualizador propio): FileProvider
+             PROPIO del actualizador, no exportado, para
+             entregar el APK verificado al instalador del
+             sistema. Sus raíces
+             (res/xml/actualizador_paths.xml) se limitan
+             a los directorios de datos de la app.
+             Trasplantado de Clientes (ACTUALIZADOR R6);
+             Gestión no declaraba ningún FileProvider. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.actualizador.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/actualizador_paths" />
+        </provider>
+        <!-- 1.43 (actualizador delta): el aplicador del
+             parche en primer plano (dataSync), no
+             exportado: solo lo arranca el puente propio.
+             Su canal de notificación es propio
+             («actualizacion_app»), distinto del del
+             servicio de fotos. -->
+        <service
+            android:name=".AplicadorDeltaServicio"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

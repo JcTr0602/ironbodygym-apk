@@ -1,0 +1,287 @@
+package com.ironbodygym.ironbody_gym
+
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.StatFs
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.security.MessageDigest
+
+// ACTUALIZADOR R6 (diseño §5.7): el puente nativo
+// estrecho del actualizador — canal
+// `ironbody_gym/actualizador`. Solo hace lo que Dart no
+// puede: leer la identidad de un APK (paquete, versión,
+// certificado), consultar el permiso por app de
+// instalar, medir el espacio libre, saber el tipo de
+// red grueso y abrir el instalador del sistema sobre
+// la URI del FileProvider propio. La verificación la
+// decide Dart (R5); aquí solo se leen hechos.
+class ActualizadorNativo(private val activity: Activity) {
+
+    companion object {
+        private const val CANAL = "ironbody_gym/actualizador"
+    }
+
+    fun registrar(messenger: BinaryMessenger) {
+        MethodChannel(messenger, CANAL).setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "puedeInstalarPaquetes" ->
+                        result.success(puedeInstalarPaquetes())
+                    "abrirAjustesInstalacion" ->
+                        result.success(abrirAjustesInstalacion())
+                    "infoInstalada" ->
+                        result.success(infoDePaqueteInstalado())
+                    "infoApk" -> {
+                        val ruta = call.argument<String>("ruta")
+                        result.success(
+                            if (ruta == null) null else infoDeArchivo(ruta))
+                    }
+                    "espacioLibreBytes" -> {
+                        val ruta = call.argument<String>("ruta")
+                        result.success(
+                            if (ruta == null) null else espacioLibre(ruta))
+                    }
+                    "instalarApk" -> {
+                        val ruta = call.argument<String>("ruta")
+                        if (ruta == null) {
+                            result.error("sin_ruta", "Falta la ruta del APK", null)
+                        } else {
+                            instalar(ruta, result)
+                        }
+                    }
+                    "tipoRed" -> result.success(tipoRed())
+                    // DELTA (1.3): la vía ligera.
+                    "rutaApkInstalada" ->
+                        result.success(rutaApkInstalada())
+                    "aplicarParche" -> {
+                        val rutaOrigen = call.argument<String>("rutaOrigen")
+                        val rutaParche = call.argument<String>("rutaParche")
+                        val rutaDestino = call.argument<String>("rutaDestino")
+                        val tamano = call.argument<Number>(
+                            "tamanoDestinoBytes")?.toLong()
+                        if (rutaOrigen == null || rutaParche == null ||
+                            rutaDestino == null || tamano == null
+                        ) {
+                            result.error("sin_argumentos",
+                                "Faltan datos para aplicar el parche", null)
+                        } else {
+                            result.success(aplicarParche(
+                                rutaOrigen, rutaParche, rutaDestino, tamano))
+                        }
+                    }
+                    "progresoAplicacion" ->
+                        result.success(progresoAplicacion())
+                    "cancelarAplicacion" -> {
+                        EstadoAplicacionDelta.cancelacionPedida = true
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("actualizador", e.message, null)
+            }
+        }
+    }
+
+    // El permiso «instalar apps desconocidas» es POR APP
+    // desde Android 8 (API 26). Antes manda el ajuste
+    // global y no hay nada que consultar por app: true.
+    private fun puedeInstalarPaquetes(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return activity.packageManager.canRequestPackageInstalls()
+    }
+
+    private fun abrirAjustesInstalacion(): Boolean {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + activity.packageName)
+            )
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(intent)
+        return true
+    }
+
+    private fun banderasFirma(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+    }
+
+    private fun infoDePaqueteInstalado(): Map<String, Any?>? {
+        val info = try {
+            activity.packageManager.getPackageInfo(
+                activity.packageName, banderasFirma())
+        } catch (e: Exception) {
+            null
+        }
+        return mapaDe(info)
+    }
+
+    private fun infoDeArchivo(ruta: String): Map<String, Any?>? {
+        val info = try {
+            activity.packageManager.getPackageArchiveInfo(ruta, banderasFirma())
+        } catch (e: Exception) {
+            null
+        }
+        return mapaDe(info)
+    }
+
+    private fun mapaDe(info: PackageInfo?): Map<String, Any?>? {
+        if (info == null) return null
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        return mapOf(
+            "paquete" to info.packageName,
+            "versionCode" to versionCode,
+            "certificadoSha256" to certificadoSha256(info)
+        )
+    }
+
+    // SHA-256 de los bytes DER del certificado firmante:
+    // la misma huella que imprime apksigner/keytool y
+    // que el pipeline guarda en la release (§5.6).
+    private fun certificadoSha256(info: PackageInfo): String? {
+        val firmas: Array<Signature>? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures
+            }
+        val firma = firmas?.firstOrNull() ?: return null
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(firma.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    // Espacio libre real del volumen donde vive la ruta
+    // (la ruta puede aún no existir: manda su carpeta).
+    private fun espacioLibre(ruta: String): Long {
+        var f = File(ruta)
+        while (!f.exists() && f.parentFile != null) {
+            f = f.parentFile!!
+        }
+        return StatFs(f.path).availableBytes
+    }
+
+    // El instalador del sistema sobre content:// del
+    // FileProvider propio (autoridad
+    // ${applicationId}.actualizador.fileprovider, no
+    // exportado, limitado en res/xml/actualizador_paths).
+    // El usuario toca «Instalar»: es el suelo de Android
+    // fuera de Play Store y el diseño no promete más.
+    private fun instalar(ruta: String, result: MethodChannel.Result) {
+        val archivo = File(ruta)
+        if (!archivo.exists()) {
+            result.error("sin_archivo", "El APK verificado no está en disco", null)
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(
+                activity,
+                activity.packageName + ".actualizador.fileprovider",
+                archivo
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(intent)
+            result.success(true)
+        } catch (e: Exception) {
+            result.error("no_instalador", e.message, null)
+        }
+    }
+
+    // ── DELTA (1.3) ────────────────────────────────────
+
+    // La ruta del APK base instalado y si la instalación
+    // usa splits (con splits la vía ligera no se ofrece:
+    // el parche reconstruye UN archivo). sourceDir
+    // manda; publicSourceDir solo si difiere y el
+    // primero no se puede abrir.
+    private fun rutaApkInstalada(): Map<String, Any?>? {
+        val info = activity.applicationInfo ?: return null
+        val splits = info.splitSourceDirs
+        val fuente = info.sourceDir
+        val publica = info.publicSourceDir
+        val ruta = when {
+            fuente != null && File(fuente).canRead() -> fuente
+            publica != null -> publica
+            else -> fuente
+        } ?: return null
+        return mapOf(
+            "ruta" to ruta,
+            "haySplits" to (!splits.isNullOrEmpty())
+        )
+    }
+
+    // Arranca la aplicación en el ForegroundService:
+    // devuelve si el arranque se aceptó (si ya hay una
+    // en curso, el estado manda y no se duplica).
+    private fun aplicarParche(
+        rutaOrigen: String,
+        rutaParche: String,
+        rutaDestino: String,
+        tamanoDestinoBytes: Long
+    ): Boolean {
+        if (EstadoAplicacionDelta.estado ==
+            EstadoAplicacionDelta.APLICANDO
+        ) {
+            return true
+        }
+        return try {
+            val intent = AplicadorDeltaServicio.intent(
+                activity, rutaOrigen, rutaParche, rutaDestino,
+                tamanoDestinoBytes)
+            androidx.core.content.ContextCompat
+                .startForegroundService(activity, intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun progresoAplicacion(): Map<String, Any?> = mapOf(
+        "estado" to EstadoAplicacionDelta.estado,
+        "porcentaje" to EstadoAplicacionDelta.porcentaje,
+        "error" to EstadoAplicacionDelta.error
+    )
+
+    // Tipo de red grueso para «solo Wi-Fi» y telemetría:
+    // sin operador, sin señal, sin identificadores.
+    private fun tipoRed(): String {
+        val cm = activity.getSystemService(Activity.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager ?: return "desconocida"
+        val red = cm.activeNetwork ?: return "ninguna"
+        val caps = cm.getNetworkCapabilities(red) ?: return "desconocida"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "datos"
+            else -> "otra"
+        }
+    }
+}

@@ -36,6 +36,10 @@ import '../theme.dart';
 import '../tiempo.dart';
 import '../version_app.dart';
 import '../version_aviso.dart';
+import '../actualizacion_app.dart';
+import '../actualizacion_textos.dart';
+import 'actualizar_app_screen.dart';
+import 'banda_actualizacion.dart';
 import '../tipos_pago.dart';
 import 'transferencia.dart';
 import 'buzon_dueno.dart';
@@ -749,6 +753,16 @@ class _HomeScreenState extends State<HomeScreen>
   /// sobre el primer pintado en frío).
   bool _syncOcurrioSesion = false;
   bool _ventanaVersionEnCurso = false;
+
+  /// PORTE 1.43 (P1/P2): la oferta descargable del
+  /// GestorSesionActualizacion, refrescada junto al
+  /// veredicto VER (tras el pull, en
+  /// _evaluarVersionGestion). Null = sin oferta: la
+  /// banda y la ventana del VER quedan EXACTAMENTE como
+  /// siempre. [_ligeraActualizacion] es el predicado
+  /// compartido ya evaluado para esa oferta.
+  OfertaActualizacion? _ofertaActualizacion;
+  bool _ligeraActualizacion = false;
 
   /// v1.3.3: turnos abiertos sin resolver (fecha/franja anteriores).
   /// Sección "Turnos pendientes" (auditoría ChatGPT #2).
@@ -2413,7 +2427,18 @@ class _HomeScreenState extends State<HomeScreen>
             if (_pilarActivo == 0 &&
                 _veredictoVersion != null &&
                 _veredictoVersion!.requiereAviso)
-              _bandaVersionGestion(),
+              // PORTE 1.43 (P2): con oferta descargable
+              // del gestor, la banda es la delta (texto
+              // con el tamaño ligero y «Actualizar» que
+              // abre P4); sin oferta, la del VER intacta.
+              _ofertaActualizacion != null
+                  ? BandaActualizacionGestion(
+                      veredicto: _veredictoVersion!,
+                      oferta: _ofertaActualizacion,
+                      ligeraDisponible: _ligeraActualizacion,
+                      alTocarActualizar: _abrirActualizacion,
+                    )
+                  : _bandaVersionGestion(),
             Expanded(
               // 1.35 (UI-22): el sensor de desplazamiento
               // de los pilares (las notificaciones suben
@@ -2570,12 +2595,64 @@ class _HomeScreenState extends State<HomeScreen>
           v?.instalada != _veredictoVersion?.instalada;
       _veredictoVersion = v;
       if (cambio && mounted) setState(() {});
+      // PORTE 1.43: la oferta del actualizador se
+      // refresca en este mismo punto (tras el pull, con
+      // los ajustes ya frescos): es el enganche del
+      // GestorSesionActualizacion a la sesión — sin
+      // ciclos nuevos.
+      unawaited(_refrescarOfertaActualizacion());
       if (v != null && v.requiereAviso && _syncOcurrioSesion) {
         unawaited(_quizasMostrarVentanaVersion(v));
       }
     } catch (e) {
       AppLog.error('home', 'evaluar_version_gestion_fallo', d: '$e');
     }
+  }
+
+  /// PORTE 1.43 (P1/P2): refresca la oferta descargable
+  /// del gestor de sesión ÚNICO por proceso y el
+  /// predicado de la vía ligera para esa oferta.
+  /// Defensivo como el veredicto: un fallo conserva lo
+  /// anterior y no tumba nada; sin oferta, home queda
+  /// exactamente como hoy (la banda/ventana del VER sin
+  /// la acción delta).
+  Future<void> _refrescarOfertaActualizacion() async {
+    try {
+      final sesion = await sesionActualizacionVigente();
+      final oferta = sesion.oferta;
+      // El refresco del controlador reconcilia el
+      // estado persistido con la oferta (revocación,
+      // instalación observada, limpieza de releases
+      // superadas): la banda solo necesita la oferta,
+      // pero el estado queda fresco para Ajustes y P4.
+      await sesion.controlador.refrescar();
+      final ligera = oferta != null
+          ? await esLigeraDisponibleAhora(oferta)
+          : false;
+      if (!mounted) return;
+      if (_ofertaActualizacion?.releaseId != oferta?.releaseId ||
+          _ligeraActualizacion != ligera) {
+        setState(() {
+          _ofertaActualizacion = oferta;
+          _ligeraActualizacion = ligera;
+        });
+      } else {
+        _ofertaActualizacion = oferta;
+        _ligeraActualizacion = ligera;
+      }
+    } catch (e) {
+      AppLog.error('home', 'refrescar_oferta_actualizacion_fallo',
+          d: '$e');
+    }
+  }
+
+  /// Abre la habitación única de la actualización (P4)
+  /// con la oferta que el gestor ya conoce.
+  void _abrirActualizacion() {
+    final oferta = _ofertaActualizacion;
+    if (oferta == null) return;
+    unawaited(abrirActualizarApp(context,
+        oferta: oferta, veredicto: _veredictoVersion));
   }
 
   /// VER-5: la ventana del aviso — una vez por versión
@@ -2595,6 +2672,21 @@ class _HomeScreenState extends State<HomeScreen>
       await perfil.setVentanaVersionGestion(objetivo);
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
+      // PORTE 1.43 (P1): con oferta descargable, la
+      // ventana del VER se extiende — el tamaño ligero
+      // (con el predicado en true) y el botón que abre
+      // P4; sin oferta, la ventana de siempre, idéntica.
+      final ofertaVentana = _ofertaActualizacion;
+      if (ofertaVentana != null) {
+        await mostrarVentanaActualizacionGestion(
+          context,
+          v,
+          ofertaVentana,
+          _abrirActualizacion,
+          ligera: _ligeraActualizacion,
+        );
+        return;
+      }
       // Sobre DialogoApp, como todos los diálogos de
       // esta pantalla (contrato D13 de la casa).
       await showDialog<void>(

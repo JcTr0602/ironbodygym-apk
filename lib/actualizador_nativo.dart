@@ -1,0 +1,304 @@
+// lib/actualizador_nativo.dart (Gestion)
+// ACTUALIZADOR R6 (diseño §5.7): el puente nativo
+// estrecho del actualizador — canal `ironbody_gym/actualizador`
+// con solo lo que el receptor necesita:
+//
+// - puedeInstalarPaquetes(): el permiso POR APP de
+//   «instalar apps desconocidas» (Android 8+).
+// - abrirAjustesInstalacion(): la pantalla del sistema
+//   donde el usuario lo concede, para esta app.
+// - infoInstalada() / infoApk(ruta): paquete,
+//   versionCode y SHA-256 del certificado firmante —
+//   la materia del verificador (R5).
+// - espacioLibreBytes(ruta): el espacio real del
+//   volumen, para no empezar una descarga que no cabe.
+// - instalarApk(ruta): abre el instalador del sistema
+//   sobre la URI content:// del FileProvider propio.
+// - tipoRed(): 'wifi' | 'datos' | 'otra' | 'ninguna' |
+//   'desconocida' — la sonda de «solo Wi-Fi».
+//
+// Fuera de Android (tests de escritorio sin mock), el
+// canal no existe: cada método degrada a su valor
+// seguro documentado, nunca a una excepción.
+import 'package:flutter/services.dart';
+
+import 'actualizador_verificacion.dart';
+
+/// El puente completo que el controlador del receptor
+/// necesita: la identidad de los APK (PuertoInfoApk) más
+/// las acciones de instalación y de red. La producción
+/// usa [ActualizadorNativo]; los tests, un doble.
+abstract interface class PuenteActualizador implements PuertoInfoApk {
+  Future<bool> puedeInstalarPaquetes();
+  Future<bool> abrirAjustesInstalacion();
+  Future<int?> espacioLibreBytes(String ruta);
+  Future<bool> instalarApk(String ruta);
+  Future<String> tipoRed();
+}
+
+/// DELTA (1.3): la ruta del APK propio tal como la lee
+/// el sistema — la materia de la pre-validación (§2.2.4)
+/// y del aplicador. [haySplits] descarta la vía ligera:
+/// el parche se generó contra el APK único.
+class RutaApkInstalada {
+  final String ruta;
+  final bool haySplits;
+
+  const RutaApkInstalada({required this.ruta, required this.haySplits});
+}
+
+/// DELTA: el estado vivo de una aplicación de parche en
+/// curso, tal como lo reporta el ForegroundService
+/// nativo. `estado`: 'inactiva' | 'aplicando' |
+/// 'terminada' | 'error' | 'cancelada'.
+class ProgresoAplicacion {
+  final String estado;
+  final double porcentaje;
+  final String? error;
+
+  const ProgresoAplicacion({
+    required this.estado,
+    this.porcentaje = 0,
+    this.error,
+  });
+
+  bool get aplicando => estado == 'aplicando';
+  bool get terminada => estado == 'terminada';
+  bool get fallida => estado == 'error';
+  bool get cancelada => estado == 'cancelada';
+}
+
+/// DELTA (1.3): el puente de la vía ligera. Interfaz
+/// APARTE de [PuenteActualizador] a propósito: el
+/// receptor de siempre no depende de ella, y los dobles
+/// de test del receptor clásico no se tocan. La
+/// producción la implementa [ActualizadorNativo]; si el
+/// controlador no la recibe, la vía ligera simplemente
+/// no se ofrece (motivo `no_legible`).
+abstract interface class PuenteDelta {
+  /// La ruta del APK instalado y si viene en splits.
+  /// null = no se pudo leer (la legibilidad real la
+  /// acaba probando la pre-validación leyendo el
+  /// archivo; sin ruta no hay vía ligera).
+  Future<RutaApkInstalada?> rutaApkInstalada();
+
+  /// Arranca la aplicación del parche dentro del
+  /// ForegroundService nativo: escribe el APK
+  /// reconstruido en [rutaDestino] aplicando
+  /// [rutaParche] sobre [rutaOrigen], exigiendo que el
+  /// tamaño final sea [tamanoDestinoBytes]. Devuelve
+  /// true si el servicio arrancó; el progreso se sondea
+  /// con [progresoAplicacion]. Jamás lanza.
+  Future<bool> aplicarParche({
+    required String rutaOrigen,
+    required String rutaParche,
+    required String rutaDestino,
+    required int tamanoDestinoBytes,
+  });
+
+  /// El progreso vivo de la aplicación en curso.
+  Future<ProgresoAplicacion> progresoAplicacion();
+
+  /// Pide la cancelación cooperativa de la aplicación
+  /// en curso (el aplicador la honra entre bloques).
+  Future<void> cancelarAplicacion();
+}
+
+class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
+  ActualizadorNativo({MethodChannel? canal})
+      : _canal = canal ?? const MethodChannel('ironbody_gym/actualizador');
+
+  final MethodChannel _canal;
+
+  /// La instancia de producción (canal real).
+  static final ActualizadorNativo instancia = ActualizadorNativo();
+
+  @override
+  Future<InfoApk?> infoApk(String ruta) async {
+    final crudo = await _invocarMapa('infoApk', {'ruta': ruta});
+    return _infoDe(crudo);
+  }
+
+  @override
+  Future<InfoApk?> infoInstalada() async {
+    final crudo = await _invocarMapa('infoInstalada', null);
+    return _infoDe(crudo);
+  }
+
+  InfoApk? _infoDe(Map<dynamic, dynamic>? m) {
+    if (m == null) return null;
+    final paquete = m['paquete']?.toString() ?? '';
+    final version = m['versionCode'];
+    final code = version is int
+        ? version
+        : (version is num ? version.toInt() : int.tryParse('$version') ?? 0);
+    if (paquete.isEmpty || code <= 0) return null;
+    return InfoApk(
+      paquete: paquete,
+      versionCode: code,
+      certificadoSha256: m['certificadoSha256']?.toString(),
+    );
+  }
+
+  Future<Map<dynamic, dynamic>?> _invocarMapa(
+      String metodo, Map<String, dynamic>? args) async {
+    try {
+      final r = await _canal.invokeMethod<dynamic>(metodo, args);
+      return r is Map ? r : null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// ¿Puede esta app abrir el instalador? En Android
+  /// 7.x no existe el permiso por app y se responde
+  /// true (manda el ajuste global). Sin canal (fuera de
+  /// Android) también true: el instalador es la puerta
+  /// real y sus errores se enseñan en la UX.
+  Future<bool> puedeInstalarPaquetes() async {
+    try {
+      return await _canal.invokeMethod<bool>('puedeInstalarPaquetes') ??
+          true;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return true;
+    }
+  }
+
+  /// Abre los ajustes de «instalar apps desconocidas»
+  /// para ESTA app (o los de seguridad en Android 7.x).
+  Future<bool> abrirAjustesInstalacion() async {
+    try {
+      return await _canal.invokeMethod<bool>('abrirAjustesInstalacion') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Espacio libre real en el volumen de [ruta]; null
+  /// si no se puede medir (la descarga no se bloquea
+  /// por no poder medir: el error de espacio, si llega,
+  /// lo clasifica la escritura).
+  Future<int?> espacioLibreBytes(String ruta) async {
+    try {
+      final v = await _canal
+          .invokeMethod<dynamic>('espacioLibreBytes', {'ruta': ruta});
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      return null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Abre el instalador del sistema sobre el APK
+  /// verificado. Devuelve false si el sistema no pudo
+  /// abrirlo (sin instalador, ruta inválida): la UX lo
+  /// traduce y el APK se conserva para reintentar.
+  Future<bool> instalarApk(String ruta) async {
+    try {
+      return await _canal
+              .invokeMethod<bool>('instalarApk', {'ruta': ruta}) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// El tipo de red grueso, para «solo Wi-Fi» y para la
+  /// telemetría (sin detalle de operador ni de señal).
+  Future<String> tipoRed() async {
+    try {
+      return await _canal.invokeMethod<String>('tipoRed') ?? 'desconocida';
+    } on MissingPluginException {
+      return 'desconocida';
+    } on PlatformException {
+      return 'desconocida';
+    }
+  }
+
+  /// La sonda que consume el descargador: true solo con
+  /// Wi-Fi confirmado; false con datos/otra/sin red;
+  /// null cuando no se sabe (no se bloquea por
+  /// ignorancia, §5.5.10).
+  Future<bool?> sondaWifi() async {
+    final tipo = await tipoRed();
+    return switch (tipo) {
+      'wifi' => true,
+      'datos' || 'otra' || 'ninguna' => false,
+      _ => null,
+    };
+  }
+
+  // ── DELTA (PuenteDelta) ────────────────────────────
+
+  @override
+  Future<RutaApkInstalada?> rutaApkInstalada() async {
+    final crudo = await _invocarMapa('rutaApkInstalada', null);
+    if (crudo == null) return null;
+    final ruta = crudo['ruta']?.toString() ?? '';
+    if (ruta.isEmpty) return null;
+    return RutaApkInstalada(
+      ruta: ruta,
+      haySplits: crudo['haySplits'] == true,
+    );
+  }
+
+  @override
+  Future<bool> aplicarParche({
+    required String rutaOrigen,
+    required String rutaParche,
+    required String rutaDestino,
+    required int tamanoDestinoBytes,
+  }) async {
+    try {
+      return await _canal.invokeMethod<bool>('aplicarParche', {
+            'rutaOrigen': rutaOrigen,
+            'rutaParche': rutaParche,
+            'rutaDestino': rutaDestino,
+            'tamanoDestinoBytes': tamanoDestinoBytes,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Future<ProgresoAplicacion> progresoAplicacion() async {
+    final crudo = await _invocarMapa('progresoAplicacion', null);
+    if (crudo == null) {
+      return const ProgresoAplicacion(estado: 'inactiva');
+    }
+    final porcentaje = crudo['porcentaje'];
+    return ProgresoAplicacion(
+      estado: crudo['estado']?.toString() ?? 'inactiva',
+      porcentaje: porcentaje is num ? porcentaje.toDouble() : 0,
+      error: crudo['error']?.toString(),
+    );
+  }
+
+  @override
+  Future<void> cancelarAplicacion() async {
+    try {
+      await _canal.invokeMethod<bool>('cancelarAplicacion');
+    } on MissingPluginException {
+      // Sin canal no hay aplicación en curso que cancelar.
+    } on PlatformException {
+      // Idem: la cancelación es cooperativa y su fallo
+      // no puede tumbar el flujo.
+    }
+  }
+}

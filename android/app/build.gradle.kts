@@ -116,6 +116,10 @@ dependencies {
     // play-services-base, que NO entra con
     // firebase-messaging (hallazgo del spike de Clientes).
     implementation("com.google.android.gms:play-services-base:18.7.2")
+    // ACTUALIZADOR DELTA (1.43): bzip2 del formato
+    // BSDIFF40 para el aplicador Kotlin. Resuelta desde
+    // el repo Maven local de la casa (offline).
+    implementation("org.apache.commons:commons-compress:1.27.1")
     // Tests JVM de la lógica pura nativa del frente push
     // (parseo de la pila de Dart de CrashNativa, claves
     // del registro de push). Solo JUnit: lo que necesita

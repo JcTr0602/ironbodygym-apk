@@ -17,6 +17,8 @@ import 'package:sqflite/sqflite.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../acceso_bloqueo.dart';
+import '../actualizacion_app.dart';
+import '../actualizador_estado.dart';
 import '../auth.dart';
 import '../app_log.dart';
 import '../comprobantes.dart';
@@ -32,8 +34,10 @@ import '../sync.dart';
 import '../theme.dart';
 import '../version_app.dart';
 import '../tiempo.dart';
+import 'actualizar_app_screen.dart';
 import 'app_bar.dart';
 import 'avisos.dart';
+import 'banda_actualizacion.dart';
 import 'componentes.dart';
 import 'dialogo_pin.dart';
 import 'foto_elegir.dart';
@@ -93,6 +97,8 @@ const titulosPorSeccionAjustes = <String, List<String>>{
   ],
   'Acerca de': [
     'Versión',
+    // PORTE 1.43 (P3): la fila del actualizador delta.
+    'Actualización',
     // 1.36 H-B3 (136-835): la fila existe en la UI y el
     // índice no la traía — buscar «novedades» no la
     // encontraba.
@@ -187,6 +193,12 @@ class _AjustesScreenState extends State<AjustesScreen> {
   String _swipeIzq = 'ninguna';
   String? _espacioTexto;
   bool _buscandoUpdate = false;
+  // PORTE 1.43 (P3): la foto del actualizador para el
+  // subtítulo de la fila «Actualización» — la oferta y
+  // el estado que el GestorSesionActualizacion conoce
+  // al abrir Ajustes (null/null = al día).
+  OfertaActualizacion? _ofertaActualizacion;
+  EstadoDescarga? _estadoActualizacion;
   // 1.41 (G41, A1): la tarifa de nómina (solo dueño) —
   // el campo y su guardado viven aquí desde que la
   // tarjeta «Tarifa por cliente» salió de Nómina.
@@ -248,6 +260,29 @@ class _AjustesScreenState extends State<AjustesScreen> {
     _cargar();
     _refrescarExencionBateria();
     _refrescarSinSubir();
+    _refrescarActualizacion();
+  }
+
+  /// PORTE 1.43 (P3): lee la oferta y el estado del
+  /// gestor de sesión ÚNICO por proceso para el
+  /// subtítulo de la fila «Actualización». Es el
+  /// enganche mínimo al abrir Ajustes (el otro es home
+  /// tras el pull): sin oferta ni estado, la fila dice
+  /// «Al día». Defensivo: un fallo no afirma nada y la
+  /// fila queda en su subtítulo neutro.
+  Future<void> _refrescarActualizacion() async {
+    try {
+      final sesion = await sesionActualizacionVigente();
+      final estado = await sesion.controlador.refrescar();
+      if (!mounted) return;
+      setState(() {
+        _ofertaActualizacion = sesion.oferta;
+        _estadoActualizacion = estado;
+      });
+    } catch (_) {
+      // Sin foto no se afirma nada: la fila conserva lo
+      // que tuviera (al abrir, «Al día»).
+    }
   }
 
   // 1.25 T113: buscador de ajustes.
@@ -2581,6 +2616,27 @@ class _AjustesScreenState extends State<AjustesScreen> {
                           : const Icon(Icons.refresh_rounded),
                       onTap: _buscarActualizaciones,
                     ),
+                  ),
+                  // PORTE 1.43 (P3): la fila del
+                  // actualizador — abre la habitación
+                  // única (P4) y su subtítulo es el estado
+                  // real del controlador (al día /
+                  // disponible / descargando / preparando
+                  // / lista).
+                  _opcion(
+                    icono: Icons.system_update_rounded,
+                    titulo: 'Actualización',
+                    subtitulo: textoEstadoFilaActualizacion(
+                      oferta: _ofertaActualizacion,
+                      estado: _estadoActualizacion,
+                    ),
+                    onTap: () async {
+                      await abrirActualizarApp(context,
+                          oferta: _ofertaActualizacion);
+                      if (mounted) {
+                        unawaited(_refrescarActualizacion());
+                      }
+                    },
                   ),
                   // 1.28 (M5-B5): releer SOLO lo de mi
                   // versión (la instalada y la anterior) en
