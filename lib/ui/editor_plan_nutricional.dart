@@ -2,6 +2,8 @@
 // v1.3.9 Sprint 2 (#4): editor de plan nutricional.
 // Jc escribe sus propios planes; el editor es texto libre con
 // plantillas personales guardadas en SharedPreferences.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -455,9 +457,17 @@ class _EditorPlanNutricionalState
               // 1.24 Bloque 4: timeout de escritura (12 s).
               .timeout(const Duration(seconds: 12));
         },
-        marcarAtendidaCliente: (clienteId) =>
-            PlanesSolicitudesService()
-                .intentarMarcarAtendidaCliente(clienteId),
+        marcarAtendidaCliente: (clienteId) async {
+          // Yunque 1.43 (C-03): la marca sale SIN
+          // esperarla. Esperada, con la red colgada
+          // retenía el «Plan guardado» hasta 12 s con
+          // el plan ya guardado en el servidor. El
+          // servicio traga su propio fallo (best-effort
+          // declarado de la pieza); el callback vuelve
+          // al instante y la confirmación no se demora.
+          unawaited(PlanesSolicitudesService()
+              .intentarMarcarAtendidaCliente(clienteId));
+        },
       );
       if (mounted) {
         // 136-960: lo recién guardado ES la base — el

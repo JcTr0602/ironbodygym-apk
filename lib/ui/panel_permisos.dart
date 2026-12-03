@@ -857,7 +857,13 @@ class _PanelPermisosState extends State<PanelPermisos> {
                             : 'Activar al entrenador',
                         child: Switch(
                           value: ent.activo,
-                          activeColor: AppColores.exito,
+                          // Yunque 1.43 (C-02): sin color
+                          // propio de pulgar — el alias
+                          // `activeColor` fijaba el pulgar
+                          // en verde por su cuenta, fuera
+                          // del switchTheme de la casa (la
+                          // escoba de la 1.43 solo cazó la
+                          // forma `activeThumbColor`).
                           onChanged: (_) => _toggleActivo(ent),
                         ),
                       ),

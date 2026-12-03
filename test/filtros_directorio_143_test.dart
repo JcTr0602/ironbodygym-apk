@@ -178,6 +178,24 @@ void main() {
           clienteSinMovilBuscar(
               {'telefono': '5819 1577', 'movil': null}),
           isFalse);
+      // Yunque 1.43 (C-01): el número guardado con el
+      // prefijo 53 (10 dígitos, filas migradas) SÍ es
+      // alcanzable por WhatsApp — la regla única es
+      // telefonoEfectivoWa, no los 8 dígitos pelados.
+      expect(
+          clienteSinMovilBuscar(
+              {'telefono': '5351234567', 'movil': ''}),
+          isFalse);
+      expect(
+          clienteSinMovilBuscar(
+              {'telefono': '', 'movil': '+53 5123 4567'}),
+          isFalse);
+      // Un fijo (no empieza por 5/6) no es un móvil:
+      // sigue contando como «sin móvil».
+      expect(
+          clienteSinMovilBuscar(
+              {'telefono': '78321234', 'movil': null}),
+          isTrue);
     });
 
     test('sin carnet: vacío, nulo o solo espacios', () {

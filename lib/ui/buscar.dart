@@ -3505,8 +3505,15 @@ bool clienteSinFotoBuscar(Map<String, dynamic> c) {
 /// el filtro `sinmovil` y el contador de [conteosDeBuscar]
 /// para que ambos juzguen igual, como el de sin foto.
 bool clienteSinMovilBuscar(Map<String, dynamic> c) {
-  return !validarTelefono('${c['telefono'] ?? ''}') &&
-      !validarTelefono('${c['movil'] ?? ''}');
+  // Yunque 1.43 (C-01): «sin móvil» = sin teléfono
+  // EFECTIVO según la ÚNICA regla de la app
+  // ([telefonoEfectivoWa]): un número guardado con el
+  // prefijo 53 (10 dígitos, p. ej. en filas migradas)
+  // SÍ es alcanzable por WhatsApp y no debe caer en
+  // esta lista, que existe para aislar a los que no se
+  // les puede escribir. `validarTelefono` solo acepta
+  // los 8 dígitos locales y lo juzgaba mal.
+  return telefonoEfectivoWa(c).isEmpty;
 }
 
 /// 1.43 (pedido de Jc, 2026-12-03): «sin carnet» para
