@@ -401,7 +401,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           Expanded(
             child: Text(
               fase == FaseDescarga.parcheListo
-                  ? 'Comprobando el parche…'
+                  ? 'Comprobando la actualización ligera…'
                   : 'Pidiendo el enlace…',
               style: AppTexto.cuerpo
                   .copyWith(color: AppColores.textoSecundario(context)),
