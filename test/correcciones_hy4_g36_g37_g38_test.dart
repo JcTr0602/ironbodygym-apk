@@ -145,14 +145,30 @@ void main() {
       'id': 41,
       'nombre': 'Cliente Cifras',
     }, 100);
-    // Gabriel: noviembre 2000 · octubre 700. Duany:
-    // noviembre 500 · octubre 300 (la Comparativa exige
-    // DOS entrenadores con actividad en el mes).
+  });
+
+  String _isoFecha(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  /// Siembra los pagos de cifras: Gabriel 2000 y Duany
+  /// 500 en la fecha A; Gabriel 700 y Duany 300 en la B
+  /// (la Comparativa exige DOS entrenadores con actividad
+  /// en el mes).
+  ///
+  /// CADENA 1.42 (podredumbre de fecha, adjudicada): las
+  /// fechas eran fijas de noviembre/octubre de 2026 y los
+  /// tests suponían «hoy es noviembre» — al llegar
+  /// diciembre las pantallas abrían en el mes real (vacío)
+  /// y el primer expect ya no encontraba las cifras. Las
+  /// fechas ahora se derivan de HOY en cada test, con la
+  /// misma geometría que el diseño original.
+  Future<void> _sembrarPagos(String fechaA, String fechaB) async {
     for (final (id, fecha, monto, tid, nombre) in [
-      (61, '2026-11-10', 2000, 1403501391, 'Gabriel'),
-      (62, '2026-10-10', 700, 1403501391, 'Gabriel'),
-      (63, '2026-11-05', 500, 969869611, 'Duany'),
-      (64, '2026-10-05', 300, 969869611, 'Duany'),
+      (61, fechaA, 2000, 1403501391, 'Gabriel'),
+      (62, fechaB, 700, 1403501391, 'Gabriel'),
+      (63, fechaA, 500, 969869611, 'Duany'),
+      (64, fechaB, 300, 969869611, 'Duany'),
     ]) {
       await LocalDb.instance.upsertMirror('pagos', id, {
         'id': id,
@@ -165,7 +181,14 @@ void main() {
         'registrado_por_nombre': nombre,
       }, 100);
     }
-  });
+  }
+
+  /// El día 10 del mes anterior a [hoy] (siempre dentro
+  /// del mes anterior, como el «octubre» del diseño).
+  String _dia10MesAnterior(DateTime hoy) {
+    final prev = DateTime(hoy.year, hoy.month - 1, 10);
+    return _isoFecha(prev);
+  }
 
   Future<void> sesionDueno(WidgetTester tester) async {
     final sesion = jsonEncode({
@@ -192,6 +215,12 @@ void main() {
 
   testWidgets('G#36 Historial: cambiar de mes rápido '
       'deja las cifras del mes final', (tester) async {
+    // Geometría relativa: el mes en curso arranca con los
+    // 2000 de Gabriel (pago de HOY); el mes anterior trae
+    // los 700; dos toques atrás dejan el mes final en el
+    // ante-anterior, sin pagos.
+    final hoy = DateTime.now();
+    await _sembrarPagos(_isoFecha(hoy), _dia10MesAnterior(hoy));
     await sesionDueno(tester);
     await tester.pumpWidget(MaterialApp(
       theme: AppTema.tacticoOscuro(),
@@ -199,14 +228,15 @@ void main() {
     ));
     await _drenar(tester);
     expect(find.textContaining('2.000'), findsWidgets,
-        reason: 'noviembre arranca con los 2000 de Gabriel');
+        reason: 'el mes en curso arranca con los 2000 '
+            'de Gabriel');
     // Dos toques seguidos al mes anterior y de vuelta.
     final atras = find.byIcon(Icons.chevron_left_rounded);
     await tester.tap(atras);
     await tester.pump(const Duration(milliseconds: 30));
     await tester.tap(atras);
     await _drenar(tester);
-    // Mes final: septiembre — sin pagos de Gabriel.
+    // Mes final: el ante-anterior — sin pagos de Gabriel.
     expect(find.textContaining('2.000'), findsNothing,
         reason: 'las cifras visibles son las del mes '
             'final, no las de un mes intermedio');
@@ -217,6 +247,8 @@ void main() {
 
   testWidgets('G#37 Comparativa: mover el mes rápido '
       'deja las filas del mes final', (tester) async {
+    final hoy = DateTime.now();
+    await _sembrarPagos(_isoFecha(hoy), _dia10MesAnterior(hoy));
     await sesionDueno(tester);
     await tester.pumpWidget(MaterialApp(
       theme: AppTema.tacticoOscuro(),
@@ -230,8 +262,9 @@ void main() {
     await tester.tap(atras);
     await _drenar(tester);
     expect(find.textContaining('2.000'), findsNothing,
-        reason: 'septiembre no tiene los 2000 de '
-            'noviembre: la fila visible es del mes final');
+        reason: 'el mes ante-anterior no tiene los 2000 '
+            'del mes en curso: la fila visible es del '
+            'mes final');
     expect(find.textContaining('700'), findsNothing);
     await tester.pump(const Duration(seconds: 10));
     expect(tester.takeException(), isNull);
@@ -239,6 +272,20 @@ void main() {
 
   testWidgets('G#38 Detalle: cambiar el filtro rápido '
       'deja los totales del filtro final', (tester) async {
+    // Geometría relativa (cadena 1.42, podredumbre de
+    // fecha adjudicada): el pago de 2000 queda 8 días
+    // atrás — dentro de «90 días» y del comparador de la
+    // semana anterior, pero FUERA de esta semana en
+    // cualquier día del año; el de 700, 15 días atrás —
+    // fuera de esta semana y de la anterior. La presencia
+    // inicial se afirma en «90 días» (el «Mes» calendario
+    // no puede prometerla en los primeros días del mes,
+    // cuando el pago de hace 8 días cae en el mes
+    // anterior sin dejar de ser el mismo caso).
+    final hoy = DateTime.now();
+    await _sembrarPagos(
+        _isoFecha(hoy.subtract(const Duration(days: 8))),
+        _isoFecha(hoy.subtract(const Duration(days: 15))));
     await sesionDueno(tester);
     await tester.pumpWidget(MaterialApp(
       theme: AppTema.tacticoOscuro(),
@@ -246,20 +293,22 @@ void main() {
           nombre: 'Gabriel', telegramId: 1403501391),
     ));
     await _drenar(tester);
-    // Filtro inicial: Mes (noviembre) — el cobro de
-    // Gabriel está en la lista de cobros.
+    await tester.tap(find.text('90 días'));
+    await _drenar(tester);
+    // En «90 días» el cobro de Gabriel SÍ está en la
+    // lista de cobros.
     expect(find.textContaining('Cliente Cifras'),
         findsWidgets);
-    // Saltos rápidos: 90 días → Semana (final).
-    await tester.tap(find.text('90 días'));
+    // Saltos rápidos: Mes → Semana (final).
+    await tester.tap(find.text('Mes'));
     await tester.pump(const Duration(milliseconds: 30));
     await tester.tap(find.text('Semana'));
     await _drenar(tester);
-    // Esta semana (desde el lunes 2026-11-16) no tiene
-    // cobros de Gabriel: su fila no puede seguir en la
-    // lista. (El «2000 → 0» del comparador con el
-    // período anterior SÍ es correcto en Semana: el
-    // pago del 10 cae en la semana anterior.)
+    // Esta semana no tiene cobros de Gabriel: su fila no
+    // puede seguir en la lista. (El «2000 → 0» del
+    // comparador con el período anterior SÍ puede ser
+    // correcto en Semana: el pago de hace 8 días cae en
+    // la semana anterior o antes.)
     expect(find.textContaining('Cliente Cifras'),
         findsNothing,
         reason: 'los cobros visibles son los del '
