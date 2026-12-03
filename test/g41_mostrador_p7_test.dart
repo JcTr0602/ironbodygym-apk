@@ -72,13 +72,18 @@ void main() {
     });
   });
 
-  test('contrato de fuente: la puerta del panel abre '
-      'el flujo compartido y la zona vive en la banda',
-      () {
+  test('contrato de fuente: la puerta de la principal '
+      'abre el flujo compartido y la zona vive en la '
+      'banda, ya sin botón propio', () {
     final home = File('lib/ui/home.dart').readAsStringSync();
     expect(home, contains('registrarRecogidaDesdeRoster(context)'),
         reason: 'el MISMO flujo de Caja, sin duplicar');
-    expect(home, contains("ValueKey('hoy-registrar-recogida')"));
+    // 1.43 (campo de Jc, 2026-12-03): el botón de la
+    // banda se retiró; la puerta única es la baldosa
+    // del Dock, que corre por _registrarRecogidaPanel.
+    expect(home, isNot(contains("ValueKey('hoy-registrar-recogida')")),
+        reason: 'sin botón duplicado dentro de la banda');
+    expect(home, contains('_registrarRecogidaPanel()'));
     expect(home, contains('_zonaRecogidas()'));
     expect(home, contains('_cargarRecogidasPanel()'));
     expect(home, contains('recogidoSinAplicarPorEntrenador'),

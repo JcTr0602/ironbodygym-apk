@@ -3063,9 +3063,12 @@ class _HomeScreenState extends State<HomeScreen>
           // dentro de la banda EL DINERO — la banda no
           // se monta en cero total y la recogida
           // adelantada se quedaba sin puerta en la
-          // principal (campo 2026-12-01). El botón de
-          // la banda (_zonaRecogidas) se queda como
-          // está cuando la banda se muestra.
+          // principal (campo 2026-12-01).
+          // 1.43 (campo de Jc, 2026-12-03): es además la
+          // ÚNICA puerta de la principal — el botón que
+          // la banda traía dentro (_zonaRecogidas) se
+          // retiró: dos botones idénticos en la misma
+          // pantalla para el mismo flujo.
           onRecogida:
               esDueno ? () => _registrarRecogidaPanel() : null,
         ),
@@ -4277,29 +4280,23 @@ class _HomeScreenState extends State<HomeScreen>
               ].join(' · '),
               style: estiloDetalle),
         ],
-        const SizedBox(height: AppEspacio.md),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            key: const ValueKey('hoy-registrar-recogida'),
-            // Sobre la banda grafito el botón se declara
-            // en su voz clara, como el «Mi nómina» de la
-            // banda del entrenador.
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: const BorderSide(
-                  color: AppColores.fantasmaBarra),
-            ),
-            icon: const Icon(Icons.handshake_rounded, size: 18),
-            label: const Text('Registrar recogida'),
-            onPressed: _registrarRecogidaPanel,
-          ),
-        ),
+        // 1.43 (campo de Jc, 2026-12-03): la zona ya NO
+        // trae su propio botón «Registrar recogida» — en
+        // la misma pantalla convivía con la baldosa
+        // «Recogida» de la barra de acciones y eran dos
+        // botones idénticos para el mismo flujo. La
+        // puerta única es la de la barra; esta zona
+        // conserva lo que el panel aporta: el título,
+        // la posición por entrenador y el total.
       ],
     );
   }
 
-  /// 1.41 (pieza 7): la puerta del panel — corre el
+  /// 1.41 (pieza 7): la puerta de recogida de la
+  /// principal — la baldosa «Recogida» del Dock (desde
+  /// la 1.43 es la única puerta de esta pantalla: el
+  /// botón que vivía dentro de la banda se retiró por
+  /// duplicado, campo de Jc 2026-12-03). Corre el
   /// flujo compartido y, si la recogida quedó
   /// registrada, recarga la principal (el dinero se
   /// mueve en el acto, como al liquidar desde la

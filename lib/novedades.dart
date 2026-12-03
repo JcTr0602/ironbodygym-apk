@@ -16,6 +16,20 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.43.0', [
+    'Las actualizaciones de la app ya pueden bajar en versión ligera: solo lo que cambia, no la app entera; la completa sigue ahí como respaldo de siempre',
+    'Al descargar una actualización, el avance se ve desde el primer momento y la pantalla dice en palabras en qué paso va —pidiendo el enlace, descargando, comprobando—; el botón Cancelar funciona también durante la descarga ligera, y lo ya bajado se guarda para seguir después',
+    'Si una versión se retira del servidor, la app no la instala aunque ya la tengas descargada y verificada',
+    'Un solo botón de recogida: el de la barra de acciones; el panel del dinero conserva las cifras por entrenador',
+    'Buscar estrena los filtros de «Ficha incompleta»: Sin foto, Sin móvil y Sin carnet, cada uno con su conteo, para dar de una pasada con las fichas a las que les falta algo',
+    '«Sin móvil» sigue la misma regla de toda la app para saber si a un cliente se le puede escribir por WhatsApp: un número guardado con el prefijo 53 cuenta como móvil válido',
+    'Al guardar el plan de un cliente desde la app, su solicitud queda marcada como atendida en el acto: ya no hace falta que otro flujo la cierre después',
+    'La barra de abajo reparte mejor su ancho: las seis acciones respiran y «Suplementos» ya no queda apretada en pantallas estrechas',
+    'Los interruptores vuelven a verse como interruptores: se acabó la pastilla sólida que no dejaba claro si algo estaba encendido o apagado',
+    'El texto de los comprobantes de venta se lee bien también con el modo oscuro, y el dorado del Plus se distingue en oscuro sin perder su color',
+    'La bandeja de reportes Plus enseña el conteo exacto, y la línea de «Confirmado hoy» solo sale cuando de verdad se confirmó algo',
+    'La tarifa de nómina por cliente se lee siempre fresca al calcular lo que gana cada entrenador: sin cifras viejas guardadas en el teléfono',
+  ]),
   Novedad('1.42.0', [
     '«Registrar recogida» vive siempre en la barra de abajo, junto a Cobrar: ya no hay que buscarla dentro de la tarjeta del dinero',
     'Las tarjetas se distinguen mejor: su borde se ve de verdad, en claro y en oscuro, sin que la pantalla se sienta pesada',

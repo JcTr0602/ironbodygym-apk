@@ -18,6 +18,13 @@
 /// (filas en cero no aparecen) no se toca — lo que se
 /// mueve es la puerta, que es una acción, no una cifra.
 ///
+/// 1.43 (campo de Jc, 2026-12-03): la banda además PIERDE
+/// su botón «Registrar recogida» — con la baldosa del
+/// Dock ya permanente, en la misma pantalla se veían dos
+/// botones idénticos para el mismo flujo. La zona
+/// conserva título, posición por entrenador y total; la
+/// puerta única de la principal es la del Dock.
+///
 /// Coste medido del 7º botón (Barlow 12/w700, real):
 /// a 360 dp las 7 etiquetas no caben a escala 1 (310,7 dp
 /// de texto contra 264 dp de presupuesto) y la red
@@ -252,17 +259,23 @@ void main() {
           reason: 'el MISMO flujo de Caja, sin duplicar');
     });
 
-    test('la banda sigue escondiéndose en cero y el '
-        'botón de dentro sigue intacto', () {
+    test('la banda sigue escondiéndose en cero y ya '
+        'NO trae botón: la única puerta es el Dock', () {
       final home = _fuente('lib/ui/home.dart');
       expect(home,
           contains('dinero: _bandaDineroVacia ? null : _bandaDinero(),'),
           reason: 'la regla de la casa no se toca: la banda '
               'en cero total sigue sin montarse');
-      expect(home, contains("ValueKey('hoy-registrar-recogida')"),
-          reason: 'cuando la banda SE muestra, su botón '
-              'sigue donde estaba, en _zonaRecogidas');
-      expect(home, contains('_zonaRecogidas()'));
+      // 1.43 (campo de Jc, 2026-12-03): el botón de la
+      // banda se retiró — en la misma pantalla convivía
+      // con la baldosa del Dock y eran dos botones
+      // idénticos para el mismo flujo.
+      expect(home, isNot(contains("ValueKey('hoy-registrar-recogida')")),
+          reason: 'la banda ya no trae su propio botón de '
+              'recogida: la puerta única es la del Dock');
+      expect(home, contains('_zonaRecogidas()'),
+          reason: 'la zona se conserva: título, posición '
+              'por entrenador y total');
     });
   });
 
