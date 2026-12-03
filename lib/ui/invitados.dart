@@ -512,6 +512,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       setState(() {
         _reportesPlusPendientes = null;
         _conteoReportesFallo = true;
+        // 1.43 (YUNQUE 1.42 · B-07): las marcas de fila de la
+        // lectura anterior se RETIRAN con el fallo — se
+        // presentaban como vigentes en la misma pantalla
+        // que declara la fuente «sin verificar» (chip F6).
+        // Sin lectura buena no hay marca que afirmar.
+        _idsConReportePendiente = {};
       });
     }
   }
