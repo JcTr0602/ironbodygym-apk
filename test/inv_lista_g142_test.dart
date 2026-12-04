@@ -72,9 +72,9 @@ void _puros() {
       expect(
           plan.metadatos,
           containsAllInOrder([
-            '⭐ Candidato a cliente',
+            '⭐ Listo para inscribirse',
             '📱 También es cliente',
-            '👣 9 visitas (30 días)',
+            '👣 9 visitas en 30 días',
           ]));
     });
 
@@ -343,18 +343,21 @@ void main() {
   }
 
   testWidgets(
-      'F7+F19+D5: la fila marca reporte, teléfono de cliente '
-      'y la plantilla Plus', (tester) async {
+      'F7+F19+D5→V3 §4: la tarjeta marca reporte (principal), '
+      'el aviso de teléfono en su línea ámbar y la plantilla '
+      'Plus', (tester) async {
     ui_inv.reportesPendientesParaTest = () async => [_reporte('a')];
     ui_inv.conteoReportesPlusParaTest = null;
     await montar(tester);
     expect(find.text('⭐ Reporte por confirmar'), findsOneWidget);
-    expect(find.text('⭐ PLUS'), findsOneWidget);
-    // F19 baja a metadatos (techo de 2 insignias de D5).
-    expect(find.textContaining('📱 También es cliente'), findsOneWidget);
-    // D5: plantilla única de la línea Plus.
+    // V3: el Plus sin urgencia NO es insignia de estado: lo
+    // dice su línea, con la plantilla única de D5.
+    expect(find.text('⭐ PLUS'), findsNothing);
     expect(
         find.text('⭐ Plus hasta el 31/12/2026 · origen: pago'), findsOneWidget);
+    // F19 → §4.3: línea ámbar propia, no insignia.
+    expect(find.text('⚠ Este número ya es de un cliente'),
+        findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -383,19 +386,28 @@ void main() {
   });
 
   testWidgets(
-      'ND6: chips de filtro en cero no se pintan; F14: pista '
-      'de selección visible', (tester) async {
+      'ND6→V3 §2: la hoja muestra los filtros del servidor '
+      'con su conteo (también en cero) y oculta los locales '
+      'en cero; la ayuda trae «Seleccionar»', (tester) async {
     await montar(tester);
-    expect(find.text('Plus · 1'), findsOneWidget);
-    expect(find.text('Nuevos · 1'), findsOneWidget);
-    expect(find.text('Cuenta por expirar · 0'), findsNothing);
-    expect(find.text('Plus por vencer · 0'), findsNothing);
-    expect(find.text('Caducados · 0'), findsNothing);
-    expect(find.text('Convertidos · 0'), findsNothing);
-    expect(
-        find.text('Mantén pulsada una tarjeta para seleccionar '
-            'varios invitados.'),
+    // La ayuda de la V3: frase corta + botón de texto.
+    expect(find.text('Toca una tarjeta para ver su ficha.'),
         findsOneWidget);
+    expect(find.text('Seleccionar'), findsOneWidget);
+    await tester.tap(find.text('Todos (2)'));
+    await _drenar(tester, vueltas: 4);
+    expect(find.text('Filtrar invitados'), findsOneWidget);
+    // Del servidor: TODOS con su número, también los de
+    // cero (A-02: el servidor manda).
+    expect(find.text('Nuevos (1)'), findsOneWidget);
+    expect(find.text('Plus (1)'), findsOneWidget);
+    expect(find.text('Cuenta por vencer (0)'), findsOneWidget);
+    expect(find.text('Vencidos (0)'), findsOneWidget);
+    // Locales en cero fiable: no se pintan (N-13).
+    expect(find.textContaining('Listos para inscribir'),
+        findsNothing);
+    expect(find.textContaining('Con pago por revisar'),
+        findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -414,17 +426,28 @@ void main() {
       );
     }
     await montar(tester);
-    expect(find.textContaining('Candidatos a cliente'), findsWidgets);
-    await tester.tap(find.text('Candidatos a cliente · 1'));
+    // V3: el filtro local vive en la hoja, grupo «Tipo».
+    await tester.tap(find.text('Todos (2)'));
+    await _drenar(tester, vueltas: 4);
+    expect(find.text('Listos para inscribir (1)'), findsOneWidget);
+    // La hoja es desplazable: se sube su cuerpo hasta
+    // que la fila del grupo «Tipo» sea tocable.
+    await tester.drag(
+        find.byType(SingleChildScrollView).last, const Offset(0, -240));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Listos para inscribir (1)'));
     await _drenar(tester, vueltas: 4);
     expect(find.text('Ana Torres'), findsOneWidget);
     expect(find.text('Beto Ruiz'), findsNothing);
+    // El botón de filtros nombra el filtro local activo.
+    expect(find.text('Por inscribir (1)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-      'F15: con búsqueda, «cargar más» cuenta cargados '
-      'contra el total del servidor', (tester) async {
+      'F15→V3 §3.4: con búsqueda, la línea de conteo separa '
+      'denominadores y el pie es «Ver más invitados»',
+      (tester) async {
     ui_inv.servicioInvitadosParaTest = _svc(
       total: 120,
       filas: [
@@ -439,9 +462,17 @@ void main() {
     );
     await montar(tester);
     await tester.enterText(find.byType(TextField).first, 'Ana');
-    await _drenar(tester, vueltas: 4);
+    // 2 vueltas (< 375 ms): la foto se toma ANTES de que
+    // la auto-carga de la búsqueda (§3.1) traiga la
+    // siguiente página sola.
+    await _drenar(tester, vueltas: 2);
+    // La línea de conteo (A-05): visibles contra lo
+    // BAJADO, no contra el total del servidor.
     expect(
-        find.text('Cargar más invitados (7 de 120 cargados)'), findsOneWidget);
+        find.text('1 de los 7 invitados que ya bajaron '
+            'coinciden con «Ana»'),
+        findsOneWidget);
+    expect(find.text('Ver más invitados'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -484,10 +515,14 @@ void main() {
     await montar(tester);
     // La banda offline (el snack del refresco fallido también
     // dice «sin conexión»: se busca el texto propio de la banda).
-    expect(find.textContaining('solo lectura (conversión disponible)'),
+    expect(find.textContaining('solo consulta (puedes inscribirlo)'),
         findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.byType(ChoiceChip), findsWidgets);
+    // V3: sin chips — la fila dual vive también sin
+    // conexión, sobre la copia guardada.
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('Todos (2)'), findsOneWidget);
+    expect(find.text('Sugerido'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Ana');
     await _drenar(tester, vueltas: 4);
     expect(find.text('Ana Torres'), findsOneWidget);
@@ -496,6 +531,9 @@ void main() {
     // invisible, X9): limpiarla devuelve la lista guardada.
     await tester.tap(find.byTooltip('Limpiar búsqueda'));
     await _drenar(tester, vueltas: 4);
+    await tester.drag(
+        find.byType(ListView).first, const Offset(0, -300));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Beto Ruiz'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -556,65 +594,117 @@ void main() {
   // resumen+lista: el chip local no puede pintarse; queda
   // anotado en el result.json del carril.)
   testWidgets(
-      'F16 (P3-H8): cae la conexión con la lista abierta — '
-      'el chip local filtra la caché y el del servidor avisa',
-      (tester) async {
+      'F16 (P3-H8)→V3: cae la conexión con la lista abierta — '
+      'el filtro local de la hoja filtra la caché y el del '
+      'servidor avisa', (tester) async {
     ui_inv.reportesPendientesParaTest = () async => [_reporte('a')];
     await montar(tester);
-    expect(find.text('Con reporte · 1'), findsOneWidget,
-        reason: 'con red, el chip local nace de los '
+    // Con red, la hoja trae el filtro local con su conteo.
+    await tester.tap(find.text('Todos (2)'));
+    await _drenar(tester, vueltas: 4);
+    expect(find.text('Con pago por revisar (1)'), findsOneWidget,
+        reason: 'con red, la opción local nace de los '
             'pendientes leídos');
+    await tester.ensureVisible(find.text('Con pago por revisar (1)'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Con pago por revisar (1)'));
+    await _drenar(tester, vueltas: 4);
+    expect(find.text('Beto Ruiz'), findsNothing,
+        reason: 'el filtro local ya corre con red');
+    // Se suelta desde la hoja (la activa se toca de nuevo).
+    await tester.tap(find.text('Pago por revisar (1)'));
+    await _drenar(tester, vueltas: 4);
+    await tester.ensureVisible(find.text('Con pago por revisar (1)'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Con pago por revisar (1)'));
+    await _drenar(tester, vueltas: 4);
+    await tester.drag(
+        find.byType(ListView).first, const Offset(0, -300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Beto Ruiz'), findsOneWidget);
     // Cae la conexión y el dueño refresca a mano.
     ui_inv.servicioInvitadosParaTest = _svc(falla: true);
-    await tester.fling(
-        find.byType(ListView), const Offset(0, 500), 1000);
+    // Primero de vuelta arriba del todo y luego el tirón
+    // del refresco: un fling solo, con la lista corrida,
+    // no siempre engancha el RefreshIndicator.
+    await tester.drag(
+        find.byType(ListView).first, const Offset(0, 400));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.drag(
+        find.byType(ListView).first, const Offset(0, 400));
     await tester.pump();
     await _drenar(tester, vueltas: 10);
-    expect(find.textContaining('solo lectura (conversión disponible)'),
+    expect(find.textContaining('solo consulta (puedes inscribirlo)'),
         findsOneWidget,
         reason: 'la vista quedó en modo sin conexión '
             'sobre la caché');
-    expect(find.text('Con reporte · 1'), findsOneWidget,
-        reason: 'los ids leídos en la sesión sobreviven '
-            'al refresco sin red: el chip local sigue');
-    // Chip LOCAL: filtra sobre lo guardado.
-    await tester.ensureVisible(find.text('Con reporte · 1'));
+    // La opción local sigue en la hoja (los ids leídos en
+    // la sesión sobreviven al refresco sin red) y filtra
+    // sobre lo guardado.
+    await tester.tap(find.text('Todos (2)'));
+    await _drenar(tester, vueltas: 4);
+    expect(find.text('Con pago por revisar (1)'), findsOneWidget,
+        reason: 'la opción local sigue tras caer la red');
+    await tester.ensureVisible(find.text('Con pago por revisar (1)'));
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Con reporte · 1'));
+    await tester.tap(find.text('Con pago por revisar (1)'));
     await _drenar(tester, vueltas: 4);
     expect(find.text('Ana Torres'), findsOneWidget,
         reason: 'la que tiene reporte sigue');
     expect(find.text('Beto Ruiz'), findsNothing,
         reason: 'el filtro local corrió sobre la caché, '
             'sin red');
-    await tester.tap(find.text('Con reporte · 1'));
+    // Se suelta el filtro desde la misma hoja, por su pie
+    // «Ver todos los invitados» (la vía del toque sobre la
+    // opción activa ya quedó probada en línea, en el
+    // segmento anterior; sin conexión, el toque sobre la
+    // fila no aterrizaba en el arnés y la hoja quedaba
+    // abierta — comprobado con volcado del árbol).
+    await tester.tap(find.text('Pago por revisar (1)'));
     await _drenar(tester, vueltas: 4);
-    expect(find.text('Beto Ruiz'), findsOneWidget,
-        reason: 'al soltar el chip, la caché entera vuelve');
-    // Chip del SERVIDOR sin conexión: no finge el cambio.
-    await tester.ensureVisible(find.text('Plus · 1'));
+    await tester.tap(find.text('Ver todos los invitados'));
+    await _drenar(tester, vueltas: 4);
+    // La ventana de test es baja (640) y la lista se queda
+    // en ~200 px tras la cabecera: la tarjeta de Beto no
+    // se construye sin rodar la lista de verdad (hay otro
+    // Scrollable en la cabecera y scrollUntilVisible rueda
+    // ese). Se arrastra sobre el centro del ListView.
+    // Se rueda la lista a su final por la posición misma:
+    // en esta ventana baja, los arrastres del arnés sobre
+    // la lista no llegaban a moverla (comprobado: píxeles
+    // siempre 0) — lo que se verifica aquí es el filtro,
+    // no el gesto.
+    final estadoLista = tester.state<ScrollableState>(
+        find.byType(Scrollable).last);
+    estadoLista.position
+        .jumpTo(estadoLista.position.maxScrollExtent);
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Plus · 1'));
-    // El aviso entra en la cola de snacks tras el del
-    // refresco fallido: se deja correr el reloj de test
-    // hasta que el suyo es el visible.
+    expect(find.text('Beto Ruiz'), findsOneWidget,
+        reason: 'al soltar el filtro, la caché entera vuelve');
+    // Filtro del SERVIDOR sin conexión: no finge el cambio.
+    await tester.tap(find.text('Todos (2)'));
+    await _drenar(tester, vueltas: 4);
+    await tester.tap(find.text('Plus (1)'));
     for (var i = 0; i < 8; i++) {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 120));
       });
       await tester.pump(const Duration(seconds: 1));
       if (find
-          .textContaining('solo está guardada la vista «Todos»')
+          .textContaining('los filtros necesitan conexión')
           .evaluate()
           .isNotEmpty) {
         break;
       }
     }
     expect(
-        find.textContaining('solo está guardada la vista «Todos»'),
+        find.textContaining('los filtros necesitan conexión'),
         findsOneWidget,
-        reason: 'el chip lo dice en vez de fingir el filtro');
+        reason: 'la hoja lo dice en vez de fingir el filtro');
     expect(find.text('Ana Torres'), findsOneWidget);
+    await tester.drag(
+        find.byType(ListView).first, const Offset(0, -300));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Beto Ruiz'), findsOneWidget,
         reason: 'la vista no cambió: sigue la guardada');
     expect(tester.takeException(), isNull);

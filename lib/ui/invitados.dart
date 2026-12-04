@@ -455,7 +455,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         _errorFueRed = e is InvitadoError && e.codigo == 'RED';
         _error = e is InvitadoError
             ? e.mensaje
-            : 'Sin conexión o error del servidor.';
+            : 'No se pudo cargar la lista de invitados.';
         _cargando = false;
       });
     }
@@ -556,13 +556,19 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         // 1.31 (Yunque A): con un fallo de confirmación ya
         // registrado, la insignia dice el problema, no un
         // genérico «en curso».
+        // 1.44 (V3 filas 28/29): sin «conversión» ni
+        // «sincronizar»: la inscripción, en llano.
         return confirmacionConversionPendiente(c)
-            ? 'Conversión pendiente de confirmar'
-            : 'Conversión en curso (pendiente de sincronizar)';
+            ? 'Inscripción sin confirmar todavía'
+            : 'Inscripción en curso';
       case EstadoConversion.confirmada:
-        return 'Convertido desde este teléfono';
+        // 1.44 (V3 fila 27): no «convertido» — la
+        // inscripción se PREPARÓ aquí; el alta la cierra
+        // el flujo de inscripción.
+        return 'Inscripción preparada en este teléfono';
       case EstadoConversion.opRechazada:
-        return 'Inscripción rechazada';
+        // 1.44 (V3 fila 30): quién rechazó, dicho.
+        return 'El servidor rechazó la inscripción';
       case EstadoConversion.cancelada:
         return null;
     }
@@ -669,7 +675,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   void _aplicarFiltroServidor(String id) {
     if (_offline && id != 'todos') {
       mostrarSnack(context,
-          'Sin conexión: solo está guardada la vista «Todos».',
+          'Sin conexión: solo está guardada la lista '
+          'completa; los filtros necesitan conexión.',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -1503,12 +1510,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Limpiar caducados'),
+        title: const Text('Limpiar cuentas vencidas'),
         content: Text(
-          'Se eliminarán las $n cuentas de invitado caducadas '
-          'que hay en el servidor (en esta vista se ven '
-          '${_listaVisible.length}). La limpieza alcanza a '
-          'todas, también a las que no están cargadas aquí.'
+          'Se eliminarán las $n cuentas vencidas que hay en '
+          'el servidor — también las que no ves en esta lista '
+          '(aquí se ven ${_listaVisible.length}).'
           '${conBusqueda ? '\n\nOjo: tienes una búsqueda activa, '
               'pero la purga es global: no se limita a lo que '
               'ves.' : ''}\n\nLas ya convertidas en clientes '
@@ -1550,9 +1556,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           title: const Text('Limpieza completada'),
           content: Text(
             res.purgados > 0
-                ? 'Se eliminaron ${res.purgados} cuentas de '
-                    'invitado caducadas.'
-                : 'No quedaba ninguna cuenta caducada por eliminar.',
+                ? 'Se eliminaron ${res.purgados} cuentas '
+                    'vencidas.'
+                : 'No quedaba ninguna cuenta vencida por eliminar.',
           ),
           actions: [
             FilledButton(
@@ -1580,7 +1586,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     return [
       if (esAdmin)
         IconButton(
-          tooltip: 'Información pública de la app',
+          tooltip: 'Lo que ve el público de la app',
           icon: const Icon(Icons.public_rounded),
           onPressed: () => Navigator.of(context).push(
             RutaIron(builder: (_) => const InfoPublicaScreen()),
@@ -1987,8 +1993,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               const SizedBox(height: AppEspacio.sm),
               Text(
                 fueRed
-                    ? 'La bandeja de invitados vive en el '
-                        'servidor: necesita conexión.'
+                    ? 'Sin conexión y sin copia guardada: la '
+                        'bandeja necesita conexión para cargar.'
                     : 'Reintenta; si sigue, avisa al soporte.',
                 textAlign: TextAlign.center,
                 style: AppTexto.secundario,
@@ -2205,7 +2211,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                                 : estConv.estado ==
                                         EstadoConvertido
                                             .sincronizandoFicha
-                                    ? 'Sincronizando ficha'
+                                    ? 'Su ficha de cliente se '
+                                        'está creando'
                                     : null,
                         visitas: _visitasLista[inv.id] ?? 0,
                         plusDiasRestantes:
@@ -2373,15 +2380,17 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   if (inv.convertido) ...[
                     const SizedBox(height: 4),
                     Text(
+                      // 1.44 (V3 fila 36): el convertido se
+                      // lee como lo que es — un cliente.
                       switch (estConv?.estado) {
                         EstadoConvertido.eliminado =>
-                          'Cliente eliminado'
-                          '${estConv!.eliminadoEn != null ? ' el ${fechaAbsoluta(parseFecha(estConv.eliminadoEn))}' : ''}',
+                          'Fue cliente'
+                          '${estConv!.eliminadoEn != null ? ' · eliminado el ${fechaAbsoluta(parseFecha(estConv.eliminadoEn))}' : ''}',
                         EstadoConvertido.sincronizandoFicha =>
-                          'Convertido (sincronizando ficha...)',
+                          'Ya es cliente · su ficha se está creando',
                         _ =>
-                          'Convertido'
-                          '${inv.convertidoEn != null ? ' el ${fechaAbsoluta(inv.convertidoEn)}' : ''}'
+                          'Ya es cliente'
+                          '${inv.convertidoEn != null ? ' · el ${fechaAbsoluta(inv.convertidoEn)}' : ''}'
                           '${inv.clienteId != null ? ' · Cliente #${inv.clienteId}' : ''}',
                       },
                       style: AppTexto.secundario,
@@ -2601,8 +2610,8 @@ String _n(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
 
 String tituloLote(String accion) => switch (accion) {
       'plus_cortesia' => 'Dar Plus de cortesía',
-      'plus_quitar' => 'Quitar Plus',
-      _ => 'Extender vida',
+      'plus_quitar' => 'Quitar el Plus',
+      _ => 'Dar más días de cuenta',
     };
 
 /// G142 — días personalizados (1–365) en el diálogo de lote.
@@ -2724,10 +2733,13 @@ class _DialogoLoteState extends State<_DialogoLote> {
   Widget build(BuildContext context) {
     final n = widget.aplicables.length;
     return AlertDialog(
+      // 1.44 (V3 fila 22): el título nombra la acción Y a
+      // cuántos — «Dar Plus de cortesía a 3 invitados».
       title: Text(widget.sumarSobreActivo &&
               widget.accion == 'plus_cortesia'
           ? 'Sumar cortesía'
-          : tituloLote(widget.accion)),
+          : '${tituloLote(widget.accion)} a $n '
+              '${n == 1 ? 'invitado' : 'invitados'}'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2808,7 +2820,7 @@ class _DialogoLoteState extends State<_DialogoLote> {
                   keyboardType: TextInputType.number,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'Días personalizados (1–365, opcional)',
+                    hintText: 'Otros días (1–365)',
                     // 136-703: el rango se valida EN el campo
                     // y el valor efectivo queda visible.
                     errorText: _diasInvalido
@@ -2901,9 +2913,14 @@ class _DialogoResultadoLote extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '✅ ${res.aplicados} aplicado(s) · '
-              '⏭ ${res.omitidos} omitido(s) · '
-              '❌ ${res.fallidos} fallido(s)',
+              // 1.44 (V3 fila 24): la primera línea dice el
+              // resultado en llano; el detalle por invitado
+              // va debajo, como siempre.
+              'Listo: se aplicó a ${res.aplicados} de '
+              '${res.aplicados + res.omitidos + res.fallidos} '
+              'invitados.'
+              '${res.omitidos > 0 ? ' ${res.omitidos} omitido(s).' : ''}'
+              '${res.fallidos > 0 ? ' ${res.fallidos} fallido(s).' : ''}',
               style: AppTexto.secundario
                   .copyWith(fontWeight: FontWeight.w600),
             ),
@@ -3003,7 +3020,15 @@ String textoAccionStaffInvitado(AccionStaffInvitado a) {
 /// mismo umbral que el servidor y las demás pantallas de la
 /// sección (el aviso urgente de 3 días de la lista,
 /// kDiasAvisoPlusPorVencer, es otra señal y no se toca aquí).
-const int kDiasPlusPorVencerFicha = 7;
+/// 1.44 (Invitados V3 §8.1): el umbral del AVISO «Plus por
+/// vencer» es UNO solo en lista y ficha: el compartido
+/// (≤3 días, [kDiasAvisoPlusPorVencer]). Hasta la 1.43 la
+/// ficha avisaba a 7 con un comentario que decía «igual que
+/// en las demás pantallas» — era falso: la lista avisaba a
+/// 3 y el mismo Plus se pintaba urgente en una pantalla y
+/// tranquilo en la otra. El FILTRO «Plus por vencer» sigue
+/// explorando a 7: explorar ≠ avisar.
+const int kDiasPlusPorVencerFicha = kDiasAvisoPlusPorVencer;
 
 /// G142 · D15: edad calculada desde la fecha de nacimiento
 /// ('YYYY-MM-DD' o ISO). Puro: [hoy] lo pasa la UI desde
@@ -3794,7 +3819,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       // G142 · D16: el nombre manda en la cabecera (como en
       // la ficha del cliente); antes de cargar, el título
       // genérico.
-      appBar: appBarIron(context, _d?.nombre ?? 'Detalle del invitado'),
+      appBar: appBarIron(context, _d?.nombre ?? 'Ficha del invitado'),
       body: Column(
         children: [
           const SyncBanner(compact: true),
@@ -3848,38 +3873,49 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 borderRadius: BorderRadius.circular(AppRadio.md),
               ),
               child: Text(
-                // G142 · HD6 (parte de ficha): el aviso dice
-                // «Sin conexión · datos guardados». La parte
-                // de la bandeja es de otro carril (ver informe).
-                '📴 Sin conexión · datos guardados de '
-                '${_cacheAt != null ? hace(_cacheAt) : 'antes'}'
-                // Jornada 1.35: «(sin acciones)» era falso
-                // desde el campo nº 14 — esta misma pantalla
-                // convierte sin conexión. La banda nombra la
-                // excepción en vez de negarla.
-                ' · solo lectura (conversión disponible)',
+                // 1.44 (V3 §7.1 · fila 44): la misma banda
+                // que la lista — sin el doble «hace» y
+                // diciendo qué SÍ se puede: inscribirlo.
+                '📴 Sin conexión · datos guardados '
+                '${hace(_cacheAt)} · solo consulta '
+                '(puedes inscribirlo)',
                 style: AppTexto.cuerpo.copyWith(
                     fontWeight: FontWeight.w600),
               ),
             ),
+          // 1.44 (Invitados V3 §7.1): el orden de la ficha
+          // es el de la propuesta — Datos → Reporte
+          // pendiente → Convertir → Visitas → Plus → Sus
+          // medidas → Línea de tiempo → Acciones → Acceso y
+          // cuenta. Convertir sube (es la acción principal
+          // de la pantalla; vivía quinta) y el reporte
+          // pendiente sale de la línea de tiempo a bloque
+          // propio, segundo.
           _tarjetaDatos(d),
+          if (_reportePendienteDe(d) case final reporte?) ...[
+            const SizedBox(height: AppEspacio.md),
+            _tarjetaReportePendiente(reporte),
+          ],
+          const SizedBox(height: AppEspacio.md),
+          _tarjetaConversion(d),
+          if (!d.convertido) ...[
+            const SizedBox(height: AppEspacio.md),
+            _tarjetaVisitas(d),
+          ],
           if (d.plus != null) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaPlus(d),
           ],
           const SizedBox(height: AppEspacio.md),
           _tarjetaSync(d),
-          if (!d.convertido) ...[
-            const SizedBox(height: AppEspacio.md),
-            _tarjetaVisitas(d),
-          ],
-          const SizedBox(height: AppEspacio.md),
-          _tarjetaConversion(d),
           // G142 · D19: UNA línea de tiempo (historial del
           // Plus + acciones del equipo, sin duplicados ni
           // visitas) en vez de las dos tarjetas de antes.
+          // 1.44: el reporte pendiente ya no se pinta aquí
+          // (vive en su bloque, arriba).
           if (lineaTiempoInvitado(
                   d.plus?.historial ?? const [], d.staffAcciones)
+              .where((e) => !e.esReportePendiente)
               .isNotEmpty) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaLineaTiempo(d),
@@ -3887,7 +3923,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // G142 · D14: sin WhatsApp en Acciones, la tarjeta
           // solo vive si queda una acción (Extender vida,
           // que no aplica a un convertido).
-          if (!d.convertido) ...[
+          // 1.44 (V3 §8.2): en modo CACHÉ la tarjeta Acciones
+          // se oculta ENTERA — sus acciones encolan ops que
+          // la banda promete que no salen; prometer
+          // «inscribirlo» y pintar «Dar más días» a la vez
+          // era la contradicción que la §8.2 cierra.
+          if (!d.convertido && !_offlineCache) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaAcciones(d),
           ],
@@ -4038,7 +4079,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               const SizedBox(width: AppEspacio.sm),
               const Expanded(
                 child: Text(
-                    'Datos sincronizados · Sin medidas sincronizadas todavía',
+                    'Sus medidas y datos · Aún no ha sincronizado medidas',
                     style: AppTexto.cuerpo),
               ),
               const Icon(Icons.expand_more_rounded),
@@ -4055,7 +4096,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             children: [
               Icon(Icons.sync_rounded, color: AppColores.textoSecundario(context)),
               SizedBox(width: AppEspacio.sm),
-              Text('Datos sincronizados', style: AppTexto.subtitulo),
+              Text('Sus medidas y datos', style: AppTexto.subtitulo),
               if (enCero) ...[
                 const Spacer(),
                 IconButton(
@@ -4074,7 +4115,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               '${d.medicionesSincronizadas}'),
           if (d.mediciones.isEmpty)
             const Text(
-              'El invitado aún no ha sincronizado medidas.',
+              'Aún no ha sincronizado medidas.',
               style: AppTexto.secundario,
             )
           else
@@ -4099,8 +4140,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // medidas aquí (D4 queda diferido a la 1.13.0).
           const SizedBox(height: AppEspacio.xs),
           const Text(
-            'Solo lectura: las medidas se consultan, no se editan '
-            'desde esta pantalla.',
+            'Las medidas se consultan aquí; no se editan '
+            'desde Gestión.',
             style: AppTexto.secundario,
           ),
         ],
@@ -4522,7 +4563,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                     borderRadius:
                         BorderRadius.circular(AppRadio.sm),
                   ),
-                  child: Text('Candidato a cliente',
+                  // 1.44 (V3 fila 31): la misma insignia
+                  // que en la lista — «Listo para
+                  // inscribirse» en las dos pantallas.
+                  child: Text('Listo para inscribirse',
                       style: AppTexto.etiqueta
                           .copyWith(color: AppColores.exito)),
                 ),
@@ -4616,8 +4660,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                   AppColores.doradoPlusDe(context)),
             ),
           ],
-          // G142 · HD9: «Plus por vencer» en la ficha = 7
-          // días, igual que en las demás pantallas.
+          // 1.44 (V3 §8.1): el aviso de la ficha usa el
+          // umbral compartido (≤3), como la lista.
           if (p.activo &&
               p.diasRestantes != null &&
               p.diasRestantes! <= kDiasPlusPorVencerFicha)
@@ -4763,9 +4807,55 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// tarjeta. Con reporte pendiente, su fila resaltada ES
   /// la acción primaria (D7·F8): toca y lleva a la bandeja,
   /// sin botón duplicado.
+  /// 1.44 (V3 §7.1): el evento de reporte pendiente de
+  /// esta ficha, si lo hay (para su bloque propio).
+  EventoLineaInvitado? _reportePendienteDe(InvitadoDetalle d) {
+    for (final e in lineaTiempoInvitado(
+        d.plus?.historial ?? const [], d.staffAcciones)) {
+      if (e.esReportePendiente) return e;
+    }
+    return null;
+  }
+
+  /// 1.44 (V3 §7.1): el bloque «Reporte pendiente» de la
+  /// ficha — la fila que vivía dentro de la línea de
+  /// tiempo, extraída a tarjeta propia en segunda
+  /// posición: es lo más urgente de la ficha y no puede
+  /// quedar enterrado entre el historial.
+  Widget _tarjetaReportePendiente(EventoLineaInvitado e) {
+    return Tarjeta(
+      child: InkWell(
+        onTap: () => _abrirReportePendiente(e),
+        child: Row(
+          children: [
+            Icon(Icons.star_rounded,
+                color: AppColores.doradoPlusDe(context)),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Reporte de pago por revisar',
+                      style: AppTexto.subtitulo),
+                  Text(e.texto, style: AppTexto.secundario),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded,
+                color: AppColores.textoSecundario(context)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _tarjetaLineaTiempo(InvitadoDetalle d) {
+    // 1.44 (V3 §7.1): sin el reporte pendiente (bloque
+    // propio arriba); el resto del historial, igual.
     final eventos = lineaTiempoInvitado(
-        d.plus?.historial ?? const [], d.staffAcciones);
+            d.plus?.historial ?? const [], d.staffAcciones)
+        .where((e) => !e.esReportePendiente)
+        .toList();
     final visibles =
         _verHistorialCompleto ? eventos : eventos.take(3).toList();
     return Tarjeta(
@@ -5012,12 +5102,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Acciones del dueño', style: AppTexto.subtitulo),
+          // 1.44 (V3 §7.1): título ÚNICO «Acceso y
+          // cuenta» para dueño y admin (antes la tarjeta
+          // se llamaba «Acciones del dueño» aunque un
+          // admin la estuviera usando).
+          const Text('Acceso y cuenta', style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.md),
           if (esAdmin && !d.convertido) ...[
             OutlinedButton.icon(
               icon: const Icon(Icons.key_rounded),
-              label: const Text('Ajustar acceso (clave)'),
+              label: const Text('Cambiar su clave de acceso'),
               onPressed: _actuando ? null : _ajustarClave,
             ),
             const SizedBox(height: AppEspacio.sm),

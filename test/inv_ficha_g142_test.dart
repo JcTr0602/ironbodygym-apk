@@ -170,8 +170,13 @@ void main() {
           DateTime(2027, 3, 31));
     });
 
-    test('HD9: el umbral de por vencer de la ficha es 7', () {
-      expect(ui_inv.kDiasPlusPorVencerFicha, 7);
+    test('HD9→V3 §8.1: el umbral de por vencer de la ficha '
+        'es 3, como en la lista', () {
+      // La 1.43 afirmaba «7, igual que en las demás
+      // pantallas» y era falso: la lista avisaba a 3. La
+      // V3 unifica el aviso en 3 (el filtro sigue
+      // explorando a 7).
+      expect(ui_inv.kDiasPlusPorVencerFicha, 3);
     });
 
     test('D4: el id destacado se resuelve entre los pendientes del invitado',
@@ -426,26 +431,32 @@ void main() {
           reason: 'D21: junto al botón no va texto de dinero');
 
       // EF2/D18: sync en cero plegado a una línea.
+      // 1.44 (V3 · tabla de jerga filas 40-43): la tarjeta
+      // se llama «Sus medidas y datos» y el vacío dice
+      // «Aún no ha sincronizado medidas.».
       await tester.scrollUntilVisible(
-          find.textContaining('Sin medidas sincronizadas todavía'),
+          find.textContaining('Aún no ha sincronizado medidas'),
           300,
           scrollable: find.byType(Scrollable).first);
       await drenar(tester, vueltas: 4);
-      expect(find.textContaining('Sin medidas sincronizadas todavía'),
+      expect(find.textContaining('Aún no ha sincronizado medidas'),
           findsWidgets);
       expect(find.textContaining('Medidas autodeclaradas'), findsNothing);
 
-      // D19/HD10/F8: línea única plegada a 3, con el reporte
-      // pendiente (con monto) visible y el resto tras el plegado.
+      // D19/HD10/F8 → V3 §7.1: la línea de tiempo va SIN el
+      // reporte pendiente (bloque propio en segunda
+      // posición, verificado en el segmento D7 de abajo):
+      // quedan 5 eventos, plegados a 3.
       await tester.scrollUntilVisible(
-          find.text('Ver historial completo (6)'), 300,
+          find.text('Ver historial completo (5)'), 300,
           scrollable: find.byType(Scrollable).first);
       await drenar(tester, vueltas: 4);
-      expect(find.textContaining('Reporte de pago pendiente'),
-          findsWidgets);
-      expect(find.textContaining('vencido sin decidir'), findsNothing,
-          reason: 'plegado: el vencido es el 4º evento y no se pinta aún');
-      await tester.tap(find.text('Ver historial completo (6)'));
+      expect(find.textContaining('vencido sin decidir'), findsWidgets,
+          reason: 'sin el reporte, el vencido es el 3º y '
+              'entra en el plegado');
+      expect(find.textContaining('rechazado por Jc'), findsNothing,
+          reason: 'plegado: el rechazado es el 5º y no se pinta aún');
+      await tester.tap(find.text('Ver historial completo (5)'));
       await drenar(tester, vueltas: 4);
       expect(find.textContaining('vencido sin decidir'), findsWidgets);
       expect(find.textContaining('rechazado por Jc'), findsWidgets);
@@ -471,10 +482,19 @@ void main() {
       await tester.pageBack();
       await drenar(tester, vueltas: 6);
 
-      // EF1: «Sumar cortesía» abre su diálogo con el aviso
-      // (está ARRIBA de la línea de tiempo: se sube).
+      // EF1: «Sumar cortesía» abre su diálogo con el aviso.
+      // 1.44 (V3 §7.1): la tarjeta Plus va quinta (tras
+      // Visitas) y la línea de tiempo séptima: desde el
+      // final se vuelve arriba del todo por la posición y
+      // se baja hasta la tarjeta (el scrollUntilVisible
+      // subiendo no la encontraba en el nuevo orden).
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.scrollUntilVisible(
-          find.text('Sumar cortesía'), -300,
+          find.text('Sumar cortesía'), 300,
           scrollable: find.byType(Scrollable).first);
       await tester.ensureVisible(
           find.widgetWithText(FilledButton, 'Sumar cortesía'));
@@ -569,7 +589,7 @@ void main() {
           find.descendant(
               of: dialogo,
               matching:
-                  find.text('Días personalizados (1–365, opcional)')),
+                  find.text('Otros días (1–365)')),
           findsOneWidget);
       // Sin motivo, Confirmar nace bloqueado.
       expect(tester.widget<FilledButton>(botonConfirmar()).onPressed,

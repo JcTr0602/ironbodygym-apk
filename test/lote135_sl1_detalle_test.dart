@@ -1,5 +1,5 @@
 /// Lote 1.35 · SL-1 · Fichas del DETALLE del invitado:
-/// - A-22 (g06 nº22): «Ajustar acceso (clave)» sin guarda
+/// - A-22 (g06 nº22): «Cambiar su clave de acceso» sin guarda
 ///   offline — era la única acción destructiva del detalle
 ///   que no consultaba `_offlineCache`.
 /// - G12-7 [CORR]: el traductor de acciones del equipo
@@ -152,11 +152,11 @@ void main() {
     await tester.pumpWidget(const MaterialApp(
         home: ui_inv.InvitadoDetalleScreen(invitadoId: 'inv-1')));
     await _drenar(tester);
-    expect(find.textContaining('solo lectura'), findsWidgets,
+    expect(find.textContaining('solo consulta'), findsWidgets,
         reason: 'la ficha debe estar en modo caché offline');
 
     final boton = find.widgetWithText(
-        OutlinedButton, 'Ajustar acceso (clave)');
+        OutlinedButton, 'Cambiar su clave de acceso');
     await tester.scrollUntilVisible(boton, 300,
         scrollable: find.byType(Scrollable).first);
     // E1-G3: el scroll dejaba el centro del botón 1 px
@@ -268,7 +268,7 @@ void main() {
     // (El conteo de Convertir va tras el scroll, abajo.)
     // Se recorre TODA la ficha para que cada tarjeta exista.
     await tester.scrollUntilVisible(
-        find.text('Ajustar acceso (clave)'), 300,
+        find.text('Cambiar su clave de acceso'), 300,
         scrollable: find.byType(Scrollable).first);
     await _drenar(tester, vueltas: 4);
 

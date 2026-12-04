@@ -148,7 +148,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(
         home: ui_inv.InvitadosScreen(filtroInicial: 'caducados')));
     await _drenar(tester);
-    expect(find.textContaining('Limpiar caducados'), findsOneWidget,
+    expect(find.textContaining('Limpiar cuentas vencidas'), findsOneWidget,
         reason: 'el botón de purga debe verse (dueño, filtro '
             'de caducados)');
   }
@@ -157,9 +157,9 @@ void main() {
       'A-18: el diálogo de purga confirma el TOTAL del '
       'servidor (7), no la página visible (3)', (tester) async {
     await abrirBandejaCaducados(tester);
-    await tester.tap(find.textContaining('Limpiar caducados'));
+    await tester.tap(find.textContaining('Limpiar cuentas vencidas'));
     await _drenar(tester, vueltas: 6);
-    expect(find.text('Limpiar caducados'), findsWidgets);
+    expect(find.text('Limpiar cuentas vencidas'), findsWidgets);
     expect(find.textContaining('Se eliminarán las 7 cuentas'),
         findsOneWidget,
         reason: 'la confirmación debe pedir el total real '
@@ -181,7 +181,7 @@ void main() {
     await tester.enterText(
         find.byType(TextField).first, 'Caducado Uno');
     await _drenar(tester, vueltas: 4);
-    await tester.tap(find.textContaining('Limpiar caducados'));
+    await tester.tap(find.textContaining('Limpiar cuentas vencidas'));
     await _drenar(tester, vueltas: 6);
     expect(find.textContaining('global'), findsWidgets,
         reason: 'con búsqueda activa debe avisarse de que la '

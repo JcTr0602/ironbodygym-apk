@@ -130,9 +130,9 @@ void main() {
   });
 
   testWidgets(
-      'DES-FL-05 · Invitados: Plus es un chip junto a los '
-      'filtros y «Limpiar caducados» va en la cabecera de '
-      'su vista', (tester) async {
+      'DES-FL-05→V3 · Invitados: Reportes Plus es un chip '
+      'pegado a la fila dual y «Limpiar cuentas vencidas» '
+      'vive en la cabecera de su vista', (tester) async {
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
     ui_inv.conteoReportesPlusParaTest = () async => 2;
@@ -178,16 +178,17 @@ void main() {
             of: etiquetaPlus, matching: find.byType(TextButton)),
         findsNothing);
 
-    // «Limpiar caducados»: presente y en la zona de
-    // cabecera (por encima del buscador), no como franja
-    // entre la cabecera y la lista.
+    // «Limpiar cuentas vencidas» (V3 §1.1, posición 6 de
+    // la cabecera): presente y en la zona de cabecera —
+    // por encima de la lista, no como franja entre las
+    // tarjetas.
     final limpiar = find.widgetWithText(
-        OutlinedButton, 'Limpiar caducados');
+        OutlinedButton, 'Limpiar cuentas vencidas');
     expect(limpiar, findsOneWidget);
     final yLimpiar = tester.getTopLeft(limpiar).dy;
-    final yBuscador =
-        tester.getTopLeft(find.byType(TextField).first).dy;
-    expect(yLimpiar, lessThan(yBuscador),
+    final yTarjeta =
+        tester.getTopLeft(find.byType(Tarjeta).first).dy;
+    expect(yLimpiar, lessThan(yTarjeta),
         reason: 'la acción vive en la cabecera de la vista');
     expect(tester.takeException(), isNull);
   });

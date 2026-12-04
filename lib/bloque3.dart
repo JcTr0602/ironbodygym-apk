@@ -348,13 +348,13 @@ typedef InsigniaFilaInvitado = ({String clave, String texto});
       (clave: 'conversion', texto: conversionLocal),
     if (autoConvertido)
       (clave: 'auto', texto: '🤖 Auto-convertido'),
-    if (candidato) (clave: 'candidato', texto: '⭐ Candidato a cliente'),
+    if (candidato) (clave: 'candidato', texto: '⭐ Listo para inscribirse'),
     if (estadoConvertido != null)
       (clave: 'convertido', texto: estadoConvertido),
     if (telefonoYaCliente)
       (clave: 'telefono', texto: '📱 También es cliente'),
     if (visitas > 0)
-      (clave: 'visitas', texto: '👣 $visitas visitas (30 días)'),
+      (clave: 'visitas', texto: '👣 $visitas visitas en 30 días'),
   ];
   return (
     insignias: orden.take(2).toList(),
@@ -389,7 +389,7 @@ typedef InsigniaFilaInvitado = ({String clave, String texto});
   final chipEstado =
       estadoEspecial == null ? null : (clave: 'estado', texto: estadoEspecial);
   final chipVisitas = visitas > 0
-      ? (clave: 'visitas', texto: '👣 $visitas visitas (30 días)')
+      ? (clave: 'visitas', texto: '👣 $visitas visitas en 30 días')
       : null;
   if (reportePendiente) {
     // Fila 1: el reporte manda; el estado acompaña.
@@ -406,7 +406,7 @@ typedef InsigniaFilaInvitado = ({String clave, String texto});
     if (chipEstado != null) usados.add('estado');
   } else if (candidato) {
     // Fila 3: candidato; acompañan las visitas o el estado.
-    principal = (clave: 'candidato', texto: '⭐ Candidato a cliente');
+    principal = (clave: 'candidato', texto: '⭐ Listo para inscribirse');
     usados.add('candidato');
     if (chipVisitas != null) {
       secundario = chipVisitas;
@@ -443,7 +443,7 @@ typedef InsigniaFilaInvitado = ({String clave, String texto});
       (clave: 'conversion', texto: conversionLocal),
     if (autoConvertido) (clave: 'auto', texto: '🤖 Auto-convertido'),
     if (candidato && !usados.contains('candidato'))
-      (clave: 'candidato', texto: '⭐ Candidato a cliente'),
+      (clave: 'candidato', texto: '⭐ Listo para inscribirse'),
     if (estadoConvertido != null)
       (clave: 'convertido', texto: estadoConvertido),
     if (chipVisitas != null && !usados.contains('visitas')) chipVisitas,

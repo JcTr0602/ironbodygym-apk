@@ -197,7 +197,7 @@ void main() {
           estadoEspecial: 'Caduca en 5 días',
           candidato: true,
           visitas: 4);
-      expect(p.principal?.texto, '⭐ Candidato a cliente');
+      expect(p.principal?.texto, '⭐ Listo para inscribirse');
       expect(p.secundario?.texto, contains('4 visitas'));
       expect(p.metadatos, isEmpty);
     });
@@ -221,7 +221,7 @@ void main() {
       final p = planTarjetaInvitadoV3(
           conversionLocal: 'Conversión en curso', candidato: true);
       expect(p.principal?.texto, 'Conversión en curso');
-      expect(p.metadatos, contains('⭐ Candidato a cliente'));
+      expect(p.metadatos, contains('⭐ Listo para inscribirse'));
     });
   });
 

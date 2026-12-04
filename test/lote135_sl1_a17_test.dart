@@ -145,7 +145,7 @@ void main() {
     await tester.pumpWidget(
         const MaterialApp(home: ui_inv.InvitadosScreen()));
     await _drenar(tester);
-    expect(find.text('⭐ Candidato a cliente · Convertir'),
+    expect(find.text('Convertir en cliente'),
         findsOneWidget,
         reason: 'el chip de candidato debe verse con red');
 
@@ -156,7 +156,7 @@ void main() {
     await _drenar(tester);
     expect(find.textContaining('Sin conexión'), findsWidgets,
         reason: 'la lista debe quedar en modo offline');
-    final chip = find.text('⭐ Candidato a cliente · Convertir');
+    final chip = find.text('Convertir en cliente');
     expect(chip, findsOneWidget);
 
     // Ventana determinista del doble toque: se retiene la BD
