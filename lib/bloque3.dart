@@ -216,11 +216,22 @@ List<InvitadoResumen> filtrarInvitadosBusqueda(
 }
 
 /// Orden de la lista: 'nombre' (A–Z), 'registro' (más reciente
-/// primero) o 'caduca' (caduca antes primero; convertidos al final).
+/// primero), 'caduca' (caduca antes primero; convertidos al
+/// final) o 'plus_vence' (1.44 Invitados V3 §3.3: el Plus que
+/// vence antes primero; quien no tiene Plus, al final).
 List<InvitadoResumen> ordenarInvitados(
     List<InvitadoResumen> lista, String orden) {
   final out = [...lista];
   switch (orden) {
+    case 'plus_vence':
+      out.sort((a, b) {
+        final fa = a.plusActivo ? a.plusHasta : null;
+        final fb = b.plusActivo ? b.plusHasta : null;
+        if (fa == null && fb == null) return 0;
+        if (fa == null) return 1;
+        if (fb == null) return -1;
+        return fa.compareTo(fb);
+      });
     case 'registro':
       out.sort((a, b) {
         final fa = a.creadoEn;

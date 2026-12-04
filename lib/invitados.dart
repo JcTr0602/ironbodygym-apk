@@ -263,6 +263,17 @@ class InvitadoResumen {
   final String? plusOrigen; // 'pago' | 'cortesia' | null
   final bool telefonoYaCliente;
 
+  // 1.44 (Invitados V3, §12.2a): la solicitud de
+  // inscripción que el invitado envió desde su app y
+  // sigue pendiente. La RPC `invitados_listar` YA la
+  // devuelve (`tiene_solicitud_pendiente`,
+  // `solicitud_desde`) y su orden1 la pone por encima
+  // de todo en TODOS los filtros — la app no la
+  // parseaba: la señal más fuerte de la bandeja era
+  // invisible. Sin el campo (RPC vieja), false/null.
+  final bool tieneSolicitudPendiente;
+  final DateTime? solicitudDesde;
+
   const InvitadoResumen({
     required this.id,
     required this.nombre,
@@ -279,6 +290,8 @@ class InvitadoResumen {
     this.plusDiasRestantes,
     this.plusOrigen,
     this.telefonoYaCliente = false,
+    this.tieneSolicitudPendiente = false,
+    this.solicitudDesde,
   });
 
   factory InvitadoResumen.fromJson(Map<String, dynamic> j) {
@@ -298,6 +311,9 @@ class InvitadoResumen {
       plusDiasRestantes: _enteroTolerante(j['plus_dias_restantes']),
       plusOrigen: _textoTolerante(j['plus_origen']),
       telefonoYaCliente: j['telefono_ya_cliente'] == true,
+      tieneSolicitudPendiente:
+          j['tiene_solicitud_pendiente'] == true,
+      solicitudDesde: _ts(j['solicitud_desde']),
     );
   }
 
@@ -317,6 +333,8 @@ class InvitadoResumen {
         'plus_dias_restantes': plusDiasRestantes,
         'plus_origen': plusOrigen,
         'telefono_ya_cliente': telefonoYaCliente,
+        'tiene_solicitud_pendiente': tieneSolicitudPendiente,
+        'solicitud_desde': solicitudDesde?.toIso8601String(),
       };
 
   bool get convertido => estado == 'convertido';

@@ -173,11 +173,13 @@ void main() {
     await tester.tap(find.text('abrir'));
     await jornadaDrenar(tester);
     await jornadaEsperar(tester, find.text('Invitado Chip'));
-    // La banda de la lista, como la dejó la Jornada 1.
-    expect(find.textContaining('conversión disponible'),
+    // La banda de la lista. 1.44 (V3 §6.1): dice qué SÍ se
+    // puede sin conexión — inscribirlo — sin «solo lectura»
+    // ni el doble «hace».
+    expect(find.textContaining('puedes inscribirlo'),
         findsWidgets,
         reason: 'la banda offline de la lista nombra la '
-            'conversión disponible');
+            'inscripción disponible');
     expect(find.textContaining('sin acciones'), findsNothing);
     // EL CHIP: la vía que la banda promete desde ESTA
     // pantalla. Las visitas son locales: el chip no puede

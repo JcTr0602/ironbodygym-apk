@@ -232,11 +232,16 @@ void main() {
       _m('chip[$i]', _r(r));
       if (r.left < 360 && r.right > 360) _m('chip[$i].CORTADO', true);
     }
-    final scrollChips = find
-        .ancestor(
-            of: chips.first, matching: find.byType(SingleChildScrollView))
-        .first;
-    _m('chipsScroll', _r(tester.getRect(scrollChips)));
+    // 1.44 (Invitados V3): la fila de chips desapareció (los
+    // filtros viven en su hoja); el censo de chips solo corre
+    // si quedara alguno.
+    if (tester.widgetList(chips).isNotEmpty) {
+      final scrollChips = find
+          .ancestor(
+              of: chips.first, matching: find.byType(SingleChildScrollView))
+          .first;
+      _m('chipsScroll', _r(tester.getRect(scrollChips)));
+    }
     _m('buscador', _r(tester.getRect(find.byType(TextField).first)));
     _m('tarjeta0', _r(tester.getRect(find.byType(Tarjeta).first)));
     final lista = find.byType(ListView).first;
@@ -259,10 +264,10 @@ void main() {
     await tester.longPress(find.text('Ana Torres'));
     await tester.pump(const Duration(milliseconds: 500));
     await _drenar(tester, vueltas: 4);
-    expect(find.text('1 seleccionado'), findsOneWidget);
+    expect(find.text('1 invitado elegido'), findsOneWidget);
     final barraSel = find
         .ancestor(
-            of: find.text('1 seleccionado'),
+            of: find.text('1 invitado elegido'),
             matching: find.byType(Container))
         .first;
     _m('barraSeleccion', _r(tester.getRect(barraSel)));
@@ -319,9 +324,10 @@ void main() {
 
   testWidgets('censo claro sin seleccion', (tester) async {
     await _montar(tester, oscuro: false);
-    final f = find.text('G');
-    final w = tester.widget<Text>(f.first);
-    _m('letraClaro.color', w.style?.color);
+    // 1.44 (V3 · adenda de Jc): el riel de letras ya no
+    // existe — el censo claro mide la fila dual nueva.
+    _m('botonFiltros.claro',
+        _r(tester.getRect(find.text('Todos (7)'))));
     _m('tarjeta0.claro',
         _r(tester.getRect(find.byType(Tarjeta).first)));
     final exc = tester.takeException();

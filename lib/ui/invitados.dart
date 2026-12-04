@@ -31,6 +31,7 @@ import 'editor_plan_nutricional.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'ficha.dart';
+import 'hoja_accion.dart';
 import 'horario_gym.dart';
 import 'inscribir.dart';
 import 'reportes_plus.dart';
@@ -87,13 +88,18 @@ Future<List<ReportePlus>> Function()? reportesPendientesParaTest;
 class _InvitadosScreenState extends State<InvitadosScreen> {
   final _svcReal = InvitadosService();
   InvitadosService get _svc => servicioInvitadosParaTest ?? _svcReal;
+  // 1.44 (Invitados V3 §2.1): los filtros viven en la hoja
+  // «Filtrar invitados», en dos grupos. Grupo «Estado»:
+  // todos · nuevos · por_expirar · caducados · convertidos.
+  // Grupo «Tipo»: plus · plus_por_vencer (del servidor) y los
+  // locales candidatos/con_reporte (ver _abrirHojaFiltros).
+  // Nombres de la V3: «Cuenta por vencer» (antes «Cuenta por
+  // expirar») y «Vencidos» (antes «Caducados»).
   static const _filtros = <({String id, String etiqueta})>[
     (id: 'todos', etiqueta: 'Todos'),
     (id: 'nuevos', etiqueta: 'Nuevos'),
-    (id: 'por_expirar', etiqueta: 'Cuenta por expirar'),
-    // v1.12.0 (A): filtro de caducados (vía del servidor: mismo
-    // vocabulario de filtros de invitados_listar).
-    (id: 'caducados', etiqueta: 'Caducados'),
+    (id: 'por_expirar', etiqueta: 'Cuenta por vencer'),
+    (id: 'caducados', etiqueta: 'Vencidos'),
     (id: 'plus', etiqueta: 'Plus'),
     (id: 'plus_por_vencer', etiqueta: 'Plus por vencer'),
     (id: 'convertidos', etiqueta: 'Convertidos'),
@@ -131,7 +137,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   bool _offline = false;
   DateTime? _cacheAt;
   final Set<String> _seleccion = {};
-  bool get _modoSeleccion => _seleccion.isNotEmpty;
+  // 1.44 (Invitados V3 §5.1 · N-07.1): el modo selección es un
+  // ESTADO explícito, no un derivado de «hay elegidos»: se
+  // entra con CERO elegidos (botón «Seleccionar» de la línea
+  // de ayuda o pulsación larga) y la barra de lote solo se
+  // pinta con 1+ elegidos.
+  bool _seleccionActiva = false;
+  bool get _modoSeleccion => _seleccionActiva;
   // v1.12.0 (A): buscador, orden y barra de letras sobre la página
   // cargada (la bandeja pagina en el servidor: se ordena y busca
   // sobre lo cargado y se muestra «X de Y cargados»).
@@ -140,14 +152,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   // 1.25 T119 (F3-30): el salto por letra estimaba 120 px por
   // tarjeta que miden ~170 (el propio comentario lo decía):
   // ahora el alto se MIDE de la primera tarjeta pintada.
-  final _primeraTarjetaKey = GlobalKey();
   // 1.36 H-B3 (136-706): clave estable por invitado para que
   // el salto por letra use ensureVisible sobre la fila real
   // cuando ya está construida (sin estimar altos).
-  final _clavesTarjeta = <String, GlobalKey>{};
-  GlobalKey _claveTarjeta(String id) =>
-      _clavesTarjeta.putIfAbsent(id, () => GlobalKey());
-  double _altoTarjeta = 170;
   String _busqueda = '';
   String _orden = 'servidor';
   // v1.12.0 (C5): reportes Plus por atender (best-effort; null si
@@ -210,29 +217,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           idsConReporte: _idsConReportePendiente)
       .length;
 
-  /// 1.42 (ND6): un chip de filtro con conteo en cero NO se
-  /// pinta (sustituye al «atenuar» de D6: en cero no ocupa
-  /// espacio). Excepciones: «Todos» (la puerta de vuelta) y
-  /// el chip activo (salir de él debe seguir siendo posible
-  /// aunque su conteo caiga a cero tras un refresco).
-  bool _chipFiltroVisible(({String id, String etiqueta}) f) {
-    if (f.id == 'todos' || _filtro == f.id) return true;
-    final c = _conteos;
-    if (c == null) return true;
-    final n = switch (f.id) {
-      'nuevos' => c.nuevos,
-      'por_expirar' => c.porExpirar,
-      'caducados' => c.caducados,
-      'plus' => c.plus,
-      'plus_por_vencer' => c.plusPorVencer,
-      'convertidos' => c.convertidos,
-      _ => null,
-    };
-    return n == null || n > 0;
-  }
-
-  Map<String, int> get _indiceLetras => letrasInvitados(_listaVisible);
-
   /// Estado B3/B4 de un convertido de la lista (veredicto de Argón:
   /// 3 estados, nunca «eliminado» falso por retraso del espejo).
   ({EstadoConvertido estado, String? eliminadoEn}) _estadoConvertidoLista(
@@ -262,8 +246,20 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     _cargar();
   }
 
+  /// 1.44 (V3 §5): vaciar la selección SALE del modo
+  /// selección (el estado es explícito: sin esta salida, un
+  /// cambio de filtro o de búsqueda dejaría el modo activo
+  /// con cero elegidos y la cabecera sustituida para
+  /// siempre).
+  void _vaciarSeleccion() {
+    _seleccion.clear();
+    _seleccionActiva = false;
+  }
+
   void _limpiarSeleccion() {
-    if (_seleccion.isNotEmpty) setState(() => _seleccion.clear());
+    if (_seleccion.isNotEmpty || _seleccionActiva) {
+      setState(_vaciarSeleccion);
+    }
   }
 
   Future<void> _cargar({bool verificar = true}) async {
@@ -301,7 +297,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           _conteos = cache.resumen;
           _offline = true;
           _cacheAt = cache.cachedAt;
-          _seleccion.clear();
+          _vaciarSeleccion();
           _cargando = false;
           _error = null;
         });
@@ -357,7 +353,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         _conteos = conteos;
         _offline = false;
         _cacheAt = null;
-        _seleccion.clear();
+        _vaciarSeleccion();
         _locales = {for (final c in locales) c.invitadoId: c};
         _clientesPorId = {
           for (final c in clientes) '${c['id']}': c,
@@ -424,7 +420,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             _offline = true;
             _cacheAt = cache.cachedAt;
             _filtro = 'todos';
-            _seleccion.clear();
+            _vaciarSeleccion();
             _cargando = false;
             _error = null;
           });
@@ -555,14 +551,33 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
   }
 
-  /// 1.25 T119 (F3-19): etiqueta de un chip de filtro con su
-  /// conteo del servidor («Plus · 5»). Sin conteo conocido
-  /// (caducados/convertidos aún sin enviar por el servidor)
-  /// el chip va con su nombre a secas.
-  String _etiquetaChip(({String id, String etiqueta}) f) {
+  // ─────────────────────────────────────────────────────────
+  // 1.44 · Invitados V3: fila dual (filtros + orden) y hojas
+  // ─────────────────────────────────────────────────────────
+
+  /// Órdenes de la hoja «Ordenar la lista» (V3 §2.2/§3.3).
+  /// «servidor» es el orden1 de la RPC (solicitudes primero,
+  /// luego lo accionable): por eso se llama «Orden sugerido»
+  /// y NO «Orden del servidor». Los demás son locales, sobre
+  /// lo ya bajado.
+  static const _ordenes = <({String id, String etiqueta, String corta})>[
+    (id: 'servidor', etiqueta: 'Orden sugerido', corta: 'Sugerido'),
+    (id: 'registro', etiqueta: 'Más nuevos primero', corta: 'Más nuevos'),
+    (id: 'nombre', etiqueta: 'Nombre (A–Z)', corta: 'Nombre A–Z'),
+    (id: 'caduca', etiqueta: 'Cuenta vence antes', corta: 'Vence cuenta'),
+    (id: 'plus_vence', etiqueta: 'Plus vence antes', corta: 'Vence Plus'),
+  ];
+
+  String get _etiquetaOrdenCorta => _ordenes
+      .firstWhere((o) => o.id == _orden, orElse: () => _ordenes.first)
+      .corta;
+
+  /// Conteo prometible de un filtro del SERVIDOR (regla
+  /// A-02: el servidor manda; sin conteos, sin número).
+  int? _conteoServidor(String id) {
     final c = _conteos;
-    if (c == null) return f.etiqueta;
-    final n = switch (f.id) {
+    if (c == null) return null;
+    return switch (id) {
       'todos' => c.total,
       'nuevos' => c.nuevos,
       'por_expirar' => c.porExpirar,
@@ -572,7 +587,219 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       'convertidos' => c.convertidos,
       _ => null,
     };
-    return n == null ? f.etiqueta : '${f.etiqueta} · $n';
+  }
+
+  /// Los conteos LOCALES solo se prometen con «Todos»
+  /// activo y la carga completa (A-02): sobre una vista
+  /// parcial serían un subconjunto disfrazado de total.
+  bool get _conteosLocalesFiables =>
+      _filtro == 'todos' && !_hayMasInvitados && _conteos != null;
+
+  int? _conteoFiltroActivo() {
+    if (_filtroLocal == 'candidatos') {
+      return _conteosLocalesFiables ? _conteoCandidatos : null;
+    }
+    if (_filtroLocal == 'con_reporte') {
+      return _conteosLocalesFiables ? _conteoConReporte : null;
+    }
+    return _conteoServidor(_filtro);
+  }
+
+  String get _etiquetaFiltroActiva {
+    if (_filtroLocal == 'candidatos') return 'Por inscribir';
+    if (_filtroLocal == 'con_reporte') return 'Pago por revisar';
+    return _filtros
+        .firstWhere((f) => f.id == _filtro, orElse: () => _filtros.first)
+        .etiqueta;
+  }
+
+  /// Etiqueta del botón de filtros: «{etiqueta} ({n})» y,
+  /// cuando el conteo no se puede prometer, SIN paréntesis
+  /// (la rama nula de §2.1: nunca «(…)» ni «(0)» falso).
+  String get _textoBotonFiltros {
+    final n = _conteoFiltroActivo();
+    return n == null
+        ? _etiquetaFiltroActiva
+        : '$_etiquetaFiltroActiva ($n)';
+  }
+
+  void _aplicarFiltroServidor(String id) {
+    if (_offline && id != 'todos') {
+      mostrarSnack(context,
+          'Sin conexión: solo está guardada la vista «Todos».',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    setState(() {
+      _filtro = id;
+      _filtroLocal = null;
+      _vaciarSeleccion();
+      // La búsqueda no sobrevive en silencio al cambio de
+      // filtro (regla que ya tenía la fila de chips).
+      _busqueda = '';
+      _busquedaCtrl.clear();
+    });
+    if (!_offline) _cargar();
+  }
+
+  /// N-01 (desacople): activar un filtro LOCAL no pide la
+  /// misma página otra vez: la lista vuelve a «Todos»
+  /// (recarga SOLO si el servidor traía otro filtro, porque
+  /// los conteos locales solo son honestos sobre la vista
+  /// completa) y el filtro local corre sobre lo cargado.
+  void _aplicarFiltroLocal(String? id) {
+    final necesitaRecarga = id != null && _filtro != 'todos';
+    setState(() {
+      _filtroLocal = id;
+      if (id != null) _filtro = 'todos';
+      _vaciarSeleccion();
+    });
+    if (necesitaRecarga && !_offline) _cargar();
+  }
+
+  /// Fila de opción de las hojas de la V3, con la gramática
+  /// de la hoja de la casa: punto a la izquierda, conteo
+  /// dentro de la etiqueta y ✓ a la derecha si es la activa.
+  Widget _filaOpcionHoja({
+    required String etiqueta,
+    required bool activa,
+    int? conteo,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      dense: true,
+      leading: Icon(
+        activa
+            ? Icons.radio_button_checked
+            : Icons.radio_button_unchecked,
+        color: activa
+            ? AppColores.naranja
+            : AppColores.textoSecundario(context),
+      ),
+      title: Text(conteo == null ? etiqueta : '$etiqueta ($conteo)'),
+      trailing: activa
+          ? const Icon(Icons.check_rounded, color: AppColores.naranja)
+          : null,
+      onTap: onTap,
+    );
+  }
+
+  Widget _grupoHoja(String titulo) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.xs),
+        child: Text(
+          titulo,
+          style: AppTexto.secundario
+              .copyWith(fontWeight: FontWeight.w700),
+        ),
+      );
+
+  Future<void> _abrirHojaFiltros() async {
+    // N-13: una opción local con conteo fiable en cero NO
+    // se pinta (salvo la activa: salir de ella debe seguir
+    // siendo posible).
+    final verCandidatos = _filtroLocal == 'candidatos' ||
+        !_conteosLocalesFiables ||
+        _conteoCandidatos > 0;
+    final verConReporte = _filtroLocal == 'con_reporte' ||
+        !_conteosLocalesFiables ||
+        _conteoConReporte > 0;
+    await showHojaIron<void>(
+      context,
+      titulo: 'Filtrar invitados',
+      icono: Icons.filter_alt_rounded,
+      cuerpo: Builder(
+        builder: (ctxHoja) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _grupoHoja('Estado'),
+            for (final f in _filtros)
+              if (f.id != 'plus' && f.id != 'plus_por_vencer')
+                _filaOpcionHoja(
+                  etiqueta: f.etiqueta,
+                  conteo: _conteoServidor(f.id),
+                  activa: _filtroLocal == null && _filtro == f.id,
+                  onTap: () {
+                    Navigator.of(ctxHoja).pop();
+                    _aplicarFiltroServidor(f.id);
+                  },
+                ),
+            _grupoHoja('Tipo'),
+            for (final f in _filtros)
+              if (f.id == 'plus' || f.id == 'plus_por_vencer')
+                _filaOpcionHoja(
+                  etiqueta: f.etiqueta,
+                  conteo: _conteoServidor(f.id),
+                  activa: _filtroLocal == null && _filtro == f.id,
+                  onTap: () {
+                    Navigator.of(ctxHoja).pop();
+                    _aplicarFiltroServidor(f.id);
+                  },
+                ),
+            if (verCandidatos)
+              _filaOpcionHoja(
+                etiqueta: 'Listos para inscribir',
+                conteo:
+                    _conteosLocalesFiables ? _conteoCandidatos : null,
+                activa: _filtroLocal == 'candidatos',
+                onTap: () {
+                  Navigator.of(ctxHoja).pop();
+                  _aplicarFiltroLocal(
+                      _filtroLocal == 'candidatos' ? null : 'candidatos');
+                },
+              ),
+            if (verConReporte)
+              _filaOpcionHoja(
+                etiqueta: 'Con pago por revisar',
+                conteo:
+                    _conteosLocalesFiables ? _conteoConReporte : null,
+                activa: _filtroLocal == 'con_reporte',
+                onTap: () {
+                  Navigator.of(ctxHoja).pop();
+                  _aplicarFiltroLocal(
+                      _filtroLocal == 'con_reporte' ? null : 'con_reporte');
+                },
+              ),
+          ],
+        ),
+      ),
+      pie: Builder(
+        builder: (ctxHoja) => BotonSecundario(
+          texto: 'Ver todos los invitados',
+          icono: Icons.people_rounded,
+          onPressed: () {
+            Navigator.of(ctxHoja).pop();
+            _aplicarFiltroServidor('todos');
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _abrirHojaOrden() async {
+    await showHojaIron<void>(
+      context,
+      titulo: 'Ordenar la lista',
+      icono: Icons.sort_rounded,
+      cuerpo: Builder(
+        builder: (ctxHoja) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final o in _ordenes)
+              _filaOpcionHoja(
+                etiqueta: o.etiqueta,
+                activa: _orden == o.id,
+                onTap: () {
+                  Navigator.of(ctxHoja).pop();
+                  setState(() => _orden = o.id);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// 1.25 T87: conteos de visitas de la lista cargada
@@ -1184,13 +1411,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
             child: Text(
-              '📴 Sin conexión · datos de hace '
-              '${_cacheAt != null ? hace(_cacheAt) : 'un rato'} · '
-              // Jornada 1.35: también aquí la conversión
-              // vive sin conexión (chip de candidato o el
-              // detalle); la banda lo nombra, como la del
-              // detalle.
-              'solo lectura (conversión disponible)',
+              // 1.44 (V3 §6.1): sin el doble «hace» (hace()
+              // ya lo trae) y sin «solo lectura»: la banda
+              // dice qué SÍ se puede — inscribirlo —, que es
+              // lo que la conversión sin conexión permite.
+              '📴 Sin conexión · datos guardados '
+              '${hace(_cacheAt)} · solo consulta '
+              '(puedes inscribirlo)',
               style: AppTexto.secundario.copyWith(
                   color: AppColores.alertaOscuro,
                   fontWeight: FontWeight.w600),
@@ -1206,8 +1433,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    '${_seleccion.length} '
-                        '${_seleccion.length == 1 ? 'seleccionado' : 'seleccionados'}',
+                    // 1.44 (V3 §5.2): la banda dice cuántos
+                    // van elegidos con su plural real, y con
+                    // cero lo dice también (el modo existe
+                    // aunque aún no haya elegidos).
+                    _seleccion.isEmpty
+                        ? 'Ningún invitado elegido todavía'
+                        : _seleccion.length == 1
+                            ? '1 invitado elegido'
+                            : '${_seleccion.length} invitados '
+                                'elegidos',
                     style: AppTexto.secundario
                         .copyWith(fontWeight: FontWeight.w700),
                   ),
@@ -1231,7 +1466,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       }
                     }),
                     child: const Text(
-                      'Seleccionar los cargados',
+                      // 1.44 (V3 §5.2): «Elegir visibles» —
+                      // elige los que se VEN (con el filtro y
+                      // la búsqueda puestos), no «los
+                      // cargados», que era jerga de paginación.
+                      'Elegir visibles',
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
@@ -1246,12 +1485,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               ],
             ),
           ),
-        // 1.39 (campo): durante la selección la fila
-        // descriptiva se COLAPSA (regla de la casa: cero
-        // espacios competidos) — mandan la barra de
-        // selección y la lista; la fila vuelve al salir de
-        // la selección, con sus acciones intactas.
-        if (widget.embebido && !_modoSeleccion)
+        // 1.44 (Invitados V3 §1): la cabecera en su orden —
+        // línea de contexto, buscador, fila dual, Reportes,
+        // línea de ayuda y franja de limpieza. En modo
+        // selección, la banda de selección sustituye a TODA
+        // esta zona (§5.1).
+        if (!_modoSeleccion) ...[
+          // 1 · Línea de contexto: qué es esta bandeja y qué
+          // se hace aquí (sustituye a «Registros desde la app
+          // de clientes», que nombraba el origen y no la
+          // acción). En modo embebido conserva las acciones.
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
@@ -1259,273 +1502,201 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               children: [
                 const Expanded(
                   child: Text(
-                    'Registros desde la app de clientes: convierte '
-                    'invitados en clientes.',
+                    'Personas registradas en la app del gym. '
+                    'Aquí las contactas o las inscribes como '
+                    'clientes.',
                     style: AppTexto.secundario,
                   ),
                 ),
-                ..._acciones(esAdmin),
+                if (widget.embebido) ..._acciones(esAdmin),
               ],
             ),
           ),
-        // 1.42 (F16): la fila de filtros YA NO desaparece sin
-        // conexión: vive sobre los datos guardados. Los chips
-        // del servidor no pueden traer otra vista sin red (la
-        // caché solo guarda «Todos», J3/G1) y lo dicen al
-        // tocarlos; los chips locales y la búsqueda sí corren.
-        ShaderMask(
-            shaderCallback: (rect) => const LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [Colors.black, Colors.black, Colors.transparent],
-              stops: [0.0, 0.88, 1.0],
-            ).createShader(rect),
-            blendMode: BlendMode.dstIn,
-            child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-            child: Row(
-              children: [
-                // 1.42 (ND6): los chips con conteo en cero no
-                // se pintan (ver _chipFiltroVisible).
-                for (final f in _filtros)
-                  if (_chipFiltroVisible(f)) ...[
-                    ChoiceChip(
-                      // 1.25 T119 (F3-19): el chip lleva su
-                      // conteo dentro — la línea de conteos
-                      // tappable duplicaba esta misma
-                      // navegación y ocupaba otra fila.
-                      label: Text(_etiquetaChip(f)),
-                      selected: _filtro == f.id && _filtroLocal == null,
-                      onSelected: (_) {
-                        // 1.42 (F16): sin conexión solo vive
-                        // la vista guardada («Todos»): el chip
-                        // lo dice en vez de fingir el cambio.
-                        if (_offline && f.id != 'todos') {
-                          mostrarSnack(context,
-                              'Sin conexión: solo está guardada '
-                              'la vista «Todos».',
-                              significado: SignificadoChip.alerta);
-                          return;
-                        }
-                        setState(() {
-                          _filtro = f.id;
-                          _filtroLocal = null;
-                          _seleccion.clear();
-                          // 1.36 H-B3 (136-707): la búsqueda
-                          // no sobrevive en silencio al cambio
-                          // de filtro (parecía que el filtro
-                          // nuevo estaba vacío).
-                          _busqueda = '';
-                          _busquedaCtrl.clear();
-                        });
-                        if (!_offline) _cargar();
-                      },
-                    ),
-                    const SizedBox(width: AppEspacio.sm),
-                  ],
-                // 1.42 (F13): filtros LOCALES sobre lo cargado
-                // (no son vocabulario del servidor). En cero
-                // no se pintan (ND6), salvo el activo.
-                if (_filtroLocal == 'candidatos' ||
-                    _conteoCandidatos > 0) ...[
-                  ChoiceChip(
-                    label: Text(
-                        'Candidatos a cliente · $_conteoCandidatos'),
-                    selected: _filtroLocal == 'candidatos',
-                    onSelected: (_) => setState(() {
-                      _filtroLocal = _filtroLocal == 'candidatos'
-                          ? null
-                          : 'candidatos';
-                      _seleccion.clear();
-                    }),
-                  ),
-                  const SizedBox(width: AppEspacio.sm),
-                ],
-                if (_filtroLocal == 'con_reporte' ||
-                    _conteoConReporte > 0) ...[
-                  ChoiceChip(
-                    label:
-                        Text('Con reporte · $_conteoConReporte'),
-                    selected: _filtroLocal == 'con_reporte',
-                    onSelected: (_) => setState(() {
-                      _filtroLocal = _filtroLocal == 'con_reporte'
-                          ? null
-                          : 'con_reporte';
-                      _seleccion.clear();
-                    }),
-                  ),
-                  const SizedBox(width: AppEspacio.sm),
-                ],
-                // DES-FL-05 (aprobada por Jc 2026-11-21): el
-                // aviso-enlace de Reportes Plus deja de ser
-                // una franja propia bajo la cabecera y se
-                // pliega a un chip con contador JUNTO a los
-                // filtros (v1.12.0 C5: solo si hay pendientes;
-                // sin red o sin pendientes no se pinta).
-                // 1.42 (X8): al volver de la bandeja, la lista
-                // se recarga (ver _abrirBandejaReportes).
-                if ((_reportesPlusPendientes ?? 0) > 0)
-                  ActionChip(
-                    avatar:
-                        const Icon(Icons.star_rounded, size: 16),
-                    label: Text('Reportes Plus por atender '
-                        '($_reportesPlusPendientes)'),
-                    onPressed: _abrirBandejaReportes,
-                  ),
-                // 1.42 (F6): si el conteo de reportes FALLÓ, la
-                // lista lo dice con su reintento — el chip no
-                // desaparece en silencio con reportes quizá
-                // pendientes dentro de su ventana de 24 h.
-                if (_conteoReportesFallo && !_offline)
-                  ActionChip(
-                    avatar: const Icon(
-                        Icons.warning_amber_rounded,
-                        size: 16),
-                    label: const Text(
-                        'Reportes Plus: sin verificar · Reintentar'),
-                    onPressed: () =>
-                        _actualizarConteoReportes(_cargaGen),
-                  ),
-              ],
-            ),
-            ),
-          ),
-        // DES-FL-05: «Limpiar caducados» vive en la cabecera
-        // de la vista de caducados (junto a su filtro), no
-        // como franja suelta entre la cabecera y la lista.
-        // v1.12.0 (F1): la acción va por la MISMA RPC atómica
-        // de lote (lote_id), no por bucle.
-        if (!_offline &&
-            AuthService().isOwner &&
-            _filtro == 'caducados' &&
-            _listaVisible.isNotEmpty)
+          // 2 · Buscador a todo ancho (la fila partida con el
+          // selector de orden desaparece: el orden vive en su
+          // botón de la fila dual).
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.cleaning_services_rounded,
-                    size: 18),
-                // 1.36 H-B3 (136-705): SIN número — la purga
-                // es GLOBAL en el servidor y el conteo visible
-                // (filtrado) mentía el alcance real.
-                label: const Text('Limpiar caducados'),
-                onPressed: _limpiarCaducados,
+            child: TextField(
+              controller: _busquedaCtrl,
+              decoration: InputDecoration(
+                hintText: _offline
+                    ? 'Buscar en la copia guardada '
+                        '(nombre o teléfono)'
+                    : 'Buscar por nombre o teléfono',
+                prefixIcon:
+                    const Icon(Icons.search_rounded, size: 20),
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: _busqueda.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close_rounded,
+                            size: 18),
+                        tooltip: 'Limpiar búsqueda',
+                        onPressed: () => setState(() {
+                          _busqueda = '';
+                          _busquedaCtrl.clear();
+                          _vaciarSeleccion();
+                        }),
+                      ),
               ),
+              onChanged: (v) => setState(() {
+                _busqueda = v;
+                _vaciarSeleccion();
+              }),
             ),
           ),
-        // v1.12.0 (A): buscador + orden sobre la página cargada.
-        // 1.36 H-B3 (136-707): el campo se CONSERVA durante los
-        // refrescos (antes desaparecía con _cargando y la
-        // búsqueda activa quedaba invisible).
-        // 1.42 (F16 + X9): el buscador y el orden YA NO se
-        // ocultan sin conexión — son funciones locales sobre
-        // lo cargado/guardado; con ellos visibles, nadie queda
-        // atrapado en una búsqueda invisible al caer la red.
-        Padding(
+          // 3 · Fila dual: filtros (~60 %) y orden (~40 %),
+          // cada uno abre su hoja. Sustituye a la fila de
+          // chips deslizante (7 del servidor + 2 locales: el
+          // último nunca se descubría sin deslizar).
+          Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-            // 1.36 H-B2 (136-704): en pantallas estrechas la
-            // fila buscador/orden se APILA (el selector de
-            // 184 px dejaba el buscador ilegible).
-            child: LayoutBuilder(
-              builder: (ctxFila, cons) {
-                final estrecha = cons.maxWidth < 560;
-                final buscador = TextField(
-                    controller: _busquedaCtrl,
-                    decoration: InputDecoration(
-                      // F3-19: la búsqueda es sobre la página
-                      // cargada; el hint lo dice.
-                      hintText: 'Buscar en los cargados (nombre o teléfono)',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                      // 1.36 H-B3 (136-707): limpiar la
-                      // búsqueda desde el propio campo.
-                      suffixIcon: _busqueda.isEmpty
-                          ? null
-                          : IconButton(
-                              icon: const Icon(Icons.close_rounded,
-                                  size: 18),
-                              tooltip: 'Limpiar búsqueda',
-                              onPressed: () => setState(() {
-                                _busqueda = '';
-                                _busquedaCtrl.clear();
-                                _seleccion.clear();
-                              }),
-                            ),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6),
                     ),
-                    // 1.36 H-B2 (136-700): cambiar la
-                    // búsqueda limpia la selección (el
-                    // filtro ya lo hacía).
-                    onChanged: (v) => setState(() {
-                          _busqueda = v;
-                          _seleccion.clear();
-                        }),
-                );
-                // DIS-05 (corrección): el botón del SDK se
-                // medía por su contenido; el campo cerrado de
-                // la casa (InputDecorator) exige ancho finito
-                // dentro de un Row — se acota al ancho de su
-                // etiqueta más larga («Orden del servidor»)
-                // junto al buscador expandido.
-                final selector = SizedBox(
-                  width: estrecha ? double.infinity : 184,
-                  child: SelectorIron<String>(
-                    valor: _orden,
-                    tituloPanel: 'Ordenar por',
-                    opciones: const [
-                      OpcionSelector('servidor', 'Orden del servidor'),
-                      OpcionSelector('nombre', 'Nombre A–Z'),
-                      OpcionSelector('registro', 'Registro reciente'),
-                      OpcionSelector('caduca', 'Caduca antes'),
-                    ],
-                    alCambiar: (v) =>
-                        setState(() => _orden = v ?? 'servidor'),
+                    icon: const Icon(Icons.filter_alt_rounded,
+                        size: 18),
+                    label: Text(
+                      _textoBotonFiltros,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: _abrirHojaFiltros,
                   ),
-                );
-                if (estrecha) {
-                  return Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.stretch,
-                    children: [
-                      buscador,
-                      const SizedBox(height: AppEspacio.sm),
-                      selector,
-                    ],
-                  );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: buscador),
-                    const SizedBox(width: AppEspacio.sm),
-                    selector,
-                  ],
-                );
-              },
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  flex: 2,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6),
+                    ),
+                    icon: const Icon(Icons.sort_rounded,
+                        size: 18),
+                    label: Text(
+                      _etiquetaOrdenCorta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: _abrirHojaOrden,
+                  ),
+                ),
+              ],
             ),
           ),
-        // 1.42 (F14): pista VISIBLE para descubrir la
-        // selección múltiple — antes solo existía la pulsación
-        // larga y quien no la conocía nunca veía las acciones
-        // en lote. Vive bajo el buscador, fuera del modo
-        // selección (dentro manda la barra de selección).
-        if (!_offline && !_modoSeleccion && _lista.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Mantén pulsada una tarjeta para seleccionar '
-                'varios invitados.',
-                style: AppTexto.secundario,
+          // Nota del orden local (§3.3): un orden que no es
+          // el sugerido solo ordena lo ya bajado, y lo dice.
+          if (_orden != 'servidor' && _hayMasInvitados)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Ordenando los ${_lista.length} que ya '
+                  'bajaron; pueden bajar más.',
+                  style: AppTexto.secundario,
+                ),
               ),
             ),
+          // 4 · Reportes Plus, pegada a la fila dual (su
+          // urgencia manda): solo con algo que atender, o
+          // con el fallo de la consulta, que no se esconde
+          // (la ventana de 24 h puede estar corriendo).
+          if ((_reportesPlusPendientes ?? 0) > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  avatar: const Icon(Icons.star_rounded, size: 16),
+                  label: Text('Reportes Plus por atender '
+                      '($_reportesPlusPendientes)'),
+                  onPressed: _abrirBandejaReportes,
+                ),
+              ),
+            ),
+          if (_conteoReportesFallo && !_offline)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  avatar: const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 16),
+                  label: const Text(
+                      'Reportes Plus: sin verificar · Reintentar'),
+                  onPressed: () =>
+                      _actualizarConteoReportes(_cargaGen),
+                ),
+              ),
+            ),
+          // 5 · Línea de ayuda con la puerta VISIBLE a la
+          // selección: «Seleccionar» es un botón de texto, no
+          // una palabra dentro de una frase (antes la única
+          // puerta era la pulsación larga, indescubrible).
+          // Sin conexión no se ofrece: el lote no puede
+          // salir.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Toca una tarjeta para ver su ficha.',
+                    style: AppTexto.secundario,
+                  ),
+                ),
+                if (!_offline && _lista.isNotEmpty)
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => _seleccionActiva = true),
+                    child: const Text('Seleccionar'),
+                  ),
+              ],
+            ),
           ),
+          // 6 · Franja condicional de limpieza: solo dueño,
+          // solo en «Vencidos», solo con algo visible. En
+          // modo selección va colapsada con el resto de la
+          // cabecera.
+          if (!_offline &&
+              AuthService().isOwner &&
+              _filtro == 'caducados' &&
+              _listaVisible.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(
+                      Icons.cleaning_services_rounded,
+                      size: 18),
+                  // SIN número: la purga es GLOBAL en el
+                  // servidor y el conteo visible (filtrado)
+                  // mentiría el alcance real.
+                  label: const Text('Limpiar cuentas vencidas'),
+                  onPressed: _limpiarCaducados,
+                ),
+              ),
+            ),
+        ],
         // DES-FL-05: las franjas propias del enlace a
         // Reportes Plus y de «Limpiar caducados» se
         // retiraron de aquí — viven junto a los filtros y en
@@ -1553,7 +1724,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         AnimatedSize(
           duration: AppMovimiento.media,
           alignment: Alignment.topCenter,
-          child: (_modoSeleccion && !_offline)
+          // 1.44 (V3 §5.3): la barra de lote solo existe
+          // con 1+ elegidos; con cero, la banda basta (una
+          // barra con todo atenuado era ruido).
+          child: (_modoSeleccion && !_offline && _seleccion.isNotEmpty)
               ? _barraLote()
               : const SizedBox.shrink(),
         ),
@@ -1633,7 +1807,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           onAccion: () => setState(() {
             _busqueda = '';
             _busquedaCtrl.clear();
-            _seleccion.clear();
+            _vaciarSeleccion();
           }),
         );
       }
@@ -1652,7 +1826,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               _filtroLocal = null;
               _busqueda = '';
               _busquedaCtrl.clear();
-              _seleccion.clear();
+              _vaciarSeleccion();
             });
             if (eraServidor && !_offline) _cargar();
           },
@@ -1678,7 +1852,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     final visible = _listaVisible;
     final filtrado = visible.length != _lista.length;
-    final letras = _indiceLetras;
     return Column(
       children: [
         if (filtrado)
@@ -1694,19 +1867,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             ),
           ),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: RefrescoIron(
-                  onRefresh: _cargar,
-                  child: ListView.builder(
-                    controller: _scroll,
-                    // 1.39: el margen derecho lo pone el
-                    // riel de letras (delimitado); la lista
-                    // solo deja un respiro de xs junto a él.
+          child: RefrescoIron(
+            onRefresh: _cargar,
+            child: ListView.builder(
+              controller: _scroll,
+                    // 1.44 (Invitados V3 · adenda de Jc): el
+                    // riel de letras SALE de la pantalla — la
+                    // lista recupera el ancho completo.
                     padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
-                        AppEspacio.lg, AppEspacio.xs, AppEspacio.lg),
+                        AppEspacio.lg, AppEspacio.lg, AppEspacio.lg),
                     // 1.39 (Argón M6-08): +1 = el pie
                     // «Cargar más» cuando el servidor
                     // anuncia más filas de las cargadas.
@@ -1829,19 +1998,18 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           final seleccionado = _seleccion.contains(inv.id);
           void alternar() => setState(() {
                 if (seleccionado) {
+                  // 1.44 (V3 §5.1): desmarcar el último NO
+                  // sale del modo: el modo es un estado, no
+                  // el derivado de «hay elegidos».
                   _seleccion.remove(inv.id);
                 } else if (_seleccion.length < 50) {
+                  _seleccionActiva = true;
                   _seleccion.add(inv.id);
                 } else {
                   mostrarSnack(context, 'Máximo 50 invitados por lote.', significado: SignificadoChip.alerta);
                 }
               });
           return Padding(
-            // F3-30: la primera tarjeta lleva la llave de
-            // medición del salto por letra.
-            // 1.36 H-B3 (136-706): cada fila lleva ADEMÁS su
-            // clave estable por id (la de medición envuelve).
-            key: i == 0 ? _primeraTarjetaKey : _claveTarjeta(inv.id),
             padding: const EdgeInsets.only(bottom: AppEspacio.sm),
             child: GestureDetector(
               onLongPress: _offline ? null : alternar,
@@ -2011,117 +2179,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                     ),
                   ),
                 ),
-                // 1.39 (campo): el índice deja de ser letras
-                // sueltas a ras del borde (gris fijo #9E9E9E:
-                // 2,5:1 sobre el fondo claro, suspenso) y de
-                // una Column que DESBORDABA por abajo en
-                // cuanto la lista se acortaba (selección) o
-                // había muchas letras. Ahora es un riel
-                // delimitado de la casa — superficie elevada,
-                // borde y radio — con el color de texto
-                // secundario del tema, blancos de 22 dp y
-                // scroll interno cuando no cabe entero
-                // (centrado cuando cabe). El salto por letra
-                // no cambia.
-                if (letras.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                        top: AppEspacio.lg,
-                        right: AppEspacio.sm,
-                        bottom: AppEspacio.lg),
-                    child: Container(
-                      width: 26,
-                      decoration: BoxDecoration(
-                        color:
-                            AppColores.superficieElevada(context),
-                        borderRadius:
-                            BorderRadius.circular(AppRadio.md),
-                        border: Border.all(
-                            color: AppColores.borde(context)),
-                      ),
-                      child: LayoutBuilder(
-                        builder: (ctxRiel, consRiel) =>
-                            SingleChildScrollView(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                                minHeight: consRiel.maxHeight),
-                            child: Column(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                              children: [
-                                for (final letra in (letras.keys
-                                    .toList()
-                                  ..sort()))
-                                  GestureDetector(
-                                    onTap: () =>
-                                        _saltarALetra(letra),
-                                    child: SizedBox(
-                                      height: 22,
-                                      width: 26,
-                                      child: Center(
-                                        child: Text(
-                                          letra,
-                                          style: AppTexto.minuscula
-                                              .copyWith(
-                                                  color: AppColores
-                                                      .textoSecundario(
-                                                          context)),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
         ],
       );
     }
-
-  /// Salta al primer invitado de la letra. F3-30: el paso es
-  /// el alto MEDIDO de la primera tarjeta (con su margen); si
-  /// aún no se midió, el estimado de 170. Las tarjetas varían
-  /// con los chips: es una aproximación honesta, no exacta.
-  void _saltarALetra(String letra) {
-    final ctx0 = _primeraTarjetaKey.currentContext;
-    final medida = ctx0?.size?.height;
-    if (medida != null && medida > 0) _altoTarjeta = medida;
-    final idx = _indiceLetras[letra];
-    if (idx == null || !_scroll.hasClients) return;
-    // 1.36 H-B3 (136-706): si la fila destino YA está
-    // construida, ensureVisible la trae exacta (las tarjetas
-    // varían de alto con los chips y la estimación aterrizaba
-    // lejos); la estimación queda solo como respaldo.
-    final visibles = _listaVisible;
-    if (idx >= 0 && idx < visibles.length) {
-      final destino = visibles[idx];
-      final ctxDestino = idx == 0
-          ? _primeraTarjetaKey.currentContext
-          : _clavesTarjeta[destino.id]?.currentContext;
-      if (ctxDestino != null) {
-        Scrollable.ensureVisible(
-          ctxDestino,
-          duration: AppMovimiento.media,
-          curve: Curves.easeOut,
-          alignment: 0,
-        );
-        return;
-      }
-    }
-    final max = _scroll.position.maxScrollExtent;
-    _scroll.animateTo(
-      (idx * _altoTarjeta).clamp(0.0, max),
-      // 1.35 (UI-13): duración por el token.
-      duration: AppMovimiento.media,
-      curve: Curves.easeOut,
-    );
-  }
 }
 
 /// 1.36 (136-270): el chip de Invitados ES la primitiva
