@@ -50,6 +50,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/app_log.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/permisos_entrenador.dart';
 import 'package:ironbody_gym/ui/home.dart';
@@ -144,6 +145,15 @@ Future<void> _abrirPrincipal(WidgetTester tester) async {
   }
   await tester.runAsync(() async {
     await Future<void>.delayed(const Duration(seconds: 2));
+    // Cierre 1.43: el porte del actualizador registra
+    // en AppLog el fallo del refresco de la oferta al
+    // entrar en la principal; ese registro arma el
+    // temporizador de vaciado (2 s) de AppLog, que el
+    // invariante del arnés cobra como «temporizador
+    // pendiente» al cerrar el test. reiniciar() lo
+    // cancela y vacía el búfer: es el drenaje de ese
+    // temporizador, como el de los futures FFI.
+    await AppLog.reiniciar();
   });
   await tester.pump(const Duration(milliseconds: 300));
   for (var i = 0; i < 6; i++) {
@@ -241,9 +251,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     _drenarDesbordes(tester);
     // Drenaje real de futures FFI que sobrevivan al test.
+    await tester.pump(const Duration(seconds: 3));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(seconds: 2));
+      await AppLog.reiniciar();
     });
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets(
@@ -268,9 +281,12 @@ void main() {
     expect(find.byKey(_llavePuerta), findsNothing,
         reason: 'sin tarjetas no hay puerta: las filas '
             'en cero no aparecen');
+    await tester.pump(const Duration(seconds: 3));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(seconds: 2));
+      await AppLog.reiniciar();
     });
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets(
@@ -298,9 +314,12 @@ void main() {
         reason: 'la condición de la puerta son las '
             'TARJETAS configuradas, no el móvil ni el '
             'titular');
+    await tester.pump(const Duration(seconds: 3));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(seconds: 2));
+      await AppLog.reiniciar();
     });
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets(
@@ -347,9 +366,12 @@ void main() {
     await tester.tap(find.text('Cerrar'));
     await tester.pump(const Duration(milliseconds: 600));
     _drenarDesbordes(tester);
+    await tester.pump(const Duration(seconds: 3));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(seconds: 2));
+      await AppLog.reiniciar();
     });
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets(
@@ -423,8 +445,11 @@ void main() {
     expect(find.byKey(_llavePuerta), findsOneWidget,
         reason: 'la puerta de datos para transferir '
             'convive con la del índice');
+    await tester.pump(const Duration(seconds: 3));
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(seconds: 2));
+      await AppLog.reiniciar();
     });
+    await tester.pump(const Duration(seconds: 3));
   });
 }

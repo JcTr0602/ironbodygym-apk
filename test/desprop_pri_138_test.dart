@@ -27,6 +27,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ironbody_gym/app_log.dart';
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/ui/actividad_cliente.dart';
 import 'package:ironbody_gym/ui/auditoria_persona.dart';
@@ -134,6 +135,15 @@ void main() {
               const ValueKey('home-todas-secciones-fija')),
           findsNothing);
       expect(tester.takeException(), isNull);
+      // Cierre 1.43: drenar el temporizador de vaciado
+      // de AppLog (2 s) que arma el registro del fallo
+      // del refresco de la oferta del actualizador al
+      // entrar en la principal; sin drenaje, el
+      // invariante del arnés lo cobra como
+      // «temporizador pendiente» al cerrar el test.
+      await tester.runAsync(() async {
+        await AppLog.reiniciar();
+      });
     });
 
     test('DES-PR-04 · el mes vive en el pie de la banda, '

@@ -329,7 +329,12 @@ void _testsContratosFuente() {
   test('1.38: el Dock de la 1.37 SE QUEDA (palabra de '
       'Jc): marco.dart conserva su flex por layout', () {
     final marco = _fuente('lib/ui/marco.dart');
-    expect(marco.contains('flex: esDueno ? 5 : 1'), isTrue,
+    // Cierre 1.43: el Yunque de la 1.43 (E-02, commit
+    // 7261364) repartió el flex del Dock del dueño
+    // (83/102) para cumplir 48 dp de ancho por acción;
+    // el guardián fija los valores vigentes de esa
+    // pieza aprobada, no los de la 1.37.
+    expect(marco.contains('flex: esDueno ? 83 : 1'), isTrue,
         reason: 'el Dock A no se restaura: es la única '
             'pieza del rediseño que Jc aprueba');
     expect(marco.contains("'dock-suplemento'"), isTrue,

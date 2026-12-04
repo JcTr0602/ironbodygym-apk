@@ -268,7 +268,14 @@ void main() {
       expect(f.contains('ChipEstado.semantico'), isTrue,
           reason: 'el estado ACTIVO/SUSPENDIDO va en el chip '
               'de la casa');
-      expect(f.contains('AppColores.exito'), isTrue);
+      // Cierre 1.43: el Yunque (C-02) retiró el último
+      // uso literal de AppColores.exito del archivo (el
+      // activeColor propio del Switch, fuera del
+      // switchTheme de la casa); el token de éxito llega
+      // ahora por la semántica del chip de la casa
+      // (SignificadoChip.exito → AppColores.exito en
+      // componentes.dart), que es lo que se fija aquí.
+      expect(f.contains('SignificadoChip.exito'), isTrue);
       expect(f.contains('AppColores.error'), isTrue);
       expect(f.contains('AppColores.textoSecundario'), isTrue);
     });
