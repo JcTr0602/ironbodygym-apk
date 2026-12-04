@@ -242,25 +242,32 @@ class ActualizadorNativo(private val activity: Activity) {
     // Arranca la aplicación en el ForegroundService:
     // devuelve si el arranque se aceptó (si ya hay una
     // en curso, el estado manda y no se duplica).
+    // 1.44 (H-05): la corrida se RESERVA y el estado se
+    // resetea AQUÍ, síncronamente, antes de arrancar el
+    // servicio — el sondeo de Dart jamás lee el
+    // desenlace de la corrida anterior.
     private fun aplicarParche(
         rutaOrigen: String,
         rutaParche: String,
         rutaDestino: String,
         tamanoDestinoBytes: Long
     ): Boolean {
-        if (EstadoAplicacionDelta.estado ==
-            EstadoAplicacionDelta.APLICANDO
-        ) {
+        val corrida = EstadoAplicacionDelta.reservarCorrida()
+        if (corrida < 0) {
             return true
         }
         return try {
             val intent = AplicadorDeltaServicio.intent(
                 activity, rutaOrigen, rutaParche, rutaDestino,
-                tamanoDestinoBytes)
+                tamanoDestinoBytes, corrida)
             androidx.core.content.ContextCompat
                 .startForegroundService(activity, intent)
             true
         } catch (e: Exception) {
+            // El servicio no arrancó: la reserva no debe
+            // dejar un APLICANDO fantasma.
+            EstadoAplicacionDelta.terminar(
+                EstadoAplicacionDelta.INACTIVA, null)
             false
         }
     }

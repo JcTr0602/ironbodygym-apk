@@ -176,6 +176,11 @@ object AplicadorParche {
     ) {
         val buferTriple = ByteArray(24)
         val bufer = ByteArray(BUFER_SUMA)
+        // 1.44 (H-07): el búfer de lectura del origen se
+        // aloca UNA vez por aplicación — antes,
+        // sumarOrigen alocaba un ByteArray nuevo por
+        // trozo de 64 KB (~1.700 alocaciones por APK).
+        val buferOrigen = ByteArray(BUFER_SUMA)
         var oldPos = 0L
         var newPos = 0L
         BufferedOutputStream(FileOutputStream(destino), BUFER_SALIDA)
@@ -199,22 +204,37 @@ object AplicadorParche {
                     // referencia — el byte de origen fuera
                     // de rango aporta 0 — en trozos de
                     // buffer fijo, con lectura posicionada.
+                    // 1.44 (H-07): cancelación y progreso se
+                    // comprueban/emiten POR TROZO, no solo al
+                    // cerrar el triple: un triple con x de
+                    // decenas de MB (un .so casi sin cambios)
+                    // congelaba el % durante todo el triple
+                    // — riesgo de disparar la cota de 60 s —
+                    // y «Cancelar preparación» no aterrizaba
+                    // hasta que el triple acababa.
                     var restantes = x
                     while (restantes > 0) {
+                        if (cancelada()) throw Cancelada()
                         val trozo = minOf(restantes, bufer.size.toLong())
                             .toInt()
                         if (leerExacto(diff, bufer, trozo) < trozo) {
                             throw ErrorParche("parche_diff_agotado")
                         }
-                        sumarOrigen(rafOrigen, tamOrigen, oldPos, bufer, trozo)
+                        sumarOrigen(rafOrigen, tamOrigen, oldPos,
+                            bufer, trozo, buferOrigen)
                         salida.write(bufer, 0, trozo)
                         oldPos += trozo
                         newPos += trozo
                         restantes -= trozo
+                        if (newSize > 0) {
+                            alProgreso(
+                                newPos.toDouble() / newSize.toDouble())
+                        }
                     }
                     // Tramo extra: copia literal.
                     restantes = y
                     while (restantes > 0) {
+                        if (cancelada()) throw Cancelada()
                         val trozo = minOf(restantes, bufer.size.toLong())
                             .toInt()
                         if (leerExacto(extra, bufer, trozo) < trozo) {
@@ -223,6 +243,10 @@ object AplicadorParche {
                         salida.write(bufer, 0, trozo)
                         newPos += trozo
                         restantes -= trozo
+                        if (newSize > 0) {
+                            alProgreso(
+                                newPos.toDouble() / newSize.toDouble())
+                        }
                     }
                     // Salto del origen, con guarda de
                     // desbordamiento: un z hostil no puede
@@ -245,18 +269,20 @@ object AplicadorParche {
     // [desde], [n] bytes) sobre el búfer, byte a byte
     // solo donde el origen alcanza: fuera de
     // [0, tamOrigen) el aporte es 0 (referencia bspatch).
+    // [tmp] es el búfer de lectura reutilizable del
+    // llamador (H-07): cuenta ≤ n ≤ tmp.size siempre.
     private fun sumarOrigen(
         raf: RandomAccessFile,
         tamOrigen: Long,
         desde: Long,
         bufer: ByteArray,
-        n: Int
+        n: Int,
+        tmp: ByteArray
     ) {
         val inicio = maxOf(desde, 0L)
         val fin = minOf(desde + n, tamOrigen)
         if (fin <= inicio) return
         val cuenta = (fin - inicio).toInt()
-        val tmp = ByteArray(cuenta)
         raf.seek(inicio)
         var leidos = 0
         while (leidos < cuenta) {

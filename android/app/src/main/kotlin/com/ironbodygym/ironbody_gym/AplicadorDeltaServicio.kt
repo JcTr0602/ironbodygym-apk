@@ -43,13 +43,50 @@ object EstadoAplicacionDelta {
     @Volatile
     var cancelacionPedida: Boolean = false
 
+    /// 1.44 (H-05): el número de la corrida vigente y
+    /// la que el servicio ya adoptó. La RESERVA — con su
+    /// reseteo a APLICANDO/0 — ocurre en la llamada del
+    /// puente, de forma SÍNCRONA, antes de arrancar el
+    /// servicio: hasta la 1.43 el reseteo vivía en
+    /// onStartCommand y entre el `true` de la llamada y
+    /// el arranque del servicio el sondeo de Dart podía
+    /// leer el desenlace de la corrida ANTERIOR
+    /// («cancelada» vieja = la preparación «se cancela
+    /// sola»; «error» viejo = descarte de un parche
+    /// sano; «terminada» vieja = verificar un
+    /// reconstruido inexistente).
+    @Volatile
+    var corrida: Long = 0
+
+    @Volatile
+    var corridaAdoptada: Long = 0
+
+    /// Reserva la corrida y resetea el estado EN LA
+    /// LLAMADA. Devuelve el número de corrida, o -1 si
+    /// ya hay una aplicando (el estado manda y la
+    /// llamada no duplica trabajo).
     @Synchronized
-    fun intentarArrancar(): Boolean {
-        if (estado == APLICANDO) return false
+    fun reservarCorrida(): Long {
+        if (estado == APLICANDO) return -1
         estado = APLICANDO
         porcentaje = 0.0
         error = null
         cancelacionPedida = false
+        corrida += 1
+        return corrida
+    }
+
+    /// El servicio adopta SOLO la corrida reservada que
+    /// trae su intent, y una sola vez: un onStartCommand
+    /// duplicado o tardío de una corrida vieja no
+    /// arranca un segundo hilo ni pisa el estado.
+    @Synchronized
+    fun adoptarCorrida(c: Long): Boolean {
+        if (c <= 0 || c != corrida || estado != APLICANDO) {
+            return false
+        }
+        if (corridaAdoptada == c) return false
+        corridaAdoptada = c
         return true
     }
 
@@ -67,6 +104,7 @@ class AplicadorDeltaServicio : Service() {
         const val EXTRA_PARCHE = "rutaParche"
         const val EXTRA_DESTINO = "rutaDestino"
         const val EXTRA_TAMANO = "tamanoDestinoBytes"
+        const val EXTRA_CORRIDA = "corrida"
         private const val CANAL_ID = "actualizacion_app"
         private const val NOTIF_ID = 2901
         private const val WAKELOCK_MS = 10 * 60 * 1000L
@@ -76,12 +114,14 @@ class AplicadorDeltaServicio : Service() {
             rutaOrigen: String,
             rutaParche: String,
             rutaDestino: String,
-            tamanoDestinoBytes: Long
+            tamanoDestinoBytes: Long,
+            corrida: Long
         ): Intent = Intent(context, AplicadorDeltaServicio::class.java)
             .putExtra(EXTRA_ORIGEN, rutaOrigen)
             .putExtra(EXTRA_PARCHE, rutaParche)
             .putExtra(EXTRA_DESTINO, rutaDestino)
             .putExtra(EXTRA_TAMANO, tamanoDestinoBytes)
+            .putExtra(EXTRA_CORRIDA, corrida)
     }
 
     private var hilo: Thread? = null
@@ -97,8 +137,11 @@ class AplicadorDeltaServicio : Service() {
         val parche = intent?.getStringExtra(EXTRA_PARCHE)
         val destino = intent?.getStringExtra(EXTRA_DESTINO)
         val tamano = intent?.getLongExtra(EXTRA_TAMANO, -1L) ?: -1L
+        val corrida =
+            intent?.getLongExtra(EXTRA_CORRIDA, -1L) ?: -1L
         if (origen == null || parche == null || destino == null ||
-            tamano <= 0 || !EstadoAplicacionDelta.intentarArrancar()
+            tamano <= 0 ||
+            !EstadoAplicacionDelta.adoptarCorrida(corrida)
         ) {
             // Sin extras o ya aplicando: no hay trabajo
             // nuevo; el sondeo de Dart lee el estado real.
