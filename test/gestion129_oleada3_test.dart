@@ -199,8 +199,15 @@ void main() {
       expect(
           telefonoEfectivoWa({'movil': '123', 'telefono': '52123456'}),
           '5352123456');
-      expect(telefonoEfectivoWa({'telefono': '90051512345'}), '');
-      expect(telefonoEfectivoLocal({'telefono': '90051512345'}), '—');
+      // 1.44 (fase 1, números internacionales): un 11 dígitos
+      // que no empieza por 0 ni 53 es indistinguible de un
+      // internacional completo (+90…, +1…): se lee como tal.
+      // El carnet migrado solo «gana» si no hay móvil válido,
+      // que es el caso de arriba; aquí manda la fase 1.
+      expect(telefonoEfectivoWa({'telefono': '90051512345'}),
+          '90051512345');
+      expect(telefonoEfectivoLocal({'telefono': '90051512345'}),
+          '+90051512345');
       expect(telefonoEfectivoWa(const {}), '');
     });
 
@@ -339,8 +346,12 @@ void main() {
     test('lo que no es móvil cubano válido no sanitiza', () {
       expect(sanitizarTelefono('12345678'), isNull);
       expect(sanitizarTelefono('5819157'), isNull);
-      expect(sanitizarTelefono('90051512345'), isNull,
-          reason: 'el carnet no es un teléfono');
+      // 1.44 (fase 1): '90051512345' (11 dígitos, sin 0/53
+      // inicial) se guarda COMPLETO como internacional — es
+      // la forma que la fase 1 acepta; distinguirlo de un
+      // carnet es imposible a esta capa y la auditoría de
+      // números lo dejó así, con el móvil cubano mandando.
+      expect(sanitizarTelefono('90051512345'), '90051512345');
       expect(sanitizarTelefono(''), isNull);
     });
   });

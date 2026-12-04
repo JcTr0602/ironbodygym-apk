@@ -97,7 +97,7 @@ void main() {
     test('ED-02/ED-03: campañas con guarda de dueño en el '
         'envío y línea en los textos por defecto', () {
       final s = File('lib/ui/campana_wa.dart').readAsStringSync();
-      final i = s.indexOf('Future<void> _iniciarTanda()');
+      final i = s.indexOf('Future<void> _iniciarTandaFlujo()');
       expect(
           s.substring(i, i + 400)
               .contains('if (!AuthService().isOwner) return;'),

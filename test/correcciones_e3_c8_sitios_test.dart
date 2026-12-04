@@ -201,18 +201,34 @@ void main() {
     _mockAppLinks();
   });
 
-  testWidgets('Invitados: el orden nace «Orden del '
-      'servidor» en sus 184 dp y cambia a «Nombre A–Z»',
-      (tester) async {
+  testWidgets('Invitados: el orden nace «Sugerido» '
+      'y cambia a «Nombre A–Z»', (tester) async {
     _vista360(tester);
     await tester.runAsync(_bdVacia);
     await _fijarSesionDueno(tester);
     await tester.pumpWidget(const MaterialApp(
         home: Scaffold(body: InvitadosScreen(embebido: true))));
+    // 1.44 (Invitados V3 §2.2/§3.3): el chip de orden dice
+    // «Sugerido» (no «Orden del servidor») y la elección vive
+    // en la hoja «Ordenar la lista» (showHojaIron), no en una
+    // HojaAccion: el flujo de este test es el de la V3, como
+    // en g144_invitados_v3_cabecera_test.
+    await _asentarHasta(
+        tester, () => find.text('Sugerido').evaluate().isNotEmpty);
+    expect(find.text('Sugerido'), findsOneWidget);
+    expect(find.text('Orden del servidor'), findsNothing);
+    await tester.tap(find.text('Sugerido'));
     await _asentarHasta(tester,
-        () => find.text('Orden del servidor').evaluate().isNotEmpty);
-    expect(find.text('Orden del servidor'), findsOneWidget);
-    await _elegir(tester, find.text('Orden del servidor'), 'Nombre A–Z');
+        () => find.text('Ordenar la lista').evaluate().isNotEmpty);
+    // La hoja entra con animación: el título se ve desde el
+    // primer frame pero las filas aún se desplazan — se deja
+    // asentar antes de tocar la opción.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Nombre (A–Z)'));
+    await _asentarHasta(tester,
+        () => find.text('Nombre A–Z').evaluate().isNotEmpty);
     expect(find.text('Nombre A–Z'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -116,7 +116,7 @@ void main() {
     // — falso desde el campo nº 14: ESTA pantalla convierte
     // sin conexión, como este mismo test demuestra abajo.
     // La banda debe nombrar la excepción, no negarla.
-    expect(find.textContaining('conversión disponible'),
+    expect(find.textContaining('puedes inscribirlo'),
         findsWidgets,
         reason: 'la banda offline nombra la única acción '
             'que sí vive sin conexión: convertir');
@@ -238,7 +238,7 @@ void main() {
     await tester.tap(find.text('abrir'));
     await jornadaDrenar(tester);
     await jornadaEsperar(tester, find.text('Invitado Jornada'));
-    expect(find.textContaining('conversión disponible'),
+    expect(find.textContaining('puedes inscribirlo'),
         findsWidgets,
         reason: 'la banda offline de la lista nombra la '
             'conversión, que desde la lista también se puede '

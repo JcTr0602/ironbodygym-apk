@@ -137,7 +137,7 @@ void main() {
     for (var i = 0;
         i < 20 &&
             find
-                .textContaining('No hay ninguna actualización')
+                .textContaining('Estás al día')
                 .evaluate()
                 .isEmpty;
         i++) {
@@ -145,7 +145,7 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 250)));
       await tester.pump();
     }
-    expect(find.textContaining('No hay ninguna actualización'),
+    expect(find.textContaining('Estás al día'),
         findsOneWidget);
     expect(find.textContaining('ZIP de siempre'), findsOneWidget);
     expect(find.textContaining('WhatsApp'), findsNothing);

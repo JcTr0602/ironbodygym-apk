@@ -50,6 +50,17 @@ class VersionApp {
   /// mismo futuro: la plataforma se pregunta una sola
   /// vez por proceso y el resultado queda en caché.
   static Future<String> leer() {
+    // 1.44 (cierre): si la lectura YA aterrizó, se devuelve
+    // el valor en un futuro nuevo en vez del futuro en
+    // caché: aquel futuro se completó a través del canal de
+    // plataforma del primer llamante y esperarlo desde otra
+    // zona (en los tests, el segundo testWidgets del mismo
+    // archivo que bombea una pantalla que lee la versión)
+    // puede no volver nunca, aunque el valor ya se conoce.
+    // En producción el comportamiento es idéntico: la
+    // plataforma se sigue preguntando una sola vez.
+    final ya = _valor.value;
+    if (ya != null) return Future.value(ya);
     return _futuro ??= () async {
       try {
         final info = await PackageInfo.fromPlatform();

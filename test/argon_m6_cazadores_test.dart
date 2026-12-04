@@ -951,7 +951,7 @@ void main() {
 
     testWidgets(
         'M6-08: con 75 en el servidor y 50 cargados, '
-        '«Cargar más» trae la segunda página', (tester) async {
+        '«Ver más invitados» trae la segunda página', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -992,19 +992,19 @@ void main() {
       // El pie vive tras las 50 tarjetas: el ListView
       // perezoso solo lo construye al desplazar hasta él.
       await tester.scrollUntilVisible(
-          find.textContaining('Cargar más invitados'), 600,
+          find.textContaining('Ver más invitados'), 600,
           scrollable: find.descendant(
               of: find.byType(ListView),
               matching: find.byType(Scrollable)));
       await drenar(tester, vueltas: 4);
-      expect(find.textContaining('Cargar más invitados'),
+      expect(find.textContaining('Ver más invitados'),
           findsOneWidget,
           reason: 'antes la lista pedía solo la primera '
               'página y las filas 51+ eran inalcanzables');
-      await tester.tap(find.textContaining('Cargar más invitados'));
+      await tester.tap(find.textContaining('Ver más invitados'));
       await drenar(tester);
       expect(desdePedidos, contains(50));
-      expect(find.textContaining('Cargar más invitados'),
+      expect(find.textContaining('Ver más invitados'),
           findsNothing,
           reason: 'con las 75 cargadas el pie se retira');
     });

@@ -110,8 +110,11 @@ void main() {
           telefonoPreferido(
               {'movil': '50998877', 'telefono': '58123456'}),
           '5350998877');
-      expect(telefonoPreferido({'telefono': '20510010345'}), '',
-          reason: 'el carnet solo no es un teléfono enviable');
+      // 1.44 (fase 1): '20510010345' (11 dígitos sin 0/53
+      // inicial) se lee como internacional completo — a esta
+      // capa es indistinguible de un número extranjero real.
+      expect(telefonoPreferido({'telefono': '20510010345'}),
+          '20510010345');
     });
   });
 }

@@ -89,7 +89,7 @@ void main() {
     expect(PermisosEntrenador().canRegistrarGastos, isTrue);
 
     await tester.pumpWidget(const MaterialApp(home: GastosScreen()));
-    await _esperarTexto(tester, 'Sin gastos registrados');
+    await _esperarTexto(tester, 'Sin gastos en este mes');
 
     await tester.tap(find.text('Registrar gasto'));
     await _esperarTexto(tester, 'Agregar gasto');
@@ -135,7 +135,7 @@ void main() {
       (tester) async {
     await _preparar(tester);
     await tester.pumpWidget(const MaterialApp(home: GastosScreen()));
-    await _esperarTexto(tester, 'Sin gastos registrados');
+    await _esperarTexto(tester, 'Sin gastos en este mes');
 
     await tester.tap(find.text('Registrar gasto'));
     await _esperarTexto(tester, 'Agregar gasto');

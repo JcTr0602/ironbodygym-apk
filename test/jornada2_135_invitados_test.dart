@@ -292,7 +292,7 @@ void main() {
     await toques.tap(tester, find.text('abrir'));
     await jornadaDrenar(tester);
     await jornadaEsperar(tester, find.text('Invitado Detalle'));
-    expect(find.textContaining('conversión disponible'),
+    expect(find.textContaining('puedes inscribirlo'),
         findsWidgets,
         reason: 'la banda del detalle nombra la excepción');
     expect(find.textContaining('sin acciones'), findsNothing);

@@ -223,7 +223,14 @@ void main() {
     // filtro) la dispara en segundo plano.
     ui_inv.reportesPendientesParaTest =
         () async => throw Exception('red caída (fake)');
-    await tester.tap(find.text('Nuevos · 1'));
+    // 1.44 (Invitados V3): ya no hay chip «Nuevos · 1» — el
+    // filtro vive en el botón de la cabecera («Todos (1)»)
+    // y la hoja «Filtrar invitados», como en
+    // g144_invitados_v3_cabecera_test. Cambiar el filtro
+    // dispara la misma recarga en segundo plano.
+    await tester.tap(find.text('Todos (1)'));
+    await _drenar(tester, vueltas: 6);
+    await tester.tap(find.text('Nuevos (1)'));
     await _drenar(tester, vueltas: 12);
     await tester.pump(const Duration(milliseconds: 450));
 

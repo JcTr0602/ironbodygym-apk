@@ -50,11 +50,13 @@ const _meses = [
   'diciembre',
 ];
 
-/// «18 de diciembre de 2026» — la forma en que la
-/// confirmación enseña la fecha resultante.
+/// «18 de diciembre» — la forma en que la confirmación
+/// enseña la fecha resultante (sin año: _fmtFechaLarga de
+/// la ficha; el diálogo del resumen de la 1.44 la usa tal
+/// cual).
 String _larga(String iso) {
   final d = DateTime.parse(iso);
-  return '${d.day} de ${_meses[d.month]} de ${d.year}';
+  return '${d.day} de ${_meses[d.month]}';
 }
 
 Future<void> _sembrarCliente(
@@ -170,7 +172,7 @@ void main() {
       // La confirmación enseña la fecha RESULTANTE antes
       // de confirmar: apila sobre la vigencia (no desde hoy).
       await jornadaEsperar(
-          tester, find.textContaining('Quedará pagado hasta el'));
+          tester, find.textContaining('Su vencimiento pasa del'));
       expect(find.textContaining(_larga(esperado)), findsOneWidget);
 
       await tester.tap(find.text('Dar el mes'));
@@ -201,7 +203,7 @@ void main() {
 
       await tester.tap(find.text('Mes de cortesía'));
       await jornadaEsperar(
-          tester, find.textContaining('Quedará pagado hasta el'));
+          tester, find.textContaining('Su vencimiento pasa del'));
       expect(find.textContaining(_larga(esperado)), findsOneWidget);
 
       await tester.tap(find.text('Dar el mes'));
@@ -227,7 +229,7 @@ void main() {
 
       await tester.tap(find.text('Mes de cortesía'));
       await jornadaEsperar(
-          tester, find.textContaining('Quedará pagado hasta el'));
+          tester, find.textContaining('Su vencimiento pasa del'));
       await tester.tap(find.text('Cancelar'));
       await jornadaDrenar(tester, vueltas: 6);
 
