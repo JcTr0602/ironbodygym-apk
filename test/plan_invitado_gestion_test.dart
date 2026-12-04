@@ -79,8 +79,20 @@ void main() {
       // detalle:{contenido:'…'} — espejo de sync_planes_
       // nutricionales y forma que exige la validación A4.
       expect(p['p_detalle'], {'contenido': 'DESAYUNO\n...'});
-      expect(p.keys.toSet(),
-          {'p_invitado_id', 'p_objetivo', 'p_detalle'});
+      // 1.44 PLAN-MACROS: el contrato vivo suma los 4
+      // parámetros de macros (null = conservar en el
+      // servidor); sin macros tecleados viajan en null.
+      expect(p.keys.toSet(), {
+        'p_invitado_id',
+        'p_objetivo',
+        'p_detalle',
+        'p_kcal',
+        'p_proteina_g',
+        'p_carbohidratos_g',
+        'p_grasas_g',
+      });
+      expect(p['p_kcal'], isNull);
+      expect(p['p_proteina_g'], isNull);
     });
   });
 
