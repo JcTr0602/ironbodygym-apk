@@ -754,7 +754,10 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                       ),
                     ),
                     Text(
-                      '${fmtMonto(gastos.fold<double>(0, (a, g) => a + ((g['monto'] as num?)?.toDouble() ?? 0)))} CUP',
+                      // 1.44 (G-04): la cabecera tampoco suma
+                      // los anulados (la fila se sigue viendo;
+                      // su pintado tachado llega con G-02).
+                      '${fmtMonto(gastos.fold<double>(0, (a, g) => a + (g['anulado'] == true ? 0 : ((g['monto'] as num?)?.toDouble() ?? 0))))} CUP',
                       style: AppTexto.cifraFila,
                     ),
                   ],

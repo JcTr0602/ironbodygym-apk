@@ -9589,6 +9589,17 @@ class SyncEngine {
         'concepto': m['concepto'],
         'monto': m['monto'],
         'registrado_por': m['registrado_por'],
+        // 1.44 (G-01/G-04/G-06/G-09): los campos nuevos del
+        // gasto viajan en el blob del espejo; una fila vieja
+        // sin ellos se lee con los defaults de siempre
+        // (Otros/efectivo/sin nota/no anulado).
+        'categoria': m['categoria'],
+        'metodo': m['metodo'],
+        'nota': m['nota'],
+        'anulado': m['anulado'] == true,
+        'anulado_motivo': m['anulado_motivo'],
+        'anulado_por': m['anulado_por'],
+        'anulado_en': m['anulado_en'],
       };
     } else {
       final rawData = m['data'];
@@ -10779,7 +10790,12 @@ class SyncEngine {
           // gastos y turnos_cierre tienen esquema plano en Supabase
           // (sin columna 'data' JSON).
           final select = switch (tabla) {
-            'gastos' => 'id,fecha,concepto,monto,registrado_por,sync_seq',
+            'gastos' =>
+              // 1.44 (G-01/G-04/G-06/G-09): categoria, metodo,
+              // nota y la marca de anulacion bajan al espejo.
+              'id,fecha,concepto,monto,registrado_por,categoria,'
+                  'metodo,nota,anulado,anulado_motivo,anulado_por,'
+                  'anulado_en,sync_seq',
             'turnos_cierre' =>
               // 1.24.1 (Argón G-08): las 19 del contrato E-01
               // (las 12 de siempre + turno_id, hora_apertura,

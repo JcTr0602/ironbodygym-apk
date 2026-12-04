@@ -10062,6 +10062,8 @@ Future<double> gastosDe(String fechaIso) async {
   final filtroG = await _filtroGastos();
   for (final g in await LocalDb.instance.allMirror('gastos')) {
     if (!filtroG.espejoEsMio(g)) continue;
+    // 1.44 (G-04): un gasto anulado no cuenta en ningún total.
+    if (g['anulado'] == true) continue;
     if ('${g['fecha'] ?? ''}'.length >= 10 &&
         fechaNegocioHabana(g['fecha']) == fechaIso) {
       t += _montoGastoTolerante(g['monto']);
@@ -10077,15 +10079,18 @@ Future<double> gastosDe(String fechaIso) async {
 }
 
 /// Total de gastos del mes [pref] ('YYYY-MM').
-/// Contrato verificado (2026-10-21): la tabla `gastos` no tiene
-/// moneda ni anulaciones; todos sus montos son CUP. Alimenta el
-/// «Neto del mes (CUP)» del dashboard (ingresos − gastos).
+/// Contrato: todos los montos son CUP; desde la 1.44 (G-04)
+/// los gastos ANULADOS no cuentan (misma regla que el
+/// resumen_dinero del bot, aplicada en el mismo cambio).
+/// Alimenta el «Neto del mes (CUP)» del dashboard
+/// (ingresos − gastos).
 Future<double> gastosDelMes(String pref) async {
   double t = 0;
   // 1.36 H-C3 (136-1073, GF-112): espejoEsMio también aquí.
   final filtroG = await _filtroGastos();
   for (final g in await LocalDb.instance.allMirror('gastos')) {
     if (!filtroG.espejoEsMio(g)) continue;
+    if (g['anulado'] == true) continue;
     if (fechaNegocioHabana(g['fecha']).startsWith(pref)) {
       t += _montoGastoTolerante(g['monto']);
     }
