@@ -71,6 +71,8 @@ class ActualizadorControlador {
     required this.telemetria,
     this.puenteDelta,
     this.cotaEstancamientoAplicacion = const Duration(seconds: 60),
+    this.duracionVigilante = const Duration(seconds: 75),
+    this.intervaloVigilante = const Duration(seconds: 1),
     Future<Directory> Function()? raiz,
     DescargadorActualizacion Function()? crearDescargador,
   })  : _raiz = raiz ?? ActualizacionesRaiz.raiz,
@@ -97,6 +99,17 @@ class ActualizadorControlador {
   /// de colgar para siempre con el servicio «vivo»
   /// reportando siempre el mismo %.
   final Duration cotaEstancamientoAplicacion;
+
+  /// 1.44 (H-19): el vigilante de pasadas zombi — si el
+  /// estado persistido lleva [duracionVigilante] en fase
+  /// `descargando` sin que los bytes avancen, la pasada
+  /// se aborta (porte del vigilante de 75 s del motor de
+  /// referencia). Es la red de último recurso: los
+  /// timeouts del flujo (45 s) cazan casi todo, pero una
+  /// pasada colgada FUERA del flujo (una espera sin
+  /// cota) dejaba la pantalla en «descargando» eterno.
+  final Duration duracionVigilante;
+  final Duration intervaloVigilante;
 
   /// DELTA: el puente de la vía ligera. Sin él, la vía
   /// ligera no se ofrece (la decisión lo registra como
@@ -147,6 +160,50 @@ class ActualizadorControlador {
   /// la pantalla salga y vuelva.
   DescargadorActualizacion get _motor =>
       _descargador ??= _crearDescargador();
+
+  /// 1.44 (H-19): corre una pasada del motor con el
+  /// vigilante de pasadas zombi: sondea el estado
+  /// persistido cada [intervaloVigilante] y, si la fase
+  /// sigue `descargando` sin avance de bytes durante
+  /// [duracionVigilante], ordena abortarla; el desenlace
+  /// (error timeoutInactividad `zombi_*`) lo persiste el
+  /// propio motor. Una pasada que progresa, aunque sea
+  /// lenta, jamás se toca.
+  Future<ResultadoDescarga> _conVigilante(
+    Future<ResultadoDescarga> pasada, {
+    required AlmacenActualizacion almacen,
+    required bool esParche,
+  }) async {
+    var viva = true;
+    var ultimoAvance = DateTime.now();
+    int? ultimosBytes;
+    unawaited(() async {
+      while (viva) {
+        await Future<void>.delayed(intervaloVigilante);
+        if (!viva) return;
+        final e = await almacen.leerEstado();
+        if (e == null || e.fase != FaseDescarga.descargando) {
+          ultimoAvance = DateTime.now();
+          continue;
+        }
+        final bytes =
+            esParche ? e.parcheDownloadedBytes : e.downloadedBytes;
+        if (bytes != ultimosBytes) {
+          ultimosBytes = bytes;
+          ultimoAvance = DateTime.now();
+        } else if (DateTime.now().difference(ultimoAvance) >=
+            duracionVigilante) {
+          _motor.abortarPasada();
+          return;
+        }
+      }
+    }());
+    try {
+      return await pasada;
+    } finally {
+      viva = false;
+    }
+  }
 
   Future<int> versionCodeInstalado() async {
     final info = await puente.infoInstalada();
@@ -578,13 +635,17 @@ class ActualizadorControlador {
         red: await puente.tipoRed(),
         via: 'parche',
       );
-      final resultado = await _motor.descargarParche(
+      final resultado = await _conVigilante(
+        _motor.descargarParche(
+          almacen: almacen,
+          estado: vigente,
+          oferta: oferta,
+          renovarUrl: fuente.renovarUrl,
+          bytesDestinoScratch: oferta.tamanoBytes,
+          margenEspacioBytes: margenEspacioBytes,
+        ),
         almacen: almacen,
-        estado: vigente,
-        oferta: oferta,
-        renovarUrl: fuente.renovarUrl,
-        bytesDestinoScratch: oferta.tamanoBytes,
-        margenEspacioBytes: margenEspacioBytes,
+        esParche: true,
       );
       vigente = await almacen.leerEstado() ?? vigente;
       if (resultado.pausada) {
@@ -951,11 +1012,15 @@ class ActualizadorControlador {
       red: await puente.tipoRed(),
     );
 
-    final resultado = await _motor.descargar(
+    final resultado = await _conVigilante(
+      _motor.descargar(
+        almacen: almacen,
+        estado: estado,
+        oferta: oferta,
+        renovarUrl: fuente.renovarUrl,
+      ),
       almacen: almacen,
-      estado: estado,
-      oferta: oferta,
-      renovarUrl: fuente.renovarUrl,
+      esParche: false,
     );
 
     var tras = await almacen.leerEstado() ?? estado;

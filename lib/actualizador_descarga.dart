@@ -47,6 +47,13 @@ import 'package:http/http.dart' as http;
 import 'actualizacion_app.dart';
 import 'actualizador_estado.dart';
 
+/// La espera de cabeceras perdió la carrera contra el
+/// despertador de pausa/cancelación/aborto (H-19): no
+/// es un error de red, es una orden que aterriza.
+class _AterrizajeInmediato implements Exception {
+  const _AterrizajeInmediato();
+}
+
 /// Clase de error de la descarga, en el vocabulario que
 /// la UX traduce a lenguaje llano (§5.8).
 enum ClaseErrorDescarga {
@@ -225,10 +232,72 @@ class DescargadorActualizacion {
   bool _cancelacionPedida = false;
   bool _enCurso = false;
 
+  /// 1.44 (H-19, Paso 0): el despertador de la espera de
+  /// cabeceras y la cola del cuerpo de la pasada en
+  /// curso. Pausar, cancelar y abortar ATERRIZAN EN EL
+  /// ACTO también con la red muda: hasta la 1.43 la
+  /// cancelación se honraba entre bloques y, con la red
+  /// muda antes de responder, tardaba hasta el timeout
+  /// de inactividad (45 s) en notarse — el «Cancelar
+  /// muerto» del fallo de campo. Porte del mecanismo
+  /// del motor de referencia (GymCuba 0.3.5), adaptado:
+  /// allí se cierra el cliente por pasada; aquí el
+  /// cliente es del controlador y lo que se cierra es
+  /// la cola del cuerpo y la carrera de cabeceras.
+  Completer<void>? _despertarCabeceras;
+  StreamController<List<int>>? _colaCuerpo;
+  bool _abortada = false;
+
+  void _aterrizarAhora() {
+    final d = _despertarCabeceras;
+    if (d != null && !d.isCompleted) d.complete();
+    final cola = _colaCuerpo;
+    if (cola != null && !cola.isClosed) cola.close();
+  }
+
+  /// Envuelve el cuerpo de la respuesta: la cola es el
+  /// gancho por el que [_aterrizarAhora] corta la
+  /// espera sin leer un byte más (con pausa/reanudación
+  /// encadenadas, la presión trasera se conserva).
+  Stream<List<int>> _cuerpoConGancho(Stream<List<int>> fuente) {
+    late StreamSubscription<List<int>> sub;
+    late StreamController<List<int>> cola;
+    cola = StreamController<List<int>>(
+      onListen: () {
+        sub = fuente.listen(cola.add,
+            onError: cola.addError, onDone: cola.close);
+        _colaCuerpo = cola;
+      },
+      onPause: () => sub.pause(),
+      onResume: () => sub.resume(),
+      onCancel: () async {
+        if (identical(_colaCuerpo, cola)) _colaCuerpo = null;
+        await sub.cancel();
+      },
+    );
+    return cola.stream;
+  }
+
+  /// Descarta una respuesta SIN leer su cuerpo. Hasta
+  /// la 1.43 era un `drain()` sin cota: un cuerpo que
+  /// nunca manda EOF colgaba la pasada para siempre,
+  /// fuera del alcance de los timeouts, y un 200 de
+  /// 107 MB rechazado por ETag se bajaba ENTERO para
+  /// tirarlo. Cancelar la suscripción mata la lectura
+  /// en el acto (porte de GymCuba 0.3.5 · P0-3).
+  static Future<void> _descartarCuerpo(
+      http.StreamedResponse respuesta) async {
+    try {
+      await respuesta.stream.listen((_) {}).cancel();
+    } catch (_) {}
+  }
+
   /// Pide la pausa de la pasada en curso: el bucle la
-  /// honra entre bloques, con el progreso ya persistido.
+  /// honra entre bloques, con el progreso ya persistido,
+  /// y la espera en curso aterriza en el acto.
   void pedirPausa() {
     _pausaPedida = true;
+    _aterrizarAhora();
   }
 
   /// Pide la cancelación de la pasada en curso (P5):
@@ -236,6 +305,17 @@ class DescargadorActualizacion {
   /// a `ofrecida` con el parcial a salvo.
   void pedirCancelacion() {
     _cancelacionPedida = true;
+    _aterrizarAhora();
+  }
+
+  /// 1.44 (H-19): aborta la pasada por orden del
+  /// vigilante del controlador (sin avance persistido
+  /// en 75 s = pasada zombi). La pasada muere en el
+  /// acto y su desenlace lo persiste ella misma como
+  /// timeoutInactividad con detalle `zombi_*`.
+  void abortarPasada() {
+    _abortada = true;
+    _aterrizarAhora();
   }
 
   bool get enCurso => _enCurso;
@@ -362,6 +442,7 @@ class DescargadorActualizacion {
     _enCurso = true;
     _pausaPedida = false;
     _cancelacionPedida = false;
+    _abortada = false;
     // Yunque 1.43 (A-02): la reconciliación inicial va
     // DENTRO del try — si la E/S de reconciliar lanza
     // (fallo transitorio de disco), el candado se libera
@@ -482,6 +563,9 @@ class DescargadorActualizacion {
     ));
 
     http.StreamedResponse respuesta;
+    final despertar = Completer<void>();
+    _despertarCabeceras = despertar;
+    final envio = _cliente.send(peticion);
     try {
       // El timeout de inactividad también cubre la
       // espera de CABECERAS: sin él, una red que se
@@ -490,22 +574,55 @@ class DescargadorActualizacion {
       // (banco GymCuba 0.2, 2026-12-03). El desenlace
       // es el MISMO timeoutInactividad que protege el
       // cuerpo: no hay camino de error nuevo.
-      respuesta = await _cliente.send(peticion).timeout(timeoutInactividad);
+      // 1.44 (H-19): la espera CORRE contra el
+      // despertador de pausa/cancelación/aborto — con
+      // la red muda, Cancelar aterriza en el acto, no
+      // a los 45 s del timeout.
+      respuesta = await Future.any([
+        envio,
+        despertar.future.then<http.StreamedResponse>(
+            (_) => throw const _AterrizajeInmediato()),
+      ]).timeout(timeoutInactividad);
+    } on _AterrizajeInmediato {
+      // La respuesta tardía se descarta sin leerla.
+      unawaited(envio.then<void>(_descartarCuerpo,
+          onError: (_) {}));
+      if (_abortada) {
+        return fallar(
+            ClaseErrorDescarga.timeoutInactividad, 'zombi_cabeceras');
+      }
+      if (_cancelacionPedida) {
+        est = await persistir(tramo.conBytes(est, offset).copyWith(
+          fase: FaseDescarga.ofrecida,
+          limpiarError: true,
+        ));
+        return ResultadoDescarga(descargados: offset, cancelada: true);
+      }
+      est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+      return ResultadoDescarga(
+          descargados: offset, pausa: MotivoPausaDescarga.usuario);
     } on TimeoutException {
       return fallar(ClaseErrorDescarga.timeoutInactividad, 'sin_cabeceras');
     } catch (e) {
       return fallar(ClaseErrorDescarga.sinConexion, e.runtimeType.toString());
+    } finally {
+      if (identical(_despertarCabeceras, despertar)) {
+        _despertarCabeceras = null;
+      }
     }
 
     // ETag del objeto servido: si el servidor lo declara
     // y difiere del que el parcial espera, el parcial se
-    // descarta (§5.5.7).
+    // descarta (§5.5.7). 1.44 (H-19): la comparación es
+    // en forma canónica (etagsCoinciden) — el header de
+    // R2 trae comillas y el manifiesto no, y ese
+    // dialecto NO es un cambio de objeto.
     final etagRespuesta = respuesta.headers['etag'];
     final etagEsperado = tramo.objetivo.etag;
     if (etagRespuesta != null &&
         etagEsperado != null &&
-        etagRespuesta != etagEsperado) {
-      await respuesta.stream.drain<void>().catchError((_) {});
+        !etagsCoinciden(etagRespuesta, etagEsperado)) {
+      await _descartarCuerpo(respuesta);
       await tramo.alDescartar();
       return ResultadoDescarga(
           descargados: 0,
@@ -522,12 +639,12 @@ class DescargadorActualizacion {
     } else if (respuesta.statusCode == 206) {
       final rango = parsearContentRange(respuesta.headers['content-range']);
       if (rango == null || rango.inicio != offset || rango.total != total) {
-        await respuesta.stream.drain<void>().catchError((_) {});
+        await _descartarCuerpo(respuesta);
         return fallar(ClaseErrorDescarga.rangoInvalido,
             'content_range:${respuesta.headers['content-range']}');
       }
     } else if (respuesta.statusCode == 416) {
-      await respuesta.stream.drain<void>().catchError((_) {});
+      await _descartarCuerpo(respuesta);
       if (offset >= total) {
         if (tramo.persisteVerificandoAlCompletar) {
           est = await persistir(est.copyWith(fase: FaseDescarga.verificando));
@@ -542,11 +659,11 @@ class DescargadorActualizacion {
           error: ClaseErrorDescarga.rangoInvalido,
           detalle: '416');
     } else if (respuesta.statusCode == 401 || respuesta.statusCode == 403) {
-      await respuesta.stream.drain<void>().catchError((_) {});
+      await _descartarCuerpo(respuesta);
       return fallar(ClaseErrorDescarga.urlCaducada,
           'http_${respuesta.statusCode}');
     } else {
-      await respuesta.stream.drain<void>().catchError((_) {});
+      await _descartarCuerpo(respuesta);
       return fallar(
           ClaseErrorDescarga.http, 'http_${respuesta.statusCode}');
     }
@@ -566,7 +683,7 @@ class DescargadorActualizacion {
       final libre =
           await sondaEspacioLibreBytes!(almacen.directorio.path);
       if (libre != null && libre < tramo.bytesRequeridosReinicio200) {
-        await respuesta.stream.drain<void>().catchError((_) {});
+        await _descartarCuerpo(respuesta);
         return fallar(ClaseErrorDescarga.sinEspacio,
             'reinicio_200:libre=$libre<total=${tramo.bytesRequeridosReinicio200}');
       }
@@ -588,7 +705,7 @@ class DescargadorActualizacion {
         await previo.close();
         est = tramo.conBytes(est, 0);
       } catch (e) {
-        await respuesta.stream.drain<void>().catchError((_) {});
+        await _descartarCuerpo(respuesta);
         return fallar(
             ClaseErrorDescarga.escritura, e.runtimeType.toString());
       }
@@ -597,7 +714,7 @@ class DescargadorActualizacion {
     try {
       raf = await tramo.objetivo.archivo.open(mode: FileMode.writeOnlyAppend);
     } catch (e) {
-      await respuesta.stream.drain<void>().catchError((_) {});
+      await _descartarCuerpo(respuesta);
       return fallar(ClaseErrorDescarga.escritura, e.runtimeType.toString());
     }
 
@@ -629,8 +746,8 @@ class DescargadorActualizacion {
     }
 
     try {
-      await for (final bloque
-          in respuesta.stream.timeout(timeoutInactividad)) {
+      await for (final bloque in _cuerpoConGancho(
+          respuesta.stream.timeout(timeoutInactividad))) {
         if (_cancelacionPedida) {
           canceladaFlujo = true;
           break;
@@ -698,6 +815,15 @@ class DescargadorActualizacion {
         limpiarError: true,
       ));
       return ResultadoDescarga(descargados: escritos, cancelada: true);
+    }
+
+    if (_abortada) {
+      // 1.44 (H-19): el vigilante declaró la pasada
+      // zombi (75 s sin avance persistido): el desenlace
+      // es el error de inactividad, persistido por la
+      // propia pasada vía fallar().
+      return fallar(
+          ClaseErrorDescarga.timeoutInactividad, 'zombi_cuerpo');
     }
 
     if (pausaFlujo != null) {

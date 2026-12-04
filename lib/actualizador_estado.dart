@@ -200,7 +200,9 @@ class EstadoDescarga {
     if (p == null) return parcheSha256 == null;
     if (parcheSha256 != p.sha256) return false;
     if (parcheSizeBytes != p.tamanoBytes) return false;
-    if (p.etag != null && parcheEtag != null && p.etag != parcheEtag) {
+    if (p.etag != null &&
+        parcheEtag != null &&
+        !etagsCoinciden(p.etag, parcheEtag)) {
       return false;
     }
     return true;
@@ -241,7 +243,7 @@ class EstadoDescarga {
     final etagOferta = oferta.etag;
     if (etagOferta != null &&
         objectEtag != null &&
-        etagOferta != objectEtag) {
+        !etagsCoinciden(etagOferta, objectEtag)) {
       return false;
     }
     return true;

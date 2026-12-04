@@ -42,6 +42,44 @@ enum EstadoReleaseRemoto {
   desconocido
 }
 
+/// 1.44 (H-19, Paso 0): la forma canónica de un ETag —
+/// quita el prefijo débil `W/`, las comillas envolventes
+/// y pasa a minúsculas (los ETag de R2 son hex y la
+/// comparación de la casa es insensible a mayúsculas).
+/// null — y lo que queda vacío tras limpiar — es null.
+///
+/// Porte del motor de referencia (GymCuba 0.3.5): el
+/// manifiesto emite el ETag SIN comillas y el header de
+/// R2 lo devuelve CON comillas; comparar en crudo
+/// declaraba «objeto cambiado» el 100 % de las veces
+/// (la causa raíz del fallo de la 0.3.3 de GymCuba; en
+/// Gestión la salvaba el servidor con etag_http, y el
+/// cliente no debe depender de eso).
+String? normalizarEtag(String? etag) {
+  if (etag == null) return null;
+  var e = etag.trim();
+  if (e.isEmpty) return null;
+  if (e.length >= 2 && (e.startsWith('W/') || e.startsWith('w/'))) {
+    e = e.substring(2).trim();
+  }
+  if (e.length >= 2 && e.startsWith('"') && e.endsWith('"')) {
+    e = e.substring(1, e.length - 1);
+  }
+  e = e.trim().toLowerCase();
+  return e.isEmpty ? null : e;
+}
+
+/// ¿Dos ETag declaran el MISMO objeto? Solo si ambos
+/// existen y su forma canónica coincide. Es la ÚNICA
+/// comparación de ETag permitida en el actualizador
+/// desde la 1.44: nada de `==` en crudo contra un
+/// header HTTP ni contra la foto del estado.
+bool etagsCoinciden(String? a, String? b) {
+  final na = normalizarEtag(a);
+  final nb = normalizarEtag(b);
+  return na != null && nb != null && na == nb;
+}
+
 /// ACTUALIZADOR DELTA (1.3, diseño final §1.4/§2.1): el
 /// bloque `parche` de la oferta — la vía ligera de
 /// obtención del MISMO APK byte-idéntico. Viaja SOLO
