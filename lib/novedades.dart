@@ -26,6 +26,7 @@ const novedades = [
     'Las novedades de cada versión se leen ANTES de descargar, y el botón «Instalar» responde al instante diciendo en qué paso va, sin quedarse mudo',
     'Regalar un mes —de cumpleaños o de cortesía— ahora enseña el resumen completo antes de confirmar: a quién, qué se le da y cómo queda su vencimiento, del actual al nuevo',
     'El editor de planes nutricionales gana los campos de calorías, proteína, carbohidratos y grasas: quedan guardados como datos del plan, no escondidos en el texto',
+    'Ya se puede crear el primer plan nutricional de un cliente que aún no tiene ninguno: el editor abre en blanco listo para escribir, en vez de decir que el plan no se pudo cargar',
     'Varios botones que parecían no responder ya reaccionan al momento —subir registros, enviar el estado de cuenta, pedir relleno— y las acciones delicadas no se pueden disparar dos veces por un doble toque: deshacer un pago, congelar, pasar a la papelera, cerrar el mes o gestionar usuarios',
     'Deshacer el mismo pago dos veces ya no aparece como un error de sincronización: el sistema reconoce que es el mismo y lo deja pasar',
   ]),

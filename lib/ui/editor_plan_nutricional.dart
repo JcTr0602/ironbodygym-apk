@@ -224,6 +224,70 @@ CargaPlanInvitado interpretarObtenerPlanInvitado(dynamic res) {
   );
 }
 
+/// 1.44 · GES-PLAN-PRIMERO: interpretación sellada de la
+/// respuesta de `obtener_plan_cliente`. Esa RPC es RETURNS
+/// TABLE: para un cliente SIN plan activo devuelve CERO
+/// filas y PostgREST entrega una lista VACÍA — eso es una
+/// consulta EXITOSA sin plan, no un fallo. Antes, la lista
+/// vacía no era Map y caía en la guarda R3-M6-5 como fallo
+/// de carga: era imposible crear el primer plan de un
+/// cliente desde el editor (caso de campo: Yosiel López,
+/// 234, sin fila en sync_planes_nutricionales).
+/// - lista vacía → SIN PLAN (editor en blanco, modo
+///   creación);
+/// - respuesta nula o payload que no sea Map en una lista
+///   no vacía → FALLO (la guarda anti-sobreescritura del
+///   Yunque queda intacta: con plan, el fetch devuelve su
+///   fila o lanza; nunca devuelve cero filas);
+/// - fila (o Map suelto tolerado) → el plan guardado.
+sealed class CargaPlanCliente {
+  const CargaPlanCliente();
+}
+
+final class CargaPlanClienteFallo extends CargaPlanCliente {
+  const CargaPlanClienteFallo();
+}
+
+final class CargaPlanClienteSinPlan extends CargaPlanCliente {
+  const CargaPlanClienteSinPlan();
+}
+
+final class CargaPlanClienteConPlan extends CargaPlanCliente {
+  final String contenido;
+  final String? actualizadoPor;
+  final String? creadoPor;
+  final DateTime? actualizadoEn;
+  final MacrosPlan macros;
+  const CargaPlanClienteConPlan({
+    required this.contenido,
+    this.actualizadoPor,
+    this.creadoPor,
+    this.actualizadoEn,
+    this.macros = const MacrosPlan(),
+  });
+}
+
+CargaPlanCliente interpretarObtenerPlanCliente(dynamic res) {
+  if (res == null) return const CargaPlanClienteFallo();
+  dynamic data = res;
+  if (data is List) {
+    // GES-PLAN-PRIMERO: cero filas de la función tabla =
+    // el cliente aún no tiene plan. NO es un fallo.
+    if (data.isEmpty) return const CargaPlanClienteSinPlan();
+    data = data.first;
+  }
+  if (data is! Map) return const CargaPlanClienteFallo();
+  final m = Map<String, dynamic>.from(data);
+  final ae = m['actualizado_en'];
+  return CargaPlanClienteConPlan(
+    contenido: contenidoDesdeDetallePlan(m['detalle']),
+    actualizadoPor: m['actualizado_por']?.toString(),
+    creadoPor: m['creado_por']?.toString(),
+    actualizadoEn: ae != null ? DateTime.tryParse('$ae') : null,
+    macros: MacrosPlan.desdeMapa(m),
+  );
+}
+
 class EditorPlanNutricional extends StatefulWidget {
   final PlanDestino destino;
   final String nombreCliente;
@@ -436,64 +500,48 @@ class _EditorPlanNutricionalState
             params: {'p_cliente_id': _clienteId},
           )
           .timeout(const Duration(seconds: 12));
-      // 1.36 H-C2 (136-960): una respuesta NULA del
-      // servidor es FALLO de carga, no «plan vacío
-      // editable» (antes el else solo bajaba _cargando y
-      // el editor abría en blanco, listo para pisar el
-      // plan real al guardar).
-      if (res == null) {
-        if (mounted) {
+      if (!mounted) return;
+      // La interpretación vive en interpretarObtenerPlanCliente
+      // (GES-PLAN-PRIMERO): lista VACÍA = cliente sin plan
+      // (editor en blanco en modo creación); nulo o forma
+      // inesperada = FALLO de carga (1.36 H-C2 / Yunque
+      // R3-M6-5: nunca un formulario vacío guardable encima
+      // del plan que el servidor sí tiene).
+      switch (interpretarObtenerPlanCliente(res)) {
+        case CargaPlanClienteFallo():
           setState(() {
             _falloCarga = true;
             _cargando = false;
           });
-        }
-        return;
-      }
-      if (mounted) {
-        // Fix 2026-10-19: el RPC puede devolver List (PostgREST) o Map.
-        dynamic data = res;
-        if (data is List && data.isNotEmpty) {
-          data = data.first;
-        }
-        if (data is! Map) {
-          // Yunque R3-M6-5: forma inesperada = no se sabe si
-          // hay plan: se trata como fallo de carga, no como
-          // plan vacío editable.
+        case CargaPlanClienteSinPlan():
           setState(() {
-            _falloCarga = true;
+            _ctrl.text = '';
+            _contenidoCargado = '';
+            _pintarMacros(const MacrosPlan());
+            _actualizadoPor = null;
+            _creadoPor = null;
+            _actualizadoEn = null;
             _cargando = false;
           });
-          return;
-        }
-        final m = Map<String, dynamic>.from(data);
-        // El contenido está en detalle.contenido (JSONB)
-        final detalle = m['detalle'];
-        String contenido = '';
-        if (detalle is Map) {
-          contenido = '${detalle['contenido'] ?? ''}';
-        } else if (detalle is String) {
-          contenido = detalle;
-        }
-        setState(() {
-          _ctrl.text = contenido;
-          _contenidoCargado = contenido;
-          _pintarMacros(MacrosPlan.desdeMapa(m));
-          // (1.36 H-B4 136-961) la metadata se etiqueta con
-          // el campo REAL: quien actualizó si el servidor lo
-          // trae; si no, se dice «Creado por» (antes se
-          // leía creado_por y se etiquetaba «Última
-          // actualización»).
-          _actualizadoPor =
-              m['actualizado_por']?.toString();
-          _creadoPor = m['creado_por']?.toString();
-          final ae = m['actualizado_en'];
-          if (ae != null) {
-            _actualizadoEn =
-                DateTime.tryParse(ae.toString());
-          }
-          _cargando = false;
-        });
+        case CargaPlanClienteConPlan(
+            :final contenido,
+            :final macros,
+            :final actualizadoPor,
+            :final creadoPor,
+            :final actualizadoEn
+          ):
+          setState(() {
+            _ctrl.text = contenido;
+            _contenidoCargado = contenido;
+            _pintarMacros(macros);
+            // (1.36 H-B4 136-961) la metadata se etiqueta con
+            // el campo REAL: quien actualizó si el servidor lo
+            // trae; si no, se dice «Creado por».
+            _actualizadoPor = actualizadoPor;
+            _creadoPor = creadoPor;
+            _actualizadoEn = actualizadoEn;
+            _cargando = false;
+          });
       }
     } catch (e) {
       // 1.25 T123 (F6-06): mensaje en claro; la excepción
