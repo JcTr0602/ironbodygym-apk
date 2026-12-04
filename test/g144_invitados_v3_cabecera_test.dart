@@ -353,7 +353,7 @@ void main() {
           findsOneWidget);
       // Sin barra de lote: sus acciones no están.
       expect(find.text('Dar Plus'), findsNothing);
-      expect(find.text('Extender vida'), findsNothing);
+      expect(find.text('Dar más días'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

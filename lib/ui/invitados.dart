@@ -114,6 +114,20 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   // guarda de ejecución del lote compartido.
   bool _cargandoMas = false;
   bool _ejecutandoLote = false;
+  // 1.44 (V3 §3.2): ¿la última página vino COMPLETA (50)?
+  // Sin total conocido, es la única señal honesta de que
+  // pueden quedar más: la paginación deja de depender de
+  // que el servidor mande el total.
+  bool _ultimaPaginaCompleta = false;
+  // 1.44 (V3 §6.2): el error que dejó la lista vacía ¿fue
+  // de red o del servidor? La pantalla de error no le echa
+  // la culpa a la conexión cuando el servidor respondió.
+  bool _errorFueRed = false;
+  // 1.44 (V3 §3.1): auto-carga de páginas mientras se
+  // busca — temporizador y contador de intentos (tope: 10
+  // páginas por búsqueda).
+  Timer? _timerAutoBusqueda;
+  int _autoCargasBusqueda = 0;
   // 1.28 (M4-A11): generación de carga de la lista — una
   // carga vieja que termina tarde no pisa la foto nueva.
   int _cargaGen = 0;
@@ -177,6 +191,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
 
   @override
   void dispose() {
+    _timerAutoBusqueda?.cancel();
     _busquedaCtrl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -348,6 +363,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         await _svc.guardarCacheInvitados(
             resumen: conteos, listaTodos: lista);
       }
+      _ultimaPaginaCompleta = lista.length >= 50;
       setState(() {
         _lista = lista;
         _conteos = conteos;
@@ -436,6 +452,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         }
       }
       setState(() {
+        _errorFueRed = e is InvitadoError && e.codigo == 'RED';
         _error = e is InvitadoError
             ? e.mensaje
             : 'Sin conexión o error del servidor.';
@@ -611,6 +628,32 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     return _filtros
         .firstWhere((f) => f.id == _filtro, orElse: () => _filtros.first)
         .etiqueta;
+  }
+
+  /// 1.44 (V3 §3.4 · A-05): la línea de conteo con los dos
+  /// denominadores SEPARADOS — el total del servidor para
+  /// los filtros del servidor, y «los que ya bajaron» para
+  /// la búsqueda y los filtros locales (que solo corren
+  /// sobre lo cargado). Nunca «X de Y cargados» a secas.
+  String _textoConteoLista(int visibles) {
+    final q = _busqueda.trim();
+    if (q.isNotEmpty) {
+      return '$visibles de los ${_lista.length} invitados que ya '
+          'bajaron coinciden con «$q»';
+    }
+    if (_filtroLocal != null) {
+      final nombre = _filtroLocal == 'candidatos'
+          ? 'Listos para inscribir'
+          : 'Con pago por revisar';
+      return '$visibles de los ${_lista.length} invitados que ya '
+          'bajaron son «$nombre»';
+    }
+    final t = _totalFiltroActual;
+    if (t != null) {
+      return 'Ves $visibles de $t invitados en '
+          '«$_etiquetaFiltroActiva»';
+    }
+    return 'Ves $visibles invitados';
   }
 
   /// Etiqueta del botón de filtros: «{etiqueta} ({n})» y,
@@ -861,9 +904,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   }
 
   /// ¿Quedan páginas por cargar del filtro activo?
+  /// 1.44 (V3 §3.2): con total conocido, manda el total;
+  /// sin total, manda la última página: si vino completa
+  /// (50), pueden quedar más — la paginación ya no muere
+  /// cuando el servidor no manda el total.
   bool get _hayMasInvitados {
+    if (_offline) return false;
     final t = _totalFiltroActual;
-    return !_offline && t != null && _lista.length < t;
+    if (t != null) return _lista.length < t;
+    return _ultimaPaginaCompleta;
   }
 
   /// 1.39 (Argón M6-08): trae la siguiente página del
@@ -872,11 +921,19 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// vía para encontrar a los de las páginas siguientes).
   Future<void> _cargarMas() async {
     if (_cargandoMas || !_hayMasInvitados) return;
+    // 1.44 (V3 §3.2): guarda de generación — la página que
+    // aterriza pertenece a la búsqueda/filtro que la pidió;
+    // si el usuario cambió de filtro o de texto mientras
+    // bajaba, se DESCARTA en vez de anexarse a otra vista.
+    final gen = _cargaGen;
+    final busquedaAlSalir = _busqueda;
     setState(() => _cargandoMas = true);
     try {
       final mas =
           await _svc.listar(filtro: _filtro, desde: _lista.length);
       if (!mounted) return;
+      if (gen != _cargaGen || busquedaAlSalir != _busqueda) return;
+      _ultimaPaginaCompleta = mas.length >= 50;
       if (mas.isNotEmpty) {
         final nueva = [..._lista, ...mas];
         setState(() => _lista = nueva);
@@ -889,7 +946,31 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       }
     } finally {
       if (mounted) setState(() => _cargandoMas = false);
+      // La auto-carga de la búsqueda sigue sola mientras
+      // puedan bajar más páginas (con su tope).
+      _quizasAutoCargarParaBusqueda();
     }
+  }
+
+  /// 1.44 (V3 §3.1): mientras haya texto de búsqueda y
+  /// puedan bajar más páginas, la lista sigue trayendo
+  /// páginas SOLA (retardo de 375 ms entre páginas, tope
+  /// de 10 por búsqueda): buscar deja de ser sinónimo de
+  /// «entre los primeros 50». El botón «Seguir buscando»
+  /// de los estados intermedios cubre el resto.
+  void _quizasAutoCargarParaBusqueda() {
+    _timerAutoBusqueda?.cancel();
+    if (_busqueda.trim().isEmpty ||
+        !_hayMasInvitados ||
+        _cargandoMas ||
+        _autoCargasBusqueda >= 10) {
+      return;
+    }
+    _timerAutoBusqueda = Timer(const Duration(milliseconds: 375), () {
+      if (!mounted) return;
+      _autoCargasBusqueda++;
+      _cargarMas();
+    });
   }
 
   // ── 1.44 (Invitados V3 §4.2): acciones de la tarjeta ──
@@ -1233,7 +1314,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         : () => _confirmarLote('plus_quitar')),
               celda(
                   Icons.event_available_rounded,
-                  'Extender vida',
+                  // 1.44 (V3 §5.3): en la barra, la forma
+                  // corta «Dar más días» (el diálogo y la
+                  // ficha conservan «Dar más días de
+                  // cuenta»). Es la única celda del
+                  // entrenador: su barra ES su rol.
+                  'Dar más días',
                   _ejecutandoLote
                       ? null
                       : () => _confirmarLote('vida_extender')),
@@ -1655,10 +1741,17 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         }),
                       ),
               ),
-              onChanged: (v) => setState(() {
-                _busqueda = v;
-                _vaciarSeleccion();
-              }),
+              onChanged: (v) {
+                setState(() {
+                  _busqueda = v;
+                  _vaciarSeleccion();
+                });
+                // Nueva búsqueda: el contador de páginas
+                // automáticas vuelve a cero y la auto-carga
+                // se programa (§3.1).
+                _autoCargasBusqueda = 0;
+                _quizasAutoCargarParaBusqueda();
+              },
             ),
           ),
           // 3 · Fila dual: filtros (~60 %) y orden (~40 %),
@@ -1869,20 +1962,34 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       );
     }
     if (_error != null) {
+      // 1.44 (V3 §6.2): el error vacío NO le echa la culpa
+      // a la conexión cuando el servidor SÍ respondió: red
+      // y servidor se pintan distinto, con su frase.
+      final fueRed = _errorFueRed;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(AppEspacio.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.cloud_off_rounded,
-                  size: 40, color: AppColores.alerta),
+              Icon(
+                  fueRed
+                      ? Icons.cloud_off_rounded
+                      : Icons.error_outline_rounded,
+                  size: 40,
+                  color: AppColores.alerta),
               const SizedBox(height: AppEspacio.md),
-              Text(_error!, textAlign: TextAlign.center),
+              Text(
+                  fueRed
+                      ? _error!
+                      : 'El servidor devolvió un error.',
+                  textAlign: TextAlign.center),
               const SizedBox(height: AppEspacio.sm),
-              const Text(
-                'La bandeja de invitados vive en el servidor: '
-                'necesita conexión.',
+              Text(
+                fueRed
+                    ? 'La bandeja de invitados vive en el '
+                        'servidor: necesita conexión.'
+                    : 'Reintenta; si sigue, avisa al soporte.',
                 textAlign: TextAlign.center,
                 style: AppTexto.secundario,
               ),
@@ -1910,12 +2017,31 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // y filtro en cero — en vez de un único texto genérico.
       final conBusqueda = _busqueda.trim().isNotEmpty;
       if (conBusqueda) {
+        // 1.44 (V3 §6.3/§3.1): con páginas por bajar, el
+        // vacío de búsqueda es un estado INTERMEDIO, no el
+        // definitivo: ofrece seguir buscando (la auto-carga
+        // corre sola hasta su tope; el botón cubre el
+        // resto). Sin conexión, el vacío es sobre la copia.
+        if (_hayMasInvitados) {
+          return EstadoVacio(
+            ilustracion: 'assets/vacio_recepcion.webp',
+            icono: Icons.search_rounded,
+            titulo: 'Sin resultados para "${_busqueda.trim()}"',
+            subtitulo: 'Todavía pueden bajar más invitados: '
+                'la búsqueda sigue sobre lo que va bajando.',
+            textoAccion: 'Seguir buscando',
+            onAccion: _cargarMas,
+          );
+        }
         return EstadoVacio(
           ilustracion: 'assets/vacio_recepcion.webp',
           icono: Icons.search_off_rounded,
           titulo: 'Sin resultados para "${_busqueda.trim()}"',
-          subtitulo: 'Nada coincide con esa búsqueda en los '
-              'invitados cargados.',
+          subtitulo: _offline
+              ? 'En la copia guardada no aparece nadie con '
+                  'ese nombre o teléfono.'
+              : 'Nada coincide con esa búsqueda en los '
+                  'invitados cargados.',
           textoAccion: 'Limpiar búsqueda',
           onAccion: () => setState(() {
             _busqueda = '';
@@ -1925,12 +2051,28 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         );
       }
       if (_filtroLocal != null || _filtro != 'todos') {
+        // 1.44 (V3 §6.3): el vacío de un filtro LOCAL con
+        // páginas por bajar también es intermedio (un
+        // candidato puede estar en la página siguiente).
+        if (_filtroLocal != null && _hayMasInvitados) {
+          return EstadoVacio(
+            ilustracion: 'assets/vacio_recepcion.webp',
+            icono: Icons.filter_alt_rounded,
+            titulo: 'Sin invitados en este filtro',
+            subtitulo: 'Entre los que ya bajaron no hay '
+                'ninguno así; todavía pueden bajar más.',
+            textoAccion: 'Seguir buscando',
+            onAccion: _cargarMas,
+          );
+        }
         return EstadoVacio(
           ilustracion: 'assets/vacio_recepcion.webp',
           icono: Icons.filter_alt_off_rounded,
+          // 1.44 (V3 §6.3 · N-14): el vacío definitivo
+          // nombra el filtro puesto.
           titulo: 'Sin invitados en este filtro',
-          subtitulo: 'Ningún invitado cargado cumple este '
-              'filtro ahora mismo.',
+          subtitulo: 'No hay invitados en '
+              '«$_etiquetaFiltroActiva» ahora mismo.',
           textoAccion: 'Ver todos',
           onAccion: () {
             final eraServidor = _filtro != 'todos';
@@ -1964,21 +2106,19 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       );
     }
     final visible = _listaVisible;
-    final filtrado = visible.length != _lista.length;
     return Column(
       children: [
-        if (filtrado)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '${visible.length} de ${_lista.length} cargados',
-                style: AppTexto.secundario,
-              ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              _textoConteoLista(visible.length),
+              style: AppTexto.secundario,
             ),
           ),
+        ),
         Expanded(
           child: RefrescoIron(
             onRefresh: _cargar,
@@ -2013,25 +2153,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                                   )
                                 : const Icon(
                                     Icons.expand_more_rounded),
-                            // 1.42 (F15): el pie cuenta con el
-                            // MISMO denominador que muestra la
-                            // línea «X de Y cargados». Con
-                            // búsqueda o filtro local activos,
-                            // el numerador es lo CARGADO (no lo
-                            // visible tras filtrar: mezclarlos
-                            // hacía parecer que cargar más no
-                            // funcionaba).
+                            // 1.44 (V3 §3.2): «Ver más
+                            // invitados» (no «Cargar más»:
+                            // la línea de conteo de arriba
+                            // lleva los denominadores).
                             label: Text(_cargandoMas
                                 ? 'Cargando…'
-                                : (_busqueda.trim().isNotEmpty ||
-                                        _filtroLocal != null)
-                                    ? 'Cargar más invitados '
-                                        '(${_lista.length} de '
-                                        '${_totalFiltroActual ?? _lista.length} '
-                                        'cargados)'
-                                    : 'Cargar más invitados '
-                                        '(${visible.length} de '
-                                        '${_totalFiltroActual ?? visible.length})'),
+                                : 'Ver más invitados'),
                           ),
                         );
                       }

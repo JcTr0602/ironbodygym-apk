@@ -273,7 +273,7 @@ void main() {
     _m('barraSeleccion', _r(tester.getRect(barraSel)));
     final barraLote = find
         .ancestor(
-            of: find.text('Extender vida'),
+            of: find.text('Dar más días'),
             matching: find.byType(Container))
         .first;
     _m('barraLote', _r(tester.getRect(barraLote)));
@@ -302,11 +302,11 @@ void main() {
     expect(find.text('Dar Plus'), findsOneWidget);
     final barraLote = find
         .ancestor(
-            of: find.text('Extender vida'),
+            of: find.text('Dar más días'),
             matching: find.byType(Container))
         .first;
     _m('barraLoteDueno', _r(tester.getRect(barraLote)));
-    for (final t in ['Dar Plus', 'Quitar Plus', 'Extender vida']) {
+    for (final t in ['Dar Plus', 'Quitar Plus', 'Dar más días']) {
       final rect = tester.getRect(find.text(t));
       _m('btn[$t]', _r(rect));
       // En la base, «Extender vida» vivía en x=420..602:
