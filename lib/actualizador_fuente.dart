@@ -188,15 +188,30 @@ class FuenteActualizacionRemota implements FuenteActualizacion {
 
   @override
   Future<EstadoReleaseRemoto> estadoRemoto(String releaseId) async {
-    // El estado vivo de ESTA release se lee del
-    // manifiesto fresco para el versionCode instalado:
-    // si la oferta que vuelve es otra (o ninguna), el
-    // estado de la pedida es desconocido — no se inventa.
-    final fresca = await ofertaVigente();
-    if (fresca == null || fresca.releaseId != releaseId) {
+    // 1.44 (H-20): el estado vivo de ESTA release se pide
+    // a SU renovación, no al manifiesto. El manifiesto
+    // devuelve la oferta vigente para el versionCode
+    // instalado — que puede ser OTRA release (o ninguna)
+    // — y con eso una release retirada seguía «activa»
+    // en la foto vieja o el estado salía desconocido
+    // mintiendo al instalar. La renovación responde por
+    // ESTA release: con el arreglo H-22 del servidor,
+    // borrador/pausada/revocada vuelven ok:true con su
+    // estado y sin bloque de descarga.
+    try {
+      if (!await _haySesion()) return EstadoReleaseRemoto.desconocido;
+      final data = await _rpc('gestion_release_renovacion', {
+        'p_release_id': releaseId,
+        'p_desde_version_code': null,
+      });
+      final fresca = _ofertaDe(data);
+      if (fresca == null || fresca.releaseId != releaseId) {
+        return EstadoReleaseRemoto.desconocido;
+      }
+      return fresca.estadoRelease;
+    } catch (_) {
       return EstadoReleaseRemoto.desconocido;
     }
-    return fresca.estadoRelease;
   }
 }
 
