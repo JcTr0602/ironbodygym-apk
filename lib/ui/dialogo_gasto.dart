@@ -12,6 +12,31 @@ import 'primitivas.dart';
 import '../errores_sync.dart';
 import '../app_log.dart';
 
+/// 1.44 (G-01): las categorías CERRADAS del gasto — la
+/// misma lista que valida el puente
+/// (ironbody/sync.py · CATEGORIAS_GASTO): lo que no esté
+/// aquí, el servidor lo guarda como «Otros».
+const List<String> kCategoriasGasto = [
+  'Renta',
+  'Limpieza',
+  'Mantenimiento',
+  'Trámites',
+  'Recargas',
+  'Compras',
+  'Otros',
+];
+
+/// Los datos completos de un gasto tal como los recoge
+/// el diálogo (registro y edición comparten el formulario).
+typedef DatosGasto = ({
+  String fecha,
+  String concepto,
+  double monto,
+  String categoria,
+  String metodo,
+  String nota,
+});
+
 /// 1.27: flujo ÚNICO de registrar un gasto (op sync
 /// 'gasto'), compartido por el Panel del dueño
 /// (AdminScreen) y la pantalla de Gastos del entrenador
@@ -41,7 +66,7 @@ Future<bool> agregarGastoFlow(BuildContext context) async {
         significado: SignificadoChip.error);
     return false;
   }
-  final datos = await showDialog<({String concepto, double monto})>(
+  final datos = await showDialog<DatosGasto>(
     context: context,
     builder: (_) => const DialogoAgregarGasto(),
   );
@@ -60,10 +85,6 @@ Future<bool> agregarGastoFlow(BuildContext context) async {
         significado: SignificadoChip.error);
     return false;
   }
-  final hoy = ahoraHabana();
-  final fecha = '${hoy.year.toString().padLeft(4, '0')}-'
-      '${hoy.month.toString().padLeft(2, '0')}-'
-      '${hoy.day.toString().padLeft(2, '0')}';
   // (M2-A A7) el encolado también puede fallar: nada de
   // silencio — sin op en cola no hay gasto, y el snack de
   // éxito de abajo sería mentira.
@@ -72,9 +93,17 @@ Future<bool> agregarGastoFlow(BuildContext context) async {
       opUuid: const Uuid().v4(),
       tipo: 'gasto',
       payload: {
-        'fecha': fecha,
+        // 1.44 (G-03): la fecha la elige quien registra
+        // (por defecto hoy; nunca futura: el diálogo la
+        // limita). Antes el gasto nacía SIEMPRE con la
+        // fecha del teléfono y un gasto de ayer era
+        // imposible de asentar en su día.
+        'fecha': datos.fecha,
         'concepto': datos.concepto,
         'monto': datos.monto,
+        'categoria': datos.categoria,
+        'metodo': datos.metodo,
+        if (datos.nota.isNotEmpty) 'nota': datos.nota,
       },
     );
   } catch (e) {
@@ -92,12 +121,186 @@ Future<bool> agregarGastoFlow(BuildContext context) async {
   return true;
 }
 
+/// 1.44 (G-04): flujo de EDITAR un gasto ya sincronizado
+/// (op 'editar_gasto'). El mismo diálogo, precargado. El
+/// servidor decide la autoría (dueño: cualquiera;
+/// entrenador: solo los suyos) — la app no finge el
+/// veredicto: si la op rebota, la incidencia lo dice.
+/// [gasto] es la fila del espejo (con su id del servidor).
+Future<bool> editarGastoFlow(
+    BuildContext context, Map<String, dynamic> gasto) async {
+  final id = (gasto['id'] as num?)?.toInt() ?? 0;
+  if (id <= 0) {
+    mostrarSnack(
+        context,
+        'Este gasto aún no se ha sincronizado: cuando '
+        'suba, podrás editarlo.',
+        significado: SignificadoChip.alerta);
+    return false;
+  }
+  final datos = await showDialog<DatosGasto>(
+    context: context,
+    builder: (_) => DialogoAgregarGasto(inicial: gasto),
+  );
+  if (datos == null || !context.mounted) return false;
+  try {
+    await LocalDb.instance.queueOp(
+      opUuid: const Uuid().v4(),
+      tipo: 'editar_gasto',
+      payload: {
+        'gasto_id': id,
+        'fecha': datos.fecha,
+        'concepto': datos.concepto,
+        'monto': datos.monto,
+        'categoria': datos.categoria,
+        'metodo': datos.metodo,
+        'nota': datos.nota,
+      },
+    );
+  } catch (e) {
+    if (context.mounted) {
+      AppLog.error('dialogo_gasto', 'editar_fallo', d: '$e');
+      mostrarSnack(context,
+          'No se pudo guardar la corrección: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+    }
+    return false;
+  }
+  if (!context.mounted) return true;
+  mostrarSnack(context, 'Gasto corregido (se sincronizará)',
+      significado: SignificadoChip.exito);
+  SyncEngine.instance.push();
+  return true;
+}
+
+/// 1.44 (G-04): flujo de ANULAR un gasto (op
+/// 'anular_gasto', solo dueño — la puerta del servidor
+/// lo exige; la pantalla ni ofrece la acción a quien no
+/// es dueño). Pide el motivo (opcional pero ofrecido:
+/// queda en la fila para siempre) y confirma con el
+/// resumen del gasto: anular no borra, marca.
+Future<bool> anularGastoFlow(
+    BuildContext context, Map<String, dynamic> gasto) async {
+  final id = (gasto['id'] as num?)?.toInt() ?? 0;
+  if (id <= 0) {
+    mostrarSnack(
+        context,
+        'Este gasto aún no se ha sincronizado: cuando '
+        'suba, podrás anularlo.',
+        significado: SignificadoChip.alerta);
+    return false;
+  }
+  final motivo = await showDialog<String>(
+    context: context,
+    builder: (_) => _DialogoAnularGasto(gasto: gasto),
+  );
+  if (motivo == null || !context.mounted) return false;
+  try {
+    await LocalDb.instance.queueOp(
+      opUuid: const Uuid().v4(),
+      tipo: 'anular_gasto',
+      payload: {
+        'gasto_id': id,
+        if (motivo.isNotEmpty) 'motivo': motivo,
+      },
+    );
+  } catch (e) {
+    if (context.mounted) {
+      AppLog.error('dialogo_gasto', 'anular_fallo', d: '$e');
+      mostrarSnack(context,
+          'No se pudo anular el gasto: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+    }
+    return false;
+  }
+  if (!context.mounted) return true;
+  mostrarSnack(context, 'Gasto anulado (se sincronizará)',
+      significado: SignificadoChip.exito);
+  SyncEngine.instance.push();
+  return true;
+}
+
+/// Diálogo de anulación: resumen del gasto + motivo
+/// opcional. StatefulWidget propio por su controlador
+/// (regla de la casa).
+class _DialogoAnularGasto extends StatefulWidget {
+  final Map<String, dynamic> gasto;
+
+  const _DialogoAnularGasto({required this.gasto});
+
+  @override
+  State<_DialogoAnularGasto> createState() =>
+      _DialogoAnularGastoState();
+}
+
+class _DialogoAnularGastoState extends State<_DialogoAnularGasto> {
+  final _motivoCtrl = TextEditingController();
+  bool _anulando = false;
+
+  @override
+  void dispose() {
+    _motivoCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = widget.gasto;
+    return DialogoApp(
+      titulo: 'Anular gasto',
+      iconoTitulo: Icons.block_rounded,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '«${g['concepto'] ?? '—'}» · ${g['fecha'] ?? ''} · '
+            '${g['monto'] ?? ''} CUP dejará de contar en los '
+            'totales. El gasto NO se borra: queda marcado '
+            'como anulado, con tu motivo.',
+          ),
+          const SizedBox(height: AppEspacio.md),
+          CampoTexto(
+            controller: _motivoCtrl,
+            etiqueta: 'Motivo (opcional)',
+          ),
+        ],
+      ),
+      acciones: [
+        TextButton(
+            onPressed:
+                _anulando ? null : () => Navigator.pop(context),
+            child: const Text('Volver')),
+        ElevatedButton(
+          onPressed: _anulando
+              ? null
+              : () {
+                  setState(() => _anulando = true);
+                  Navigator.pop(context, _motivoCtrl.text.trim());
+                },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColores.error,
+            foregroundColor: AppColores.sobreMarca,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+          ),
+          child: const Text('Anular gasto'),
+        ),
+      ],
+    );
+  }
+}
+
 /// Diálogo de captura del gasto. StatefulWidget propio
 /// con dispose de controladores en State.dispose()
 /// (regla de la casa para diálogos con
 /// TextEditingController).
 class DialogoAgregarGasto extends StatefulWidget {
-  const DialogoAgregarGasto({super.key});
+  /// 1.44 (G-04): fila del espejo a editar; null = gasto
+  /// nuevo. El diálogo nace precargado con sus datos.
+  final Map<String, dynamic>? inicial;
+
+  const DialogoAgregarGasto({super.key, this.inicial});
 
   @override
   State<DialogoAgregarGasto> createState() =>
@@ -107,11 +310,44 @@ class DialogoAgregarGasto extends StatefulWidget {
 class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
   final _conceptoCtrl = TextEditingController();
   final _montoCtrl = TextEditingController();
+  final _notaCtrl = TextEditingController();
   // 1.36 H-B2 (136-686): errores EN LÍNEA de cada campo
   // (antes todo era un snack genérico «Concepto o monto
   // inválidos» que no decía cuál campo fallaba).
   String? _errorConcepto;
   String? _errorMonto;
+
+  // 1.44 (G-03/G-01/G-09): fecha elegible (por defecto
+  // hoy), categoría de la lista cerrada y método.
+  late DateTime _fecha;
+  String _categoria = 'Otros';
+  String _metodo = 'efectivo';
+
+  bool get _editando => widget.inicial != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final hoy = ahoraHabana();
+    _fecha = DateTime(hoy.year, hoy.month, hoy.day);
+    final ini = widget.inicial;
+    if (ini != null) {
+      _conceptoCtrl.text = '${ini['concepto'] ?? ''}';
+      final m = (ini['monto'] as num?)?.toDouble();
+      if (m != null) {
+        _montoCtrl.text =
+            m == m.roundToDouble() ? '${m.toInt()}' : '$m';
+      }
+      final f = DateTime.tryParse('${ini['fecha'] ?? ''}');
+      if (f != null) _fecha = DateTime(f.year, f.month, f.day);
+      final cat = '${ini['categoria'] ?? ''}';
+      if (kCategoriasGasto.contains(cat)) _categoria = cat;
+      if (ini['metodo'] == 'transferencia') {
+        _metodo = 'transferencia';
+      }
+      _notaCtrl.text = '${ini['nota'] ?? ''}';
+    }
+  }
 
   // Delta Argón 1.27 (#2): un doble toque en
   // «Guardar» no debe disparar dos Navigator.pop: el
@@ -125,7 +361,26 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
   void dispose() {
     _conceptoCtrl.dispose();
     _montoCtrl.dispose();
+    _notaCtrl.dispose();
     super.dispose();
+  }
+
+  String get _fechaIso =>
+      '${_fecha.year.toString().padLeft(4, '0')}-'
+      '${_fecha.month.toString().padLeft(2, '0')}-'
+      '${_fecha.day.toString().padLeft(2, '0')}';
+
+  Future<void> _elegirFecha() async {
+    final hoy = ahoraHabana();
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: _fecha,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(hoy.year, hoy.month, hoy.day),
+    );
+    if (elegida == null || !mounted) return;
+    setState(() =>
+        _fecha = DateTime(elegida.year, elegida.month, elegida.day));
   }
 
   /// 1.32 (O2F2): el monto se compone en la hoja del pad;
@@ -229,17 +484,37 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
       return;
     }
     if (!mounted) return;
-    Navigator.pop(context, (concepto: concepto, monto: monto));
+    Navigator.pop(
+        context,
+        (
+          fecha: _fechaIso,
+          concepto: concepto,
+          monto: monto,
+          categoria: _categoria,
+          metodo: _metodo,
+          nota: _notaCtrl.text.trim(),
+        ));
   }
 
   @override
   Widget build(BuildContext context) {
     return DialogoApp(
-      titulo: 'Agregar gasto',
+      titulo: _editando ? 'Editar gasto' : 'Agregar gasto',
       iconoTitulo: Icons.receipt_long_rounded,
       contenido: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // 1.44 (G-03): la fecha se toca y se cambia; por
+          // defecto, hoy; nunca una fecha futura.
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.calendar_month_rounded),
+            title: Text(fmtFechaHabana(_fecha)),
+            subtitle: const Text('Fecha del gasto'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _elegirFecha,
+          ),
           CampoTexto(
               controller: _conceptoCtrl,
               etiqueta: 'Concepto (ej: pago de la luz)',
@@ -249,6 +524,40 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
                   setState(() => _errorConcepto = null);
                 }
               }),
+          const SizedBox(height: 8),
+          // 1.44 (G-01/G-09): categoría de la lista
+          // cerrada y método de pago.
+          SelectorIron<String>(
+            valor: _categoria,
+            tituloPanel: 'Categoría del gasto',
+            opciones: [
+              for (final c in kCategoriasGasto) OpcionSelector(c, c),
+            ],
+            alCambiar: (v) =>
+                setState(() => _categoria = v ?? 'Otros'),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              ChoiceChip(
+                label: const Text('Efectivo'),
+                selected: _metodo == 'efectivo',
+                onSelected: (_) =>
+                    setState(() => _metodo = 'efectivo'),
+              ),
+              const SizedBox(width: AppEspacio.sm),
+              ChoiceChip(
+                label: const Text('Transferencia'),
+                selected: _metodo == 'transferencia',
+                onSelected: (_) =>
+                    setState(() => _metodo = 'transferencia'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          CampoTexto(
+              controller: _notaCtrl,
+              etiqueta: 'Nota (opcional)'),
           const SizedBox(height: 8),
           // 1.32 (O2F2, Pieza 4): el monto del gasto se
           // teclea con el pad del mostrador. La validación

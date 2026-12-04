@@ -25,6 +25,8 @@ import '../tiempo.dart';
 import '../ultimo_sync.dart';
 import '../visitas_invitados.dart';
 import 'app_bar.dart';
+import 'dialogo_gasto.dart';
+import 'hoja_accion.dart';
 import 'invitados.dart';
 import 'componentes.dart';
 import 'por_cobrar.dart';
@@ -717,6 +719,38 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
   // await, patrón _operacionEnCurso de admin.dart.
   bool _operando = false;
 
+  // 1.44 (G-02): la pantalla se ve POR MES (antes sumaba
+  // TODA la historia y cortaba a 10 filas: el «total» no
+  // era de ningún periodo y los meses viejos eran
+  // inalcanzables).
+  late DateTime _mes;
+  // 1.44 (G-08): buscador por concepto, nota y categoría
+  // sobre TODO el historial cargado.
+  final _busquedaCtrl = TextEditingController();
+  String _busqueda = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final hoy = ahoraHabana();
+    _mes = DateTime(hoy.year, hoy.month);
+  }
+
+  @override
+  void dispose() {
+    _busquedaCtrl.dispose();
+    super.dispose();
+  }
+
+  String get _prefMes =>
+      '${_mes.year.toString().padLeft(4, '0')}-'
+      '${_mes.month.toString().padLeft(2, '0')}';
+
+  bool get _esMesActual {
+    final hoy = ahoraHabana();
+    return _mes.year == hoy.year && _mes.month == hoy.month;
+  }
+
   Future<void> _agregarYActualizar() async {
     if (_operando) return;
     _operando = true;
@@ -732,83 +766,262 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
     }
   }
 
+  Future<void> _trasEditar() async {
+    if (widget.onRecargar != null) await widget.onRecargar!();
+    if (mounted) setState(() {});
+  }
+
+  /// 1.44 (G-04): tocar una fila abre su hoja — editar
+  /// (si ya sincronizó y no está anulada) y anular (solo
+  /// dueño). Un gasto aún pendiente de sincronizar no
+  /// tiene id del servidor: la hoja lo dice, sin acciones
+  /// falsas.
+  Future<void> _abrirGasto(Map<String, dynamic> g) async {
+    final id = (g['id'] as num?)?.toInt() ?? 0;
+    final anulado = g['anulado'] == true;
+    final esDueno = AuthService().isOwner;
+    await showHojaIron<void>(
+      context,
+      titulo: '${g['concepto'] ?? 'Gasto'}',
+      icono: Icons.receipt_long_rounded,
+      cuerpo: Builder(
+        builder: (ctxHoja) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${fmtFecha(g['fecha'] as String?)} · '
+              '${fmtMonto(g['monto'])} CUP · '
+              '${g['categoria'] ?? 'Otros'} · '
+              '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}',
+              style: AppTexto.secundario,
+            ),
+            if ((g['nota'] as String?)?.isNotEmpty ?? false)
+              Text('«${g['nota']}»', style: AppTexto.secundario),
+            if (anulado)
+              Text(
+                'Anulado${(g['anulado_motivo'] as String?)?.isNotEmpty ?? false ? ': ${g['anulado_motivo']}' : ''}',
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.error),
+              ),
+            if (id <= 0)
+              const Text(
+                'Aún no se ha sincronizado: cuando suba, '
+                'podrás editarlo o anularlo.',
+                style: AppTexto.secundario,
+              ),
+            const SizedBox(height: AppEspacio.md),
+            if (id > 0 && !anulado) ...[
+              BotonSecundario(
+                texto: 'Editar gasto',
+                icono: Icons.edit_rounded,
+                onPressed: () async {
+                  Navigator.of(ctxHoja).pop();
+                  if (await editarGastoFlow(context, g)) {
+                    await _trasEditar();
+                  }
+                },
+              ),
+              if (esDueno) ...[
+                const SizedBox(height: AppEspacio.sm),
+                BotonSecundario(
+                  texto: 'Anular gasto',
+                  icono: Icons.block_rounded,
+                  onPressed: () async {
+                    Navigator.of(ctxHoja).pop();
+                    if (await anularGastoFlow(context, g)) {
+                      await _trasEditar();
+                    }
+                  },
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 1.44 (G-05): los fijos del mes en curso que aún no
+  /// se han registrado (renta y recarga de líneas). El
+  /// aviso PROPONE registrarlos a un toque — jamás los
+  /// registra solo: si un mes no hubo renta, un gasto
+  /// fantasma sería peor que el hueco.
+  List<({String categoria, String texto})> _fijosFaltantes(
+      List<Map<String, dynamic>> delMes) {
+    if (!_esMesActual || _busqueda.isNotEmpty) return const [];
+    bool hay(String cat) =>
+        delMes.any((g) => g['categoria'] == cat && g['anulado'] != true);
+    return [
+      if (!hay('Renta'))
+        (categoria: 'Renta', texto: 'Falta registrar la renta de este mes'),
+      if (!hay('Recargas'))
+        (
+          categoria: 'Recargas',
+          texto: 'Falta registrar la recarga de líneas de este mes',
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final gastos = widget.getGastos();
+    final buscando = _busqueda.trim().isNotEmpty;
+    final delMes = [
+      for (final g in gastos)
+        if ('${g['fecha'] ?? ''}'.startsWith(_prefMes)) g,
+    ];
+    final q = _busqueda.trim().toLowerCase();
+    final visibles = buscando
+        ? [
+            for (final g in gastos)
+              if ('${g['concepto'] ?? ''}'.toLowerCase().contains(q) ||
+                  '${g['nota'] ?? ''}'.toLowerCase().contains(q) ||
+                  '${g['categoria'] ?? ''}'.toLowerCase().contains(q))
+                g,
+          ]
+        : delMes;
+    final totalMes = delMes.fold<double>(
+        0,
+        (a, g) =>
+            a +
+            (g['anulado'] == true
+                ? 0
+                : ((g['monto'] as num?)?.toDouble() ?? 0)));
+    final fijos = _fijosFaltantes(delMes);
     final lista = ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
-          seccionAdmin(context, Icons.receipt_long_rounded, 'Últimos gastos', [
-            // 1.36 H-B2 (136-684): la sección dice su total
-            // y cuántos gastos hay (antes solo filas sueltas
-            // y el corte a 10 era invisible).
-            if (gastos.isNotEmpty) ...[
+          // 1.44 (G-08): buscador de la pantalla.
+          TextField(
+            controller: _busquedaCtrl,
+            decoration: InputDecoration(
+              hintText: 'Buscar por concepto, nota o categoría',
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              border: const OutlineInputBorder(),
+              isDense: true,
+              suffixIcon: _busqueda.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      tooltip: 'Limpiar búsqueda',
+                      onPressed: () => setState(() {
+                        _busqueda = '';
+                        _busquedaCtrl.clear();
+                      }),
+                    ),
+            ),
+            onChanged: (v) => setState(() => _busqueda = v),
+          ),
+          const SizedBox(height: AppEspacio.md),
+          // 1.44 (G-02): cabecera del mes con navegación
+          // (nunca al futuro) y su nombre.
+          if (!buscando)
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  tooltip: 'Mes anterior',
+                  onPressed: () => setState(
+                      () => _mes = DateTime(_mes.year, _mes.month - 1)),
+                ),
+                Expanded(
+                  child: Text(
+                    nombreMesDePref(_prefMes),
+                    textAlign: TextAlign.center,
+                    style: AppTexto.subtitulo,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  tooltip: 'Mes siguiente',
+                  onPressed: _esMesActual
+                      ? null
+                      : () => setState(() =>
+                          _mes = DateTime(_mes.year, _mes.month + 1)),
+                ),
+              ],
+            ),
+          seccionAdmin(
+              context,
+              Icons.receipt_long_rounded,
+              buscando
+                  ? 'Resultados de la búsqueda'
+                  : 'Gastos de ${nombreMesDePref(_prefMes)}', [
+            if (!buscando && delMes.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '${gastos.length} gasto${gastos.length == 1 ? '' : 's'}',
+                        '${delMes.length} gasto${delMes.length == 1 ? '' : 's'}',
                         style: AppTexto.secundario,
                       ),
                     ),
                     Text(
-                      // 1.44 (G-04): la cabecera tampoco suma
-                      // los anulados (la fila se sigue viendo;
-                      // su pintado tachado llega con G-02).
-                      '${fmtMonto(gastos.fold<double>(0, (a, g) => a + (g['anulado'] == true ? 0 : ((g['monto'] as num?)?.toDouble() ?? 0))))} CUP',
+                      '${fmtMonto(totalMes)} CUP',
                       style: AppTexto.cifraFila,
                     ),
                   ],
                 ),
               ),
             ],
-            if (gastos.isEmpty)
-              // 1.25 T107: vacío con icono, explicación y
-              // la acción de registrar el primer gasto.
+            // 1.44 (G-05): avisos de fijos sin registrar,
+            // cada uno con su registro a un toque (que
+            // abre el diálogo normal: nada se asienta
+            // sin que el dueño lo confirme).
+            for (final f in fijos)
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.warning_amber_rounded,
+                    color: AppColores.alertaOscuro),
+                title: Text(f.texto),
+                trailing: TextButton(
+                  onPressed: _agregarYActualizar,
+                  child: const Text('Registrar'),
+                ),
+              ),
+            if (visibles.isEmpty)
               EstadoVacio(
                 icono: Icons.receipt_long_rounded,
-                titulo: 'Sin gastos registrados',
-                subtitulo:
-                    'Los gastos del gym (compras, servicios, '
-                    'material) se anotan aquí.',
-                textoAccion: 'Registrar gasto',
-                onAccion: _agregarYActualizar,
+                titulo: buscando
+                    ? 'Sin resultados para «${_busqueda.trim()}»'
+                    : 'Sin gastos en este mes',
+                subtitulo: buscando
+                    ? 'Ningún gasto cargado coincide con eso.'
+                    : 'Los gastos del gym (compras, servicios, '
+                        'material) se anotan aquí.',
+                textoAccion: buscando ? null : 'Registrar gasto',
+                onAccion: buscando ? null : _agregarYActualizar,
               ),
-            for (final g in gastos.take(10))
-              // 1.36 H-B2 (136-684): la fila entra con un
-              // fundido (la inserción del gasto nuevo se
-              // nota, no aparece de golpe).
-              TweenAnimationBuilder<double>(
-                key: ValueKey(
-                    '${g['concepto']}|${g['fecha']}|${g['monto']}'),
-                tween: Tween(begin: 0.0, end: 1.0),
-                duration: AppMovimiento.media,
-                builder: (ctx, t, hijo) =>
-                    Opacity(opacity: t, child: hijo),
-                child: ListTile(
+            for (final g in visibles)
+              ListTile(
                 dense: true,
-                title: Text('${g['concepto'] ?? '—'}'),
-                subtitle: Text(fmtFecha(g['fecha'] as String?)),
-                trailing: Text('${fmtMonto(g['monto'])} CUP',
-                    style: AppTexto.cifraFila),
+                onTap: () => _abrirGasto(g),
+                title: Text(
+                  '${g['concepto'] ?? '—'}',
+                  style: g['anulado'] == true
+                      ? const TextStyle(
+                          decoration: TextDecoration.lineThrough)
+                      : null,
+                ),
+                subtitle: Text(
+                  '${fmtFecha(g['fecha'] as String?)} · '
+                  '${g['categoria'] ?? 'Otros'} · '
+                  '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
+                  '${(g['nota'] as String?)?.isNotEmpty ?? false ? ' · ${g['nota']}' : ''}'
+                  '${g['anulado'] == true ? ' · Anulado' : ''}',
+                ),
+                trailing: Text(
+                  '${fmtMonto(g['monto'])} CUP',
+                  style: AppTexto.cifraFila.copyWith(
+                    decoration: g['anulado'] == true
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
                 ),
               ),
-            if (gastos.length > 10)
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.xs),
-                child: Text(
-                  'Mostrando los últimos 10 de ${gastos.length}.',
-                  style: AppTexto.metadato.copyWith(
-                      color: AppColores.textoSecundario(context)),
-                ),
-              ),
-            // 1.36 H-B3 (136-826): en vacío, el CTA vive
-            // SOLO en el EstadoVacio (el botón inferior
-            // duplicaba la misma acción); con gastos, el
-            // botón inferior es el camino. Y durante el
-            // registro se rotula «Registrando…» inerte.
             if (gastos.isNotEmpty) ...[
               const SizedBox(height: 8),
               BotonSecundario(
