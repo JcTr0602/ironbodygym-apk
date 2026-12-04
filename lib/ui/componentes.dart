@@ -1855,6 +1855,7 @@ class _CampoMonedaState extends State<CampoMoneda> {
 /// el dato guardado son los 8 dígitos limpios y el +53 es
 /// solo el prefijo visual del campo.
 String limpiarDigitosTelefono(String crudo) {
+  final conMas = crudo.trimLeft().startsWith('+');
   var d = crudo.replaceAll(RegExp(r'[^0-9]'), '');
   // 1.39 (G14-02): el prefijo 53 solo se recorta con la
   // longitud INTERNACIONAL exacta (10 = 53 + 8 locales).
@@ -1865,8 +1866,18 @@ String limpiarDigitosTelefono(String crudo) {
   // dígitos de OTRO número. En lo demás, se trunca a los
   // 8 primeros: el local conserva sus dígitos.
   if (d.length == 10 && d.startsWith('53')) d = d.substring(2);
-  if (d.length > 8) d = d.substring(0, 8);
-  return d;
+  if (d.length <= 8) return d;
+  // 1.44 (números internacionales, fase 1): un número
+  // extranjero pegado o tecleado CON su «+» se conserva
+  // COMPLETO hasta 15 dígitos (E.164) — truncarlo a 8
+  // guardaba el número de otra persona. La señal es el
+  // «+»: sin él, una cadena larga sigue siendo un local
+  // mal tecleado y conserva la truncación de siempre
+  // (la regla 1.36 no se toca).
+  if (conMas && !d.startsWith('53')) {
+    return d.length > 15 ? d.substring(0, 15) : d;
+  }
+  return d.substring(0, 8);
 }
 
 /// Formateador de teléfono: aplica [limpiarDigitosTelefono]
@@ -1919,22 +1930,34 @@ class CampoTelefono extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller,
-      focusNode: focusNode,
-      keyboardType: TextInputType.phone,
-      inputFormatters: const [FormateadorTelefono()],
-      validator: validador,
-      onChanged: onChanged,
-      style: AppTexto.cuerpo,
-      decoration: _decoracionCampo(context,
-        etiqueta: etiqueta,
-        hint: '58123456',
-        errorText: errorText,
-        icono: icono,
-        prefixText: '+53 ',
-        suffixIcon: sufijo,
-      ),
+    // 1.44 (fase 1): el prefijo visual sigue al
+    // contenido — «+53» para el cubano; con un número
+    // internacional dentro (más de 8 dígitos tras la
+    // limpieza), el prefijo es «+» a secas: pintar
+    // «+53 17869255074» enseñaría un número que no es.
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final d = value.text.replaceAll(RegExp(r'[^0-9]'), '');
+        final esInternacional = d.length > 8;
+        return TextFormField(
+          controller: controller,
+          focusNode: focusNode,
+          keyboardType: TextInputType.phone,
+          inputFormatters: const [FormateadorTelefono()],
+          validator: validador,
+          onChanged: onChanged,
+          style: AppTexto.cuerpo,
+          decoration: _decoracionCampo(context,
+            etiqueta: etiqueta,
+            hint: '58123456',
+            errorText: errorText,
+            icono: icono,
+            prefixText: esInternacional ? '+ ' : '+53 ',
+            suffixIcon: sufijo,
+          ),
+        );
+      },
     );
   }
 }

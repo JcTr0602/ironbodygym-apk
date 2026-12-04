@@ -5183,9 +5183,32 @@ Map<String, dynamic> antesEdicionCliente(
   return antes;
 }
 
+/// 1.44 (números internacionales, fase 1): ¿es un
+/// número INTERNACIONAL en la forma de almacenamiento
+/// de la casa — dígitos completos con código de país,
+/// sin «+» (la convención que estrenó la ficha de Yami
+/// Martinez, cliente 247: 17869255074 en `movil`)?
+/// E.164 simplificado: 9–15 dígitos, sin cero inicial y
+/// SIN empezar por 53 — el 53 es Cuba y sus formas ya
+/// las juzga la regla cubana; un «internacional» que
+/// empieza por 53 sería un cubano mal tecleado, no un
+/// extranjero.
+bool esTelefonoInternacional(String v) {
+  final d = v.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.length < 9 || d.length > 15) return false;
+  if (d.startsWith('0') || d.startsWith('53')) return false;
+  return true;
+}
+
 bool validarTelefono(String v) {
   final d = v.replaceAll(RegExp(r'[^0-9]'), '');
-  return d.length == 8 && (d.startsWith('5') || d.startsWith('6'));
+  if (d.length == 8 && (d.startsWith('5') || d.startsWith('6'))) {
+    return true;
+  }
+  // 1.44 (fase 1): el internacional completo también es
+  // un teléfono válido para registrar y editar — hasta
+  // la 1.43 ni se podía teclear en la ficha.
+  return esTelefonoInternacional(d);
 }
 
 /// Normaliza un teléfono cubano para wa.me (v1.3.3, Argón spec 3):
@@ -5193,6 +5216,8 @@ bool validarTelefono(String v) {
 /// 53; 10 dígitos empezando con 535/536 → tal cual (veredicto de Argón:
 /// un 53XXXXXXXX genérico podría ser un fijo de La Habana o un error).
 /// Retorna '' si no es un móvil cubano válido.
+/// 1.44 (fase 1): un internacional guardado (código de
+/// país + número) ya ES su forma wa.me: va tal cual.
 String normalizarTelefonoWaMe(String tel) {
   final t = tel.replaceAll(RegExp(r'[^0-9]'), '');
   if (t.length == 8 && (t.startsWith('5') || t.startsWith('6'))) {
@@ -5201,6 +5226,7 @@ String normalizarTelefonoWaMe(String tel) {
   if (t.length == 10 && (t.startsWith('535') || t.startsWith('536'))) {
     return t;
   }
+  if (esTelefonoInternacional(t)) return t;
   return '';
 }
 
@@ -5223,17 +5249,28 @@ String telefonoEfectivoWa(Map<String, dynamic> c) {
 
 /// 1.29 (Oleada 3, FB-01): el teléfono efectivo en forma local
 /// (los 8 dígitos) para pintar; '—' si no hay válido.
+/// 1.44 (fase 1): un internacional se pinta COMPLETO
+/// con su «+» — recortarlo a 8 dígitos pintaría el
+/// número de otra persona.
 String telefonoEfectivoLocal(Map<String, dynamic> c) {
   final wa = telefonoEfectivoWa(c);
-  return wa.length == 10 ? wa.substring(2) : '—';
+  if (wa.isEmpty) return '—';
+  if (wa.length == 10 && wa.startsWith('53')) return wa.substring(2);
+  if (wa.length == 8) return wa;
+  return '+$wa';
 }
 
 /// 1.29 (Oleada 3, FB-07): sanitiza un teléfono TECLEADO o
-/// PEGADO a sus 8 dígitos limpios de almacenamiento (la regla
-/// de la casa: en `clientes.telefono` solo viven 8 dígitos; el
-/// 53 es solo para enlaces wa.me y la UI). Acepta «+53 5819
-/// 1577» y «5819 1577»; devuelve null si no es un móvil cubano
-/// válido (8 dígitos empezando en 5/6, con o sin prefijo 53).
+/// PEGADO a su forma de almacenamiento (la regla
+/// de la casa: en `clientes.telefono` el cubano vive en
+/// 8 dígitos limpios; el 53 es solo para enlaces wa.me
+/// y la UI). Acepta «+53 5819 1577» y «5819 1577»;
+/// devuelve null si no es un móvil cubano válido
+/// (8 dígitos empezando en 5/6, con o sin prefijo 53).
+/// 1.44 (fase 1): el INTERNACIONAL se guarda COMPLETO
+/// (código de país + número, sin «+») — es la forma que
+/// el servidor ya acepta (8–15 dígitos) y la que wa.me
+/// necesita; recortarlo a 8 destruiría el número.
 String? sanitizarTelefono(String crudo) {
   var d = crudo.replaceAll(RegExp(r'[^0-9]'), '');
   if (d.length == 10 && d.startsWith('53')) d = d.substring(2);
