@@ -293,6 +293,15 @@ class OfertaActualizacion {
   /// lo ignoran por el contrato de tolerancia.
   final ParcheOferta? parche;
 
+  /// 1.44 (§D): las novedades de la release que el
+  /// servidor publica en `app_releases.notes` y el
+  /// manifiesto ya emitía — hasta la 1.43 el cliente ni
+  /// las parseaba (excluidas por diseño). Las pinta la
+  /// pantalla ANTES de descargar y, guardadas al quedar
+  /// la release en `lista`, alimentan el «Qué hay de
+  /// nuevo» tras actualizar.
+  final String? notes;
+
   const OfertaActualizacion({
     required this.releaseId,
     required this.versionCode,
@@ -307,6 +316,7 @@ class OfertaActualizacion {
     this.certificadoSha256,
     this.estadoRelease = EstadoReleaseRemoto.desconocido,
     this.parche,
+    this.notes,
   });
 
   static final _reSha256 = RegExp(r'^[0-9a-f]{64}$');
@@ -390,6 +400,11 @@ class OfertaActualizacion {
       // (ParcheOferta.fromJson devuelve null), nunca la
       // oferta ni el veredicto.
       parche: ParcheOferta.fromJson(j['parche']),
+      // §D: las notas viajan en la raíz del manifiesto
+      // (la decisión del servidor las trae de
+      // app_releases.notes); texto() ya descarta el
+      // vacío.
+      notes: texto('notes'),
     );
   }
 
@@ -406,6 +421,7 @@ class OfertaActualizacion {
         if (estadoRelease != EstadoReleaseRemoto.desconocido)
           'estado_release': estadoRelease.name,
         if (parche != null) 'parche': parche!.toJson(),
+        if (notes != null) 'notes': notes,
         'descarga': {
           if (urlDescarga != null) 'url': urlDescarga,
           if (urlExpiraEn != null)

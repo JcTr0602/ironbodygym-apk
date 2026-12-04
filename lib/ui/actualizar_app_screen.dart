@@ -30,6 +30,7 @@ import '../actualizador_controlador.dart';
 import '../actualizador_estado.dart';
 import '../actualizador_fuente.dart';
 import '../actualizador_telemetria.dart';
+import '../version_app.dart';
 import '../version_aviso.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -110,6 +111,31 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   bool _wifiOnly = true;
   Timer? _sondeo;
 
+  /// 1.44 (H-21): el error de la última ACCIÓN de la
+  /// pantalla (descargar/preparar), en llano y con su
+  /// detalle técnico para el pie: hasta la 1.43 esas
+  /// acciones no tenían catch y una excepción dejaba la
+  /// pantalla muda, sin error ni detalle.
+  String? _errorAccion;
+  String? _detalleAccion;
+
+  /// 1.44 (§F): «Instalar» en curso y su etapa en
+  /// palabras desde el primer instante — entre el toque
+  /// y la ventana de Android corren el chequeo remoto y
+  /// la huella del APK entero, y hasta la 1.43 el botón
+  /// quedaba mudo y tocable (doble toque = dos viajes).
+  bool _instalando = false;
+  String? _etapaInstalar;
+
+  /// 1.44 (enlace permanente): la versión instalada y
+  /// la última comprobación de ESTA pantalla, para el
+  /// estado «Estás al día» — hasta la 1.43, sin oferta
+  /// la pantalla no enseñaba ni la versión ni cuándo
+  /// se comprobó, ni dejaba buscar a mano.
+  String? _versionInstalada;
+  DateTime? _ultimaComprobacion;
+  bool _buscando = false;
+
   /// DELTA (N-13): la vía ligera según el predicado
   /// único, evaluado contra disco y puente al abrir (y
   /// reevaluado si la oferta cambia). Null = aún no
@@ -151,17 +177,36 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
 
   Future<void> _refrescar() async {
     final estado = await _c.refrescar();
+    _versionInstalada ??= await VersionApp.leer();
     if (!mounted) return;
     setState(() {
       _estado = estado;
       _cargando = false;
+      _ultimaComprobacion = DateTime.now();
       if (estado != null) _wifiOnly = estado.wifiOnly;
     });
+    // 1.44 (H-21): al ENTRAR con una pasada viva (la
+    // descarga sigue en el gestor de sesión aunque se
+    // saliera de la pantalla), el sondeo arranca desde
+    // la entrada: hasta la 1.43 solo nacía en
+    // _descargar/_aplicar y la pantalla quedaba
+    // congelada en la foto de entrada.
+    final fase = estado?.fase;
+    if (fase == FaseDescarga.descargando ||
+        fase == FaseDescarga.aplicando) {
+      _sondeo?.cancel();
+      _sondeo = Timer.periodic(const Duration(milliseconds: 700),
+          (_) => unawaited(_refrescarSuave()));
+    }
     _evaluarLigera();
   }
 
   Future<void> _descargar({bool forzarCompleta = false}) async {
-    setState(() => _trabajando = true);
+    setState(() {
+      _trabajando = true;
+      _errorAccion = null;
+      _detalleAccion = null;
+    });
     _sondeo?.cancel();
     _sondeo = Timer.periodic(const Duration(milliseconds: 700),
         (_) => unawaited(_refrescarSuave()));
@@ -170,6 +215,16 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           wifiOnly: _wifiOnly, forzarCompleta: forzarCompleta);
       if (!mounted) return;
       setState(() => _estado = estado);
+    } catch (e) {
+      // 1.44 (H-21): la acción ya no muere en silencio:
+      // error en llano en la pantalla y detalle al pie.
+      if (!mounted) return;
+      setState(() {
+        _errorAccion = 'La descarga no se pudo completar. '
+            'Revisa la conexión y toca «Reintentar»: sigue '
+            'desde donde iba.';
+        _detalleAccion = e.toString();
+      });
     } finally {
       _sondeo?.cancel();
       if (mounted) {
@@ -187,7 +242,11 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// puente por el getter del controlador; el sondeo lo
   /// repinta.
   Future<void> _aplicar() async {
-    setState(() => _trabajando = true);
+    setState(() {
+      _trabajando = true;
+      _errorAccion = null;
+      _detalleAccion = null;
+    });
     _sondeo?.cancel();
     _sondeo = Timer.periodic(const Duration(milliseconds: 700),
         (_) => unawaited(_refrescarSuave()));
@@ -195,6 +254,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       final estado = await _c.aplicarParche();
       if (!mounted) return;
       setState(() => _estado = estado);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorAccion = 'La preparación no se pudo '
+            'completar. Toca «Preparar la actualización» '
+            'para intentarlo de nuevo.';
+        _detalleAccion = e.toString();
+      });
     } finally {
       _sondeo?.cancel();
       if (mounted) setState(() => _trabajando = false);
@@ -213,11 +280,49 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   }
 
   Future<void> _instalar() async {
-    final r = await _c.instalar();
+    // 1.44 (§F): guarda síncrona y etapa visible desde
+    // el primer instante — el botón deja de estar mudo
+    // y tocable mientras corren el chequeo remoto y la
+    // huella del APK (GES-02 vive aquí también).
+    if (_instalando) return;
+    setState(() {
+      _instalando = true;
+      _etapaInstalar = 'Comprobando la actualización…';
+    });
+    ResultadoInstalacion r;
+    try {
+      r = await _c.instalar();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _instalando = false;
+        _etapaInstalar = null;
+        _detalleAccion = e.toString();
+      });
+      _snack('No se pudo comprobar la actualización. '
+          'Revisa la conexión e inténtalo de nuevo.');
+      return;
+    }
     if (!mounted) return;
+    setState(() {
+      _instalando = false;
+      _etapaInstalar = null;
+    });
     switch (r) {
       case ResultadoInstalacion.instaladorAbierto:
         _snack('Sigue los pasos del instalador para terminar.');
+      case ResultadoInstalacion.sinConfirmar:
+        // §G: el instalador nunca se intentó abrir: no
+        // se pudo comprobar que la release sigue viva.
+        _snack('No se pudo comprobar con el servidor que '
+            'esta actualización sigue vigente. Revisa la '
+            'conexión y toca «Instalar» de nuevo: lo '
+            'descargado se conserva.');
+      case ResultadoInstalacion.corrupta:
+        _snack('El archivo descargado ya no coincide con '
+            'el publicado y se descartó. Descarga la '
+            'actualización de nuevo.');
+        unawaited(_refrescar());
       case ResultadoInstalacion.sinPermiso:
         await showDialog<void>(
           context: context,
@@ -339,15 +444,64 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   }
 
   Widget _sinOferta() {
+    final comprobacion = _ultimaComprobacion;
+    String dos(int n) => n.toString().padLeft(2, '0');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 1.44 (enlace permanente): el estado sin oferta
+        // dice «Estás al día» con la versión instalada,
+        // la última comprobación y el botón de buscar —
+        // hasta la 1.43 era un texto sin datos ni acción.
+        Row(children: [
+          Icon(Icons.verified_rounded,
+              color: AppColores.textoSecundario(context)),
+          const SizedBox(width: AppEspacio.sm),
+          Text(
+            'Estás al día',
+            style: AppTexto.subtitulo
+                .copyWith(color: AppColores.texto(context)),
+          ),
+        ]),
+        const SizedBox(height: AppEspacio.sm),
         Text(
-          'No hay ninguna actualización ofrecida ahora mismo. '
+          'Versión instalada: '
+          '${_versionInstalada ?? '…'}'
+          '${comprobacion == null ? '' : ' · Última comprobación: '
+              '${dos(comprobacion.hour)}:${dos(comprobacion.minute)}'}',
+          style: AppTexto.cuerpo
+              .copyWith(color: AppColores.textoSecundario(context)),
+        ),
+        const SizedBox(height: AppEspacio.sm),
+        Text(
           'Cuando se publique una versión nueva de Gestión, '
           'aparecerá aquí y en la pantalla principal.',
           style: AppTexto.cuerpo
               .copyWith(color: AppColores.textoSecundario(context)),
+        ),
+        const SizedBox(height: AppEspacio.lg),
+        OutlinedButton.icon(
+          onPressed: _buscando
+              ? null
+              : () async {
+                  setState(() => _buscando = true);
+                  try {
+                    await _refrescar();
+                  } finally {
+                    if (mounted) {
+                      setState(() => _buscando = false);
+                    }
+                  }
+                },
+          icon: _buscando
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh_rounded),
+          label: Text(
+              _buscando ? 'Buscando…' : 'Buscar actualizaciones'),
         ),
         const SizedBox(height: AppEspacio.lg),
         _notaRespaldoZip(),
@@ -373,21 +527,42 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       // en la misma línea; sin ella, el texto de siempre.
       if (_ligera == true && oferta.parche != null)
         Text(
-          'Actualización ligera: ${mbActualizacion(oferta.parche!.tamanoBytes)} MB '
-          '(la completa serían ${mbActualizacion(total)} MB; te ahorras '
-          '${mbActualizacion(total - oferta.parche!.tamanoBytes)} MB). Solo se '
+          'Actualización ligera: ${textoTamanoActualizacion(oferta.parche!.tamanoBytes)} '
+          '(la completa serían ${textoTamanoActualizacion(total)}; te ahorras '
+          '${textoTamanoActualizacion(total - oferta.parche!.tamanoBytes)}). Solo se '
           'descarga el cambio y se prepara dentro del teléfono.',
           style: AppTexto.cuerpo
               .copyWith(color: AppColores.textoSecundario(context)),
         )
       else
         Text(
-          'Tamaño: ${mbActualizacion(total)} MB. La descarga se guarda en el '
+          'Tamaño: ${textoTamanoActualizacion(total)}. La descarga se guarda en el '
           'teléfono: si se corta, sigue desde donde iba.',
           style: AppTexto.cuerpo
               .copyWith(color: AppColores.textoSecundario(context)),
         ),
       const SizedBox(height: AppEspacio.lg),
+      // 1.44 (§D): las novedades de ESTA versión, ANTES
+      // de descargar, desde el campo `notes` que el
+      // servidor publica con la release — la misma
+      // fuente que alimentará el «Qué hay de nuevo»
+      // tras actualizar. Hasta la 1.43 la pantalla las
+      // excluía por diseño y el tamaño era lo único que
+      // se sabía de la versión antes de bajarla.
+      if ((oferta.notes ?? '').trim().isNotEmpty) ...[
+        Text(
+          'Novedades de esta versión',
+          style: AppTexto.subtitulo
+              .copyWith(color: AppColores.texto(context)),
+        ),
+        const SizedBox(height: AppEspacio.sm),
+        Text(
+          oferta.notes!.trim(),
+          style: AppTexto.cuerpo
+              .copyWith(color: AppColores.textoSecundario(context)),
+        ),
+        const SizedBox(height: AppEspacio.lg),
+      ],
     ];
 
     // P3 (corrección del actualizador): mientras se
@@ -424,6 +599,18 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       ]);
     }
 
+    // 1.44 (H-21): el error de la última acción, en
+    // llano y visible en cualquier fase (el detalle
+    // técnico va al pie, plegado).
+    if (_errorAccion != null) {
+      hijos.addAll([
+        Text(_errorAccion!,
+            style: AppTexto.cuerpo
+                .copyWith(color: AppColores.errorTexto(context))),
+        const SizedBox(height: AppEspacio.md),
+      ]);
+    }
+
     switch (fase) {
       case FaseDescarga.ofrecida:
       case FaseDescarga.pausada:
@@ -436,7 +623,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             Text(
               'La actualización ligera no funcionó en este '
               'teléfono. La versión completa es de '
-              '${mbActualizacion(total)} MB. ¿Descargarla ahora con '
+              '${textoTamanoActualizacion(total)}. ¿Descargarla ahora con '
               'tus datos?',
               style: AppTexto.cuerpo
                   .copyWith(color: AppColores.texto(context)),
@@ -469,9 +656,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           break;
         }
         hijos.addAll([
+          // 1.44 (H-21): la pausa pinta los contadores
+          // de SU vía — con la ligera pausada, hasta la
+          // 1.43 se pintaban los de la completa (0 de
+          // 107 MB con el parche a medias en disco).
           if (fase == FaseDescarga.pausada)
-            Text('Descarga en pausa: ${mbActualizacion(descargados)} de '
-                '${mbActualizacion(total)} MB.'),
+            Text('Descarga en pausa: '
+                '${textoTamanoActualizacion(estado?.via == ViaDescarga.parche ? (estado?.parcheDownloadedBytes ?? 0) : descargados)} de '
+                '${textoTamanoActualizacion(estado?.via == ViaDescarga.parche ? (estado?.parcheSizeBytes ?? oferta.parche?.tamanoBytes ?? 0) : total)}.'),
           if (estado?.ultimoError == MarcaCaida.wifi)
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -500,7 +692,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
               onPressed: _trabajando ? null : () => _descargar(),
               icon: const Icon(Icons.download_rounded),
               label: Text('Descargar actualización ligera '
-                  '(${mbActualizacion(oferta.parche!.tamanoBytes)} MB)'),
+                  '(${textoTamanoActualizacion(oferta.parche!.tamanoBytes)})'),
             ),
             const SizedBox(height: AppEspacio.xs),
             Text(
@@ -516,7 +708,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                   ? null
                   : () => _descargar(forzarCompleta: true),
               child: Text(
-                  'Descargar la completa (${mbActualizacion(total)} MB)'),
+                  'Descargar la completa (${textoTamanoActualizacion(total)})'),
             ),
           ] else
             FilledButton.icon(
@@ -555,8 +747,8 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           LinearProgressIndicator(
               value: totalVia > 0 ? bajados / totalVia : null),
           const SizedBox(height: AppEspacio.sm),
-          Text('${mbActualizacion(bajados)} de '
-              '${mbActualizacion(totalVia)} MB'),
+          Text('${textoTamanoActualizacion(bajados)} de '
+              '${textoTamanoActualizacion(totalVia)}'),
           const SizedBox(height: AppEspacio.md),
           OutlinedButton.icon(
             onPressed: () => _c.pausar(),
@@ -640,10 +832,30 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           ),
           const SizedBox(height: AppEspacio.md),
           FilledButton.icon(
-            onPressed: _instalar,
+            onPressed: _instalando ? null : _instalar,
             icon: const Icon(Icons.system_update_rounded),
             label: const Text('Instalar'),
           ),
+          // §F: la etapa del toque, en palabras, desde el
+          // primer instante (comprobación + huella).
+          if (_instalando) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Row(children: [
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                child: Text(
+                  _etapaInstalar ?? 'Comprobando la actualización…',
+                  style: AppTexto.cuerpo.copyWith(
+                      color: AppColores.textoSecundario(context)),
+                ),
+              ),
+            ]),
+          ],
         ]);
       case FaseDescarga.error:
         hijos.addAll([
@@ -673,9 +885,50 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       _comoFunciona(),
       const SizedBox(height: AppEspacio.md),
       _notaRespaldoZip(),
+      // 1.44 (H-21): el pie técnico, plegado — lo que el
+      // soporte necesita (fase, error crudo, sello de
+      // frescura) sin ocupar la pantalla.
+      if (estado != null) ...[
+        const SizedBox(height: AppEspacio.md),
+        _pieTecnico(estado),
+      ],
     ]);
     return Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: hijos);
+  }
+
+  /// El detalle técnico de la actualización, plegado:
+  /// fase, último error en crudo, detalle de la última
+  /// acción de la pantalla y cuándo se escribió el
+  /// estado por última vez (con H-08, el sello es el de
+  /// la ÚLTIMA escritura, no el de la primera).
+  Widget _pieTecnico(EstadoDescarga estado) {
+    final lineas = <String>[
+      'Fase: ${estado.fase.name}',
+      if (estado.ultimoError != null)
+        'Último error: ${estado.ultimoError}',
+      if (_detalleAccion != null) 'Detalle: $_detalleAccion',
+      'Release: ${estado.releaseId} · versión ${estado.versionCode}',
+      'Descargado: ${estado.downloadedBytes} de '
+          '${estado.sizeBytes} bytes'
+          '${estado.via == ViaDescarga.parche ? ' · parche: ${estado.parcheDownloadedBytes} de ${estado.parcheSizeBytes} bytes' : ''}',
+      if (estado.actualizadoEn != null)
+        'Estado guardado: ${estado.actualizadoEn!.toLocal()}',
+    ];
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: const Text('Detalle técnico'),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SelectableText(
+            lineas.join('\n'),
+            style: AppTexto.metadato
+                .copyWith(color: AppColores.textoSecundario(context)),
+          ),
+        ),
+      ],
+    );
   }
 
   /// «Cómo funciona», plegado: la explicación corta del

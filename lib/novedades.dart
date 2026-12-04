@@ -900,10 +900,30 @@ Future<bool> mostrarNovedadesSiHay(BuildContext context) async {
           .where((n) => compararVersiones(n.version, vista) > 0)
           .toList();
   if (nuevas.isEmpty) {
-    // Nada que mostrar: se marca igual (no hay nada que
-    // perder) y no se reintenta en cada arranque.
+    // 1.44 (§D): la lista compilada no trae la
+    // instalada — el «Qué hay de nuevo» se alimenta de
+    // las notas que el SERVIDOR publicó con la release
+    // y que el actualizador guardó al dejarla lista:
+    // la misma fuente que la pantalla de actualización
+    // enseñó ANTES de descargar.
+    final delServidor = await perfil.getNotasRelease(instalada);
+    final cambios = (delServidor ?? '')
+        .split('\n')
+        .map((l) =>
+            l.trim().replaceFirst(RegExp(r'^[•\-]\s*'), ''))
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (cambios.isEmpty) {
+      // Nada que mostrar: se marca igual (no hay nada
+      // que perder) y no se reintenta en cada arranque.
+      await perfil.setUltimaVersionVista(instalada);
+      return false;
+    }
+    if (!context.mounted) return false;
+    await mostrarVitrinaNovedades(
+        context, [Novedad(instalada, cambios)]);
     await perfil.setUltimaVersionVista(instalada);
-    return false;
+    return true;
   }
   // 1.28 (M5-A9/R3M5-H07): sin contexto montado NO se
   // marca: la oferta se repite en el próximo arranque.

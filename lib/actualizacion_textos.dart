@@ -22,6 +22,23 @@ import 'version_aviso.dart';
 String mbActualizacion(int bytes) =>
     (bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',');
 
+/// 1.44 (H-21): EL formateador de tamaños del
+/// actualizador por MAGNITUD — «512 B», «6,7 KB»,
+/// «106,8 MB» — porte del de Clientes 1.3 (corrección
+/// B1-08). El formato solo-MB pintaba un parche de
+/// 7.700 B como «0,0 MB». Los KB van en miles y los MB
+/// en binario, como siempre se pintaron los APK. Toda
+/// superficie que pinte un tamaño usa ESTE; el solo-MB
+/// queda para contextos donde la magnitud ya se sabe
+/// que es MB.
+String textoTamanoActualizacion(int bytes) {
+  if (bytes < 1000) return '$bytes B';
+  if (bytes < 1024 * 1024) {
+    return '${(bytes / 1000).toStringAsFixed(1).replaceAll('.', ',')} KB';
+  }
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
+}
+
 /// EL predicado (§2.2): ¿la vía ligera está disponible
 /// para ESTA instalación con ESTA oferta y ESTE estado
 /// local? Exige bloque válido, origen == versionCode

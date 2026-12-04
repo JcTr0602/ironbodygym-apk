@@ -239,7 +239,10 @@ void main() {
         puente: puente,
       );
       final r = await c.instalar();
-      expect(r, ResultadoInstalacion.error);
+      // 1.44 (§G): el resultado es sinConfirmar, no el
+      // error genérico — el instalador nunca se intentó
+      // abrir y la pantalla lo dice tal cual.
+      expect(r, ResultadoInstalacion.sinConfirmar);
       expect(puente.instalaciones, 0,
           reason: 'sin confirmación viva no se abre el instalador');
       expect(await a.definitivo.exists(), isTrue,

@@ -380,8 +380,14 @@ class AlmacenActualizacion {
   /// temporal huérfano, que la próxima escritura pisa).
   Future<void> guardarEstado(EstadoDescarga estado) async {
     await asegurar();
-    final conSello = estado.copyWith(
-        actualizadoEn: estado.actualizadoEn ?? DateTime.now().toUtc());
+    // 1.44 (H-08): el sello se renueva en CADA escritura.
+    // Hasta la 1.43 era `??`: tras la primera escritura el
+    // campo ya nunca era null y copyWith lo arrastraba —
+    // `actualizado_en` en disco jamás reflejaba la última
+    // actualización y la frescura que lee la pantalla
+    // (§D) mentía con la fecha de la PRIMERA pasada.
+    final conSello =
+        estado.copyWith(actualizadoEn: DateTime.now().toUtc());
     await _estadoTmp.writeAsString(jsonEncode(conSello.toJson()),
         flush: true);
     await _estadoTmp.rename(_estadoFile.path);

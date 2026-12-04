@@ -190,7 +190,9 @@ void main() {
     // viene de la re-verificación (P-36), no de la puerta.
     fuente.remoto = EstadoReleaseRemoto.activa;
     final r = await c.instalar();
-    expect(r, ResultadoInstalacion.error);
+    // 1.44 (§G): la re-verificación fallida es
+    // `corrupta`, no el error genérico del instalador.
+    expect(r, ResultadoInstalacion.corrupta);
     expect(puente.instaladas, isEmpty,
         reason: 'un APK que ya no es el verificado no '
             'llega al instalador');

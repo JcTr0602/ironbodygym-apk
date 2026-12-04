@@ -26,6 +26,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actualizacion_app.dart';
 import 'actualizador_descarga.dart';
@@ -48,6 +49,21 @@ enum ResultadoInstalacion {
   sinPermiso,
   noLista,
   error,
+
+  /// 1.44 (§G): el estado vivo de la release NO se pudo
+  /// confirmar (sin conexión o sin respuesta) y la
+  /// puerta fail-closed no dejó ni intentar abrir el
+  /// instalador. Hasta la 1.43 esto volvía como `error`
+  /// y la pantalla decía «No se pudo abrir el
+  /// instalador», falso en ambos casos: el instalador
+  /// nunca se abrió porque no se pudo COMPROBAR.
+  sinConfirmar,
+
+  /// 1.44 (§G): el APK en disco ya no es el verificado
+  /// (la re-verificación P-36 al instalar no casó): se
+  /// descartó y hay que descargar de nuevo. Tampoco es
+  /// un «no se pudo abrir el instalador».
+  corrupta,
 }
 
 /// Marcadores persistidos en `ultimo_error` cuando la
@@ -430,10 +446,35 @@ class ActualizadorControlador {
     final run = ++_runContador;
     _runActivo = run;
     try {
-      return await _descargarOReanudar(wifiOnly: wifiOnly,
-          forzarCompleta: forzarCompleta);
+      final estado = await _descargarOReanudar(
+          wifiOnly: wifiOnly, forzarCompleta: forzarCompleta);
+      await _guardarNotasSiLista(estado);
+      return estado;
     } finally {
       if (_runActivo == run) _runActivo = null;
+    }
+  }
+
+  /// 1.44 (§D): cuando una pasada deja la release en
+  /// `lista`, las notas que el servidor publicó con
+  /// ella (`app_releases.notes` — las mismas que la
+  /// pantalla enseñó ANTES de descargar) quedan
+  /// guardadas por nombre de versión: son la fuente
+  /// del «Qué hay de nuevo» tras actualizar si la
+  /// lista compilada de novedades no trae la versión.
+  /// La clave la lee PerfilService.getNotasRelease.
+  Future<void> _guardarNotasSiLista(EstadoDescarga? estado) async {
+    if (estado == null || estado.fase != FaseDescarga.lista) return;
+    final oferta = _oferta;
+    final notas = (oferta?.notes ?? '').trim();
+    final version = oferta?.version;
+    if (oferta == null || notas.isEmpty || version == null) return;
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('notas_release_$version', notas);
+    } catch (_) {
+      // Sin notas guardadas, el «Qué hay de nuevo»
+      // cae a la lista compilada de siempre.
     }
   }
 
@@ -717,7 +758,9 @@ class ActualizadorControlador {
     _runActivo = run;
     _cancelacionAplicacionPedida = false;
     try {
-      return await _aplicarParche();
+      final estado = await _aplicarParche();
+      await _guardarNotasSiLista(estado);
+      return estado;
     } finally {
       if (_runActivo == run) _runActivo = null;
       progresoAplicacionEnCurso = null;
@@ -1112,7 +1155,51 @@ class ActualizadorControlador {
   /// verificada, con las guardas del diseño (re-chequeo
   /// remoto y re-verificación barata del definitivo).
   /// SIN guarda de entreno (adaptación 3 de la espec).
+  /// 1.44 (§F): el vuelo único de instalar() y la caché
+  /// del estado remoto (TTL 2 min): dos toques en
+  /// «Instalar» no corren dos instalaciones, y un toque
+  /// repetido no repite el viaje de red ni la huella
+  /// completa si el estado se confirmó hace nada.
+  bool _instalando = false;
+  ({String releaseId, EstadoReleaseRemoto estado, DateTime en})?
+      _remotoCache;
+
+  Future<EstadoReleaseRemoto> _estadoRemotoParaInstalar(
+      String releaseId) async {
+    final cache = _remotoCache;
+    if (cache != null &&
+        cache.releaseId == releaseId &&
+        DateTime.now().difference(cache.en) <
+            const Duration(minutes: 2)) {
+      return cache.estado;
+    }
+    // El chequeo al tocar va con timeout de 6 s: una
+    // red muda no deja el toque colgado (el desenlace
+    // es `desconocido` → fail-closed, como sin red).
+    final remoto = await fuente
+        .estadoRemoto(releaseId)
+        .timeout(const Duration(seconds: 6),
+            onTimeout: () => EstadoReleaseRemoto.desconocido);
+    _remotoCache =
+        (releaseId: releaseId, estado: remoto, en: DateTime.now());
+    return remoto;
+  }
+
   Future<ResultadoInstalacion> instalar() async {
+    // §F: check-and-set SÍNCRONO antes del primer
+    // await — el segundo toque devuelve noLista sin
+    // tocar red ni disco (la pantalla además pinta la
+    // etapa desde el primer instante).
+    if (_instalando) return ResultadoInstalacion.noLista;
+    _instalando = true;
+    try {
+      return await _instalar();
+    } finally {
+      _instalando = false;
+    }
+  }
+
+  Future<ResultadoInstalacion> _instalar() async {
     final oferta = _oferta ?? await fuente.ofertaVigente();
     if (oferta == null) return ResultadoInstalacion.noLista;
     _oferta = oferta;
@@ -1124,7 +1211,7 @@ class ActualizadorControlador {
     // Re-chequeo del estado remoto ANTES de instalar:
     // una release revocada — o aún en borrador (Yunque
     // 1.0, E-4) — no se instala ni verificada.
-    final remoto = await fuente.estadoRemoto(oferta.releaseId);
+    final remoto = await _estadoRemotoParaInstalar(oferta.releaseId);
     if (remoto == EstadoReleaseRemoto.revocada ||
         remoto == EstadoReleaseRemoto.borrador) {
       await almacen.descartar();
@@ -1138,8 +1225,11 @@ class ActualizadorControlador {
     // descargado y verificado se conserva y, si la
     // release sigue viva, el siguiente refresco lo
     // confirma y el «Instalar» pasa.
+    // 1.44 (§G): el resultado es `sinConfirmar`, no el
+    // `error` genérico — el instalador nunca se intentó
+    // abrir y la pantalla lo dice tal cual.
     if (remoto == EstadoReleaseRemoto.desconocido) {
-      return ResultadoInstalacion.error;
+      return ResultadoInstalacion.sinConfirmar;
     }
     // 1.1 · P-36 (ADJ-YUNQUE-6): re-verificación BARATA
     // del APK definitivo al abrir el instalador. La
@@ -1160,7 +1250,7 @@ class ActualizadorControlador {
         error: 'reverificacion_instalar',
       );
       await almacen.descartar();
-      return ResultadoInstalacion.error;
+      return ResultadoInstalacion.corrupta;
     }
     if (!await puente.puedeInstalarPaquetes()) {
       return ResultadoInstalacion.sinPermiso;

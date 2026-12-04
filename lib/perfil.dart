@@ -684,6 +684,14 @@ class PerfilService {
   Future<void> setUltimaVersionVista(String v) async =>
       (await _p).setString('ultima_version_vista', v);
 
+  /// 1.44 (§D): las notas que el servidor publicó con
+  /// la release de [version] (`app_releases.notes`), tal
+  /// como las guardó el actualizador al dejarla lista.
+  /// Son la fuente del «Qué hay de nuevo» cuando la
+  /// lista compilada no trae la versión instalada.
+  Future<String?> getNotasRelease(String version) async =>
+      (await _p).getString('notas_release_$version');
+
   /// VER-5: la última versión objetivo de Gestión cuya
   /// ventana de aviso ya se enseñó en este teléfono (la
   /// ventana sale una vez por objetivo; la banda de la
