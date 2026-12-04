@@ -39,6 +39,67 @@ final class PlanDestinoCliente extends PlanDestino {
   const PlanDestinoCliente(this.clienteId);
 }
 
+/// 1.44 (PLAN-MACROS, adenda mini ficha): los 4 macros
+/// ESTRUCTURADOS del plan — kcal y gramos de proteína,
+/// carbohidratos y grasas. Viven en columnas propias del
+/// servidor (sync_planes_nutricionales /
+/// sync_planes_invitados) y viajan como parámetros
+/// opcionales de las RPC de guardado: parámetro ausente
+/// (null) = el servidor CONSERVA el valor guardado, así
+/// una app vieja que guarda el plan nunca los borra. La
+/// app de Clientes los pinta en la mini ficha del Inicio;
+/// NUNCA se sacan parseando el texto del plan.
+class MacrosPlan {
+  final int? kcal;
+  final int? proteinaG;
+  final int? carbosG;
+  final int? grasasG;
+  const MacrosPlan(
+      {this.kcal, this.proteinaG, this.carbosG, this.grasasG});
+
+  factory MacrosPlan.desdeMapa(Map<String, dynamic> m) => MacrosPlan(
+        kcal: (m['kcal'] as num?)?.toInt(),
+        proteinaG: (m['proteina_g'] as num?)?.toInt(),
+        carbosG: (m['carbos_g'] as num?)?.toInt(),
+        grasasG: (m['grasas_g'] as num?)?.toInt(),
+      );
+
+  bool get vacio =>
+      kcal == null && proteinaG == null && carbosG == null && grasasG == null;
+
+  Map<String, dynamic> aParams() => {
+        'p_kcal': kcal,
+        'p_proteina_g': proteinaG,
+        'p_carbohidratos_g': carbosG,
+        'p_grasas_g': grasasG,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is MacrosPlan &&
+      other.kcal == kcal &&
+      other.proteinaG == proteinaG &&
+      other.carbosG == carbosG &&
+      other.grasasG == grasasG;
+
+  @override
+  int get hashCode => Object.hash(kcal, proteinaG, carbosG, grasasG);
+}
+
+/// Un campo de macro tecleado: vacío → null (sin dato);
+/// entero entre 0 y 20000 → el valor; cualquier otra cosa
+/// → FormatException con el nombre del campo, para que el
+/// guardado avise en llano en vez de mandar basura.
+int? parsearMacro(String texto, String campo) {
+  final t = texto.trim();
+  if (t.isEmpty) return null;
+  final v = int.tryParse(t);
+  if (v == null || v < 0 || v > 20000) {
+    throw FormatException('El campo $campo debe ser un número entero válido');
+  }
+  return v;
+}
+
 final class PlanDestinoInvitado extends PlanDestino {
   final String invitadoId;
   const PlanDestinoInvitado(this.invitadoId);
@@ -57,11 +118,14 @@ Map<String, dynamic> paramsGuardarPlanInvitado({
   required String invitadoId,
   required String objetivo,
   required String contenido,
+  MacrosPlan macros = const MacrosPlan(),
 }) =>
     {
       'p_invitado_id': invitadoId,
       'p_objetivo': objetivo.trim(),
       'p_detalle': {'contenido': contenido},
+      // PLAN-MACROS: null = conservar (ver MacrosPlan).
+      ...macros.aParams(),
     };
 
 /// 1.43 · PLAN-CIERRE: orquestación del guardado según el
@@ -130,11 +194,13 @@ final class CargaPlanInvitadoConPlan extends CargaPlanInvitado {
   final String contenido;
   final String? creadoPor;
   final DateTime? actualizadoEn;
+  final MacrosPlan macros;
   const CargaPlanInvitadoConPlan({
     required this.objetivo,
     required this.contenido,
     this.creadoPor,
     this.actualizadoEn,
+    this.macros = const MacrosPlan(),
   });
 }
 
@@ -154,6 +220,7 @@ CargaPlanInvitado interpretarObtenerPlanInvitado(dynamic res) {
     contenido: contenidoDesdeDetallePlan(m['detalle']),
     creadoPor: m['creado_por']?.toString(),
     actualizadoEn: ae != null ? DateTime.tryParse('$ae') : null,
+    macros: MacrosPlan.desdeMapa(m),
   );
 }
 
@@ -200,6 +267,38 @@ class _EditorPlanNutricionalState
   // de sync_planes_invitados / p_objetivo de la RPC gemela).
   final _ctrlObjetivo = TextEditingController();
   String _objetivoCargado = '';
+  // PLAN-MACROS: los 4 campos numéricos y su base cargada
+  // (para detectar cambios sin guardar).
+  final _ctrlKcal = TextEditingController();
+  final _ctrlProteina = TextEditingController();
+  final _ctrlCarbos = TextEditingController();
+  final _ctrlGrasas = TextEditingController();
+  MacrosPlan _macrosCargados = const MacrosPlan();
+
+  String _textoMacro(int? v) => v == null ? '' : '$v';
+
+  void _pintarMacros(MacrosPlan m) {
+    _ctrlKcal.text = _textoMacro(m.kcal);
+    _ctrlProteina.text = _textoMacro(m.proteinaG);
+    _ctrlCarbos.text = _textoMacro(m.carbosG);
+    _ctrlGrasas.text = _textoMacro(m.grasasG);
+    _macrosCargados = m;
+  }
+
+  /// Los macros tecleados, o null si alguno no es un
+  /// entero válido (el guardado avisa con el detalle).
+  MacrosPlan? _macrosTecleados() {
+    try {
+      return MacrosPlan(
+        kcal: parsearMacro(_ctrlKcal.text, 'kcal'),
+        proteinaG: parsearMacro(_ctrlProteina.text, 'proteína'),
+        carbosG: parsearMacro(_ctrlCarbos.text, 'carbohidratos'),
+        grasasG: parsearMacro(_ctrlGrasas.text, 'grasas'),
+      );
+    } on FormatException {
+      return null;
+    }
+  }
   bool _cargando = true;
   bool _guardando = false;
   // Yunque R3-M6-5: la carga del plan falló (o devolvió una
@@ -216,7 +315,8 @@ class _EditorPlanNutricionalState
       !_cargando &&
       !_falloCarga &&
       (_ctrl.text != _contenidoCargado ||
-          (widget.esInvitado && _ctrlObjetivo.text != _objetivoCargado));
+          (widget.esInvitado && _ctrlObjetivo.text != _objetivoCargado) ||
+          _macrosTecleados() != _macrosCargados);
   String? _actualizadoPor;
   String? _creadoPor;
   DateTime? _actualizadoEn;
@@ -238,6 +338,9 @@ class _EditorPlanNutricionalState
     super.initState();
     _ctrl.addListener(_alCambiarTexto);
     _ctrlObjetivo.addListener(_alCambiarTexto);
+    for (final c in [_ctrlKcal, _ctrlProteina, _ctrlCarbos, _ctrlGrasas]) {
+      c.addListener(_alCambiarTexto);
+    }
     _cargar();
   }
 
@@ -245,6 +348,10 @@ class _EditorPlanNutricionalState
   void dispose() {
     _ctrl.dispose();
     _ctrlObjetivo.dispose();
+    _ctrlKcal.dispose();
+    _ctrlProteina.dispose();
+    _ctrlCarbos.dispose();
+    _ctrlGrasas.dispose();
     super.dispose();
   }
 
@@ -294,19 +401,22 @@ class _EditorPlanNutricionalState
               _contenidoCargado = '';
               _ctrlObjetivo.text = '';
               _objetivoCargado = '';
+              _pintarMacros(const MacrosPlan());
               _cargando = false;
             });
           case CargaPlanInvitadoConPlan(
               :final objetivo,
               :final contenido,
               :final creadoPor,
-              :final actualizadoEn
+              :final actualizadoEn,
+              :final macros
             ):
             setState(() {
               _ctrl.text = contenido;
               _contenidoCargado = contenido;
               _ctrlObjetivo.text = objetivo;
               _objetivoCargado = objetivo;
+              _pintarMacros(macros);
               _creadoPor = creadoPor;
               _actualizadoEn = actualizadoEn;
               _cargando = false;
@@ -368,6 +478,7 @@ class _EditorPlanNutricionalState
         setState(() {
           _ctrl.text = contenido;
           _contenidoCargado = contenido;
+          _pintarMacros(MacrosPlan.desdeMapa(m));
           // (1.36 H-B4 136-961) la metadata se etiqueta con
           // el campo REAL: quien actualizó si el servidor lo
           // trae; si no, se dice «Creado por» (antes se
@@ -425,6 +536,16 @@ class _EditorPlanNutricionalState
       mostrarSnack(context, 'El objetivo del plan no puede estar vacío', significado: SignificadoChip.alerta);
       return;
     }
+    // PLAN-MACROS: un campo con texto que no sea un entero
+    // válido detiene el guardado con el aviso en llano
+    // (campo vacío = sin dato, válido).
+    final macros = _macrosTecleados();
+    if (macros == null) {
+      mostrarSnack(context,
+          'Revisa los macros: kcal, proteína, carbohidratos y grasas deben ser números enteros (o dejarse vacíos).',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     setState(() => _guardando = true);
     try {
       // 1.43 PLAN-CIERRE: la orquestación sellada decide la
@@ -445,6 +566,7 @@ class _EditorPlanNutricionalState
                     invitadoId: invitadoId,
                     objetivo: _ctrlObjetivo.text,
                     contenido: texto,
+                    macros: macros,
                   ))
               .timeout(const Duration(seconds: 12));
         },
@@ -453,6 +575,7 @@ class _EditorPlanNutricionalState
               .rpc('guardar_plan_nutricional', params: {
                 'p_cliente_id': clienteId,
                 'p_contenido': texto,
+                ...macros.aParams(),
               })
               // 1.24 Bloque 4: timeout de escritura (12 s).
               .timeout(const Duration(seconds: 12));
@@ -474,6 +597,7 @@ class _EditorPlanNutricionalState
         // pop de salida no debe pedir confirmación.
         _contenidoCargado = _ctrl.text;
         _objetivoCargado = _ctrlObjetivo.text;
+        _macrosCargados = macros;
         mostrarSnack(context, 'Plan guardado', significado: SignificadoChip.exito);
         Navigator.pop(context, true);
       }
@@ -535,6 +659,23 @@ class _EditorPlanNutricionalState
     if (mounted) {
       mostrarSnack(context, 'Plantilla personal guardada', significado: SignificadoChip.exito);
     }
+  }
+
+  /// PLAN-MACROS: un campo numérico de macro.
+  Widget _campoMacro(
+      TextEditingController ctrl, String etiqueta, bool editable) {
+    return TextField(
+      controller: ctrl,
+      readOnly: !editable,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(
+        labelText: etiqueta,
+        isDense: true,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadio.md),
+        ),
+      ),
+    );
   }
 
   /// A3: distintivo visible del modo invitado — nadie edita
@@ -748,6 +889,37 @@ class _EditorPlanNutricionalState
                   ),
                   const SizedBox(height: 8),
                 ],
+                // PLAN-MACROS: los 4 campos numéricos junto
+                // al objetivo — alimentan la mini ficha del
+                // plan en la app de Clientes. Vacíos = el
+                // plan queda sin macros y su tarjeta se ve
+                // como siempre; nunca se inventa una cifra.
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.lg),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                          child: _campoMacro(_ctrlKcal, 'Kcal',
+                              puedeEditar)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: _campoMacro(
+                              _ctrlProteina, 'Proteína (g)',
+                              puedeEditar)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: _campoMacro(
+                              _ctrlCarbos, 'Carbos (g)', puedeEditar)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: _campoMacro(
+                              _ctrlGrasas, 'Grasas (g)', puedeEditar)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
