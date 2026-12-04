@@ -16,6 +16,19 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.44.0', [
+    'La pantalla de Invitados se lee de un vistazo: qué es cada lista, filtros y orden en una sola fila con sus conteos honestos, y fuera el índice de letras del borde que quitaba ancho a las tarjetas',
+    'La ficha del invitado pone lo urgente primero: si hay un pago por revisar, va en su propio bloque arriba; convertir, visitas y Plus siguen en ese orden, y el historial ya no esconde el reporte entre los demás eventos',
+    'Los gastos se ven por mes, con su total: ahora un gasto se puede corregir o anular sin borrarlo (queda marcado y deja de contar en el acto), lleva categoría, si fue efectivo o transferencia y una nota; la pantalla avisa si falta registrar la renta o la recarga del mes, y el buscador encuentra cualquier gasto del historial',
+    'El reporte mensual del bot ahora desglosa los gastos por categoría: se ve en qué se fue el dinero, no solo el total',
+    'Un número de teléfono extranjero ya se puede guardar completo, con su código de país: el botón de WhatsApp funciona y los avisos automáticos le llegan como a cualquier cliente',
+    '«Actualizaciones» vive en el menú de la cuenta, a un toque: sin novedad, la pantalla dice tu versión y cuándo se comprobó por última vez, y hay botón para buscar en el momento',
+    'Las novedades de cada versión se leen ANTES de descargar, y el botón «Instalar» responde al instante diciendo en qué paso va, sin quedarse mudo',
+    'Regalar un mes —de cumpleaños o de cortesía— ahora enseña el resumen completo antes de confirmar: a quién, qué se le da y cómo queda su vencimiento, del actual al nuevo',
+    'El editor de planes nutricionales gana los campos de calorías, proteína, carbohidratos y grasas: quedan guardados como datos del plan, no escondidos en el texto',
+    'Varios botones que parecían no responder ya reaccionan al momento —subir registros, enviar el estado de cuenta, pedir relleno— y las acciones delicadas no se pueden disparar dos veces por un doble toque: deshacer un pago, congelar, pasar a la papelera, cerrar el mes o gestionar usuarios',
+    'Deshacer el mismo pago dos veces ya no aparece como un error de sincronización: el sistema reconoce que es el mismo y lo deja pasar',
+  ]),
   Novedad('1.43.0', [
     'Las actualizaciones de la app ya pueden bajar en versión ligera: solo lo que cambia, no la app entera; la completa sigue ahí como respaldo de siempre',
     'Al descargar una actualización, el avance se ve desde el primer momento y la pantalla dice en palabras en qué paso va —pidiendo el enlace, descargando, comprobando—; el botón Cancelar funciona también durante la descarga ligera, y lo ya bajado se guarda para seguir después',
