@@ -184,7 +184,11 @@ void main() {
     // EL CHIP: la vía que la banda promete desde ESTA
     // pantalla. Las visitas son locales: el chip no puede
     // depender de que la lista fresca haya cargado.
-    final chip = find.text('⭐ Candidato a cliente · Convertir');
+    // 1.44 (Invitados V3 §4.2): la conversión del candidato
+    // arranca desde el botón «Convertir en cliente» de la
+    // fila de acciones (el chip dejó de ser botón: la señal
+    // y la acción viven separadas).
+    final chip = find.text('Convertir en cliente');
     await jornadaEsperar(tester, chip);
     expect(chip, findsOneWidget,
         reason: 'sin conexión, el candidato de la lista '
@@ -242,7 +246,11 @@ void main() {
     await tester.tap(find.text('abrir'));
     await jornadaDrenar(tester);
     await jornadaEsperar(tester, find.text('Invitado Sin Cache'));
-    final chip = find.text('⭐ Candidato a cliente · Convertir');
+    // 1.44 (Invitados V3 §4.2): la conversión del candidato
+    // arranca desde el botón «Convertir en cliente» de la
+    // fila de acciones (el chip dejó de ser botón: la señal
+    // y la acción viven separadas).
+    final chip = find.text('Convertir en cliente');
     await jornadaEsperar(tester, chip);
     expect(chip, findsOneWidget);
     await toques.tap(tester, chip);

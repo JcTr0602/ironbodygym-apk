@@ -892,6 +892,119 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
   }
 
+  // ── 1.44 (Invitados V3 §4.2): acciones de la tarjeta ──
+
+  /// WhatsApp solo si el número es alcanzable por wa.me
+  /// (cubano de 8 o internacional completo, fase 1).
+  bool _whatsDe(InvitadoResumen inv) =>
+      normalizarTelefonoWaMe(inv.telefono).isNotEmpty;
+
+  /// Llamar solo si el número se puede marcar.
+  bool _llamarDe(InvitadoResumen inv) =>
+      uriLlamadaInvitado(inv.telefono) != null;
+
+  Future<void> _abrirDetalleInvitado(InvitadoResumen inv) async {
+    await Navigator.of(context).push(RutaIron(
+      builder: (_) => InvitadoDetalleScreen(invitadoId: inv.id),
+    ));
+    if (mounted) _cargar();
+  }
+
+  Future<void> _whatsappInvitado(InvitadoResumen inv) async {
+    final num = normalizarTelefonoWaMe(inv.telefono);
+    if (num.isEmpty) return;
+    try {
+      final ok = await launchUrl(Uri.parse('https://wa.me/$num'),
+          mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        mostrarSnack(context, 'No se pudo abrir WhatsApp.',
+            significado: SignificadoChip.error);
+      }
+    } catch (e) {
+      AppLog.error('invitados', 'whatsapp_lista_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo abrir WhatsApp.',
+            significado: SignificadoChip.error);
+      }
+    }
+  }
+
+  Future<void> _llamarInvitado(InvitadoResumen inv) async {
+    final uri = uriLlamadaInvitado(inv.telefono);
+    if (uri == null) return;
+    try {
+      final ok = await launchUrl(Uri.parse(uri),
+          mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        mostrarSnack(context, 'No se pudo abrir el marcador.',
+            significado: SignificadoChip.error);
+      }
+    } catch (e) {
+      AppLog.error('invitados', 'llamar_lista_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo abrir el marcador.',
+            significado: SignificadoChip.error);
+      }
+    }
+  }
+
+  /// LA acción principal de la tarjeta (una sola), con la
+  /// prioridad y el rol de la tabla §4.2: dueño+reporte →
+  /// «Revisar pago» lleno; conversión preparada → «Reanudar
+  /// inscripción» lleno; solicitud o candidato → «Convertir
+  /// en cliente» lleno (el candidato convierte en un toque
+  /// con el flujo de siempre; con solicitud se entra a la
+  /// ficha, donde la conversión la atiende); activo normal →
+  /// «Convertir» discreto. Con el número ya de un cliente,
+  /// la conversión se degrada a discreta (§4.3). Convertido
+  /// o vencido: sin acción de conversión.
+  Widget? _accionTarjeta(
+    InvitadoResumen inv, {
+    required bool esDueno,
+    required bool reporte,
+    required bool preparada,
+    required bool candidato,
+  }) {
+    if (inv.convertido || inv.caducado) return null;
+    if (esDueno && reporte) {
+      return FilledButton.icon(
+        icon: const Icon(Icons.star_rounded, size: 16),
+        label: Text('Revisar pago',
+            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        onPressed: () => _abrirDetalleInvitado(inv),
+      );
+    }
+    if (preparada) {
+      return FilledButton.icon(
+        icon: const Icon(Icons.play_arrow_rounded, size: 16),
+        label: Text('Reanudar inscripción',
+            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        onPressed: () => _abrirDetalleInvitado(inv),
+      );
+    }
+    if (inv.tieneSolicitudPendiente || candidato) {
+      if (inv.telefonoYaCliente) {
+        return OutlinedButton(
+          onPressed: () => _abrirDetalleInvitado(inv),
+          child: Text('Convertir en cliente',
+          maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        );
+      }
+      return FilledButton(
+        onPressed: candidato && !inv.tieneSolicitudPendiente
+            ? () => _convertirDesdeLista(inv)
+            : () => _abrirDetalleInvitado(inv),
+        child: Text('Convertir en cliente',
+          maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+      );
+    }
+    return OutlinedButton(
+      onPressed: () => _abrirDetalleInvitado(inv),
+      child: Text('Convertir',
+          maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+    );
+  }
+
   // 1.28 (M4-B2): invitado cuya conversión arrancó desde
   // la lista (guarda de un solo vuelo: el toque en el chip
   // no apila dos preparaciones).
@@ -1929,28 +2042,26 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       final estConv = inv.convertido
                           ? _estadoConvertidoLista(inv)
                           : null;
-                      // 1.42 (D5/F7/F19): plan de insignias de
-                      // la fila — máximo 2, prioridad fija y el
-                      // resto a la línea de metadatos (función
-                      // pura en bloque3.dart). Aquí entran la
-                      // marca de reporte por confirmar (F7) y
-                      // el aviso de teléfono también de cliente
-                      // (F19: el campo ya llegaba en la lista;
-                      // la fila no lo pintaba).
-                      final planFila = planInsigniasFilaInvitado(
-                        estado: inv.convertido
-                            ? '✓ Convertido'
+                      // 1.44 (Invitados V3 §4.1): plan de la
+                      // tarjeta — señal principal + UN
+                      // secundario según la tabla cerrada; el
+                      // resto, a metadatos (función pura en
+                      // bloque3.dart). La solicitud pendiente
+                      // y el aviso de teléfono de cliente NO
+                      // entran en el plan: son líneas propias
+                      // que se pintan siempre (§4.1/§4.3).
+                      final planFila = planTarjetaInvitadoV3(
+                        estadoEspecial: inv.convertido
+                            ? null
                             : inv.enConversion
                                 ? 'En conversión'
-                                : inv.plusActivo
-                                    ? '⭐ PLUS'
-                                    : inv.caducado
-                                        ? 'Caducado'
-                                        : inv.caducaPronto
-                                            ? 'Caduca en '
-                                                '${inv.diasRestantes} '
-                                                '${inv.diasRestantes == 1 ? 'día' : 'días'}'
-                                            : null,
+                                : inv.caducado
+                                    ? 'Caducado'
+                                    : inv.caducaPronto
+                                        ? 'Caduca en '
+                                            '${inv.diasRestantes} '
+                                            '${inv.diasRestantes == 1 ? 'día' : 'días'}'
+                                        : null,
                         reportePendiente:
                             _idsConReportePendiente.contains(inv.id),
                         conversionLocal: badge,
@@ -1968,19 +2079,17 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                                             .sincronizandoFicha
                                     ? 'Sincronizando ficha'
                                     : null,
-                        telefonoYaCliente: inv.telefonoYaCliente,
                         visitas: _visitasLista[inv.id] ?? 0,
+                        plusDiasRestantes:
+                            inv.plusActivo ? inv.plusDiasRestantes : null,
                       );
                       Color colorInsignia(InsigniaFilaInvitado ins) {
                         switch (ins.clave) {
                           case 'reporte':
                           case 'candidato':
+                          case 'plus':
                             return AppColores.doradoPlusDe(context);
                           case 'estado':
-                            if (inv.convertido) {
-                              return AppColores.exitoOscuro;
-                            }
-                            if (inv.plusActivo) return AppColores.doradoPlusDe(context);
                             if (inv.caducado) return AppColores.error;
                             if (inv.caducaPronto) {
                               return AppColores.alertaOscuro;
@@ -2053,8 +2162,23 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                           onChanged: (_) => alternar(),
                         )
                       else
-                        Icon(Icons.person_outline_rounded,
-                            color: AppColores.textoSecundario(context)),
+                        // 1.44 (V3 §4): avatar con la inicial
+                        // del nombre (la foto del invitado NO
+                        // viaja en la lista: el círculo es
+                        // tipográfico, sin hueco vacío).
+                        CircleAvatar(
+                          radius: 16,
+                          backgroundColor:
+                              AppColores.superficieElevada(context),
+                          child: Text(
+                            inv.nombre.trim().isEmpty
+                                ? '?'
+                                : inv.nombre.trim()[0].toUpperCase(),
+                            style: AppTexto.subtitulo.copyWith(
+                                color: AppColores.textoSecundario(
+                                    context)),
+                          ),
+                        ),
                       const SizedBox(width: AppEspacio.sm),
                       Expanded(
                         child: Text(inv.nombre,
@@ -2062,55 +2186,53 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
                       ),
+                      // La tarjeta entera abre la ficha; el
+                      // chevron lo dice (fuera de selección).
+                      if (!_modoSeleccion)
+                        Icon(Icons.chevron_right_rounded,
+                            color:
+                                AppColores.textoSecundario(context)),
                     ],
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '📱 ${inv.telefono} · registrado '
+                    '📱 ${inv.telefono} · Registrado '
                     '${inv.creadoEn != null ? hace(inv.creadoEn) : '—'}',
                     style: AppTexto.secundario,
                   ),
-                  const SizedBox(height: 4),
-                  // 1.42 (D5): máximo 2 insignias por fila; el
-                  // resto del plan baja a la línea de metadatos
-                  // bajo la envoltura, en el orden fijo de
-                  // planInsigniasFilaInvitado.
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final ins in planFila.insignias)
-                        // 1.28 (M4-B2) + 1.36 H-B3 (136-705): si
-                        // el candidato gana hueco de insignia,
-                        // su chip ES el botón de conversión (un
-                        // toque, con semántica de botón); si el
-                        // plan lo bajó a metadatos, allí queda
-                        // como texto y la conversión vive en la
-                        // ficha.
-                        if (ins.clave == 'candidato')
-                          Semantics(
-                            button: true,
-                            enabled: _convirtiendoId != inv.id,
-                            label: _convirtiendoId == inv.id
-                                ? 'Preparando conversión'
-                                : 'Convertir candidato a cliente',
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _convirtiendoId == inv.id
-                                  ? null
-                                  : () => _convertirDesdeLista(inv),
-                              child: _chip(
-                                  _convirtiendoId == inv.id
-                                      ? '⭐ Preparando conversión…'
-                                      : '⭐ Candidato a cliente · '
-                                          'Convertir',
-                                  AppColores.doradoPlusDe(context)),
-                            ),
-                          )
-                        else
+                  // 1.44 (V3 §4.1): la señal SUPERIOR de la
+                  // tarjeta — pidió inscribirse desde su app.
+                  // Se pinta siempre que exista, fuera de la
+                  // regla 1+1: es lo primero que el staff
+                  // debe ver de esta fila.
+                  if (inv.tieneSolicitudPendiente) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '📝 Pidió inscribirse desde su app'
+                      '${inv.solicitudDesde != null ? ' · ${hace(inv.solicitudDesde)}' : ''}',
+                      style: AppTexto.secundario.copyWith(
+                        color: AppColores.doradoPlusDe(context),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  // 1.44 (V3 §4.1): principal + UN secundario
+                  // del plan; el resto vive en metadatos.
+                  if (planFila.principal != null ||
+                      planFila.secundario != null) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final ins in [
+                          planFila.principal,
+                          planFila.secundario
+                        ].whereType<InsigniaFilaInvitado>())
                           _chip(ins.texto, colorInsignia(ins)),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                   if (planFila.metadatos.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
@@ -2169,6 +2291,95 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                  ],
+                  // 1.44 (V3 §4.3): el aviso de teléfono que
+                  // ya es de un cliente, en ámbar y como
+                  // línea propia (antes era una insignia más
+                  // que competía por los 2 huecos).
+                  if (inv.telefonoYaCliente && !inv.convertido) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '⚠ Este número ya es de un cliente',
+                      style: AppTexto.secundario.copyWith(
+                        color: AppColores.alertaOscuro,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  // 1.44 (V3 §4.2): la fila de acciones —
+                  // contacto a la izquierda (SOLO con número
+                  // válido: WhatsApp si wa.me lo acepta,
+                  // Llamar si se puede marcar) y UNA acción
+                  // principal a la derecha según la tabla de
+                  // prioridad y rol. En selección no hay
+                  // fila: manda la banda.
+                  if (!_modoSeleccion &&
+                      !inv.convertido &&
+                      (_whatsDe(inv) ||
+                          _llamarDe(inv) ||
+                          !inv.caducado)) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    Row(
+                      children: [
+                        // Contacto SOLO con icono (con su
+                        // nombre en el tooltip): con etiqueta
+                        // de texto, WhatsApp + Llamar + la
+                        // acción principal desbordan la
+                        // tarjeta a 360 dp (medido: 346 px).
+                        // La acción principal conserva su
+                        // etiqueta entera.
+                        if (_whatsDe(inv))
+                          Tooltip(
+                            message: 'WhatsApp',
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(40, 40),
+                                tapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => _whatsappInvitado(inv),
+                              child: const Icon(Icons.chat_rounded,
+                                  size: 18),
+                            ),
+                          ),
+                        if (_whatsDe(inv) && _llamarDe(inv))
+                          const SizedBox(width: AppEspacio.sm),
+                        if (_llamarDe(inv))
+                          Tooltip(
+                            message: 'Llamar',
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(40, 40),
+                                tapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => _llamarInvitado(inv),
+                              child: const Icon(Icons.call_rounded,
+                                  size: 18),
+                            ),
+                          ),
+                        const Spacer(),
+                        // La acción va en Flexible con
+                        // elipsis (precedente de la banda de
+                        // selección de la 1.39): a 360 dp la
+                        // fila completa no cabe con las
+                        // métricas anchas y la etiqueta se
+                        // recorta ANTES que desbordar.
+                        if (_accionTarjeta(inv,
+                                esDueno: AuthService().isOwner,
+                                reporte: _idsConReportePendiente
+                                    .contains(inv.id),
+                                preparada: _locales[inv.id]?.estado ==
+                                    EstadoConversion.preparada,
+                                candidato: esCandidatoInvitado(inv,
+                                    visitas: _visitasLista[inv.id] ?? 0,
+                                    umbral: _umbralLista))
+                            case final accion?)
+                          Flexible(child: accion),
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -3438,7 +3649,8 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               child: FilledButton.icon(
                 icon: const Icon(Icons.play_arrow_rounded,
                     size: 18),
-                label: const Text('Reanudar inscripción'),
+                label: Text('Reanudar inscripción',
+            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
                 onPressed: _actuando ? null : _reanudar,
               ),
             ),

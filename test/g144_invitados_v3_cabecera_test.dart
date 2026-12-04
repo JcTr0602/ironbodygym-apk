@@ -184,6 +184,47 @@ void main() {
     });
   });
 
+  group('plan de la tarjeta (V3 §4.1: principal + 1)', () {
+    test('reporte manda y el estado acompaña', () {
+      final p = planTarjetaInvitadoV3(
+          estadoEspecial: 'Caduca en 5 días', reportePendiente: true);
+      expect(p.principal?.texto, '⭐ Reporte por confirmar');
+      expect(p.secundario?.texto, 'Caduca en 5 días');
+    });
+
+    test('candidato: acompañan las visitas antes que el estado', () {
+      final p = planTarjetaInvitadoV3(
+          estadoEspecial: 'Caduca en 5 días',
+          candidato: true,
+          visitas: 4);
+      expect(p.principal?.texto, '⭐ Candidato a cliente');
+      expect(p.secundario?.texto, contains('4 visitas'));
+      expect(p.metadatos, isEmpty);
+    });
+
+    test('Plus a 3 días es la señal; a 7, no', () {
+      final p3 = planTarjetaInvitadoV3(plusDiasRestantes: 3);
+      expect(p3.principal?.texto, '⭐ PLUS · vence en 3 días');
+      final p7 = planTarjetaInvitadoV3(plusDiasRestantes: 7);
+      expect(p7.principal, isNull);
+    });
+
+    test('caducado con visitas: principal + visitas', () {
+      final p = planTarjetaInvitadoV3(
+          estadoEspecial: 'Caducado', visitas: 2);
+      expect(p.principal?.texto, 'Caducado');
+      expect(p.secundario?.texto, contains('2 visitas'));
+    });
+
+    test('la conversión local desplaza al candidato a metadatos',
+        () {
+      final p = planTarjetaInvitadoV3(
+          conversionLocal: 'Conversión en curso', candidato: true);
+      expect(p.principal?.texto, 'Conversión en curso');
+      expect(p.metadatos, contains('⭐ Candidato a cliente'));
+    });
+  });
+
   group('pantalla: cabecera V3', () {
     late HttpServer server;
 
@@ -285,6 +326,21 @@ void main() {
       expect(find.text('Más nuevos primero'), findsOneWidget);
       expect(find.text('Plus vence antes'), findsOneWidget);
       expect(find.text('Orden del servidor'), findsNothing);
+    });
+
+    testWidgets(
+        'la tarjeta: señal de solicitud arriba y acciones con WhatsApp',
+        (tester) async {
+      await montar(tester);
+      // Ana pidió inscribirse: la señal superior se pinta.
+      expect(find.textContaining('Pidió inscribirse desde su app'),
+          findsOneWidget);
+      // Contacto con número válido (iconos con tooltip) y
+      // la acción de la solicitud (llena) en la tarjeta.
+      expect(find.byIcon(Icons.chat_rounded), findsWidgets);
+      expect(find.byIcon(Icons.call_rounded), findsWidgets);
+      expect(find.text('Convertir en cliente'), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(

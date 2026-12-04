@@ -362,6 +362,99 @@ typedef InsigniaFilaInvitado = ({String clave, String texto});
   );
 }
 
+/// 1.44 (Invitados V3 §4.1): plan de señales de la tarjeta —
+/// señal principal + UN solo secundario según la tabla
+/// cerrada de la propuesta; lo demás baja a la línea de
+/// metadatos, en orden fijo. La solicitud pendiente NO
+/// entra en este plan: es la señal superior de la tarjeta y
+/// se pinta siempre, encima del estado (§4.1). El aviso
+/// «este número ya es de un cliente» tampoco: es línea
+/// ámbar propia (§4.3). [estadoEspecial] es el estado que
+/// no es «activo» pelado: 'Caducado', 'Caduca en N días' o
+/// 'En conversión'; null si no hay nada especial que decir.
+({InsigniaFilaInvitado? principal, InsigniaFilaInvitado? secundario, List<String> metadatos})
+    planTarjetaInvitadoV3({
+  String? estadoEspecial,
+  bool reportePendiente = false,
+  String? conversionLocal,
+  bool autoConvertido = false,
+  bool candidato = false,
+  String? estadoConvertido,
+  int visitas = 0,
+  int? plusDiasRestantes,
+}) {
+  InsigniaFilaInvitado? principal;
+  InsigniaFilaInvitado? secundario;
+  final usados = <String>{};
+  final chipEstado =
+      estadoEspecial == null ? null : (clave: 'estado', texto: estadoEspecial);
+  final chipVisitas = visitas > 0
+      ? (clave: 'visitas', texto: '👣 $visitas visitas (30 días)')
+      : null;
+  if (reportePendiente) {
+    // Fila 1: el reporte manda; el estado acompaña.
+    principal = (clave: 'reporte', texto: '⭐ Reporte por confirmar');
+    usados.add('reporte');
+    secundario = chipEstado;
+    if (chipEstado != null) usados.add('estado');
+  } else if (conversionLocal != null) {
+    // Fila 2: la conversión local manda; el estado solo si
+    // no es el «activo» pelado (ya filtrado por el llamador).
+    principal = (clave: 'conversion', texto: conversionLocal);
+    usados.add('conversion');
+    secundario = chipEstado;
+    if (chipEstado != null) usados.add('estado');
+  } else if (candidato) {
+    // Fila 3: candidato; acompañan las visitas o el estado.
+    principal = (clave: 'candidato', texto: '⭐ Candidato a cliente');
+    usados.add('candidato');
+    if (chipVisitas != null) {
+      secundario = chipVisitas;
+      usados.add('visitas');
+    } else {
+      secundario = chipEstado;
+      if (chipEstado != null) usados.add('estado');
+    }
+  } else if (plusDiasRestantes != null && plusDiasRestantes <= 3) {
+    // Fila 4: el Plus a 3 días o menos es la señal.
+    principal = (
+      clave: 'plus',
+      texto: '⭐ PLUS · vence en $plusDiasRestantes '
+          '${plusDiasRestantes == 1 ? 'día' : 'días'}',
+    );
+    usados.add('plus');
+    secundario = chipEstado;
+    if (chipEstado != null) usados.add('estado');
+  } else if (estadoEspecial == 'Caducado') {
+    // Fila 5: caducado; acompañan las visitas.
+    principal = chipEstado;
+    usados.add('estado');
+    secundario = chipVisitas;
+    if (chipVisitas != null) usados.add('visitas');
+  } else {
+    // Fila 6: el estado (si lo hay) y las visitas.
+    principal = chipEstado;
+    if (chipEstado != null) usados.add('estado');
+    secundario = chipVisitas;
+    if (chipVisitas != null) usados.add('visitas');
+  }
+  final resto = <InsigniaFilaInvitado>[
+    if (conversionLocal != null && !usados.contains('conversion'))
+      (clave: 'conversion', texto: conversionLocal),
+    if (autoConvertido) (clave: 'auto', texto: '🤖 Auto-convertido'),
+    if (candidato && !usados.contains('candidato'))
+      (clave: 'candidato', texto: '⭐ Candidato a cliente'),
+    if (estadoConvertido != null)
+      (clave: 'convertido', texto: estadoConvertido),
+    if (chipVisitas != null && !usados.contains('visitas')) chipVisitas,
+  ];
+  return (
+    principal: principal,
+    secundario: secundario,
+    metadatos: [for (final i in resto) i.texto],
+  );
+}
+
 /// 1.42 (D5): la ÚNICA plantilla de la línea Plus de la fila,
 /// en orden fijo: «Plus hasta el 31/12/2026 · origen: pago».
 /// Sin origen conocido, la plantilla cierra en la fecha.
