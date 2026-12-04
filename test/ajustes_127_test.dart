@@ -285,7 +285,10 @@ void main() {
     });
     expect(PermisosEntrenador().canRegistrarGastos, isTrue);
     await tester.pumpWidget(const MaterialApp(home: GastosScreen()));
-    await _esperarTexto(tester, 'Sin gastos registrados');
+    // 1.44 (G-02): la sección se ve por mes y su vacío
+    // dice «Sin gastos en este mes» (antes de la vista
+    // mensual: «Sin gastos registrados»).
+    await _esperarTexto(tester, 'Sin gastos en este mes');
     // Doble toque SIN frames intermedios: ambos
     // eventos llegan antes de que exista el diálogo;
     // sin las guardas (_operando en la sección y en
@@ -476,15 +479,18 @@ void main() {
   // segundo Navigator.pop no se la lleva por delante).
   testWidgets('Delta #2: doble «Guardar» en el diálogo '
       'de gasto entrega un solo resultado', (tester) async {
-    final resultados = <({String concepto, double monto})>[];
+    // 1.44 (G-01..G-09): el diálogo devuelve el record
+    // completo DatosGasto (fecha, categoría, método y
+    // nota además de concepto y monto); el test pide ese
+    // tipo, que es el contrato vivo del diálogo.
+    final resultados = <DatosGasto>[];
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Builder(
           builder: (ctx) => Center(
             child: ElevatedButton(
               onPressed: () async {
-                final r =
-                    await showDialog<({String concepto, double monto})>(
+                final r = await showDialog<DatosGasto>(
                   context: ctx,
                   builder: (_) => const DialogoAgregarGasto(),
                 );

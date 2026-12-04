@@ -537,7 +537,13 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
                 setState(() => _categoria = v ?? 'Otros'),
           ),
           const SizedBox(height: 8),
-          Row(
+          // Wrap y no Row: en ventanas estrechas los dos
+          // chips no caben en una línea («Transferencia» es
+          // largo) y la fila se desbordaba 20 px — cazado
+          // por ajustes_127 en la suite completa de la 1.44.
+          Wrap(
+            spacing: AppEspacio.sm,
+            runSpacing: AppEspacio.xs,
             children: [
               ChoiceChip(
                 label: const Text('Efectivo'),
@@ -545,7 +551,6 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
                 onSelected: (_) =>
                     setState(() => _metodo = 'efectivo'),
               ),
-              const SizedBox(width: AppEspacio.sm),
               ChoiceChip(
                 label: const Text('Transferencia'),
                 selected: _metodo == 'transferencia',
