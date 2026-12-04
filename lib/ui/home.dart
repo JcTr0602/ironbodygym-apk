@@ -3090,6 +3090,11 @@ class _HomeScreenState extends State<HomeScreen>
         _ir(const SaludSyncScreen());
       case 'ayuda':
         _ir(const AyudaScreen());
+      case 'actualizaciones':
+        // 1.44: la habitación del actualizador se abre
+        // haya o no oferta — sin oferta pinta «Estás al
+        // día» con la versión y el botón de buscar.
+        unawaited(abrirActualizarApp(context));
       case 'tema':
         unawaited(ThemeController.ciclo());
       case 'salir':

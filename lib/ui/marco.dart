@@ -262,6 +262,15 @@ class CabeceraMarco extends StatelessWidget {
         PopupMenuItem(
             value: 'ayuda',
             child: _filaMenu(ctx, Icons.help_outline_rounded, 'Ayuda')),
+        // 1.44: enlace PERMANENTE a la habitación del
+        // actualizador desde la cuenta — hasta la 1.43
+        // solo se llegaba por la banda de aviso o
+        // enterrada en Ajustes → «Acerca de», y sin
+        // oferta no había forma de comprobar a mano.
+        PopupMenuItem(
+            value: 'actualizaciones',
+            child: _filaMenu(ctx, Icons.system_update_rounded,
+                'Actualizaciones')),
         PopupMenuItem(
             value: 'tema',
             child: _filaMenu(
