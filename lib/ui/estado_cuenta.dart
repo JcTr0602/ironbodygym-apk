@@ -261,7 +261,11 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
                     BotonPrimario(
                       texto: 'Enviar por WhatsApp',
                       icono: Icons.chat_rounded,
-                      onPressed: _enviarWhatsapp,
+                      // 1.44 (GES-14 + R-1): por la variante
+                      // `accion:` — el botón es dueño de su
+                      // vuelo y pinta «Procesando…» mientras
+                      // WhatsApp abre, sin bandera local.
+                      accion: _enviarWhatsapp,
                     ),
                     const SizedBox(height: AppEspacio.sm),
                     BotonSecundario(

@@ -164,6 +164,14 @@ class _ConfirmacionOperacionScreenState
   // de la op FALLÓ — no se afirma subida ni se ofrece
   // deshacer: la pantalla lo dice tal cual.
   bool _sinComprobar = false;
+  // 1.44 (GES-10): vuelo único del Deshacer de esta
+  // pantalla y marca de «ya deshecho» — sin ellas, un
+  // doble toque corría dos pasadas: la primera borraba la
+  // op y la segunda, al no encontrar la fila, anunciaba
+  // «El cobro ya subió», que es falso (lo deshizo la
+  // primera).
+  bool _deshaciendo = false;
+  bool _deshecho = false;
 
   @override
   void initState() {
@@ -173,7 +181,7 @@ class _ConfirmacionOperacionScreenState
 
   Future<void> _verificarDeshacer() async {
     final estado = await _estadoOp();
-    if (!mounted) return;
+    if (!mounted || _deshecho) return;
     if (estado == 'desconocido') {
       // La lectura falló: ni «ya subió» ni deshacer.
       setState(() => _sinComprobar = true);
@@ -222,6 +230,16 @@ class _ConfirmacionOperacionScreenState
   }
 
   Future<void> _deshacer() async {
+    if (_deshaciendo || _deshecho) return;
+    _deshaciendo = true;
+    try {
+      await _deshacerFlujo();
+    } finally {
+      _deshaciendo = false;
+    }
+  }
+
+  Future<void> _deshacerFlujo() async {
     final uuid = widget.opUuid;
     if (uuid == null) return;
     final estado = await _estadoOp();
@@ -262,6 +280,7 @@ class _ConfirmacionOperacionScreenState
           significado: SignificadoChip.alerta);
       return;
     }
+    _deshecho = true;
     Navigator.of(context).pop('deshecho');
   }
 

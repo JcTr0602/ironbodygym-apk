@@ -877,7 +877,16 @@ class _ActividadScreenState extends State<ActividadScreen>
 
   /// 1.39 (G11-12): sincronización real para el botón
   /// «Sincronizar» del vacío: corre el motor y DESPUÉS relee.
+  // 1.44 (GES-13): la subida de la barra de pendientes
+  // tiene su propia señal — antes el botón «Subir ahora»
+  // solo se apagaba cuando _cargar ponía _cargando AL
+  // FINAL, así que durante la subida el toque parecía
+  // muerto y se podía tocar otra vez.
+  bool _subiendoAhora = false;
+
   Future<void> _sincronizar() async {
+    if (_subiendoAhora) return;
+    setState(() => _subiendoAhora = true);
     try {
       await SyncEngine.instance.run();
     } catch (e) {
@@ -889,6 +898,7 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
     }
     await _cargar();
+    if (mounted) setState(() => _subiendoAhora = false);
   }
 
   Future<void> _cargarDatos() async {
@@ -2962,8 +2972,21 @@ class _ActividadScreenState extends State<ActividadScreen>
               ),
             ),
             TextButton(
-              onPressed: _cargando ? null : _sincronizar,
-              child: const Text('Subir ahora'),
+              onPressed: _cargando || _subiendoAhora ? null : _sincronizar,
+              child: _subiendoAhora
+                  ? const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 8),
+                        Text('Subiendo…'),
+                      ],
+                    )
+                  : const Text('Subir ahora'),
             ),
           ],
         ),

@@ -182,6 +182,19 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
   }
 
   Future<void> _cerrarMes() async {
+    // 1.44 (GES-04): el cierre usa la MISMA guarda
+    // `_operando` que los pasos manuales — antes corría al
+    // margen y dos deslizamientos podían cerrar dos veces.
+    if (_operando) return;
+    setState(() => _operando = true);
+    try {
+      await _cerrarMesFlujo();
+    } finally {
+      if (mounted) setState(() => _operando = false);
+    }
+  }
+
+  Future<void> _cerrarMesFlujo() async {
     // 1.32 (O2F2, Pieza 4): el sello del mes se pone
     // DESLIZANDO, no con un toque (confirmarDeslizando);
     // la reevaluación de marcarMesCerrado no cambia.
@@ -317,7 +330,7 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
                   if (e.listo && e.cerradoEn == null) ...[
                     const SizedBox(height: AppEspacio.md),
                     FilledButton.icon(
-                      onPressed: _cerrarMes,
+                      onPressed: _operando ? null : _cerrarMes,
                       icon: const Icon(Icons.lock_rounded),
                       label: const Text('Marcar mes como cerrado'),
                     ),

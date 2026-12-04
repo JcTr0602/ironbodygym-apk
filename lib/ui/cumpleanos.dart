@@ -532,7 +532,17 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('🎁 Regalar mensualidad'),
-        content: Text('¿Regalar 1 mes a $nombre?\nVálido hasta $hastaFmt.'),
+        // 1.44 (regalo con resumen): la confirmación enseña
+        // el resumen COMPLETO — quién, qué y el vencimiento
+        // actual → nuevo. La versión anterior solo decía la
+        // fecha nueva: Jc regaló un mes sin querer probando
+        // la app (2026-12-03) porque nada le enseñó el
+        // efecto antes de subir.
+        content: Text('A $nombre le regalas 1 mes gratis por '
+            'su cumpleaños (30 días).\n\n'
+            'Su vencimiento pasa del '
+            '${pagadoHastaActual != null ? fmtFecha(pagadoHastaActual) : 'sin vencimiento vigente'} '
+            'al $hastaFmt.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),

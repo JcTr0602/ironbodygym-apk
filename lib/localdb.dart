@@ -4170,6 +4170,30 @@ class LocalDb {
       throw ArgumentError('Móvil inválido');
     }
     final d = await db;
+    // 1.44 (GES-11): dedup por ventana — la MISMA constancia
+    // (tarjeta + móvil + canal) dentro de 60 s es el doble
+    // toque, no un segundo envío: no se duplica la fila.
+    final recientes = await d.query('envios_transferencia',
+        columns: ['enviada_ts'],
+        where: 'tarjeta = ? AND movil = ? AND canal = ?',
+        whereArgs: [tarjeta, movilLimpio, canal],
+        orderBy: 'enviada_ts DESC',
+        limit: 1);
+    if (recientes.isNotEmpty) {
+      // Comparación en hora de pared de La Habana: el sello
+      // guardado trae el desplazamiento (-05:00) y
+      // ahoraHabana() es la pared sin zona; se parsea la
+      // parte ingenua del sello para comparar pared con
+      // pared en cualquier zona del teléfono.
+      final sello = '${recientes.first['enviada_ts']}';
+      final ingenua =
+          sello.length >= 19 ? sello.substring(0, 19) : sello;
+      final ultima = DateTime.tryParse(ingenua);
+      if (ultima != null &&
+          ahoraHabana().difference(ultima).inSeconds < 60) {
+        return;
+      }
+    }
     await d.insert('envios_transferencia', {
       'tarjeta': tarjeta,
       'movil': movilLimpio,

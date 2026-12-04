@@ -81,6 +81,21 @@ Map<String, dynamic> payloadCambiarFotoUsuario(
 class _UsuariosScreenState extends State<UsuariosScreen> {
   List<Map<String, dynamic>> _usuarios = [];
   bool _cargando = true;
+  // 1.44 (GES-12): bandera de pantalla para las acciones
+  // de usuarios — ninguna la tenía y un doble toque
+  // encolaba la misma orden de administración dos veces.
+  bool _actuando = false;
+
+  /// Envoltorio de vuelo único de las acciones (GES-12).
+  Future<void> _conGuardaUsuarios(Future<void> Function() flujo) async {
+    if (_actuando) return;
+    _actuando = true;
+    try {
+      await flujo();
+    } finally {
+      _actuando = false;
+    }
+  }
   // 1.25 T119 (F3-22): buscador (como el de Invitados) y marca
   // de frescura cuando el pull falla y la lista sale de la
   // caché: antes un fallo de red dejaba la lista vieja en
@@ -207,6 +222,12 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   }
 
   Future<void> _accion(
+          String username, String accion, String titulo,
+          {String? rol}) =>
+      _conGuardaUsuarios(
+          () => _accionFlujo(username, accion, titulo, rol: rol));
+
+  Future<void> _accionFlujo(
       String username, String accion, String titulo,
       {String? rol}) async {
     // 1.15 P2: guard de acción (no solo de botón): sin dueño,
@@ -357,7 +378,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   /// sin conexión NO aparenta estar subida: el aviso dice
   /// «encolada», no «actualizada», y no se invalida la caché
   /// ni se repinta el avatar hasta que el pull la confirme.
-  Future<void> _cambiarFoto(String username) async {
+  Future<void> _cambiarFoto(String username) =>
+      _conGuardaUsuarios(() => _cambiarFotoFlujo(username));
+
+  Future<void> _cambiarFotoFlujo(String username) async {
     // 1.15 P2: guard de acción.
     if (!puedeEjecutarAccionesUsuarios(AuthService().isOwner)) {
       if (!mounted) return;
@@ -394,7 +418,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   }
 
   /// v1.0.14: cambiar rol desde la lista.
-  Future<void> _cambiarRol(
+  Future<void> _cambiarRol(String username, String rolActual) =>
+      _conGuardaUsuarios(() => _cambiarRolFlujo(username, rolActual));
+
+  Future<void> _cambiarRolFlujo(
       String username, String rolActual) async {
     // 1.15 P2: guard de acción.
     if (!puedeEjecutarAccionesUsuarios(AuthService().isOwner)) {
@@ -422,7 +449,9 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     }
   }
 
-  Future<void> _crear() async {
+  Future<void> _crear() => _conGuardaUsuarios(_crearFlujo);
+
+  Future<void> _crearFlujo() async {
     // 1.15 P2: guard de acción.
     if (!puedeEjecutarAccionesUsuarios(AuthService().isOwner)) {
       if (!mounted) return;

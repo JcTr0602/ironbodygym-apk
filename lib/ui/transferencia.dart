@@ -204,7 +204,29 @@ class TarjetaDatosTransferir extends StatelessWidget {
     }
   }
 
+  /// 1.44 (GES-11): guarda de vuelo del envío — la tarjeta
+  /// es sin estado, así que la guarda vive en un estático
+  /// de la clase: un envío en curso (o terminado hace
+  /// menos de 3 s) bloquea el segundo toque, que abría
+  /// WhatsApp dos veces y duplicaba la constancia.
+  static DateTime? _envioEnCursoDesde;
+
   Future<void> _enviar(BuildContext context,
+      {required bool porWhatsapp}) async {
+    final desde = _envioEnCursoDesde;
+    if (desde != null &&
+        DateTime.now().difference(desde) < const Duration(seconds: 3)) {
+      return;
+    }
+    _envioEnCursoDesde = DateTime.now();
+    try {
+      await _enviarFlujo(context, porWhatsapp: porWhatsapp);
+    } finally {
+      _envioEnCursoDesde = null;
+    }
+  }
+
+  Future<void> _enviarFlujo(BuildContext context,
       {required bool porWhatsapp}) async {
     final wa = telefonoClienteWa.trim();
     if (wa.length != 10) {

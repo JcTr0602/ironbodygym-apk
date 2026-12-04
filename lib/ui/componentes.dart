@@ -75,7 +75,7 @@ class ComportamientoScrollSuave extends MaterialScrollBehavior {
 /// Botón primario: gradiente naranja con sombra sutil; gris y sin
 /// gradiente cuando está deshabilitado. Con [cargando] muestra un
 /// indicador y bloquea pulsaciones repetidas.
-class BotonPrimario extends StatelessWidget {
+class BotonPrimario extends StatefulWidget {
   final String texto;
   final VoidCallback? onPressed;
   final IconData? icono;
@@ -85,6 +85,13 @@ class BotonPrimario extends StatelessWidget {
   /// mientras la operación está en curso.
   final bool cargando;
 
+  /// 1.44 (R-1, auditoría de toques): acción ASÍNCRONA dueña
+  /// de su vuelo — si se pasa [accion], el botón se pone en
+  /// `cargando` él solo mientras corre y ningún segundo
+  /// toque entra; el llamador ya no necesita su bandera.
+  /// Tiene prioridad sobre [onPressed].
+  final Future<void> Function()? accion;
+
   const BotonPrimario({
     super.key,
     required this.texto,
@@ -92,10 +99,35 @@ class BotonPrimario extends StatelessWidget {
     this.icono,
     this.expandido = true,
     this.cargando = false,
+    this.accion,
   });
 
   @override
+  State<BotonPrimario> createState() => _BotonPrimarioState();
+}
+
+class _BotonPrimarioState extends State<BotonPrimario> {
+  bool _enCurso = false;
+
+  Future<void> _lanzar() async {
+    if (_enCurso) return;
+    setState(() => _enCurso = true);
+    try {
+      await widget.accion!();
+    } finally {
+      if (mounted) setState(() => _enCurso = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final texto = widget.texto;
+    final icono = widget.icono;
+    final expandido = widget.expandido;
+    final cargando = widget.cargando || _enCurso;
+    final onPressed = widget.accion != null
+        ? (cargando ? null : _lanzar)
+        : widget.onPressed;
     final activo = onPressed != null && !cargando;
     final radio = BorderRadius.circular(AppRadio.md);
     // Gradiente naranja + sombra cuando está activo; gris del tema
@@ -421,7 +453,7 @@ Future<void> refrescoGeneralIron(
 
 /// Botón secundario: contorno neutro, fondo transparente
 /// (cancelar, volver, acciones complementarias).
-class BotonSecundario extends StatelessWidget {
+class BotonSecundario extends StatefulWidget {
   final String texto;
   final VoidCallback? onPressed;
   final IconData? icono;
@@ -431,16 +463,42 @@ class BotonSecundario extends StatelessWidget {
   /// secundario no podía pintar carga.
   final bool cargando;
 
+  /// 1.44 (R-1): como en [BotonPrimario.accion] — el botón
+  /// es dueño de su vuelo mientras la acción corre.
+  final Future<void> Function()? accion;
+
   const BotonSecundario({
     super.key,
     required this.texto,
     this.onPressed,
     this.icono,
     this.cargando = false,
+    this.accion,
   });
 
   @override
+  State<BotonSecundario> createState() => _BotonSecundarioState();
+}
+
+class _BotonSecundarioState extends State<BotonSecundario> {
+  bool _enCurso = false;
+
+  Future<void> _lanzar() async {
+    if (_enCurso) return;
+    setState(() => _enCurso = true);
+    try {
+      await widget.accion!();
+    } finally {
+      if (mounted) setState(() => _enCurso = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final cargando = widget.cargando || _enCurso;
+    final onPressed = widget.accion != null
+        ? (cargando ? null : _lanzar)
+        : widget.onPressed;
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton(
@@ -451,7 +509,7 @@ class BotonSecundario extends StatelessWidget {
           minimumSize: const Size(64, 48),
         ),
         child: _ContenidoBoton(
-            texto: texto, icono: icono, cargando: cargando),
+            texto: widget.texto, icono: widget.icono, cargando: cargando),
       ),
     );
   }
@@ -507,11 +565,14 @@ class BotonCobroRapidoFila extends StatelessWidget {
 
 /// v1.2.4: acción destructiva (eliminar, anular, borrar). Rojo, para que
 /// nunca se confunda con la acción principal. Pedir confirmación antes.
-class BotonPeligro extends StatelessWidget {
+class BotonPeligro extends StatefulWidget {
   final String texto;
   final VoidCallback? onPressed;
   final IconData? icono;
   final bool cargando;
+
+  /// 1.44 (R-1): como en [BotonPrimario.accion].
+  final Future<void> Function()? accion;
 
   const BotonPeligro({
     super.key,
@@ -519,10 +580,32 @@ class BotonPeligro extends StatelessWidget {
     this.onPressed,
     this.icono = Icons.delete_outline_rounded,
     this.cargando = false,
+    this.accion,
   });
 
   @override
+  State<BotonPeligro> createState() => _BotonPeligroState();
+}
+
+class _BotonPeligroState extends State<BotonPeligro> {
+  bool _enCurso = false;
+
+  Future<void> _lanzar() async {
+    if (_enCurso) return;
+    setState(() => _enCurso = true);
+    try {
+      await widget.accion!();
+    } finally {
+      if (mounted) setState(() => _enCurso = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final cargando = widget.cargando || _enCurso;
+    final onPressed = widget.accion != null
+        ? (cargando ? null : _lanzar)
+        : widget.onPressed;
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton(
@@ -535,7 +618,7 @@ class BotonPeligro extends StatelessWidget {
           minimumSize: const Size(64, 48),
         ),
         child: _ContenidoBoton(
-            texto: texto, icono: icono, cargando: cargando),
+            texto: widget.texto, icono: widget.icono, cargando: cargando),
       ),
     );
   }

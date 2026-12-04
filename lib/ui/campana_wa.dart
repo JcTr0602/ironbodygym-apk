@@ -92,6 +92,11 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   String _textoTanda = '';
   bool _hayTandaPrevia = false;
   bool _abriendoWa = false;
+  // 1.44 (GES-05/GES-06): vuelos únicos de la tanda — sin
+  // ellas, un doble toque iniciaba dos tandas o resolvía
+  // dos veces el mismo paso mientras se guardaba.
+  bool _iniciando = false;
+  bool _resolviendo = false;
   int _prevResueltos = 0;
   int _prevTotal = 0;
 
@@ -400,6 +405,16 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   }
 
   Future<void> _iniciarTanda() async {
+    if (_iniciando) return;
+    setState(() => _iniciando = true);
+    try {
+      await _iniciarTandaFlujo();
+    } finally {
+      if (mounted) setState(() => _iniciando = false);
+    }
+  }
+
+  Future<void> _iniciarTandaFlujo() async {
     // Yunque 1.36 exhaustivo (ED-02): la guarda de dueño viaja
     // con la pantalla (defensa en profundidad): hoy solo se
     // llega tras puertas de dueño, pero el envío no dependía
@@ -539,6 +554,20 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
   }
 
   Future<void> _resolver(Map<String, dynamic> item, String estado) async {
+    if (_resolviendo) return;
+    _resolviendo = true;
+    try {
+      await _resolverFlujo(item, estado);
+    } finally {
+      _resolviendo = false;
+      // Repintar: el último setState del flujo aún veía la
+      // bandera puesta y dejó los botones apagados.
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _resolverFlujo(
+      Map<String, dynamic> item, String estado) async {
     item['estado'] = estado;
     // Lote 3: el envío real queda registrado en el historial del día
     // aunque falle el guardado de la tanda (el mensaje ya salió).
@@ -836,7 +865,7 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
         FilledButton.icon(
           icon: const Icon(Icons.playlist_play_rounded),
           label: const Text('Iniciar tanda'),
-          onPressed: _iniciarTanda,
+          onPressed: _iniciando ? null : _iniciarTanda,
         ),
       ],
     );
@@ -898,13 +927,17 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
                 child: FilledButton.icon(
                   icon: const Icon(Icons.check_rounded, size: 18),
                   label: const Text('Sí, enviado'),
-                  onPressed: () => _resolver(actual, 'enviado'),
+                  onPressed: _resolviendo
+                      ? null
+                      : () => _resolver(actual, 'enviado'),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () => _resolver(actual, 'saltado'),
+                  onPressed: _resolviendo
+                      ? null
+                      : () => _resolver(actual, 'saltado'),
                   child: const Text('No, saltar'),
                 ),
               ),
@@ -919,7 +952,9 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
           ),
           const SizedBox(height: 8),
           OutlinedButton(
-            onPressed: () => _resolver(actual, 'saltado'),
+            onPressed: _resolviendo
+                ? null
+                : () => _resolver(actual, 'saltado'),
             child: const Text('Saltar este cliente'),
           ),
         ],

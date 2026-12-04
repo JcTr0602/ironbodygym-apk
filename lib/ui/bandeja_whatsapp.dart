@@ -20,6 +20,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 
 import '../negocio.dart';
+import '../app_log.dart';
 import '../auth.dart';
 import '../localdb.dart';
 import '../tiempo.dart';
@@ -599,11 +600,37 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
     final tipo = '${a['tipo']}';
     if (cid <= 0) return;
-    if (valor) {
-      await LocalDb.instance.marcarAvisoWaContactado(cid, tipo, _hoy);
-    } else {
-      await LocalDb.instance
-          .desmarcarAvisoWaContactado(cid, tipo, _hoy);
+    // 1.44 (GES-08): pintado OPTIMISTA del check al toque —
+    // antes el check esperaba a que la BD respondiera y el
+    // toque parecía muerto. Si la escritura falla, el
+    // pintado se revierte y se avisa.
+    void pintar(bool v) {
+      if (!mounted) return;
+      setState(() {
+        if (v) {
+          _tocados.add(_clave(a));
+        } else {
+          _tocados.remove(_clave(a));
+        }
+      });
+    }
+
+    pintar(valor);
+    try {
+      if (valor) {
+        await LocalDb.instance.marcarAvisoWaContactado(cid, tipo, _hoy);
+      } else {
+        await LocalDb.instance
+            .desmarcarAvisoWaContactado(cid, tipo, _hoy);
+      }
+    } catch (e) {
+      pintar(!valor);
+      AppLog.error('bandeja_wa', 'set_atendido_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context, 'No se pudo guardar la marca de atendido.',
+            significado: SignificadoChip.error);
+      }
+      return;
     }
     // 1.25 T42: espejo inverso de la marca compartida — un
     // «cumple» atendido aquí marca Felicitado en la pantalla
@@ -619,15 +646,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         }
       } catch (_) {}
     }
-    if (mounted) {
-      setState(() {
-        if (valor) {
-          _tocados.add(_clave(a));
-        } else {
-          _tocados.remove(_clave(a));
-        }
-      });
-    }
+    // (El pintado del check ya se hizo al entrar — GES-08.)
   }
 
   /// v1.3.8 (1B): agregar el teléfono sin salir de la

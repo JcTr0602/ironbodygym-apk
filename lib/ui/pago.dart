@@ -113,6 +113,13 @@ class _PagoScreenState extends State<PagoScreen> {
   bool _errorCobros = false;
   // PagoIds del espejo con anular_pago ya en cola (ver _cargarDatos).
   Set<int> _anulacionesVivas = {};
+  // 1.44 (GES-01): vuelo único del «Deshacer último» — la
+  // bandera se pone ANTES del diálogo (dos toques abrían
+  // dos diálogos y las dos confirmaciones encolaban dos
+  // anulaciones; el servidor ya deduplica por pago, pero
+  // la segunda podía caer sobre el «último» NUEVO y
+  // deshacer dos cobros distintos).
+  bool _deshaciendo = false;
 
   final _auth = AuthService();
 
@@ -642,6 +649,20 @@ class _PagoScreenState extends State<PagoScreen> {
   }
 
   Future<void> _deshacerUltimo() async {
+    // GES-01: check-and-set SÍNCRONO al entrar, antes del
+    // diálogo; la liberación va en finally.
+    if (_deshaciendo) return;
+    _deshaciendo = true;
+    if (mounted) setState(() {});
+    try {
+      await _deshacerUltimoFlujo();
+    } finally {
+      _deshaciendo = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _deshacerUltimoFlujo() async {
     final u = _ultimoMio;
     if (u == null) return;
     final ok = await showDialog<bool>(
@@ -853,9 +874,12 @@ class _PagoScreenState extends State<PagoScreen> {
                   children: [
                     OutlinedButton.icon(
                       icon: const Icon(Icons.undo_rounded, size: 18),
-                      label: Text(
-                          'Deshacer último (${fmtMonto(ultimo.monto)} CUP)'),
-                      onPressed: motivo == null ? _deshacerUltimo : null,
+                      label: Text(_deshaciendo
+                          ? 'Deshaciendo…'
+                          : 'Deshacer último (${fmtMonto(ultimo.monto)} CUP)'),
+                      onPressed: motivo == null && !_deshaciendo
+                          ? _deshacerUltimo
+                          : null,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColores.error,
                       ),

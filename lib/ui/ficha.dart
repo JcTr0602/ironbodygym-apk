@@ -1053,6 +1053,25 @@ class _FichaScreenState extends State<FichaScreen> {
   /// respuesta tardía no pisa una recarga más nueva).
   int _cargaGen = 0;
   bool _verificando = false;
+  // 1.44 (GES-09): UNA bandera para las cuatro acciones
+  // de estado de la ficha (congelar, papelera, Cuenta a
+  // la Casa, protegido): ninguna llevaba guarda y un
+  // doble toque encolaba DOS ops gemelas del mismo
+  // cambio. La bandera se pone antes del diálogo de cada
+  // una (vía los envoltorios de abajo) y se libera en
+  // finally.
+  bool _actuandoFicha = false;
+
+  /// Envoltorio de vuelo único compartido (GES-09).
+  Future<void> _conGuardaFicha(Future<void> Function() flujo) async {
+    if (_actuandoFicha) return;
+    _actuandoFicha = true;
+    try {
+      await flujo();
+    } finally {
+      _actuandoFicha = false;
+    }
+  }
   // 1.25 T18: la primera carga local ya terminó. Sin esto,
   // «cargando» y «el cliente no está en este teléfono» eran
   // el mismo estado (c == null) y un cliente borrado o
@@ -2031,7 +2050,10 @@ class _FichaScreenState extends State<FichaScreen> {
   /// (contrato en negocio.dart: payloadOpCuentaCasa) y refleja el
   /// cambio en el espejo local de forma optimista. El servidor
   /// revalida que el actor sea admin (blindaje de Argón).
-  Future<void> _cambiarCuentaCasa(bool activar) async {
+  Future<void> _cambiarCuentaCasa(bool activar) =>
+      _conGuardaFicha(() => _cambiarCuentaCasaFlujo(activar));
+
+  Future<void> _cambiarCuentaCasaFlujo(bool activar) async {
     final c = _c;
     if (c == null || !AuthService().isOwner) return;
     final nombre = '${c['nombre'] ?? ''}';
@@ -2070,7 +2092,10 @@ class _FichaScreenState extends State<FichaScreen> {
   /// panel ya es solo dueño (ver build) y el handler revalida.
   /// Reflejo optimista en el espejo para que la ficha y las listas
   /// lo muestren sin esperar el pull.
-  Future<void> _cambiarProtegido(bool activar) async {
+  Future<void> _cambiarProtegido(bool activar) =>
+      _conGuardaFicha(() => _cambiarProtegidoFlujo(activar));
+
+  Future<void> _cambiarProtegidoFlujo(bool activar) async {
     final c = _c;
     if (c == null || !AuthService().isOwner) return;
     final nombre = '${c['nombre'] ?? ''}';
@@ -2409,7 +2434,17 @@ class _FichaScreenState extends State<FichaScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('🎁 Regalar mensualidad'),
-        content: Text('¿Regalar 1 mes a $nombre?\nVálido hasta $hastaFmt.'),
+        // 1.44 (regalo con resumen): la confirmación enseña
+        // el resumen COMPLETO — quién, qué y el vencimiento
+        // actual → nuevo. La versión anterior solo decía la
+        // fecha nueva: Jc regaló un mes sin querer probando
+        // la app (2026-12-03) porque nada le enseñó el
+        // efecto antes de subir.
+        content: Text('A $nombre le regalas 1 mes gratis por '
+            'su cumpleaños (30 días).\n\n'
+            'Su vencimiento pasa del '
+            '${pagadoHastaActual != null ? fmtFecha(pagadoHastaActual) : 'sin vencimiento vigente'} '
+            'al $hastaFmt.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -2511,9 +2546,13 @@ class _FichaScreenState extends State<FichaScreen> {
       builder: (ctx) => DialogoApp(
         titulo: 'Mes de cortesía',
         iconoTitulo: Icons.card_giftcard_rounded,
-        contenido: Text('¿Dar 1 mes gratis a $nombre?\n\n'
-            'Quedará pagado hasta el ${_fmtFechaLarga(nuevoHasta)} '
-            'de ${nuevoHasta.substring(0, 4)}.'),
+        // 1.44 (regalo con resumen): también la cortesía
+        // enseña actual → nuevo antes de confirmar.
+        contenido: Text('A $nombre le das 1 mes gratis de '
+            'cortesía (30 días).\n\n'
+            'Su vencimiento pasa del '
+            '${pagadoHastaActual != null ? _fmtFechaLarga(pagadoHastaActual) : 'sin vencimiento vigente'} '
+            'al ${_fmtFechaLarga(nuevoHasta)}.'),
         acciones: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -3564,7 +3603,9 @@ class _FichaScreenState extends State<FichaScreen> {
     SyncEngine.instance.push();
   }
 
-  Future<void> _aPapelera() async {
+  Future<void> _aPapelera() => _conGuardaFicha(_aPapeleraFlujo);
+
+  Future<void> _aPapeleraFlujo() async {
     // Yunque 2.34 (D-1): segunda puerta del patrón C5-4 — la
     // tarjeta ya no ofrece la acción a otros roles. La op
     // cambiar_estado es SOLO del dueño en el servidor: la del
@@ -3621,7 +3662,9 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Yunque 1.34 (C5-4): vía LEGADA — solo dueño (la tarjeta
   /// ni la ofrece a otros roles y esta guarda es la segunda
   /// puerta); el entrenador congela por el sistema nuevo.
-  Future<void> _congelar() async {
+  Future<void> _congelar() => _conGuardaFicha(_congelarFlujo);
+
+  Future<void> _congelarFlujo() async {
     if (!AuthService().isOwner) {
       if (!mounted) return;
       mostrarSnack(context,

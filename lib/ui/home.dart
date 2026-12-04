@@ -4805,12 +4805,16 @@ class _HomeScreenState extends State<HomeScreen>
   /// v1.3.3: abre el turno (idempotente, offline-first).
   Future<void> _abrirTurno() async {
     if (_procesandoTurno) return;
+    // 1.44 (GES-03): la bandera se pone ANTES del await del
+    // permiso — antes un doble toque durante la comprobación
+    // entraba dos veces (hub_turnos.dart ya lo hacía bien).
+    setState(() => _procesandoTurno = true);
     // 1.24 Bloque 3: abrir turno cuelga de can_gestionar_turnos.
     if (!await permisoOperativoOkConRefresco(
         context, () => PermisosEntrenador().canGestionarTurnos, 'gestionar turnos')) {
+      if (mounted) setState(() => _procesandoTurno = false);
       return;
     }
-    setState(() => _procesandoTurno = true);
     try {
       // F9: al abrir se puede marcar a quién se cubre.
       final abiertoOk = await abrirTurnoConSuplente(context);
@@ -4842,14 +4846,17 @@ class _HomeScreenState extends State<HomeScreen>
   /// _procesandoTurno bloquea la reentrada (auditoría ChatGPT #4).
   Future<void> _cierreRapido() async {
     if (_procesandoTurno) return;
+    // 1.44 (GES-03): también aquí la bandera va antes del
+    // await del permiso.
+    setState(() => _procesandoTurno = true);
     // 1.25 cierre (autoauditoría ronda 2): el cierre
     // rápido exige la misma compuerta que _abrirTurno
     // (can_gestionar_turnos); antes entraba directo.
     if (!await permisoOperativoOkConRefresco(
         context, () => PermisosEntrenador().canGestionarTurnos, 'gestionar turnos')) {
+      if (mounted) setState(() => _procesandoTurno = false);
       return;
     }
-    setState(() => _procesandoTurno = true);
     // Seguridad del diálogo "Sincronizando": solo se cierra si somos
     // nosotros quienes lo abrimos (auditoría ChatGPT: otros riesgos).
     var dialogoSyncAbierto = false;

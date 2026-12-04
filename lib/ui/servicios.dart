@@ -2477,8 +2477,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   /// servidor calcula el saldo al aplicar la petición.
   Future<void> _pedirRelleno(Map<String, dynamic> pomo) async {
     if (_pidiendoRelleno) return;
+    // 1.44 (GES-07): la bandera se pone ANTES de la hoja de
+    // confirmación — antes solo se ponía al confirmar y un
+    // doble toque abría dos hojas (el servicio deduplica,
+    // pero la pantalla no debe apilar la pregunta).
+    setState(() => _pidiendoRelleno = true);
     final supId = (pomo['suplemento_id'] as num?)?.toInt();
     if (supId == null) {
+      setState(() => _pidiendoRelleno = false);
       // 1.36 H-B3 (136-726): sin suplemento el toque ya no
       // muere en silencio: se avisa el porqué.
       _aviso(
@@ -2528,8 +2534,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         ),
       ),
     );
-    if (confirma != true || !mounted) return;
-    setState(() => _pidiendoRelleno = true);
+    if (confirma != true || !mounted) {
+      if (mounted) setState(() => _pidiendoRelleno = false);
+      return;
+    }
     try {
       await SolicitudesRellenoService.instance
           .pedir(suplementoId: supId);
