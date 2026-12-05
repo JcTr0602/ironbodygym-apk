@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_bar.dart';
 import 'diseno.dart';
 import 'componentes.dart';
+import 'vista_plan_cliente.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../permisos_entrenador.dart';
@@ -119,6 +120,11 @@ Map<String, dynamic> paramsGuardarPlanInvitado({
   required String objetivo,
   required String contenido,
   MacrosPlan macros = const MacrosPlan(),
+  // 1.46 · G146-01 (S-02): la vía EXPLÍCITA de limpieza
+  // — con true, el servidor ASIGNA los macros tal como
+  // llegan (null = vacío de verdad); sin él conserva
+  // como hasta la 1.45 (ver MacrosPlan).
+  bool limpiarMacros = false,
 }) =>
     {
       'p_invitado_id': invitadoId,
@@ -126,6 +132,7 @@ Map<String, dynamic> paramsGuardarPlanInvitado({
       'p_detalle': {'contenido': contenido},
       // PLAN-MACROS: null = conservar (ver MacrosPlan).
       ...macros.aParams(),
+      'p_limpiar_macros': limpiarMacros,
     };
 
 /// 1.43 · PLAN-CIERRE: orquestación del guardado según el
@@ -258,12 +265,19 @@ final class CargaPlanClienteConPlan extends CargaPlanCliente {
   final String? creadoPor;
   final DateTime? actualizadoEn;
   final MacrosPlan macros;
+
+  /// 1.46 · G146-02 (S-06): el objetivo del plan VIVO —
+  /// obtener_plan_cliente ya lo devolvía y el editor lo
+  /// tiraba (por eso el objetivo «no se guardaba» en la
+  /// vía de cliente).
+  final String objetivo;
   const CargaPlanClienteConPlan({
     required this.contenido,
     this.actualizadoPor,
     this.creadoPor,
     this.actualizadoEn,
     this.macros = const MacrosPlan(),
+    this.objetivo = '',
   });
 }
 
@@ -285,6 +299,7 @@ CargaPlanCliente interpretarObtenerPlanCliente(dynamic res) {
     creadoPor: m['creado_por']?.toString(),
     actualizadoEn: ae != null ? DateTime.tryParse('$ae') : null,
     macros: MacrosPlan.desdeMapa(m),
+    objetivo: '${m['objetivo'] ?? ''}',
   );
 }
 
@@ -388,6 +403,22 @@ class _EditorPlanNutricionalState
   // interruptor del aviso de WhatsApp al aprobar.
   bool _modoBorrador = false;
   bool _avisoWaBorrador = false;
+
+  // 1.46 · G146-02 (S-06): el objetivo pintado vino de
+  // la SOLICITUD (manda sobre el guardado): la nota
+  // visual lo declara para que no pase por un cambio
+  // silencioso.
+  bool _objetivoDesdeSolicitud = false;
+
+  // 1.46 · G146-05 (S-08): la lectura del borrador
+  // falló de verdad (red/RPC) — distinto de «no hay
+  // borrador»: se enseña con su reintento.
+  bool _falloLecturaBorrador = false;
+
+  // 1.46 · G146-03 (S-03): el plan se guardó pero el
+  // cierre del borrador de IA falló — el editor se
+  // queda con el cierre pendiente a la vista.
+  bool _cierreIaPendiente = false;
   // Yunque R3-M6-5: la carga del plan falló (o devolvió una
   // forma inesperada): el editor queda NO editable y sin
   // guardar hasta que una recarga traiga el plan real. Sin
@@ -402,7 +433,10 @@ class _EditorPlanNutricionalState
       !_cargando &&
       !_falloCarga &&
       (_ctrl.text != _contenidoCargado ||
-          (widget.esInvitado && _ctrlObjetivo.text != _objetivoCargado) ||
+          // 1.46 · G146-02: el objetivo cuenta como
+          // cambio en AMBAS vías (antes solo invitado:
+          // en cliente ni se pintaba ni se guardaba).
+          _ctrlObjetivo.text != _objetivoCargado ||
           _macrosTecleados() != _macrosCargados);
   String? _actualizadoPor;
   String? _creadoPor;
@@ -488,8 +522,14 @@ class _EditorPlanNutricionalState
               _contenidoCargado = '';
               _ctrlObjetivo.text = '';
               _objetivoCargado = '';
+              // 1.46 · G146-02 (S-06): el objetivo de la
+              // solicitud precarga también el plan nuevo.
+              final objSol = widget.objetivoSolicitud?.trim() ?? '';
+              if (objSol.isNotEmpty) {
+                _ctrlObjetivo.text = objSol;
+                _objetivoDesdeSolicitud = true;
+              }
               _pintarMacros(const MacrosPlan());
-              _cargando = false;
             });
           case CargaPlanInvitadoConPlan(
               :final objetivo,
@@ -503,13 +543,28 @@ class _EditorPlanNutricionalState
               _contenidoCargado = contenido;
               _ctrlObjetivo.text = objetivo;
               _objetivoCargado = objetivo;
+              // 1.46 · G146-02 (S-06): en un AJUSTE, el
+              // objetivo que trae la solicitud MANDA sobre
+              // el guardado — antes solo precargaba si el
+              // campo estaba vacío y el cambio se perdía
+              // en silencio.
+              final objSol = widget.objetivoSolicitud?.trim() ?? '';
+              if (objSol.isNotEmpty && objSol != objetivo) {
+                _ctrlObjetivo.text = objSol;
+                _objetivoDesdeSolicitud = true;
+              }
               _pintarMacros(macros);
               _creadoPor = creadoPor;
               _actualizadoEn = actualizadoEn;
-              _cargando = false;
             });
         }
         await _activarBorradorSiListo();
+        if (!mounted) return;
+        // 1.46 · G146-05 (S-08): la carga solo termina
+        // DESPUÉS de leer el borrador — antes el editor
+        // se abría editable mientras esa lectura seguía
+        // en vuelo.
+        setState(() => _cargando = false);
         return;
       }
       // Autoauditoría 1.22 #2: la LECTURA con timeout (12 s):
@@ -541,15 +596,24 @@ class _EditorPlanNutricionalState
           setState(() {
             _ctrl.text = '';
             _contenidoCargado = '';
+            _ctrlObjetivo.text = '';
+            _objetivoCargado = '';
+            // 1.46 · G146-02 (S-06): el objetivo de la
+            // solicitud precarga también el plan nuevo.
+            final objSol = widget.objetivoSolicitud?.trim() ?? '';
+            if (objSol.isNotEmpty) {
+              _ctrlObjetivo.text = objSol;
+              _objetivoDesdeSolicitud = true;
+            }
             _pintarMacros(const MacrosPlan());
             _actualizadoPor = null;
             _creadoPor = null;
             _actualizadoEn = null;
-            _cargando = false;
           });
         case CargaPlanClienteConPlan(
             :final contenido,
             :final macros,
+            :final objetivo,
             :final actualizadoPor,
             :final creadoPor,
             :final actualizadoEn
@@ -557,6 +621,17 @@ class _EditorPlanNutricionalState
           setState(() {
             _ctrl.text = contenido;
             _contenidoCargado = contenido;
+            // 1.46 · G146-02 (S-06): el objetivo del plan
+            // se PINTA por fin (la RPC lo devolvía y el
+            // editor lo tiraba) — y en un ajuste, el de la
+            // solicitud manda sobre el guardado.
+            _ctrlObjetivo.text = objetivo;
+            _objetivoCargado = objetivo;
+            final objSol = widget.objetivoSolicitud?.trim() ?? '';
+            if (objSol.isNotEmpty && objSol != objetivo) {
+              _ctrlObjetivo.text = objSol;
+              _objetivoDesdeSolicitud = true;
+            }
             _pintarMacros(macros);
             // (1.36 H-B4 136-961) la metadata se etiqueta con
             // el campo REAL: quien actualizó si el servidor lo
@@ -564,10 +639,13 @@ class _EditorPlanNutricionalState
             _actualizadoPor = actualizadoPor;
             _creadoPor = creadoPor;
             _actualizadoEn = actualizadoEn;
-            _cargando = false;
           });
       }
       await _activarBorradorSiListo();
+      if (!mounted) return;
+      // 1.46 · G146-05 (S-08): la carga solo termina
+      // DESPUÉS de leer el borrador (ver la vía invitado).
+      setState(() => _cargando = false);
     } catch (e) {
       // 1.25 T123 (F6-06): mensaje en claro; la excepción
       // va a la bitácora, no a la cara del usuario.
@@ -601,12 +679,44 @@ class _EditorPlanNutricionalState
     if (sid == null || _falloCarga || _bloqueadoConvertido) {
       return;
     }
-    final b = await PlanesSolicitudesService().planIaObtener(sid);
-    if (!mounted || b == null || !b.listoParaRevisar) return;
+    // 1.46 · G146-05 (S-08): la lectura va por la vía
+    // ESTRICTA: si falla (red/RPC), la pantalla lo DICE
+    // con su reintento — antes el servicio tragaba el
+    // error, devolvía null y el editor se abría como si
+    // no hubiera borrador, en silencio.
+    final BorradorPlanIa? b;
+    try {
+      b = await PlanesSolicitudesService()
+          .planIaObtenerEstricto(sid);
+    } catch (e) {
+      AppLog.error('plan_nutricional', 'plan_ia_obtener_fallo',
+          d: '$e');
+      if (mounted) setState(() => _falloLecturaBorrador = true);
+      return;
+    }
+    if (!mounted) return;
+    if (_falloLecturaBorrador) {
+      setState(() => _falloLecturaBorrador = false);
+    }
+    if (b == null || !b.listoParaRevisar) return;
+    final listo = b;
     setState(() {
       _modoBorrador = true;
-      _avisoWaBorrador = b.avisoWa;
-      _ctrl.text = b.contenido!;
+      _avisoWaBorrador = listo.avisoWa;
+      _ctrl.text = listo.contenido!;
+      // 1.46 · G146-01: los macros del borrador se
+      // pintan COMO DATO cuando el servidor los trae:
+      // lo que se ve ES la propuesta que el Guardar
+      // aprobará — nunca los del plan anterior a
+      // escondidas (el Exhibit A de Angélica).
+      if (listo.traeMacros) {
+        _pintarMacros(MacrosPlan(
+          kcal: listo.kcal,
+          proteinaG: listo.proteinaG,
+          carbosG: listo.carbosG,
+          grasasG: listo.grasasG,
+        ));
+      }
       // Vía invitado: el objetivo de la solicitud
       // precarga el campo si el plan aún no tiene el
       // suyo (el Guardar exige objetivo no vacío).
@@ -615,6 +725,42 @@ class _EditorPlanNutricionalState
         if (obj.isNotEmpty) _ctrlObjetivo.text = obj;
       }
     });
+  }
+
+  /// 1.46 · G146-05: reintento de SOLO la lectura del
+  /// borrador (el plan real ya cargó bien).
+  Future<void> _reintentarBorrador() async {
+    setState(() => _falloLecturaBorrador = false);
+    await _activarBorradorSiListo();
+  }
+
+  /// 1.46 · G146-03 (S-03): reintenta SOLO el cierre
+  /// del borrador (el plan ya quedó guardado): si
+  /// entra, el editor sale como un guardado normal.
+  Future<void> _reintentarCierreIa() async {
+    final sid = widget.solicitudId;
+    if (sid == null) return;
+    setState(() => _guardando = true);
+    try {
+      await PlanesSolicitudesService()
+          .planIaResolver(sid, 'aprobado', avisoWa: _avisoWaBorrador);
+      if (mounted) {
+        mostrarSnack(context, 'Borrador cerrado. Plan guardado.',
+            significado: SignificadoChip.exito);
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      AppLog.error('plan_nutricional', 'plan_ia_resolver_fallo',
+          d: '$e');
+      if (mounted) {
+        setState(() => _guardando = false);
+        mostrarSnack(
+            context,
+            'No se pudo cerrar el borrador. '
+            '${mensajeErrorPlanesIa(e)}',
+            significado: SignificadoChip.error);
+      }
+    }
   }
 
   /// «Descartar borrador» de la banda: cierra el
@@ -643,11 +789,14 @@ class _EditorPlanNutricionalState
             significado: SignificadoChip.exito);
         Navigator.pop(context, false);
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        mostrarSnack(context,
-            'No se pudo descartar el borrador. Revisa la '
-            'conexión e inténtalo de nuevo.',
+        // 1.46 · G146-09 (S-13): el error se nombra
+        // (antes todo fallo era «revisa la conexión»).
+        mostrarSnack(
+            context,
+            'No se pudo descartar el borrador. '
+            '${mensajeErrorPlanesIa(e)}',
             significado: SignificadoChip.error);
       }
     }
@@ -677,6 +826,17 @@ class _EditorPlanNutricionalState
       mostrarSnack(context, 'El objetivo del plan no puede estar vacío', significado: SignificadoChip.alerta);
       return;
     }
+    // 1.46 · G146-09 (S-13): el tope de 30.000
+    // caracteres se valida AQUÍ, con su nombre — antes
+    // rebotaba en el servidor y se disfrazaba de error
+    // de conexión («Revisa la conexión»).
+    if (texto.length > 30000) {
+      mostrarSnack(context,
+          'El plan supera los 30.000 caracteres permitidos '
+          '(${texto.length}). Acórtalo antes de guardar.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // PLAN-MACROS: un campo con texto que no sea un entero
     // válido detiene el guardado con el aviso en llano
     // (campo vacío = sin dato, válido).
@@ -687,6 +847,13 @@ class _EditorPlanNutricionalState
           significado: SignificadoChip.alerta);
       return;
     }
+    // 1.46 · G146-01 (S-02): la limpieza explícita —
+    // en modo borrador, lo pintado ES la propuesta
+    // entera; y si el staff tocó los campos de macros,
+    // lo tecleado manda tal cual (vacío = vacío de
+    // verdad). En cualquier otro caso el servidor
+    // conserva como hasta hoy.
+    final limpiarMacros = _modoBorrador || macros != _macrosCargados;
     setState(() => _guardando = true);
     try {
       // 1.43 PLAN-CIERRE: la orquestación sellada decide la
@@ -708,6 +875,7 @@ class _EditorPlanNutricionalState
                     objetivo: _ctrlObjetivo.text,
                     contenido: texto,
                     macros: macros,
+                    limpiarMacros: limpiarMacros,
                   ))
               .timeout(const Duration(seconds: 12));
         },
@@ -717,6 +885,15 @@ class _EditorPlanNutricionalState
                 'p_cliente_id': clienteId,
                 'p_contenido': texto,
                 ...macros.aParams(),
+                // 1.46 · G146-02 (S-06): el objetivo
+                // VIAJA por fin (la RPC lo acepta desde
+                // el paquete de servidor de la 1.46);
+                // vacío = conservar el guardado.
+                'p_objetivo': _ctrlObjetivo.text.trim().isEmpty
+                    ? null
+                    : _ctrlObjetivo.text.trim(),
+                // 1.46 · G146-01 (S-02).
+                'p_limpiar_macros': limpiarMacros,
               })
               // 1.24 Bloque 4: timeout de escritura (12 s).
               .timeout(const Duration(seconds: 12));
@@ -758,23 +935,42 @@ class _EditorPlanNutricionalState
         _contenidoCargado = _ctrl.text;
         _objetivoCargado = _ctrlObjetivo.text;
         _macrosCargados = macros;
-        mostrarSnack(context,
-            cierreIaFallo
-                ? 'Plan guardado. El borrador de IA no se '
-                    'pudo cerrar; seguirá en la bandeja.'
-                : 'Plan guardado',
-            significado: cierreIaFallo
-                ? SignificadoChip.alerta
-                : SignificadoChip.exito);
+      }
+      if (cierreIaFallo) {
+        // 1.46 · G146-03 (S-03): el plan YA se guardó,
+        // pero el editor NO sale: se queda con el cierre
+        // pendiente a la vista y su reintento — salir en
+        // silencio con un snack era el limbo (el
+        // borrador quedaba `listo` y re-aprobable con
+        // doble aviso).
+        if (mounted) {
+          setState(() {
+            _guardando = false;
+            _cierreIaPendiente = true;
+          });
+          mostrarSnack(context,
+              'Plan guardado. El borrador de IA no se pudo '
+              'cerrar: usa «Reintentar cierre» para terminar.',
+              significado: SignificadoChip.alerta);
+        }
+        return;
+      }
+      if (mounted) {
+        mostrarSnack(context, 'Plan guardado',
+            significado: SignificadoChip.exito);
         Navigator.pop(context, true);
       }
     } catch (e) {
       AppLog.error('plan_nutricional', 'guardar_fallo', d: '$e');
       if (mounted) {
         setState(() => _guardando = false);
-        mostrarSnack(context,
-            'No se pudo guardar el plan. Revisa la conexión '
-            'e inténtalo de nuevo.',
+        // 1.46 · G146-09 (S-13): el error se nombra —
+        // permiso, convertido o conexión, cada uno con
+        // su frase (antes todo era «revisa la conexión»).
+        mostrarSnack(
+            context,
+            'No se pudo guardar el plan. '
+            '${mensajeErrorPlanesIa(e)}',
             significado: SignificadoChip.error);
       }
     }
@@ -934,7 +1130,29 @@ class _EditorPlanNutricionalState
         context,
         'Plan: ${widget.nombreCliente}',
         acciones: [
-          if (puedeEditar && !_cargando && !_falloCarga && !_bloqueadoConvertido)
+          // 1.46 · G146-10 (pedido de Jc): ver el plan
+          // tal como lo verá la persona en su app, antes
+          // de guardarlo.
+          if (!_cargando && !_falloCarga && !_bloqueadoConvertido)
+            IconButton(
+              icon: const Icon(Icons.visibility_rounded),
+              tooltip: 'Vista del cliente',
+              onPressed: () {
+                Navigator.of(context).push(
+                  RutaIron(
+                    builder: (_) => VistaPlanCliente(
+                      nombreCliente: widget.nombreCliente,
+                      objetivo: _ctrlObjetivo.text.trim().isEmpty
+                          ? 'Plan nutricional'
+                          : _ctrlObjetivo.text.trim(),
+                      contenido: _ctrl.text,
+                      macros: _macrosTecleados() ?? _macrosCargados,
+                    ),
+                  ),
+                );
+              },
+            ),
+          if (puedeEditar && !_cargando && !_falloCarga && !_bloqueadoConvertido && !_cierreIaPendiente)
             IconButton(
               // (1.36 H-B4 136-961) el guardado se ve en el
               // propio botón.
@@ -1018,6 +1236,71 @@ class _EditorPlanNutricionalState
                       ],
                     ),
                   ),
+                // 1.46 · G146-05 (S-08): la lectura del
+                // borrador falló — se dice, con reintento,
+                // en vez de abrir el editor en silencio.
+                if (_falloLecturaBorrador)
+                  Container(
+                    width: double.infinity,
+                    color:
+                        AppColores.error.withValues(alpha: 0.10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.lg,
+                        vertical: AppEspacio.sm),
+                    child: Row(
+                      children: [
+                        Icon(Icons.cloud_off_rounded,
+                            size: 18, color: AppColores.error),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            'No se pudo leer el borrador de IA. '
+                            'Si esta solicitud tenía uno, no se '
+                            'cargó.',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _reintentarBorrador,
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
+                  ),
+                // 1.46 · G146-03 (S-03): el plan se guardó
+                // pero el borrador quedó sin cerrar — el
+                // cierre pendiente queda a la vista con su
+                // reintento, no en un snack que se va.
+                if (_cierreIaPendiente)
+                  Container(
+                    width: double.infinity,
+                    color: AppColores.alerta
+                        .withValues(alpha: 0.12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.lg,
+                        vertical: AppEspacio.sm),
+                    child: Row(
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            size: 18, color: AppColores.alerta),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            'El plan se guardó, pero el '
+                            'borrador de IA quedó sin cerrar.',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed:
+                              _guardando ? null : _reintentarCierreIa,
+                          child: const Text('Reintentar cierre'),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (widget.esInvitado) _distintivoInvitado(),
                 if (_actualizadoPor != null || _creadoPor != null)
                   Padding(
@@ -1087,7 +1370,11 @@ class _EditorPlanNutricionalState
                     ),
                   ),
                 const SizedBox(height: 8),
-                if (widget.esInvitado) ...[
+                // 1.46 · G146-02 (S-06): el objetivo se
+                // edita en AMBAS vías — en cliente el campo
+                // ni se pintaba (y el guardado lo pisaba
+                // con la constante del servidor).
+                ...[
                   Padding(
                     padding: const EdgeInsets.symmetric(
                         horizontal: AppEspacio.lg),
@@ -1104,6 +1391,22 @@ class _EditorPlanNutricionalState
                       ),
                     ),
                   ),
+                  if (_objetivoDesdeSolicitud)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                          left: AppEspacio.lg,
+                          right: AppEspacio.lg,
+                          top: 4),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Objetivo tomado de la solicitud — '
+                          'revísalo antes de guardar',
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.naranjaOscuro),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                 ],
                 // PLAN-MACROS: los 4 campos numéricos junto

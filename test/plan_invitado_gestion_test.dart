@@ -90,9 +90,43 @@ void main() {
         'p_proteina_g',
         'p_carbohidratos_g',
         'p_grasas_g',
+        // 1.46 · G146-01 (S-02): el contrato suma
+        // p_limpiar_macros (false por defecto =
+        // conservar, como hasta la 1.45).
+        'p_limpiar_macros',
       });
       expect(p['p_kcal'], isNull);
       expect(p['p_proteina_g'], isNull);
+      expect(p['p_limpiar_macros'], isFalse);
+    });
+
+    // 1.46 · G146-01 (S-02): con la limpieza pedida, el
+    // parámetro viaja en true (el servidor ASIGNA los
+    // macros tal como llegan, null incluido).
+    test('limpiarMacros: true viaja al contrato', () {
+      final p = paramsGuardarPlanInvitado(
+        invitadoId: '11111111-2222-3333-4444-555555555555',
+        objetivo: 'subir de peso',
+        contenido: 'PLAN',
+        limpiarMacros: true,
+      );
+      expect(p['p_limpiar_macros'], isTrue);
+    });
+
+    // 1.46 · G146-02 (S-06): la vía de cliente por fin
+    // lee el objetivo que obtener_plan_cliente devuelve.
+    test('interpretarObtenerPlanCliente lee el objetivo',
+        () {
+      final c = interpretarObtenerPlanCliente({
+        'existe': true,
+        'objetivo': 'Ganar masa muscular',
+        'detalle': {'contenido': 'PLAN'},
+        'kcal': 2000,
+      });
+      expect(c, isA<CargaPlanClienteConPlan>());
+      final plan = c as CargaPlanClienteConPlan;
+      expect(plan.objetivo, 'Ganar masa muscular');
+      expect(plan.macros.kcal, 2000);
     });
   });
 
