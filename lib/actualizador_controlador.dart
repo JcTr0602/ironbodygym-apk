@@ -871,6 +871,32 @@ class ActualizadorControlador {
         return listo;
       }
       if (progreso.fallida) {
+        // 1.45 (DIS-1): el aplicador distingue el disco
+        // lleno a mitad de la aplicación («sin_espacio»)
+        // de un parche dañado: desenlace tipado propio,
+        // sin descarte del parche ni caída a la vía
+        // completa — la pantalla dice «sin espacio» y el
+        // reintento tras liberar sitio reaplica el
+        // mismo parche.
+        if (progreso.error == 'sin_espacio') {
+          try {
+            if (await almacen.reconstruido.exists()) {
+              await almacen.reconstruido.delete();
+            }
+          } catch (_) {}
+          final sinEspacio = estado.copyWith(
+            fase: FaseDescarga.error,
+            ultimoError: 'sin_espacio',
+          );
+          await almacen.guardarEstado(sinEspacio);
+          await telemetria.registrar(
+            EventoActualizacion.aplicacionFallida,
+            releaseId: oferta.releaseId,
+            via: 'parche',
+            error: 'sin_espacio',
+          );
+          return sinEspacio;
+        }
         return _trasDescarteParche(
           almacen: almacen,
           estado: estado,
@@ -1324,6 +1350,13 @@ class GestorSesionActualizacion {
 
   FuenteActualizacionSimple? _simple;
   ActualizadorControlador? _controlador;
+
+  /// 1.45 (ACT-GEST-APERTURA): la última oferta que el
+  /// contenedor conoce, sin pedir nada a la red — la
+  /// que las puertas sin oferta propia pasan al abrir
+  /// la pantalla, que pinta con ella al instante y ya
+  /// comprueba en segundo plano.
+  OfertaActualizacion? get ofertaConocida => _simple?.oferta;
 
   /// El controlador del proceso, creado la primera vez
   /// y reutilizado siempre. [oferta] alimenta el

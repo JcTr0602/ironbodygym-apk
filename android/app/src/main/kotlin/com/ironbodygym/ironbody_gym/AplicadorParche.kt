@@ -75,6 +75,22 @@ object AplicadorParche {
     // salto z de los triples es negativo a menudo:
     // decodificarlo como int64 LE directo reconstruiría
     // otro archivo (la fixture dorada caza esto).
+    /// 1.45 (DIS-1): ¿la cadena de la excepción es el
+    /// ENOSPC de Android («No space left on device»)?
+    /// La escritura del reconstruido lo lanza como
+    /// IOException pelada, a veces envuelta por los
+    /// flujos bzip2: se recorre la cadena de causas.
+    private fun esSinEspacio(e: Throwable?): Boolean {
+        var t = e
+        while (t != null) {
+            if (t.message?.contains("No space left on device") == true) {
+                return true
+            }
+            t = t.cause
+        }
+        return false
+    }
+
     private fun leerInt64LE(b: ByteArray, off: Int): Long {
         var v = b[off + 7].toLong() and 0x7F
         for (i in 6 downTo 0) {
@@ -157,6 +173,13 @@ object AplicadorParche {
         } catch (e: Cancelada) {
             throw e
         } catch (e: IOException) {
+            // 1.45 (DIS-1): el disco que se llena A MITAD
+            // de la aplicación no es un parche corrupto:
+            // desenlace propio «sin_espacio», para que la
+            // app lo diga tal cual y no descarte el
+            // parche ni caiga a la vía completa (que
+            // necesita aún más sitio).
+            if (esSinEspacio(e)) throw ErrorParche("sin_espacio")
             throw ErrorParche("parche_corrupto: ${e.message}")
         } finally {
             runCatching { rafOrigen.close() }
