@@ -694,7 +694,10 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
 // -- F · Gastos --------------------------------------------------------------
 class SeccionGastosScreen extends StatefulWidget {
   final List<Map<String, dynamic>> Function() getGastos;
-  final Future<void> Function() onAgregarGasto;
+  // 1.45 (GASTOS-AVISO-RENTA b): el aviso de un fijo
+  // puede pedir la categoría preseleccionada en el
+  // diálogo (su «Registrar» abre ya en su categoría).
+  final Future<void> Function({String? categoriaInicial}) onAgregarGasto;
 
   /// 1.36 H-B2 (136-683): recarga por gesto opcional (la
   /// aporta la pantalla que envuelve la sección).
@@ -714,9 +717,11 @@ class SeccionGastosScreen extends StatefulWidget {
 class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
   // H-01 (Argón 1.27): candado anti doble-toque —
   // esta es la superficie que recibe los toques (el
-  // botón «Agregar gasto» y la acción del estado
-  // vacío): check-and-set síncrono antes del primer
-  // await, patrón _operacionEnCurso de admin.dart.
+  // botón permanente «Agregar gasto» y los «Registrar»
+  // de los avisos de fijos): check-and-set síncrono
+  // antes del primer await, patrón _operacionEnCurso
+  // de admin.dart. (1.45: la acción del estado vacío
+  // desapareció con GASTOS-BOTON-DUP.)
   bool _operando = false;
 
   // 1.44 (G-02): la pantalla se ve POR MES (antes sumaba
@@ -751,14 +756,14 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
     return _mes.year == hoy.year && _mes.month == hoy.month;
   }
 
-  Future<void> _agregarYActualizar() async {
+  Future<void> _agregarYActualizar({String? categoriaInicial}) async {
     if (_operando) return;
     _operando = true;
     // 1.36 H-B3 (136-826): el candado se VE — los botones
     // pasan a «Registrando…» deshabilitados mientras corre.
     if (mounted) setState(() {});
     try {
-      await widget.onAgregarGasto();
+      await widget.onAgregarGasto(categoriaInicial: categoriaInicial);
       if (mounted) setState(() {});
     } finally {
       _operando = false;
@@ -843,10 +848,16 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
   }
 
   /// 1.44 (G-05): los fijos del mes en curso que aún no
-  /// se han registrado (renta y recarga de líneas). El
-  /// aviso PROPONE registrarlos a un toque — jamás los
-  /// registra solo: si un mes no hubo renta, un gasto
-  /// fantasma sería peor que el hueco.
+  /// se han registrado. El aviso PROPONE registrarlos a
+  /// un toque — jamás los registra solo: si un mes no
+  /// hubo renta, un gasto fantasma sería peor que el
+  /// hueco.
+  /// 1.45 (GASTOS-FIJO-LINEAS): la recarga de líneas
+  /// SALE de los fijos recordados (caza de Jc: «eso no
+  /// tiene que ver con el gym») — queda solo la renta.
+  /// La categoría «Recargas» sigue en la lista cerrada
+  /// del diálogo para un gasto suelto; lo que muere es
+  /// el recordatorio mensual.
   List<({String categoria, String texto})> _fijosFaltantes(
       List<Map<String, dynamic>> delMes) {
     if (!_esMesActual || _busqueda.isNotEmpty) return const [];
@@ -855,11 +866,6 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
     return [
       if (!hay('Renta'))
         (categoria: 'Renta', texto: 'Falta registrar la renta de este mes'),
-      if (!hay('Recargas'))
-        (
-          categoria: 'Recargas',
-          texto: 'Falta registrar la recarga de líneas de este mes',
-        ),
     ];
   }
 
@@ -978,11 +984,24 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                     color: AppColores.alertaOscuro),
                 title: Text(f.texto),
                 trailing: TextButton(
-                  onPressed: _agregarYActualizar,
+                  // 1.45 (GASTOS-AVISO-RENTA b): el
+                  // «Registrar» de cada aviso abre el
+                  // diálogo con SU categoría ya elegida.
+                  onPressed: () =>
+                      _agregarYActualizar(categoriaInicial: f.categoria),
                   child: const Text('Registrar'),
                 ),
               ),
             if (visibles.isEmpty)
+              // 1.45 (GASTOS-BOTON-DUP): el estado vacío
+              // explica y NO actúa — la única vía de
+              // crear es el botón permanente «Agregar
+              // gasto» de abajo (regla de familia: así
+              // lo hacen Categorías de suplemento y el
+              // historial de Arqueo). Antes el vacío
+              // traía su propio «Registrar gasto» y con
+              // historial de otros meses se pintaban
+              // DOS botones para el mismo diálogo.
               EstadoVacio(
                 icono: Icons.receipt_long_rounded,
                 titulo: buscando
@@ -992,8 +1011,6 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                     ? 'Ningún gasto cargado coincide con eso.'
                     : 'Los gastos del gym (compras, servicios, '
                         'material) se anotan aquí.',
-                textoAccion: buscando ? null : 'Registrar gasto',
-                onAccion: buscando ? null : _agregarYActualizar,
               ),
             for (final g in visibles)
               ListTile(
@@ -1022,14 +1039,18 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                   ),
                 ),
               ),
-            if (gastos.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              BotonSecundario(
-                texto: _operando ? 'Registrando…' : 'Agregar gasto',
-                icono: Icons.add_rounded,
-                onPressed: _operando ? null : _agregarYActualizar,
-              ),
-            ],
+            // 1.45 (GASTOS-BOTON-DUP): el botón de crear
+            // es permanente — se pinta SIEMPRE, también
+            // con el historial vacío (antes exigía
+            // gastos.isNotEmpty y el mes vacío sin
+            // historial dejaba la pantalla sin vía de
+            // registro que no fuera la del vacío).
+            const SizedBox(height: 8),
+            BotonSecundario(
+              texto: _operando ? 'Registrando…' : 'Agregar gasto',
+              icono: Icons.add_rounded,
+              onPressed: _operando ? null : _agregarYActualizar,
+            ),
           ]),
         ],
       );

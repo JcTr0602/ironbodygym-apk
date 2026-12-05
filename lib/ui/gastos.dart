@@ -88,7 +88,7 @@ class _GastosScreenState extends State<GastosScreen> {
     }
   }
 
-  Future<void> _agregar() async {
+  Future<void> _agregar({String? categoriaInicial}) async {
     if (_operando) return;
     _operando = true;
     try {
@@ -106,7 +106,8 @@ class _GastosScreenState extends State<GastosScreen> {
         return;
       }
       if (!mounted) return;
-      if (await agregarGastoFlow(context)) {
+      if (await agregarGastoFlow(context,
+          categoriaInicial: categoriaInicial)) {
         await _recargar();
       }
     } finally {

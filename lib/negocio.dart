@@ -10061,6 +10061,17 @@ Future<List<Map<String, dynamic>>> _gastosPendientes() async {
         'fecha': '${p['fecha'] ?? ''}',
         'concepto': '${p['concepto'] ?? ''}',
         'monto': _montoGastoTolerante(p['monto']),
+        // 1.45 (GASTOS-AVISO-RENTA): la proyección
+        // llevaba solo id/fecha/concepto/monto y la
+        // fila recién registrada se pintaba «Otros ·
+        // Efectivo» hasta que el espejo bajaba — y el
+        // aviso de fijos no veía la renta pendiente
+        // (busca categoria == 'Renta' sobre la lista
+        // fusionada). El payload de la op SÍ trae los
+        // tres campos: se proyectan tal cual.
+        'categoria': p['categoria'],
+        'metodo': p['metodo'],
+        'nota': p['nota'],
         'pendiente_sync': 1,
       });
     } catch (_) {}

@@ -48,7 +48,14 @@ typedef DatosGasto = ({
 /// llegar a él — permiso sin efecto real.
 ///
 /// Devuelve true si el gasto quedó encolado.
-Future<bool> agregarGastoFlow(BuildContext context) async {
+/// 1.45 (GASTOS-AVISO-RENTA b): [categoriaInicial]
+/// preselecciona la categoría del diálogo — la usa el
+/// «Registrar» de cada aviso de fijo de la pantalla de
+/// Gastos, que antes abría el flujo genérico sin
+/// preselección y obligaba a elegir a mano justo la
+/// categoría que el aviso ya sabía.
+Future<bool> agregarGastoFlow(BuildContext context,
+    {String? categoriaInicial}) async {
   // H-02 (Argón 1.27): guarda de permiso DENTRO del
   // flujo compartido, antes de abrir el diálogo. Las
   // pantallas que lo llaman pueden quedar abiertas en
@@ -68,7 +75,7 @@ Future<bool> agregarGastoFlow(BuildContext context) async {
   }
   final datos = await showDialog<DatosGasto>(
     context: context,
-    builder: (_) => const DialogoAgregarGasto(),
+    builder: (_) => DialogoAgregarGasto(categoriaInicial: categoriaInicial),
   );
   if (datos == null || !context.mounted) return false;
   // (M2-A A7) re-chequeo DECISIVO justo antes de encolar: el
@@ -300,7 +307,12 @@ class DialogoAgregarGasto extends StatefulWidget {
   /// nuevo. El diálogo nace precargado con sus datos.
   final Map<String, dynamic>? inicial;
 
-  const DialogoAgregarGasto({super.key, this.inicial});
+  /// 1.45 (GASTOS-AVISO-RENTA b): categoría con la que
+  /// nace elegido el selector cuando el gasto es nuevo
+  /// (la edición manda su propia fila y la ignora).
+  final String? categoriaInicial;
+
+  const DialogoAgregarGasto({super.key, this.inicial, this.categoriaInicial});
 
   @override
   State<DialogoAgregarGasto> createState() =>
@@ -346,6 +358,11 @@ class _DialogoAgregarGastoState extends State<DialogoAgregarGasto> {
         _metodo = 'transferencia';
       }
       _notaCtrl.text = '${ini['nota'] ?? ''}';
+    } else if (widget.categoriaInicial != null &&
+        kCategoriasGasto.contains(widget.categoriaInicial)) {
+      // 1.45 (GASTOS-AVISO-RENTA b): gasto nuevo con la
+      // categoría del aviso que lo pidió ya elegida.
+      _categoria = widget.categoriaInicial!;
     }
   }
 

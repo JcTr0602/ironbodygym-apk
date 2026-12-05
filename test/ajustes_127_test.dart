@@ -6,7 +6,7 @@
 ///
 /// - H-01: la aritmética UTC de la anulación
 ///   (sumarDiasIso) cruza el DST sin correrse un día;
-///   y el doble toque en «Registrar gasto» no apila
+///   y el doble toque en «Agregar gasto» no apila
 ///   dos diálogos ni encola dos ops.
 /// - H-02: agregarGastoFlow sin permiso (ni dueño ni
 ///   can_registrar_gastos) devuelve false sin abrir
@@ -270,7 +270,7 @@ void main() {
     expect(ops.where((o) => o['tipo'] == 'gasto'), isEmpty);
   });
 
-  testWidgets('H-01: doble toque en «Registrar gasto» '
+  testWidgets('H-01: doble toque en «Agregar gasto» '
       'abre un solo diálogo y encola una sola op',
       (tester) async {
     await _prepararDb(tester);
@@ -293,7 +293,7 @@ void main() {
     // eventos llegan antes de que exista el diálogo;
     // sin las guardas (_operando en la sección y en
     // la pantalla) se apilaban dos diálogos de gasto.
-    final centro = tester.getCenter(find.text('Registrar gasto'));
+    final centro = tester.getCenter(find.text('Agregar gasto'));
     final gesto = await tester.createGesture();
     await gesto.down(centro);
     await gesto.up();

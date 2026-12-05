@@ -91,7 +91,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: GastosScreen()));
     await _esperarTexto(tester, 'Sin gastos en este mes');
 
-    await tester.tap(find.text('Registrar gasto'));
+    await tester.tap(find.text('Agregar gasto'));
     await _esperarTexto(tester, 'Agregar gasto');
 
     await tester.enterText(
@@ -137,7 +137,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: GastosScreen()));
     await _esperarTexto(tester, 'Sin gastos en este mes');
 
-    await tester.tap(find.text('Registrar gasto'));
+    await tester.tap(find.text('Agregar gasto'));
     await _esperarTexto(tester, 'Agregar gasto');
     await tester.enterText(
         find.widgetWithText(TextField, 'Concepto (ej: pago de la luz)'),

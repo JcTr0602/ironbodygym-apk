@@ -2141,7 +2141,7 @@ class _AdminScreenState extends State<AdminScreen> {
   // (permisos_ops). AdminScreen sigue sin cargar datos
   // para no-dueños (M2-H1): esta vía es defensa en
   // profundidad, la entrada del entrenador es Home.
-  Future<void> _agregarGasto() async {
+  Future<void> _agregarGasto({String? categoriaInicial}) async {
     if (!AuthService().isOwner &&
         !PermisosEntrenador().canRegistrarGastos) {
       return;
@@ -2149,7 +2149,9 @@ class _AdminScreenState extends State<AdminScreen> {
     if (_operacionEnCurso) return;
     _operacionEnCurso = true;
     try {
-      if (await agregarGastoFlow(context) && mounted) {
+      if (await agregarGastoFlow(context,
+              categoriaInicial: categoriaInicial) &&
+          mounted) {
         await _cargar();
       }
     } finally {

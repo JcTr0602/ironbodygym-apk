@@ -75,7 +75,9 @@ void main() {
     });
 
     Future<void> montar(
-        WidgetTester tester, List<Map<String, dynamic>> gastos) async {
+        WidgetTester tester, List<Map<String, dynamic>> gastos,
+        {Future<void> Function({String? categoriaInicial})?
+            onAgregarGasto}) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -83,7 +85,8 @@ void main() {
         theme: AppTema.oscuro(),
         home: SeccionGastosScreen(
           getGastos: () => gastos,
-          onAgregarGasto: () async {},
+          onAgregarGasto:
+              onAgregarGasto ?? ({String? categoriaInicial}) async {},
         ),
       ));
       await tester.pump(const Duration(milliseconds: 500));
@@ -107,12 +110,59 @@ void main() {
       expect(find.text('5.000 CUP'), findsWidgets);
       expect(find.text('25.000 CUP'), findsNothing);
       // Fijos: la renta válida NO está (la de este mes
-      // está anulada) y la recarga tampoco → dos avisos.
+      // está anulada) → su aviso sale. 1.45
+      // (GASTOS-FIJO-LINEAS): la recarga de líneas ya NO
+      // es un fijo recordado — su aviso no existe.
       expect(find.text('Falta registrar la renta de este mes'),
           findsOneWidget);
       expect(
           find.text('Falta registrar la recarga de líneas de este mes'),
+          findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        '1.45 BOTON-DUP: mes vacío con historial — un solo '
+        'botón de crear, el permanente', (tester) async {
+      await montar(tester, [
+        _gasto(3, '$prefAnterior-15', 'Renta del mes pasado', 20000,
+            categoria: 'Renta'),
+      ]);
+      // El mes en curso está vacío y hay historial: el
+      // estado vacío explica sin botón y la única vía
+      // es «Agregar gasto».
+      expect(find.text('Sin gastos en este mes'), findsOneWidget);
+      expect(find.text('Registrar gasto'), findsNothing);
+      expect(find.text('Agregar gasto'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        '1.45 BOTON-DUP: sin historial alguno, el botón '
+        'permanente también está', (tester) async {
+      await montar(tester, const []);
+      expect(find.text('Sin gastos en este mes'), findsOneWidget);
+      expect(find.text('Registrar gasto'), findsNothing);
+      expect(find.text('Agregar gasto'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        '1.45 AVISO-RENTA: el «Registrar» del aviso de la '
+        'renta pide su categoría preseleccionada',
+        (tester) async {
+      String? pedida = 'sin-tocar';
+      await montar(tester, [
+        _gasto(1, '$prefActual-03', 'Compra de proteína', 5000,
+            categoria: 'Compras'),
+      ], onAgregarGasto: ({String? categoriaInicial}) async {
+        pedida = categoriaInicial;
+      });
+      expect(find.text('Falta registrar la renta de este mes'),
           findsOneWidget);
+      await tester.tap(find.text('Registrar'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(pedida, 'Renta');
       expect(tester.takeException(), isNull);
     });
 
