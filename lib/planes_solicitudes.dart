@@ -32,6 +32,16 @@ class SolicitudPlanPendiente {
   final String? objetivo;
   final DateTime? creadoEn;
 
+  // 1.45 · IA-PLAN-145: el estado del borrador de IA de
+  // esta solicitud (columnas ia_* que el listado extendido
+  // devuelve desde la fundación de servidor; null = la
+  // solicitud no tiene borrador — o el servidor aún no
+  // devuelve las columnas y la fila se lee como siempre).
+  final String? iaEstado;
+  final DateTime? iaEn;
+  final String? iaError;
+  final String? avisoEstado;
+
   const SolicitudPlanPendiente({
     required this.id,
     this.clienteId,
@@ -40,6 +50,10 @@ class SolicitudPlanPendiente {
     this.tipo,
     this.objetivo,
     this.creadoEn,
+    this.iaEstado,
+    this.iaEn,
+    this.iaError,
+    this.avisoEstado,
   });
 
   bool get esInvitado => invitadoId != null;
@@ -92,6 +106,10 @@ List<SolicitudPlanPendiente> parseSolicitudesPlanPendientes(
       tipo: j['tipo']?.toString(),
       objetivo: j['objetivo']?.toString(),
       creadoEn: instanteServidorHabana(j['creado_en']),
+      iaEstado: j['ia_estado']?.toString(),
+      iaEn: instanteServidorHabana(j['ia_en']),
+      iaError: j['ia_error']?.toString(),
+      avisoEstado: j['aviso_estado']?.toString(),
     ));
   }
   return out;
@@ -103,6 +121,53 @@ List<SolicitudPlanPendiente> parseSolicitudesPlanPendientes(
 /// afirma un cero que no se leyó.
 bool hayPlanesPendientes(List<SolicitudPlanPendiente>? foto) =>
     foto != null && foto.isNotEmpty;
+
+/// 1.45 · IA-PLAN-145: el borrador de IA de una
+/// solicitud, tal como lo devuelve `plan_ia_obtener`
+/// ({ok, existe, estado, contenido, aviso_wa, error, …}).
+class BorradorPlanIa {
+  final bool existe;
+  final String? estado;
+  final String? contenido;
+  final bool avisoWa;
+  final String? error;
+
+  const BorradorPlanIa({
+    required this.existe,
+    this.estado,
+    this.contenido,
+    this.avisoWa = false,
+    this.error,
+  });
+
+  /// La guarda dura del editor: el modo borrador SOLO
+  /// existe con el borrador `listo` Y con contenido —
+  /// cualquier otra forma deja el editor como siempre.
+  bool get listoParaRevisar =>
+      existe &&
+      estado == 'listo' &&
+      (contenido?.trim().isNotEmpty ?? false);
+}
+
+/// Parsea la respuesta de `plan_ia_obtener`. Una forma
+/// inesperada NO es un borrador: devuelve null (el
+/// llamador lo trata como «sin borrador», jamás como un
+/// borrador vacío editable).
+BorradorPlanIa? parseBorradorPlanIa(dynamic res) {
+  if (res is! Map) return null;
+  final j = Map<String, dynamic>.from(res);
+  if (j['ok'] != true) return null;
+  if (j['existe'] != true) {
+    return const BorradorPlanIa(existe: false);
+  }
+  return BorradorPlanIa(
+    existe: true,
+    estado: j['estado']?.toString(),
+    contenido: j['contenido']?.toString(),
+    avisoWa: j['aviso_wa'] == true,
+    error: j['error']?.toString(),
+  );
+}
 
 /// Lector de las solicitudes pendientes (solo lectura,
 /// con el tope de 12 s de las lecturas por RPC de la casa).
@@ -179,5 +244,61 @@ class PlanesSolicitudesService {
       }
       return false;
     }
+  }
+
+  // ==========================================================
+  // 1.45 · IA-PLAN-145: el encargo, la lectura y el
+  // cierre del borrador de IA (RPCs de la fundación de
+  // servidor, con la puerta can_edit_nutrition en el
+  // propio servidor). Estas formas PROPAGAN el error: la
+  // bandeja y el editor deciden cómo mostrarlo.
+  // ==========================================================
+
+  Future<dynamic> _rpcIa(
+      String nombre, Map<String, dynamic> params) async {
+    final f = _rpcInyectado;
+    if (f != null) return f(nombre, params);
+    return Supabase.instance.client
+        .rpc(nombre, params: params)
+        .timeout(duracionTimeoutLecturaRpc);
+  }
+
+  /// Encarga el plan a la IA (o lo reintenta tras un
+  /// fallo/descarte: la RPC reabre sumando un intento).
+  /// Idempotente si ya hay un borrador en curso.
+  Future<void> planIaPedir(int solicitudId,
+      {required bool avisoWa}) async {
+    await _rpcIa('plan_ia_pedir',
+        {'p_solicitud_id': solicitudId, 'p_aviso_wa': avisoWa});
+  }
+
+  /// El borrador de una solicitud, o null si la lectura
+  /// falló (red/RPC): el editor trata el null como «sin
+  /// borrador» y se comporta como siempre — la guarda
+  /// dura jamás abre el modo borrador sin la lectura
+  /// buena.
+  Future<BorradorPlanIa?> planIaObtener(int solicitudId) async {
+    try {
+      final res =
+          await _rpcIa('plan_ia_obtener', {'p_solicitud_id': solicitudId});
+      return parseBorradorPlanIa(res);
+    } catch (e) {
+      AppLog.error('planes_solicitudes', 'plan_ia_obtener_fallo',
+          d: '$e');
+      return null;
+    }
+  }
+
+  /// Cierra el borrador como aprobado o descartado. Al
+  /// aprobar con avisoWa, la RPC deja el aviso en
+  /// `pendiente` para el enviador de la VM. NO guarda el
+  /// plan: eso ya lo hizo el Guardar del editor.
+  Future<void> planIaResolver(int solicitudId, String resultado,
+      {bool? avisoWa}) async {
+    await _rpcIa('plan_ia_resolver', {
+      'p_solicitud_id': solicitudId,
+      'p_resultado': resultado,
+      if (avisoWa != null) 'p_aviso_wa': avisoWa,
+    });
   }
 }

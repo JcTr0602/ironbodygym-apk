@@ -297,12 +297,27 @@ class EditorPlanNutricional extends StatefulWidget {
   /// pasa a ser el de cliente, en sync_planes_nutricionales).
   final bool invitadoConvertido;
 
+  /// 1.45 · IA-PLAN-145: la solicitud de plan desde la
+  /// que se abrió el editor (solo la pasa la bandeja
+  /// «Planes pedidos»). Con ella, el editor puede entrar
+  /// en modo borrador si la IA ya dejó uno `listo`. Sin
+  /// ella (aperturas desde la ficha), el editor es el de
+  /// siempre, sin tocar.
+  final int? solicitudId;
+
+  /// El objetivo tal como lo pidió la solicitud (vía
+  /// invitado: precarga del campo si el plan aún no
+  /// tiene objetivo propio).
+  final String? objetivoSolicitud;
+
   // No const: el destino sellado se construye con el id que
   // llega por parámetro (no es un valor constante).
   EditorPlanNutricional({
     super.key,
     required String clienteId,
     required this.nombreCliente,
+    this.solicitudId,
+    this.objetivoSolicitud,
   })  : destino = PlanDestinoCliente(clienteId),
         invitadoConvertido = false;
 
@@ -314,6 +329,8 @@ class EditorPlanNutricional extends StatefulWidget {
     required String invitadoId,
     required String nombreInvitado,
     this.invitadoConvertido = false,
+    this.solicitudId,
+    this.objetivoSolicitud,
   })  : destino = PlanDestinoInvitado(invitadoId),
         nombreCliente = nombreInvitado;
 
@@ -365,6 +382,12 @@ class _EditorPlanNutricionalState
   }
   bool _cargando = true;
   bool _guardando = false;
+  // 1.45 · IA-PLAN-145: el modo borrador (solo si
+  // plan_ia_obtener devolvió un borrador `listo` con
+  // contenido y la carga del plan real no falló) y el
+  // interruptor del aviso de WhatsApp al aprobar.
+  bool _modoBorrador = false;
+  bool _avisoWaBorrador = false;
   // Yunque R3-M6-5: la carga del plan falló (o devolvió una
   // forma inesperada): el editor queda NO editable y sin
   // guardar hasta que una recarga traiga el plan real. Sin
@@ -486,6 +509,7 @@ class _EditorPlanNutricionalState
               _cargando = false;
             });
         }
+        await _activarBorradorSiListo();
         return;
       }
       // Autoauditoría 1.22 #2: la LECTURA con timeout (12 s):
@@ -543,6 +567,7 @@ class _EditorPlanNutricionalState
             _cargando = false;
           });
       }
+      await _activarBorradorSiListo();
     } catch (e) {
       // 1.25 T123 (F6-06): mensaje en claro; la excepción
       // va a la bitácora, no a la cara del usuario.
@@ -555,6 +580,74 @@ class _EditorPlanNutricionalState
         mostrarSnack(context,
             'No se pudo cargar el plan. Revisa la conexión '
             'e inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+    }
+  }
+
+  /// 1.45 · IA-PLAN-145: tras la carga del plan real, si
+  /// la solicitud trae un borrador de IA `listo` con
+  /// contenido, el editor entra en modo borrador: el
+  /// texto se precarga con el borrador (la base cargada
+  /// NO se toca: salir sin guardar sigue pidiendo
+  /// confirmación y el plan del servidor no se mueve
+  /// hasta el Guardar). LA GUARDA DURA NO SE RELAJA: con
+  /// la carga fallida, con el invitado convertido o sin
+  /// lectura buena del borrador, este método no hace
+  /// nada y el editor es el de siempre — jamás un
+  /// formulario vacío editable sobre un plan existente.
+  Future<void> _activarBorradorSiListo() async {
+    final sid = widget.solicitudId;
+    if (sid == null || _falloCarga || _bloqueadoConvertido) {
+      return;
+    }
+    final b = await PlanesSolicitudesService().planIaObtener(sid);
+    if (!mounted || b == null || !b.listoParaRevisar) return;
+    setState(() {
+      _modoBorrador = true;
+      _avisoWaBorrador = b.avisoWa;
+      _ctrl.text = b.contenido!;
+      // Vía invitado: el objetivo de la solicitud
+      // precarga el campo si el plan aún no tiene el
+      // suyo (el Guardar exige objetivo no vacío).
+      if (widget.esInvitado && _ctrlObjetivo.text.trim().isEmpty) {
+        final obj = widget.objetivoSolicitud?.trim() ?? '';
+        if (obj.isNotEmpty) _ctrlObjetivo.text = obj;
+      }
+    });
+  }
+
+  /// «Descartar borrador» de la banda: cierra el
+  /// borrador como descartado en el servidor y sale del
+  /// editor (el plan de la persona queda como estaba).
+  Future<void> _descartarBorrador() async {
+    final sid = widget.solicitudId;
+    if (sid == null) return;
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Descartar borrador',
+      mensaje: 'El borrador hecho por la IA se cierra '
+          'como descartado. El plan guardado de esta '
+          'persona no se toca.',
+      aceptar: 'Descartar',
+      cancelar: 'Seguir revisando',
+      icono: Icons.delete_outline_rounded,
+      peligro: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await PlanesSolicitudesService()
+          .planIaResolver(sid, 'descartado');
+      if (mounted) {
+        mostrarSnack(context, 'Borrador descartado.',
+            significado: SignificadoChip.exito);
+        Navigator.pop(context, false);
+      }
+    } catch (_) {
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo descartar el borrador. Revisa la '
+            'conexión e inténtalo de nuevo.',
             significado: SignificadoChip.error);
       }
     }
@@ -640,13 +733,39 @@ class _EditorPlanNutricionalState
               .intentarMarcarAtendidaCliente(clienteId));
         },
       );
+      // 1.45 · IA-PLAN-145: en modo borrador, el Guardar
+      // de siempre APRUEBA: tras guardar el plan, el
+      // borrador se cierra como aprobado con el
+      // interruptor del aviso tal como quedó en la
+      // banda. Si ese cierre falla, el plan YA guardado
+      // no se deshace: se dice en el snack y el borrador
+      // sigue `listo` en la bandeja (sin limbo invisible).
+      var cierreIaFallo = false;
+      if (_modoBorrador && widget.solicitudId != null) {
+        try {
+          await PlanesSolicitudesService().planIaResolver(
+              widget.solicitudId!, 'aprobado',
+              avisoWa: _avisoWaBorrador);
+        } catch (e) {
+          AppLog.error('plan_nutricional', 'plan_ia_resolver_fallo',
+              d: '$e');
+          cierreIaFallo = true;
+        }
+      }
       if (mounted) {
         // 136-960: lo recién guardado ES la base — el
         // pop de salida no debe pedir confirmación.
         _contenidoCargado = _ctrl.text;
         _objetivoCargado = _ctrlObjetivo.text;
         _macrosCargados = macros;
-        mostrarSnack(context, 'Plan guardado', significado: SignificadoChip.exito);
+        mostrarSnack(context,
+            cierreIaFallo
+                ? 'Plan guardado. El borrador de IA no se '
+                    'pudo cerrar; seguirá en la bandeja.'
+                : 'Plan guardado',
+            significado: cierreIaFallo
+                ? SignificadoChip.alerta
+                : SignificadoChip.exito);
         Navigator.pop(context, true);
       }
     } catch (e) {
@@ -849,6 +968,56 @@ class _EditorPlanNutricionalState
                 )
               : Column(
               children: [
+                // 1.45 · IA-PLAN-145: la banda del modo
+                // borrador — qué es este texto, el
+                // interruptor del aviso y el descarte.
+                if (_modoBorrador)
+                  Container(
+                    width: double.infinity,
+                    color: AppColores.naranja
+                        .withValues(alpha: 0.12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.lg,
+                        vertical: AppEspacio.sm),
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.auto_awesome_rounded,
+                                size: 18,
+                                color: AppColores.naranja),
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                'Borrador hecho por IA — '
+                                'revísalo antes de guardar',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _descartarBorrador,
+                              child:
+                                  const Text('Descartar borrador'),
+                            ),
+                          ],
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: const Text(
+                              'Avisar por WhatsApp al guardar'),
+                          value: _avisoWaBorrador,
+                          onChanged: puedeEditar
+                              ? (v) => setState(
+                                  () => _avisoWaBorrador = v)
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
                 if (widget.esInvitado) _distintivoInvitado(),
                 if (_actualizadoPor != null || _creadoPor != null)
                   Padding(

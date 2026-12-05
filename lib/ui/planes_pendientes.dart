@@ -88,11 +88,17 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
         invitadoId: s.invitadoId!,
         nombreInvitado: nombre,
         invitadoConvertido: convertido,
+        // 1.45 · IA-PLAN-145: la solicitud viaja al
+        // editor para que pueda entrar en modo borrador.
+        solicitudId: s.id,
+        objetivoSolicitud: s.objetivo,
       );
     } else {
       editor = EditorPlanNutricional(
         clienteId: '${s.clienteId}',
         nombreCliente: s.nombre,
+        solicitudId: s.id,
+        objetivoSolicitud: s.objetivo,
       );
     }
     await Navigator.of(context)
@@ -182,45 +188,201 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
     final tipo = s.rotuloTipo;
     final objetivo = s.objetivo?.trim() ?? '';
     return Tarjeta(
-      child: InkWell(
-        onTap: () => _abrirReal(s),
-        child: Row(
-          children: [
-            Icon(Icons.restaurant_menu_rounded,
-                color: AppColores.exito),
-            const SizedBox(width: AppEspacio.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.nombre,
-                      style: AppTexto.cuerpo
-                          .copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(
-                    [
-                      s.esInvitado ? 'Invitado' : 'Cliente',
-                      if (tipo != null) tipo,
-                      'pidió ${hace(s.creadoEn)}',
-                    ].join(' · '),
-                    style: AppTexto.secundario,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => _abrirReal(s),
+            child: Row(
+              children: [
+                Icon(Icons.restaurant_menu_rounded,
+                    color: AppColores.exito),
+                const SizedBox(width: AppEspacio.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(s.nombre,
+                          style: AppTexto.cuerpo
+                              .copyWith(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          s.esInvitado ? 'Invitado' : 'Cliente',
+                          if (tipo != null) tipo,
+                          'pidió ${hace(s.creadoEn)}',
+                        ].join(' · '),
+                        style: AppTexto.secundario,
+                      ),
+                      if (objetivo.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          objetivo,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTexto.secundario,
+                        ),
+                      ],
+                    ],
                   ),
-                  if (objetivo.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      objetivo,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTexto.secundario,
-                    ),
-                  ],
-                ],
+                ),
+                const Icon(Icons.chevron_right_rounded),
+              ],
+            ),
+          ),
+          // 1.45 · IA-PLAN-145: la línea del borrador de
+          // IA de esta solicitud (o su botón de encargo).
+          ..._bloqueIa(s),
+        ],
+      ),
+    );
+  }
+
+  /// El bloque de IA de la fila, según el estado del
+  /// borrador (textos de la spec §6): sin borrador, el
+  /// botón de encargo; con borrador, su estado en una
+  /// línea propia; en fallo, el motivo y «Reintentar».
+  List<Widget> _bloqueIa(SolicitudPlanPendiente s) {
+    final estado = s.iaEstado;
+    if (estado == null) {
+      return [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => _pedirIa(s),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+            label: const Text('Realizar con IA'),
+          ),
+        ),
+      ];
+    }
+    final (texto, destacado) = switch (estado) {
+      'pedido' => (
+          'Plan encargado a la IA · esperando turno'
+              '${s.iaEn != null ? ' · ${hace(s.iaEn)}' : ''}',
+          false
+        ),
+      'armando' => (
+          'Armando el plan…'
+              '${s.iaEn != null ? ' · ${hace(s.iaEn)}' : ''}',
+          false
+        ),
+      'listo' => ('✨ Borrador de IA listo para revisar', true),
+      'fallo' => (
+          'La IA no pudo armarlo: ${s.iaError ?? 'sin motivo'}',
+          false
+        ),
+      _ => ('Borrador de IA: $estado', false),
+    };
+    return [
+      const SizedBox(height: AppEspacio.xs),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              texto,
+              style: AppTexto.secundario.copyWith(
+                color: estado == 'fallo'
+                    ? AppColores.alerta
+                    : destacado
+                        ? AppColores.exito
+                        : null,
+                fontWeight:
+                    destacado ? FontWeight.w700 : FontWeight.w400,
               ),
             ),
-            const Icon(Icons.chevron_right_rounded),
+          ),
+          if (estado == 'fallo')
+            TextButton(
+              onPressed: () => _pedirIa(s),
+              child: const Text('Reintentar'),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  /// El diálogo del encargo (spec §6): confirma y trae
+  /// el interruptor «Avisar por WhatsApp cuando se
+  /// apruebe», APAGADO por defecto — se enciende a mano
+  /// por caso. En un invitado ya convertido no se
+  /// ofrece: su plan se atiende por la vía de cliente.
+  Future<void> _pedirIa(SolicitudPlanPendiente s) async {
+    if (s.esInvitado) {
+      try {
+        final d = await InvitadosService().detalle(s.invitadoId!);
+        if (d.estado == 'convertido') {
+          if (mounted) {
+            mostrarSnack(
+                context,
+                'Este invitado ya es cliente: su plan se '
+                'atiende desde su ficha.',
+                significado: SignificadoChip.alerta);
+          }
+          return;
+        }
+      } catch (_) {
+        // Sin la lectura no se afirma la conversión: el
+        // encargo sigue (la puerta real es el servidor).
+      }
+    }
+    if (!mounted) return;
+    var aviso = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Realizar con IA'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'La IA armará un borrador del plan de '
+                '${s.nombre} con los datos de su solicitud. '
+                'Tú lo revisas y lo apruebas al guardar en '
+                'el editor; nada se aplica solo.',
+                style: AppTexto.secundario,
+              ),
+              const SizedBox(height: AppEspacio.md),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                    'Avisar por WhatsApp cuando se apruebe'),
+                value: aviso,
+                onChanged: (v) => setLocal(() => aviso = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Encargar'),
+            ),
           ],
         ),
       ),
     );
+    if (ok != true) return;
+    try {
+      await _svc.planIaPedir(s.id, avisoWa: aviso);
+      if (mounted) {
+        mostrarSnack(context, 'Plan encargado a la IA.',
+            significado: SignificadoChip.exito);
+        _cargar();
+      }
+    } catch (_) {
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo encargar el plan. Revisa la '
+            'conexión e inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+    }
   }
 }
