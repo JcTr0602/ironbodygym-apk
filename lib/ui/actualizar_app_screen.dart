@@ -40,10 +40,11 @@ import 'diseno.dart';
 /// ÚNICO por proceso (N-02): descubre la oferta por la
 /// fuente staff (RPC del manifiesto) y se la entrega al
 /// contenedor del gestor, que es quien la renueva. Es
-/// el enganche que comparten las puertas (home tras el
-/// pull, Ajustes al abrir, esta pantalla al abrir sin
-/// oferta conocida): ninguna puerta fabrica su propio
-/// controlador ni su propio ciclo de refresco.
+/// el enganche de home (tras el pull) y de Ajustes:
+/// ninguna puerta fabrica su propio controlador ni su
+/// propio ciclo de refresco. (1.45: la PANTALLA ya no
+/// lo usa al abrir — ACT-GEST-APERTURA: abre con lo
+/// conocido y comprueba dentro, en segundo plano.)
 Future<({ActualizadorControlador controlador, OfertaActualizacion? oferta})>
     sesionActualizacionVigente() async {
   final oferta = await FuenteActualizacionRemota().ofertaVigente();
@@ -58,20 +59,25 @@ Future<({ActualizadorControlador controlador, OfertaActualizacion? oferta})>
 /// Ajustes — la pantalla ya no fabrica un controlador
 /// efímero que pisaba el estado de la descarga en
 /// curso. Si el llamador ya conoce la oferta (la banda
-/// de home), la pasa; si no, se descubre por la fuente
-/// staff antes de abrir.
+/// de home), la pasa.
+/// 1.45 (ACT-GEST-APERTURA): si NO la conoce, la puerta
+/// ya NO descubre por la red antes de navegar — esa
+/// espera (la RPC del manifiesto con su timeout de
+/// 30 s, tragado en silencio) era la demora que Jc
+/// cazó al abrir desde el menú de perfil: el toque
+/// parecía muerto durante segundos. Se pasa la última
+/// oferta conocida del contenedor (o ninguna) y la
+/// pantalla pinta al instante con el último estado
+/// conocido; la comprobación viva corre dentro, en
+/// segundo plano, con su línea de estado.
 Future<void> abrirActualizarApp(
   BuildContext context, {
   OfertaActualizacion? oferta,
   VeredictoVersionGestion? veredicto,
 }) async {
-  final ActualizadorControlador controlador;
-  if (oferta != null) {
-    controlador =
-        await GestorSesionActualizacion.instancia.obtener(oferta: oferta);
-  } else {
-    controlador = (await sesionActualizacionVigente()).controlador;
-  }
+  final gestor = GestorSesionActualizacion.instancia;
+  final controlador =
+      await gestor.obtener(oferta: oferta ?? gestor.ofertaConocida);
   if (!context.mounted) return;
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -134,7 +140,17 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// se comprobó, ni dejaba buscar a mano.
   String? _versionInstalada;
   DateTime? _ultimaComprobacion;
-  bool _buscando = false;
+
+  /// 1.45 (ACT-GEST-APERTURA): la comprobación viva de
+  /// fondo y su desenlace. La pantalla abre con el
+  /// último estado conocido (memoria + disco, sin red)
+  /// y esta comprobación corre detrás: mientras corre,
+  /// la línea de estado lo dice; si el servidor no
+  /// responde, la línea lo dice en llano con su
+  /// Reintentar — el «Estás al día» solo se pinta como
+  /// comprobado cuando la comprobación respondió.
+  bool _comprobando = false;
+  bool _falloComprobacion = false;
 
   /// DELTA (N-13): la vía ligera según el predicado
   /// único, evaluado contra disco y puente al abrir (y
@@ -151,7 +167,50 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(_refrescar());
+    unawaited(_abrir());
+  }
+
+  /// 1.45 (ACT-GEST-APERTURA): la apertura en dos
+  /// tiempos — primero la pintura con el último estado
+  /// conocido (el refresco de siempre, que lee el
+  /// contenedor en memoria y el estado persistido: sin
+  /// red) y detrás la comprobación viva contra el
+  /// servidor, que actualiza la pantalla si trae una
+  /// oferta nueva.
+  Future<void> _abrir() async {
+    await _refrescar();
+    await _comprobarEnFondo();
+  }
+
+  /// La comprobación viva de fondo: descubre la oferta
+  /// por la RPC del manifiesto, alimenta el contenedor
+  /// de la sesión y reconcilia la pantalla. Si el
+  /// servidor no responde (red muda, timeout, sin
+  /// sesión), la línea de estado lo dice — nunca se
+  /// disfraza de «Estás al día».
+  Future<void> _comprobarEnFondo() async {
+    if (_comprobando) return;
+    setState(() {
+      _comprobando = true;
+      _falloComprobacion = false;
+    });
+    final d = await FuenteActualizacionRemota().descubrir();
+    if (!mounted) return;
+    if (!d.respondio) {
+      setState(() {
+        _comprobando = false;
+        _falloComprobacion = true;
+      });
+      return;
+    }
+    await GestorSesionActualizacion.instancia
+        .obtener(oferta: d.oferta);
+    await _refrescar();
+    if (!mounted) return;
+    setState(() {
+      _comprobando = false;
+      _ultimaComprobacion = DateTime.now();
+    });
   }
 
   void _evaluarLigera() {
@@ -182,7 +241,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     setState(() {
       _estado = estado;
       _cargando = false;
-      _ultimaComprobacion = DateTime.now();
+      // 1.45 (ACT-GEST-APERTURA): la «última
+      // comprobación» ya no se sella aquí — este
+      // refresco lee memoria y disco, sin red; sellarla
+      // sería el «Estás al día» que puede mentir. La
+      // sella solo la comprobación viva cuando el
+      // servidor responde (_comprobarEnFondo).
       if (estado != null) _wifiOnly = estado.wifiOnly;
     });
     // 1.44 (H-21): al ENTRAR con una pasada viva (la
@@ -437,9 +501,58 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
               _sinOferta()
             else
               _conOferta(),
+            // 1.45 (ACT-GEST-APERTURA): la línea de la
+            // comprobación de fondo — en curso o fallida,
+            // siempre dicha; jamás un silencio que se
+            // lea como «comprobado».
+            if (!_cargando && (_comprobando || _falloComprobacion)) ...[
+              const SizedBox(height: AppEspacio.lg),
+              _lineaComprobacion(),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  /// 1.45 (ACT-GEST-APERTURA): la línea de estado de la
+  /// comprobación viva de fondo.
+  Widget _lineaComprobacion() {
+    if (_comprobando) {
+      return Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: AppEspacio.sm),
+          Text(
+            'Comprobando si hay una versión nueva…',
+            style: AppTexto.cuerpo
+                .copyWith(color: AppColores.textoSecundario(context)),
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Icon(Icons.cloud_off_rounded,
+            size: 18, color: AppColores.alertaOscuro),
+        const SizedBox(width: AppEspacio.sm),
+        Expanded(
+          child: Text(
+            'No se pudo comprobar ahora: el servidor no '
+            'respondió. Se enseña lo último sabido.',
+            style: AppTexto.cuerpo
+                .copyWith(color: AppColores.textoSecundario(context)),
+          ),
+        ),
+        TextButton(
+          onPressed: () => unawaited(_comprobarEnFondo()),
+          child: const Text('Reintentar'),
+        ),
+      ],
     );
   }
 
@@ -481,19 +594,16 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         ),
         const SizedBox(height: AppEspacio.lg),
         OutlinedButton.icon(
-          onPressed: _buscando
+          // 1.45 (ACT-GEST-APERTURA): buscar de verdad —
+          // hasta la 1.44 este botón solo releía el
+          // contenedor en memoria (la oferta que la
+          // cáscara ya conocía): nunca preguntaba al
+          // servidor. Ahora corre la comprobación viva
+          // de fondo, la misma de la apertura.
+          onPressed: _comprobando
               ? null
-              : () async {
-                  setState(() => _buscando = true);
-                  try {
-                    await _refrescar();
-                  } finally {
-                    if (mounted) {
-                      setState(() => _buscando = false);
-                    }
-                  }
-                },
-          icon: _buscando
+              : () => unawaited(_comprobarEnFondo()),
+          icon: _comprobando
               ? const SizedBox(
                   width: 18,
                   height: 18,
@@ -501,7 +611,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                 )
               : const Icon(Icons.refresh_rounded),
           label: Text(
-              _buscando ? 'Buscando…' : 'Buscar actualizaciones'),
+              _comprobando ? 'Buscando…' : 'Buscar actualizaciones'),
         ),
         const SizedBox(height: AppEspacio.lg),
         _notaRespaldoZip(),

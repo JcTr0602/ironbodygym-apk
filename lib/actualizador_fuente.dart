@@ -152,20 +152,35 @@ class FuenteActualizacionRemota implements FuenteActualizacion {
     return OfertaActualizacion.fromJson(bloque);
   }
 
-  @override
-  Future<OfertaActualizacion?> ofertaVigente() async {
+  /// 1.45 (ACT-GEST-APERTURA): el descubrimiento con su
+  /// desenlace distinguido — `respondio` dice si el
+  /// servidor CONTESTÓ (aunque conteste «sin oferta»).
+  /// [ofertaVigente] aplana ambos casos a null, y con
+  /// eso la pantalla no podía distinguir «comprobado,
+  /// estás al día» de «la comprobación falló»: el
+  /// «Estás al día» podía ser mentira tras un timeout
+  /// tragado. La comprobación de fondo de la pantalla
+  /// usa este desenlace para decir la verdad en su
+  /// línea de estado.
+  Future<({OfertaActualizacion? oferta, bool respondio})>
+      descubrir() async {
     try {
-      if (!await _haySesion()) return null;
+      if (!await _haySesion()) return (oferta: null, respondio: false);
       final instalado = await _proveedorVersionCodeInstalado();
-      if (instalado <= 0) return null;
+      if (instalado <= 0) return (oferta: null, respondio: false);
       final data = await _rpc('gestion_release_manifiesto', {
         'p_version_code': instalado,
       });
-      return _ofertaDe(data);
+      if (data == null) return (oferta: null, respondio: false);
+      return (oferta: _ofertaDe(data), respondio: true);
     } catch (_) {
-      return null;
+      return (oferta: null, respondio: false);
     }
   }
+
+  @override
+  Future<OfertaActualizacion?> ofertaVigente() async =>
+      (await descubrir()).oferta;
 
   @override
   Future<OfertaActualizacion?> renovarUrl(
