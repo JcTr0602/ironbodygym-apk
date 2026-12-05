@@ -9,7 +9,9 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../auth.dart';
 import '../invitados.dart';
+import '../permisos_entrenador.dart';
 import '../planes_solicitudes.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
@@ -23,7 +25,14 @@ class PlanesPendientesScreen extends StatefulWidget {
   final Future<void> Function(
       BuildContext, SolicitudPlanPendiente)? alAbrir;
 
-  const PlanesPendientesScreen({super.key, this.servicio, this.alAbrir});
+  /// 1.46 · G146-09: sonda del candado de visibilidad
+  /// de los botones de IA. Null = la sonda real (dueño
+  /// o foto de permisos cargada con can_edit_nutrition,
+  /// ver [botonesIaVisibles]).
+  final bool Function()? puedeEditarIa;
+
+  const PlanesPendientesScreen(
+      {super.key, this.servicio, this.alAbrir, this.puedeEditarIa});
 
   @override
   State<PlanesPendientesScreen> createState() =>
@@ -238,13 +247,39 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
     );
   }
 
+  /// 1.46 · G146-09: la sonda real del candado de
+  /// visibilidad de los botones de IA. Sin sesión
+  /// verificable (arranque sin inicializar) no se
+  /// ofrece ningún botón: la puerta dura es el
+  /// servidor y un botón que rebota con «Revisa la
+  /// conexión» es peor que ningún botón.
+  bool get _puedeEditarIa {
+    final sonda = widget.puedeEditarIa;
+    if (sonda != null) return sonda();
+    try {
+      return botonesIaVisibles(
+        esDueno: AuthService().isOwner,
+        permisosCargados: PermisosEntrenador().cargado,
+        canEditNutrition: PermisosEntrenador().canEditNutrition,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// El bloque de IA de la fila, según el estado del
   /// borrador (textos de la spec §6): sin borrador, el
   /// botón de encargo; con borrador, su estado en una
-  /// línea propia; en fallo, el motivo y «Reintentar».
+  /// línea propia; en fallo, el motivo y «Reintentar»;
+  /// tras descartar, el camino de vuelta a encargar
+  /// (G146-04). Los BOTONES solo se pintan con el
+  /// permiso de editar nutrición verificado (G146-09):
+  /// el estado se sigue leyendo sin él.
   List<Widget> _bloqueIa(SolicitudPlanPendiente s) {
     final estado = s.iaEstado;
+    final puede = _puedeEditarIa;
     if (estado == null) {
+      if (!puede) return const [];
       return [
         Align(
           alignment: Alignment.centerLeft,
@@ -272,6 +307,15 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
           'La IA no pudo armarlo: ${s.iaError ?? 'sin motivo'}',
           false
         ),
+      // 1.46 · G146-04 (S-07): el descartado deja de ser
+      // un callejón — el servidor y la spec ya permitían
+      // volver a encargar; faltaba el botón.
+      'descartado' => (
+          'Borrador descartado: puedes volver a encargarlo '
+              'o escribir el plan a mano',
+          false
+        ),
+      'aprobado' => ('Plan hecho con IA y aprobado', false),
       _ => ('Borrador de IA: $estado', false),
     };
     return [
@@ -292,14 +336,64 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
               ),
             ),
           ),
-          if (estado == 'fallo')
+          if (puede && estado == 'fallo')
             TextButton(
               onPressed: () => _pedirIa(s),
               child: const Text('Reintentar'),
             ),
+          if (puede && estado == 'descartado')
+            TextButton(
+              onPressed: () => _pedirIa(s),
+              child: const Text('Realizar con IA'),
+            ),
         ],
       ),
+      // 1.46 · G146-07 (S-11): si el aviso de WhatsApp
+      // de un borrador ya aprobado falló, la fila lo
+      // dice y ofrece el reenvío (un toque del staff =
+      // el permiso de ese envío, spec §7).
+      if (s.avisoEstado == 'fallido') ...[
+        const SizedBox(height: AppEspacio.xs),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'El aviso de WhatsApp al aprobar falló',
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.alerta),
+              ),
+            ),
+            if (puede)
+              TextButton(
+                onPressed: () => _reenviarAviso(s),
+                child: const Text('Reenviar aviso'),
+              ),
+          ],
+        ),
+      ],
     ];
+  }
+
+  /// 1.46 · G146-07: el reenvío del aviso fallido. La
+  /// RPC lo deja otra vez en `pendiente` y el enviador
+  /// de la VM lo despacha en su próxima pasada.
+  Future<void> _reenviarAviso(SolicitudPlanPendiente s) async {
+    try {
+      await _svc.planIaAvisoReenviar(s.id);
+      if (mounted) {
+        mostrarSnack(context, 'Aviso marcado para reenvío.',
+            significado: SignificadoChip.exito);
+        _cargar();
+      }
+    } catch (e) {
+      if (mounted) {
+        mostrarSnack(
+            context,
+            'No se pudo reenviar el aviso. '
+            '${mensajeErrorPlanesIa(e)}',
+            significado: SignificadoChip.error);
+      }
+    }
   }
 
   /// El diálogo del encargo (spec §6): confirma y trae
@@ -375,12 +469,15 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
             significado: SignificadoChip.exito);
         _cargar();
       }
-    } catch (_) {
+    } catch (e) {
+      // 1.46 · G146-09: el error con su nombre (permiso,
+      // ya atendida, convertido…) en vez del disfraz de
+      // conexión de siempre.
       if (mounted) {
         mostrarSnack(
             context,
-            'No se pudo encargar el plan. Revisa la '
-            'conexión e inténtalo de nuevo.',
+            'No se pudo encargar el plan. '
+            '${mensajeErrorPlanesIa(e)}',
             significado: SignificadoChip.error);
       }
     }
