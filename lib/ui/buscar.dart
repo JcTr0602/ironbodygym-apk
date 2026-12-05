@@ -2008,70 +2008,190 @@ class _BuscarScreenState extends State<BuscarScreen>
       titulo: '${c['nombre'] ?? 'Cliente'}',
       icono: Icons.touch_app_rounded,
       cuerpo: Builder(
-        builder: (ctx) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Acciones rápidas',
-                  style: AppTexto.secundario),
-            ),
-            ListTile(
-              leading: const Icon(Icons.payments_rounded),
-              title: const Text('Cobrar mes'),
-              onTap: () => Navigator.pop(ctx, 'cobrar'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.today_rounded),
-              // 1.25 T12: el diario es anónimo; no promete
-              // registrarle el día a ESTE cliente.
-              title: const Text('Ir a Pago diario'),
-              onTap: () => Navigator.pop(ctx, 'diario'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.shopping_bag_rounded),
-              title: const Text('Vender suplemento'),
-              onTap: () => Navigator.pop(ctx, 'venta'),
-            ),
-            if (telOk)
-              ListTile(
-                leading: const Icon(Icons.chat_rounded,
-                    color: AppColores.whatsapp),
-                title: const Text('WhatsApp'),
-                onTap: () => Navigator.pop(ctx, 'whatsapp'),
+        builder: (ctx) {
+          // 1.45 (Acciones rápidas, variante A elegida por
+          // Jc): grupos en tarjetas con la explicación a la
+          // vista, Cobrar de héroe y la fila nueva «Ver
+          // ficha y plan». El contrato de retorno (las
+          // claves de acción) NO cambia: solo cambia la
+          // presentación. El importe del cobro no se pinta
+          // en el héroe: la hoja no tiene el motor de
+          // tarifas y un importe posiblemente falso en el
+          // botón de cobrar es peor que ninguno — el flujo
+          // de cobro lo calcula al abrir, como siempre.
+          final d = diasRestantes(c['pagado_hasta'] as String?);
+          final casa = esCuentaCasa(c);
+          final urgente = !casa && (d == null || d <= 7);
+          const meses = [
+            'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+            'jul', 'ago', 'sep', 'oct', 'nov', 'dic'
+          ];
+          String fechaVence() {
+            final f = DateTime.tryParse('${c['pagado_hasta']}');
+            return f == null
+                ? ''
+                : ' · ${f.day} ${meses[f.month - 1]}';
+          }
+
+          final estado = casa
+              ? 'Cuenta a la Casa · no paga mensualidad'
+              : d == null
+                  ? 'Sin fecha de vencimiento'
+                  : d < 0
+                      ? 'Vencido hace ${d.abs()} '
+                          '${d.abs() == 1 ? 'día' : 'días'}'
+                      : d == 0
+                          ? 'Vence hoy'
+                          : 'Vence en $d ${d == 1 ? 'día' : 'días'}'
+                              '${fechaVence()}';
+          final telLocal = telefonoEfectivoLocal(c);
+          final telFmt = telLocal.length == 8
+              ? '${telLocal.substring(0, 4)} ${telLocal.substring(4)}'
+              : telLocal;
+          final primerNombre =
+              '${c['nombre'] ?? 'el cliente'}'.split(' ').first;
+
+          Widget fila(IconData icono, String titulo, String? sub,
+              String accion,
+              {Color? colorIcono, Widget? trailing}) {
+            return ListTile(
+              leading: Icon(icono, color: colorIcono),
+              title: Text(titulo),
+              subtitle: sub == null ? null : Text(sub),
+              trailing: trailing,
+              onTap: () => Navigator.pop(ctx, accion),
+            );
+          }
+
+          Widget grupo(String titulo, List<Widget> filas) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: AppEspacio.md),
+                Text(titulo,
+                    style: AppTexto.etiqueta.copyWith(
+                        color:
+                            AppColores.textoSecundario(context))),
+                const SizedBox(height: AppEspacio.xs),
+                Tarjeta(
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: filas),
+                ),
+              ],
+            );
+          }
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(estado, style: AppTexto.secundario),
+              const SizedBox(height: AppEspacio.md),
+              // El héroe: Cobrar, a un toque y con el
+              // estado de la mensualidad debajo.
+              InkWell(
+                borderRadius: BorderRadius.circular(AppRadio.md),
+                onTap: () => Navigator.pop(ctx, 'cobrar'),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppEspacio.lg,
+                      vertical: AppEspacio.md),
+                  decoration: BoxDecoration(
+                    color: AppColores.naranja,
+                    borderRadius:
+                        BorderRadius.circular(AppRadio.md),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('COBRAR MES',
+                          style: TextStyle(
+                              color: AppColores.sobreMarca,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                              letterSpacing: 0.4)),
+                      const SizedBox(height: 2),
+                      Text(estado,
+                          style: const TextStyle(
+                              color: AppColores.sobreMarca,
+                              fontSize: 12.5)),
+                    ],
+                  ),
+                ),
               ),
-            if (telOk)
+              grupo('DINERO', [
+                fila(
+                    Icons.today_rounded,
+                    'Ir a Pago diario',
+                    // 1.25 T12: el diario es anónimo; no
+                    // promete registrarle el día a ESTE
+                    // cliente.
+                    'Cobro del día, sin nombre — no se anota '
+                        'a $primerNombre',
+                    'diario'),
+                fila(
+                    Icons.shopping_bag_rounded,
+                    'Vender suplemento',
+                    'Venta a nombre de ${c['nombre'] ?? 'el cliente'}',
+                    'venta'),
+              ]),
+              if (telOk)
+                grupo('COMUNICACIÓN', [
+                  fila(
+                      Icons.chat_rounded,
+                      'WhatsApp',
+                      urgente
+                          ? '$telFmt · lleva el aviso de vencimiento'
+                          : telFmt,
+                      'whatsapp',
+                      colorIcono: AppColores.whatsapp),
+                  fila(Icons.call_rounded, 'Llamar', telFmt,
+                      'llamar'),
+                ]),
+              grupo('SU CUENTA Y SU PLAN', [
+                fila(
+                  Icons.badge_rounded,
+                  'Ver ficha y plan',
+                  'Su ficha completa, plan y progreso',
+                  'ficha',
+                  trailing: Text('NUEVA',
+                      style: AppTexto.minuscula.copyWith(
+                          color: AppColores.naranja,
+                          fontWeight: FontWeight.w800)),
+                ),
+                fila(Icons.edit_rounded, 'Editar cliente',
+                    'Datos, tarifa y foto', 'editar'),
+                // 1.28 (M4-B1): el acceso también desde el
+                // menú rápido de Buscar (solo dueño — el
+                // helper compartido decide según el estado
+                // verificado del acceso qué se puede hacer).
+                if (AuthService().isOwner)
+                  fila(Icons.key_rounded, 'Acceso a la app',
+                      'Solo dueño', 'acceso'),
+              ]),
+              const SizedBox(height: AppEspacio.sm),
               ListTile(
-                leading: const Icon(Icons.call_rounded),
-                title: const Text('Llamar'),
-                onTap: () => Navigator.pop(ctx, 'llamar'),
+                leading: const Icon(Icons.checklist_rounded),
+                title: const Text('Seleccionar varios para avisar'),
+                onTap: () => Navigator.pop(ctx, 'seleccionar'),
               ),
-            ListTile(
-              leading: const Icon(Icons.edit_rounded),
-              title: const Text('Editar cliente'),
-              onTap: () => Navigator.pop(ctx, 'editar'),
-            ),
-            // 1.28 (M4-B1): el acceso también desde el menú
-            // rápido de Buscar (solo dueño — el helper
-            // compartido decide según el estado verificado
-            // del acceso qué se puede hacer).
-            if (AuthService().isOwner)
-              ListTile(
-                leading: const Icon(Icons.key_rounded),
-                title: const Text('Acceso a la app'),
-                onTap: () => Navigator.pop(ctx, 'acceso'),
-              ),
-            ListTile(
-              leading: const Icon(Icons.checklist_rounded),
-              title: const Text('Seleccionar varios para avisar'),
-              onTap: () => Navigator.pop(ctx, 'seleccionar'),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
     if (accion == null || !mounted) return;
     switch (accion) {
+      case 'ficha':
+        // 1.45 (variante A): la fila nueva abre la ficha
+        // completa (sin el modo edición de 'editar').
+        final cidF = (c['id'] as num?)?.toInt() ?? 0;
+        await Navigator.of(context).push(RutaIron(
+            builder: (_) =>
+                FichaScreen(clienteId: cidF, origenHero: 'buscar')));
+        if (mounted) await _buscar();
       case 'cobrar':
       case 'diario':
       case 'venta':
