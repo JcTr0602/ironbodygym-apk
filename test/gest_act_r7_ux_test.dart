@@ -7,7 +7,7 @@
 // descargar y verificar) y la fila de Ajustes dice el
 // estado real. SIN invitado, SIN WhatsApp y SIN
 // Firebase en la via delta (rectificacion de Jc,
-// 2026-12-03): el respaldo es el ZIP de siempre.
+// 2026-12-03): sin Firebase. 1.45: el respaldo que se dice es el real (la completa en la misma pantalla); fuera el pie del ZIP.
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -128,7 +128,8 @@ void main() {
   });
 
   testWidgets('pantalla sin oferta: lo dice y deja el '
-      'respaldo del ZIP (sin WhatsApp ni Firebase)',
+      'respaldo real (la completa en la misma pantalla; '
+      'sin ZIP, sin WhatsApp ni Firebase)',
       (tester) async {
     await tester.pumpWidget(_envolver(ActualizarAppScreen(
       controlador: controlador(null),
@@ -147,7 +148,8 @@ void main() {
     }
     expect(find.textContaining('Estás al día'),
         findsOneWidget);
-    expect(find.textContaining('ZIP de siempre'), findsOneWidget);
+    expect(find.textContaining('la descarga completa en esta misma pantalla'), findsOneWidget);
+    expect(find.textContaining('ZIP'), findsNothing);
     expect(find.textContaining('WhatsApp'), findsNothing);
     expect(find.textContaining('Firebase'), findsNothing);
   });

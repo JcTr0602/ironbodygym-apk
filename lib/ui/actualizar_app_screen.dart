@@ -12,8 +12,11 @@
 //   del staff y `instalar()` no difiere por sonda.
 // - SIN WhatsApp ni Firebase en texto alguno
 //   (rectificación de Jc, 2026-12-03: Firebase queda
-//   FUERA de la distribución de Gestión): el respaldo
-//   es el ZIP de siempre, y así se dice.
+//   FUERA de la distribución de Gestión). El respaldo
+//   que se dice es el real: la descarga completa en la
+//   misma pantalla (1.45: fuera el pie del ZIP — las
+//   updates llegan por parche, decisión de Jc
+//   2026-12-04).
 // - SIN notas de la release (adaptación 8): la oferta
 //   de Gestión no trae `notes`.
 //
@@ -614,7 +617,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
               _comprobando ? 'Buscando…' : 'Buscar actualizaciones'),
         ),
         const SizedBox(height: AppEspacio.lg),
-        _notaRespaldoZip(),
+        _notaRespaldo(),
       ],
     );
   }
@@ -994,7 +997,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       const SizedBox(height: AppEspacio.xl),
       _comoFunciona(),
       const SizedBox(height: AppEspacio.md),
-      _notaRespaldoZip(),
+      _notaRespaldo(),
       // 1.44 (H-21): el pie técnico, plegado — lo que el
       // soporte necesita (fase, error crudo, sello de
       // frescura) sin ocupar la pantalla.
@@ -1068,12 +1071,17 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     );
   }
 
-  /// La nota del respaldo: el ZIP de siempre (la
-  /// rectificación de Jc, 2026-12-03: sin Firebase).
-  Widget _notaRespaldoZip() {
+  /// La nota del respaldo: el de verdad — si la vía
+  /// ligera falla, la propia app ofrece la descarga
+  /// completa en esta misma pantalla. (1.45, PAN-1 «pie
+  /// falso eliminado» + decisión de Jc 2026-12-04: las
+  /// actualizaciones llegan por parche dentro de la
+  /// app; el ZIP quedó solo para la primera instalación
+  /// y ya no se promete aquí.)
+  Widget _notaRespaldo() {
     return Text(
-      'Respaldo: si no puedes bajarla desde aquí, la '
-      'actualización también llega en el ZIP de siempre.',
+      'Si la descarga desde aquí falla, la app te ofrece '
+      'la descarga completa en esta misma pantalla.',
       style: AppTexto.metadato
           .copyWith(color: AppColores.textoSecundario(context)),
     );

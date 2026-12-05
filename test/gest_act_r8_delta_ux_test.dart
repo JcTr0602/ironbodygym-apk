@@ -9,7 +9,7 @@
 // error normalizados (N-14, que aqui nace corregido).
 // SIN invitado, SIN guarda de entreno, SIN WhatsApp y
 // SIN Firebase (rectificacion de Jc, 2026-12-03): el
-// respaldo es el ZIP de siempre.
+// respaldo real: la completa en la misma pantalla (1.45; fuera el pie del ZIP).
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -229,9 +229,11 @@ void main() {
     expect(find.text('Descargar la completa (130,0 MB)'),
         findsOneWidget);
     expect(find.textContaining('te ahorras 123,4 MB'), findsOneWidget);
-    // El respaldo de la habitación es el ZIP de siempre:
+    // El respaldo de la habitación es el real (la
+    // completa en la misma pantalla, 1.45): ni ZIP,
     // ni Firebase ni WhatsApp en texto alguno.
-    expect(find.textContaining('ZIP de siempre'), findsWidgets);
+    expect(find.textContaining('la descarga completa en esta misma pantalla'), findsWidgets);
+    expect(find.textContaining('ZIP'), findsNothing);
     expect(find.textContaining('Firebase'), findsNothing);
     expect(find.textContaining('WhatsApp'), findsNothing);
   });
