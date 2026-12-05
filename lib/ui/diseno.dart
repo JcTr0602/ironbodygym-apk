@@ -165,10 +165,17 @@ class AppColores {
       Theme.of(context).colorScheme.surface;
 
   /// Color de fondo según el brillo actual.
+  ///
+  /// 1.45 (F-12): delega en el `scaffoldBackgroundColor`
+  /// del tema, como superficie() delega en el esquema —
+  /// la versión anterior devolvía los valores
+  /// pre-tácticos (#121212/#F5F5F5) ignorando el tema
+  /// táctico (pizarra/papel frío) y el alto contraste
+  /// que el scaffold SÍ honra, y los degradados y
+  /// contenedores que pintan con fondo() quedaban con
+  /// un parche de tono contra el resto de la pantalla.
   static Color fondo(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? fondoOscuro
-          : fondoClaro;
+      Theme.of(context).scaffoldBackgroundColor;
 
   /// Color de borde según el tema actual.
   ///
@@ -1003,6 +1010,19 @@ class AppMovimiento {
   /// Micro-interacciones: chips, contadores cortos, sellos.
   static const corta = Duration(milliseconds: 150);
 
+  /// 1.45 (F-06): la CORTINA de cambio de pilar/segmento
+  /// — un velo plano del color de fondo que se retira
+  /// sobre la pantalla ya montada, como en las hermanas.
+  /// Sustituye al fundido del IndexedStack entero (un
+  /// saveLayer por frame sobre todo lo montado).
+  static const cortePestana = Duration(milliseconds: 120);
+
+  /// 1.45 (F-09): el rebote elástico de DeslizarConfirmar
+  /// al soltar antes del umbral (pieza 9a de la 1.41 lo
+  /// fijó en 450 ms con la elástica de la casa; vivía
+  /// como literal en la primitiva).
+  static const reboteDeslizar = Duration(milliseconds: 450);
+
   /// La respiración estándar: transición de ruta, entradas.
   /// 1.45 (F-03, decisión de Jc 2026-12-04): el ritmo de
   /// rutas de la familia se unifica en ~240 ms (antes
@@ -1232,11 +1252,18 @@ abstract final class IconosCasa {
 /// PopupMenuButton y showMenu de la app. Sin ella, la ruta
 /// usa los 300 ms lineales del framework y el menú se lee
 /// como aparición de golpe.
-const estiloAparicionMenu = AnimationStyle(
-  duration: AppMovimiento.media,
-  curve: AppMovimiento.curvaSuave,
-  reverseCurve: AppMovimiento.curvaReversa,
-);
+/// 1.45 (F-10): el estilo dejó de ser una constante —
+/// una const no puede consultar el ajuste de
+/// movimiento, y con «Reducir movimiento» el menú
+/// aparecía animado igual. La duración pasa por
+/// [AppMovimiento.resuelta] en cada llamada.
+AnimationStyle estiloAparicionMenuDe(BuildContext context) =>
+    AnimationStyle(
+      duration:
+          AppMovimiento.resuelta(context, AppMovimiento.media),
+      curve: AppMovimiento.curvaSuave,
+      reverseCurve: AppMovimiento.curvaReversa,
+    );
 
 /// v1.2.4 (Hark): tema único (claro/oscuro) a partir de los tokens.
 /// Antes estaba duplicado en main.dart. Unifica botones (alto mínimo 48,

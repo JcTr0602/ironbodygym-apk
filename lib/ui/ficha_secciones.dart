@@ -1484,7 +1484,7 @@ class FilaTimelineFicha extends StatelessWidget {
                                   'transferencia' &&
                               esOwner))
                         PopupMenuButton<String>(
-                          popUpAnimationStyle: estiloAparicionMenu,
+                          popUpAnimationStyle: estiloAparicionMenuDe(context),
                           tooltip: 'Más acciones',
                           icon: const Icon(
                               Icons.more_vert_rounded, size: 20),

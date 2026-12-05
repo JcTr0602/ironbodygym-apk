@@ -663,7 +663,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                 ),
               ),
               PopupMenuButton<String>(
-                popUpAnimationStyle: estiloAparicionMenu,
+                popUpAnimationStyle: estiloAparicionMenuDe(context),
                 icon: const Icon(Icons.sort_rounded),
                 tooltip: 'Ordenar',
                 onSelected: (v) => setState(() => _orden = v),
@@ -690,7 +690,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               // UI136-03: herramientas ocasionales (adopción
               // y campaña) tras el menú, no en fila fija.
               PopupMenuButton<String>(
-                popUpAnimationStyle: estiloAparicionMenu,
+                popUpAnimationStyle: estiloAparicionMenuDe(context),
                 icon: const Icon(Icons.more_horiz_rounded),
                 tooltip: 'Más herramientas',
                 onSelected: (v) {

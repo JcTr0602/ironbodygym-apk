@@ -697,7 +697,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         trailing: esDueno
                             ? null
                             : PopupMenuButton<String>(
-                                popUpAnimationStyle: estiloAparicionMenu,
+                                popUpAnimationStyle: estiloAparicionMenuDe(context),
                                 onSelected: (v) {
                                   if (v == 'cambiar_rol') {
                                     _cambiarRol(username, rol);

@@ -76,14 +76,24 @@ abstract final class Tacto {
   }
 }
 
-/// 1.35 (UI-01): fundido corto con desplazamiento mínimo al
-/// cambiar el [indice] visible de un IndexedStack (pilares
-/// de la cáscara, segmentos de un pilar). El hijo NO se
-/// remonta: el stack y sus hijos son la misma instancia y
-/// solo se anima la entrada del que llega (opacidad +
-/// 6 dp de subida) con los tokens de la casa
-/// (AppMovimiento.media / curvaSuave). Con «reducir
-/// movimiento» del sistema el cambio es instantáneo.
+/// 1.35 (UI-01): el cambio del [indice] visible de un
+/// IndexedStack (pilares de la cáscara, segmentos de un
+/// pilar) se marca sin remontar el hijo: el stack y sus
+/// hijos son la misma instancia.
+///
+/// 1.45 (F-06): la forma del gesto es la de las
+/// hermanas — CORTINA PLANA, no fundido del subárbol.
+/// Hasta la 1.44 un Opacity animado cubría el stack
+/// ENTERO (un saveLayer por frame sobre todo lo
+/// montado, 240 ms); ahora el hijo no se toca y un velo
+/// plano del color de fondo se retira sobre él en
+/// 120 ms (AppMovimiento.cortePestana): la capa de
+/// opacidad cubre un rectángulo plano, no la pantalla.
+/// El velo es SUAVE (decisión de la familia): nunca
+/// cubre del todo — tope 0,42 en oscuro y 0,30 en
+/// claro — para que se lea como un velo que pasa y no
+/// como un fundido a negro. Con «reducir movimiento»
+/// del sistema el cambio es instantáneo, sin velo.
 class FundidoAlCambiar extends StatefulWidget {
   final int indice;
   final Widget child;
@@ -98,11 +108,17 @@ class FundidoAlCambiar extends StatefulWidget {
   State<FundidoAlCambiar> createState() => _FundidoAlCambiarState();
 }
 
+/// La opacidad del velo de la cortina para un progreso
+/// de animación dado (0 = sin velo, 1 = velo máximo):
+/// función pura, espejo de la de las hermanas.
+double opacidadCortina(double progreso, {required bool esClaro}) =>
+    progreso.clamp(0.0, 1.0).toDouble() * (esClaro ? 0.30 : 0.42);
+
 class _FundidoAlCambiarState extends State<FundidoAlCambiar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: AppMovimiento.media,
+    duration: AppMovimiento.cortePestana,
     value: 1,
   );
 
@@ -125,25 +141,27 @@ class _FundidoAlCambiarState extends State<FundidoAlCambiar>
 
   @override
   Widget build(BuildContext context) {
-    // La estructura es CONSTANTE (Opacity + Transform
-    // siempre, también en reposo con opacidad 1): si el
-    // envoltorio apareciera y desapareciera al animar, el
-    // elemento del hijo se remontaría y el stack perdería
-    // el estado de los pilares — justo lo que UI-01
-    // prohíbe.
-    return AnimatedBuilder(
-      animation: _ctrl,
-      child: widget.child,
-      builder: (context, child) {
-        final t = AppMovimiento.curvaSuave.transform(_ctrl.value);
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, 6 * (1 - t)),
-            child: child,
+    final esClaro =
+        Theme.of(context).brightness == Brightness.light;
+    final fondo = AppColores.fondo(context);
+    return Stack(
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (context, _) {
+                final op = opacidadCortina(1 - _ctrl.value,
+                    esClaro: esClaro);
+                if (op <= 0) return const SizedBox.shrink();
+                return ColoredBox(
+                    color: fondo.withValues(alpha: op));
+              },
+            ),
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
@@ -381,12 +399,15 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     // 1.41 (pieza 9a): el rebote al soltar antes del
     // umbral es elástico y un poco más largo que el token
     // corto; la llegada que confirma, corta y easeOut.
+    // 1.45 (F-09): duración y curvas salen de los
+    // tokens de la casa (antes, 450 ms y las curvas
+    // escritas a mano en la primitiva).
     _anim.duration = rebote
-        ? const Duration(milliseconds: 450)
+        ? AppMovimiento.reboteDeslizar
         : AppMovimiento.corta;
     _curva = rebote
-        ? Curves.elasticOut
-        : (confirmar ? Curves.easeOutCubic : Curves.linear);
+        ? AppMovimiento.curvaElastica
+        : (confirmar ? AppMovimiento.curva : Curves.linear);
     _anim.forward(from: 0);
   }
 
@@ -710,17 +731,23 @@ class SelloVeredicto extends StatelessWidget {
   /// por la auditoría de la ficha; en claro, casaMarco
   /// (#B8860B), que es el que se lee sobre fondo claro.
   Color colorEn(BuildContext context) {
+    // 1.45 (F-12): los significados de estado eligen la
+    // variante por brillo, como ya hacía el dorado —
+    // hasta la 1.44 devolvían SIEMPRE la variante
+    // *Oscuro (pensada para leerse sobre papel claro) y
+    // sobre el grafito del tema oscuro el sello quedaba
+    // por debajo de AA.
+    final oscuro =
+        Theme.of(context).brightness == Brightness.dark;
     switch (significado) {
       case SignificadoSello.pendiente:
-        return AppColores.alertaOscuro;
+        return oscuro ? AppColores.alerta : AppColores.alertaOscuro;
       case SignificadoSello.confirmado:
-        return AppColores.exitoOscuro;
+        return oscuro ? AppColores.exito : AppColores.exitoOscuro;
       case SignificadoSello.problema:
-        return AppColores.errorOscuro;
+        return oscuro ? AppColores.error : AppColores.errorOscuro;
       case SignificadoSello.dorado:
-        return Theme.of(context).brightness == Brightness.dark
-            ? AppColores.casaDorado
-            : AppColores.casaMarco;
+        return oscuro ? AppColores.casaDorado : AppColores.casaMarco;
     }
   }
 
@@ -759,6 +786,10 @@ class SelloVeredicto extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
       duration: AppMovimiento.larga,
+      // 1.45 (F-09): la entrada corría con la duración
+      // del token pero SIN curva (lineal); la de la
+      // casa es la suave.
+      curve: AppMovimiento.curvaSuave,
       builder: (ctx, t, _) => Opacity(
         opacity: t,
         child: Transform.scale(scale: 1.5 - 0.5 * t, child: _sello(ctx)),
@@ -1174,7 +1205,13 @@ class _PistaBorde extends StatelessWidget {
       child: IgnorePointer(
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
-          duration: AppMovimiento.corta,
+          // 1.45 (F-10): la pista animaba con la duración
+          // en crudo, sin pasar por la resuelta de la
+          // casa (con «Reducir movimiento» fundía igual)
+          // y sin curva.
+          duration:
+              AppMovimiento.resuelta(context, AppMovimiento.corta),
+          curve: AppMovimiento.curvaSuave,
           child: Stack(
             children: [
               Positioned.fill(

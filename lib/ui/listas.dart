@@ -1307,7 +1307,7 @@ class _ListasScreenState extends State<ListasScreen>
                     },
                   ),
                 PopupMenuButton<String>(
-                  popUpAnimationStyle: estiloAparicionMenu,
+                  popUpAnimationStyle: estiloAparicionMenuDe(context),
                   tooltip: 'Ordenar la lista',
                   icon: const Icon(Icons.sort_rounded),
                   onSelected: (v) => setState(() {

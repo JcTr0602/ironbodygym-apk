@@ -47,11 +47,31 @@ class GrupoEsqueleto extends StatefulWidget {
 
 class _GrupoEsqueletoState extends State<GrupoEsqueleto>
     with SingleTickerProviderStateMixin {
+  // 1.45 (F-09): el controlador corre MEDIO ciclo del
+  // token de la casa (AppMovimiento.pulso = 1200 ms el
+  // ciclo completo) con reverse: antes pasaba los
+  // 1200 ms enteros a repeat(reverse: true) y el ciclo
+  // real era de 2400 ms.
   late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1200))
+      vsync: this, duration: AppMovimiento.pulso ~/ 2)
     ..repeat(reverse: true);
   late final Animation<double> _pulso =
-      Tween(begin: 0.5, end: 1.0).animate(_c);
+      Tween(begin: 0.0, end: 1.0).animate(_c);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 1.45 (F-10): con «Reducir movimiento» el ticker
+    // se DETIENE (antes latía a 60 ticks/s en vacío
+    // aunque el ajuste estuviera activo) y el pulso
+    // queda fijo en su valor medio.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.stop();
+      _c.value = 0.5;
+    } else if (!_c.isAnimating) {
+      _c.repeat(reverse: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -64,6 +84,49 @@ class _GrupoEsqueletoState extends State<GrupoEsqueleto>
       PulsoEsqueleto(pulso: _pulso, child: widget.child);
 }
 
+/// 1.45 (F-11): un bloque del esqueleto pintado con el
+/// COLOR interpolado por el pulso compartido — la forma
+/// de las hermanas. Hasta la 1.44 cada línea se atenuaba
+/// con FadeTransition (un saveLayer por línea) y
+/// SkeletonFilasListas sumaba OTRO FadeTransition sobre
+/// la lista entera: doble atenuación y un controlador
+/// por fila. Ahora el pulso mueve el alfa del color
+/// (0,08 ↔ 0,16) y no hay una sola capa de opacidad.
+class BloqueEsqueleto extends StatelessWidget {
+  final double ancho;
+  final double alto;
+  final bool circular;
+
+  const BloqueEsqueleto({
+    super.key,
+    required this.ancho,
+    required this.alto,
+    this.circular = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final base = AppColores.textoSecundario(context);
+    Widget pintar(double t) => Container(
+          width: ancho,
+          height: alto,
+          decoration: BoxDecoration(
+            color: base.withValues(alpha: 0.08 + 0.08 * t),
+            shape: circular ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius:
+                circular ? null : BorderRadius.circular(alto / 2),
+          ),
+        );
+    if (MediaQuery.disableAnimationsOf(context)) return pintar(0.5);
+    final pulso = PulsoEsqueleto.de(context);
+    if (pulso == null) return pintar(0.5);
+    return AnimatedBuilder(
+      animation: pulso,
+      builder: (context, _) => pintar(pulso.value),
+    );
+  }
+}
+
 /// Una línea de skeleton con ancho configurable.
 class SkeletonLinea extends StatelessWidget {
   final double ancho;
@@ -73,32 +136,19 @@ class SkeletonLinea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reducir = MediaQuery.disableAnimationsOf(context);
-    final color = AppColores.textoSecundario(context)
-        .withValues(alpha: 0.15);
     // 1.32 (integración, RD-6): el ancho pedido se acota al
     // disponible — una línea de 240 dp dentro de una tarjeta
     // estrecha (360 dp con paddings dobles) desbordaba en
     // horizontal en vez de encogerse.
     return LayoutBuilder(builder: (context, c) {
       final w = c.maxWidth.isFinite ? math.min(ancho, c.maxWidth) : ancho;
-      final barra = Container(
-        width: w,
-        height: alto,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(alto / 2),
-        ),
-      );
-      if (reducir) return barra;
+      final barra = BloqueEsqueleto(ancho: w, alto: alto);
       // 136-369: dentro de un grupo, TODAS las líneas
-      // laten con el pulso compartido; fuera, el suyo.
-      final compartido = PulsoEsqueleto.de(context);
-      if (compartido != null) {
-        return FadeTransition(opacity: compartido, child: barra);
-      }
-      // Pulso sutil (no rotación) para no marear.
-      return _Pulso(child: barra);
+      // laten con el pulso compartido; fuera, la línea
+      // monta su propio grupo de una (1.45 F-11: sin
+      // FadeTransition en ninguno de los dos casos).
+      if (PulsoEsqueleto.de(context) != null) return barra;
+      return GrupoEsqueleto(child: barra);
     });
   }
 }
@@ -330,14 +380,12 @@ class SkeletonFilasListas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reducir = MediaQuery.disableAnimationsOf(context);
-    final color =
-        AppColores.textoSecundario(context).withValues(alpha: 0.15);
-    Widget circulo(double d) => Container(
-          width: d,
-          height: d,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        );
+    // 1.45 (F-11): los círculos laten por COLOR con el
+    // pulso del grupo, como las líneas — hasta la 1.44
+    // eran fijos bajo un FadeTransition de la lista
+    // entera (doble atenuación con el de cada línea).
+    Widget circulo(double d) =>
+        BloqueEsqueleto(ancho: d, alto: d, circular: true);
     Widget fila() => Padding(
           padding: const EdgeInsets.symmetric(
               horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
@@ -372,46 +420,9 @@ class SkeletonFilasListas extends StatelessWidget {
           color: AppColores.borde(context)),
       itemBuilder: (_, __) => fila(),
     );
-    if (reducir) return contenido;
-    return _Pulso(child: contenido);
-  }
-}
-
-/// Pulso de opacidad (respeta reducir movimiento vía el padre).
-class _Pulso extends StatefulWidget {
-  final Widget child;
-  const _Pulso({required this.child});
-
-  @override
-  State<_Pulso> createState() => _PulsoState();
-}
-
-class _PulsoState extends State<_Pulso>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c;
-
-  @override
-  void initState() {
-    super.initState();
-    _c = AnimationController(
-        // 1.35 (UI-13): período del pulso del esqueleto,
-        // no una transición: fuera de los tokens.
-        vsync: this, duration: const Duration(milliseconds: 1200))
-      ..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: Tween(begin: 0.5, end: 1.0).animate(_c),
-      child: widget.child,
-    );
+    // Un solo grupo (un solo controlador) para las 13
+    // filas: el esqueleto respira una sola vez.
+    return GrupoEsqueleto(child: contenido);
   }
 }
 
@@ -624,7 +635,12 @@ class SkeletonPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    // 1.45 (F-11): el panel entero cuelga de UN grupo —
+    // hasta la 1.44 cada SkeletonTarjeta montaba su
+    // propio controlador y cada línea suelta el suyo
+    // (~36 controladores latiendo a la vez).
+    return GrupoEsqueleto(
+        child: ListView(
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
         // Cabecera: avatar + nombre + chip.
@@ -683,7 +699,7 @@ class SkeletonPanel extends StatelessWidget {
         // Los 6 módulos.
         for (var i = 0; i < 6; i++) _filaModulo(),
       ],
-    );
+    ));
   }
 }
 

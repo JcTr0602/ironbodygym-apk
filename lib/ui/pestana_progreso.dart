@@ -600,7 +600,7 @@ class _PestanaProgresoState extends State<PestanaProgreso> {
         ),
         trailing: puedeEditar
             ? PopupMenuButton<String>(
-                popUpAnimationStyle: estiloAparicionMenu,
+                popUpAnimationStyle: estiloAparicionMenuDe(context),
                 onSelected: (v) {
                   if (v == 'editar') {
                     _mostrarFormulario(context, m);

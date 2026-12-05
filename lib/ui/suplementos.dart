@@ -587,7 +587,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
           // todo lo demás por bloques (Vender / Consultar /
           // Administrar).
           PopupMenuButton<String>(
-            popUpAnimationStyle: estiloAparicionMenu,
+            popUpAnimationStyle: estiloAparicionMenuDe(context),
             icon: const Icon(Icons.more_vert_rounded),
             tooltip: 'Más opciones',
             onSelected: (v) async {

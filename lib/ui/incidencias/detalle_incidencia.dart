@@ -215,7 +215,7 @@ class _DetalleIncidenciaScreenState
               (!inc.estaResuelta ||
                   AuthService().isOwner))
             PopupMenuButton<String>(
-              popUpAnimationStyle: estiloAparicionMenu,
+              popUpAnimationStyle: estiloAparicionMenuDe(context),
               icon: const Icon(Icons.more_vert_rounded),
               onSelected: _cambiarEstado,
               itemBuilder: (ctx) {

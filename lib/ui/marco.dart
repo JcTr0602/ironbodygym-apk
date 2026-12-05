@@ -210,7 +210,7 @@ class CabeceraMarco extends StatelessWidget {
     final inicial =
         nombre.trim().isEmpty ? '?' : nombre.trim()[0].toUpperCase();
     return PopupMenuButton<String>(
-      popUpAnimationStyle: estiloAparicionMenu,
+      popUpAnimationStyle: estiloAparicionMenuDe(context),
       key: const ValueKey('marco-perfil'),
       tooltip: 'Mi perfil',
       onSelected: onAccionPerfil,
