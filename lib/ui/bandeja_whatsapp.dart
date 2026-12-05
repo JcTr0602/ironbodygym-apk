@@ -20,6 +20,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 
 import '../negocio.dart';
+import '../avisos_automaticos.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../localdb.dart';
@@ -110,6 +111,11 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   // no «Sin avisos por hoy».
   bool _falloCarga = false;
   List<Map<String, dynamic>> _avisos = [];
+  // 1.45 (variante B): la foto del registro de envíos
+  // automáticos de hoy (null = el registro no respondió;
+  // la bandeja manual funciona igual, sin franja de
+  // problemas ni sección «Falló hoy»).
+  RegistroEnviosHoy? _registro;
   // Claves SQLite 'tipo_clienteId' del día (tabla
   // avisos_wa_contactados). NUNCA solo en RAM.
   Set<String> _tocados = {};
@@ -200,6 +206,52 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
   /// hoy en "Por vencer" aparezca atenuado mañana en "Vencen hoy".
   String _clave(Map<String, dynamic> a) => claveAvisoLote(a);
 
+  /// 1.45 (variante B): ¿el sistema ya envió SOLO el
+  /// aviso automático de este cliente hoy? El registro
+  /// habla en su vocabulario (vencimiento/comprobante/
+  /// regalo_cumpleanos); la bandeja, en el suyo
+  /// (vencido/vence_hoy/por_vencer/recibo/cumple): el
+  /// puente es el tipo normalizado de cada lado.
+  bool _enviadoSistema(Map<String, dynamic> a) {
+    final reg = _registro;
+    if (reg == null) return false;
+    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
+    if (cid <= 0) return false;
+    final t = switch ('${a['tipo']}') {
+      'vencido' || 'vence_hoy' || 'por_vencer' => 'vencimiento',
+      'recibo' => 'recibo',
+      'cumple' => 'cumple',
+      _ => null,
+    };
+    if (t == null) return false;
+    return reg.clavesEnviadasSistema.contains('$t:$cid');
+  }
+
+  /// La hora a la que el sistema envió el aviso (para el
+  /// «Enviado por el sistema · 8:56» de la fila).
+  DateTime? _horaSistema(Map<String, dynamic> a) {
+    final reg = _registro;
+    if (reg == null) return null;
+    final cid = (a['cliente_id'] as num?)?.toInt() ?? 0;
+    if (cid <= 0) return null;
+    final t = switch ('${a['tipo']}') {
+      'vencido' || 'vence_hoy' || 'por_vencer' => 'vencimiento',
+      'recibo' => 'recibo',
+      'cumple' => 'cumple',
+      _ => null,
+    };
+    if (t == null) return null;
+    return reg.horaEnvioSistema(t, cid);
+  }
+
+  /// «8:56» / «7:02 p. m.» en hora local del teléfono.
+  static String _horaCorta(DateTime f) {
+    final l = f.toLocal();
+    final h12 = l.hour % 12 == 0 ? 12 : l.hour % 12;
+    final mm = l.minute.toString().padLeft(2, '0');
+    return '$h12:$mm ${l.hour < 12 ? 'a. m.' : 'p. m.'}';
+  }
+
   /// Migración única desde SharedPreferences (1.3.8/1.3.6): las
   /// claves atendido_YYYY-MM-DD_* de HOY pasan a SQLite y se borran
   /// de prefs; las de días viejos solo se borran. Después de esto,
@@ -260,6 +312,12 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     }
     try {
       final avisos = await avisosWhatsappHoy();
+      // 1.45 (variante B): el registro de envíos
+      // automáticos se lee en paralelo a la carga local;
+      // su fuente nunca lanza (null si no respondió) y
+      // su fallo jamás marca _falloCarga: la bandeja
+      // manual no depende de él.
+      final registro = await leerRegistroEnviosHoy();
       await _migrarDesdePrefs();
       final tocados =
           await LocalDb.instance.avisosWaContactados(_hoy);
@@ -301,6 +359,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
         setState(() {
           _avisos = avisos;
           _tocados = tocados;
+          _registro = registro;
           _cargando = false;
           _falloCarga = false;
         });
@@ -343,6 +402,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     ];
     final pendientes = _avisosFiltrados.where((a) {
       if (_tocados.contains(_clave(a))) return false;
+      // 1.45 (variante B): lo que el sistema ya envió
+      // solo no se reenvía en el lote manual.
+      if (_enviadoSistema(a)) return false;
       return normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
           .isNotEmpty;
     }).toList();
@@ -358,6 +420,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     var n = 0;
     for (final a in _avisosFiltrados) {
       if (_tocados.contains(_clave(a))) continue;
+      if (_enviadoSistema(a)) continue;
       if (normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
           .isEmpty) continue;
       n++;
@@ -711,8 +774,13 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                         ? _avisosFiltrados
                         : _avisos;
                 final total = baseProgreso.length;
+                // 1.45 (variante B): «hechos» cuenta
+                // también lo que el sistema envió solo —
+                // para el dueño, ese aviso ya está hecho.
                 final hechos = baseProgreso
-                    .where((a) => _tocados.contains(_clave(a)))
+                    .where((a) =>
+                        _tocados.contains(_clave(a)) ||
+                        _enviadoSistema(a))
                     .length;
                 final ratio = total > 0 ? hechos / total : 0.0;
                 return Column(
@@ -866,6 +934,8 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                         child: ListView(
                           padding: const EdgeInsets.all(AppEspacio.lg),
                           children: [
+                            _franjaResumen(),
+                            ..._bloqueFallosHoy(),
                             for (final seccion in _secciones())
                               ..._bloqueSeccion(seccion),
                           ],
@@ -915,6 +985,148 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     ];
   }
 
+  /// 1.45 (variante B): la franja-resumen del día —
+  /// cuántos avisos hay, cuántos ya salieron (a mano o
+  /// por el sistema) y cuántos quedan; si el registro
+  /// respondió, los problemas automáticos del día se
+  /// suman en rojo al final de la misma línea.
+  Widget _franjaResumen() {
+    final total = _avisos.length;
+    final hechos = _avisos
+        .where((a) =>
+            _tocados.contains(_clave(a)) || _enviadoSistema(a))
+        .length;
+    final quedan = total - hechos;
+    final problemas = _registro?.problemas ?? 0;
+    final estilo = AppTexto.secundario
+        .copyWith(color: AppColores.textoSecundario(context));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Tarjeta(
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(
+                text: 'Hoy: $total aviso${total == 1 ? '' : 's'}',
+                style: estilo.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColores.texto(context))),
+            TextSpan(text: ' · $hechos enviados', style: estilo),
+            TextSpan(text: ' · $quedan por enviar', style: estilo),
+            if (problemas > 0)
+              TextSpan(
+                  text: ' · $problemas con problema',
+                  style: estilo.copyWith(
+                      color: AppColores.alerta,
+                      fontWeight: FontWeight.w600)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// 1.45 (variante B): la sección «Falló hoy» — los
+  /// envíos automáticos que no llegaron (fallo, número
+  /// sin WhatsApp o sin teléfono), con su motivo en
+  /// llano y «Reintentar» cuando el aviso manual del
+  /// mismo cliente está en la bandeja: reintentar es
+  /// enviarlo a mano por el camino de siempre.
+  List<Widget> _bloqueFallosHoy() {
+    final reg = _registro;
+    if (reg == null || reg.fallosHoy.isEmpty) return const [];
+    return [
+      Padding(
+        padding:
+            const EdgeInsets.only(top: AppEspacio.sm, bottom: AppEspacio.sm),
+        child: Row(
+          children: [
+            Icon(IconosCasa.error, color: AppColores.alerta, size: 20),
+            const SizedBox(width: 8),
+            Text('Falló hoy (${reg.fallosHoy.length})',
+                style: AppTexto.subtitulo),
+          ],
+        ),
+      ),
+      for (final e in reg.fallosHoy) _tarjetaFallo(e),
+      const SizedBox(height: AppEspacio.sm),
+    ];
+  }
+
+  Widget _tarjetaFallo(EnvioAutomatico e) {
+    // El aviso manual del mismo cliente, si está en la
+    // bandeja de hoy: es el camino de reintento.
+    Map<String, dynamic>? avisoManual;
+    if (e.clienteId != null) {
+      for (final a in _avisos) {
+        if ((a['cliente_id'] as num?)?.toInt() == e.clienteId) {
+          avisoManual = a;
+          break;
+        }
+      }
+    }
+    final puedeReintentar = avisoManual != null &&
+        normalizarTelefonoWaMe('${avisoManual['telefono'] ?? ''}')
+            .isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Tarjeta(
+        child: Row(
+          children: [
+            AvatarClienteConFoto(nombre: e.nombre, fotoStorage: null),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.nombre,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(
+                      '${e.rotuloTipo}'
+                      '${e.fechaEnvio != null ? ' · ${_horaCorta(e.fechaEnvio!)}' : ''}',
+                      style: AppTexto.metadato.copyWith(
+                          color:
+                              AppColores.textoSecundario(context))),
+                  Text(
+                      e.estado == 'fallido'
+                          ? 'Falló · ${e.rotuloProblema}'
+                          : e.rotuloProblema,
+                      style: AppTexto.minuscula
+                          .copyWith(color: AppColores.alerta)),
+                ],
+              ),
+            ),
+            if (puedeReintentar)
+              TextButton(
+                onPressed: () => _abrirWhatsapp(avisoManual!),
+                child: const Text('Reintentar'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 1.45 (variante B): el conteo vivo de la cabecera de
+  /// grupo — cuántos del grupo tienen teléfono (o si el
+  /// sistema ya los envió todos, en Recibos/Cumpleaños).
+  String _conteoSeccion(
+      String tipo, List<Map<String, dynamic>> items) {
+    if (items.isEmpty) return '';
+    if ((tipo == 'recibo' || tipo == 'cumple') &&
+        items.every(_enviadoSistema)) {
+      return ' · enviados por el sistema';
+    }
+    final conTel = items
+        .where((a) =>
+            normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
+                .isNotEmpty)
+        .length;
+    if (conTel == items.length) return ' · todos con teléfono';
+    if (conTel == 0) return ' · ninguno con teléfono';
+    return ' · $conTel con teléfono';
+  }
+
   List<Widget> _bloqueSeccion(
       ({String tipo, String titulo, IconData icono}) seccion) {
     final items =
@@ -946,7 +1158,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
               Icon(seccion.icono,
                   color: AppColores.textoSecundario(context), size: 20),
               const SizedBox(width: 8),
-              Text('${seccion.titulo} (${items.length})',
+              Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
                   style: AppTexto.subtitulo),
             ],
           ),
@@ -987,7 +1199,7 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
             Icon(seccion.icono,
                 color: AppColores.textoSecundario(context), size: 20),
             const SizedBox(width: 8),
-            Text('${seccion.titulo} (${items.length})',
+            Text('${seccion.titulo} (${items.length})${_conteoSeccion(seccion.tipo, items)}',
                 style: AppTexto.subtitulo),
           ],
         ),
@@ -1064,6 +1276,16 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                         if (atendido)
                           Text('Atendido',
                               style: AppTexto.minuscula.copyWith(color: AppColores.exito, fontWeight: FontWeight.w600)),
+                        // 1.45 (variante B): el aviso que el
+                        // sistema ya envió solo se dice en
+                        // la fila — no hay que reenviarlo.
+                        if (!atendido && _enviadoSistema(a))
+                          Text(
+                              'Enviado por el sistema'
+                              '${_horaSistema(a) != null ? ' · ${_horaCorta(_horaSistema(a)!)}' : ''}',
+                              style: AppTexto.minuscula.copyWith(
+                                  color: AppColores.exito,
+                                  fontWeight: FontWeight.w600)),
                         if (!tieneTelefono)
                           InkWell(
                             onTap: () => _agregarTelefono(a),
