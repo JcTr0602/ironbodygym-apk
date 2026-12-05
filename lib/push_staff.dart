@@ -126,13 +126,28 @@ class PushNativa {
   }
 
   // G-INT-08: retirados los wrappers SIN consumidor —
-  // pushYaEntregado, fijarSuenaFamilia y
-  // rutaNotificacionPendiente no tenían ningún llamador
-  // fuera de esta clase (la deduplicación exacta vive
-  // dentro del servicio nativo y el «suena» nace con su
-  // defecto). Los métodos del canal nativo se conservan
+  // pushYaEntregado y fijarSuenaFamilia no tenían ningún
+  // llamador fuera de esta clase (la deduplicación exacta
+  // vive dentro del servicio nativo y el «suena» nace con
+  // su defecto). Los métodos del canal nativo se conservan
   // (espejo de Clientes): si una pantalla los necesita,
   // el wrapper vuelve en una línea.
+
+  /// 1.45 (Avisos entre apps, P-4): REVIVE el wrapper que
+  /// G-INT-08 retiró — ahora SÍ tiene consumidor: al tocar
+  /// la notificación de actividad, la app lee la ruta que
+  /// el nativo guardó del intent de apertura (se consume
+  /// una vez: leerla la borra) y navega a Actividad con el
+  /// filtro del autor. Lo consume main.dart al arrancar y
+  /// al volver a primer plano.
+  static Future<String?> rutaNotificacionPendiente() async {
+    try {
+      return await _canal.invokeMethod<String>(
+          'rutaNotificacionPendiente');
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 /// Una llamada RPC inyectable (tests): por defecto, la

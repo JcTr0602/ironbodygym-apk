@@ -26,6 +26,8 @@ import 'historial_ventas.dart';
 import 'servicios.dart';
 import 'tarjetas_wa.dart';
 import '../app_log.dart';
+import '../avisos_actividad.dart';
+import '../entrenador_identidad.dart';
 import '../errores_sync.dart';
 import '../sync.dart';
 
@@ -37,7 +39,25 @@ class ActividadScreen extends StatefulWidget {
   // 1.25 T112: embebida = pestaña del Centro de control
   // (sin su propia barra; el patrón de GympediaScreen).
   final bool embebida;
-  const ActividadScreen({super.key, this.embebida = false});
+
+  // 1.45 (Avisos entre apps, P-5): filtro inicial con el que
+  // se llega desde la notificación de actividad — autor
+  // (telegram id, o el cubo «sistema») y la marca «visto» de
+  // ese autor como corte. Se aplica como filtro de RUTA,
+  // visible y quitable; no toca los filtros del usuario.
+  final int? autorTidFiltro;
+  final bool autorSistemaFiltro;
+  final String? desdeIsoFiltro;
+  const ActividadScreen({
+    super.key,
+    this.embebida = false,
+    this.autorTidFiltro,
+    this.autorSistemaFiltro = false,
+    this.desdeIsoFiltro,
+  });
+
+  bool get conFiltroRuta =>
+      autorTidFiltro != null || autorSistemaFiltro;
 
   @override
   State<ActividadScreen> createState() => _ActividadScreenState();
@@ -789,6 +809,12 @@ class _ActividadScreenState extends State<ActividadScreen>
       'todo'; // todo | mensualidades | inscripciones | diarios |
       // suplementos | servicios | entregas
   String _filtroActor = 'todos'; // todos | nombre del actor
+
+  // 1.45 (Avisos P-5): filtro de ruta activo y el nombre del
+  // autor resuelto desde el directorio (el feed identifica al
+  // actor por nombre; las filas de la cola, por _actor_tid).
+  bool _rutaFiltroActivo = false;
+  String? _rutaAutorNombre;
   // v1.2.1: mejoras de actividad
   String _filtroFecha = 'todo'; // todo | hoy | ayer | 7dias | mes | rango
   DateTime? _rangoIni;
@@ -840,6 +866,23 @@ class _ActividadScreenState extends State<ActividadScreen>
       _sinFeed = !AuthService().isAdmin;
     } catch (_) {
       _sinFeed = true;
+    }
+    // 1.45 (Avisos P-5): si se llega desde la notificación,
+    // el filtro de ruta nace activo y el nombre del autor se
+    // resuelve contra el directorio (sin bloquear la carga).
+    if (widget.conFiltroRuta) {
+      _rutaFiltroActivo = true;
+      final tid = widget.autorTidFiltro;
+      if (tid != null) {
+        unawaited(() async {
+          try {
+            final canon = await nombresCanonEntrenadores();
+            if (mounted) {
+              setState(() => _rutaAutorNombre = canon[tid]);
+            }
+          } catch (_) {}
+        }());
+      }
     }
     _cargar();
   }
@@ -1292,6 +1335,16 @@ class _ActividadScreenState extends State<ActividadScreen>
     // caché se reconstruya.
     if (!cacheIlegible) {
       _marcarLeidas();
+      // 1.45 (Avisos E-7): el «visto» del sistema de avisos
+      // entre apps — POR AUTOR si se entró con su filtro (y
+      // se cancela solo su notificación); sin filtro, la
+      // limpieza es total. Convive con la marca global de
+      // arriba, que sigue alimentando los no-leídos de la
+      // superficie clásica.
+      unawaited(AvisosActividad.instance.marcarVisto(
+        autorTid: widget.conFiltroRuta ? widget.autorTidFiltro : null,
+        sistema: widget.conFiltroRuta && widget.autorSistemaFiltro,
+      ));
     }
   }
 
@@ -1456,6 +1509,33 @@ class _ActividadScreenState extends State<ActividadScreen>
     // como ya hacía el resaltado: «jose» encuentra «José».
     final q = sinTildes(_busqueda.trim()).toLowerCase();
     return _items.where((a) {
+      // 1.45 (Avisos P-5 + E-7): filtro de ruta — solo las
+      // filas de ESE autor desde su marca «visto». Las
+      // entregas se filtran SOLO por autor, sin corte de
+      // fecha: una anticipada vieja consumida hoy no lleva
+      // la fecha de hoy en el feed y quedaría fuera de su
+      // propio aviso si se le aplicara el corte.
+      if (_rutaFiltroActivo) {
+        final tidRuta = widget.autorTidFiltro;
+        if (tidRuta != null) {
+          final tidItem = a['_actor_tid'];
+          final porTid = tidItem != null &&
+              LocalDb.normalizarTelegramId(tidItem) == tidRuta;
+          final porNombre = _rutaAutorNombre != null &&
+              '${a['actor'] ?? ''}' == _rutaAutorNombre;
+          if (!porTid && !porNombre) return false;
+        }
+        final desdeIso = widget.desdeIsoFiltro;
+        if (desdeIso != null &&
+            desdeIso.isNotEmpty &&
+            categoriaActividad('${a['accion'] ?? ''}') != 'entregas') {
+          final ts = DateTime.tryParse('${a['ts'] ?? ''}');
+          final desde = DateTime.tryParse(desdeIso);
+          if (ts != null && desde != null && ts.isBefore(desde)) {
+            return false;
+          }
+        }
+      }
       // v1.3.3: filtro por categoría (diseño Argón).
       if (_filtro != 'todo') {
         if (_categoriaDe('${a['accion'] ?? ''}') != _filtro) {
@@ -3144,6 +3224,29 @@ class _ActividadScreenState extends State<ActividadScreen>
           // la hoja Resumen; el pie de lista marca el fin del
           // historial rápido.
           _cabecera(filtrados),
+          // 1.45 (Avisos P-5): el filtro de ruta se VE y se
+          // puede quitar — llegar desde la notificación no
+          // esconde el resto de la actividad para siempre.
+          if (_rutaFiltroActivo)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, 0, AppEspacio.lg, 8),
+              child: AvisoEstado(
+                tipo: TipoAviso.info,
+                texto: widget.autorSistemaFiltro
+                    ? 'Mostrando la actividad sin autor desde tu última visita'
+                    : 'Mostrando la actividad de '
+                        '${_rutaAutorNombre ?? 'este entrenador'} '
+                        'desde tu última visita',
+                acciones: [
+                  TextButton(
+                    onPressed: () =>
+                        setState(() => _rutaFiltroActivo = false),
+                    child: const Text('Quitar filtro'),
+                  ),
+                ],
+              ),
+            ),
           // F02-z02_sync_2-3: con ítems en caché, un fallo de
           // recarga NO puede presentarse como contenido
           // corriente: aviso no bloqueante sobre la lista

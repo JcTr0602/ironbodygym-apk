@@ -1,0 +1,563 @@
+/// 1.45 — Avisos entre apps (P-1…P-6): aviso LOCAL al usuario
+/// cuando una bajada trae filas NUEVAS de OTRO autor (pagos e
+/// inscripciones), agrupado por autor. Sin servidor: la
+/// detección vive en el pull (gancho en SyncEngine._download),
+/// el estado en metas de la BD local y la pintura en el canal
+/// nativo `avisos_actividad` (método `mostrarAhora`).
+///
+/// Diseño y adjudicación: cola-123/gestion_145/avisos_entre_apps/
+/// (DISENO.md + ADJUDICACION.md + DECISIONES_JC.md). Enmiendas
+/// aplicadas: E-1/E-1b (vía de fondo con guarda), E-2
+/// (mostrarAhora inmediato), E-3 (canal dedicado + silencio
+/// 22:00–07:00 en fondo), E-4 (línea de anticipada SIN cifra),
+/// E-5 (blindaje de P-1: pre-existencia por lote, semilla por
+/// tabla, cubo «Sistema / Sin autor» solo-dueño, resta al
+/// anular), E-6 (la anticipada persiste hasta el «visto»; sin
+/// colapso anónimo), E-7 («visto» y cancelación POR AUTOR).
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
+import 'app_log.dart';
+import 'auth.dart';
+import 'bloque2_resto.dart';
+import 'entrenador_identidad.dart';
+import 'localdb.dart';
+import 'tiempo.dart';
+
+/// Tablas que alimentan el aviso (D-6 del diseño: pagos +
+/// clientes en la v1).
+const tablasVigiladasAvisos = <String>['pagos', 'clientes'];
+
+/// Clave del cubo sin autor (E-5f): solo lo ve el dueño.
+const claveAutorSistema = 'sistema';
+
+String claveAutorDeTid(int tid) => 'tid:$tid';
+
+int? tidDeClaveAutor(String clave) =>
+    clave.startsWith('tid:') ? int.tryParse(clave.substring(4)) : null;
+
+/// Verdad tolerante de las marcas del espejo (anulado/borrado
+/// llegan como bool, 1 o '1' según la vía).
+bool marcaVerdad(dynamic v) =>
+    v == true || v == 1 || v == '1' || v == 'true';
+
+/// E-3: silencio nocturno SOLO para llegadas en segundo plano
+/// (22:00–07:00 hora de La Habana). Puro, para tests.
+bool enSilencioNocturnoAvisos(DateTime habana) =>
+    habana.hour >= 22 || habana.hour < 7;
+
+/// Gramática del cuerpo (una sola fuente para dueño y
+/// entrenador; D-5/D-9). [ant] es 'parcial' | 'completa' | null
+/// y su línea NUNCA lleva cifra (E-4, decisión de Jc).
+String componerCuerpoAviso({
+  required int pagos,
+  required int inscripciones,
+  required String? ant,
+  required bool esAdmin,
+  required bool marcoAusencia,
+}) {
+  final partes = <String>[];
+  if (esAdmin) {
+    if (pagos > 0) {
+      partes.add(pagos == 1 ? '1 pago nuevo' : '$pagos pagos nuevos');
+    }
+    if (inscripciones > 0) {
+      partes.add(inscripciones == 1
+          ? '1 inscripción nueva'
+          : '$inscripciones inscripciones nuevas');
+    }
+    if (ant == 'completa') {
+      partes.add('usó toda su anticipada');
+    } else if (ant == 'parcial') {
+      partes.add('usó parte de su anticipada');
+    }
+  } else {
+    // El entrenador solo ve pagos de otros sobre SUS clientes.
+    if (pagos > 0) {
+      partes.add(pagos == 1
+          ? 'registró 1 pago de clientes tuyos'
+          : 'registró $pagos pagos de clientes tuyos');
+    }
+  }
+  var cuerpo = partes.join(' · ');
+  if (cuerpo.isEmpty) return cuerpo;
+  cuerpo = '${cuerpo[0].toUpperCase()}${cuerpo.substring(1)}.';
+  // E-6: el marco «mientras no abrías la app» se mide desde la
+  // marca «visto» del autor (lo decide el llamador).
+  if (marcoAusencia) cuerpo = 'Mientras no abrías la app: $cuerpo';
+  return cuerpo;
+}
+
+/// El acumulador + emisor. Todo el estado vive en UNA meta
+/// (`avisos_act_estado_v1`) ligada a la sesión que lo creó:
+/// si cambia la cuenta del aparato, el estado se descarta en
+/// silencio (la atribución sigue la sesión del aparato, E-5g).
+class AvisosActividad {
+  AvisosActividad._();
+  static final AvisosActividad instance = AvisosActividad._();
+
+  static const _metaEstado = 'avisos_act_estado_v1';
+  static const _metaSemilla = 'avisos_act_semilla_';
+  static const _canal = MethodChannel('ironbody/recordatorios');
+
+  LocalDb get _db => LocalDb.instance;
+
+  // ── Semillas por tabla (E-5e) ─────────────────────────────
+
+  Future<bool> semillaOk(String tabla) async =>
+      await _db.getMeta('$_metaSemilla$tabla') == '1';
+
+  Future<void> plantarSemilla(String tabla) async =>
+      _db.setMeta('$_metaSemilla$tabla', '1');
+
+  /// E-1b: la guarda de la vía de fondo — solo corre si hay
+  /// semilla de AMBAS tablas vigiladas. (Las marcas > 0 y la
+  /// ausencia de banderas de re-descarga las verifica el
+  /// llamador, que conoce los cursores y las metas crudas.)
+  Future<bool> semillasCompletas() async {
+    for (final t in tablasVigiladasAvisos) {
+      if (!await semillaOk(t)) return false;
+    }
+    return true;
+  }
+
+  // ── Estado ────────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> _leerEstado(int miTid) async {
+    try {
+      final crudo = await _db.getMeta(_metaEstado);
+      if (crudo != null && crudo.isNotEmpty) {
+        final m = jsonDecode(crudo) as Map<String, dynamic>;
+        if ('${m['usuario'] ?? ''}' == '$miTid') return m;
+      }
+    } catch (_) {}
+    return <String, dynamic>{
+      'usuario': '$miTid',
+      'autores': <String, dynamic>{},
+      'vistos': <String, dynamic>{},
+    };
+  }
+
+  Future<void> _guardarEstado(Map<String, dynamic> estado) async {
+    try {
+      await _db.setMeta(_metaEstado, jsonEncode(estado));
+    } catch (e) {
+      AppLog.error('avisos', 'estado_guardar_fallo', d: '$e');
+    }
+  }
+
+  Map<String, dynamic> _cubo(
+      Map<String, dynamic> estado, String clave, String nombre) {
+    final autores = estado['autores'] as Map<String, dynamic>;
+    final previo = autores[clave];
+    if (previo is Map<String, dynamic>) return previo;
+    final cubo = <String, dynamic>{
+      'nombre': nombre,
+      'pagos': <dynamic>[],
+      'insc': 0,
+      'ant': null,
+      'desde': ahoraHabana().toIso8601String(),
+    };
+    autores[clave] = cubo;
+    return cubo;
+  }
+
+  // ── P-1: conteo al comitear cada página ───────────────────
+
+  /// Alimenta el acumulador con las filas de una página YA
+  /// comiteada. [filas] trae (id, fila decodificada, existia).
+  /// Devuelve las claves de autor tocadas en esta llamada
+  /// (para que el cierre solo re-pinte a esos: contrato de
+  /// descarte de E-7). Nunca lanza.
+  Future<Set<String>> registrarFilas(
+    String tabla,
+    List<({Object id, Map<String, dynamic> fila, bool existia})> filas, {
+    required int miTid,
+  }) async {
+    final tocados = <String>{};
+    if (filas.isEmpty) return tocados;
+    try {
+      final estado = await _leerEstado(miTid);
+      final autores = estado['autores'] as Map<String, dynamic>;
+      for (final f in filas) {
+        if (tabla == 'pagos') {
+          final anulado = marcaVerdad(f.fila['anulado']);
+          if (f.existia) {
+            // E-5d: si un pago contado y aún no visto se
+            // anula, sale del acumulador.
+            if (anulado) {
+              for (final e in autores.entries) {
+                final cubo = e.value as Map<String, dynamic>;
+                final pagos = cubo['pagos'] as List<dynamic>;
+                final antes = pagos.length;
+                pagos.removeWhere(
+                    (p) => p is Map && '${p['id']}' == '${f.id}');
+                if (pagos.length != antes) tocados.add(e.key);
+              }
+            }
+            continue; // una edición no es noticia
+          }
+          if (anulado) continue; // nació anulado: no cuenta
+          final tid = LocalDb.normalizarTelegramId(
+              f.fila['telegram_user_id']);
+          if (tid != null && tid == miTid) continue; // mío
+          final clave =
+              tid != null ? claveAutorDeTid(tid) : claveAutorSistema;
+          final nombre = tid != null
+              ? nombreEntrenadorDeFila(f.fila)
+              : 'Sistema';
+          final cubo = _cubo(estado, clave, nombre);
+          (cubo['pagos'] as List<dynamic>).add({
+            'id': f.id,
+            'c': f.fila['cliente_id'],
+          });
+          tocados.add(clave);
+        } else if (tabla == 'clientes') {
+          if (f.existia) continue;
+          if (marcaVerdad(f.fila['borrado'])) continue;
+          final tid =
+              LocalDb.normalizarTelegramId(f.fila['registrado_por']);
+          if (tid != null && tid == miTid) continue; // mío
+          final clave =
+              tid != null ? claveAutorDeTid(tid) : claveAutorSistema;
+          final nombre = tid != null
+              ? ('${f.fila['registrado_por_nombre'] ?? ''}'.trim().isNotEmpty
+                  ? '${f.fila['registrado_por_nombre']}'.trim()
+                  : nombreEntrenadorDeFila(f.fila))
+              : 'Sistema';
+          final cubo = _cubo(estado, clave, nombre);
+          cubo['insc'] = (cubo['insc'] as num? ?? 0).toInt() + 1;
+          tocados.add(clave);
+        }
+      }
+      await _guardarEstado(estado);
+    } catch (e) {
+      AppLog.error('avisos', 'registrar_fallo', d: '$tabla: $e');
+    }
+    return tocados;
+  }
+
+  // ── P-3: anticipadas (solo dueño) ─────────────────────────
+
+  /// Foto del resto vigente por entrega: op_uuid →
+  /// (tid del entrenador, resto). El resto es el de la casa:
+  /// `resto_sin_ids` + los montos de los ids del libro aún sin
+  /// marcar como entregados en el espejo.
+  Future<Map<String, ({int tid, double resto})>> fotoAnticipadas() async {
+    final foto = <String, ({int tid, double resto})>{};
+    try {
+      final d = await _db.db;
+      final locales = await d.query('entregas_efectivo');
+      List<Map<String, dynamic>> espejo = const [];
+      try {
+        espejo = await _db.allMirrorEntregas();
+      } catch (_) {}
+      final fusion = fusionarEntregasEfectivo(
+          locales.map((r) => Map<String, dynamic>.from(r)).toList(),
+          espejo);
+      // Montos y marca de los pagos, para el resto por ids.
+      final pagos = await _db.allMirror('pagos');
+      final porId = <String, Map<String, dynamic>>{};
+      for (final p in pagos) {
+        porId['${p['id']}'] = p;
+      }
+      for (final e in fusion) {
+        final uuid = '${e['op_uuid'] ?? ''}';
+        final tid =
+            LocalDb.normalizarTelegramId(e['entrenador_telegram_id']);
+        if (uuid.isEmpty || tid == null) continue;
+        if (marcaVerdad(e['anulado'])) continue;
+        var resto = (e['resto_sin_ids'] as num?)?.toDouble() ?? 0;
+        final idsCrudos = e['op_ids_json'];
+        if (idsCrudos is String && idsCrudos.isNotEmpty) {
+          try {
+            final dec = jsonDecode(idsCrudos);
+            final ids = <Object?>[
+              if (dec is List) ...dec,
+              if (dec is Map) ...dec.values.expand((v) => v is List ? v : const []),
+            ];
+            for (final id in ids) {
+              final p = porId['$id'];
+              if (p == null) continue;
+              final entregado = p['entregado'];
+              final marcado = entregado == 1 ||
+                  entregado == true ||
+                  entregado == '1';
+              if (!marcado) {
+                resto += (p['monto'] as num?)?.toDouble() ?? 0;
+              }
+            }
+          } catch (_) {}
+        }
+        foto[uuid] = (tid: tid, resto: resto);
+      }
+    } catch (e) {
+      AppLog.error('avisos', 'foto_anticipadas_fallo', d: '$e');
+    }
+    return foto;
+  }
+
+  /// Compara las dos fotos de una corrida y anota la línea de
+  /// anticipada del autor (E-4: sin cifra; E-6: persiste en el
+  /// acumulador hasta el «visto»). Devuelve autores tocados.
+  Future<Set<String>> aplicarDeltaAnticipadas(
+    Map<String, ({int tid, double resto})> antes,
+    Map<String, ({int tid, double resto})> despues, {
+    required int miTid,
+  }) async {
+    final tocados = <String>{};
+    if (antes.isEmpty || despues.isEmpty) return tocados;
+    try {
+      final estado = await _leerEstado(miTid);
+      for (final e in despues.entries) {
+        final previo = antes[e.key];
+        if (previo == null) continue; // entrega nueva: no es uso
+        if (e.value.resto >= previo.resto - 0.001) continue;
+        if (e.value.tid == miTid) continue;
+        final clave = claveAutorDeTid(e.value.tid);
+        final cubo = _cubo(estado, clave, '');
+        cubo['ant'] = e.value.resto <= 0.001 ? 'completa' : 'parcial';
+        tocados.add(clave);
+      }
+      if (tocados.isNotEmpty) await _guardarEstado(estado);
+    } catch (e) {
+      AppLog.error('avisos', 'delta_anticipadas_fallo', d: '$e');
+    }
+    return tocados;
+  }
+
+  // ── P-2: emisión al cerrar la corrida ─────────────────────
+
+  /// Resuelve la visibilidad por rol y pinta (o re-pinta) las
+  /// notificaciones de los autores TOCADOS en esta corrida.
+  /// Nunca lanza; con el permiso denegado o en silencio
+  /// nocturno de fondo no pinta nada y el estado queda.
+  Future<void> cerrarCorrida({
+    required Set<String> tocados,
+    required int miTid,
+    required bool esAdmin,
+    required bool enFondo,
+  }) async {
+    if (tocados.isEmpty) return;
+    try {
+      if (enFondo && enSilencioNocturnoAvisos(ahoraHabana())) return;
+      final estado = await _leerEstado(miTid);
+      final autores = estado['autores'] as Map<String, dynamic>;
+      if (autores.isEmpty) return;
+      if (!await _permisoNotificaciones()) return;
+
+      // Directorio de nombres (E-5f: el nombre embebido es el
+      // respaldo si el directorio no conoce al autor).
+      Map<int, String> canon = const {};
+      try {
+        canon = await nombresCanonEntrenadores();
+      } catch (_) {}
+
+      // Visibilidad del entrenador (E-5c, resuelta AL CIERRE):
+      // cliente_id → quién lo inscribió.
+      Map<String, int?> duenoDeCliente = const {};
+      if (!esAdmin) {
+        duenoDeCliente = {};
+        try {
+          for (final c in await _db.allMirror('clientes')) {
+            duenoDeCliente['${c['id']}'] =
+                LocalDb.normalizarTelegramId(c['registrado_por']);
+          }
+        } catch (_) {}
+      }
+
+      final visibles = <({String clave, String titulo, String cuerpo, int total})>[];
+      final vistos = estado['vistos'] as Map<String, dynamic>;
+      for (final e in autores.entries) {
+        final cubo = e.value as Map<String, dynamic>;
+        final pagosTodos = (cubo['pagos'] as List<dynamic>? ?? const []);
+        var pagos = pagosTodos.length;
+        var insc = (cubo['insc'] as num? ?? 0).toInt();
+        String? ant = cubo['ant'] as String?;
+        if (!esAdmin) {
+          if (e.key == claveAutorSistema) continue; // solo-dueño
+          pagos = pagosTodos.where((p) {
+            if (p is! Map) return false;
+            return duenoDeCliente['${p['c']}'] == miTid;
+          }).length;
+          insc = 0;
+          ant = null;
+        }
+        if (pagos == 0 && insc == 0 && ant == null) continue;
+        final tid = tidDeClaveAutor(e.key);
+        var nombre = tid != null ? (canon[tid] ?? '') : '';
+        if (nombre.isEmpty) nombre = '${cubo['nombre'] ?? ''}'.trim();
+        if (nombre.isEmpty) nombre = 'Sistema';
+        final titulo = esAdmin || tid != null
+            ? nombre
+            : 'Actividad de tus clientes';
+        final vistoIso = vistos[e.key] as String?;
+        final desdeIso = vistoIso ?? '${cubo['desde'] ?? ''}';
+        final desde = DateTime.tryParse(desdeIso);
+        final marco = desde != null &&
+            ahoraHabana().difference(desde) > const Duration(hours: 24);
+        final cuerpo = componerCuerpoAviso(
+          pagos: pagos,
+          inscripciones: insc,
+          ant: ant,
+          esAdmin: esAdmin,
+          marcoAusencia: marco,
+        );
+        if (cuerpo.isEmpty) continue;
+        visibles.add((
+          clave: e.key,
+          titulo: titulo,
+          cuerpo: cuerpo,
+          total: pagos + insc + (ant != null ? 1 : 0),
+        ));
+      }
+      if (visibles.isEmpty) return;
+      visibles.sort((a, b) => b.total.compareTo(a.total));
+
+      // Tope (D-5): máx. 3 por flush; con más autores, la
+      // tercera ranura es el resumen de los restantes.
+      final aPintar = <({String id, String titulo, String cuerpo})>[];
+      if (visibles.length <= 3) {
+        for (final v in visibles) {
+          if (!tocados.contains(v.clave)) continue;
+          aPintar.add((
+            id: 'avisos_actividad_${v.clave.replaceAll(':', '_')}',
+            titulo: v.titulo,
+            cuerpo: v.cuerpo,
+          ));
+        }
+      } else {
+        for (final v in visibles.take(2)) {
+          if (!tocados.contains(v.clave)) continue;
+          aPintar.add((
+            id: 'avisos_actividad_${v.clave.replaceAll(':', '_')}',
+            titulo: v.titulo,
+            cuerpo: v.cuerpo,
+          ));
+        }
+        final resto = visibles.skip(2).toList();
+        if (resto.any((v) => tocados.contains(v.clave))) {
+          aPintar.add((
+            id: 'avisos_actividad_resumen',
+            titulo: esAdmin ? 'Más actividad' : 'Actividad de tus clientes',
+            cuerpo:
+                '…y actividad de ${resto.length} ${resto.length == 1 ? 'entrenador más' : 'entrenadores más'}.',
+          ));
+        }
+      }
+      for (final n in aPintar) {
+        final clave = n.id == 'avisos_actividad_resumen'
+            ? null
+            : visibles
+                .firstWhere(
+                    (v) =>
+                        'avisos_actividad_${v.clave.replaceAll(':', '_')}' ==
+                        n.id,
+                    orElse: () => visibles.first)
+                .clave;
+        final tid = clave != null ? tidDeClaveAutor(clave) : null;
+        final cubo = clave != null
+            ? autores[clave] as Map<String, dynamic>?
+            : null;
+        final desdeIso = (vistos[clave] as String?) ??
+            (cubo != null ? '${cubo['desde'] ?? ''}' : '');
+        final ruta = Uri(
+          path: 'actividad',
+          queryParameters: {
+            if (tid != null) 'autor': '$tid',
+            if (clave == claveAutorSistema) 'autor': 'sistema',
+            if (desdeIso.isNotEmpty) 'desde': desdeIso,
+          },
+        ).toString();
+        await _mostrarAhora(
+            id: n.id, titulo: n.titulo, texto: n.cuerpo, ruta: ruta);
+      }
+    } catch (e) {
+      AppLog.error('avisos', 'cerrar_corrida_fallo', d: '$e');
+    }
+  }
+
+  Future<bool> _permisoNotificaciones() async {
+    try {
+      return await _canal.invokeMethod<bool>('tienePermisoNotificacion') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _mostrarAhora({
+    required String id,
+    required String titulo,
+    required String texto,
+    String? ruta,
+  }) async {
+    try {
+      await _canal.invokeMethod('mostrarAhora', {
+        'id': id,
+        'titulo': titulo,
+        'texto': texto,
+        if (ruta != null) 'ruta': ruta,
+      });
+    } catch (e) {
+      AppLog.error('avisos', 'mostrar_ahora_fallo', d: '$e');
+    }
+  }
+
+  // ── E-7: «visto» por autor ────────────────────────────────
+
+  /// Al abrir Actividad: con [autorTid] limpia solo a ese
+  /// autor (y su notificación); sin filtro, limpieza total
+  /// (todos los autores + el resumen).
+  Future<void> marcarVisto({int? autorTid, bool sistema = false}) async {
+    try {
+      final auth = AuthService();
+      final miTid = auth.telegramId;
+      if (miTid == null) return;
+      final estado = await _leerEstado(miTid);
+      final autores = estado['autores'] as Map<String, dynamic>;
+      final vistos = estado['vistos'] as Map<String, dynamic>;
+      final ahora = ahoraHabana().toIso8601String();
+      final claves = <String>[];
+      if (autorTid != null) {
+        claves.add(claveAutorDeTid(autorTid));
+      } else if (sistema) {
+        claves.add(claveAutorSistema);
+      } else {
+        claves.addAll(autores.keys.toList());
+      }
+      for (final clave in claves) {
+        if (autores.remove(clave) != null || autorTid != null || sistema) {
+          vistos[clave] = ahora;
+        }
+        try {
+          await _canal.invokeMethod('cancelar', {
+            'id': 'avisos_actividad_${clave.replaceAll(':', '_')}',
+          });
+        } catch (_) {}
+      }
+      if (autorTid == null && !sistema) {
+        try {
+          await _canal
+              .invokeMethod('cancelar', {'id': 'avisos_actividad_resumen'});
+        } catch (_) {}
+      }
+      await _guardarEstado(estado);
+    } catch (e) {
+      AppLog.error('avisos', 'marcar_visto_fallo', d: '$e');
+    }
+  }
+
+  /// Nº de autores con actividad sin ver (para superficies de
+  /// la app que quieran pintar el punto; la v1 no lo exige).
+  Future<int> autoresSinVer() async {
+    final miTid = AuthService().telegramId;
+    if (miTid == null) return 0;
+    final estado = await _leerEstado(miTid);
+    return (estado['autores'] as Map<String, dynamic>).length;
+  }
+}

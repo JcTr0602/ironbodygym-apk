@@ -23,12 +23,67 @@ class RecordatorioReceiver : BroadcastReceiver() {
         // el aviso de sincronización pendiente (sello de Argón:
         // silencioso, sin competir con los recordatorios).
         const val CANAL_BAJA_ID = "avisos_baja"
+        // 1.45 (Avisos entre apps, E-3): canal DEDICADO de la
+        // actividad de otros autores, separado de los
+        // recordatorios (que el usuario puede silenciar sin
+        // perder estos) y del silencioso de sync.
+        const val CANAL_ACTIVIDAD_ID = "avisos_actividad"
         const val EXTRA_TITULO = "titulo"
         const val EXTRA_TEXTO = "texto"
         const val EXTRA_ID = "id"
         const val EXTRA_BAJA = "baja"
 
         fun codigoDe(id: String): Int = id.hashCode()
+
+        // 1.45 (Avisos entre apps, E-2): pintura INMEDIATA sin
+        // AlarmManager ni +1 min — el hecho ya ocurrió (llegó
+        // en la bajada); programar una alarma futura mentiría
+        // la hora y podría perderse. Lo invoca MainActivity
+        // (método «mostrarAhora» del canal ironbody/
+        // recordatorios) desde el cierre de la corrida.
+        // onlyAlertOnce: re-pintar el mismo autor con el
+        // acumulado nuevo actualiza en silencio.
+        fun mostrarAhora(
+            context: Context,
+            id: String,
+            titulo: String,
+            texto: String,
+            ruta: String?,
+        ) {
+            val manager = context.getSystemService(
+                Context.NOTIFICATION_SERVICE
+            ) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val canal = NotificationChannel(
+                    CANAL_ACTIVIDAD_ID,
+                    "Actividad del equipo",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description =
+                        "Pagos e inscripciones de otros entrenadores"
+                }
+                manager.createNotificationChannel(canal)
+            }
+            val noti = NotificationCompat.Builder(
+                context, CANAL_ACTIVIDAD_ID
+            )
+                .setSmallIcon(R.drawable.ic_notificacion)
+                .setContentTitle(titulo)
+                .setContentText(texto)
+                .setStyle(
+                    NotificationCompat.BigTextStyle().bigText(texto)
+                )
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setContentIntent(
+                    AperturaPush.pendingIntent(
+                        context, codigoDe(id), ruta
+                    )
+                )
+                .build()
+            manager.notify(codigoDe(id), noti)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {

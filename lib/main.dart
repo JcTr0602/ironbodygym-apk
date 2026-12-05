@@ -29,6 +29,7 @@ import 'tiempo.dart';
 import 'version_app.dart';
 import 'fotos_foreground.dart';
 import 'theme.dart';
+import 'ui/actividad.dart';
 import 'ui/arranque_marca.dart';
 import 'ui/capa_candado.dart';
 import 'ui/componentes.dart';
@@ -153,6 +154,14 @@ void callbackDispatcher() {
           0) {
         return false;
       }
+      // 1.45 (Avisos entre apps, P-6 + E-1b): tras la subida,
+      // la bajada LIGERA de las tablas vigiladas — si otro
+      // autor dejó actividad nueva, el aviso sale sin abrir
+      // la app. Su guarda (semillas, marcas, banderas) vive
+      // en el motor; si no corre, no es un fallo de la tarea.
+      try {
+        await SyncEngine.instance.pullLigeroAvisos();
+      } catch (_) {}
       return true;
     } catch (_) {
       return false;
@@ -682,6 +691,10 @@ class _IronBodyAppState extends State<IronBodyApp>
       // 1.23: el aviso de pendientes que el cortacircuitos
       // del FGS hubiera dejado marcado se muestra ahora.
       unawaited(AvisoPendientesSync.mostrarSiPendiente());
+      // 1.45 (Avisos P-4): la notificación de actividad
+      // tocada con la app viva deja su ruta guardada; al
+      // volver a primer plano se consume y se navega.
+      unawaited(_consumirRutaAvisos());
     }
   }
 
@@ -739,6 +752,43 @@ class _IronBodyAppState extends State<IronBodyApp>
       if (!mounted) return;
       if (_auth.loggedIn) SyncEngine.instance.run(esArranque: true);
     });
+    // 1.45 (Avisos P-4): si la app se abrió tocando la
+    // notificación de actividad, la ruta guardada por el
+    // nativo se consume tras el primer frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_consumirRutaAvisos());
+    });
+  }
+
+  /// 1.45 (Avisos entre apps, P-4): consume la ruta pendiente
+  /// que dejó el intent de la notificación y navega a
+  /// Actividad con el filtro del autor. Solo entiende la ruta
+  /// 'actividad' (las del push del staff siguen su propio
+  /// consumo y no se tocan: si la ruta no es de avisos, se
+  /// descarta en silencio porque leerla ya la consumió el
+  /// nativo — el push de staff no usa este canal de rutas
+  /// para navegar hoy).
+  Future<void> _consumirRutaAvisos() async {
+    if (!_auth.loggedIn) return;
+    final ruta = await PushNativa.rutaNotificacionPendiente();
+    if (ruta == null || ruta.isEmpty) return;
+    final uri = Uri.tryParse(ruta);
+    if (uri == null || uri.path != 'actividad') return;
+    final autor = uri.queryParameters['autor'];
+    final desde = uri.queryParameters['desde'];
+    if (!mounted) return;
+    await navigatorKey.currentState?.push(
+      RutaIron<void>(
+        builder: (_) => ActividadScreen(
+          autorTidFiltro:
+              autor != null && autor != 'sistema'
+                  ? int.tryParse(autor)
+                  : null,
+          autorSistemaFiltro: autor == 'sistema',
+          desdeIsoFiltro: desde,
+        ),
+      ),
+    );
   }
 
   @override

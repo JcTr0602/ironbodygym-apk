@@ -4942,7 +4942,18 @@ class LocalDb {
     final rows = await d.query(tabla,
         columns: ['data'], where: 'id=?', whereArgs: [id], limit: 1);
     if (rows.isEmpty) {
-      return {'cambio': true, 'equivalente': false, 'oldFoto': null};
+      // 1.45 (Avisos P-1, enmienda E-5b): 'existia' = la fila ya
+      // estaba en el espejo ANTES de esta bajada. Es la prueba
+      // de pre-existencia que separa «fila nueva» de
+      // «re-bajada»: sin ella, un espejo purgado o
+      // re-sincronizado por huella se leería como actividad
+      // nueva de otro autor.
+      return {
+        'cambio': true,
+        'equivalente': false,
+        'oldFoto': null,
+        'existia': false,
+      };
     }
     final oldJson = rows.first['data'] as String;
     String? oldFoto;
@@ -4955,7 +4966,12 @@ class LocalDb {
       } catch (_) {}
     }
     if (oldJson == nuevoJson) {
-      return {'cambio': false, 'equivalente': false, 'oldFoto': oldFoto};
+      return {
+        'cambio': false,
+        'equivalente': false,
+        'oldFoto': oldFoto,
+        'existia': true,
+      };
     }
     final equivalente =
         _sonDatosEspejoEquivalentes(tabla, oldJson, nuevoJson);
@@ -4963,6 +4979,7 @@ class LocalDb {
       'cambio': !equivalente,
       'equivalente': equivalente,
       'oldFoto': oldFoto,
+      'existia': true,
     };
   }
 
@@ -4996,7 +5013,13 @@ class LocalDb {
       final nuevoJson = p['dataJson'] as String;
       final oldJson = porId[id];
       if (oldJson == null) {
-        resultado[id] = {'cambio': true, 'equivalente': false, 'oldFoto': null};
+        // 1.45 (Avisos P-1, E-5b): 'existia' como en la suelta.
+        resultado[id] = {
+          'cambio': true,
+          'equivalente': false,
+          'oldFoto': null,
+          'existia': false,
+        };
         continue;
       }
       String? oldFoto;
@@ -5011,6 +5034,7 @@ class LocalDb {
           'cambio': false,
           'equivalente': false,
           'oldFoto': oldFoto,
+          'existia': true,
         };
         continue;
       }
@@ -5022,6 +5046,7 @@ class LocalDb {
         'cambio': !equivalente,
         'equivalente': equivalente,
         'oldFoto': oldFoto,
+        'existia': true,
       };
     }
     return resultado;

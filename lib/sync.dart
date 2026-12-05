@@ -35,6 +35,7 @@ import 'package:uuid/uuid.dart';
 import 'acceso_bloqueo.dart';
 import 'app_log.dart';
 import 'aviso_pendientes.dart';
+import 'avisos_actividad.dart';
 import 'auth.dart';
 import 'comprobantes.dart';
 import 'diagnostico_espejo.dart';
@@ -2206,6 +2207,13 @@ class SyncEngine {
   /// novedades»: los puntos de entrada lo traducen al error
   /// visible de sesión, nunca a éxito vacío.
   bool _sinSesionEnCorrida = false;
+
+  /// 1.45 (Avisos P-6): la bajada en curso es la LIGERA de
+  /// fondo (solo tablas vigiladas). La pone pullLigeroAvisos()
+  /// dentro del candado y la lee _download para su
+  /// elegibilidad: es la única vía con tablasFiltro que puede
+  /// contar y emitir avisos entre apps.
+  bool _avisosViaLigera = false;
 
   /// Mensaje único del error de sesión de la Pieza 4: lo
   /// comparten el sello de `run()`, el resultado de `pull()`
@@ -5882,6 +5890,63 @@ class SyncEngine {
           conteo.indeterminado || fueraColaPull.indeterminado,
       cortadoPorLock: cortadoPorLock,
     );
+  }
+
+  /// 1.45 (Avisos entre apps, P-6 + E-1/E-1b): bajada LIGERA
+  /// de fondo — solo las tablas vigiladas (pagos y clientes),
+  /// para que la tarea horaria detecte actividad de otros
+  /// autores sin la app abierta. La guarda E-1b vive aquí:
+  /// sin semilla de ambas tablas, con alguna marca en 0 o con
+  /// una bandera de re-descarga/purga pendiente sobre una
+  /// vigilada, NO corre (la bajada completa normal cubrirá el
+  /// hueco cuando la app se use). Devuelve true si corrió.
+  /// Nunca lanza: la tarea de fondo traga el resultado.
+  Future<bool> pullLigeroAvisos() async {
+    try {
+      if (!AuthService().loggedIn) return false;
+      if (!await AvisosActividad.instance.semillasCompletas()) {
+        return false;
+      }
+      for (final t in tablasVigiladasAvisos) {
+        if (await _db.getWatermarkTabla(t) <= 0) return false;
+        if (await _db.getMeta('forzar_redescarga_$t') == '1') {
+          return false;
+        }
+        if (await _db.getMeta('purga_v144_$t') == '1') return false;
+      }
+    } catch (_) {
+      return false;
+    }
+    var corrio = false;
+    try {
+      // El Diario lo abre y lo cierra _conLock con el tipo y
+      // el disparador dados; aquí solo corre la bajada y se
+      // deja el veredicto.
+      final noCorrio = await _conLock(
+        () async {
+          _avisosViaLigera = true;
+          try {
+            final r = await _download(
+                tablasFiltro: tablasVigiladasAvisos);
+            _diarioVeredicto(
+              r.fallidas == 0
+                  ? EstadoCorrida.completa
+                  : EstadoCorrida.parcial,
+              bajados: r.aplicadas,
+            );
+            corrio = true;
+          } finally {
+            _avisosViaLigera = false;
+          }
+        },
+        tipoCorrida: TipoCorrida.soloPull,
+        disparadorCorrida: 'fondo_avisos',
+      );
+      if (noCorrio != null) corrio = false;
+    } catch (_) {
+      corrio = false;
+    }
+    return corrio;
   }
 
   /// 21/25: PRIMITIVA SEGURA de bajada completa. Reconstruye los
@@ -10298,6 +10363,46 @@ class SyncEngine {
         }
       }
     } catch (_) {}
+    // 1.45 (Avisos entre apps, P-1): elegibilidad de ESTA
+    // bajada para contar actividad de otros autores. Reglas
+    // (DISENO §3.1.1 + E-1b/E-5a): bajada completa o la vía
+    // ligera de fondo; jamás con una tabla vigilada reseteada
+    // o en purga en esta corrida (sus filas re-bajadas
+    // parecerían nuevas) ni con el mínimo de marcas en 0
+    // (instalación). La pre-existencia por fila (existia) es
+    // la verdad primaria; esto es la segunda capa. Las
+    // corridas de alcance (tablasFiltro sin vía ligera) nunca
+    // cuentan ni emiten.
+    var avisosActivo = false;
+    var avisosEnFondo = false;
+    final avisosTocados = <String>{};
+    Map<String, ({int tid, double resto})>? avisosFotoAntAntes;
+    int? avisosMiTid;
+    if (tablasVigiladasAvisos.any(tablas.contains)) {
+      try {
+        avisosMiTid = AuthService().telegramId;
+        final reseteadaVigilada = tablasReseteadas
+            .any((t) => tablasVigiladasAvisos.contains(t));
+        if (avisosMiTid != null && !reseteadaVigilada) {
+          if (_avisosViaLigera) {
+            avisosActivo = true;
+            avisosEnFondo = true;
+          } else if (tablasFiltro == null &&
+              await _db.getWatermarkMinimo(esAdmin: _esAdminSeguro) >
+                  0) {
+            avisosActivo = true;
+          }
+        }
+        // P-3: la foto de anticipadas va ANTES de bajar (solo
+        // dueño; la comparación se hace al cerrar la corrida).
+        if (avisosActivo && _esAdminSeguro) {
+          avisosFotoAntAntes =
+              await AvisosActividad.instance.fotoAnticipadas();
+        }
+      } catch (_) {
+        avisosActivo = false;
+      }
+    }
     // ajustes + server_seq (para verificación de sincronización)
     int? serverSeq;
     // 1.39 (G2, adjudicación N1 nº 16): el server_seq que este
@@ -11409,6 +11514,36 @@ class SyncEngine {
           if (_diarioCorridaId != null) {
             _diarioProgreso(tabla, paginasTabla);
           }
+          // 1.45 (Avisos P-1): la página YA comiteó — las
+          // filas con cambio alimentan el acumulador con su
+          // prueba de pre-existencia (existia, E-5b). Se lee
+          // la fila CRUDA del servidor (prepsPagina), no la
+          // fusionada F-18: el autor es un hecho del servidor.
+          if (avisosActivo &&
+              tablasVigiladasAvisos.contains(tabla) &&
+              avisosMiTid != null) {
+            final nuevas = <({
+              Object id,
+              Map<String, dynamic> fila,
+              bool existia
+            })>[];
+            for (final p in prepsPagina) {
+              final verif = verifs[p['id'] as Object];
+              if (verif == null || verif['cambio'] != true) continue;
+              try {
+                nuevas.add((
+                  id: p['id'] as Object,
+                  fila: jsonDecode(p['dataJson'] as String)
+                      as Map<String, dynamic>,
+                  existia: verif['existia'] == true,
+                ));
+              } catch (_) {}
+            }
+            if (nuevas.isNotEmpty) {
+              avisosTocados.addAll(await AvisosActividad.instance
+                  .registrarFilas(tabla, nuevas, miTid: avisosMiTid));
+            }
+          }
           // S3: si el tope impidió avanzar (la fila sin verificar
           // sigue siendo la primera pendiente), no re-pedir la
           // misma página en este ciclo: el próximo ciclo reintenta
@@ -11462,6 +11597,19 @@ class SyncEngine {
       if (corte != null) {
         corte.registrarTransporte(
             !erroresTablas.any((e) => e.startsWith('$tabla:')));
+      }
+      // 1.45 (Avisos P-1, E-5e): semilla POR TABLA — solo
+      // tras una pasada completa y sin errores de ESTA tabla
+      // (con ella, el espejo refleja la tabla entera y lo que
+      // llegue después es genuinamente nuevo).
+      if (tablasVigiladasAvisos.contains(tabla) &&
+          pasadaCompleta &&
+          fallidasTabla == 0 &&
+          !tablaConSinVerificar &&
+          !erroresTablas.any((e) => e.startsWith('$tabla:'))) {
+        try {
+          await AvisosActividad.instance.plantarSemilla(tabla);
+        } catch (_) {}
       }
       // Yunque B (YB-SYNC-02): si la pasada dejó filas sin
       // verificar, el atasco se PERSISTE (menor sync_seq
@@ -12331,6 +12479,27 @@ class SyncEngine {
     AppLog.info('sync', 'pull_fin',
         d: 'vistas=$vistas aplicadas=$aplicadas '
             'sinCambios=$sinCambios fallidas=$fallidas');
+    // 1.45 (Avisos P-2/P-3): cierre de la corrida de avisos —
+    // delta de anticipadas (solo dueño) y emisión por autor.
+    // Corre aunque OTRAS tablas hayan fallado: lo comiteado
+    // en pagos/clientes es real. Jamás tumba la bajada.
+    if (avisosActivo && avisosMiTid != null) {
+      try {
+        if (_esAdminSeguro && avisosFotoAntAntes != null) {
+          final despues =
+              await AvisosActividad.instance.fotoAnticipadas();
+          avisosTocados.addAll(await AvisosActividad.instance
+              .aplicarDeltaAnticipadas(avisosFotoAntAntes, despues,
+                  miTid: avisosMiTid));
+        }
+        await AvisosActividad.instance.cerrarCorrida(
+          tocados: avisosTocados,
+          miTid: avisosMiTid,
+          esAdmin: _esAdminSeguro,
+          enFondo: avisosEnFondo,
+        );
+      } catch (_) {}
+    }
     if (erroresTablas.isNotEmpty) {
       // Alguna tabla falló: las demás ya guardaron su progreso en sus
       // cursores propios; se reporta para que run() reintente solo lo

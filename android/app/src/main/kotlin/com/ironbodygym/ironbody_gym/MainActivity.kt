@@ -316,6 +316,22 @@ class MainActivity : FlutterActivity() {
                     manager.cancel(RecordatorioReceiver.codigoDe(id))
                     result.success(null)
                 }
+                // 1.45 (Avisos entre apps, E-2): pintura
+                // inmediata de una notificación ya decidida
+                // por Dart (sin alarma): el aviso de actividad
+                // de otros autores sobre el canal dedicado.
+                "mostrarAhora" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    val titulo = call.argument<String>("titulo") ?: ""
+                    val texto = call.argument<String>("texto") ?: ""
+                    val ruta = call.argument<String>("ruta")
+                    if (id.isNotEmpty()) {
+                        RecordatorioReceiver.mostrarAhora(
+                            this, id, titulo, texto, ruta
+                        )
+                    }
+                    result.success(null)
+                }
                 "tienePermisoNotificacion" -> {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                         result.success(true)
