@@ -16,11 +16,14 @@
 ///   el suelo es estricto, hay que pasarlo;
 /// - deshabilitado no se mueve.
 ///
-/// Del sello: un color por significado (pendiente =
+/// Del sello: un color por significado, elegido por
+/// brillo desde la 1.45 (F-12): en claro, pendiente =
 /// alertaOscuro, el del «EN COLA» original · confirmado
-/// = exitoOscuro · problema = errorOscuro · dorado =
-/// el de Casa), el texto en mayúsculas y la inclinación
-/// de la casa.
+/// = exitoOscuro · problema = errorOscuro; en oscuro,
+/// las variantes luminosas de los mismos significados
+/// (las *Oscuro no llegaban a AA sobre el grafito) ·
+/// dorado = el de Casa en ambos. El texto en mayúsculas
+/// y la inclinación de la casa.
 library;
 
 import 'package:flutter/material.dart';
@@ -258,21 +261,55 @@ void main() {
     }
 
     testWidgets('un color por significado', (t) async {
+      // 1.45 (F-12): los significados de estado eligen la
+      // variante por brillo, como ya hacía el dorado. En
+      // tema oscuro mandan las variantes luminosas (las
+      // *Oscuro nacieron para leerse sobre papel claro y
+      // sobre el grafito quedaban por debajo de AA); en
+      // tema claro, las *Oscuro de siempre.
       await t.pumpWidget(_envolver(const SelloVeredicto(
           texto: 'EN COLA',
           significado: SignificadoSello.pendiente)));
-      expect(colorBorde(t), AppColores.alertaOscuro,
-          reason: 'pendiente = el ámbar del EN COLA original');
+      expect(colorBorde(t), AppColores.alerta,
+          reason: 'pendiente en oscuro = el ámbar luminoso; '
+              'el *Oscuro no llegaba a AA sobre grafito');
       await t.pumpWidget(_envolver(const SelloVeredicto(
           texto: 'PAGADO',
           significado: SignificadoSello.confirmado)));
-      expect(colorBorde(t), AppColores.exitoOscuro);
+      expect(colorBorde(t), AppColores.exito);
       await t.pumpWidget(_envolver(const SelloVeredicto(
           texto: 'VENCIDO',
           significado: SignificadoSello.problema)));
+      expect(colorBorde(t), AppColores.error);
+      await t.pumpWidget(_envolver(
+          const SelloVeredicto(
+              texto: 'EN COLA',
+              significado: SignificadoSello.pendiente),
+          oscuro: false));
+      await t.pumpAndSettle();
+      expect(colorBorde(t), AppColores.alertaOscuro,
+          reason: 'pendiente en claro = el ámbar del '
+              'EN COLA original, el que se lee sobre claro');
+      await t.pumpWidget(_envolver(
+          const SelloVeredicto(
+              texto: 'PAGADO',
+              significado: SignificadoSello.confirmado),
+          oscuro: false));
+      await t.pumpAndSettle();
+      expect(colorBorde(t), AppColores.exitoOscuro);
+      await t.pumpWidget(_envolver(
+          const SelloVeredicto(
+              texto: 'VENCIDO',
+              significado: SignificadoSello.problema),
+          oscuro: false));
+      await t.pumpAndSettle();
       expect(colorBorde(t), AppColores.errorOscuro);
       await t.pumpWidget(_envolver(const SelloVeredicto(
           texto: 'CASA', significado: SignificadoSello.dorado)));
+      // AnimatedTheme también anima la VUELTA a oscuro:
+      // sin asentar el reloj, el brillo leído sigue siendo
+      // el del tema claro anterior (casaMarco).
+      await t.pumpAndSettle();
       expect(colorBorde(t), const Color(0xFFD9A441),
           reason: 'dorado en tema oscuro = el #D9A441 de Casa');
       await t.pumpWidget(_envolver(

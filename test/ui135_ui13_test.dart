@@ -13,7 +13,10 @@ import 'package:ironbody_gym/ui/diseno.dart';
 void main() {
   test('los tokens son los de la casa', () {
     expect(AppMovimiento.corta.inMilliseconds, 150);
-    expect(AppMovimiento.media.inMilliseconds, 220);
+    // 1.45 (F-03, decisión de Jc 2026-12-04): el ritmo
+    // de rutas de la familia se unifica en ~240 ms con
+    // la forma de las hermanas (antes 220).
+    expect(AppMovimiento.media.inMilliseconds, 240);
     expect(AppMovimiento.larga.inMilliseconds, 300);
     // Corrección de la reconciliación: el desplazamiento
     // deliberado a un bloque lejano (450 ms) ganó token.
@@ -74,14 +77,16 @@ void main() {
     const supervivientes = {
       'lib/ui/confirmacion_cobro.dart': 'milliseconds: 950',
       'lib/ui/panel_modulos.dart': 'milliseconds: 1350',
-      'lib/ui/skeleton.dart': 'milliseconds: 1200',
       'lib/ui/suplementos.dart': 'milliseconds: 900',
       'lib/ui/widgets.dart': 'seconds: 2',
-      // E1-G3: dos supervivientes más, ambos con su
-      // comentario UI-13 en el sitio — el retorno de la
-      // cabecera de la ficha (250 ms, no es un token) y
-      // el segundo pulso del esqueleto (el mismo 1200
-      // documentado, en su otra clase).
+      // E1-G3: un superviviente más, con su comentario
+      // UI-13 en el sitio — el retorno de la cabecera de
+      // la ficha (250 ms, no es un token). El segundo
+      // pulso del esqueleto (el mismo 1200 documentado,
+      // en su otra clase) salió en la 1.45: F-09/F-11
+      // dejaron AMBOS controladores del esqueleto con el
+      // token AppMovimiento.pulso (~/ 2 con reverse), sin
+      // un solo literal en skeleton.dart.
       'lib/ui/ficha.dart': 'milliseconds: 250',
       // 1.42 INV-BANDEJA (D4): el desplazamiento al
       // reporte destacado de la bandeja, 350 ms con su
@@ -107,6 +112,9 @@ void main() {
     // mapa de supervivientes.
     // 1.42: el censo sube a 9 con el superviviente de la
     // bandeja (350 ms, D4) del mapa de arriba.
+    // 1.45: el censo baja a 7 — F-09/F-11 tokenizaron
+    // los dos pulsos del esqueleto (fuera los dos
+    // literales de 1200 de skeleton.dart).
     var total = 0;
     for (final e in Directory('lib/ui').listSync()) {
       if (e is File && e.path.endsWith('.dart')) {
@@ -115,6 +123,6 @@ void main() {
             .length;
       }
     }
-    expect(total, 9);
+    expect(total, 7);
   });
 }

@@ -73,7 +73,19 @@ void main() {
     final push = File('lib/push_staff.dart').readAsStringSync();
     expect(push.contains('pushYaEntregado('), isFalse);
     expect(push.contains('fijarSuenaFamilia('), isFalse);
-    expect(push.contains('rutaNotificacionPendiente('), isFalse);
+    // 1.45 (Avisos entre apps, P-4): rutaNotificacionPendiente
+    // REVIVE con consumidor real (main.dart lo lee al arrancar
+    // y al volver a primer plano para navegar a Actividad con
+    // el filtro del autor). Ya no es huérfano: el contrato
+    // pasa a exigir su presencia Y su consumo, no su ausencia.
+    expect(push.contains('rutaNotificacionPendiente('), isTrue);
+    expect(
+        File('lib/main.dart')
+            .readAsStringSync()
+            .contains('PushNativa.rutaNotificacionPendiente()'),
+        isTrue,
+        reason: 'el wrapper revivido debe tener su consumidor '
+            'en main.dart');
     final main = File('lib/main.dart').readAsStringSync();
     final i = main.indexOf('AuthService.alCerrarSesion');
     expect(i, isNonNegative);

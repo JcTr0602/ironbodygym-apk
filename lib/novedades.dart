@@ -16,6 +16,17 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.45.0', [
+    'La bandeja de avisos de WhatsApp se lee de un vistazo: franja con el resumen del día, la sección «Falló hoy» con botón para reintentar cada envío, los conteos por grupo y cada fila marcada cuando la envió el sistema',
+    'Las acciones rápidas de la ficha vienen agrupadas en tarjetas con su explicación a la vista —Dinero, Comunicación, Su cuenta y su plan—: Cobrar manda, con el estado de la mensualidad, y hay una fila nueva, «Ver ficha y plan», que abre la ficha completa sin salir de la hoja',
+    'Cuando otro entrenador hace movimientos, la app te avisa en el momento: la actividad de los demás ya no pasa en silencio, y en Actividad puedes filtrar por quién la hizo',
+    'La pantalla de Actualización abre al instante con lo último sabido y comprueba en segundo plano: ya no espera a la red para enseñarse ni dice «Estás al día» sin haber comprobado; si la comprobación falla, lo dice en llano y deja reintentar',
+    'Descargar una actualización ahora va con motor nativo y barra que se mueve desde el primer momento: se ve la etapa, el avance y el tiempo que queda, se puede cancelar también mientras baja el parche, y «Copiar diagnóstico» deja el detalle listo para enviar si algo falla',
+    'Si el teléfono se queda sin espacio al aplicar el parche, la app lo dice claro —«sin espacio»— y guarda el parche para reaplicarlo cuando liberes espacio, en vez de fallar en silencio o bajar la completa',
+    'Llega «Realizar con IA» para los planes nutricionales: en la bandeja «Planes pedidos» encargas el plan, ves en qué estado va el borrador y lo apruebas o descartas con el Guardar de siempre; el aviso por WhatsApp al cliente nace apagado y lo enciendes tú si quieres',
+    'En Gastos ya hay un solo botón de crear (antes salían dos con el mes vacío), el recordatorio de la recarga de líneas deja de salir —la recarga no es gasto del gimnasio— y el aviso de un gasto fijo, al registrarlo, ya trae su categoría puesta',
+    'Moverse por la app se siente parejo: todas las rutas van al mismo ritmo de las apps hermanas y las pantallas que cargan enseñan su esqueleto sin parpadeos raros',
+  ]),
   Novedad('1.44.0', [
     'La pantalla de Invitados se lee de un vistazo: qué es cada lista, filtros y orden en una sola fila con sus conteos honestos, y fuera el índice de letras del borde que quitaba ancho a las tarjetas',
     'La ficha del invitado pone lo urgente primero: si hay un pago por revisar, va en su propio bloque arriba; convertir, visitas y Plus siguen en ese orden, y el historial ya no esconde el reporte entre los demás eventos',

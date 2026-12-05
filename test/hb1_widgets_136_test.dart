@@ -56,19 +56,29 @@ void main() {
     ));
     // Un único grupo (un controlador) para toda la lista…
     expect(find.byType(GrupoEsqueleto), findsOneWidget);
-    // …y ninguna línea con pulso propio (_Pulso es privado;
-    // se verifica por las FadeTransition: todas cuelgan de
-    // la MISMA animación).
-    final fundidos = t
-        .widgetList<FadeTransition>(find.descendant(
+    // …y ninguna línea con pulso propio. Hasta la 1.44 se
+    // verificaba por las FadeTransition que colgaban de la
+    // misma animación; la 1.45 (F-11) retiró FadeTransition
+    // del esqueleto (un saveLayer por línea y doble
+    // atenuación): ahora cada bloque pinta su color
+    // interpolado con un AnimatedBuilder y TODOS escuchan
+    // la MISMA animación del grupo (PulsoEsqueleto).
+    expect(
+        find.descendant(
             of: find.byType(SkeletonLista),
-            matching: find.byType(FadeTransition)))
+            matching: find.byType(FadeTransition)),
+        findsNothing,
+        reason: 'F-11: el esqueleto ya no usa FadeTransition');
+    final oyentes = t
+        .widgetList<AnimatedBuilder>(find.descendant(
+            of: find.byType(SkeletonLista),
+            matching: find.byType(AnimatedBuilder)))
         .toList();
-    expect(fundidos.length, greaterThan(3));
-    final anim = fundidos.first.opacity;
-    for (final f in fundidos) {
-      expect(identical(f.opacity, anim), isTrue,
-          reason: 'todas las líneas comparten la animación');
+    expect(oyentes.length, greaterThan(3));
+    final anim = oyentes.first.animation;
+    for (final o in oyentes) {
+      expect(identical(o.animation, anim), isTrue,
+          reason: 'todos los bloques comparten la animación');
     }
   });
 

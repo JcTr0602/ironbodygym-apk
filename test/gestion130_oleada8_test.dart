@@ -298,6 +298,13 @@ void main() {
       // sitio declarado, ni uno más.
       expect(conteo, {
         'lib/main.dart': 1,
+        // 1.45 (Acciones rápidas A): entra buscar con 2 —
+        // el héroe «COBRAR MES» de la hoja de acciones es
+        // una composición a medida aprobada (título 16 w800
+        // y subtítulo 12.5 sobre la pastilla de marca), con
+        // tamaños fuera de la escala de tokens, la misma
+        // naturaleza que las excepciones del póster.
+        'lib/ui/buscar.dart': 2,
         'lib/ui/home.dart': 3,
         'lib/ui/panel_comunidad.dart': 1,
         'lib/ui/tarjetas_wa.dart': 27,

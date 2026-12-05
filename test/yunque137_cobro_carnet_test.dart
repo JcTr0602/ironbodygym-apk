@@ -317,7 +317,7 @@ void main() {
     });
 
     testWidgets('Directorio (Buscar) con pausa nueva: el menú '
-        'rápido («Cobrar mes») avisa antes del diálogo de pago',
+        'rápido («COBRAR MES») avisa antes del diálogo de pago',
         (tester) async {
       await jornadaPreparar(tester);
       await jornadaSesionDueno(tester);
@@ -345,19 +345,24 @@ void main() {
           'Directorio Pausa');
       await jornadaEsperar(
           tester, find.text('Directorio Pausa'));
-      // El menú rápido (pulsación larga) ofrece «Cobrar mes»
+      // El menú rápido (pulsación larga) ofrece el cobro
       // sin mirar la pausa: es la vía silenciosa del
       // Directorio (el botón circular y la pastilla sí se
-      // ocultan en pausa; el menú y el swipe, no). El nombre
-      // aparece dos veces (campo de búsqueda y fila): la
-      // pulsación va sobre la FILA (la última coincidencia).
+      // ocultan en pausa; el menú y el swipe, no). En la
+      // 1.45 la hoja es la de Acciones rápidas A y el
+      // cobro es su héroe «COBRAR MES» (antes, la fila
+      // «Cobrar mes»); la acción que dispara es la misma
+      // ('cobrar') y el aviso de E-01 vive tras ella.
+      // El nombre aparece dos veces (campo de búsqueda y
+      // fila): la pulsación va sobre la FILA (la última
+      // coincidencia).
       await tester.longPress(find.text('Directorio Pausa').last);
-      await jornadaEsperar(tester, find.text('Cobrar mes'));
-      // La hoja del menú es alta y «Cobrar mes» puede nacer
+      await jornadaEsperar(tester, find.text('COBRAR MES'));
+      // La hoja del menú es alta y el héroe puede nacer
       // bajo el borde: se trae a la vista dentro de la hoja.
-      await tester.ensureVisible(find.text('Cobrar mes'));
+      await tester.ensureVisible(find.text('COBRAR MES'));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text('Cobrar mes'));
+      await tester.tap(find.text('COBRAR MES'));
       await jornadaEsperar(
           tester, find.text('Cliente en congelación'));
       expect(find.text('Cliente en congelación'), findsOneWidget,

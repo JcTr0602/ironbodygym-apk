@@ -115,6 +115,16 @@ void main() {
       // conteo exacto de 2 sitios, ni uno más.
       final sitiosHome = {36.0, 21.0};
       var sitiosHomeVistos = 0;
+      // Excepción NOMBRADA por sitio (1.45, Acciones
+      // rápidas variante A aprobada por Jc): el héroe
+      // «COBRAR MES» de la hoja de acciones pinta su
+      // etiqueta a 16 y su importe a 12.5 con copyWith
+      // sobre los roles — figuras de composición del
+      // botón héroe, no texto de la escalera. Solo esos
+      // dos valores y solo en buscar.dart, con conteo
+      // exacto de 2 sitios, ni uno más.
+      final sitiosBuscar = {16.0, 12.5};
+      var sitiosBuscarVistos = 0;
       for (final f in _dartLib()) {
         if (f.path == 'lib/ui/diseno.dart') continue;
         if (excepciones.contains(f.path)) continue;
@@ -123,6 +133,11 @@ void main() {
           if (f.path == 'lib/ui/home.dart' &&
               sitiosHome.contains(v)) {
             sitiosHomeVistos++;
+            continue;
+          }
+          if (f.path == 'lib/ui/buscar.dart' &&
+              sitiosBuscar.contains(v)) {
+            sitiosBuscarVistos++;
             continue;
           }
           if (!escalera.contains(v)) {
@@ -144,6 +159,12 @@ void main() {
               '(diseño 1.36, decisión de Jc 2026-11-20) más '
               'la cifra a 36 de «Pagaron el mes» del '
               'entrenador (1.41, pieza 8); un cuarto sitio '
+              'rompería el censo');
+      expect(sitiosBuscarVistos, 2,
+          reason: 'la excepción de buscar.dart son sus 2 '
+              'sitios declarados del héroe «COBRAR MES» de '
+              'Acciones rápidas A (1.45): la etiqueta a 16 '
+              'y el importe a 12.5; un tercer sitio '
               'rompería el censo');
       expect(fallos, isEmpty, reason: fallos.join('\n'));
     });
@@ -188,11 +209,26 @@ void main() {
       // por copyWith; la excepción vuelve al conteo exacto
       // de 2 y w900 sigue prohibido en todas partes.
       var w800Home = 0;
+      // Excepción NOMBRADA por sitio (1.45, Acciones
+      // rápidas variante A aprobada por Jc): el héroe
+      // «COBRAR MES» de la hoja de acciones de buscar.dart
+      // lleva w800 en su etiqueta y en su importe — la
+      // misma composición de botón héroe que la principal
+      // protege en home.dart. Conteo exacto de 2; un
+      // tercer w800 en buscar.dart rompería el censo y
+      // el w900 sigue prohibido también ahí.
+      var w800Buscar = 0;
       for (final f in _dartLib()) {
         if (excepciones.contains(f.path)) continue;
         final t = f.readAsStringSync();
         if (f.path == 'lib/ui/home.dart') {
           w800Home = RegExp(r'FontWeight\.w800').allMatches(t).length;
+          expect(t.contains('FontWeight.w900'), isFalse,
+              reason: '${f.path} pide w900');
+          continue;
+        }
+        if (f.path == 'lib/ui/buscar.dart') {
+          w800Buscar = RegExp(r'FontWeight\.w800').allMatches(t).length;
           expect(t.contains('FontWeight.w900'), isFalse,
               reason: '${f.path} pide w900');
           continue;
@@ -228,6 +264,11 @@ void main() {
               'G-A (INT-E3) más la cifra de «Pagaron el mes» '
               'del entrenador (1.41, pieza 8); un séptimo '
               'w800 en la principal rompería el censo');
+      expect(w800Buscar, 2,
+          reason: 'la excepción de buscar.dart son los 2 '
+              'sitios del héroe «COBRAR MES» de Acciones '
+              'rápidas A (1.45): su etiqueta y su importe; '
+              'un tercer w800 ahí rompería el censo');
     });
 
     test('el 600 de Barlow tiene uso declarado: pinDigitos', () {
