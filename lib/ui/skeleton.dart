@@ -73,7 +73,7 @@ class SkeletonLinea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reducir = MediaQuery.of(context).disableAnimations;
+    final reducir = MediaQuery.disableAnimationsOf(context);
     final color = AppColores.textoSecundario(context)
         .withValues(alpha: 0.15);
     // 1.32 (integración, RD-6): el ancho pedido se acota al
@@ -330,7 +330,7 @@ class SkeletonFilasListas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reducir = MediaQuery.of(context).disableAnimations;
+    final reducir = MediaQuery.disableAnimationsOf(context);
     final color =
         AppColores.textoSecundario(context).withValues(alpha: 0.15);
     Widget circulo(double d) => Container(

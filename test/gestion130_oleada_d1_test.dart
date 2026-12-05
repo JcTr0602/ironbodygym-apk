@@ -308,7 +308,7 @@ void main() {
 
   group('D1 · UI130-32 fundación de movimiento', () {
     test('los tokens fijan los ritmos de siempre', () {
-      expect(AppMovimiento.media, const Duration(milliseconds: 220));
+      expect(AppMovimiento.media, const Duration(milliseconds: 240)); // 1.45 F-03: ritmo unificado de la familia (era 220)
       expect(AppMovimiento.larga, const Duration(milliseconds: 300));
       expect(AppMovimiento.curva, Curves.easeOutCubic);
       expect(AppMovimiento.curvaReversa, Curves.easeInCubic);

@@ -110,7 +110,7 @@ class _FundidoAlCambiarState extends State<FundidoAlCambiar>
   void didUpdateWidget(FundidoAlCambiar old) {
     super.didUpdateWidget(old);
     if (old.indice == widget.indice) return;
-    if (MediaQuery.of(context).disableAnimations) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       _ctrl.value = 1;
     } else {
       _ctrl.forward(from: 0);
@@ -366,7 +366,7 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
 
   void _animarA(double destino,
       {bool confirmar = false, bool rebote = false}) {
-    if (MediaQuery.of(context).disableAnimations) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       _progreso = destino;
       if (confirmar) {
         _confirmar();
@@ -753,7 +753,7 @@ class SelloVeredicto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!animado || MediaQuery.of(context).disableAnimations) {
+    if (!animado || MediaQuery.disableAnimationsOf(context)) {
       return _sello(context);
     }
     return TweenAnimationBuilder<double>(

@@ -10,15 +10,15 @@ import 'package:ironbody_gym/ui/componentes.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
 
 void main() {
-  test('T1: RutaIron impone 220 ms en entrada y salida', () {
+  test('T1: RutaIron impone el ritmo de la casa (240 ms desde la 1.45) en entrada y salida', () {
     // Panel Bloque 1: el builder da la forma, la RUTA manda
     // la duración — sin RutaIron seguiría el default de
-    // MaterialPageRoute y la promesa de 220 ms sería falsa.
+    // MaterialPageRoute y la promesa del ritmo sería falsa.
     final ruta = RutaIron<void>(builder: (_) => const SizedBox());
     expect(ruta.transitionDuration,
-        const Duration(milliseconds: 220));
+        const Duration(milliseconds: 240));
     expect(ruta.reverseTransitionDuration,
-        const Duration(milliseconds: 220));
+        const Duration(milliseconds: 240));
     expect(ruta, isA<MaterialPageRoute<void>>(),
         reason: 'compatibilidad con código que espera '
             'MaterialPageRoute');

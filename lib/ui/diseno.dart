@@ -1004,7 +1004,10 @@ class AppMovimiento {
   static const corta = Duration(milliseconds: 150);
 
   /// La respiración estándar: transición de ruta, entradas.
-  static const media = Duration(milliseconds: 220);
+  /// 1.45 (F-03, decisión de Jc 2026-12-04): el ritmo de
+  /// rutas de la familia se unifica en ~240 ms (antes
+  /// 220) con la forma de las hermanas.
+  static const media = Duration(milliseconds: 240);
 
   /// Cifras protagonistas que cuentan hasta su valor.
   static const larga = Duration(milliseconds: 300);
@@ -1062,7 +1065,11 @@ class AppMovimiento {
   /// toda duración resuelta cae al suelo (1.39 G14-01:
   /// antes cero, contra ANIM-C1).
   static Duration resuelta(BuildContext context, Duration duracion) =>
-      MediaQuery.of(context).disableAnimations
+      // 1.45 (F-02): lectura POR ASPECTO, no el
+      // MediaQuery entero (que reconstruía al llamador
+      // con cualquier cambio de MediaQuery, p. ej. el
+      // teclado).
+      MediaQuery.disableAnimationsOf(context)
           ? sueloSinMovimiento
           : duracion;
 
@@ -1975,7 +1982,7 @@ class AppTema {
 /// 1.22 Diseño Bloque 1 (T1, corrección de panel): la ruta
 /// del sistema. El PageTransitionsBuilder da la FORMA de la
 /// transición pero NO su duración (la manda el PageRoute);
-/// RutaIron fija 220 ms en entrada y salida para que la
+/// RutaIron fija el ritmo de la casa en entrada y salida para que la
 /// promesa de T1 sea real en las 95 rutas, que la usan
 /// todas tras la migración mecánica de MaterialPageRoute.
 class RutaIron<T> extends MaterialPageRoute<T> {
@@ -1988,7 +1995,7 @@ class RutaIron<T> extends MaterialPageRoute<T> {
   });
 
   // 1.30 D1 (UI130-32): la duración sale del token de
-  // movimiento (AppMovimiento.media = los 220 ms de
+  // movimiento (AppMovimiento.media = el ritmo de la casa,
   // siempre), no de un literal en la ruta.
   @override
   Duration get transitionDuration => AppMovimiento.media;
@@ -2002,6 +2009,20 @@ class RutaIron<T> extends MaterialPageRoute<T> {
 /// (24 px), con curva easeOutCubic, idéntica en
 /// entrada y salida. Sustituye el salto por defecto de
 /// Material en todas las rutas.
+///
+/// 1.45 (F-02 + F-03 + fuga, adjudicación cruzada de
+/// diseño y decisión de Jc 2026-12-04): la FORMA se
+/// unifica con la de las hermanas (Clientes/GymCuba) —
+/// entrada: fundido + subida de 24 dp REALES; salida:
+/// la página cubierta RETROCEDE (escala 1 → 0,985) bajo
+/// un velo negro sutil (0,06 claro / 0,12 oscuro). La
+/// curva se EVALÚA en el builder, sin crear un
+/// CurvedAnimation por build (el de antes nunca se
+/// liberaba: un oyente permanente sobre la animación de
+/// la ruta por navegación); asentada la ruta, el hijo
+/// va DESNUDO (sin Opacity permanente). La guarda de
+/// «Reducir movimiento» se lee POR ASPECTO
+/// (disableAnimationsOf), no el MediaQuery entero.
 class TransicionPaginaIron extends PageTransitionsBuilder {
   const TransicionPaginaIron();
 
@@ -2016,22 +2037,49 @@ class TransicionPaginaIron extends PageTransitionsBuilder {
     // 1.36 (136-274): la ruta respeta la guarda del
     // sistema — con «Reducir movimiento» no hay fundido
     // ni desplazamiento, sin tocar cada llamador.
-    if (MediaQuery.of(context).disableAnimations) return child;
-    // 1.30 D1 (UI130-32): curvas del token de movimiento
-    // (easeOutCubic/easeInCubic, las de siempre).
-    final curva = CurvedAnimation(
-      parent: animation,
-      curve: AppMovimiento.curva,
-      reverseCurve: AppMovimiento.curvaReversa,
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final entrada = AnimatedBuilder(
+      animation: animation,
+      builder: (context, hijo) {
+        final curva = animation.status == AnimationStatus.reverse
+            ? AppMovimiento.curvaReversa
+            : AppMovimiento.curva;
+        final t = curva.transform(animation.value);
+        if (t >= 1.0) return hijo!;
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 24 * (1 - t)),
+            child: hijo,
+          ),
+        );
+      },
+      child: child,
     );
-    return FadeTransition(
-      opacity: curva,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.04),
-          end: Offset.zero,
-        ).animate(curva),
-        child: child,
+    // El retroceso de la página cubierta: profundidad,
+    // no zoom — se percibe como capas y se revierte
+    // solo al volver (la secundaria corre en reversa).
+    final esClaro = Theme.of(context).brightness == Brightness.light;
+    final retroceso =
+        Tween<double>(begin: 1, end: 0.985).animate(secondaryAnimation);
+    final velo = Tween<double>(begin: 0, end: esClaro ? 0.06 : 0.12)
+        .animate(secondaryAnimation);
+    return AnimatedBuilder(
+      animation: secondaryAnimation,
+      child: entrada,
+      builder: (context, hijo) => Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Transform.scale(scale: retroceso.value, child: hijo),
+          if (velo.value > 0.001)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: velo.value),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

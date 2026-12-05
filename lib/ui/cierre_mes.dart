@@ -142,7 +142,7 @@ class _CierreMesScreenState extends State<CierreMesScreen> {
 
   Future<void> _ir(Widget pantalla) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => pantalla),
+      RutaIron(builder: (_) => pantalla),
     );
     if (!mounted) return;
     // Al volver, los pasos automáticos se re-evalúan: lo que

@@ -516,7 +516,7 @@ class _SyncBannerState extends State<SyncBanner>
                       BorderRadius.circular(AppRadio.md),
                 ),
                 onTap: () => Navigator.of(ctx).push(
-                  MaterialPageRoute(
+                  RutaIron(
                       builder: (_) => const RepararSyncScreen()),
                 ),
                 child: Container(

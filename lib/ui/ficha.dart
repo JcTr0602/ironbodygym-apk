@@ -721,7 +721,7 @@ class _HojaErrorSyncFichaState extends State<_HojaErrorSyncFicha> {
                     onPressed: () {
                       final nav = Navigator.of(ctx);
                       nav.pop();
-                      nav.push(MaterialPageRoute(
+                      nav.push(RutaIron(
                           builder: (_) =>
                               const RepararSyncScreen()));
                     },

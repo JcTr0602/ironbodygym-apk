@@ -1144,7 +1144,7 @@ class _NominaScreenState extends State<NominaScreen> {
         _operando = true;
         try {
           await Navigator.of(context).push(
-            MaterialPageRoute(
+            RutaIron(
                 builder: (_) => CierreMesScreen(
                     prefInicial:
                         _prefCierre.isEmpty ? null : _prefCierre)),

@@ -423,7 +423,7 @@ void main() {
       expect(AppMovimiento.larga,
           const Duration(milliseconds: 300));
       expect(AppMovimiento.media,
-          const Duration(milliseconds: 220));
+          const Duration(milliseconds: 240)); // 1.45 F-03
     });
 
     test('pops, anillo, cascadas y total de Nómina '

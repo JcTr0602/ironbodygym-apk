@@ -2745,7 +2745,7 @@ class _InvitadosFrecuentesScreenState
                           // la ficha se crea de verdad.
                           onTap: () async {
                             await Navigator.of(context).push(
-                              MaterialPageRoute(
+                              RutaIron(
                                 builder: (_) => c['invitado_id'] ==
                                         null
                                     ? const InvitadosScreen()
@@ -2796,7 +2796,7 @@ class _InvitadosFrecuentesScreenState
                                   onPressed: () async {
                                     await Navigator.of(context)
                                         .push(
-                                      MaterialPageRoute(
+                                      RutaIron(
                                         builder: (_) =>
                                             const InvitadosScreen(),
                                       ),
