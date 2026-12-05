@@ -24,8 +24,11 @@
 // abandonar en cualquier momento; la actualización se
 // ofrece, no se impone.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../actualizacion_app.dart';
 import '../actualizacion_textos.dart';
@@ -33,6 +36,7 @@ import '../actualizador_controlador.dart';
 import '../actualizador_estado.dart';
 import '../actualizador_fuente.dart';
 import '../actualizador_telemetria.dart';
+import '../estimador_descarga.dart';
 import '../version_app.dart';
 import '../version_aviso.dart';
 import 'app_bar.dart';
@@ -155,6 +159,23 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   bool _comprobando = false;
   bool _falloComprobacion = false;
 
+  /// 1.45 · §B/FLU-4 (porte de la canónica): el
+  /// estimador de velocidad/ETA de la capa de
+  /// presentación — se alimenta SOLO del estado
+  /// persistido que el sondeo va leyendo, el mismo que
+  /// pinta la notificación del sistema. Lapso mínimo de
+  /// 2 s (FLU-4): con menos base no se dice una cifra.
+  final EstimadorDescarga _estimador =
+      EstimadorDescarga(lapsoMinimo: const Duration(seconds: 2));
+  String? _claveEstimador;
+
+  /// 1.45 · RF-07 (solo presentación): el último avance
+  /// de bytes visto por el sondeo, para la línea de
+  /// estancamiento a los 5 s. El timeout de inactividad
+  /// del motor (45 s) no se toca.
+  int _ultimosBytesVistos = -1;
+  DateTime? _ultimoAvanceEn;
+
   /// DELTA (N-13): la vía ligera según el predicado
   /// único, evaluado contra disco y puente al abrir (y
   /// reevaluado si la oferta cambia). Null = aún no
@@ -237,8 +258,35 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     super.dispose();
   }
 
+  /// Alimenta el estimador con la foto persistida: la
+  /// clave (release + vía) reinicia la ventana cuando la
+  /// descarga que se mide ya no es la misma; el avance
+  /// de bytes alimenta la línea de estancamiento.
+  void _alimentarEstimador(EstadoDescarga? estado) {
+    if (estado == null || estado.fase != FaseDescarga.descargando) {
+      return;
+    }
+    final clave = '${estado.releaseId}/${estado.via.name}';
+    if (_claveEstimador != clave) {
+      _claveEstimador = clave;
+      _estimador.reiniciar();
+      _ultimosBytesVistos = -1;
+      _ultimoAvanceEn = null;
+    }
+    final esParche = estado.via == ViaDescarga.parche;
+    final bytes = esParche
+        ? estado.parcheDownloadedBytes
+        : estado.downloadedBytes;
+    _estimador.registrar(DateTime.now(), bytes);
+    if (bytes != _ultimosBytesVistos) {
+      _ultimosBytesVistos = bytes;
+      _ultimoAvanceEn = DateTime.now();
+    }
+  }
+
   Future<void> _refrescar() async {
     final estado = await _c.refrescar();
+    _alimentarEstimador(estado);
     _versionInstalada ??= await VersionApp.leer();
     if (!mounted) return;
     setState(() {
@@ -343,6 +391,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     // estado que el propio descargador va persistiendo.
     final estado = await _c.estadoPersistido();
     if (!mounted || estado == null) return;
+    _alimentarEstimador(estado);
     setState(() => _estado = estado);
   }
 
@@ -622,6 +671,38 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     );
   }
 
+  /// La línea de velocidad/ETA (§B/FLU-4): cifra solo
+  /// cuando el estimador tiene base (lapso mínimo 2 s);
+  /// si la velocidad es cero o no hay avance desde hace
+  /// 5 s (RF-07, solo presentación), lo dice en llano
+  /// en vez de callar.
+  Widget _lineaVelocidad(int restantes) {
+    final avance = _ultimoAvanceEn;
+    final estancada = avance != null &&
+        DateTime.now().difference(avance) >=
+            const Duration(seconds: 5);
+    final v = _estimador.bytesPorSegundo();
+    if (v == null && !estancada) return const SizedBox.shrink();
+    if (estancada || v == null || v <= 0) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppEspacio.xs),
+        child: Text('Esperando respuesta de la red…',
+            style: AppTexto.cuerpo.copyWith(
+                color: AppColores.textoSecundario(context))),
+      );
+    }
+    final eta = _estimador.etaPara(restantes);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppEspacio.xs),
+      child: Text(
+        '~${textoTamanoActualizacion(v.round())}/s'
+        '${eta == null ? '' : ' · ${textoQuedan(eta)}'}',
+        style: AppTexto.cuerpo.copyWith(
+            color: AppColores.textoSecundario(context)),
+      ),
+    );
+  }
+
   Widget _conOferta() {
     final oferta = _oferta!;
     final estado = _estado;
@@ -857,11 +938,35 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                 style: AppTexto.cuerpo.copyWith(
                     color: AppColores.textoSecundario(context))),
           ),
-          LinearProgressIndicator(
-              value: totalVia > 0 ? bajados / totalVia : null),
+          // 1.45 · FLU-2 (RF-01) + FLU-3: UNA sola
+          // escala para todo el viaje — la ligera
+          // ocupa 0-80 % (la preparación cierra el
+          // 80-100) y la completa 0-96 % (la
+          // comprobación cierra el 96-100) — pintada
+          // por la barra fluida, que interpola SOLO
+          // hacia el último valor real persistido.
+          Builder(builder: (_) {
+            final real = totalVia > 0 ? bajados / totalVia : 0.0;
+            final escala = esParche ? real * 0.8 : real * 0.96;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${(escala * 100).floor()} %',
+                  style: AppTexto.subtitulo.copyWith(
+                    color: AppColores.texto(context),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: AppEspacio.sm),
+                _BarraFluida(fraccion: escala),
+              ],
+            );
+          }),
           const SizedBox(height: AppEspacio.sm),
           Text('${textoTamanoActualizacion(bajados)} de '
               '${textoTamanoActualizacion(totalVia)}'),
+          _lineaVelocidad(totalVia - bajados),
           const SizedBox(height: AppEspacio.md),
           OutlinedButton.icon(
             onPressed: () => _c.pausar(),
@@ -906,7 +1011,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       case FaseDescarga.aplicando:
         final progreso = _c.progresoAplicacionEnCurso;
         hijos.addAll([
-          LinearProgressIndicator(value: progreso),
+          // 1.45 · FLU-2 (RF-01): en la vía ligera la
+          // preparación ocupa el tramo 80-100 de la
+          // misma escala; la barra no vuelve a cero.
+          if (estado?.via == ViaDescarga.parche)
+            _BarraFluida(
+                fraccion: 0.8 + 0.2 * (progreso ?? 0))
+          else
+            LinearProgressIndicator(value: progreso),
           const SizedBox(height: AppEspacio.sm),
           Text(progreso == null
               ? 'Preparando la actualización…'
@@ -926,8 +1038,15 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           ),
         ]);
       case FaseDescarga.verificando:
-        hijos.addAll(const [
-          Row(children: [
+        hijos.addAll([
+          // 1.45 · FLU-2 (RF-01): la comprobación de la
+          // vía completa sostiene el 96 % de la escala
+          // (el 100 llega con la fase `lista`).
+          if (estado?.via != ViaDescarga.parche) ...[
+            const _BarraFluida(fraccion: 0.96),
+            const SizedBox(height: AppEspacio.sm),
+          ],
+          const Row(children: [
             CircularProgressIndicator(),
             SizedBox(width: AppEspacio.md),
             Expanded(
@@ -1040,8 +1159,40 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                 .copyWith(color: AppColores.textoSecundario(context)),
           ),
         ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => _copiarDiagnostico(estado),
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copiar diagnóstico'),
+          ),
+        ),
       ],
     );
+  }
+
+  /// 1.45 · §B (porte de la canónica): el diagnóstico
+  /// en un toque — estado persistido + los eventos de
+  /// telemetría drenados — para pegarlo en el mensaje
+  /// al soporte sin dictar códigos por teléfono.
+  Future<void> _copiarDiagnostico(EstadoDescarga estado) async {
+    final eventos = await _c.telemetria.drenar();
+    final texto = StringBuffer()
+      ..writeln('Gestión ${_versionInstalada ?? ''}')
+      ..writeln('Fase: ${estado.fase.name}')
+      ..writeln('Vía: ${estado.via.name}')
+      ..writeln('Error: ${estado.ultimoError ?? '—'}')
+      ..writeln('Release: ${estado.releaseId}')
+      ..writeln('Bytes: ${estado.downloadedBytes}/${estado.sizeBytes}'
+          ' · parche: ${estado.parcheDownloadedBytes}/'
+          '${estado.parcheSizeBytes}')
+      ..writeln('Eventos: ${eventos.length}');
+    for (final e in eventos) {
+      texto.writeln('- $e');
+    }
+    await Clipboard.setData(ClipboardData(text: texto.toString()));
+    if (!mounted) return;
+    _snack('Diagnóstico copiado: pégalo en el mensaje al soporte.');
   }
 
   /// «Cómo funciona», plegado: la explicación corta del
@@ -1084,6 +1235,84 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       'la descarga completa en esta misma pantalla.',
       style: AppTexto.metadato
           .copyWith(color: AppColores.textoSecundario(context)),
+    );
+  }
+}
+
+/// 1.45 · FLU-3 (porte del contrato de la canónica): la
+/// barra fluida del viaje de actualización. Un Ticker
+/// interpola la fracción pintada hacia la última
+/// fracción REAL persistida con constante de tiempo
+/// τ = 0,22 s — jamás más allá del valor real (RF-07:
+/// no se inventa avance) —, nunca retrocede dentro de
+/// la misma sesión de pantalla, arranca en el valor
+/// actual (sin barrido desde cero) y el Ticker se
+/// detiene al converger.
+class _BarraFluida extends StatefulWidget {
+  final double fraccion;
+  const _BarraFluida({required this.fraccion});
+
+  @override
+  State<_BarraFluida> createState() => _BarraFluidaState();
+}
+
+class _BarraFluidaState extends State<_BarraFluida>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  double _mostrada = 0;
+  Duration _ultimoTick = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _mostrada = widget.fraccion.clamp(0.0, 1.0);
+    _ticker = createTicker(_alTick)..start();
+  }
+
+  void _alTick(Duration t) {
+    final dt = _ultimoTick == Duration.zero
+        ? 0.0
+        : (t - _ultimoTick).inMicroseconds / 1e6;
+    _ultimoTick = t;
+    final objetivo = widget.fraccion.clamp(0.0, 1.0);
+    if (objetivo <= _mostrada) {
+      // Monotonicidad: nunca retrocede; si el objetivo
+      // ya se alcanzó, el Ticker descansa.
+      if (objetivo == _mostrada) _ticker.stop();
+      return;
+    }
+    if (!_ticker.isActive) _ticker.start();
+    // Acercamiento exponencial con τ = 0,22 s.
+    final k = dt <= 0 ? 0.0 : 1 - math.exp(-dt / 0.22);
+    var nueva = _mostrada + (objetivo - _mostrada) * k;
+    if (objetivo - nueva < 0.001) nueva = objetivo;
+    if (nueva != _mostrada) {
+      setState(() => _mostrada = nueva);
+    }
+    if (nueva >= objetivo) _ticker.stop();
+  }
+
+  @override
+  void didUpdateWidget(_BarraFluida vieja) {
+    super.didUpdateWidget(vieja);
+    if (widget.fraccion > _mostrada && !_ticker.isActive) {
+      _ultimoTick = Duration.zero;
+      _ticker.start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LinearProgressIndicator(
+      value: _mostrada,
+      minHeight: 8,
+      borderRadius: BorderRadius.circular(4),
     );
   }
 }

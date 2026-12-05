@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.StatFs
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -61,6 +62,53 @@ class ActualizadorNativo(private val activity: Activity) {
                         }
                     }
                     "tipoRed" -> result.success(tipoRed())
+                    // 0.3.3 · T2 (porte de la canónica): el
+                    // proxy del sistema en formato PAC, para
+                    // el findProxy del cliente de descarga
+                    // (dart:io conecta siempre DIRECTO si
+                    // nadie se lo dice).
+                    "proxySistema" -> {
+                        val url = call.argument<String>("url")
+                        result.success(
+                            if (url == null) "DIRECT" else proxySistema(url))
+                    }
+                    // 1.45 · §6 Paso 1 (porte de la
+                    // canónica): la descarga nativa
+                    // (DescargadorServicio + OkHttp).
+                    "descargaNativaIniciar" -> {
+                        val url = call.argument<String>("url")
+                        val rutaParcial =
+                            call.argument<String>("rutaParcial")
+                        val rutaEstado =
+                            call.argument<String>("rutaEstado")
+                        val tamano = call.argument<Number>(
+                            "tamanoBytes")?.toLong()
+                        if (url == null || rutaParcial == null ||
+                            rutaEstado == null || tamano == null
+                        ) {
+                            result.success(false)
+                        } else {
+                            result.success(iniciarDescargaNativa(
+                                url, rutaParcial, rutaEstado,
+                                tamano,
+                                call.argument<String>("etag"),
+                                call.argument<Boolean>("esParche")
+                                    ?: false,
+                                call.argument<String>(
+                                    "versionNombre")))
+                        }
+                    }
+                    "descargaNativaEstado" ->
+                        result.success(estadoDescargaNativa())
+                    "descargaNativaPausar" -> {
+                        EstadoDescargaNativa.pausaPedida = true
+                        result.success(true)
+                    }
+                    "descargaNativaCancelar" -> {
+                        EstadoDescargaNativa.cancelacionPedida =
+                            true
+                        result.success(true)
+                    }
                     // DELTA (1.3): la vía ligera.
                     "rutaApkInstalada" ->
                         result.success(rutaApkInstalada())
@@ -278,6 +326,76 @@ class ActualizadorNativo(private val activity: Activity) {
         "error" to EstadoAplicacionDelta.error
     )
 
+    // 1.45 · §6 Paso 1: arranca el servicio de descarga
+    // en primer plano. False si el estado nativo dice que
+    // ya hay una en curso o el arranque mismo falla: el
+    // adaptador de Dart cae entonces a su motor de
+    // siempre (contención, nunca un callejón).
+    private fun iniciarDescargaNativa(
+        url: String,
+        rutaParcial: String,
+        rutaEstado: String,
+        tamanoBytes: Long,
+        etag: String?,
+        esParche: Boolean,
+        versionNombre: String?
+    ): Boolean {
+        if (EstadoDescargaNativa.resultado ==
+            EstadoDescargaNativa.EN_CURSO
+        ) {
+            return false
+        }
+        return try {
+            val intent = DescargadorServicio.intentIniciar(
+                activity, url, rutaParcial, rutaEstado,
+                tamanoBytes, etag, esParche, versionNombre)
+            ContextCompat.startForegroundService(activity, intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun estadoDescargaNativa(): Map<String, Any?> = mapOf(
+        "resultado" to EstadoDescargaNativa.resultado,
+        "bytes" to EstadoDescargaNativa.bytes,
+        "total" to EstadoDescargaNativa.total,
+        "error" to EstadoDescargaNativa.error,
+        "motivoPausa" to EstadoDescargaNativa.motivoPausa
+    )
+
+    // 0.3.3 · T2: el proxy del sistema en cadena PAC
+    // ("PROXY host:puerto" o "DIRECT"). Primero el proxy
+    // por defecto de la red activa (ConnectivityManager);
+    // respaldo: el ProxySelector de la plataforma. El
+    // puente NUNCA rompe la descarga por esto: cualquier
+    // excepción degrada a "DIRECT" (el comportamiento de
+    // siempre). Límite honesto: un proxy impuesto por
+    // una VPN puede no verse por ninguna de las dos vías.
+    private fun proxySistema(url: String): String {
+        try {
+            val cm = activity.getSystemService(Activity.CONNECTIVITY_SERVICE)
+                as? ConnectivityManager
+            val porDefecto = cm?.defaultProxy
+            if (porDefecto != null) {
+                val cadena = cadenaProxyPac(porDefecto.host, porDefecto.port)
+                if (cadena != "DIRECT") return cadena
+            }
+            val seleccion = java.net.ProxySelector.getDefault()
+                ?.select(java.net.URI(url))
+            val elegido = seleccion?.firstOrNull {
+                it.type() == java.net.Proxy.Type.HTTP
+            }
+            val dir = elegido?.address() as? java.net.InetSocketAddress
+            if (dir != null) {
+                return cadenaProxyPac(dir.hostString, dir.port)
+            }
+        } catch (e: Exception) {
+            // Degrada abajo: sin proxy conocido se va directo.
+        }
+        return "DIRECT"
+    }
+
     // Tipo de red grueso para «solo Wi-Fi» y telemetría:
     // sin operador, sin señal, sin identificadores.
     private fun tipoRed(): String {
@@ -292,3 +410,9 @@ class ActualizadorNativo(private val activity: Activity) {
         }
     }
 }
+
+// 0.3.3 · T2: el mapeo ProxyInfo→cadena PAC como función
+// pura (sin Android de por medio): host y puerto válidos
+// → "PROXY host:puerto"; cualquier otra cosa → "DIRECT".
+fun cadenaProxyPac(host: String?, port: Int): String =
+    if (!host.isNullOrEmpty() && port > 0) "PROXY $host:$port" else "DIRECT"

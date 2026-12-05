@@ -45,6 +45,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'actualizacion_app.dart';
+import 'actualizador_transporte.dart';
 import 'actualizador_estado.dart';
 
 /// La espera de cabeceras perdió la carrera contra el
@@ -66,6 +67,15 @@ enum ClaseErrorDescarga {
   timeoutInactividad,
   escritura,
   sinEspacio,
+
+  /// 0.3.3 · M1.4 (P10): el flujo se cerró con CERO
+  /// bytes nuevos desde el offset de la pasada (EOF
+  /// limpio o error de flujo): no es una pausa — es un
+  /// fallo visible con Reintentar, y su detalle trae el
+  /// diagnóstico de cable sin la URL firmada. El
+  /// teléfono real del 2026-12-03 murió así en las dos
+  /// vías y se disfrazó de pausa.
+  flujoVacio,
 }
 
 /// Por qué se detuvo una descarga sin completar.
@@ -191,16 +201,62 @@ class _Tramo {
 
 class DescargadorActualizacion {
   DescargadorActualizacion({
-    required http.Client cliente,
+    http.Client? cliente,
+    Future<http.Client> Function(String url)? crearCliente,
     this.timeoutInactividad = const Duration(seconds: 45),
     this.intervaloVolcado = const Duration(milliseconds: 500),
     this.sondaWifi,
     this.sondaEspacioLibreBytes,
+    this.ultimaConexion,
     DateTime Function()? ahora,
-  })  : _cliente = cliente,
-        _ahora = ahora ?? DateTime.now;
+  })  : _clienteInyectado = cliente,
+        _crearCliente = crearCliente,
+        _ahora = ahora ?? DateTime.now {
+    // Una de las dos costuras: el cliente fijo de
+    // siempre (tests con MockClient y el doble del
+    // controlador) o la fábrica por pasada de la 0.3.3
+    // (T1). Sin ninguna, el motor no puede pedir un
+    // solo byte.
+    assert(cliente != null || crearCliente != null,
+        'DescargadorActualizacion necesita cliente o crearCliente');
+  }
 
-  final http.Client _cliente;
+  /// El cliente inyectado (tests): se usa tal cual y NO
+  /// se cierra jamás — no es propiedad del motor.
+  final http.Client? _clienteInyectado;
+
+  /// 0.3.3 · T1: la fábrica de clientes por pasada. Si
+  /// manda, cada pasada crea su cliente con la URL del
+  /// tramo y lo cierra al terminarla (en el finally del
+  /// candado): ningún socket zombi sobrevive a un
+  /// timeout ni a un Cancelar.
+  final Future<http.Client> Function(String url)? _crearCliente;
+
+  /// El cliente de la pasada en curso creado por la
+  /// fábrica (null fuera de pasada o con cliente
+  /// inyectado): pedirPausa/pedirCancelacion/abortar lo
+  /// cierran para que el flujo muera en el acto (T1.3),
+  /// como segunda red del gancho H-19.
+  http.Client? _clienteEnCurso;
+
+  /// El cliente con el que se pide en esta pasada.
+  http.Client get _clienteActivo => _clienteEnCurso ?? _clienteInyectado!;
+
+  /// 0.3.3 · M1.4: el holder de la fábrica de transporte
+  /// con la familia de la última conexión ganadora: el
+  /// diagnóstico de cable de un `flujoVacio` la lee de
+  /// aquí (package:http no expone la conexión).
+  final UltimaConexionTransporte? ultimaConexion;
+
+  /// 0.3.5 · P0-5 (F4): la etapa en curso de la pasada
+  /// — `apertura`, `sonda_proxy`, `cabeceras`,
+  /// `cuerpo`, `persistiendo` —: el vigilante del
+  /// controlador (F1) la nombra en el detalle del zombi
+  /// y la pantalla puede decir dónde está la pasada en
+  /// vez de un «Conectando…» genérico.
+  String _etapaActual = 'apertura';
+
+  String get etapaActual => _etapaActual;
 
   /// Sin bytes durante este tiempo = conexión colgada
   /// (red hostil: timeout COLGADO, no «sin conexión»).
@@ -297,6 +353,7 @@ class DescargadorActualizacion {
   /// y la espera en curso aterriza en el acto.
   void pedirPausa() {
     _pausaPedida = true;
+    _clienteEnCurso?.close();
     _aterrizarAhora();
   }
 
@@ -305,6 +362,7 @@ class DescargadorActualizacion {
   /// a `ofrecida` con el parcial a salvo.
   void pedirCancelacion() {
     _cancelacionPedida = true;
+    _clienteEnCurso?.close();
     _aterrizarAhora();
   }
 
@@ -315,6 +373,7 @@ class DescargadorActualizacion {
   /// timeoutInactividad con detalle `zombi_*`.
   void abortarPasada() {
     _abortada = true;
+    _clienteEnCurso?.close();
     _aterrizarAhora();
   }
 
@@ -463,6 +522,10 @@ class DescargadorActualizacion {
       );
     } finally {
       _enCurso = false;
+      // T1.3: el cliente de la pasada muere con ella.
+      final enCurso = _clienteEnCurso;
+      _clienteEnCurso = null;
+      enCurso?.close();
     }
   }
 
@@ -478,9 +541,16 @@ class DescargadorActualizacion {
   }) async {
     var est = estado;
     final total = tramo.objetivo.tamanoBytes;
+    _etapaActual = 'apertura';
 
     Future<EstadoDescarga> persistir(EstadoDescarga e) async {
-      await almacen.guardarEstado(e);
+      final previa = _etapaActual;
+      _etapaActual = 'persistiendo';
+      try {
+        await almacen.guardarEstado(e);
+      } finally {
+        if (_etapaActual == 'persistiendo') _etapaActual = previa;
+      }
       fijarEstado(e);
       alProgreso?.call(e);
       return e;
@@ -542,6 +612,25 @@ class DescargadorActualizacion {
       }
     }
 
+    // T1: con fábrica, la pasada crea AHORA su cliente
+    // (con la URL ya viva del tramo: la sonda de proxy
+    // consulta sobre ella) y el candado lo cierra al
+    // terminar la pasada. Con cliente inyectado, este
+    // paso no existe.
+    if (_crearCliente != null) {
+      // F4: crear el cliente ES la sonda de proxy de
+      // la pasada (la fábrica la consulta antes de
+      // hornear el findProxy).
+      _etapaActual = 'sonda_proxy';
+      try {
+        _clienteEnCurso = await _crearCliente(tramo.urlDe(of)!);
+      } catch (e) {
+        return fallar(
+            ClaseErrorDescarga.sinConexion, e.runtimeType.toString());
+      }
+    }
+    _etapaActual = 'cabeceras';
+
     final offset = tramo.leerBytes(est);
     final peticion = http.Request('GET', Uri.parse(tramo.urlDe(of)!));
     if (offset > 0) {
@@ -565,7 +654,7 @@ class DescargadorActualizacion {
     http.StreamedResponse respuesta;
     final despertar = Completer<void>();
     _despertarCabeceras = despertar;
-    final envio = _cliente.send(peticion);
+    final envio = _clienteActivo.send(peticion);
     try {
       // El timeout de inactividad también cubre la
       // espera de CABECERAS: sin él, una red que se
@@ -598,7 +687,9 @@ class DescargadorActualizacion {
         ));
         return ResultadoDescarga(descargados: offset, cancelada: true);
       }
-      est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+      est = await persistir(est.copyWith(
+          fase: FaseDescarga.pausada,
+          motivoPausa: MotivoPausaDescarga.usuario.name));
       return ResultadoDescarga(
           descargados: offset, pausa: MotivoPausaDescarga.usuario);
     } on TimeoutException {
@@ -742,9 +833,11 @@ class DescargadorActualizacion {
       est = await persistir(tramo.conBytes(est, escritos).copyWith(
         fase: FaseDescarga.descargando,
         limpiarError: true,
+        limpiarMotivoPausa: true,
       ));
     }
 
+    _etapaActual = 'cuerpo';
     try {
       await for (final bloque in _cuerpoConGancho(
           respuesta.stream.timeout(timeoutInactividad))) {
@@ -813,6 +906,7 @@ class DescargadorActualizacion {
       est = await persistir(tramo.conBytes(est, escritos).copyWith(
         fase: FaseDescarga.ofrecida,
         limpiarError: true,
+        limpiarMotivoPausa: true,
       ));
       return ResultadoDescarga(descargados: escritos, cancelada: true);
     }
@@ -827,16 +921,40 @@ class DescargadorActualizacion {
     }
 
     if (pausaFlujo != null) {
-      est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+      // M1.3: la causa de la pausa queda en el estado.
+      est = await persistir(est.copyWith(
+          fase: FaseDescarga.pausada, motivoPausa: pausaFlujo.name));
       return ResultadoDescarga(
           descargados: escritos, pausa: pausaFlujo);
+    }
+    // M1.4 (P10): el invariante manda — si el flujo se
+    // cerró (limpio o con error) con CERO bytes nuevos
+    // desde el offset de la pasada, no es una pausa
+    // corte: es un FALLO visible con Reintentar, y el
+    // parcial queda intacto (el reintento reanuda). El
+    // timeout NO entra aquí: su flujo no se cerró, se
+    // quedó mudo, y conserva su clase. El detalle trae
+    // el diagnóstico de cable sin la URL firmada.
+    if (errorFlujo != ClaseErrorDescarga.timeoutInactividad &&
+        escritos == desde &&
+        escritos < total) {
+      final detalle = 'http=${respuesta.statusCode};bytes=0;'
+          'cl=${(respuesta.contentLength ?? -1) >= 0 ? respuesta.contentLength : '-'};'
+          'te=${respuesta.headers['transfer-encoding'] ?? '-'};'
+          'cf=${respuesta.headers.containsKey('cf-ray') ? 1 : 0};'
+          'ip=${ultimaConexion?.familia ?? '-'};'
+          // F4: la etapa de apertura de la fábrica
+          // (lookup/tcp/tls) viaja en el mismo detalle.
+          'et=${ultimaConexion?.etapaApertura ?? '-'}';
+      return fallar(ClaseErrorDescarga.flujoVacio, detalle);
     }
     if (errorFlujo != null) {
       return fallar(errorFlujo, detalleFlujo ?? '');
     }
     if (escritos >= total) {
       if (tramo.persisteVerificandoAlCompletar) {
-        est = await persistir(est.copyWith(fase: FaseDescarga.verificando));
+        est = await persistir(est.copyWith(
+            fase: FaseDescarga.verificando, limpiarMotivoPausa: true));
       }
       return ResultadoDescarga(descargados: escritos, completa: true);
     }
@@ -845,7 +963,9 @@ class DescargadorActualizacion {
     // P-37 (H2-M7-V3): el motivo es CORTE, no pausa del
     // usuario — el usuario no tocó nada; la telemetría
     // deja de mentir sobre quién detuvo la descarga.
-    est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+    est = await persistir(est.copyWith(
+        fase: FaseDescarga.pausada,
+        motivoPausa: MotivoPausaDescarga.corte.name));
     return ResultadoDescarga(
         descargados: escritos, pausa: MotivoPausaDescarga.corte);
   }

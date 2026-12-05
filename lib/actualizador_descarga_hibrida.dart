@@ -1,0 +1,362 @@
+// lib/actualizador_descarga_hibrida.dart (Gestion) — porte verbatim de la canonica GymCuba (ley de paridad del actualizador)
+// 0.4.2 · §6 Paso 1: el adaptador NATIVO-PRIMERO de la
+// descarga. La pasada intenta mover los bytes con el
+// servicio Kotlin (OkHttp, primer plano, notificación
+// del sistema §E); las DECISIONES siguen siendo las del
+// motor Dart de siempre — vía, verificación, aplicación,
+// instalación — y cualquier fallo de la vía nativa que
+// no sea un desenlace legítimo (pausa del usuario,
+// corte) DELEGA la pasada al motor Dart, que la corre
+// entera con su protocolo probado en campo. La vía
+// nativa jamás es un callejón: es un acelerador con
+// contención.
+//
+// Contrato de persistencia (el mismo del motor):
+//  · el servicio vuelca SOLO los bytes del tramo en
+//    estado.json (~500 ms / 64 KB), conservando el resto
+//    de claves;
+//  · los desenlaces los persiste ESTE adaptador, con las
+//    mismas formas que `_pasada` del motor (pausada con
+//    su motivo · error con intentos+1 y `clase:detalle` ·
+//    verificando al completar la vía completa).
+import 'dart:async';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import 'actualizador_nativo.dart';
+import 'actualizacion_app.dart';
+import 'actualizador_descarga.dart';
+import 'actualizador_estado.dart';
+
+/// La costura del puente nativo para el adaptador (la
+/// real usa el canal; los tests, una falsa).
+abstract interface class PuenteDescargaNativa {
+  Future<bool> iniciar({
+    required String url,
+    required String rutaParcial,
+    required String rutaEstado,
+    required int tamanoBytes,
+    String? etag,
+    required bool esParche,
+    String? versionNombre,
+  });
+
+  /// {resultado, bytes, total, error, motivoPausa} o
+  /// null si el canal no contesta.
+  Future<Map<dynamic, dynamic>?> estado();
+
+  Future<void> pausar();
+  Future<void> cancelar();
+}
+
+class PuenteDescargaNativaReal implements PuenteDescargaNativa {
+  @override
+  Future<bool> iniciar({
+    required String url,
+    required String rutaParcial,
+    required String rutaEstado,
+    required int tamanoBytes,
+    String? etag,
+    required bool esParche,
+    String? versionNombre,
+  }) =>
+      ActualizadorNativo.instancia.descargaNativaIniciar(
+        url: url,
+        rutaParcial: rutaParcial,
+        rutaEstado: rutaEstado,
+        tamanoBytes: tamanoBytes,
+        etag: etag,
+        esParche: esParche,
+        versionNombre: versionNombre,
+      );
+
+  @override
+  Future<Map<dynamic, dynamic>?> estado() =>
+      ActualizadorNativo.instancia.descargaNativaEstado();
+
+  @override
+  Future<void> pausar() =>
+      ActualizadorNativo.instancia.descargaNativaPausar();
+
+  @override
+  Future<void> cancelar() =>
+      ActualizadorNativo.instancia.descargaNativaCancelar();
+}
+
+class DescargadorHibrido {
+  DescargadorHibrido({
+    required this.motor,
+    required this.puente,
+    this.sondaWifi,
+    this.intervaloSondeo = const Duration(milliseconds: 400),
+    this.corteSinProgreso = const Duration(seconds: 90),
+    bool Function()? esAndroid,
+  }) : _esAndroid = esAndroid ?? (() => Platform.isAndroid);
+
+  /// El motor Dart de siempre: el destino de toda
+  /// delegación y el dueño del protocolo completo.
+  final DescargadorActualizacion motor;
+  final PuenteDescargaNativa puente;
+  final Future<bool?> Function()? sondaWifi;
+  final Duration intervaloSondeo;
+
+  /// Sin progreso en el puente durante este tiempo, la
+  /// vía nativa se da por muerta y la pasada delega.
+  final Duration corteSinProgreso;
+  final bool Function() _esAndroid;
+
+  bool _nativaEnCurso = false;
+
+  /// Aborta la pasada en curso, sea de la vía que sea
+  /// (el vigilante del controlador llama aquí).
+  void abortarPasada() {
+    motor.abortarPasada();
+    if (_nativaEnCurso) {
+      unawaited(puente.cancelar());
+    }
+  }
+
+  Future<ResultadoDescarga> descargar({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required Future<OfertaActualizacion?> Function(OfertaActualizacion)
+        renovarUrl,
+    void Function(EstadoDescarga)? alProgreso,
+  }) async {
+    final r = await _intentarNativa(
+      almacen: almacen,
+      estado: estado,
+      oferta: oferta,
+      renovarUrl: renovarUrl,
+      esParche: false,
+    );
+    if (r != null) return r;
+    return motor.descargar(
+      almacen: almacen,
+      estado: estado,
+      oferta: oferta,
+      renovarUrl: renovarUrl,
+      alProgreso: alProgreso,
+    );
+  }
+
+  Future<ResultadoDescarga> descargarParche({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required Future<OfertaActualizacion?> Function(OfertaActualizacion)
+        renovarUrl,
+    required int bytesDestinoScratch,
+    required int margenEspacioBytes,
+    void Function(EstadoDescarga)? alProgreso,
+  }) async {
+    final r = await _intentarNativa(
+      almacen: almacen,
+      estado: estado,
+      oferta: oferta,
+      renovarUrl: renovarUrl,
+      esParche: true,
+    );
+    if (r != null) return r;
+    return motor.descargarParche(
+      almacen: almacen,
+      estado: estado,
+      oferta: oferta,
+      renovarUrl: renovarUrl,
+      bytesDestinoScratch: bytesDestinoScratch,
+      margenEspacioBytes: margenEspacioBytes,
+      alProgreso: alProgreso,
+    );
+  }
+
+  /// La pasada por la vía nativa. Null = «no corrió o su
+  /// desenlace lo debe producir el motor Dart» (la
+  /// delegación corre la pasada entera).
+  Future<ResultadoDescarga?> _intentarNativa({
+    required AlmacenActualizacion almacen,
+    required EstadoDescarga estado,
+    required OfertaActualizacion oferta,
+    required Future<OfertaActualizacion?> Function(OfertaActualizacion)
+        renovarUrl,
+    required bool esParche,
+  }) async {
+    if (!_esAndroid()) return null;
+    var vigente = esParche
+        ? await almacen.reconciliarParche(estado)
+        : await almacen.reconciliar(estado);
+    final total = esParche
+        ? (oferta.parche?.tamanoBytes ?? 0)
+        : vigente.sizeBytes;
+    if (total <= 0) return null;
+    int bytesDe(EstadoDescarga e) =>
+        esParche ? e.parcheDownloadedBytes : e.downloadedBytes;
+    EstadoDescarga conBytes(EstadoDescarga e, int n) => esParche
+        ? e.copyWith(parcheDownloadedBytes: n)
+        : e.copyWith(downloadedBytes: n);
+
+    // Ya está entera: el desenlace es el del motor.
+    if (bytesDe(vigente) >= total) return null;
+
+    // «Solo Wi-Fi» antes de gastar un byte (la misma
+    // puerta del motor, con su persistencia).
+    if (vigente.wifiOnly && sondaWifi != null) {
+      final wifi = await sondaWifi!();
+      if (wifi == false) {
+        vigente = await _persistir(
+            almacen,
+            vigente.copyWith(
+              fase: FaseDescarga.pausada,
+              motivoPausa: MotivoPausaDescarga.wifi.name,
+            ));
+        return ResultadoDescarga(
+            descargados: bytesDe(vigente),
+            pausa: MotivoPausaDescarga.wifi);
+      }
+    }
+
+    // URL viva o renovación (§5.5.2): si la renovación no
+    // produce una URL viva, el motor produce el desenlace
+    // canónico (renovacionFallida) — delegación.
+    var of = oferta;
+    final urlInicial =
+        esParche ? of.parche?.urlDescarga : of.urlDescarga;
+    final viva = esParche
+        ? (of.parche?.urlVivaEn(DateTime.now().toUtc()) ?? false)
+        : of.urlVivaEn(DateTime.now().toUtc());
+    if (!viva || urlInicial == null) {
+      final renovada = await renovarUrl(of);
+      if (renovada == null || renovada.releaseId != of.releaseId) {
+        return null;
+      }
+      final vivaR = esParche
+          ? (renovada.parche?.urlVivaEn(DateTime.now().toUtc()) ??
+              false)
+          : renovada.urlVivaEn(DateTime.now().toUtc());
+      if (!vivaR) return null;
+      of = renovada;
+    }
+    final url = esParche ? of.parche!.urlDescarga! : of.urlDescarga!;
+    final etag = esParche ? of.parche?.etag : of.etag;
+    final parcial = esParche ? almacen.parcheParcial : almacen.parcial;
+    final rutaEstado =
+        p.join(almacen.directorio.path, 'estado.json');
+
+    // La fase persistida pasa a `descargando` ANTES de
+    // arrancar el servicio: si el proceso muere a mitad,
+    // la reconciliación de arranque la deja pausada con
+    // su progreso (la regla de siempre).
+    vigente = await _persistir(
+        almacen,
+        vigente.copyWith(
+          fase: FaseDescarga.descargando,
+          limpiarMotivoPausa: true,
+          limpiarError: true,
+        ));
+
+    final arranco = await puente.iniciar(
+      url: url,
+      rutaParcial: parcial.path,
+      rutaEstado: rutaEstado,
+      tamanoBytes: total,
+      etag: etag,
+      esParche: esParche,
+      versionNombre: of.version,
+    );
+    if (!arranco) {
+      // Sin servicio no hay vía nativa: el estado vuelve
+      // a pausada y el motor corre la pasada.
+      await _persistir(
+          almacen, vigente.copyWith(fase: FaseDescarga.pausada));
+      return null;
+    }
+    _nativaEnCurso = true;
+    try {
+      var ultimoBytes = bytesDe(vigente);
+      var ultimoAvance = DateTime.now();
+      while (true) {
+        await Future<void>.delayed(intervaloSondeo);
+        final info = await puente.estado();
+        if (info == null) {
+          // El canal murió: la pasada delega al motor.
+          await puente.cancelar();
+          return null;
+        }
+        final resultado = info['resultado']?.toString() ?? 'inactiva';
+        final bytesInfo = info['bytes'];
+        final bytes = bytesInfo is num ? bytesInfo.toInt() : ultimoBytes;
+        if (bytes != ultimoBytes) {
+          ultimoBytes = bytes;
+          ultimoAvance = DateTime.now();
+        }
+        switch (resultado) {
+          case 'en_curso':
+            if (DateTime.now().difference(ultimoAvance) >
+                corteSinProgreso) {
+              // Servicio mudo: se cancela y delega.
+              await puente.cancelar();
+              return null;
+            }
+            continue;
+          case 'completa':
+            var fin = conBytes(vigente, total);
+            if (!esParche) {
+              fin = fin.copyWith(
+                fase: FaseDescarga.verificando,
+                limpiarMotivoPausa: true,
+              );
+            }
+            await _persistir(almacen, fin);
+            return ResultadoDescarga(
+                descargados: total, completa: true);
+          case 'pausada':
+            final motivoTxt = info['motivoPausa']?.toString();
+            final motivo = motivoTxt == 'corte'
+                ? MotivoPausaDescarga.corte
+                : MotivoPausaDescarga.usuario;
+            final enDisco = await almacen.leerEstado() ?? vigente;
+            final fin = (enDisco.fase == FaseDescarga.descargando
+                    ? enDisco.copyWith(fase: FaseDescarga.pausada)
+                    : enDisco)
+                .copyWith(motivoPausa: motivo.name);
+            await _persistir(almacen, fin);
+            return ResultadoDescarga(
+                descargados: bytesDe(fin), pausa: motivo);
+          case 'error':
+            final crudo = info['error']?.toString() ?? '';
+            final clase = crudo.split(':').first;
+            if (clase == 'sinEspacio') {
+              final fin = vigente.copyWith(
+                fase: FaseDescarga.error,
+                intentos: vigente.intentos + 1,
+                ultimoError: crudo,
+                limpiarMotivoPausa: true,
+              );
+              await _persistir(almacen, fin);
+              return ResultadoDescarga(
+                descargados: bytesDe(vigente),
+                error: ClaseErrorDescarga.sinEspacio,
+                detalle: crudo,
+              );
+            }
+            // http / urlCaducada / etagCambiado /
+            // rangoInvalido / sinConexion: el motor
+            // produce el desenlace canónico (renueva,
+            // descarta, reintenta) — delegación.
+            return null;
+          default:
+            return null;
+        }
+      }
+    } finally {
+      _nativaEnCurso = false;
+    }
+  }
+
+  Future<EstadoDescarga> _persistir(
+      AlmacenActualizacion almacen, EstadoDescarga e) async {
+    await almacen.guardarEstado(e);
+    return e;
+  }
+}

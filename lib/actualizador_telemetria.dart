@@ -35,6 +35,13 @@ abstract final class EventoActualizacion {
   static const descargaPausada = 'descarga_pausada';
   static const descargaReanudada = 'descarga_reanudada';
   static const descargaCompletada = 'descarga_completada';
+
+  /// 0.3.3 · C1: la pasada terminó en ERROR (no en
+  /// pausa): hasta hoy las descargas fallidas no
+  /// dejaban evento — el teléfono real del 2026-12-03
+  /// falló en las dos vías sin que la telemetría
+  /// pudiera decir ni la clase del error.
+  static const descargaFallida = 'descarga_fallida';
   static const verificacionFallida = 'verificacion_fallida';
   static const instaladorAbierto = 'instalador_abierto';
   static const instalacionObservada = 'instalacion_observada';

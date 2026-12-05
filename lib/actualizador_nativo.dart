@@ -20,6 +20,8 @@
 // Fuera de Android (tests de escritorio sin mock), el
 // canal no existe: cada método degrada a su valor
 // seguro documentado, nunca a una excepción.
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import 'actualizador_verificacion.dart';
@@ -105,10 +107,23 @@ abstract interface class PuenteDelta {
 }
 
 class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
-  ActualizadorNativo({MethodChannel? canal})
-      : _canal = canal ?? const MethodChannel('ironbody_gym/actualizador');
+  ActualizadorNativo({MethodChannel? canal, Duration? timeoutCanal})
+      : _canal = canal ?? const MethodChannel('ironbody_gym/actualizador'),
+        timeoutCanal = timeoutCanal ?? const Duration(seconds: 5);
 
   final MethodChannel _canal;
+
+  /// 0.3.5 · P0-5 (F3): la cota de toda espera contra
+  /// el canal nativo en la ruta de descarga
+  /// (proxySistema, tipoRed/sondaWifi,
+  /// espacioLibreBytes). Un MethodChannel puede no
+  /// contestar JAMÁS — el lado Kotlin murió, el plugin
+  /// no respondió — y cada espera a pelo era capaz de
+  /// aparcar la pasada entera sin desenlace ni error.
+  /// Al vencer la cota, cada sonda degrada a su valor
+  /// seguro de siempre (DIRECT / desconocida / null),
+  /// como ante un error del canal.
+  final Duration timeoutCanal;
 
   /// La instancia de producción (canal real).
   static final ActualizadorNativo instancia = ActualizadorNativo();
@@ -188,13 +203,17 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   Future<int?> espacioLibreBytes(String ruta) async {
     try {
       final v = await _canal
-          .invokeMethod<dynamic>('espacioLibreBytes', {'ruta': ruta});
+          .invokeMethod<dynamic>('espacioLibreBytes', {'ruta': ruta})
+          .timeout(timeoutCanal);
       if (v is int) return v;
       if (v is num) return v.toInt();
       return null;
     } on MissingPluginException {
       return null;
     } on PlatformException {
+      return null;
+    } on TimeoutException {
+      // F3: sin respuesta en la cota = no se sabe.
       return null;
     }
   }
@@ -219,12 +238,98 @@ class ActualizadorNativo implements PuenteActualizador, PuenteDelta {
   /// telemetría (sin detalle de operador ni de señal).
   Future<String> tipoRed() async {
     try {
-      return await _canal.invokeMethod<String>('tipoRed') ?? 'desconocida';
+      return await _canal
+              .invokeMethod<String>('tipoRed')
+              .timeout(timeoutCanal) ??
+          'desconocida';
     } on MissingPluginException {
       return 'desconocida';
     } on PlatformException {
       return 'desconocida';
+    } on TimeoutException {
+      // F3: sin respuesta en la cota = no se sabe
+      // (la sondaWifi degrada a null, su contrato).
+      return 'desconocida';
     }
+  }
+
+  /// 0.3.3 · T2: el proxy del sistema para [url], en la
+  /// cadena PAC que entiende `HttpClient.findProxy`
+  /// («PROXY host:puerto» o «DIRECT»). La fábrica de
+  /// transporte la consulta ANTES de crear el cliente de
+  /// la pasada (findProxy es síncrono; el canal no) y la
+  /// hornea como cadena capturada. Sin canal o ante
+  /// cualquier fallo: «DIRECT» — el puente nunca rompe
+  /// la descarga por esto.
+  Future<String> proxySistema(String url) async {
+    try {
+      return await _canal
+              .invokeMethod<String>('proxySistema', {'url': url})
+              .timeout(timeoutCanal) ??
+          'DIRECT';
+    } on MissingPluginException {
+      return 'DIRECT';
+    } on PlatformException {
+      return 'DIRECT';
+    } on TimeoutException {
+      return 'DIRECT';
+    }
+  }
+
+  /// 0.4.2 · §6 Paso 1: pide al servicio nativo que
+  /// descargue UN tramo (la completa o el parche) a
+  /// [rutaParcial], volcando su progreso en el
+  /// estado.json de [rutaEstado]. True si el servicio
+  /// arrancó; false ante cualquier problema — el
+  /// adaptador cae entonces al motor Dart de siempre.
+  Future<bool> descargaNativaIniciar({
+    required String url,
+    required String rutaParcial,
+    required String rutaEstado,
+    required int tamanoBytes,
+    String? etag,
+    required bool esParche,
+    String? versionNombre,
+  }) async {
+    try {
+      final ok = await _canal.invokeMethod<bool>(
+        'descargaNativaIniciar',
+        {
+          'url': url,
+          'rutaParcial': rutaParcial,
+          'rutaEstado': rutaEstado,
+          'tamanoBytes': tamanoBytes,
+          'etag': etag,
+          'esParche': esParche,
+          'versionNombre': versionNombre,
+        },
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// La foto viva de la descarga nativa (null sin canal).
+  Future<Map<dynamic, dynamic>?> descargaNativaEstado() async {
+    try {
+      return await _canal
+          .invokeMethod<Map<dynamic, dynamic>>('descargaNativaEstado');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> descargaNativaPausar() async {
+    try {
+      await _canal.invokeMethod<bool>('descargaNativaPausar');
+    } catch (_) {}
+  }
+
+  Future<void> descargaNativaCancelar() async {
+    try {
+      await _canal.invokeMethod<bool>('descargaNativaCancelar');
+    } catch (_) {}
   }
 
   /// La sonda que consume el descargador: true solo con

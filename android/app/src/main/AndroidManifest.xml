@@ -119,6 +119,15 @@
             android:name=".AplicadorDeltaServicio"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- 1.45 · §6 Paso 1 (porte de la canónica): la
+             descarga de la actualización en primer plano
+             (DescargadorServicio + OkHttp); sus acciones
+             de notificación le llegan como intents de
+             servicio. -->
+        <service
+            android:name=".DescargadorServicio"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

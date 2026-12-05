@@ -104,6 +104,27 @@ class EstadoDescarga {
   /// «6,6 MB» donde la pre-validación ya falló (N-13).
   final String? motivoNoLigera;
 
+  /// 0.3.3 · M1.3 (P9): la causa de la pausa PERSISTIDA
+  /// (`usuario` | `wifi` | `corte` | `ya_en_curso`). El
+  /// motivo vivía solo en la telemetría local que nunca
+  /// sale del teléfono y la pantalla pintaba «En pausa»
+  /// sin decir por qué. Lo escribe el motor en TODO
+  /// desenlace de pausa y se limpia al salir de `pausada`.
+  /// Los estados viejos parsean null (sin causa conocida:
+  /// la pantalla dice «En pausa» a secas).
+  final String? motivoPausa;
+
+  /// 0.4.2 · §D: las novedades de la release, persistidas
+  /// con el estado para que la pantalla las pinte igual
+  /// al reentrar que recién ofrecidas — el mismo texto
+  /// antes de descargar y tras instalar.
+  final String? notas;
+
+  /// 0.4.2 · §D: el nombre visible de la versión nueva,
+  /// para la ruta de la tarjeta héroe sin depender de que
+  /// la oferta siga viva en memoria.
+  final String? versionNombre;
+
   const EstadoDescarga({
     required this.releaseId,
     required this.versionCode,
@@ -124,6 +145,9 @@ class EstadoDescarga {
     this.parcheDescartadoSha256,
     this.intentosAplicacion = 0,
     this.motivoNoLigera,
+    this.motivoPausa,
+    this.notas,
+    this.versionNombre,
   });
 
   /// El estado con el que nace la descarga de una
@@ -137,6 +161,8 @@ class EstadoDescarga {
       downloadedBytes: 0,
       sha256: oferta.sha256,
       fase: FaseDescarga.ofrecida,
+      notas: oferta.notes,
+      versionNombre: oferta.version,
     );
   }
 
@@ -159,6 +185,10 @@ class EstadoDescarga {
     int? intentosAplicacion,
     String? motivoNoLigera,
     bool limpiarMotivoNoLigera = false,
+    String? motivoPausa,
+    bool limpiarMotivoPausa = false,
+    String? notas,
+    String? versionNombre,
   }) {
     return EstadoDescarga(
       releaseId: releaseId,
@@ -185,6 +215,11 @@ class EstadoDescarga {
       motivoNoLigera: limpiarMotivoNoLigera
           ? null
           : (motivoNoLigera ?? this.motivoNoLigera),
+      motivoPausa: limpiarMotivoPausa
+          ? null
+          : (motivoPausa ?? this.motivoPausa),
+      notas: notas ?? this.notas,
+      versionNombre: versionNombre ?? this.versionNombre,
     );
   }
 
@@ -229,6 +264,9 @@ class EstadoDescarga {
       parcheDescartadoSha256: parcheDescartadoSha256,
       intentosAplicacion: intentosAplicacion,
       motivoNoLigera: motivoNoLigera,
+      motivoPausa: motivoPausa,
+      notas: notas,
+      versionNombre: versionNombre,
     );
   }
 
@@ -271,6 +309,13 @@ class EstadoDescarga {
         'parche_descartado_sha256': parcheDescartadoSha256,
         'intentos_aplicacion': intentosAplicacion,
         'motivo_no_ligera': motivoNoLigera,
+        // 0.3.3 · M1.3: la causa de la pausa (los estados
+        // viejos no la traen y parsean null).
+        'motivo_pausa': motivoPausa,
+        // 0.4.2 · §D: novedades persistidas (los estados
+        // viejos no las traen y parsean null).
+        'notas': notas,
+        'version_nombre': versionNombre,
       };
 
   /// Parseo tolerante: un estado ilegible devuelve null
@@ -328,6 +373,9 @@ class EstadoDescarga {
       parcheDescartadoSha256: j['parche_descartado_sha256']?.toString(),
       intentosAplicacion: entero('intentos_aplicacion') ?? 0,
       motivoNoLigera: j['motivo_no_ligera']?.toString(),
+      motivoPausa: j['motivo_pausa']?.toString(),
+      notas: j['notas']?.toString(),
+      versionNombre: j['version_nombre']?.toString(),
     );
   }
 }

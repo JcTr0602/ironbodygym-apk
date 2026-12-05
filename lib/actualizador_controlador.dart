@@ -25,15 +25,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actualizacion_app.dart';
 import 'actualizador_descarga.dart';
+import 'actualizador_descarga_hibrida.dart';
 import 'actualizador_estado.dart';
 import 'actualizador_fuente.dart';
 import 'actualizador_nativo.dart';
 import 'actualizador_telemetria.dart';
+import 'actualizador_transporte.dart';
 import 'actualizador_verificacion.dart';
 import 'push_staff.dart';
 import 'version_app.dart';
@@ -93,16 +94,34 @@ class ActualizadorControlador {
     DescargadorActualizacion Function()? crearDescargador,
   })  : _raiz = raiz ?? ActualizacionesRaiz.raiz,
         _crearDescargador = crearDescargador ??
-            (() => DescargadorActualizacion(
-                  cliente: http.Client(),
-                  sondaWifi: ActualizadorNativo.instancia.sondaWifi,
-                  // P-37: la sonda de espacio del
-                  // reinicio por 200 sale del mismo
-                  // puente nativo.
-                  sondaEspacioLibreBytes: (ruta) =>
-                      ActualizadorNativo.instancia
-                          .espacioLibreBytes(ruta),
-                ));
+            (() {
+              // 0.3.3 · T1 (porte de la canónica): el
+              // descargador de producción ya no comparte
+              // un HttpClient por defecto: la fábrica crea
+              // un cliente endurecido por pasada (carrera
+              // IPv6/IPv4 con TLS propio, proxy del
+              // sistema, apertura acotada) y el motor lo
+              // cierra al terminarla. El mecanismo H-19
+              // de la 1.44 (cola del cuerpo + carrera de
+              // cabeceras) sigue como segunda red.
+              final fabrica = FabricaClienteActualizador(
+                sondaProxy: ActualizadorNativo.instancia.proxySistema,
+              );
+              return DescargadorActualizacion(
+                crearCliente: fabrica.crearParaUrl,
+                // M1.4: el motor lee de este holder la
+                // familia ganadora para el diagnóstico
+                // de cable de un flujoVacio.
+                ultimaConexion: fabrica.ultimaConexion,
+                sondaWifi: ActualizadorNativo.instancia.sondaWifi,
+                // P-37: la sonda de espacio del
+                // reinicio por 200 sale del mismo
+                // puente nativo.
+                sondaEspacioLibreBytes: (ruta) =>
+                    ActualizadorNativo.instancia
+                        .espacioLibreBytes(ruta),
+              );
+            });
 
   final FuenteActualizacion fuente;
   final PuenteActualizador puente;
@@ -177,6 +196,20 @@ class ActualizadorControlador {
   DescargadorActualizacion get _motor =>
       _descargador ??= _crearDescargador();
 
+  /// 0.4.2 · §6 Paso 1 (porte de la canónica): el
+  /// adaptador nativo-primero que envuelve al motor —
+  /// las pasadas intentan la vía nativa (servicio
+  /// Kotlin + OkHttp + notificación §E) y delegan al
+  /// motor Dart ante cualquier fallo que no sea un
+  /// desenlace legítimo.
+  DescargadorHibrido? _hibridoCache;
+  DescargadorHibrido get _hibrido => _hibridoCache ??=
+      DescargadorHibrido(
+        motor: _motor,
+        puente: PuenteDescargaNativaReal(),
+        sondaWifi: ActualizadorNativo.instancia.sondaWifi,
+      );
+
   /// 1.44 (H-19): corre una pasada del motor con el
   /// vigilante de pasadas zombi: sondea el estado
   /// persistido cada [intervaloVigilante] y, si la fase
@@ -209,7 +242,7 @@ class ActualizadorControlador {
           ultimoAvance = DateTime.now();
         } else if (DateTime.now().difference(ultimoAvance) >=
             duracionVigilante) {
-          _motor.abortarPasada();
+          _hibrido.abortarPasada();
           return;
         }
       }
@@ -446,8 +479,50 @@ class ActualizadorControlador {
     final run = ++_runContador;
     _runActivo = run;
     try {
-      final estado = await _descargarOReanudar(
+      var estado = await _descargarOReanudar(
           wifiOnly: wifiOnly, forzarCompleta: forzarCompleta);
+      // 0.4.2 · §B: auto-reintento ante cortes breves
+      // (2 s → 5 s → 12 s). Si la pasada acabó pausada
+      // por CORTE, se espera con la escalera y se reanuda
+      // sola — un corte de red ya no obliga a tocar
+      // «Seguir» cada pocos KB. La espera vigila el
+      // estado persistido: si el usuario pausa de verdad
+      // (motivoPausa deja de ser `corte`) o la operación
+      // se abandona, la escalera se detiene. Tras el
+      // tercer reintento, la pausa queda para el usuario.
+      const escalera = [
+        Duration(seconds: 2),
+        Duration(seconds: 5),
+        Duration(seconds: 12),
+      ];
+      for (final espera in escalera) {
+        if (estado == null ||
+            estado.fase != FaseDescarga.pausada ||
+            estado.motivoPausa != MotivoPausaDescarga.corte.name) {
+          break;
+        }
+        var seguir = true;
+        final limite = DateTime.now().add(espera);
+        while (DateTime.now().isBefore(limite)) {
+          await Future<void>.delayed(
+              const Duration(milliseconds: 250));
+          if (_runActivo != run) {
+            seguir = false;
+            break;
+          }
+          final vigente = await estadoPersistido();
+          if (vigente == null ||
+              vigente.fase != FaseDescarga.pausada ||
+              vigente.motivoPausa !=
+                  MotivoPausaDescarga.corte.name) {
+            seguir = false;
+            break;
+          }
+        }
+        if (!seguir || _runActivo != run) break;
+        estado = await _descargarOReanudar(
+            wifiOnly: wifiOnly, forzarCompleta: forzarCompleta);
+      }
       await _guardarNotasSiLista(estado);
       return estado;
     } finally {
@@ -677,7 +752,7 @@ class ActualizadorControlador {
         via: 'parche',
       );
       final resultado = await _conVigilante(
-        _motor.descargarParche(
+        _hibrido.descargarParche(
           almacen: almacen,
           estado: vigente,
           oferta: oferta,
@@ -701,7 +776,18 @@ class ActualizadorControlador {
         );
         return vigente;
       }
-      if (resultado.fallida || !resultado.completa) return vigente;
+      if (resultado.fallida) {
+        // C1: el fallo de la vía parche también deja
+        // evento, con la clase y el detalle del motor.
+        await telemetria.registrar(
+          EventoActualizacion.descargaFallida,
+          releaseId: oferta.releaseId,
+          via: 'parche',
+          error: '${resultado.error!.name}:${resultado.detalle ?? ''}',
+        );
+        return vigente;
+      }
+      if (!resultado.completa) return vigente;
     }
 
     // El parche está entero en disco: su huella manda
@@ -1082,7 +1168,7 @@ class ActualizadorControlador {
     );
 
     final resultado = await _conVigilante(
-      _motor.descargar(
+      _hibrido.descargar(
         almacen: almacen,
         estado: estado,
         oferta: oferta,
@@ -1107,7 +1193,18 @@ class ActualizadorControlador {
       );
       return tras;
     }
-    if (resultado.fallida) return tras;
+    if (resultado.fallida) {
+      // C1: el fallo deja evento con clase y detalle —
+      // hasta hoy la telemetría solo veía pausas y
+      // completadas, y un fallo era invisible.
+      await telemetria.registrar(
+        EventoActualizacion.descargaFallida,
+        releaseId: oferta.releaseId,
+        via: 'completa',
+        error: '${resultado.error!.name}:${resultado.detalle ?? ''}',
+      );
+      return tras;
+    }
     if (!resultado.completa) return tras;
 
     await telemetria.registrar(
@@ -1169,13 +1266,23 @@ class ActualizadorControlador {
   }
 
   /// Pausa la pasada en curso (se honra entre bloques).
-  void pausar() => _descargador?.pedirPausa();
+  /// 1.45 (Paso 1): si la pasada corre por la vía NATIVA,
+  /// la orden también viaja al servicio Kotlin (sin ella,
+  /// el servicio seguiría bajando con el motor en pausa);
+  /// sin pasada nativa, la llamada es un no-op.
+  void pausar() {
+    _descargador?.pedirPausa();
+    unawaited(ActualizadorNativo.instancia.descargaNativaPausar());
+  }
 
   /// P5 (corrección del actualizador): cancelar la
   /// pasada de descarga en curso — también la del
   /// parche. El motor corta entre bloques y el estado
   /// vuelve a `ofrecida` con el parcial a salvo.
-  void cancelarDescarga() => _descargador?.pedirCancelacion();
+  void cancelarDescarga() {
+    _descargador?.pedirCancelacion();
+    unawaited(ActualizadorNativo.instancia.descargaNativaCancelar());
+  }
 
   /// Abre el instalador del sistema para la release ya
   /// verificada, con las guardas del diseño (re-chequeo

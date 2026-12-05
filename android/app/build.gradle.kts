@@ -112,6 +112,9 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-crashlytics")
+    // 1.45 · §6 Paso 1 (porte de la canónica): la pila de
+    // red del DescargadorServicio nativo.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // F4 (censo GMS): GoogleApiAvailability vive en
     // play-services-base, que NO entra con
     // firebase-messaging (hallazgo del spike de Clientes).
