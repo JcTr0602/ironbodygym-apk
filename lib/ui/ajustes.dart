@@ -3,13 +3,11 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -53,7 +51,7 @@ import 'importar_respaldo.dart';
 /// de ajustes: una sección se enseña si alguno de sus
 /// títulos coincide con la búsqueda.
 const titulosPorSeccionAjustes = <String, List<String>>{
-  'Perfil': ['Nombre visible', 'Cuenta', 'Rol', 'Móvil', 'Carnet'],
+  'Perfil': ['Nombre visible', 'Usuario', 'Rol', 'Móvil', 'Carnet'],
   'Apariencia': [
     'Tema',
     'Tamaño de letra',
@@ -90,6 +88,10 @@ const titulosPorSeccionAjustes = <String, List<String>>{
   // servidor y el bot.
   'Nómina': ['Tarifa por cliente'],
   'Diagnóstico': [
+    // 1.47 (G147-08): una sola fila «Bitácora»; los
+    // títulos de sus acciones quedan en el índice para
+    // que buscarlas siga enseñando la sección.
+    'Bitácora',
     'Exportar bitácora',
     'Exportar novedades de la bitácora',
     'Exportar y reiniciar bitácora',
@@ -99,11 +101,9 @@ const titulosPorSeccionAjustes = <String, List<String>>{
     'Versión',
     // PORTE 1.43 (P3): la fila del actualizador delta.
     'Actualización',
-    // 1.36 H-B3 (136-835): la fila existe en la UI y el
-    // índice no la traía — buscar «novedades» no la
-    // encontraba.
-    'Novedades de mi versión',
-    'Lo nuevo',
+    // 1.47 (G147-07): una sola puerta «Novedades» (la
+    // vitrina de mi versión con el historial dentro).
+    'Novedades',
     'Reportar problema',
     'Restablecer ajustes',
   ],
@@ -192,7 +192,6 @@ class _AjustesScreenState extends State<AjustesScreen> {
   String _swipeDer = 'cobrar'; // Bloque 1: deslizar en Buscar
   String _swipeIzq = 'ninguna';
   String? _espacioTexto;
-  bool _buscandoUpdate = false;
   // PORTE 1.43 (P3): la foto del actualizador para el
   // subtítulo de la fila «Actualización» — la oferta y
   // el estado que el GestorSesionActualizacion conoce
@@ -1181,6 +1180,78 @@ class _AjustesScreenState extends State<AjustesScreen> {
     }
   }
 
+  /// 1.47 (G147-08, AJ-04): la hoja de la bitácora — las
+  /// cuatro operaciones sobre el mismo registro, cada una
+  /// con su explicación, tras la única fila «Bitácora» de
+  /// Diagnóstico (antes ocupaban cuatro filas permanentes
+  /// para una herramienta de uso raro). Cada acción cierra
+  /// la hoja y corre por el cauce de siempre
+  /// (_conOperacionDatos con la clave 'bitacora').
+  Future<void> _abrirHojaBitacora() async {
+    if (!_auth.isOwner) {
+      _msg('Solo el dueño puede usar la bitácora');
+      return;
+    }
+    final accion = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.lg, AppEspacio.lg, 0),
+              child: Text('Bitácora', style: AppTexto.subtitulo),
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_download_rounded),
+              title: const Text('Exportar bitácora'),
+              subtitle: const Text(
+                  'Genera un archivo con el registro completo de la app'),
+              onTap: () => Navigator.pop(ctx, 'completa'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.mark_email_unread_rounded),
+              title: const Text('Exportar novedades de la bitácora'),
+              subtitle: const Text(
+                  'Solo lo nuevo desde la última exportación'),
+              onTap: () => Navigator.pop(ctx, 'novedades'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.archive_rounded),
+              title: const Text('Exportar y reiniciar bitácora'),
+              subtitle: const Text(
+                  'Comparte el archivo completo y empieza de cero'),
+              onTap: () => Navigator.pop(ctx, 'exportar_reiniciar'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_sweep_rounded),
+              title: const Text('Reiniciar bitácora'),
+              subtitle: const Text(
+                  'Borra el registro sin exportar (irreversible)'),
+              onTap: () => Navigator.pop(ctx, 'reiniciar'),
+            ),
+            const SizedBox(height: AppEspacio.sm),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || accion == null || _datosOcupado) return;
+    switch (accion) {
+      case 'completa':
+        await _conOperacionDatos('bitacora', _exportarBitacora);
+      case 'novedades':
+        await _conOperacionDatos(
+            'bitacora', _exportarNovedadesBitacora);
+      case 'exportar_reiniciar':
+        await _conOperacionDatos(
+            'bitacora', _exportarYReiniciarBitacora);
+      case 'reiniciar':
+        await _conOperacionDatos('bitacora', _reiniciarBitacora);
+    }
+  }
+
   /// Importar respaldo de la BD (regla de Jc, decisión
   /// 2026-11-04): importar lo puede cualquier staff con sesión
   /// (dueño y entrenadores); solo EXPORTAR es exclusivo del
@@ -1607,131 +1678,6 @@ class _AjustesScreenState extends State<AjustesScreen> {
 
   // ---------- Acerca de ----------
 
-  /// Buscar actualizaciones en GitHub (item 20).
-  /// v1.2.1: la verificación automática vía GitHub no funciona desde Cuba
-  /// (API bloqueada); se muestra la versión actual y se indica que las
-  /// actualizaciones llegan por enlace directo.
-  Future<void> _buscarActualizaciones() async {
-    if (_buscandoUpdate) return;
-    setState(() => _buscandoUpdate = true);
-    try {
-      String? remota;
-      try {
-        final resp = await http
-            .get(
-              Uri.parse(
-                  'https://api.github.com/repos/JcTr0602/ironbodygym-apk/releases/latest'),
-              // GitHub exige User-Agent; sin él responde 403.
-              headers: {'User-Agent': 'IronBodyGym-App'},
-            )
-            .timeout(const Duration(seconds: 15));
-        if (resp.statusCode == 200) {
-          final tag =
-              (jsonDecode(resp.body) as Map)['tag_name'] as String? ??
-                  '';
-          remota = tag.replaceAll(RegExp(r'^v'), '').trim();
-        }
-      } catch (_) {
-        // GitHub inaccesible (Cuba): se informa sin error alarmante.
-        remota = null;
-      }
-      final actual = await VersionApp.leer();
-      if (!mounted) return;
-      final hayNueva = remota != null &&
-          remota.isNotEmpty &&
-          esVersionMayor(remota, actual);
-      await showDialog(
-        context: context,
-        builder: (ctx) => DialogoApp(
-          titulo: 'Actualizaciones',
-          iconoTitulo: Icons.system_update_rounded,
-          contenido: Text(hayNueva
-              ? 'Hay una nueva versión disponible: $remota\nTu versión: $actual'
-              : remota == null
-                  ? 'Tu versión: $actual\n\nLa comprobación automática no está disponible con tu conexión. Las nuevas versiones te llegan por enlace directo.'
-                  : 'Tienes la última versión ($actual)'),
-          acciones: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cerrar')),
-          ],
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _buscandoUpdate = false);
-    }
-  }
-
-  /// Ver changelog (item 21).
-  void _verNovedades() {
-    showDialog(
-      context: context,
-      builder: (ctx) => DialogoApp(
-        titulo: 'Lo nuevo',
-        iconoTitulo: Icons.new_releases_rounded,
-        contenido: SizedBox(
-          width: double.maxFinite,
-          // 1.36 H-B3 (136-843): lista ACOTADA con scroll
-          // (antes un shrinkWrap sin límite crecía con todo
-          // el historial de versiones).
-          height: 420,
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: novedades.length,
-            itemBuilder: (_, i) {
-              final n = novedades[i];
-              return Padding(
-                padding:
-                    const EdgeInsets.only(bottom: AppEspacio.md),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.new_releases_rounded,
-                            size: 16, color: AppColores.naranja),
-                        const SizedBox(width: 6),
-                        Text('v${n.version}',
-                            style: AppTexto.subtitulo.copyWith(
-                                color:
-                                    AppColores.textoNaranja(ctx))),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    for (final c in n.cambios)
-                      Padding(
-                        padding:
-                            const EdgeInsets.only(bottom: 3),
-                        child: Row(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.check_rounded,
-                                size: 14, color: AppColores.exito),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(c,
-                                  style: AppTexto.secundario),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        acciones: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cerrar')),
-        ],
-      ),
-    );
-  }
-
   /// Reportar problema por WhatsApp (item 22).
   Future<void> _reportarWhatsApp() async {
     try {
@@ -2042,7 +1988,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     icono: Icons.badge_rounded,
                     titulo: 'Nombre visible',
                     subtitulo:
-                        _nombreVisible ?? 'Igual que la cuenta',
+                        _nombreVisible ?? 'Igual que tu usuario',
                     onTap: () => _editarTexto(
                       titulo: 'Nombre visible',
                       valorActual: _nombreVisible,
@@ -2052,7 +1998,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   ),
                   _opcion(
                     icono: Icons.person_outline_rounded,
-                    titulo: 'Cuenta',
+                    // 1.47 (G147-09, AJ-05): «Usuario», lo
+                    // que la fila enseña de verdad — «Cuenta»
+                    // se pisaba con «Nombre visible».
+                    titulo: 'Usuario',
                     subtitulo: _auth.displayName,
                   ),
                   _opcion(
@@ -2546,75 +2495,41 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   ]),
                 // ----- DIAGNÓSTICO (solo dueño) -----
                 if (AuthService().isOwner) _grupo('Diagnóstico', [
-                  // v1.2.9+46 (AppLog): exportar bitácora para diagnóstico.
+                  // 1.47 (G147-08, AJ-04): las cuatro
+                  // operaciones de la bitácora viven tras
+                  // esta única fila, en su hoja explicada
+                  // (_abrirHojaBitacora). El icono es propio
+                  // (G147-09, AJ-07): bug_report queda solo
+                  // para «Reportar problema».
                   if (AuthService().isOwner)
                     _opcion(
-                      icono: Icons.bug_report_rounded,
-                      titulo: 'Exportar bitácora',
+                      icono: Icons.receipt_long_rounded,
+                      titulo: 'Bitácora',
                       subtitulo:
-                          'Genera un archivo con el registro de la app',
+                          'Exportar o reiniciar el registro de la app',
                       trailing: _trailingOperacion('bitacora'),
-                      onTap: _datosOcupado
-                          ? null
-                          : () => _conOperacionDatos('bitacora', _exportarBitacora),
-                    ),
-                  // 1.21 (Argón 121B): delta y reinicio de bitácora.
-                  if (AuthService().isOwner)
-                    _opcion(
-                      icono: Icons.mark_email_unread_rounded,
-                      titulo: 'Exportar novedades de la bitácora',
-                      subtitulo:
-                          'Solo lo nuevo desde la última exportación',
-                      trailing: _trailingOperacion('bitacora'),
-                      onTap: _datosOcupado
-                          ? null
-                          : () => _conOperacionDatos('bitacora', _exportarNovedadesBitacora),
-                    ),
-                  if (AuthService().isOwner)
-                    _opcion(
-                      icono: Icons.restart_alt_rounded,
-                      titulo: 'Exportar y reiniciar bitácora',
-                      subtitulo:
-                          'Comparte el archivo completo y empieza de cero',
-                      trailing: _trailingOperacion('bitacora'),
-                      onTap: _datosOcupado
-                          ? null
-                          : () => _conOperacionDatos('bitacora', _exportarYReiniciarBitacora),
-                    ),
-                  if (AuthService().isOwner)
-                    _opcion(
-                      icono: Icons.delete_sweep_rounded,
-                      titulo: 'Reiniciar bitácora',
-                      subtitulo:
-                          'Borra el registro sin exportar (irreversible)',
-                      trailing: _trailingOperacion('bitacora'),
-                      onTap: _datosOcupado
-                          ? null
-                          : () => _conOperacionDatos('bitacora', _reiniciarBitacora),
+                      onTap: _datosOcupado ? null : _abrirHojaBitacora,
                     ),
                 ]),
 
                 // ----- ACERCA DE -----
                 _grupo('Acerca de', [
-                  // E1-G2: el subtítulo enseña la versión
-                  // real del paquete (ConVersion repinta
-                  // cuando la lectura aterriza en caché).
+                  // 1.47 (G147-06, AJ-01): «Versión» es
+                  // DATO — la versión instalada, sin chequeo
+                  // propio. El chequeo legado contra GitHub
+                  // se retiró: dictaba un veredicto paralelo
+                  // que podía contradecir al canal real y
+                  // prometía «enlace directo», falso desde
+                  // la 1.43. La única puerta a actualizar es
+                  // la fila «Actualización» de debajo. Con la
+                  // retirada muere también el spinner eterno
+                  // de esta fila (AJ-03, familia
+                  // ACT-G146-BUSCANDO).
                   ConVersion(
                     builder: (v) => _opcion(
                       icono: Icons.info_rounded,
                       titulo: 'Versión',
-                      subtitulo:
-                          '$v · Toca para buscar actualizaciones',
-                      trailing: _buscandoUpdate
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child:
-                                  CircularProgressIndicator(
-                                      strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh_rounded),
-                      onTap: _buscarActualizaciones,
+                      subtitulo: v,
                     ),
                   ),
                   // PORTE 1.43 (P3): la fila del
@@ -2638,27 +2553,24 @@ class _AjustesScreenState extends State<AjustesScreen> {
                       }
                     },
                   ),
-                  // 1.28 (M5-B5): releer SOLO lo de mi
-                  // versión (la instalada y la anterior) en
-                  // la vitrina de tarjetas; «Lo nuevo»
-                  // conserva el historial completo.
+                  // 1.47 (G147-07, AJ-02): UNA sola puerta
+                  // a las novedades — «Novedades de mi
+                  // versión» era un subconjunto exacto de
+                  // «Lo nuevo». La fila abre la vitrina de
+                  // mi versión (la instalada y la anterior)
+                  // y el historial completo vive dentro de
+                  // la propia vitrina (conHistorial).
                   _opcion(
                     icono: Icons.auto_awesome_rounded,
-                    titulo: 'Novedades de mi versión',
+                    titulo: 'Novedades',
                     subtitulo:
                         'Lo que trajo tu versión y la anterior',
                     onTap: () => mostrarVitrinaNovedades(
                       context,
                       novedadesDeMiVersion(),
-                      titulo: 'Novedades de mi versión',
+                      titulo: 'Novedades',
+                      conHistorial: true,
                     ),
-                  ),
-                  _opcion(
-                    icono: Icons.new_releases_rounded,
-                    titulo: 'Lo nuevo',
-                    subtitulo:
-                        'Cambios de cada versión',
-                    onTap: _verNovedades,
                   ),
                   _opcion(
                     icono: Icons.bug_report_rounded,

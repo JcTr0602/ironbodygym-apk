@@ -343,15 +343,17 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
                 ),
                 const SizedBox(height: 12),
                 if (_equipos.isEmpty)
-                  // (1.36 H-B4 136-947) el vacío ofrece la
-                  // acción, no solo el texto.
-                  EstadoVacio(
+                  // 1.47 (G147-10, B4): el vacío ya NO trae
+                  // botón propio — repetía la puerta del FAB
+                  // permanente «Nuevo equipo» (los dos abrían
+                  // el mismo _crear, la captura de Jc). Una
+                  // sola puerta: el FAB.
+                  const EstadoVacio(
                     icono: Icons.fitness_center_rounded,
                     titulo: 'Aún no hay equipos',
-                    subtitulo: 'Crea el primero para poder '
-                        'escribir fichas.',
-                    textoAccion: 'Crear equipo',
-                    onAccion: _ocupado ? null : _crear,
+                    subtitulo: 'Crea el primero con el botón '
+                        '«Nuevo equipo» para poder escribir '
+                        'fichas.',
                   ),
                 for (var i = 0; i < _equipos.length; i++)
                   Card(

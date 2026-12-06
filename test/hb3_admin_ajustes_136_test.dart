@@ -55,12 +55,20 @@ void main() {
   });
 
   group('136-835 · índice de Acerca de', () {
-    test('«Novedades de mi versión» está indexada y encuentra '
-        'la sección', () {
+    // 1.47 (G147-07, AJ-02): la fila única es «Novedades»
+    // (la vitrina de mi versión con el historial dentro);
+    // «Novedades de mi versión» y «Lo nuevo» salieron del
+    // índice con la fusión de puertas.
+    test('«Novedades» está indexada y encuentra la sección',
+        () {
       expect(titulosPorSeccionAjustes['Acerca de'],
-          contains('Novedades de mi versión'));
+          contains('Novedades'));
+      expect(titulosPorSeccionAjustes['Acerca de'],
+          isNot(contains('Novedades de mi versión')));
+      expect(titulosPorSeccionAjustes['Acerca de'],
+          isNot(contains('Lo nuevo')));
       expect(
-          seccionVisibleAjustes('Acerca de', 'novedades de mi'),
+          seccionVisibleAjustes('Acerca de', 'novedades'),
           isTrue);
     });
   });

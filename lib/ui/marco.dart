@@ -28,6 +28,7 @@ import '../theme.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
+import 'version_visible.dart';
 import 'widgets.dart';
 
 /// Los 4 pilares del marco, en su orden fijo de barra.
@@ -394,6 +395,12 @@ class CabeceraMarco extends StatelessWidget {
                 child: _avatar(context),
               ),
             ),
+            // 1.47 (G147-11, corrección de Jc 2026-12-06):
+            // la versión visible vive AQUÍ — zona superior,
+            // junto a la identidad, pequeña y atenuada, con
+            // su toque a Actualizaciones. En la 1.46 estaba
+            // al pie de la principal y Jc la mandó subir.
+            const PieVersionVisible(),
             // 1.35 (CAMPO-16): la actividad reciente, al
             // lado de la lupa — a su izquierda, para no
             // tocar la pareja lupa–sync de CAMPO-4/M-6.

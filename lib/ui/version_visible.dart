@@ -8,20 +8,23 @@
 /// apps: ~/workspace/cola-123/VERSION_VISIBLE.md (ley
 /// de paridad: la misma pieza en las cuatro).
 ///
-/// La pieza pinta `v{versión}` en pequeño y atenuado al
-/// pie de la principal (la cáscara de Home, sobre la
-/// barra de pilares: visible al abrir, en cualquier
-/// pilar). La cifra sale SIEMPRE de la versión real
-/// instalada — [VersionApp], la fuente única de la
-/// casa que lee `PackageInfo` — jamás de un texto
-/// escrito a mano: al aplicarse un parche, el número
-/// cambia solo. El toque abre la pantalla de
-/// Actualizaciones por la puerta de siempre
-/// ([abrirActualizarApp], la misma del menú de
-/// perfil). Sin servidor, sin sync, sin estados: se
-/// pinta igual con o sin cuenta y con o sin conexión;
-/// mientras la lectura del paquete no aterriza no se
-/// pinta nada (ni un hueco reservado).
+/// La pieza pinta `v{versión}` en pequeño y atenuado.
+/// Nació al pie de la principal (1.46) y la corrección
+/// de Jc del 2026-12-06 la subió a la ZONA SUPERIOR:
+/// vive en la cabecera del marco, junto a la identidad
+/// (tras el avatar y el nombre), visible al abrir, en
+/// cualquier pilar (1.47 · G147-11; especificación
+/// común corregida en VERSION_VISIBLE.md). La cifra
+/// sale SIEMPRE de la versión real instalada —
+/// [VersionApp], la fuente única de la casa que lee
+/// `PackageInfo` — jamás de un texto escrito a mano:
+/// al aplicarse un parche, el número cambia solo. El
+/// toque abre la pantalla de Actualizaciones por la
+/// puerta de siempre ([abrirActualizarApp], la misma
+/// del menú de perfil). Sin servidor, sin sync, sin
+/// estados: se pinta igual con o sin cuenta y con o
+/// sin conexión; mientras la lectura del paquete no
+/// aterriza no se pinta nada (ni un hueco reservado).
 library;
 
 import 'dart:async';
@@ -71,21 +74,22 @@ class PieVersionVisible extends StatelessWidget {
         }
         final texto = textoVersionVisible(version);
         if (texto.isEmpty) return const SizedBox.shrink();
-        return Center(
-          child: InkWell(
-            onTap: alTocar ??
-                () => unawaited(abrirActualizarApp(context)),
-            borderRadius: BorderRadius.circular(AppRadio.sm),
-            child: Padding(
-              // Área de toque razonable pese al tamaño
-              // del texto (especificación común, punto 4).
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppEspacio.md, vertical: 6),
-              child: Text(
-                texto,
-                style: AppTexto.metadato.copyWith(
-                    color: AppColores.textoSecundario(context)),
-              ),
+        // 1.47 (G147-11): sin Center — la pieza vive en
+        // la fila de la cabecera, pegada a la identidad;
+        // su ancho es el del propio texto.
+        return InkWell(
+          onTap: alTocar ??
+              () => unawaited(abrirActualizarApp(context)),
+          borderRadius: BorderRadius.circular(AppRadio.sm),
+          child: Padding(
+            // Área de toque razonable pese al tamaño
+            // del texto (especificación común, punto 4).
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppEspacio.sm, vertical: 6),
+            child: Text(
+              texto,
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.textoSecundario(context)),
             ),
           ),
         );

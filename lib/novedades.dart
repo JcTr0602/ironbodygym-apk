@@ -808,10 +808,17 @@ class DialogoNovedades extends StatelessWidget {
   final List<Novedad> lista;
   final String titulo;
 
+  /// 1.47 (G147-07, AJ-02): con historial, la vitrina
+  /// ofrece «Ver el historial completo» — la puerta
+  /// única de Ajustes abre la vitrina de mi versión y
+  /// el historial entero vive dentro, sin segunda fila.
+  final bool conHistorial;
+
   const DialogoNovedades({
     super.key,
     required this.lista,
     this.titulo = 'Lo nuevo en esta versión',
+    this.conHistorial = false,
   });
 
   @override
@@ -894,6 +901,18 @@ class DialogoNovedades extends StatelessWidget {
         ),
       ),
       actions: [
+        // 1.47 (G147-07): el historial completo, solo
+        // cuando la vitrina no lo es ya (la lista dada es
+        // más corta que el registro entero).
+        if (conHistorial && lista.length < novedades.length)
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              mostrarVitrinaNovedades(context, novedades,
+                  titulo: 'Lo nuevo');
+            },
+            child: const Text('Ver el historial completo'),
+          ),
         ElevatedButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Entendido')),
@@ -907,10 +926,12 @@ Future<void> mostrarVitrinaNovedades(
   BuildContext context,
   List<Novedad> lista, {
   String titulo = 'Lo nuevo en esta versión',
+  bool conHistorial = false,
 }) {
   return showDialog<void>(
     context: context,
-    builder: (_) => DialogoNovedades(lista: lista, titulo: titulo),
+    builder: (_) => DialogoNovedades(
+        lista: lista, titulo: titulo, conHistorial: conHistorial),
   );
 }
 

@@ -40,7 +40,6 @@ import '../actualizacion_app.dart';
 import '../actualizacion_textos.dart';
 import 'actualizar_app_screen.dart';
 import 'banda_actualizacion.dart';
-import 'version_visible.dart';
 import '../tipos_pago.dart';
 import 'transferencia.dart';
 import 'buzon_dueno.dart';
@@ -2471,13 +2470,10 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ),
-            // 1.46 · G146-11 «Versión visible» (orden de
-            // Jc, 2026-12-05): la versión real instalada,
-            // discreta al pie de la principal — sobre la
-            // barra de pilares, visible al abrir — y con
-            // toque a Actualizaciones. Especificación
-            // común de las 4 apps: VERSION_VISIBLE.md.
-            const PieVersionVisible(),
+            // 1.47 (G147-11): la «Versión visible» salió
+            // de este pie — subió a la cabecera, junto a
+            // la identidad (corrección de Jc, 2026-12-06;
+            // la monta CabeceraMarco en marco.dart).
             ],
             ),
           ),

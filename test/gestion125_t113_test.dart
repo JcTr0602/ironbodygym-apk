@@ -18,7 +18,11 @@ void main() {
         contains('Sincronizar al abrir la app'));
     expect(titulosPorSeccionAjustes['Datos'],
         isNot(contains('Exportar bitácora')));
+    // 1.47 (G147-08): la fila única «Bitácora» encabeza la
+    // sección; los títulos de sus acciones siguen en el
+    // índice para que buscarlas enseñe la sección.
     expect(titulosPorSeccionAjustes['Diagnóstico'], [
+      'Bitácora',
       'Exportar bitácora',
       'Exportar novedades de la bitácora',
       'Exportar y reiniciar bitácora',
