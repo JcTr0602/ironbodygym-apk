@@ -613,13 +613,23 @@ void main() {
                 const Duration(milliseconds: 250)));
         await tester.pump();
       }
-      expect(find.text('Descargando la actualización ligera…'),
-          findsOneWidget);
+      // 1.47 (G147-02, variante A): el titular de fase
+      // del héroe es «Descargando el parche» (antes de
+      // la variante A: «Descargando la actualización
+      // ligera…» en cuerpo secundario).
+      expect(find.text('Descargando el parche'), findsOneWidget);
       expect(find.text('Pausar'), findsOneWidget);
       expect(find.text('Cancelar'), findsOneWidget);
       // Cancelar: el siguiente bloque despierta el
       // bucle, la pasada corta y el estado vuelve a
       // ofrecida con el parcial a salvo.
+      // 1.47 (G147-02): la tarjeta héroe de la variante
+      // A es más alta que la columna vieja y, en la
+      // ventana de 600 dp del test, Cancelar queda bajo
+      // el pliegue de la lista: se desplaza hasta él
+      // antes de tocar, como haría el usuario.
+      await tester.ensureVisible(find.text('Cancelar'));
+      await tester.pump();
       await tester.tap(find.text('Cancelar'));
       await tester.pump();
       final persistido = await tester.runAsync(() async {

@@ -363,11 +363,72 @@ class ActualizadorControlador {
     // `verificando` también es una pasada muerta: queda
     // pausada con sus bytes y la reanudación re-verifica.
     if (estado.fase == FaseDescarga.verificando) {
+      // 1.47 (G147-05 · F-27): la muerte entre PROMOVER
+      // el archivo y guardar el estado deja el
+      // definitivo promovido con la fase aún en
+      // `verificando` y el parcial ido. El rescate
+      // re-verifica EL DEFINITIVO con la §5.6 completa
+      // (la misma del flujo de completado; el estado ya
+      // coincidió con la oferta al entrar, así que la
+      // huella de la oferta ES el ancla persistida) y,
+      // si casa, la fase aterriza en `lista` sin
+      // re-descargar y sin adoptar bytes a ciegas. Si
+      // no casa o la re-verificación ni puede correr,
+      // vale la regla A-06 de siempre y el binario NO
+      // se descarta (la próxima promoción lo pisa).
+      if (await almacen.definitivo.exists()) {
+        try {
+          final verificador =
+              VerificadorActualizacion(puerto: puente);
+          final veredicto = await verificador.verificar(
+            archivo: almacen.definitivo,
+            oferta: oferta,
+            versionCodeInstalado: await versionCodeInstalado(),
+          );
+          if (veredicto.ok) {
+            final lista = estado.copyWith(
+              fase: FaseDescarga.lista,
+              downloadedBytes: oferta.tamanoBytes,
+              limpiarError: true,
+            );
+            await almacen.guardarEstado(lista);
+            return lista;
+          }
+        } catch (_) {
+          // Sin rescate posible: A-06 manda.
+        }
+      }
       final pausado = estado.copyWith(fase: FaseDescarga.pausada);
       await almacen.guardarEstado(pausado);
       return almacen.reconciliar(pausado);
     }
     return almacen.reconciliar(estado);
+  }
+
+  /// 1.47 (G147-05 · F-27): ¿el parche PROMOVIDO sigue
+  /// siendo exactamente el que el estado declara?
+  /// Tamaño + SHA-256 contra la huella PERSISTIDA en
+  /// el propio estado (el ancla que sobrevive a la
+  /// muerte del proceso). Ausente, ilegible o distinto
+  /// = no íntegro.
+  Future<bool> _parchePromovidoIntegro(
+      AlmacenActualizacion almacen, EstadoDescarga estado) async {
+    try {
+      final esperado = estado.parcheSha256;
+      if (esperado == null || estado.parcheSizeBytes <= 0) {
+        return false;
+      }
+      if (!await almacen.parcheCompleto.exists()) return false;
+      if (await almacen.parcheCompleto.length() !=
+          estado.parcheSizeBytes) {
+        return false;
+      }
+      final digest =
+          await sha256.bind(almacen.parcheCompleto.openRead()).first;
+      return digest.toString() == esperado.toLowerCase();
+    } catch (_) {
+      return false;
+    }
   }
 
   /// DELTA: si el tramo del estado ya no describe al
@@ -384,6 +445,25 @@ class ActualizadorControlador {
         estado.parcheSha256 != null || estado.parcheDownloadedBytes > 0;
     if (!tieneTramo) return estado;
     if (estado.coincideConParche(oferta)) {
+      // 1.47 (G147-05 · F-27): la muerte entre promover
+      // el parche a completo y guardar el estado deja
+      // la fase en `descargando` con el promovido ya en
+      // su nombre de reposo y el parcial ido. Si el
+      // promovido casa con la huella PERSISTIDA del
+      // estado, se adopta como `parcheListo` sin
+      // re-descargar; si no casa, manda la
+      // reconciliación con su compuerta de fase (el
+      // binario no se descarta desde aquí).
+      if (estado.fase == FaseDescarga.descargando &&
+          await _parchePromovidoIntegro(almacen, estado)) {
+        final listo = estado.copyWith(
+          fase: FaseDescarga.parcheListo,
+          parcheDownloadedBytes: estado.parcheSizeBytes,
+          limpiarError: true,
+        );
+        await almacen.guardarEstado(listo);
+        return listo;
+      }
       return almacen.reconciliarParche(estado);
     }
     await almacen.limpiarTramoParche();
@@ -1426,9 +1506,21 @@ class ActualizadorControlador {
 
   /// El usuario abandona la actualización: se descarta
   /// la carpeta de la release vigente.
+  ///
+  /// 1.47 (G147-04 · A5-03/F-02): si la vía nativa está
+  /// en curso, antes de borrar se le pide parar y se
+  /// espera la parada REAL con cota (8 s): borrar la
+  /// carpeta bajo un servicio vivo la resucitaba con
+  /// un estado fantasma escrito por el servicio tras
+  /// el borrado. Si la cota vence sin parada, NO se
+  /// borra nada — el descarte queda para un intento
+  /// posterior, con todo intacto.
   Future<void> descartar() async {
     final oferta = _oferta ?? await fuente.ofertaVigente();
     if (oferta == null) return;
+    unawaited(
+        ActualizadorNativo.instancia.descargaNativaCancelar());
+    if (!await _hibrido.esperarParadaNativa()) return;
     final almacen = await _almacenDe(oferta);
     await almacen.descartar();
   }

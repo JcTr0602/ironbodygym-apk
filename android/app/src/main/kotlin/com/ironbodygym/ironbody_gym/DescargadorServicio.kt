@@ -20,7 +20,11 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 // 1.45 · Porte del actualizador (§6 Paso 1 + §E) desde
 // la canónica de GymCuba 0.4.2: el estado vivo de la descarga
@@ -369,16 +373,60 @@ class DescargadorServicio : Service() {
                 }
             }
         } catch (e: IOException) {
+            // 1.47 (G147-03 · A5-02): la clasificación
+            // REAL del fallo, ya en la etapa de conexión/
+            // cabeceras (aquí aún no hay bytes nuevos:
+            // jamás es un «corte»). Hasta la 1.46 TODO
+            // IOException se disfrazaba de pausa «corte»
+            // legítima: la app nunca enseñaba el error en
+            // llano y la escalera de reintento se agotaba
+            // contra un muro invisible.
             return when {
                 EstadoDescargaNativa.cancelacionPedida ->
                     Triple(EstadoDescargaNativa.PAUSADA, null, "usuario")
                 EstadoDescargaNativa.pausaPedida ->
                     Triple(EstadoDescargaNativa.PAUSADA, null, "usuario")
+                e is SocketTimeoutException ->
+                    Triple(EstadoDescargaNativa.ERROR,
+                        "timeoutInactividad:nativo", null)
+                e is UnknownHostException ||
+                    e is ConnectException || e is SSLException ->
+                    Triple(EstadoDescargaNativa.ERROR,
+                        "sinConexion:${e.javaClass.simpleName}",
+                        null)
                 else ->
-                    Triple(EstadoDescargaNativa.PAUSADA, null, "corte")
+                    Triple(EstadoDescargaNativa.ERROR,
+                        "sinConexion:${e.javaClass.simpleName}",
+                        null)
             }
         } finally {
             llamada = null
+        }
+    }
+
+    // 1.47 (G147-03 · A5-02): el fallo DURANTE el flujo
+    // del cuerpo, con los bytes nuevos de ESTA pasada
+    // a la vista: «corte» SOLO si hubo bytes nuevos
+    // (la red cortó a mitad de camino); con cero bytes
+    // nuevos es un ERROR con su clase — timeout de
+    // inactividad o flujo vacío —, nunca una pausa
+    // legítima disfrazada.
+    private fun clasificarFalloFlujo(
+        e: IOException,
+        nuevos: Long
+    ): Triple<String, String?, String?> {
+        return when {
+            EstadoDescargaNativa.cancelacionPedida ||
+                EstadoDescargaNativa.pausaPedida ->
+                Triple(EstadoDescargaNativa.PAUSADA, null, "usuario")
+            nuevos > 0 ->
+                Triple(EstadoDescargaNativa.PAUSADA, null, "corte")
+            e is SocketTimeoutException ->
+                Triple(EstadoDescargaNativa.ERROR,
+                    "timeoutInactividad:nativo", null)
+            else ->
+                Triple(EstadoDescargaNativa.ERROR,
+                    "flujoVacio:nativo", null)
         }
     }
 
@@ -390,8 +438,11 @@ class DescargadorServicio : Service() {
         esParche: Boolean,
         archivoEstado: File
     ): Triple<String, String?, String?> {
+        // 1.47 (G147-03 · A5-02): sin cuerpo no hay
+        // flujo: es un flujo vacío (ERROR), no una
+        // pausa «corte».
         val cuerpo = resp.body ?: return Triple(
-            EstadoDescargaNativa.PAUSADA, null, "corte")
+            EstadoDescargaNativa.ERROR, "flujoVacio:nativo", null)
         var escritos = desde
         RandomAccessFile(parcial, "rw").use { raf ->
             raf.setLength(desde)
@@ -399,41 +450,52 @@ class DescargadorServicio : Service() {
             val bufer = ByteArray(64 * 1024)
             var ultimoVolcado = System.currentTimeMillis()
             var sinVolcar = 0L
-            cuerpo.byteStream().use { entrada ->
-                while (true) {
-                    if (EstadoDescargaNativa.pausaPedida ||
-                        EstadoDescargaNativa.cancelacionPedida
-                    ) {
-                        raf.fd.sync()
+            try {
+                cuerpo.byteStream().use { entrada ->
+                    while (true) {
+                        if (EstadoDescargaNativa.pausaPedida ||
+                            EstadoDescargaNativa.cancelacionPedida
+                        ) {
+                            raf.fd.sync()
+                            EstadoDescargaNativa.bytes = escritos
+                            persistirProgreso(archivoEstado, escritos,
+                                esParche)
+                            return Triple(EstadoDescargaNativa.PAUSADA,
+                                null, "usuario")
+                        }
+                        val leidos = entrada.read(bufer)
+                        if (leidos < 0) break
+                        if (leidos == 0) continue
+                        raf.write(bufer, 0, leidos)
+                        escritos += leidos
+                        sinVolcar += leidos
                         EstadoDescargaNativa.bytes = escritos
-                        persistirProgreso(archivoEstado, escritos,
-                            esParche)
-                        return Triple(EstadoDescargaNativa.PAUSADA,
-                            null, "usuario")
-                    }
-                    val leidos = entrada.read(bufer)
-                    if (leidos < 0) break
-                    if (leidos == 0) continue
-                    raf.write(bufer, 0, leidos)
-                    escritos += leidos
-                    sinVolcar += leidos
-                    EstadoDescargaNativa.bytes = escritos
-                    val ahora = System.currentTimeMillis()
-                    // Regla de la casa: el progreso se
-                    // vuelca por tiempo (~500 ms) o por
-                    // fracción pequeña (64 KB) — también en
-                    // descargas chicas, desde el primer byte.
-                    if (ahora - ultimoVolcado >= 500 ||
-                        sinVolcar >= 64 * 1024
-                    ) {
-                        raf.fd.sync()
-                        persistirProgreso(archivoEstado, escritos,
-                            esParche)
-                        actualizarNotificacion()
-                        ultimoVolcado = ahora
-                        sinVolcar = 0L
+                        val ahora = System.currentTimeMillis()
+                        // Regla de la casa: el progreso se
+                        // vuelca por tiempo (~500 ms) o por
+                        // fracción pequeña (64 KB) — también en
+                        // descargas chicas, desde el primer byte.
+                        if (ahora - ultimoVolcado >= 500 ||
+                            sinVolcar >= 64 * 1024
+                        ) {
+                            raf.fd.sync()
+                            persistirProgreso(archivoEstado, escritos,
+                                esParche)
+                            actualizarNotificacion()
+                            ultimoVolcado = ahora
+                            sinVolcar = 0L
+                        }
                     }
                 }
+            } catch (e: IOException) {
+                // 1.47 (G147-03 · A5-02): el fallo del
+                // flujo se clasifica con los bytes
+                // nuevos de esta pasada a la vista, y el
+                // progreso alcanzado se persiste igual.
+                runCatching { raf.fd.sync() }
+                EstadoDescargaNativa.bytes = escritos
+                persistirProgreso(archivoEstado, escritos, esParche)
+                return clasificarFalloFlujo(e, escritos - desde)
             }
             raf.fd.sync()
         }
@@ -441,9 +503,14 @@ class DescargadorServicio : Service() {
         persistirProgreso(archivoEstado, escritos, esParche)
         return if (escritos >= tamano) {
             Triple(EstadoDescargaNativa.COMPLETA, null, null)
-        } else {
-            // EOF limpio antes del total: corte, no error.
+        } else if (escritos > desde) {
+            // EOF limpio antes del total CON bytes
+            // nuevos: corte, no error.
             Triple(EstadoDescargaNativa.PAUSADA, null, "corte")
+        } else {
+            // EOF limpio sin UN byte nuevo: flujo vacío.
+            Triple(EstadoDescargaNativa.ERROR,
+                "flujoVacio:nativo", null)
         }
     }
 

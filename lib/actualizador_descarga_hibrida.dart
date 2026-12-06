@@ -117,6 +117,29 @@ class DescargadorHibrido {
     }
   }
 
+  /// 1.47 (G147-04 · A5-03/F-02): tras pedir la parada
+  /// de la vía nativa, la parada REAL se espera con
+  /// cota (8 s, la de la casa): mientras el servicio
+  /// siga `en_curso` nadie delega ni descarta nada
+  /// sobre sus archivos — una pasada Dart o un
+  /// descarte encima de un servicio vivo resucitaba
+  /// la carpeta con un estado fantasma. True si paró;
+  /// si el canal no contesta, no hay servicio que
+  /// esperar (la reconciliación de arranque manda).
+  Future<bool> esperarParadaNativa({
+    Duration cota = const Duration(seconds: 8),
+  }) async {
+    final limite = DateTime.now().add(cota);
+    while (true) {
+      final info = await puente.estado();
+      if (info == null) return true;
+      final resultado = info['resultado']?.toString() ?? 'inactiva';
+      if (resultado != 'en_curso') return true;
+      if (DateTime.now().isAfter(limite)) return false;
+      await Future<void>.delayed(intervaloSondeo);
+    }
+  }
+
   Future<ResultadoDescarga> descargar({
     required AlmacenActualizacion almacen,
     required EstadoDescarga estado,
@@ -279,8 +302,20 @@ class DescargadorHibrido {
         await Future<void>.delayed(intervaloSondeo);
         final info = await puente.estado();
         if (info == null) {
-          // El canal murió: la pasada delega al motor.
+          // El canal murió: se pide la parada y se
+          // ESPERA (G147-04) antes de delegar — el
+          // motor no corre sobre un servicio que quizá
+          // sigue vivo. Si la cota vence sin parada,
+          // la pasada cierra con error recuperable en
+          // vez de pisar los archivos del servicio.
           await puente.cancelar();
+          if (!await esperarParadaNativa()) {
+            return ResultadoDescarga(
+              descargados: ultimoBytes,
+              error: ClaseErrorDescarga.timeoutInactividad,
+              detalle: 'nativa_sin_parada',
+            );
+          }
           return null;
         }
         final resultado = info['resultado']?.toString() ?? 'inactiva';
@@ -294,8 +329,18 @@ class DescargadorHibrido {
           case 'en_curso':
             if (DateTime.now().difference(ultimoAvance) >
                 corteSinProgreso) {
-              // Servicio mudo: se cancela y delega.
+              // Servicio mudo: se cancela, se espera la
+              // parada real (G147-04) y delega; si la
+              // cota vence, error recuperable sin pisar
+              // los archivos del servicio.
               await puente.cancelar();
+              if (!await esperarParadaNativa()) {
+                return ResultadoDescarga(
+                  descargados: ultimoBytes,
+                  error: ClaseErrorDescarga.timeoutInactividad,
+                  detalle: 'nativa_sin_parada',
+                );
+              }
               return null;
             }
             continue;
@@ -326,7 +371,28 @@ class DescargadorHibrido {
           case 'error':
             final crudo = info['error']?.toString() ?? '';
             final clase = crudo.split(':').first;
-            if (clase == 'sinEspacio') {
+            // 1.47 (G147-03 · A5-02): las clases que el
+            // servicio ya clasifica de verdad son
+            // desenlace TERMINAL de la pasada, con la
+            // misma forma que produce el motor Dart
+            // (error con intentos+1 y `clase:detalle`):
+            // sinEspacio (de siempre) y las nuevas del
+            // nativo — timeoutInactividad, flujoVacio y
+            // sinConexion. Hasta la 1.46 el nativo ni
+            // las emitía (todo era «corte») y el
+            // híbrido delegaba sinConexion al motor,
+            // que repetía la pasada entera contra el
+            // mismo muro antes de enseñar el error.
+            const clasesTerminales =
+                <String, ClaseErrorDescarga>{
+              'sinEspacio': ClaseErrorDescarga.sinEspacio,
+              'timeoutInactividad':
+                  ClaseErrorDescarga.timeoutInactividad,
+              'flujoVacio': ClaseErrorDescarga.flujoVacio,
+              'sinConexion': ClaseErrorDescarga.sinConexion,
+            };
+            final claseTerminal = clasesTerminales[clase];
+            if (claseTerminal != null) {
               final fin = vigente.copyWith(
                 fase: FaseDescarga.error,
                 intentos: vigente.intentos + 1,
@@ -336,14 +402,14 @@ class DescargadorHibrido {
               await _persistir(almacen, fin);
               return ResultadoDescarga(
                 descargados: bytesDe(vigente),
-                error: ClaseErrorDescarga.sinEspacio,
+                error: claseTerminal,
                 detalle: crudo,
               );
             }
             // http / urlCaducada / etagCambiado /
-            // rangoInvalido / sinConexion: el motor
-            // produce el desenlace canónico (renueva,
-            // descarta, reintenta) — delegación.
+            // rangoInvalido: el motor produce el
+            // desenlace canónico (renueva, descarta,
+            // reintenta) — delegación.
             return null;
           default:
             return null;

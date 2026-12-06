@@ -192,14 +192,21 @@ void main() {
     });
 
     testWidgets(
-        'sin oferta conocida: «Estás al día» se pinta con '
-        'lo sabido y la línea dice que no se comprobó',
-        (tester) async {
+        'sin oferta conocida y sin comprobación respondida: '
+        'el héroe NO afirma «Estás al día» y la línea dice '
+        'que no se comprobó', (tester) async {
+      // 1.47 (G147-01): hasta la 1.46 este test fijaba lo
+      // contrario — el héroe pintaba «Estás al día» con lo
+      // sabido aunque la comprobación jamás respondiera.
+      // El alcance de la 1.47 manda un solo estado visual:
+      // sin veredicto respondido, el héroe dice «Sin
+      // comprobar todavía».
       await tester.pumpWidget(MaterialApp(
         home: ActualizarAppScreen(controlador: controlador(null)),
       ));
-      await esperarTexto(tester, 'Estás al día');
-      expect(find.text('Estás al día'), findsOneWidget);
+      await esperarTexto(tester, 'Sin comprobar todavía');
+      expect(find.text('Sin comprobar todavía'), findsOneWidget);
+      expect(find.text('Estás al día'), findsNothing);
       await esperarTexto(tester, 'No se pudo comprobar ahora');
       expect(
           find.textContaining('No se pudo comprobar ahora'),

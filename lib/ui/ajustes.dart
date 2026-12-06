@@ -2519,8 +2519,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   // propio. El chequeo legado contra GitHub
                   // se retiró: dictaba un veredicto paralelo
                   // que podía contradecir al canal real y
-                  // prometía «enlace directo», falso desde
-                  // la 1.43. La única puerta a actualizar es
+                  // prometía un enlace de descarga que ya
+                  // no existe, falso desde la 1.43. La
+                  // única puerta a actualizar es
                   // la fila «Actualización» de debajo. Con la
                   // retirada muere también el spinner eterno
                   // de esta fila (AJ-03, familia

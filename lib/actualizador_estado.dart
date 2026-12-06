@@ -464,6 +464,16 @@ class AlmacenActualizacion {
         bytes = estado.downloadedBytes;
       }
     } else if (await definitivo.exists()) {
+      // El promovido manda en cualquier fase: es la
+      // ventana de muerte A-03 (promover → morir antes
+      // de persistir la fase) — la reanudación adopta
+      // sus bytes y la verificación §5.6 decide antes
+      // de instalar nada. Una compuerta de fase aquí
+      // se probó en la 1.47 (G147-05) y se RETIRÓ: rompía
+      // ese rescate (A-03/r9) y obligaba a re-descargar
+      // el APK entero tras la muerte en la ventana. El
+      // rescate F-27 de la 1.47 vive en `refrescar()`
+      // del controlador, anclado en la huella.
       bytes = await definitivo.length();
     }
     if (bytes == estado.downloadedBytes) return estado;
@@ -506,6 +516,14 @@ class AlmacenActualizacion {
         bytes = estado.parcheDownloadedBytes;
       }
     } else if (await parcheCompleto.exists()) {
+      // Como en la vía completa: el parche promovido
+      // manda en cualquier fase (ventana de muerte
+      // A-03: la reanudación lo verifica contra la
+      // oferta y llega a `parcheListo` sin borrarlo).
+      // La compuerta de fase probada en la 1.47 se
+      // retiró por romper ese rescate; el rescate
+      // F-27 anclado en la huella persistida vive en
+      // `refrescar()` del controlador.
       bytes = await parcheCompleto.length();
     }
     if (bytes == estado.parcheDownloadedBytes) return estado;

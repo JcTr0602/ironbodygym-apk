@@ -135,10 +135,15 @@ void main() {
       controlador: controlador(null),
       veredicto: _veredicto,
     )));
+    // 1.47 (G147-01): sin una comprobación respondida
+    // en la sesión, el héroe ya no afirma «Estás al
+    // día» (era la otra cara de ACT-G146-BUSCANDO):
+    // dice «Sin comprobar todavía». El respaldo real
+    // de esta pantalla no cambia.
     for (var i = 0;
         i < 20 &&
             find
-                .textContaining('Estás al día')
+                .textContaining('Sin comprobar todavía')
                 .evaluate()
                 .isEmpty;
         i++) {
@@ -146,8 +151,9 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 250)));
       await tester.pump();
     }
-    expect(find.textContaining('Estás al día'),
+    expect(find.textContaining('Sin comprobar todavía'),
         findsOneWidget);
+    expect(find.textContaining('Estás al día'), findsNothing);
     expect(find.textContaining('la descarga completa en esta misma pantalla'), findsOneWidget);
     expect(find.textContaining('ZIP'), findsNothing);
     expect(find.textContaining('WhatsApp'), findsNothing);

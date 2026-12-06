@@ -24,10 +24,8 @@
 // abandonar en cualquier momento; la actualización se
 // ofrece, no se impone.
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../actualizacion_app.dart';
@@ -37,11 +35,13 @@ import '../actualizador_estado.dart';
 import '../actualizador_fuente.dart';
 import '../actualizador_telemetria.dart';
 import '../estimador_descarga.dart';
+import '../foto_progreso.dart';
 import '../version_app.dart';
 import '../version_aviso.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'tarjeta_descarga_heroe.dart';
 
 /// La sesión de actualización vigente según el gestor
 /// ÚNICO por proceso (N-02): descubre la oferta por la
@@ -100,10 +100,31 @@ class ActualizarAppScreen extends StatefulWidget {
   final ActualizadorControlador controlador;
   final VeredictoVersionGestion? veredicto;
 
+  /// Puertos de la comprobación viva (1.47 · G147-01):
+  /// en producción son el descubrimiento por la RPC
+  /// del manifiesto y la alimentación del gestor de
+  /// sesión; los tests inyectan dobles para colgar o
+  /// romper cada etapa y probar que la pantalla
+  /// siempre sale del «Buscando…».
+  final Future<({OfertaActualizacion? oferta, bool respondio})>
+      Function()? descubrirOferta;
+  final Future<void> Function(OfertaActualizacion? oferta)?
+      alimentarSesion;
+
+  /// Tope de cada etapa POSTERIOR al descubrimiento
+  /// (alimentar la sesión y refrescar): la etapa RPC ya
+  /// trae su timeout de 30 s en la fuente; estos
+  /// canales (raíz de archivos, id de instalación,
+  /// puente nativo del controlador) no traían ninguno.
+  final Duration topeTrasDescubrimiento;
+
   const ActualizarAppScreen({
     super.key,
     required this.controlador,
     this.veredicto,
+    this.descubrirOferta,
+    this.alimentarSesion,
+    this.topeTrasDescubrimiento = const Duration(seconds: 20),
   });
 
   @override
@@ -173,8 +194,8 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// de bytes visto por el sondeo, para la línea de
   /// estancamiento a los 5 s. El timeout de inactividad
   /// del motor (45 s) no se toca.
-  int _ultimosBytesVistos = -1;
-  DateTime? _ultimoAvanceEn;
+  // (1.47: el rastreo del avance vive ahora en el
+  // estimador — foto única de progreso.)
 
   /// DELTA (N-13): la vía ligera según el predicado
   /// único, evaluado contra disco y puente al abrir (y
@@ -218,23 +239,50 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       _comprobando = true;
       _falloComprobacion = false;
     });
-    final d = await FuenteActualizacionRemota().descubrir();
-    if (!mounted) return;
-    if (!d.respondio) {
-      setState(() {
-        _comprobando = false;
-        _falloComprobacion = true;
-      });
-      return;
+    // 1.47 (G147-01 · ACT-G146-BUSCANDO): hasta la 1.46
+    // esta comprobación no llevaba try/finally ni topes
+    // tras el descubrimiento: si alimentar la sesión o
+    // el refresco LANZABAN o un canal nativo se colgaba
+    // sin responder, `_comprobando` quedaba en true
+    // para siempre — la pantalla se quedaba en
+    // «Buscando…» con el botón deshabilitado y sin
+    // Reintentar: sin salida. Ahora TODA salida (éxito,
+    // no-respuesta, excepción o timeout de etapa) pasa
+    // por el finally, que apaga el «buscando» y, si la
+    // comprobación no se completó, pinta el fallo con
+    // su Reintentar. El timeout no cancela el trabajo
+    // de fondo: si la etapa tardía aterriza después, su
+    // propio refresco reconcilia la pantalla.
+    var completa = false;
+    try {
+      final descubrir = widget.descubrirOferta ??
+          () => FuenteActualizacionRemota().descubrir();
+      final d = await descubrir();
+      if (!mounted) return;
+      if (!d.respondio) return;
+      final alimentar = widget.alimentarSesion ??
+          (oferta) async {
+            await GestorSesionActualizacion.instancia
+                .obtener(oferta: oferta);
+          };
+      await alimentar(d.oferta)
+          .timeout(widget.topeTrasDescubrimiento);
+      await _refrescar().timeout(widget.topeTrasDescubrimiento);
+      completa = true;
+    } catch (_) {
+      completa = false;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _comprobando = false;
+          if (completa) {
+            _ultimaComprobacion = DateTime.now();
+          } else {
+            _falloComprobacion = true;
+          }
+        });
+      }
     }
-    await GestorSesionActualizacion.instancia
-        .obtener(oferta: d.oferta);
-    await _refrescar();
-    if (!mounted) return;
-    setState(() {
-      _comprobando = false;
-      _ultimaComprobacion = DateTime.now();
-    });
   }
 
   void _evaluarLigera() {
@@ -260,8 +308,10 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
 
   /// Alimenta el estimador con la foto persistida: la
   /// clave (release + vía) reinicia la ventana cuando la
-  /// descarga que se mide ya no es la misma; el avance
-  /// de bytes alimenta la línea de estancamiento.
+  /// descarga que se mide ya no es la misma. El avance
+  /// de bytes lo rastrea el propio estimador (1.47:
+  /// foto única de progreso — el estancamiento se lee
+  /// de él, no de un rastreo paralelo de la pantalla).
   void _alimentarEstimador(EstadoDescarga? estado) {
     if (estado == null || estado.fase != FaseDescarga.descargando) {
       return;
@@ -270,18 +320,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     if (_claveEstimador != clave) {
       _claveEstimador = clave;
       _estimador.reiniciar();
-      _ultimosBytesVistos = -1;
-      _ultimoAvanceEn = null;
     }
     final esParche = estado.via == ViaDescarga.parche;
     final bytes = esParche
         ? estado.parcheDownloadedBytes
         : estado.downloadedBytes;
     _estimador.registrar(DateTime.now(), bytes);
-    if (bytes != _ultimosBytesVistos) {
-      _ultimosBytesVistos = bytes;
-      _ultimoAvanceEn = DateTime.now();
-    }
   }
 
   Future<void> _refrescar() async {
@@ -557,7 +601,18 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             // comprobación de fondo — en curso o fallida,
             // siempre dicha; jamás un silencio que se
             // lea como «comprobado».
-            if (!_cargando && (_comprobando || _falloComprobacion)) ...[
+            // 1.47 (G147-01): mientras comprueba SIN
+            // veredicto previo y sin oferta, el héroe de
+            // _sinOferta ya dice «Buscando
+            // actualizaciones…» — la línea no duplica el
+            // estado (un solo estado visual); la línea
+            // queda para el fallo (con su Reintentar) y
+            // para la vista con oferta.
+            if (!_cargando &&
+                (_falloComprobacion ||
+                    (_comprobando &&
+                        (_oferta != null ||
+                            _ultimaComprobacion != null)))) ...[
               const SizedBox(height: AppEspacio.lg),
               _lineaComprobacion(),
             ],
@@ -618,12 +673,34 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         // dice «Estás al día» con la versión instalada,
         // la última comprobación y el botón de buscar —
         // hasta la 1.43 era un texto sin datos ni acción.
+        // 1.47 (G147-01): el héroe SOLO afirma «Estás al
+        // día» con una comprobación respondida en esta
+        // sesión; mientras comprueba dice «Buscando
+        // actualizaciones…» y si la comprobación falló
+        // sin veredicto previo dice «Sin comprobar
+        // todavía» — nunca dos estados contradictorios
+        // a la vez (el «al día» junto al «comprobando»
+        // era la otra cara de ACT-G146-BUSCANDO).
         Row(children: [
-          Icon(Icons.verified_rounded,
-              color: AppColores.textoSecundario(context)),
+          if (_comprobando && comprobacion == null)
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            Icon(
+                comprobacion == null
+                    ? Icons.update_rounded
+                    : Icons.verified_rounded,
+                color: AppColores.textoSecundario(context)),
           const SizedBox(width: AppEspacio.sm),
           Text(
-            'Estás al día',
+            comprobacion != null
+                ? 'Estás al día'
+                : _comprobando
+                    ? 'Buscando actualizaciones…'
+                    : 'Sin comprobar todavía',
             style: AppTexto.subtitulo
                 .copyWith(color: AppColores.texto(context)),
           ),
@@ -671,35 +748,140 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     );
   }
 
-  /// La línea de velocidad/ETA (§B/FLU-4): cifra solo
-  /// cuando el estimador tiene base (lapso mínimo 2 s);
-  /// si la velocidad es cero o no hay avance desde hace
-  /// 5 s (RF-07, solo presentación), lo dice en llano
-  /// en vez de callar.
-  Widget _lineaVelocidad(int restantes) {
-    final avance = _ultimoAvanceEn;
-    final estancada = avance != null &&
-        DateTime.now().difference(avance) >=
-            const Duration(seconds: 5);
-    final v = _estimador.bytesPorSegundo();
-    if (v == null && !estancada) return const SizedBox.shrink();
-    if (estancada || v == null || v <= 0) {
-      return Padding(
-        padding: const EdgeInsets.only(top: AppEspacio.xs),
-        child: Text('Esperando respuesta de la red…',
-            style: AppTexto.cuerpo.copyWith(
-                color: AppColores.textoSecundario(context))),
-      );
+  /// 1.47 (G147-02): la velocidad como VALOR de la fila
+  /// de datos del héroe, leída de la FOTO de progreso
+  /// (única fuente de la pintura): cifra solo si la
+  /// foto trae velocidad viva; con la red estancada la
+  /// foto la anula y aquí sale «—» (la línea de
+  /// estancamiento lo dice en llano, como mandaba
+  /// RF-07).
+  String _textoVelocidad(FotoProgresoActualizacion? foto) {
+    final v = foto?.bytesPorSegundo;
+    if (v == null || v <= 0) return '—';
+    return '~${textoTamanoActualizacion(v.round())}/s';
+  }
+
+  /// El tiempo que queda como VALOR de la fila de
+  /// datos: la ETA de la foto o «—» sin base.
+  String _textoQueda(FotoProgresoActualizacion? foto) {
+    final eta = foto?.eta;
+    return eta == null ? '—' : textoQuedan(eta);
+  }
+
+  /// El valor «bajado de total» de la fila de datos,
+  /// con la regla «sin 100 % falso» de la instrucción
+  /// del anillo (Fase 3.3): si el redondeo a un decimal
+  /// hace que lo bajado se LEA igual que el total sin
+  /// serlo, lo bajado se pinta con dos decimales —
+  /// la fila y el anillo salen de los mismos números
+  /// y no pueden prometer el fin antes de tiempo.
+  String _textoBajadosDe(int bajados, int total) {
+    final deTotal = textoTamanoActualizacion(total);
+    var deBajados = textoTamanoActualizacion(bajados);
+    if (bajados < total && deBajados == deTotal) {
+      deBajados = _textoTamanoFino(bajados);
     }
-    final eta = _estimador.etaPara(restantes);
-    return Padding(
-      padding: const EdgeInsets.only(top: AppEspacio.xs),
-      child: Text(
-        '~${textoTamanoActualizacion(v.round())}/s'
-        '${eta == null ? '' : ' · ${textoQuedan(eta)}'}',
-        style: AppTexto.cuerpo.copyWith(
-            color: AppColores.textoSecundario(context)),
+    return '$deBajados de $deTotal';
+  }
+
+  /// El mismo formato de la casa con dos decimales,
+  /// solo para desempatar la colisión de redondeo.
+  String _textoTamanoFino(int bytes) {
+    if (bytes < 1000) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1000).toStringAsFixed(2).replaceAll('.', ',')} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2).replaceAll('.', ',')} MB';
+  }
+
+  /// El menta de la casa según el brillo: esmeralda en
+  /// oscuro, verde bosque en Modo Sol.
+  Color _menta(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? AppColores.esmeralda
+          : AppColores.verdeBosque;
+
+  /// El texto que se lee SOBRE el menta lleno (el botón
+  /// Pausar protagonista de la variante A).
+  Color _sobreMenta(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF06231B)
+          : Colors.white;
+
+  static String _versionCorta(String? v) {
+    if (v == null || v.trim().isEmpty) return '…';
+    final mas = v.indexOf('+');
+    return mas >= 0 ? v.substring(0, mas) : v;
+  }
+
+  /// 1.47 (G147-02 · variante A «el anillo»): la ruta
+  /// del salto que encabeza la tarjeta héroe, con el
+  /// ahorro SOLO si la vía en curso es el parche y el
+  /// parche es de verdad más ligero (instrucción del
+  /// anillo, Fase 3.4): tras una caída a la completa
+  /// la vía ya no es parche y el ahorro no se promete.
+  String _rutaSalto({required bool mostrarAhorro}) {
+    final oferta = _oferta!;
+    final ahorro = mostrarAhorro &&
+            oferta.parche != null &&
+            oferta.tamanoBytes > oferta.parche!.tamanoBytes
+        ? ' · Te ahorras ${textoTamanoActualizacion(oferta.tamanoBytes - oferta.parche!.tamanoBytes)}'
+        : '';
+    return 'Gestión ${_versionCorta(_versionInstalada)} → '
+        '${_versionCorta(oferta.version)}$ahorro';
+  }
+
+  /// La paleta de la casa inyectada en el módulo
+  /// portable del anillo (§6): la superficie teñida de
+  /// menta sobre el fondo de tarjeta, el menta como
+  /// anillo y ruta, y los textos de la casa.
+  TemaTarjetaDescarga _temaHeroe() {
+    final menta = _menta(context);
+    final fondoTarjeta = Theme.of(context).cardTheme.color ??
+        Theme.of(context).colorScheme.surface;
+    return TemaTarjetaDescarga(
+      superficie: Color.alphaBlend(
+          menta.withValues(alpha: 0.10), fondoTarjeta),
+      anillo: menta,
+      texto: AppColores.texto(context),
+      textoSecundario: AppColores.textoSecundario(context),
+      ruta: menta,
+    );
+  }
+
+  /// El héroe de progreso: el módulo portable
+  /// [TarjetaDescargaHeroe] alimentado por la FOTO
+  /// única de progreso — el anillo, la fila de datos y
+  /// la línea de estancamiento salen de la misma foto
+  /// y no pueden contradecirse. Las opciones viven
+  /// FUERA (las añade cada fase).
+  Widget _heroeDesdeFoto({
+    required FotoProgresoActualizacion? foto,
+    required String titular,
+    required String pieAnillo,
+    required List<(String, String)> datos,
+    String? lineaEstado,
+    int? porcentajeEntero,
+    bool porcentajeExplicito = false,
+    bool mostrarAhorro = false,
+    bool atenuado = false,
+  }) {
+    return TarjetaDescargaHeroe(
+      datos: DatosTarjetaDescarga(
+        titular: titular,
+        ruta: _rutaSalto(mostrarAhorro: mostrarAhorro),
+        // La fase de aplicación pasa su % explícito
+        // (que puede ser null = indeterminado); el
+        // resto de fases lee el de la foto.
+        porcentajeEntero: porcentajeExplicito
+            ? porcentajeEntero
+            : foto?.porcentajeEntero,
+        pieAnillo: pieAnillo,
+        datos: datos,
+        lineaEstado: lineaEstado,
+        atenuado: atenuado,
       ),
+      tema: _temaHeroe(),
     );
   }
 
@@ -709,6 +891,19 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     final fase = estado?.fase ?? FaseDescarga.ofrecida;
     final descargados = estado?.downloadedBytes ?? 0;
     final total = oferta.tamanoBytes;
+    // 1.47 (G147-02 · foto única de progreso): la foto
+    // de ESTE estado — el anillo, la fila de datos y la
+    // línea de estancamiento de las fases con progreso
+    // salen de ella, calculada sobre la misma
+    // instancia que alimenta el estimador.
+    final foto = estado == null
+        ? null
+        : FotoProgresoActualizacion.desde(
+            estado: estado,
+            estimador: _estimador,
+            ahora: DateTime.now(),
+            progresoAplicacion: _c.progresoAplicacionEnCurso,
+          );
     final hijos = <Widget>[
       Text(
         'Versión ${oferta.version ?? oferta.versionCode} disponible',
@@ -736,27 +931,11 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
               .copyWith(color: AppColores.textoSecundario(context)),
         ),
       const SizedBox(height: AppEspacio.lg),
-      // 1.44 (§D): las novedades de ESTA versión, ANTES
-      // de descargar, desde el campo `notes` que el
-      // servidor publica con la release — la misma
-      // fuente que alimentará el «Qué hay de nuevo»
-      // tras actualizar. Hasta la 1.43 la pantalla las
-      // excluía por diseño y el tamaño era lo único que
-      // se sabía de la versión antes de bajarla.
-      if ((oferta.notes ?? '').trim().isNotEmpty) ...[
-        Text(
-          'Novedades de esta versión',
-          style: AppTexto.subtitulo
-              .copyWith(color: AppColores.texto(context)),
-        ),
-        const SizedBox(height: AppEspacio.sm),
-        Text(
-          oferta.notes!.trim(),
-          style: AppTexto.cuerpo
-              .copyWith(color: AppColores.textoSecundario(context)),
-        ),
-        const SizedBox(height: AppEspacio.lg),
-      ],
+      // 1.47 (G147-02): las novedades bajan a su propia
+      // tarjeta BAJO el estado (las añade el cierre de
+      // _conOferta, tras el switch de fases) — en la
+      // variante A el héroe manda y las novedades no
+      // compiten con él en la cabecera.
     ];
 
     // P3 (corrección del actualizador): mientras se
@@ -854,10 +1033,32 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           // de SU vía — con la ligera pausada, hasta la
           // 1.43 se pintaban los de la completa (0 de
           // 107 MB con el parche a medias en disco).
-          if (fase == FaseDescarga.pausada)
-            Text('Descarga en pausa: '
-                '${textoTamanoActualizacion(estado?.via == ViaDescarga.parche ? (estado?.parcheDownloadedBytes ?? 0) : descargados)} de '
-                '${textoTamanoActualizacion(estado?.via == ViaDescarga.parche ? (estado?.parcheSizeBytes ?? oferta.parche?.tamanoBytes ?? 0) : total)}.'),
+          // 1.47 (G147-02 · variante A): la pausa entra
+          // en la tarjeta héroe — el anillo amanece FIJO
+          // en el % persistido (sin barrer desde 0),
+          // atenuado, con velocidad y ETA en «—» (sin
+          // muestras vivas no se inventan cifras).
+          if (fase == FaseDescarga.pausada) ...[
+            // La foto trae los contadores DE LA VÍA
+            // (H-21): con la ligera pausada, el anillo
+            // amanece fijo en su % persistido.
+            _heroeDesdeFoto(
+              foto: foto,
+              titular: 'Descarga en pausa',
+              pieAnillo: 'en pausa',
+              atenuado: true,
+              mostrarAhorro: estado?.via == ViaDescarga.parche,
+              datos: [
+                (
+                  'Descargado',
+                  _textoBajadosDe(foto?.bajados ?? 0, foto?.total ?? 0)
+                ),
+                ('Velocidad', '—'),
+                ('Queda', '—'),
+              ],
+            ),
+            const SizedBox(height: AppEspacio.md),
+          ],
           if (estado?.ultimoError == MarcaCaida.wifi)
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -921,54 +1122,49 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         final totalVia = esParche
             ? (estado?.parcheSizeBytes ?? oferta.parche?.tamanoBytes ?? 0)
             : total;
+        // 1.47 (G147-02 · variante A «el anillo», elegida
+        // por Jc el 2026-12-05): la descarga deja la
+        // columna plana — tarjeta héroe teñida de menta
+        // con el titular de fase, la ruta del salto y el
+        // ahorro; el ANILLO grande con la cifra dentro
+        // como único protagonista; la fila de datos con
+        // etiquetas bajo una regla; y las opciones FUERA
+        // de la tarjeta, a ancho completo (Pausar lleno
+        // en menta, Cancelar en contorno). La cifra del
+        // anillo es el % REAL de la vía: muere la escala
+        // mezclada de FLU-2 (la ligera se leía como
+        // 80 %), que era parte de la cazada de Jc.
+        // A-08 sigue: con la cancelación pedida, el
+        // titular lo dice («Cancelando…»).
         hijos.addAll([
-          // P3: la etapa en palabras en AMBAS vías (la
-          // completa tampoco quedaba muda de texto).
-          // A-08: con la cancelación pedida, la etapa lo
-          // dice («Cancelando…») aunque el motor tarde
-          // en honrarla con la red muda.
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-            child: Text(
-                _cancelando
-                    ? 'Cancelando…'
-                    : esParche
-                        ? 'Descargando la actualización ligera…'
-                        : 'Descargando la actualización…',
-                style: AppTexto.cuerpo.copyWith(
-                    color: AppColores.textoSecundario(context))),
+          _heroeDesdeFoto(
+            foto: foto,
+            titular: _cancelando
+                ? 'Cancelando…'
+                : esParche
+                    ? 'Descargando el parche'
+                    : 'Descargando la actualización',
+            pieAnillo: 'descargado',
+            mostrarAhorro: esParche,
+            datos: [
+              (
+                'Descargado',
+                _textoBajadosDe(foto?.bajados ?? bajados,
+                    foto?.total ?? totalVia)
+              ),
+              ('Velocidad', _textoVelocidad(foto)),
+              ('Queda', _textoQueda(foto)),
+            ],
+            lineaEstado: foto?.redEstancada == true
+                ? 'Esperando respuesta de la red…'
+                : null,
           ),
-          // 1.45 · FLU-2 (RF-01) + FLU-3: UNA sola
-          // escala para todo el viaje — la ligera
-          // ocupa 0-80 % (la preparación cierra el
-          // 80-100) y la completa 0-96 % (la
-          // comprobación cierra el 96-100) — pintada
-          // por la barra fluida, que interpola SOLO
-          // hacia el último valor real persistido.
-          Builder(builder: (_) {
-            final real = totalVia > 0 ? bajados / totalVia : 0.0;
-            final escala = esParche ? real * 0.8 : real * 0.96;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${(escala * 100).floor()} %',
-                  style: AppTexto.subtitulo.copyWith(
-                    color: AppColores.texto(context),
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(height: AppEspacio.sm),
-                _BarraFluida(fraccion: escala),
-              ],
-            );
-          }),
-          const SizedBox(height: AppEspacio.sm),
-          Text('${textoTamanoActualizacion(bajados)} de '
-              '${textoTamanoActualizacion(totalVia)}'),
-          _lineaVelocidad(totalVia - bajados),
           const SizedBox(height: AppEspacio.md),
-          OutlinedButton.icon(
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: _menta(context),
+              foregroundColor: _sobreMenta(context),
+            ),
             onPressed: () => _c.pausar(),
             icon: const Icon(Icons.pause_rounded),
             label: const Text('Pausar'),
@@ -1010,25 +1206,28 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         ]);
       case FaseDescarga.aplicando:
         final progreso = _c.progresoAplicacionEnCurso;
+        // 1.47 (G147-02): la preparación comparte el
+        // héroe de la variante A — el anillo mide ESTA
+        // fase (la preparación, 0-100 de sí misma), sin
+        // tramos de una escala mezclada. Sin cifra del
+        // nativo aún, el anillo gira indeterminado.
         hijos.addAll([
-          // 1.45 · FLU-2 (RF-01): en la vía ligera la
-          // preparación ocupa el tramo 80-100 de la
-          // misma escala; la barra no vuelve a cero.
-          if (estado?.via == ViaDescarga.parche)
-            _BarraFluida(
-                fraccion: 0.8 + 0.2 * (progreso ?? 0))
-          else
-            LinearProgressIndicator(value: progreso),
-          const SizedBox(height: AppEspacio.sm),
-          Text(progreso == null
-              ? 'Preparando la actualización…'
-              : 'Preparando la actualización… '
-                  '${(progreso * 100).round()} %'),
-          const SizedBox(height: AppEspacio.sm),
-          Text(
-            'Todo pasa dentro del teléfono: no consume datos.',
-            style: AppTexto.cuerpo
-                .copyWith(color: AppColores.textoSecundario(context)),
+          _heroeDesdeFoto(
+            foto: foto,
+            titular: 'Preparando la actualización',
+            // El % de ESTA fase es el del aplicador, no
+            // el de la descarga (explícito: null aquí
+            // significa indeterminado, no «el de la
+            // foto»).
+            porcentajeEntero: progreso == null
+                ? null
+                : (progreso * 100).round().clamp(0, 100),
+            porcentajeExplicito: true,
+            pieAnillo: 'preparado',
+            mostrarAhorro: estado?.via == ViaDescarga.parche,
+            datos: const [],
+            lineaEstado:
+                'Todo pasa dentro del teléfono: no consume datos.',
           ),
           const SizedBox(height: AppEspacio.md),
           OutlinedButton.icon(
@@ -1039,13 +1238,9 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         ]);
       case FaseDescarga.verificando:
         hijos.addAll([
-          // 1.45 · FLU-2 (RF-01): la comprobación de la
-          // vía completa sostiene el 96 % de la escala
-          // (el 100 llega con la fase `lista`).
-          if (estado?.via != ViaDescarga.parche) ...[
-            const _BarraFluida(fraccion: 0.96),
-            const SizedBox(height: AppEspacio.sm),
-          ],
+          // 1.47 (G147-02): fuera la barra al 96 % de la
+          // escala mezclada de FLU-2 — la fase se dice
+          // con su fila de siempre (indicador + texto).
           const Row(children: [
             CircularProgressIndicator(),
             SizedBox(width: AppEspacio.md),
@@ -1110,6 +1305,37 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                 .copyWith(color: AppColores.textoSecundario(context)),
           ),
         );
+    }
+
+    // 1.44 (§D) + 1.47 (G147-02): las novedades de ESTA
+    // versión, desde el campo `notes` que el servidor
+    // publica con la release — la misma fuente que
+    // alimentará el «Qué hay de nuevo» tras actualizar
+    // — en su PROPIA tarjeta bajo el estado, como manda
+    // la variante A (hasta la 1.46 iban como texto
+    // plano en la cabecera, compitiendo con la fase).
+    if ((oferta.notes ?? '').trim().isNotEmpty) {
+      hijos.addAll([
+        const SizedBox(height: AppEspacio.lg),
+        Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Novedades de esta versión',
+                style: AppTexto.subtitulo
+                    .copyWith(color: AppColores.texto(context)),
+              ),
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                oferta.notes!.trim(),
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
+          ),
+        ),
+      ]);
     }
 
     hijos.addAll([
@@ -1235,84 +1461,6 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       'la descarga completa en esta misma pantalla.',
       style: AppTexto.metadato
           .copyWith(color: AppColores.textoSecundario(context)),
-    );
-  }
-}
-
-/// 1.45 · FLU-3 (porte del contrato de la canónica): la
-/// barra fluida del viaje de actualización. Un Ticker
-/// interpola la fracción pintada hacia la última
-/// fracción REAL persistida con constante de tiempo
-/// τ = 0,22 s — jamás más allá del valor real (RF-07:
-/// no se inventa avance) —, nunca retrocede dentro de
-/// la misma sesión de pantalla, arranca en el valor
-/// actual (sin barrido desde cero) y el Ticker se
-/// detiene al converger.
-class _BarraFluida extends StatefulWidget {
-  final double fraccion;
-  const _BarraFluida({required this.fraccion});
-
-  @override
-  State<_BarraFluida> createState() => _BarraFluidaState();
-}
-
-class _BarraFluidaState extends State<_BarraFluida>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker;
-  double _mostrada = 0;
-  Duration _ultimoTick = Duration.zero;
-
-  @override
-  void initState() {
-    super.initState();
-    _mostrada = widget.fraccion.clamp(0.0, 1.0);
-    _ticker = createTicker(_alTick)..start();
-  }
-
-  void _alTick(Duration t) {
-    final dt = _ultimoTick == Duration.zero
-        ? 0.0
-        : (t - _ultimoTick).inMicroseconds / 1e6;
-    _ultimoTick = t;
-    final objetivo = widget.fraccion.clamp(0.0, 1.0);
-    if (objetivo <= _mostrada) {
-      // Monotonicidad: nunca retrocede; si el objetivo
-      // ya se alcanzó, el Ticker descansa.
-      if (objetivo == _mostrada) _ticker.stop();
-      return;
-    }
-    if (!_ticker.isActive) _ticker.start();
-    // Acercamiento exponencial con τ = 0,22 s.
-    final k = dt <= 0 ? 0.0 : 1 - math.exp(-dt / 0.22);
-    var nueva = _mostrada + (objetivo - _mostrada) * k;
-    if (objetivo - nueva < 0.001) nueva = objetivo;
-    if (nueva != _mostrada) {
-      setState(() => _mostrada = nueva);
-    }
-    if (nueva >= objetivo) _ticker.stop();
-  }
-
-  @override
-  void didUpdateWidget(_BarraFluida vieja) {
-    super.didUpdateWidget(vieja);
-    if (widget.fraccion > _mostrada && !_ticker.isActive) {
-      _ultimoTick = Duration.zero;
-      _ticker.start();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LinearProgressIndicator(
-      value: _mostrada,
-      minHeight: 8,
-      borderRadius: BorderRadius.circular(4),
     );
   }
 }
