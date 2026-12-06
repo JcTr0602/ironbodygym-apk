@@ -805,7 +805,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
   /// Pausar protagonista de la variante A).
   Color _sobreMenta(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xFF06231B)
+          ? AppColores.sobreEsmeralda
           : Colors.white;
 
   static String _versionCorta(String? v) {
@@ -846,6 +846,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       texto: AppColores.texto(context),
       textoSecundario: AppColores.textoSecundario(context),
       ruta: menta,
+      radioBorde: AppRadio.lg,
     );
   }
 

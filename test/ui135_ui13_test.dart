@@ -92,6 +92,12 @@ void main() {
       // reporte destacado de la bandeja, 350 ms con su
       // comentario UI-13 en el sitio.
       'lib/ui/reportes_plus.dart': 'milliseconds: 350',
+      // 1.47 (G147-02): el giro del anillo
+      // indeterminado de la pieza común §6, 1400 ms
+      // con su comentario UI-13 en el sitio — es
+      // constante de la pieza portable, igual en las
+      // cuatro apps, no un token de la casa.
+      'lib/ui/tarjeta_descarga_heroe.dart': 'milliseconds: 1400',
     };
     supervivientes.forEach((f, lit) {
       final src = leer(f);
@@ -115,6 +121,9 @@ void main() {
     // 1.45: el censo baja a 7 — F-09/F-11 tokenizaron
     // los dos pulsos del esqueleto (fuera los dos
     // literales de 1200 de skeleton.dart).
+    // 1.47: el censo sube a 8 con el superviviente
+    // documentado de la pieza común §6 (el giro del
+    // anillo, 1400 ms, en el mapa de arriba).
     var total = 0;
     for (final e in Directory('lib/ui').listSync()) {
       if (e is File && e.path.endsWith('.dart')) {
@@ -123,6 +132,6 @@ void main() {
             .length;
       }
     }
-    expect(total, 7);
+    expect(total, 8);
   });
 }

@@ -73,6 +73,7 @@ class TemaTarjetaDescarga {
     required this.texto,
     required this.textoSecundario,
     required this.ruta,
+    this.radioBorde = 16,
   });
 
   final Color superficie;
@@ -80,6 +81,12 @@ class TemaTarjetaDescarga {
   final Color texto;
   final Color textoSecundario;
   final Color ruta;
+
+  /// El radio de las esquinas de la tarjeta: lo
+  /// inyecta cada app con SU token de radio (en
+  /// Gestión, AppRadio.lg) para que el módulo no
+  /// lleve literales de la escala de ninguna casa.
+  final double radioBorde;
 }
 
 /// La tarjeta héroe de la variante A: titular de
@@ -104,7 +111,7 @@ class TarjetaDescargaHeroe extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: tema.superficie,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(tema.radioBorde),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -236,6 +243,10 @@ class _AnilloProgresoActualizacionState
     super.initState();
     _giro = AnimationController(
       vsync: this,
+      // UI-13: el período del giro indeterminado es
+      // constante DE LA PIEZA común §6 (el anillo gira
+      // igual en las cuatro apps; no es un token de
+      // movimiento de la casa anfitriona).
       duration: const Duration(milliseconds: 1400),
     );
     if (widget.porcentajeEntero == null) _giro.repeat();

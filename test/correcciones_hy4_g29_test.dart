@@ -155,10 +155,19 @@ void main() {
         find.widgetWithText(TextField, 'Buscar un ajuste…'),
         'bitácora');
     await _drenar(tester, vueltas: 6, ms: 60);
+    // 1.47 (G147-08): la bitácora ocupa UNA fila en
+    // Diagnóstico y sus acciones viven en la hoja que
+    // esa fila abre — la navegación gana ese toque; el
+    // diálogo de confirmación y el cauce son los de
+    // siempre.
+    final fila = find.text('Bitácora');
+    expect(fila, findsOneWidget);
+    await tester.ensureVisible(fila);
+    await _drenar(tester, vueltas: 4, ms: 60);
+    await tester.tap(fila);
+    await _drenar(tester, vueltas: 6, ms: 60);
     final opcion = find.text('Exportar y reiniciar bitácora');
     expect(opcion, findsOneWidget);
-    await tester.ensureVisible(opcion);
-    await _drenar(tester, vueltas: 4, ms: 60);
     await tester.tap(opcion);
     await _drenar(tester, vueltas: 6, ms: 60);
     expect(find.text('¿Exportar y reiniciar la bitácora?'),

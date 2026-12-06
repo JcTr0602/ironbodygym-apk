@@ -286,6 +286,13 @@ class AppColores {
   /// Éxito / Al día (tema oscuro).
   static const esmeralda = Color(0xFF10B981);
 
+  /// Texto que se lee SOBRE la esmeralda llena en
+  /// oscuro (1.47, G147-02: el botón Pausar
+  /// protagonista de Actualizaciones): verde casi
+  /// negro; en Modo Sol sobre el verde bosque va
+  /// blanco, sin token.
+  static const sobreEsmeralda = Color(0xFF06231B);
+
   /// Éxito / Al día (Modo Sol).
   static const verdeBosque = Color(0xFF047857);
 

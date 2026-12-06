@@ -16,6 +16,16 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.47.0', [
+    'La comprobación de actualizaciones ya no se queda en «Buscando…»: toda comprobación termina, y si falla lo dice en llano con su botón de reintentar; «Estás al día» solo sale cuando la comprobación respondió de verdad',
+    'Descargar una actualización se ve en un anillo grande con el avance dentro: el porcentaje, lo bajado, la velocidad y el tiempo que queda; si la red se queda muda, la pantalla lo dice —«Esperando red…»— en vez de congelar la última cifra',
+    'Pausar y Cancelar cortan la descarga en el acto: la app espera a que la bajada pare de verdad antes de seguir, y cancelar no deja restos que resuciten solos',
+    'Si la app se cierra a mitad de comprobar una descarga, al volver la recoge donde iba: verifica lo ya bajado contra su huella y lo da por listo sin tener que bajarlo otra vez',
+    'Cuando una descarga falla, el motivo se dice por su nombre —sin conexión, tiempo agotado, bajada vacía— en vez de disfrazarlo de una pausa',
+    'Ajustes queda ordenado: la actualización se comprueba desde un solo sitio, la pantalla de Actualizaciones; las novedades de tu versión están en una sola puerta y la bitácora ocupa una sola fila',
+    'La versión de la app sube al encabezado de la pantalla principal, junto a tu identidad, pequeña y discreta; al tocarla abre Actualizaciones',
+    'En Equipamiento desaparece el botón que salía duplicado',
+  ]),
   Novedad('1.46.0', [
     'Los planes hechos con «Realizar con IA» ya traen sus cifras —calorías, proteína, carbohidratos y grasas— como datos: al abrir el borrador en el editor vienen puestas, y lo que tecleas es lo que se guarda; si dejas una cifra en blanco, queda en blanco de verdad',
     'El objetivo del plan se ve y se edita también al abrir el plan de un cliente, y se guarda con el plan; en los ajustes pedidos desde la app manda el objetivo de la solicitud, con su nota a la vista',
