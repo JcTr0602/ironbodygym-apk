@@ -16,6 +16,17 @@ class Novedad {
 }
 
 const novedades = [
+  Novedad('1.46.0', [
+    'Los planes hechos con «Realizar con IA» ya traen sus cifras —calorías, proteína, carbohidratos y grasas— como datos: al abrir el borrador en el editor vienen puestas, y lo que tecleas es lo que se guarda; si dejas una cifra en blanco, queda en blanco de verdad',
+    'El objetivo del plan se ve y se edita también al abrir el plan de un cliente, y se guarda con el plan; en los ajustes pedidos desde la app manda el objetivo de la solicitud, con su nota a la vista',
+    'Si al aprobar un plan algo falla en el cierre, el editor ya no se cierra en silencio: enseña la banda de «cierre pendiente» con el botón «Reintentar cierre» para repetir solo ese paso',
+    'Un plan descartado vuelve a ofrecer «Realizar con IA» en la bandeja «Planes pedidos»: encargarlo de nuevo es un toque, sin rodeos',
+    'El editor de planes espera a leer el borrador completo antes de dejarte tocar nada, y si la lectura falla lo dice con su botón de reintento: ya no se abre a medias',
+    'Cuando el aviso de «plan listo» falla, la bandeja lo enseña con el botón «Reenviar aviso»',
+    'Los botones de los planes con IA solo salen a quien tiene el permiso de nutrición, y los errores dicen su motivo en llano —permiso, ya es cliente, solicitud ya atendida— en vez de disfrazarse de fallo de conexión',
+    'El editor de planes estrena «Vista del cliente»: el ojo de la barra enseña el plan tal como lo verá la persona en su app, con los cambios aún sin guardar',
+    'Al pie de la pantalla principal va la versión de la app en discreto; al tocarla abre Actualizaciones',
+  ]),
   Novedad('1.45.0', [
     'La bandeja de avisos de WhatsApp se lee de un vistazo: franja con el resumen del día, la sección «Falló hoy» con botón para reintentar cada envío, los conteos por grupo y cada fila marcada cuando la envió el sistema',
     'Las acciones rápidas de la ficha vienen agrupadas en tarjetas con su explicación a la vista —Dinero, Comunicación, Su cuenta y su plan—: Cobrar manda, con el estado de la mensualidad, y hay una fila nueva, «Ver ficha y plan», que abre la ficha completa sin salir de la hoja',

@@ -34,7 +34,7 @@ import 'actualizar_app_screen.dart' show abrirActualizarApp;
 import 'diseno.dart';
 
 /// El texto de la pieza: `v` + la versión SIN el
-/// número de build (`1.46.0+108` → `v1.46.0`, el
+/// número de build (p. ej. `2.0.0+200` → `v2.0.0`, el
 /// formato de la especificación común). Cadena vacía
 /// si aún no hay lectura: la pieza no pinta nada.
 String textoVersionVisible(String versionInstalada) {
