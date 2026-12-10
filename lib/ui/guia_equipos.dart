@@ -445,6 +445,9 @@ class _DialogoNombreEquipo extends StatefulWidget {
 
 class _DialogoNombreEquipoState extends State<_DialogoNombreEquipo> {
   late final TextEditingController _ctrl;
+  // F2C-10 (1.48): el error de validación vive en el
+  // propio diálogo, no en un snack tras cerrarlo.
+  String? _error;
 
   @override
   void initState() {
@@ -464,6 +467,7 @@ class _DialogoNombreEquipoState extends State<_DialogoNombreEquipo> {
       controller: _ctrl,
       decoration: InputDecoration(
         labelText: widget.etiqueta,
+        errorText: _error,
         border: const OutlineInputBorder(),
       ),
     );
@@ -489,7 +493,15 @@ class _DialogoNombreEquipoState extends State<_DialogoNombreEquipo> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
         FilledButton(
-            onPressed: () => Navigator.pop(context, _ctrl.text),
+            onPressed: () {
+              // F2C-10 (1.48): validar ANTES de cerrar.
+              if (_ctrl.text.trim().isEmpty) {
+                setState(() =>
+                    _error = 'Escribe un nombre para el equipo.');
+                return;
+              }
+              Navigator.pop(context, _ctrl.text);
+            },
             child: Text(widget.botonOk)),
       ],
     );
