@@ -27,6 +27,7 @@ import '../perfil.dart';
 import '../permisos_entrenador.dart';
 import '../cierre_automatico.dart';
 import '../conciliacion.dart';
+import '../diagnostico_espejo.dart';
 import 'diagnostico_espejo_card.dart';
 import 'dialogo_pin.dart';
 import 'skeleton.dart';
@@ -161,7 +162,7 @@ class SenalAtencion {
     final partes = <String>[];
     final p = _sano(reportesPlus);
     if (p > 0) {
-      partes.add(p == 1 ? '1 reporte Plus' : '$p reportes Plus');
+      partes.add(p == 1 ? '1 reporte App Plus' : '$p reportes App Plus');
     }
     return partes.join(' · ');
   }
@@ -204,12 +205,12 @@ const bloquesEstacionDiaria =
   (
     id: 'bandeja',
     titulo: 'Bandeja de WhatsApp',
-    ayuda: 'La fila de avisos del día en Atención hoy (solo dueño)',
+    ayuda: 'La fila de avisos del día en «Te espera» (solo dueño)',
   ),
   (
     id: 'alertas',
     titulo: 'Tira de alertas',
-    ayuda: 'Los avisos urgentes bajo Por Decidir',
+    ayuda: 'Los avisos urgentes dentro de «Te espera», bajo Por Decidir',
   ),
 ];
 
@@ -314,6 +315,12 @@ class _HomeScreenState extends State<HomeScreen>
     with WidgetsBindingObserver {
   // 1.25 Panel 19: bloques visibles de la estación diaria.
   Set<String> _bloquesHoy = bloquesVisiblesEstacion(null);
+
+  /// 1.48 (F3H-08): la preferencia de estación ya se leyó.
+  /// Hasta entonces el Mostrador pinta el esqueleto: la
+  /// estación no se monta «con todo visible» para luego
+  /// reconfigurarse ante los ojos.
+  bool _estacionLeida = false;
   int _vencen = 0;
   int _atras = 0;
   // H2 (estéticas 1.19): atrasados de más de 30 días, separados
@@ -373,6 +380,25 @@ class _HomeScreenState extends State<HomeScreen>
   /// cero) y si el último pase pudo leerlas.
   List<SolicitudPlanPendiente>? _planesPendientes;
   bool _planesSinVerificar = false;
+
+  /// 1.48 (F3H-01): el diagnóstico del espejo deja de ser
+  /// tarjeta propia en el scroll: su veredicto vive como
+  /// una entrada más del slot único de salud (la última en
+  /// precedencia). Se evalúa en cada carga, sin bloquearla.
+  bool _espejoProblema = false;
+
+  Future<void> _evaluarEspejoSlot() async {
+    try {
+      final d = await evaluarEspejoVacio();
+      if (!mounted) return;
+      final hay = d != null;
+      if (hay != _espejoProblema) {
+        setState(() => _espejoProblema = hay);
+      }
+    } catch (_) {
+      // El diagnóstico jamás tumba la principal.
+    }
+  }
   // 1.29 (Oleada 5, FB-12): buzón del dueño — reservas,
   // adelantos y rellenos por responder, contados en
   // segundo pase SOLO con datos locales (ver
@@ -450,10 +476,23 @@ class _HomeScreenState extends State<HomeScreen>
     if (n is ScrollUpdateNotification &&
         n.metrics.axis == Axis.vertical) {
       final p = n.metrics.pixels;
+      // 1.48 (F3H-07 · F2H-07): UN SOLO gesto de plegado —
+      // el mismo cálculo de scroll (umbrales 140/60)
+      // gobierna el plegado del nombre de cabecera y el
+      // compactado del Dock a solo-Cobrar; mueren los dos
+      // mecanismos con umbrales y deltas distintos. El
+      // icono de sync queda fuera del plegado, como
+      // siempre.
       if (p > 140 && !_cabeceraPlegada) {
-        setState(() => _cabeceraPlegada = true);
+        setState(() {
+          _cabeceraPlegada = true;
+          _dockCompacto = true;
+        });
       } else if (p < 60 && _cabeceraPlegada) {
-        setState(() => _cabeceraPlegada = false);
+        setState(() {
+          _cabeceraPlegada = false;
+          _dockCompacto = false;
+        });
       }
       // SL-X2 (G01-10): el estado de scroll de la cabecera
       // (solo este cableado: la sombra vive en marco.dart).
@@ -507,25 +546,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Inicio en Clientes 0.16.
   final ScrollController _scrollCtrl = ScrollController();
 
-  /// 1.35 (M-7): el Dock del Mostrador se recoge al bajar
-  /// (deja leer la portada entera) y reaparece al subir o
-  /// al volver arriba. Lo mueve SOLO el scroll del
-  /// Mostrador (su propio controlador), con la misma
-  /// histéresis de la cabecera (140/60).
-  bool _dockVisible = true;
-  double _ultimoOffsetMostrador = 0;
-
-  void _alMoverMostrador() {
-    if (!_scrollCtrl.hasClients) return;
-    final off = _scrollCtrl.offset;
-    final delta = off - _ultimoOffsetMostrador;
-    _ultimoOffsetMostrador = off;
-    if ((off < 60 || delta < -4) && !_dockVisible) {
-      setState(() => _dockVisible = true);
-    } else if (off > 140 && delta > 4 && _dockVisible) {
-      setState(() => _dockVisible = false);
-    }
-  }
+  /// 1.48 (F3H-07): el Dock ya no se recoge a nada: se
+  /// COMPACTA a la fila «Cobrar». Lo gobierna el gesto
+  /// único de _alDesplazar (los mismos umbrales 140/60
+  /// que pliegan el nombre de la cabecera).
+  bool _dockCompacto = false;
 
   /// Cambia de nivel guardando el offset del saliente y
   /// restaurando el del entrante tras el frame (condición 1
@@ -536,7 +561,7 @@ class _HomeScreenState extends State<HomeScreen>
       _pilarActivo = i;
       _pilaresVisitados.add(i);
       // 1.35 (M-7): al cambiar de pilar, el Dock vuelve.
-      _dockVisible = true;
+      _dockCompacto = false;
       // 1.39 (GC-05): la cabecera también vuelve desplegada:
       // el plegado era del pilar saliente y el entrante no
       // siempre emite scroll que lo reevalúe (un pilar sin
@@ -676,20 +701,41 @@ class _HomeScreenState extends State<HomeScreen>
         titulo: suspendido
             ? 'Acceso suspendido'
             : 'Cuenta no habilitada',
-        contenido: Text((suspendido
+        // 1.48 (F2H-01): el aviso de purga va en su propio
+        // bloque visual (no pegado al cuerpo en el mismo
+        // Text) y el único botón nombra lo que hace:
+        // cerrar la sesión, no un neutro «Entendido».
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(suspendido
                 ? 'Tu acceso fue suspendido por el administrador. '
-                    'Contacta a Julio Cesar.'
+                    'Contacta a Julio César.'
                 : 'Tu cuenta todavía no fue habilitada por el '
                     'administrador. Avisa a Julio César para que la '
-                    'active.') +
-            (aviso == null ? '' : '\n\n$aviso')),
+                    'active.'),
+            if (aviso != null) ...[
+              const SizedBox(height: AppEspacio.md),
+              Container(
+                padding: const EdgeInsets.all(AppEspacio.md),
+                decoration: BoxDecoration(
+                  color: AppColores.error.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(AppRadio.md),
+                ),
+                child: Text(aviso),
+              ),
+            ],
+          ],
+        ),
         acciones: [
-          TextButton(
+          BotonPeligro(
+            texto: 'Cerrar sesión',
+            expandido: false,
             onPressed: () {
               Navigator.pop(ctx);
               AuthService().signOut();
             },
-            child: const Text('Entendido'),
           ),
         ],
       ),
@@ -860,7 +906,6 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // 1.35 (M-7): el Dock escucha el scroll del Mostrador.
-    _scrollCtrl.addListener(_alMoverMostrador);
     // 1.25 T30: siembra las franjas de turno desde la caché
     // del horario del gym (sin red): editar el horario mueve
     // los turnos; sin siembra mandan las constantes.
@@ -1771,6 +1816,7 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.41 (pieza 7): la foto de recogidas del panel
       // «El dinero», en el mismo segundo pase.
       if (_auth.isOwner) unawaited(_cargarRecogidasPanel());
+      unawaited(_evaluarEspejoSlot());
       // v1.19 (bandeja): visibilidad y badge en segundo pase (la
       // lectura del espejo no bloquea el pintado del home).
     } catch (e) {
@@ -1932,43 +1978,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// en el Mostrador — solo existe si alguna consulta del
   /// segundo pase falló (con todo leído no ocupa, regla de
   /// Jc). No afirma conteos: dice qué no se pudo consultar.
-  Widget _bannerAtencionSinVerificar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-      child: Tarjeta(
-        color: AppColores.alerta.withValues(alpha: 0.12),
-        child: Row(
-          children: [
-            const Icon(Icons.cloud_off_rounded, color: AppColores.alerta),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(
-                'Atención sin verificar: no se pudieron consultar '
-                '${[
-                  if (_atencion.textoSinVerificar.isNotEmpty)
-                    _atencion.textoSinVerificar,
-                  if (_planesSinVerificar)
-                    'planes nutricionales pedidos',
-                ].join(' · ')}. Puede haber '
-                'personas esperando que esta pantalla no está '
-                'viendo.',
-                style: AppTexto.secundario,
-              ),
-            ),
-            // 1.39 (Hydrogen H-11, adjudicado): el aviso
-            // ofrece su propio reintento, como el banner
-            // de base — antes informaba sin salida.
-            TextButton(
-              onPressed: () => _cargarAtencionDueno(),
-              child: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// 1.29 (Oleada 5, FB-12): segundo pase del buzón del
   /// dueño. Cuenta SOLO datos locales ya presentes (el
   /// espejo de reservas en 'solicitada', el espejo de
@@ -2020,6 +2029,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       if (!mounted || gen != _recogidasGen) return;
       setState(() {
+        _recogidasFotoAnterior = false;
         _recogidasPanel = filasRecogidasPanel(
           opciones: opcionesPanel,
           pendienteUsdPorTid: pendUsd,
@@ -2028,7 +2038,11 @@ class _HomeScreenState extends State<HomeScreen>
         );
       });
     } catch (_) {
-      // Fail-silent: se conserva la foto anterior.
+      // Fail-silent: se conserva la foto anterior — y la
+      // franja lo marca dentro de su desplegado (F3H-03).
+      if (mounted && _recogidasPanel.isNotEmpty) {
+        setState(() => _recogidasFotoAnterior = true);
+      }
     }
   }
 
@@ -2136,36 +2150,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// dice qué no se pudo consultar, para que un «al día»
   /// jamás se apoye en una fuente jamás leída en
   /// silencio.
-  Widget _bannerBuzonSinVerificar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-      child: Tarjeta(
-        color: AppColores.alerta.withValues(alpha: 0.12),
-        child: Row(
-          children: [
-            const Icon(Icons.cloud_off_rounded, color: AppColores.alerta),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(
-                'Buzón sin verificar: no se pudieron consultar '
-                '${_buzon.textoSinVerificar}. Puede haber '
-                'pendientes que esta pantalla no está viendo.',
-                style: AppTexto.secundario,
-              ),
-            ),
-            // 1.39 (Hydrogen H-11, adjudicado): su propio
-            // reintento, como el banner de atención.
-            TextButton(
-              onPressed: () => _cargarBuzonDueno(),
-              child: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// El icono de cada parte del Buzón (la rejilla de la
   /// principal nueva): el mismo vocabulario de iconos
   /// que usan las filas de Por Decidir y las bandejas.
@@ -2208,10 +2192,14 @@ class _HomeScreenState extends State<HomeScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: _celdaBuzon(partes[f])),
-                if (f + 1 < partes.length) ...[
-                  const SizedBox(width: AppEspacio.sm),
-                  Expanded(child: _celdaBuzon(partes[f + 1])),
-                ],
+                const SizedBox(width: AppEspacio.sm),
+                // 1.48 (F3H-05): la celda impar conserva su
+                // media rejilla (su hueco queda declarado),
+                // no se expande al 100 %.
+                Expanded(
+                    child: f + 1 < partes.length
+                        ? _celdaBuzon(partes[f + 1])
+                        : const SizedBox.shrink()),
               ],
             ),
           ),
@@ -2223,6 +2211,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Una celda de la rejilla del Buzón: icono + cifra
   /// protagonista + etiqueta corta, a su bandeja en un
   /// toque (el mismo destino de siempre, [_abrirBuzon]).
+  /// Una celda del Buzón como DATO (F3H-05): conteo a la
+  /// izquierda en su cifra, la etiqueta a su lado y el
+  /// icono al fondo — sin la gramática de puerta de la
+  /// rejilla de Accesos (icono sobre rótulo, centrado).
+  /// El toque conserva su destino de siempre.
   Widget _celdaBuzon(ParteBuzon parte) {
     return Material(
       color: AppColores.superficieElevada(context),
@@ -2232,23 +2225,19 @@ class _HomeScreenState extends State<HomeScreen>
         onTap: () => _abrirBuzon(parte.destino),
         child: Padding(
           padding: const EdgeInsets.all(AppEspacio.sm),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Icon(_iconoBuzon(parte.destino),
-                      size: 18, color: AppColores.naranja),
-                  const SizedBox(width: AppEspacio.xs),
-                  Text('${parte.conteo}',
-                      style: AppTexto.displayPequeno.copyWith(
-                        fontWeight: FontWeight.w800,
-                      )),
-                ],
+              Text('${parte.conteo}',
+                  style: AppTexto.displayPequeno.copyWith(
+                    fontWeight: FontWeight.w800,
+                  )),
+              const SizedBox(width: AppEspacio.sm),
+              Expanded(
+                child: Text(parte.etiqueta,
+                    style: AppTexto.secundario, maxLines: 2),
               ),
-              const SizedBox(height: 2),
-              Text(parte.etiqueta,
-                  style: AppTexto.secundario, maxLines: 2),
+              Icon(_iconoBuzon(parte.destino),
+                  size: 18, color: AppColores.naranja),
             ],
           ),
         ),
@@ -2293,11 +2282,21 @@ class _HomeScreenState extends State<HomeScreen>
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
-          BotonPrimario(
-            texto: aviso == null ? 'Salir' : 'Cerrar sesión igualmente',
-            onPressed: () => Navigator.pop(ctx, true),
-            expandido: false,
-          ),
+          // 1.48 (F2H-01): con purga pendiente la salida
+          // es destructiva y pesa como tal (BotonPeligro);
+          // sin aviso, el primario de siempre.
+          if (aviso == null)
+            BotonPrimario(
+              texto: 'Salir',
+              onPressed: () => Navigator.pop(ctx, true),
+              expandido: false,
+            )
+          else
+            BotonPeligro(
+              texto: 'Cerrar sesión igualmente',
+              onPressed: () => Navigator.pop(ctx, true),
+              expandido: false,
+            ),
         ],
       ),
     );
@@ -2705,7 +2704,9 @@ class _HomeScreenState extends State<HomeScreen>
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Luego'),
             ),
-            TextButton(
+            BotonPrimario(
+              texto: 'Pedir la actualización',
+              expandido: false,
               onPressed: () {
                 Navigator.of(ctx).pop();
                 unawaited(launchUrl(
@@ -2713,7 +2714,6 @@ class _HomeScreenState extends State<HomeScreen>
                   mode: LaunchMode.externalApplication,
                 ).catchError((_) => false));
               },
-              child: const Text('Pedir la actualización'),
             ),
           ],
         ),
@@ -2754,7 +2754,7 @@ class _HomeScreenState extends State<HomeScreen>
               uriWhatsAppVersionGestion(v),
               mode: LaunchMode.externalApplication,
             ).catchError((_) => false)),
-            child: const Text('Pedir'),
+            child: const Text('Pedir por WhatsApp'),
           ),
         ],
       ),
@@ -2861,28 +2861,13 @@ class _HomeScreenState extends State<HomeScreen>
       // Yunque 2.34 (B-3): si la base no abrió, eso va
       // PRIMERO — por encima del banner de sync y de los
       // contadores en cero, que sin este aviso mienten.
-      if (_falloCarga)
-        KeyedSubtree(
-            key: const ValueKey('home-fallo-base'),
-            child: _bannerFalloBase()),
+      // 1.48 (F3H-01): SLOT ÚNICO DE SALUD — los cinco
+      // avisos superiores (base, sync, atención, buzón y
+      // espejo) dejan de apilarse como tarjetas: queda UNA
+      // señal con precedencia pintada y su detalle en
+      // ventana. En un día sano, cero píxeles.
       KeyedSubtree(
-          key: const ValueKey('home-banner'), child: _bannerSync()),
-      // SL-3 (G01-2): la atención del dueño sin verificar se
-      // nombra aquí — no se apaga en un cero silencioso.
-      // 1.42 · PLANES-INICIO: la fuente de planes pedidos se
-      // suma a este mismo aviso cuando su pase falla.
-      if (_atencion.sinVerificar || _planesSinVerificar)
-        KeyedSubtree(
-            key: const ValueKey('home-atencion-sin-verificar'),
-            child: _bannerAtencionSinVerificar()),
-      // 1.39 (Hydrogen H-10, adjudicado): el Buzón sin
-      // verificar también se nombra — una fuente que
-      // falló en el último pase no se apaga en silencio.
-      if (_buzon.sinVerificar)
-        KeyedSubtree(
-            key: const ValueKey('home-buzon-sin-verificar'),
-            child: _bannerBuzonSinVerificar()),
-      const TarjetaDiagnosticoEspejo(key: ValueKey('home-diagnostico')),
+          key: const ValueKey('home-salud'), child: _slotSalud()),
       // 1.35 (UI-23): la línea de contexto abre el
       // contenido, sobre el Pulso: día, fecha y turno en
       // texto secundario, sin tarjeta propia.
@@ -2941,9 +2926,15 @@ class _HomeScreenState extends State<HomeScreen>
                             // N141-03-03: fuera del reparto
                             // flex — su intrínseco junto al
                             // turno, único hijo flex.
-                            _frescuraContexto(
-                                conTurno:
-                                    partesContexto.turno.isNotEmpty),
+                            // 1.48 (F3H-01 · X-2): si la tira
+                            // de salud visible ya es de sync,
+                            // la frescura textual cede — la
+                            // tira es la única frase de sync
+                            // de esta carga.
+                            if (!_saludEsSync)
+                              _frescuraContexto(
+                                  conTurno:
+                                      partesContexto.turno.isNotEmpty),
                           ],
                         ),
                       ],
@@ -2958,7 +2949,7 @@ class _HomeScreenState extends State<HomeScreen>
                 // la guarda de escala extrema se conserva
                 // (N141-03-03 solo la saca del reparto
                 // junto al turno).
-                Flexible(child: _frescuraContexto()),
+                if (!_saludEsSync) Flexible(child: _frescuraContexto()),
               ],
               IconButton(
                 key: const ValueKey('mostrador-personalizar'),
@@ -2973,12 +2964,13 @@ class _HomeScreenState extends State<HomeScreen>
                 // diana declarada. (En este SDK el ajuste
                 // va por IconButton.styleFrom: el
                 // constructor no trae el parámetro.)
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+                // 1.48 (F2H-05): diana real de 48 dp — el
+                // suelo táctil de la casa manda sobre la
+                // compactación G8 de la 1.38 (la línea de
+                // contexto ya mide ~48 con sus dos voces).
                 padding: const EdgeInsets.all(AppEspacio.sm),
                 constraints: const BoxConstraints(
-                    minWidth: 36, minHeight: 36),
+                    minWidth: 48, minHeight: 48),
                 icon: const Icon(Icons.tune_rounded, size: 20),
                 onPressed: _personalizarEstacion,
               ),
@@ -3028,9 +3020,8 @@ class _HomeScreenState extends State<HomeScreen>
           duration: AppMovimiento.media,
           curve: Curves.easeOutCubic,
           alignment: Alignment.bottomCenter,
-          child: !_dockVisible
-              ? const SizedBox.shrink()
-              : DockMostrador(
+          child: DockMostrador(
+          compacto: _dockCompacto,
           esDueno: esDueno,
           onCobrar: () => _ir(const PagoScreen()),
           onServicio: () async {
@@ -3196,10 +3187,14 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
-      setState(() => _bloquesHoy = bloquesVisiblesEstacion(
-          prefs.getStringList(kEstacionDiariaKey)));
+      setState(() {
+        _bloquesHoy = bloquesVisiblesEstacion(
+            prefs.getStringList(kEstacionDiariaKey));
+        _estacionLeida = true;
+      });
     } catch (_) {
       // Sin preferencias, la estación enseña todo.
+      if (mounted) setState(() => _estacionLeida = true);
     }
   }
 
@@ -3215,6 +3210,31 @@ class _HomeScreenState extends State<HomeScreen>
       await prefs.setStringList(
           kEstacionDiariaKey, elegidos.toList());
     } catch (_) {}
+  }
+
+  /// 1.48 (F3H-08): el esqueleto de primera carga con la
+  /// geometría del mapa final: la banda héroe del rol
+  /// (grafito, ~150 dp medidos de la banda real), el
+  /// bloque de espera/atención (~120 dp de su tarjeta) y
+  /// la rejilla de accesos (~110 dp de la rejilla real).
+  Widget _esqueletoMostrador(bool esDueno) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: 150,
+          decoration: BoxDecoration(
+            color: AppColores.grafitoTactico
+                .withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(AppRadio.lg),
+          ),
+        ),
+        const SizedBox(height: AppEspacio.md),
+        const SkeletonTarjeta(),
+        const SizedBox(height: AppEspacio.md),
+        const SkeletonLista(items: 2),
+      ],
+    );
   }
 
   /// 1.32: las secciones del Mostrador (antes «Nivel 1
@@ -3233,16 +3253,20 @@ class _HomeScreenState extends State<HomeScreen>
     // 1.36 H-B1 (136-333): en la PRIMERA carga (aún sin
     // ninguna foto buena) el Mostrador pinta el esqueleto
     // del tablero, no los contadores en cero.
-    if (_cargando && _lastFetch == null) {
-      return const [
+    if (!_estacionLeida || (_cargando && _lastFetch == null)) {
+      return [
         KeyedSubtree(
-          key: ValueKey('home-cargando-esqueleto'),
+          key: const ValueKey('home-cargando-esqueleto'),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(
+            padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-            // (cierre de Aplica-136): variante en columna — la
-            // de viewport explota como sección (alto ilimitado).
-            child: SkeletonDashboard.seccion(),
+            // 1.48 (F3H-08): el esqueleto dibuja la FORMA
+            // del mapa final por rol — héroe grafito,
+            // bloque de espera/atención y rejilla de
+            // accesos — con las alturas medidas de las
+            // piezas reales que lo sustituyen, no
+            // copiadas de ninguna propuesta.
+            child: _esqueletoMostrador(esDueno),
           ),
         ),
       ];
@@ -3257,7 +3281,11 @@ class _HomeScreenState extends State<HomeScreen>
         // visible): eso YA no esconde la puerta de la
         // recogida — «Recogida» vive en el Dock del
         // dueño, fuera de la banda.
-        dinero: _bandaDineroVacia ? null : _bandaDinero(),
+        // 1.48 (F3H-03): la franja de recogidas va PEGADA
+        // bajo la banda, fuera de su cuerpo — si la banda
+        // no se monta pero hay recogidas, la franja ocupa
+        // igualmente este hueco.
+        dinero: _dineroConRecogidas(),
         // E3-G (G-A): el bloque Acción fundido (bandeja
         // + Buzón en una superficie) abre la pantalla.
         // La zona del Buzón dentro del bloque existe con
@@ -3334,24 +3362,25 @@ class _HomeScreenState extends State<HomeScreen>
   /// entero (cero huecos, R4). Las llaves 'hoy-turnos'
   /// y 'home-datos-transferir' se conservan en sus
   /// celdas.
+  /// 1.48 (F3H-06 · F2H-06): la rejilla pasa a POSICIONES
+  /// FIJAS declaradas — Turnos de hoy · Panel del negocio ·
+  /// Todas las secciones · Datos para transferir — que no
+  /// dependen de que existan datos bancarios: la puerta
+  /// ausente deja su HUECO (la retícula no se recompone) y
+  /// la celda impar conserva su medio ancho. «Turnos de
+  /// hoy» cambia su icono a lista para no compartir signo
+  /// con «Mi turno hoy» (schedule).
   Widget _rejillaPuertas({required bool esDueno}) {
     final hayDatos = hayDatosTransferencia(
         _datosTransferencia['bandec'] ?? '',
         _datosTransferencia['bpa'] ?? '');
-    final puertas = <Widget>[
+    final slots = <Widget?>[
       _puertaRejilla(
         key: const ValueKey('hoy-turnos'),
-        icono: Icons.schedule_rounded,
+        icono: Icons.format_list_bulleted_rounded,
         etiqueta: 'Turnos de hoy',
         onTap: () => _ir(const HubTurnosScreen()),
       ),
-      if (hayDatos)
-        _puertaRejilla(
-          key: const ValueKey('home-datos-transferir'),
-          icono: Icons.account_balance_rounded,
-          etiqueta: 'Datos para transferir',
-          onTap: _mostrarDatosTransferir,
-        ),
       if (esDueno)
         _puertaRejilla(
           key: const ValueKey('hoy-panel-negocio'),
@@ -3366,31 +3395,40 @@ class _HomeScreenState extends State<HomeScreen>
           etiqueta: 'Todas las secciones',
           onTap: () => _ir(const IndiceSeccionesScreen()),
         ),
+      hayDatos
+          ? _puertaRejilla(
+              key: const ValueKey('home-datos-transferir'),
+              icono: Icons.account_balance_rounded,
+              etiqueta: 'Datos para transferir',
+              onTap: _mostrarDatosTransferir,
+            )
+          : null,
     ];
     return Tarjeta(
       key: const ValueKey('hoy-puertas'),
       padding: const EdgeInsets.all(AppEspacio.sm),
       child: Column(
         children: [
-          for (var f = 0; f < puertas.length; f += 2) ...[
+          for (var f = 0; f < slots.length; f += 2) ...[
             if (f > 0) const SizedBox(height: AppEspacio.sm),
             // IntrinsicHeight: el Row con stretch vive
             // dentro del ListView del Mostrador (alto
             // sin cota) — sin la cota intrínseca el
             // layout revienta, como en el Par Operativo.
-            if (f + 1 < puertas.length)
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: puertas[f]),
-                    const SizedBox(width: AppEspacio.sm),
-                    Expanded(child: puertas[f + 1]),
-                  ],
-                ),
-              )
-            else
-              puertas[f],
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                      child: slots[f] ?? const SizedBox.shrink()),
+                  const SizedBox(width: AppEspacio.sm),
+                  Expanded(
+                      child: f + 1 < slots.length
+                          ? slots[f + 1] ?? const SizedBox.shrink()
+                          : const SizedBox.shrink()),
+                ],
+              ),
+            ),
           ],
         ],
       ),
@@ -3425,7 +3463,8 @@ class _HomeScreenState extends State<HomeScreen>
                 textAlign: TextAlign.center,
                 style: AppTexto.cuerpo
                     .copyWith(fontWeight: FontWeight.w600),
-                maxLines: 2),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
           ],
         ),
       ),
@@ -3456,29 +3495,301 @@ class _HomeScreenState extends State<HomeScreen>
   /// cuando una carga sale bien). Ofrece la salida guiada:
   /// reintentar aquí mismo; si el fallo persiste, importar
   /// el respaldo desde Ajustes.
+  /// 1.48 (F3H-01): los problemas de salud del día, en
+  /// orden de precedencia pintada (sin el fallo de base,
+  /// que tiene su tarjeta fatal propia): fallo de sync >
+  /// sin verificar (atención, buzón) > antigüedad de sync
+  /// > espejo. Cada entrada lleva su texto de tira y su
+  /// fila del detalle.
+  List<({String id, String texto})> get _problemasSalud {
+    final out = <({String id, String texto})>[];
+    if (_falloSync != null) {
+      out.add((
+        id: 'sync-fallo',
+        texto: _falloSync!.isNotEmpty
+            ? _falloSync!
+            : 'La sincronización falló. Revisa tu conexión e inténtalo de nuevo.',
+      ));
+    }
+    if (_atencion.sinVerificar || _planesSinVerificar) {
+      out.add((
+        id: 'atencion',
+        texto: 'Atención sin verificar: puede haber personas '
+            'esperando que esta pantalla no está viendo.',
+      ));
+    }
+    if (_buzon.sinVerificar) {
+      out.add((
+        id: 'buzon',
+        texto: 'Buzón sin verificar: no se pudieron consultar '
+            '${_buzon.textoSinVerificar}.',
+      ));
+    }
+    if (_avisoSync != null) {
+      out.add((id: 'sync-aviso', texto: '$_avisoSync'));
+    }
+    if (_espejoProblema) {
+      out.add((
+        id: 'espejo',
+        texto: 'El espejo de clientes parece vacío: la lista '
+            'puede estar incompleta.',
+      ));
+    }
+    return out;
+  }
+
+  /// ¿La señal de salud visible ya es de sync? Entonces la
+  /// frescura textual de la línea de contexto cede (X-2).
+  bool get _saludEsSync {
+    final p = _problemasSalud;
+    return p.isNotEmpty &&
+        (p.first.id == 'sync-fallo' || p.first.id == 'sync-aviso');
+  }
+
+  /// El slot único de salud (F3H-01): tarjeta fatal solo
+  /// para el fallo de base; para el resto, UNA tira fina
+  /// con el asunto de mayor precedencia (+N si hay más)
+  /// cuyo toque abre el detalle «Salud del día».
+  Widget _slotSalud() {
+    if (_falloCarga) return _bannerFalloBase();
+    final problemas = _problemasSalud;
+    if (problemas.isEmpty) return const SizedBox.shrink();
+    final primero = problemas.first;
+    final esFallo = primero.id == 'sync-fallo';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+      child: _tiraAvisoSync(
+        color: esFallo ? AppColores.error : AppColores.alerta,
+        icono: esFallo
+            ? Icons.sync_problem_rounded
+            : primero.id == 'espejo'
+                ? Icons.find_in_page_rounded
+                : Icons.warning_amber_rounded,
+        texto: problemas.length > 1
+            ? '${primero.texto} · +${problemas.length - 1} más'
+            : primero.texto,
+        onTap: _mostrarDetalleSalud,
+      ),
+    );
+  }
+
+  /// Una fila del detalle de salud: qué pasa, su detalle y
+  /// su acción rotulada por alcance (F2H-04: fuera el
+  /// «Reintentar» sin apellido).
+  Widget _filaDetalleSalud({
+    required IconData icono,
+    required String titulo,
+    required String detalle,
+    required String accion,
+    required VoidCallback alAccion,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icono, size: 20, color: AppColores.naranja),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(titulo,
+                    style: AppTexto.cuerpo
+                        .copyWith(fontWeight: FontWeight.w600)),
+                Text(detalle, style: AppTexto.secundario),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: alAccion,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      alignment: Alignment.centerLeft,
+                    ),
+                    child: Text(accion),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// El detalle del slot de salud: una fila por problema,
+  /// cada una con su acción. El espejo entra por aquí
+  /// (vía callback a su tarjeta de diagnóstico), no como
+  /// tarjeta propia en el scroll.
+  Future<void> _mostrarDetalleSalud() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Salud del día',
+        iconoTitulo: Icons.monitor_heart_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_falloCarga)
+              _filaDetalleSalud(
+                icono: Icons.storage_rounded,
+                titulo: 'La base de datos no se pudo abrir',
+                detalle: 'Los números de esta pantalla pueden '
+                    'salir en cero porque tus datos no se '
+                    'pudieron leer.',
+                accion: 'Reintentar la base',
+                alAccion: () {
+                  Navigator.pop(ctx);
+                  _cargar(forceRefresh: true);
+                },
+              ),
+            for (final p in _problemasSalud)
+              switch (p.id) {
+                'sync-fallo' => _filaDetalleSalud(
+                    icono: Icons.sync_problem_rounded,
+                    titulo: 'La sincronización falló',
+                    detalle: p.texto,
+                    accion: 'Reintentar la sincronización',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      _ir(const ColaScreen());
+                    },
+                  ),
+                'sync-aviso' => _filaDetalleSalud(
+                    icono: Icons.warning_amber_rounded,
+                    titulo: 'Sincronización pendiente',
+                    detalle: p.texto,
+                    accion: 'Sincronizar ahora',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      unawaited(SyncEngine.instance.run(forzar: true));
+                      _ir(const ColaScreen());
+                    },
+                  ),
+                'atencion' => _filaDetalleSalud(
+                    icono: Icons.cloud_off_rounded,
+                    titulo: 'Atención sin verificar',
+                    detalle: 'No se pudieron consultar '
+                        '${[
+                      if (_atencion.textoSinVerificar.isNotEmpty)
+                        _atencion.textoSinVerificar,
+                      if (_planesSinVerificar)
+                        'planes nutricionales pedidos',
+                    ].join(' · ')}. Puede haber personas '
+                        'esperando que esta pantalla no está viendo.',
+                    accion: 'Reintentar la atención',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      _cargarAtencionDueno();
+                    },
+                  ),
+                'buzon' => _filaDetalleSalud(
+                    icono: Icons.cloud_off_rounded,
+                    titulo: 'Buzón sin verificar',
+                    detalle: 'No se pudieron consultar '
+                        '${_buzon.textoSinVerificar}.',
+                    accion: 'Reintentar el buzón',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      _cargarBuzonDueno();
+                    },
+                  ),
+                _ => _filaDetalleSalud(
+                    icono: Icons.find_in_page_rounded,
+                    titulo: 'Espejo de clientes vacío',
+                    detalle: p.texto,
+                    accion: 'Revisar el diagnóstico',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      showDialog<void>(
+                        context: context,
+                        builder: (_) => const DialogoApp(
+                          titulo: 'Diagnóstico del espejo',
+                          contenido: TarjetaDiagnosticoEspejo(),
+                        ),
+                      );
+                    },
+                  ),
+              },
+            if (_falloCarga)
+              _filaDetalleSalud(
+                icono: Icons.backup_rounded,
+                titulo: 'Respaldo',
+                detalle: 'Si el fallo sigue, importa tu '
+                    'respaldo desde Ajustes.',
+                accion: 'Ir a Respaldo',
+                alAccion: () {
+                  Navigator.pop(ctx);
+                  _ir(const AjustesScreen());
+                },
+              ),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// La tarjeta FATAL del fallo de base (F3H-01): primera
+  /// frase en cuerpo, el resto en secundario y las dos
+  /// salidas rotuladas — «Reintentar la base» (primario) e
+  /// «Ir a Respaldo» (secundario), por fin la acción que
+  /// su texto promete (F2H-04). Sin X: no se oculta
+  /// mientras las cargas sigan fallando.
   Widget _bannerFalloBase() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
       child: Tarjeta(
         color: AppColores.error.withValues(alpha: 0.12),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.storage_rounded, color: AppColores.error),
-            const SizedBox(width: AppEspacio.sm),
-            const Expanded(
-              child: Text(
-                'La base de datos de este teléfono no se pudo abrir. '
-                'Los números de esta pantalla pueden salir en cero '
-                'porque tus datos no se pudieron leer. Si el fallo '
-                'sigue tras reintentar, importa tu respaldo desde '
-                'Ajustes.',
-                style: AppTexto.secundario,
-              ),
+            Row(
+              children: [
+                const Icon(Icons.storage_rounded,
+                    color: AppColores.error),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: Text(
+                    'La base de datos de este teléfono no se pudo abrir.',
+                    style: AppTexto.cuerpo
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
             ),
-            TextButton(
-              onPressed: () => _cargar(forceRefresh: true),
-              child: const Text('Reintentar'),
+            const SizedBox(height: AppEspacio.sm),
+            const Text(
+              'Los números de esta pantalla pueden salir en cero '
+              'porque tus datos no se pudieron leer. Si el fallo '
+              'sigue tras reintentar, importa tu respaldo desde '
+              'Ajustes.',
+              style: AppTexto.secundario,
+            ),
+            const SizedBox(height: AppEspacio.sm),
+            Row(
+              children: [
+                BotonPrimario(
+                  texto: 'Reintentar la base',
+                  expandido: false,
+                  onPressed: () => _cargar(forceRefresh: true),
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                TextButton(
+                  onPressed: () => _ir(const AjustesScreen()),
+                  child: const Text('Ir a Respaldo'),
+                ),
+              ],
             ),
           ],
         ),
@@ -3536,60 +3847,6 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
   }
-
-  Widget _bannerSync() {
-    if (_falloSync != null) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-            AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-        child: _tiraAvisoSync(
-          color: AppColores.error,
-          icono: Icons.sync_problem_rounded,
-          // 1.36 H-B1 (136-334): el banner dice el
-          // fallo guardado; el genérico es el respaldo.
-          texto: _falloSync!.isNotEmpty
-              ? _falloSync!
-              : 'La sincronización falló. Revisa tu conexión e inténtalo de nuevo.',
-          onTap: () => _ir(const ColaScreen()),
-          onCerrar: () => setState(() {
-            _falloSync = null;
-            // 1.39 (GD-12): el descarte se recuerda
-            // por el sello del aviso vigente — la
-            // siembra del error persistido no lo
-            // resucita en cada recarga.
-            _falloSyncDescartadoTs =
-                SyncEngine.instance.currentStatus.avisoSyncTs;
-          }),
-        ),
-      );
-    }
-    if (_avisoSync != null) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-            AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-        child: _tiraAvisoSync(
-          color: AppColores.alerta,
-          icono: Icons.warning_amber_rounded,
-          // 1.24 Bloque 5 (auditoría de botones #4): la
-          // tira promete «Toca para sincronizar ahora» —
-          // el toque DISPARA la sincronización de verdad
-          // y luego abre la Cola, donde se ve el progreso
-          // (antes solo navegaba y había que tocar por
-          // segunda vez dentro).
-          texto: '$_avisoSync · Toca para sincronizar ahora',
-          onTap: () {
-            unawaited(SyncEngine.instance.run(forzar: true));
-            _ir(const ColaScreen());
-          },
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  }
-
-
-
-
 
   // Yunque 1.36 (C4-01): la línea larga de frescura del
   // espejo se jubila entera — su único llamador era la
@@ -3702,7 +3959,13 @@ class _HomeScreenState extends State<HomeScreen>
                       child: InkWell(
                         borderRadius:
                             BorderRadius.circular(AppRadio.md),
-                        onTap: () => _ir(const MiTurnoScreen()),
+                        // 1.48 (F3H-09): con el estado sin
+                        // leer, la cabecera NO navega: dice
+                        // «Sin leer el estado» y su toque
+                        // reintenta la carga.
+                        onTap: _turnoSinLeer && _turnoActual == null
+                            ? () => _cargar(forceRefresh: true)
+                            : () => _ir(const MiTurnoScreen()),
                         // 1.23 B11: el área tocable de la
                         // cabecera mide 48 con el contenido
                         // centrado (el dibujo no cambia).
@@ -3717,7 +3980,12 @@ class _HomeScreenState extends State<HomeScreen>
                                     color: AppColores.fantasmaBarra),
                                 const SizedBox(width: 8),
                                 Flexible(
-                                  child: Text('Mi Turno Hoy',
+                                  child: Text(
+                                      _turnoSinLeer &&
+                                              _turnoActual == null
+                                          ? 'Sin leer el estado — '
+                                              'toca para reintentar'
+                                          : 'Mi turno hoy',
                                       maxLines: 1,
                                       overflow:
                                           TextOverflow.ellipsis,
@@ -3746,42 +4014,14 @@ class _HomeScreenState extends State<HomeScreen>
                 // en su PROPIA fila, alineada a la
                 // derecha: en la fila del título, a
                 // 360 dp el título quedaba estrangulado.
+                // 1.48 (F3H-09): la acción Abrir/Cerrar
+                // turno gana su fila propia a ANCHO
+                // COMPLETO (48 dp): sale de la esquina.
                 if (accion != null) ...[
                   const SizedBox(height: AppEspacio.xs),
-                  Align(
-                    alignment: Alignment.centerRight,
+                  SizedBox(
+                    width: double.infinity,
                     child: accion,
-                  ),
-                ],
-                // 1.39 (Argón M1-03c): la ausencia de
-                // turno no leída se DICE, no se disfraza
-                // de «sin turno» (y sin botón de abrir:
-                // ver _botonAccionTurno).
-                if (_turnoSinLeer && _turnoActual == null) ...[
-                  const SizedBox(height: AppEspacio.xs),
-                  // 1.39 (Hydrogen H-11, adjudicado): la
-                  // línea ofrece su reintento.
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'No se pudo leer el turno de hoy.',
-                          style: AppTexto.metadato.copyWith(
-                              color: AppColores.fantasmaBarra),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () =>
-                            _cargar(forceRefresh: true),
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: Size.zero,
-                          tapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text('Reintentar'),
-                      ),
-                    ],
                   ),
                 ],
                 const SizedBox(height: AppEspacio.sm),
@@ -3851,59 +4091,42 @@ class _HomeScreenState extends State<HomeScreen>
                 // fila entera como puerta a la lista),
                 // porque para él esa cifra es su medidor
                 // de nómina.
-                _filaPagaronMesEntrenador(),
-                // 1.39 (Argón M1-07 + Hydrogen H-08): la
-                // celda «Mi base del mes» manda el MISMO
-                // permiso que el pie «Mi nómina» y abre la
-                // MISMA pantalla (MiNominaScreen, la
-                // suya). 1.41: con «Pagaron el mes» ya en
-                // su fila protagonista, la base ocupa el
-                // ancho completo bajo ella.
-                if (puedeNomina) ...[
-                  const SizedBox(height: AppEspacio.sm),
+                // 1.48 (F3H-09): el mes en PAREJA de
+                // celdas con la gramática común (F3H-04):
+                // «Pagaron el mes» (36 naranja → lista) |
+                // «Mi base del mes» como ÚNICA puerta a
+                // Mi Nómina — sale el botón «Mi nómina»
+                // duplicado (F2H-08). Si el conteo está
+                // sin leer, la zona colapsa a ancho
+                // completo sin-leer y la base no se pinta
+                // (F2H-10).
+                if (_pagaronMesSinLeer)
+                  _datoBanda(
+                    'Pagaron el mes',
+                    '$_pagaronMes',
+                    AppColores.naranja,
+                    detalle: 'No se pudo leer el conteo del mes',
+                    alReintentar: () => _cargar(forceRefresh: true),
+                  )
+                else
                   IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment:
                           CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                            child: _datoBandaTappable(
-                                'Mi base del mes (×$_tarifaMes)',
-                                fmtMonto(_pagaronMes * _tarifaMes),
-                                AppColores.esmeralda,
-                                () =>
-                                    _ir(const MiNominaScreen()))),
+                        Expanded(child: _celdaPagaronMesEntrenador()),
+                        if (puedeNomina) ...[
+                          Container(width: 1, color: fileteBanda),
+                          Expanded(
+                              child: _datoBandaTappable(
+                                  'Mi base del mes (×$_tarifaMes)',
+                                  fmtMonto(_pagaronMes * _tarifaMes),
+                                  AppColores.esmeralda,
+                                  () => _ir(const MiNominaScreen()))),
+                        ],
                       ],
                     ),
                   ),
-                ],
-                // Vista previa de nómina en vivo, como
-                // pie a ancho completo (T116 F1-14: el
-                // destino se llama igual siempre).
-                if (puedeNomina) ...[
-                  const SizedBox(height: AppEspacio.sm),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      // E3-G: sobre la banda grafito el
-                      // botón se declara en su voz clara —
-                      // el estilo del tema (pensado para
-                      // superficies claras en Modo Sol) lo
-                      // dejaba oscuro sobre oscuro.
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(
-                            color: AppColores.fantasmaBarra),
-                      ),
-                      icon: const Icon(
-                          Icons.account_balance_wallet_rounded,
-                          size: 18),
-                      label: const Text('Mi nómina'),
-                      onPressed: () =>
-                          _ir(const MiNominaScreen()),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -3911,36 +4134,30 @@ class _HomeScreenState extends State<HomeScreen>
       );
   }
 
-  /// 1.41 (pieza 8): la fila protagonista «Pagaron el
-  /// mes» de la banda del entrenador — la misma
-  /// gramática de la cifra protagonista del dueño
-  /// (rótulo y chevron arriba, la cifra en naranja
-  /// 36/w800, el detalle debajo): el número de
-  /// clientes que pagaron el mes, su % de activos y
-  /// la fila entera como puerta a la lista
-  /// (PagaronMesScreen, su destino de siempre). Si el
-  /// conteo no se pudo leer, el detalle lo dice y la
-  /// fila ofrece reintentar, como la fila del dueño
-  /// (M1-03a / H-11).
-  Widget _filaPagaronMesEntrenador() {
+  /// 1.48 (F3H-09): la celda «Pagaron el mes» del
+  /// entrenador en la pareja del mes — la gramática de la
+  /// cifra protagonista (rótulo y chevron arriba, la cifra
+  /// en naranja 36/w800, el detalle debajo) y la celda
+  /// entera como puerta a la lista (PagaronMesScreen).
+  Widget _celdaPagaronMesEntrenador() {
     final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
     return InkWell(
       key: const ValueKey('hoy-pagaron-mes'),
       borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: () => _ir(const PagaronMesScreen()),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-            vertical: AppEspacio.xs),
+        padding: const EdgeInsets.all(AppEspacio.sm),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
-                Text('Pagaron el mes',
-                    style: AppTexto.secundario.copyWith(
-                        color: AppColores.fantasmaBarra)),
-                const Spacer(),
+                Expanded(
+                  child: Text('Pagaron el mes',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.fantasmaBarra)),
+                ),
                 const Icon(Icons.chevron_right_rounded,
                     size: 22, color: AppColores.fantasmaBarra),
               ],
@@ -3953,28 +4170,12 @@ class _HomeScreenState extends State<HomeScreen>
                     color: AppColores.naranja)),
             const SizedBox(height: AppEspacio.xs),
             Text(
-              _pagaronMesSinLeer
-                  ? 'No se pudo leer el conteo del mes'
-                  : _activosMes > 0
-                      ? '${pct ?? 0} % de $_activosMes activos'
-                      : 'sin activos cargados',
+              _activosMes > 0
+                  ? '${pct ?? 0} % de $_activosMes activos'
+                  : 'sin activos cargados',
               style: AppTexto.metadato
                   .copyWith(color: AppColores.fantasmaBarra),
             ),
-            if (_pagaronMesSinLeer)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => _cargar(forceRefresh: true),
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    tapTargetSize:
-                        MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text('Reintentar'),
-                ),
-              ),
           ],
         ),
       ),
@@ -4034,6 +4235,15 @@ class _HomeScreenState extends State<HomeScreen>
   int _recogidasGen = 0;
   bool _recogidaPanelEnCurso = false;
 
+  /// 1.48 (F3H-03): la franja de recogidas nace colapsada;
+  /// el detalle por entrenador vive en el desplegado.
+  bool _recogidasDesplegadas = false;
+
+  /// 1.48 (F3H-03): la foto pintada es la ANTERIOR (el
+  /// último pase falló y se conserva la buena): la marca
+  /// se dice solo dentro del desplegado de la franja.
+  bool _recogidasFotoAnterior = false;
+
   /// E3-G (G-A): los rótulos NUMERADOS de zona («1 ·
   /// El dinero de hoy» / «2 · Requiere tu acción» /
   /// «3 · Tu mes») se jubilan con la organización que
@@ -4079,6 +4289,148 @@ class _HomeScreenState extends State<HomeScreen>
   /// la fila sin leer SÍ cuenta como contenido, un
   /// fallo de lectura no es un cero). Solo entonces su
   /// slot va en null y la banda no existe.
+  /// 1.48 (F3H-03): ¿la BANDA (sin la franja de recogidas,
+  /// que ya vive fuera) no tiene nada que enseñar?
+  bool get _bandaSinRecogidasVacia =>
+      _zonaDineroVacia &&
+      _pagaronMes == 0 &&
+      _pagoEntrenadoresNeto <= 0 &&
+      !_pagaronMesSinLeer &&
+      !_pagoEntrenadoresNetoSinLeer;
+
+  /// La banda del dinero y, pegada debajo, la franja de
+  /// recogidas (F3H-03): dos piezas del mismo hueco de la
+  /// vista; null solo si ninguna de las dos existe.
+  Widget? _dineroConRecogidas() {
+    final hayBanda = _falloCarga || !_bandaSinRecogidasVacia;
+    final hayFranja = _recogidasPanel.isNotEmpty;
+    if (!hayBanda && !hayFranja) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hayBanda) _bandaDinero(),
+        if (hayFranja) ...[
+          if (hayBanda) const SizedBox(height: AppEspacio.sm),
+          _franjaRecogidas(),
+        ],
+      ],
+    );
+  }
+
+  /// 1.48 (F3H-03 · F2H-09): la franja «Recogido sin
+  /// aplicar» — ligera, pegada bajo la banda grafito,
+  /// visible SOLO con filas y colapsada: una fila con el
+  /// rótulo y el TOTAL a la derecha mandando sobre cada
+  /// nombre. Al desplegar: tope 3 entrenadores (nombre a
+  /// la izquierda, importe a la derecha con su peso y su
+  /// ámbar según «en mano» o «sin aplicar»), «… y N más»
+  /// y la marca «foto anterior» solo aquí dentro. La
+  /// lógica de dinero no se toca: pinta la misma foto de
+  /// DIN-A (_recogidasPanel).
+  Widget _franjaRecogidas() {
+    var totalSinCup = 0.0;
+    var totalSinUsd = 0.0;
+    for (final f in _recogidasPanel) {
+      totalSinCup += f.sinAplicarCup;
+      totalSinUsd += f.sinAplicarUsd;
+    }
+    final totalTxt = [
+      if (totalSinCup > 0.01) '${fmtMonto(totalSinCup)} CUP',
+      if (totalSinUsd > 0.01) '${fmtMonto(totalSinUsd)} USD',
+    ].join(' · ');
+    String importe(double enMano, double sinAplicar, String moneda) =>
+        [
+          if (sinAplicar > 0.01)
+            'sin aplicar ${fmtMonto(sinAplicar)} $moneda',
+          if (enMano > 0.01) 'en mano ${fmtMonto(enMano)} $moneda',
+        ].join(' · ');
+    return Tarjeta(
+      key: const ValueKey('hoy-franja-recogidas'),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(AppRadio.sm),
+            onTap: () => setState(
+                () => _recogidasDesplegadas = !_recogidasDesplegadas),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Recogido sin aplicar',
+                        style: AppTexto.cuerpo
+                            .copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  if (totalTxt.isNotEmpty)
+                    Text(totalTxt,
+                        style: AppTexto.cuerpo.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: AppColores.ambarTactico)),
+                  const SizedBox(width: AppEspacio.xs),
+                  Icon(
+                      _recogidasDesplegadas
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 20,
+                      color: AppColores.textoSecundario(context)),
+                ],
+              ),
+            ),
+          ),
+          if (_recogidasDesplegadas) ...[
+            const Divider(height: 1),
+            for (final f in _recogidasPanel.take(3)) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(f.nombre,
+                        style: AppTexto.cuerpo
+                            .copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  const SizedBox(width: AppEspacio.sm),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (importe(f.enManoCup, f.sinAplicarCup, 'CUP')
+                          .isNotEmpty)
+                        Text(
+                            importe(f.enManoCup, f.sinAplicarCup, 'CUP'),
+                            style: AppTexto.secundario.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: AppColores.ambarTactico)),
+                      if (importe(f.enManoUsd, f.sinAplicarUsd, 'USD')
+                          .isNotEmpty)
+                        Text(
+                            importe(f.enManoUsd, f.sinAplicarUsd, 'USD'),
+                            style: AppTexto.secundario.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: AppColores.ambarTactico)),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+            if (_recogidasPanel.length > 3) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text('… y ${_recogidasPanel.length - 3} más',
+                  style: AppTexto.secundario),
+            ],
+            if (_recogidasFotoAnterior) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text('Foto anterior: el último pase no se pudo leer.',
+                  style: AppTexto.metadato),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   bool get _bandaDineroVacia =>
       _zonaDineroVacia &&
       _pagaronMes == 0 &&
@@ -4119,7 +4471,79 @@ class _HomeScreenState extends State<HomeScreen>
   /// filas del pie → PagaronMes y Nómina. Las llaves
   /// 'hoy-dinero' y 'hoy-por-recoger' se conservan
   /// sobre sus cifras.
+  /// Una celda del pie de mes en pareja (F3H-02): la
+  /// gramática común de la banda (rótulo con su chevron de
+  /// puerta, cifra, detalle) en media rejilla.
+  Widget _celdaMesBanda({
+    required String titulo,
+    required String cifra,
+    required String detalle,
+    required VoidCallback alTocar,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadio.sm),
+      onTap: alTocar,
+      child: Padding(
+        padding: const EdgeInsets.all(AppEspacio.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(titulo,
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.fantasmaBarra)),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 18, color: AppColores.fantasmaBarra),
+              ],
+            ),
+            Text(cifra,
+                style: AppTexto.tituloPagina.copyWith(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: AppColores.naranja)),
+            Text(detalle,
+                style: AppTexto.metadato
+                    .copyWith(color: AppColores.fantasmaBarra)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _bandaDinero() {
+    // 1.48 (X-13 · oro de la propuesta 4): con la base
+    // entera caída, el héroe NO pinta cifras heredadas:
+    // pinta «— · Sin leer» y su toque abre el detalle de
+    // salud. (Las filas sueltas conservan el patrón de
+    // cifra sostenida con marca de P-GES-08/51.)
+    if (_falloCarga) {
+      return Tarjeta(
+        key: const ValueKey('hoy-banda-dinero'),
+        color: AppColores.grafitoTactico,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadio.md),
+          onTap: _mostrarDetalleSalud,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('EL DINERO',
+                  style: AppTexto.metadato.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                    color: AppColores.fantasmaBarra,
+                  )),
+              const SizedBox(height: AppEspacio.sm),
+              _datoBanda('Cobrado hoy', '—', AppColores.naranja,
+                  detalle: 'Sin leer'),
+            ],
+          ),
+        ),
+      );
+    }
     final hayCobrado = _cobradoHoy > 0;
     final hayPendiente = _porRecoger > 0 || _pendienteUsd > 0;
     final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
@@ -4131,12 +4555,11 @@ class _HomeScreenState extends State<HomeScreen>
     final mostrarNeto =
         _pagoEntrenadoresNeto > 0 || _pagoEntrenadoresNetoSinLeer;
     final hayMes = mostrarPagaron || mostrarNeto;
-    // El pendiente con USD (dos monedas) no cabe
-    // honesto en el 38 % sin achicar la cifra
-    // protagonista: se apila, como en la 1.39 (y en
-    // pantallas < 380 dp, por la misma razón).
-    final apilado = _pendienteUsd > 0 ||
-        MediaQuery.sizeOf(context).width < 380;
+    // 1.48 (F3H-02): con alguna métrica del mes sin leer,
+    // la zona del mes colapsa a ancho completo y ninguna
+    // de sus filas navega (su reintento vive en la fila).
+    final mesSinLeer =
+        _pagaronMesSinLeer || _pagoEntrenadoresNetoSinLeer;
     return Tarjeta(
       key: const ValueKey('hoy-banda-dinero'),
       color: AppColores.grafitoTactico,
@@ -4150,80 +4573,97 @@ class _HomeScreenState extends State<HomeScreen>
                 color: AppColores.fantasmaBarra,
               )),
           const SizedBox(height: AppEspacio.sm),
-          if (hayCobrado && hayPendiente && !apilado)
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(flex: 62, child: _cifraCobradoBanda()),
-                  const SizedBox(width: AppEspacio.md),
-                  Expanded(flex: 38, child: _cifraPendienteBanda()),
-                ],
-              ),
-            )
-          else ...[
-            if (hayCobrado) _cifraCobradoBanda(),
-            if (hayCobrado && hayPendiente)
-              const SizedBox(height: AppEspacio.sm),
-            if (hayPendiente) _cifraPendienteBanda(),
-          ],
+          // 1.48 (F3H-02): orden fijo APILADO — «Cobrado
+          // hoy» y «Por recoger» siempre a ancho completo
+          // en ese orden; fuera el modo 62/38 según ancho
+          // o USD (X-4): el ojo baja siempre igual y la
+          // geometría ya no salta por 1 dp de ancho.
+          if (hayCobrado) _cifraCobradoBanda(),
+          if (hayCobrado && hayPendiente)
+            const SizedBox(height: AppEspacio.sm),
+          if (hayPendiente) _cifraPendienteBanda(),
           if (hayMes) ...[
             const SizedBox(height: AppEspacio.sm),
             Divider(
                 height: 1,
                 color: Colors.white.withValues(alpha: 0.12)),
-            if (mostrarPagaron)
-              _filaMiniMes(
-                titulo: 'Pagaron el mes',
-                // 1.39 (Argón M1-03a): si el conteo no se
-                // pudo leer, el detalle lo dice — la
-                // cifra asentada es la última buena y no
-                // se presenta como fresca.
-                detalle: _pagaronMesSinLeer
-                    ? 'No se pudo leer el conteo del mes'
-                    : _activosMes > 0
-                        ? '${pct ?? 0} % de $_activosMes activos'
-                        : 'sin activos cargados',
-                cifra: '$_pagaronMes',
-                alTocar: () => _ir(const PagaronMesScreen()),
-                // 1.39 (Hydrogen H-11, adjudicado): sin
-                // leer, la fila ofrece reintentar la
-                // carga en su propia superficie.
-                alReintentar: _pagaronMesSinLeer
-                    ? () => _cargar(forceRefresh: true)
-                    : null,
-              ),
-            if (mostrarPagaron && mostrarNeto)
-              Divider(
-                  height: 1,
-                  indent: AppEspacio.lg,
-                  color: Colors.white.withValues(alpha: 0.12)),
-            if (mostrarNeto)
-              _filaMiniMes(
-                titulo: 'Pago de entrenadores',
-                // 1.39 (Hydrogen H-07, adjudicado): si
-                // el neto no se pudo leer, el detalle lo
-                // dice — la cifra asentada es la última
-                // buena, como la fila del conteo.
-                detalle: _pagoEntrenadoresNetoSinLeer
-                    ? 'No se pudo leer el neto del mes'
-                    : 'Estimado del mes · toca para la nómina',
-                cifra: _pagoEntrenadoresNeto <= 0
-                    ? '—'
-                    : fmtMonto(_pagoEntrenadoresNeto),
-                alTocar: () => _ir(const NominaScreen()),
+            const SizedBox(height: AppEspacio.sm),
+            if (mesSinLeer) ...[
+              // Zona colapsada: filas a ancho completo,
+              // sin navegación, cada una con su reintento
+              // en la propia fila (F2H-10: también el neto).
+              if (mostrarPagaron)
+                _filaMiniMes(
+                  titulo: 'Pagaron el mes',
+                  detalle: _pagaronMesSinLeer
+                      ? 'No se pudo leer el conteo del mes'
+                      : _activosMes > 0
+                          ? '${pct ?? 0} % de $_activosMes activos'
+                          : 'sin activos cargados',
+                  cifra: '$_pagaronMes',
+                  alTocar: null,
+                  alReintentar: _pagaronMesSinLeer
+                      ? () => _cargar(forceRefresh: true)
+                      : null,
+                ),
+              if (mostrarPagaron && mostrarNeto)
+                Divider(
+                    height: 1,
+                    indent: AppEspacio.lg,
+                    color: Colors.white.withValues(alpha: 0.12)),
+              if (mostrarNeto)
+                _filaMiniMes(
+                  titulo: 'Pago de entrenadores',
+                  detalle: _pagoEntrenadoresNetoSinLeer
+                      ? 'No se pudo leer el neto del mes'
+                      : 'Estimado del mes · toca para la nómina',
+                  cifra: _pagoEntrenadoresNeto <= 0
+                      ? '—'
+                      : fmtMonto(_pagoEntrenadoresNeto),
+                  alTocar: null,
+                  alReintentar: _pagoEntrenadoresNetoSinLeer
+                      ? () => _cargar(forceRefresh: true)
+                      : null,
+                ),
+            ] else
+              // Pie de mes en PAREJA de celdas (F3H-02):
+              // las dos cifras cortas se comparan de un
+              // vistazo y la banda baja de alto.
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (mostrarPagaron)
+                      Expanded(
+                        child: _celdaMesBanda(
+                          titulo: 'Pagaron el mes',
+                          cifra: '$_pagaronMes',
+                          detalle: _activosMes > 0
+                              ? '${pct ?? 0} % de $_activosMes activos'
+                              : 'sin activos cargados',
+                          alTocar: () =>
+                              _ir(const PagaronMesScreen()),
+                        ),
+                      ),
+                    if (mostrarPagaron && mostrarNeto)
+                      Container(
+                          width: 1,
+                          color: Colors.white.withValues(alpha: 0.12)),
+                    if (mostrarNeto)
+                      Expanded(
+                        child: _celdaMesBanda(
+                          titulo: 'Pago de entrenadores',
+                          cifra: _pagoEntrenadoresNeto <= 0
+                              ? '—'
+                              : fmtMonto(_pagoEntrenadoresNeto),
+                          detalle: 'Estimado del mes',
+                          alTocar: () => _ir(const NominaScreen()),
+                        ),
+                      ),
+                  ],
+                ),
               ),
           ],
-          // 1.41 (pieza 7): la zona de recogidas cierra
-          // la banda — la puerta «Registrar recogida» y
-          // la posición de efectivo por entrenador, en
-          // la vista principal.
-          const SizedBox(height: AppEspacio.sm),
-          Divider(
-              height: 1,
-              color: Colors.white.withValues(alpha: 0.12)),
-          const SizedBox(height: AppEspacio.sm),
-          _zonaRecogidas(),
         ],
       ),
     );
@@ -4244,71 +4684,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// cada cifra en cero dentro de su línea tampoco se
   /// dice — nada más que esas dos cifras por
   /// entrenador.
-  Widget _zonaRecogidas() {
-    final estiloNombre = AppTexto.cuerpo.copyWith(
-        fontWeight: FontWeight.w600, color: Colors.white);
-    final estiloDetalle = AppTexto.metadato
-        .copyWith(color: AppColores.fantasmaBarra);
-    String linea(double enMano, double sinAplicar, String moneda) {
-      return [
-        if (enMano > 0.01)
-          'en mano ${fmtMonto(enMano)} $moneda',
-        if (sinAplicar > 0.01)
-          'recogido sin aplicar ${fmtMonto(sinAplicar)} $moneda',
-      ].join(' · ');
-    }
-
-    var totalSinCup = 0.0;
-    var totalSinUsd = 0.0;
-    for (final f in _recogidasPanel) {
-      totalSinCup += f.sinAplicarCup;
-      totalSinUsd += f.sinAplicarUsd;
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('RECOGIDAS',
-            style: AppTexto.metadato.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: AppColores.fantasmaBarra,
-            )),
-        for (final f in _recogidasPanel) ...[
-          const SizedBox(height: AppEspacio.sm),
-          Text(f.nombre, style: estiloNombre),
-          if (linea(f.enManoCup, f.sinAplicarCup, 'CUP')
-              .isNotEmpty)
-            Text(linea(f.enManoCup, f.sinAplicarCup, 'CUP'),
-                style: estiloDetalle),
-          if (linea(f.enManoUsd, f.sinAplicarUsd, 'USD')
-              .isNotEmpty)
-            Text(linea(f.enManoUsd, f.sinAplicarUsd, 'USD'),
-                style: estiloDetalle),
-        ],
-        if (totalSinCup > 0.01 || totalSinUsd > 0.01) ...[
-          const SizedBox(height: AppEspacio.sm),
-          Text('Total recogido sin aplicar', style: estiloNombre),
-          Text(
-              [
-                if (totalSinCup > 0.01)
-                  '${fmtMonto(totalSinCup)} CUP',
-                if (totalSinUsd > 0.01)
-                  '${fmtMonto(totalSinUsd)} USD',
-              ].join(' · '),
-              style: estiloDetalle),
-        ],
-        // 1.43 (campo de Jc, 2026-12-03): la zona ya NO
-        // trae su propio botón «Registrar recogida» — en
-        // la misma pantalla convivía con la baldosa
-        // «Recogida» de la barra de acciones y eran dos
-        // botones idénticos para el mismo flujo. La
-        // puerta única es la de la barra; esta zona
-        // conserva lo que el panel aporta: el título,
-        // la posición por entrenador y el total.
-      ],
-    );
-  }
-
   /// 1.41 (pieza 7): la puerta de recogida de la
   /// principal — la baldosa «Recogida» del Dock (desde
   /// la 1.43 es la única puerta de esta pantalla: el
@@ -4461,7 +4836,7 @@ class _HomeScreenState extends State<HomeScreen>
     required String titulo,
     required String detalle,
     required String cifra,
-    required VoidCallback alTocar,
+    required VoidCallback? alTocar,
     // Reintento en la propia fila cuando su dato no se
     // pudo leer (H-11); null en el estado normal.
     VoidCallback? alReintentar,
@@ -4668,9 +5043,15 @@ class _HomeScreenState extends State<HomeScreen>
         }
         return ('Abierto ✓ $horaAp', AppColores.exito);
       case 'cerrado_sincronizado':
-        return ('Cerrado ✓$sufijoInc', AppColores.exito);
       case 'cerrado_local':
-        return ('Cerrado ⏳$sufijoInc', AppColores.alerta);
+        // 1.48 (F2H-03): «Cerrado ✓» lleva su hora como
+        // el abierto — la hora de cierre del registro,
+        // cuando consta.
+        final horaCi = horaCorta('${t['hora_cierre'] ?? ''}');
+        final conHora = horaCi.isNotEmpty ? ' $horaCi' : '';
+        return estado == 'cerrado_sincronizado'
+            ? ('Cerrado ✓$conHora$sufijoInc', AppColores.exito)
+            : ('Cerrado ⏳$conHora$sufijoInc', AppColores.alerta);
       case 'no_cerrado':
         return ('Sin cerrar', AppColores.alerta);
       default:
@@ -4732,6 +5113,13 @@ class _HomeScreenState extends State<HomeScreen>
           // 1.36 H-B1 (136-332): icono de cierre, no de apertura.
           icon: const Icon(Icons.lock_rounded, size: 18),
           label: Text(procesando ? 'Procesando…' : 'Cerrar turno'),
+          // 1.48 (F3H-09): contorno EXPLÍCITO sobre el
+          // grafito — el estilo del tema lo dejaba oscuro
+          // sobre oscuro en Modo Sol.
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white,
+            side: const BorderSide(color: AppColores.fantasmaBarra),
+          ),
           onPressed: procesando ? null : _cierreRapido,
         );
       default:
@@ -4741,10 +5129,52 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// v1.3.3: sección "Turnos pendientes" (auditoría ChatGPT #2).
   /// Turnos abiertos de fecha/franja anteriores sin resolver.
+  /// 1.48 (F3H-09): la ventana de turnos sin cerrar con
+  /// la lista COMPLETA y las fechas formateadas (fuera
+  /// la fecha ISO cruda).
+  Future<void> _mostrarTurnosSinCerrar() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Turnos sin cerrar',
+        iconoTitulo: Icons.warning_amber_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final t in _turnosPendientes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+                child: Text(
+                    '• ${fechaAbsoluta(DateTime.tryParse('${t['fecha_turno']}'))} '
+                    '· turno de ${_nombreTurno('${t['turno']}')} '
+                    '· abierto ${horaCorta('${t['hora_apertura']}')}',
+                    style: AppTexto.cuerpo),
+              ),
+            const SizedBox(height: AppEspacio.sm),
+            const Text(
+              'Se marcarán como «no cerrado» al abrir el turno actual.',
+              style: AppTexto.secundario,
+            ),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _turnosPendientesCard() {
     final pend = _turnosPendientes;
     if (pend.isEmpty) return const SizedBox.shrink();
-    return Container(
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      onTap: _mostrarTurnosSinCerrar,
+      child: Container(
       // 1.39 (Argón M1-09): también aire por debajo — la
       // banda pegaba contra la tarjeta financiera que la
       // sigue, sin el respiro que sí tiene por arriba.
@@ -4781,7 +5211,8 @@ class _HomeScreenState extends State<HomeScreen>
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.xs),
               child: Text(
-                  '• ${t['fecha_turno']} · ${_nombreTurno('${t['turno']}')} '
+                  '• ${fechaAbsoluta(DateTime.tryParse('${t['fecha_turno']}'))} '
+                  '· ${_nombreTurno('${t['turno']}')} '
                   '· abierto ${horaCorta('${t['hora_apertura']}')}',
                   style: AppTexto.secundario),
             ),
@@ -4797,6 +5228,7 @@ class _HomeScreenState extends State<HomeScreen>
             style: AppTexto.metadato,
           ),
         ],
+      ),
       ),
     );
   }
@@ -4974,7 +5406,9 @@ class _HomeScreenState extends State<HomeScreen>
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, 2),
                     child: const Text('Cancelar')),
-                BotonPrimario(
+                // 1.48 (F2H-01): la confirmación con riesgo
+                // pesa como peligro, no como primario.
+                BotonPeligro(
                   texto: 'Cerrar de todos modos',
                   onPressed: () => Navigator.pop(ctx, 1),
                   expandido: false,
@@ -5023,56 +5457,75 @@ class _HomeScreenState extends State<HomeScreen>
   /// fantasma sobre marca — los tokens de superficie
   /// clara de su antecesor _datoFinanciero no se leen
   /// sobre el grafito.
+  /// 1.48 (F3H-04): EL componente único de dato grafito —
+  /// `rótulo → cifra → detalle` para las dos bandas. Un solo
+  /// patrón interno sustituye a las gramáticas que convivían:
+  /// misma secuencia de lectura, mismo inset en plano y en
+  /// tocable, el chevron de puerta vive en la fila del rótulo
+  /// y la microflecha de 12 dp desaparece. La variante
+  /// sin-leer no navega: la construye quien llama pasando
+  /// [alReintentar] sin [onTap] (zona propia de reintento).
   Widget _datoBanda(String titulo, String valor, Color color,
-      {String? detalle}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(valor,
-            style: AppTexto.displayPequeno
-                .copyWith(color: color)),
-        Text(titulo,
-            style: AppTexto.metadato
-                .copyWith(color: AppColores.fantasmaBarra)),
-        if (detalle != null)
-          Text(detalle,
+      {String? detalle, VoidCallback? alReintentar}) {
+    return Padding(
+      padding: const EdgeInsets.all(AppEspacio.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo,
               style: AppTexto.metadato
                   .copyWith(color: AppColores.fantasmaBarra)),
-      ],
+          Text(valor,
+              style:
+                  AppTexto.displayPequeno.copyWith(color: color)),
+          if (detalle != null)
+            Text(detalle,
+                style: AppTexto.metadato
+                    .copyWith(color: AppColores.fantasmaBarra)),
+          if (alReintentar != null)
+            TextButton(
+              onPressed: alReintentar,
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                alignment: Alignment.centerLeft,
+              ),
+              child: const Text('Reintentar'),
+            ),
+        ],
+      ),
     );
   }
 
-  /// Dato de la banda tocable (navega a su detalle):
-  /// superficie sutil sobre el grafito + micro-flecha,
-  /// como su hermano de superficie clara.
+  /// Dato de la banda tocable (navega a su detalle): la
+  /// misma gramática que el plano (F3H-04) — rótulo con su
+  /// chevron de puerta a la derecha, cifra y detalle — sobre
+  /// la superficie sutil de siempre.
   Widget _datoBandaTappable(String titulo, String valor,
       Color color, VoidCallback onTap,
       {String? detalle, Color? fondo}) {
     return InkWell(
       // GC-15: el radio de la onda = el de la
       // decoración (sm); con md la onda desbordaba.
-      borderRadius:
-          BorderRadius.circular(AppRadio.sm),
+      borderRadius: BorderRadius.circular(AppRadio.sm),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(AppEspacio.sm),
         decoration: BoxDecoration(
-          color: fondo ??
-              Colors.white.withValues(alpha: 0.06),
+          color: fondo ?? Colors.white.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(AppRadio.sm),
         ),
         child: Stack(
           children: [
             Padding(
               padding: const EdgeInsets.only(right: AppEspacio.lg),
-              child: _datoBanda(titulo, valor, color,
-                  detalle: detalle),
+              child: _datoBanda(titulo, valor, color, detalle: detalle),
             ),
             const Positioned(
-              top: 0,
-              right: 0,
-              child: Icon(Icons.arrow_outward_rounded,
-                  size: 12, color: AppColores.fantasmaBarra),
+              top: AppEspacio.sm,
+              right: AppEspacio.sm,
+              child: Icon(Icons.chevron_right_rounded,
+                  size: 18, color: AppColores.fantasmaBarra),
             ),
           ],
         ),
@@ -5146,11 +5599,6 @@ class _HomeScreenState extends State<HomeScreen>
                 tabListas: urg.tabInicial))));
       }
     }
-    if (_cumpleHoy > 0) {
-      filas.add((icono: Icons.cake_rounded,
-          texto: 'Cumpleaños', conteo: _cumpleHoy, color: AppColores.info,
-          ir: () => _ir(const CumpleanosScreen())));
-    }
     // E3 (C6-01): la fila «Incidencias» también sale: es
     // una fila de «Por Decidir» con el mismo conteo y el
     // mismo destino. El conteo sigue alimentando Por
@@ -5166,6 +5614,13 @@ class _HomeScreenState extends State<HomeScreen>
           conteo: _planesPendientes!.length,
           color: AppColores.exito,
           ir: () => _ir(const PlanesPendientesScreen())));
+    }
+    // 1.48 (F3H-05): el cumpleaños cierra la tira como
+    // segmento NEUTRO (se nombra, no cuenta como espera).
+    if (_cumpleHoy > 0) {
+      filas.add((icono: Icons.cake_rounded,
+          texto: 'Cumpleaños', conteo: _cumpleHoy, color: AppColores.info,
+          ir: () => _ir(const CumpleanosScreen())));
     }
     return filas;
   }
@@ -5210,6 +5665,12 @@ class _HomeScreenState extends State<HomeScreen>
   /// rechazada): las alertas se leen de un vistazo y la
   /// zona deja de crecer una fila por alerta. Cada
   /// segmento conserva el destino de su fila.
+  /// 1.48 (F3H-05 · F2H-12): con 5 alertas la tira pasa a
+  /// RETÍCULA declarada 3+2 (la tercera celda de la segunda
+  /// fila queda vacía: las posiciones no bailan); con otro
+  /// conteo, la fila única de siempre. Alto fijo por fila
+  /// y cada segmento pinta POR FIN el icono que su modelo
+  /// ya calcula.
   Widget _tiraSegmentadaAlertas(
       List<
               ({
@@ -5220,18 +5681,36 @@ class _HomeScreenState extends State<HomeScreen>
                 VoidCallback ir
               })>
           filas) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < filas.length; i++) ...[
-            if (i > 0)
-              Container(width: 1, color: AppColores.borde(context)),
-            Expanded(child: _segmentoAlerta(filas[i])),
+    Widget filaDe(List<int> idx) {
+      return SizedBox(
+        height: 92,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var k = 0; k < idx.length; k++) ...[
+              if (k > 0)
+                Container(width: 1, color: AppColores.borde(context)),
+              Expanded(
+                  child: idx[k] < 0
+                      ? const SizedBox.shrink()
+                      : _segmentoAlerta(filas[idx[k]])),
+            ],
           ],
+        ),
+      );
+    }
+
+    if (filas.length == 5) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          filaDe(const [0, 1, 2]),
+          const Divider(height: 1),
+          filaDe(const [3, 4, -1]),
         ],
-      ),
-    );
+      );
+    }
+    return filaDe([for (var i = 0; i < filas.length; i++) i]);
   }
 
   Widget _segmentoAlerta(
@@ -5260,6 +5739,8 @@ class _HomeScreenState extends State<HomeScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            Icon(f.icono, size: 18, color: colorCifra),
+            const SizedBox(height: 2),
             Text('${f.conteo}',
                 style: AppTexto.displayPequeno.copyWith(
                     fontWeight: FontWeight.w800, color: colorCifra)),
@@ -5491,7 +5972,11 @@ class _HomeScreenState extends State<HomeScreen>
     );
     final hayBuzon = _buzon.verificado && _buzon.hay;
     final hayMano = _bandejaTiene || filas.isNotEmpty || hayWhats;
-    final hayBloque = hayMano || hayBuzon;
+    // 1.48 (F3H-05): el aviso de turnos sin reporte vive
+    // DENTRO de «Te espera», así que también sostiene el
+    // bloque por sí solo.
+    final hayTurnosSinReporte = _turnosSinReporteVisibles.isNotEmpty;
+    final hayBloque = hayMano || hayBuzon || hayTurnosSinReporte;
     // 1.41 (pieza 6): el titular cuenta SOLO lo que
     // exige la mano del dueño — decisiones de la
     // bandeja sin el catálogo, Buzón, vencen hoy y
@@ -5500,13 +5985,29 @@ class _HomeScreenState extends State<HomeScreen>
     // dentro del panel, en su fila, sin inflar el
     // número; si nada lo necesita, el titular no
     // grita ningún número.
-    final totalEspera = conteoTitularEspera(
+    // 1.48 (F3H-05 · X-8): el titular pasa a FÓRMULA en
+    // dos grupos nombrados — «N por decidir · M vencen o
+    // atrasados» — donde por decidir = Por Decidir + Buzón
+    // + planes pedidos (F2H-13: entran por fin) y el
+    // cumpleaños se nombra en su segmento, neutro, sin
+    // contar como espera. Los turnos sin reporte NO suman
+    // (son descartables e informativos: fuera el «72»
+    // inflado de la 1.41-6 por la otra puerta).
+    final gruposTitular = gruposTitularTeEspera(
       bandejaAccion: _bandejaConteoAccion,
       buzon: hayBuzon ? _buzon.total : 0,
-      muestraAlertas: muestraAlertas,
-      vencenHoy: _vencen,
-      cumpleHoy: _cumpleHoy,
+      planes: muestraAlertas && hayPlanesPendientes(_planesPendientes)
+          ? _planesPendientes!.length
+          : 0,
+      vencenHoy: muestraAlertas ? _vencen : 0,
+      atrasados: muestraAlertas ? _atras : 0,
     );
+    final textoTitular = [
+      if (gruposTitular.porDecidir > 0)
+        '${gruposTitular.porDecidir} por decidir',
+      if (gruposTitular.vencenOAtrasados > 0)
+        '${gruposTitular.vencenOAtrasados} vencen o atrasados',
+    ].join(' · ');
     // 1.39 (Hydrogen H-04, adjudicado): con TODOS los
     // bloques ocultos, la línea «al día» no se pinta —
     // la vista pinta en su lugar el texto de vacío de
@@ -5569,44 +6070,28 @@ class _HomeScreenState extends State<HomeScreen>
                               letterSpacing: 1.1,
                               color: AppColores.naranja,
                             )),
-                        if (totalEspera > 0)
+                        if (textoTitular.isNotEmpty)
                           Text(
-                            totalEspera == 1
-                                ? '1 cosa te espera'
-                                : '$totalEspera cosas te esperan',
+                            textoTitular,
                             style: AppTexto.titulo.copyWith(
                                 fontWeight: FontWeight.w800),
                           ),
-                        // --- Zona de la mano ---
-                        if (hayMano) ...[
+                        // --- Zona Por Decidir (la mano) ---
+                        if (_bandejaTiene) ...[
                           const SizedBox(
                               height: AppEspacio.md),
                           if (hayBuzon)
                             _rotuloZonaAccion('Por decidir'),
                           bandeja,
-                          if (filas.isNotEmpty || hayWhats) ...[
-                            if (_bandejaTiene)
-                              const SizedBox(
-                                  height: AppEspacio.md),
-                            if (filas.isNotEmpty)
-                              _tiraSegmentadaAlertas(filas),
-                            if (filas.isNotEmpty && hayWhats)
-                              const Divider(height: 1),
-                            if (hayWhats) _filaBandejaWhatsapp(),
-                          ],
                         ] else
                           bandeja,
-                        // --- Zona del Buzón ---
+                        // --- Zona del Buzón (como dato) ---
                         if (hayBuzon) ...[
-                          if (hayMano) ...[
-                            const SizedBox(
-                                height: AppEspacio.md),
-                            const Divider(height: 1),
-                            const SizedBox(
-                                height: AppEspacio.md),
-                          ] else
-                            const SizedBox(
-                                height: AppEspacio.md),
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          const Divider(height: 1),
+                          const SizedBox(
+                              height: AppEspacio.md),
                           Row(
                             children: [
                               const Icon(
@@ -5626,6 +6111,29 @@ class _HomeScreenState extends State<HomeScreen>
                           const SizedBox(height: AppEspacio.sm),
                           _rejillaBuzon(),
                         ],
+                        // --- Turnos sin reporte (F2H-15):
+                        // fila DENTRO de la tarjeta, con el
+                        // tratamiento común de avisos de
+                        // turno, no tarjeta suelta debajo.
+                        if (hayTurnosSinReporte) ...[
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          _avisoTurnosSinReporte(),
+                        ],
+                        // --- Tira de clientes ---
+                        if (filas.isNotEmpty) ...[
+                          const SizedBox(
+                              height: AppEspacio.md),
+                          _tiraSegmentadaAlertas(filas),
+                        ],
+                        // --- WhatsApp cierra: es el canal
+                        // con el que se actúa sobre lo que
+                        // la tira acaba de enseñar.
+                        if (hayWhats) ...[
+                          if (filas.isNotEmpty)
+                            const Divider(height: 1),
+                          _filaBandejaWhatsapp(),
+                        ],
                       ],
                     ),
                   ),
@@ -5635,10 +6143,6 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ] else
           bandeja,
-        if (_turnosSinReporteVisibles.isNotEmpty) ...[
-          const SizedBox(height: AppEspacio.md),
-          _avisoTurnosSinReporte(),
-        ],
       ],
     );
   }
@@ -5722,6 +6226,10 @@ class _VistaHoyDueno extends StatelessWidget {
     // captura del Mostrador. Las puertas siguen
     // cerrando la pila.
     final hayDinero = dinero != null && bloquesHoy.contains('finanzas');
+    // 1.48 (F3H-08 · F2H-17): la cascada numera solo los
+    // bloques realmente pintados, en su orden de pintura.
+    var nCascada = 0;
+    int sigCascada() => nCascada++;
     return [
       // La banda grafito con las cifras de hoy y el
       // pie del mes (las antiguas Zona 1 y Zona 3
@@ -5732,7 +6240,7 @@ class _VistaHoyDueno extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
-            indice: 0,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -5753,7 +6261,7 @@ class _VistaHoyDueno extends StatelessWidget {
       KeyedSubtree(
         key: const ValueKey('hoy-accion'),
         child: ItemCascada(
-          indice: 1,
+          indice: sigCascada(),
           child: Padding(
             // 1.39 (Argón M1-08): sin nada visible en el
             // bloque, el aire superior es 0 — el slot
@@ -5780,11 +6288,49 @@ class _VistaHoyDueno extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-invitados'),
           child: ItemCascada(
-            indice: 2,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
               child: invitados!,
+            ),
+          ),
+        ),
+      // 1.48 (F2H-16 · mapa §2.3-7): la estación vacía se
+      // anuncia ANTES de las puertas, en tarjeta, con el
+      // botón «Personalizar mi día» en el cuerpo y el
+      // texto que declara que los accesos quedan debajo.
+      if (bloquesHoy.isEmpty)
+        KeyedSubtree(
+          key: const ValueKey('hoy-vacio'),
+          child: ItemCascada(
+            indice: sigCascada(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                        porDecidirTiene
+                            ? 'Ocultaste todos los bloques de tu día. '
+                                '«Por Decidir» sigue visible arriba y '
+                                'los accesos quedan debajo.'
+                            : 'Ocultaste todos los bloques de tu día. '
+                                '«Por Decidir» sigue activa: se '
+                                'mostrará en cuanto haya algo que '
+                                'decidir. Los accesos quedan debajo.',
+                        textAlign: TextAlign.center,
+                        style: AppTexto.secundario),
+                    const SizedBox(height: AppEspacio.md),
+                    BotonPrimario(
+                      texto: 'Personalizar mi día',
+                      onPressed: onPersonalizar,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -5794,7 +6340,7 @@ class _VistaHoyDueno extends StatelessWidget {
       KeyedSubtree(
         key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
-          indice: 3,
+          indice: sigCascada(),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -5802,44 +6348,6 @@ class _VistaHoyDueno extends StatelessWidget {
           ),
         ),
       ),
-      // Panel 19: si la estación quedó vacía por
-      // elección, se dice. F02-PB (z06_mostrador-3): en
-      // estado vacío queda UN solo acceso a «Personalizar
-      // mi día» — el IconButton permanente de la cabecera
-      // (mostrador-personalizar); el TextButton duplicado
-      // de esta vista se retira.
-      if (bloquesHoy.isEmpty)
-        KeyedSubtree(
-          key: const ValueKey('hoy-vacio'),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.xxl, AppEspacio.lg, 0),
-            child: Center(
-              child: Column(
-                children: [
-                  // 1.36 H-B1 (136-329): el texto del vacío
-                  // dice lo que de verdad queda visible —
-                  // «Por Decidir» no es un bloque ocultable.
-                  // 1.39 (Hydrogen H-04, adjudicado): solo
-                  // «sigue visible arriba» si la bandeja
-                  // tiene contenido y está pintada; sin
-                  // contenido va montada e invisible y lo
-                  // que sigue es «activa», no visible.
-                  Text(
-                      porDecidirTiene
-                          ? 'Ocultaste todos los bloques de tu día. '
-                              '«Por Decidir» sigue visible arriba.'
-                          : 'Ocultaste todos los bloques de tu día. '
-                              '«Por Decidir» sigue activa: se '
-                              'mostrará en cuanto haya algo que '
-                              'decidir.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.secundario),
-                ],
-              ),
-            ),
-          ),
-        ),
       // 1.35 (campo nº 5): el aire inferior baja de 96 a
       // un respiro mínimo — el Dock ya no es un FAB que
       // tape el final; los 96 dp eran espacio muerto.
@@ -5891,6 +6399,10 @@ class _VistaHoyEntrenador extends StatelessWidget {
   });
 
   List<Widget> secciones() {
+    // 1.48 (F3H-08 · F2H-17): la cascada numera solo los
+    // bloques realmente pintados, en su orden de pintura.
+    var nCascada = 0;
+    int sigCascada() => nCascada++;
     return [
       // Primero lo suyo de hoy: la tira de alertas con
       // sus vencimientos por delante (la propia tira ya
@@ -5902,7 +6414,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
       if (bloquesHoy.contains('alertas'))
         KeyedSubtree(
           key: const ValueKey('hoy-alertas'),
-          child: ItemCascada(indice: 0, child: alertas),
+          child: ItemCascada(indice: sigCascada(), child: alertas),
         ),
       // Su tarjeta de turno y dinero (cobrado hoy, su
       // pendiente a entregar, pagaron el mes, su base).
@@ -5913,7 +6425,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-finanzas'),
           child: ItemCascada(
-            indice: 1,
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -5934,16 +6446,57 @@ class _VistaHoyEntrenador extends StatelessWidget {
         KeyedSubtree(
           key: const ValueKey('hoy-entrenador-cero'),
           child: ItemCascada(
-            indice: 2,
+            indice: sigCascada(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              // 1.48 (F2H-16): el cero verificado se dice
+              // con el MISMO patrón que el dueño — la línea
+              // sobria «Mostrador al día», sin tarjeta.
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    vertical: AppEspacio.sm),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.check_circle_rounded,
+                        size: 18,
+                        color: AppColores.exitoTexto(context)),
+                    const SizedBox(width: AppEspacio.sm),
+                    const Text('Mostrador al día',
+                        style: AppTexto.subtitulo),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      // 1.48 (F2H-16 · mapa §2.4-5): la estación vacía,
+      // la misma tarjeta común del dueño, ANTES de las
+      // puertas.
+      if (bloquesHoy.isEmpty)
+        KeyedSubtree(
+          key: const ValueKey('hoy-vacio'),
+          child: ItemCascada(
+            indice: sigCascada(),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
               child: Tarjeta(
-                child: Text(
-                  'Día en cero por ahora: sin cobros ni '
-                  'nada por entregar hoy.',
-                  textAlign: TextAlign.center,
-                  style: AppTexto.secundario,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                        'Ocultaste todos los bloques de tu día. '
+                        'Los accesos quedan debajo.',
+                        textAlign: TextAlign.center,
+                        style: AppTexto.secundario),
+                    const SizedBox(height: AppEspacio.md),
+                    BotonPrimario(
+                      texto: 'Personalizar mi día',
+                      onPressed: onPersonalizar,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -5955,7 +6508,7 @@ class _VistaHoyEntrenador extends StatelessWidget {
       KeyedSubtree(
         key: const ValueKey('hoy-puertas-slot'),
         child: ItemCascada(
-          indice: 3,
+          indice: sigCascada(),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
@@ -5963,28 +6516,6 @@ class _VistaHoyEntrenador extends StatelessWidget {
           ),
         ),
       ),
-      // Panel 19: estación vacía por elección. F02-PB
-      // (z06_mostrador-3): sin TextButton duplicado — el
-      // único acceso a «Personalizar mi día» en vacío es
-      // el IconButton permanente de la cabecera.
-      if (bloquesHoy.isEmpty)
-        const KeyedSubtree(
-          key: ValueKey('hoy-vacio'),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.xxl, AppEspacio.lg, 0),
-            child: Center(
-              child: Column(
-                children: [
-                  Text('Tu día está vacío: ocultaste '
-                      'todos los bloques.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.secundario),
-                ],
-              ),
-            ),
-          ),
-        ),
       // 1.35 (campo nº 5): el aire inferior baja de 96 a
       // un respiro mínimo, como en la vista del dueño.
       const SizedBox(key: ValueKey('hoy-aire'), height: 24),
@@ -6012,6 +6543,27 @@ class _VistaHoyEntrenador extends StatelessWidget {
 /// captura de Jc (16 de catálogo + 56 de WhatsApp)
 /// con esta fórmula habría sido 0: nada de eso le
 /// esperaba a él.
+/// 1.48 (F3H-05 · X-8, PURO): la fórmula del titular de
+/// «Te espera» en dos grupos nombrados. *Por decidir* =
+/// decisiones de la bandeja (sin catálogo) + Buzón +
+/// planes pedidos — lo que exige la mano o mueve dinero.
+/// *Vencen o atrasados* = vencen hoy + atrasados de la
+/// tira visible. El cumpleaños NO entra (se nombra en su
+/// segmento, neutro) y los turnos sin reporte tampoco
+/// (descartables e informativos).
+({int porDecidir, int vencenOAtrasados}) gruposTitularTeEspera({
+  required int bandejaAccion,
+  required int buzon,
+  required int planes,
+  required int vencenHoy,
+  required int atrasados,
+}) {
+  return (
+    porDecidir: bandejaAccion + buzon + planes,
+    vencenOAtrasados: vencenHoy + atrasados,
+  );
+}
+
 int conteoTitularEspera({
   required int bandejaAccion,
   required int buzon,
@@ -6213,9 +6765,10 @@ class _DialogoEstacionDiariaState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        TextButton(
-            onPressed: () => Navigator.pop(context, _sel),
-            child: const Text('Guardar')),
+        BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
+            onPressed: () => Navigator.pop(context, _sel)),
       ],
     );
   }

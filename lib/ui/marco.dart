@@ -770,6 +770,12 @@ class DockMostrador extends StatelessWidget {
   final VoidCallback? onGasto;
   final VoidCallback? onRecogida;
 
+  /// 1.48 (F3H-07): el Dock COMPACTO — al bajar, el Dock
+  /// no desaparece: se compacta a la sola fila «Cobrar»
+  /// (mismo protagonista de marca, ≥48 dp, mismo destino)
+  /// siempre bajo el pulgar; al subir vuelve entero.
+  final bool compacto;
+
   const DockMostrador({
     super.key,
     required this.esDueno,
@@ -780,6 +786,7 @@ class DockMostrador extends StatelessWidget {
     this.onSuplemento,
     this.onGasto,
     this.onRecogida,
+    this.compacto = false,
   });
 
   @override
@@ -867,6 +874,27 @@ class DockMostrador extends StatelessWidget {
       );
     }
 
+    if (compacto) {
+      return Material(
+        color: Theme.of(context).colorScheme.surface,
+        elevation: 2,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppEspacio.sm, AppEspacio.sm, AppEspacio.sm, AppEspacio.sm),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                accion('dock-cobrar', Icons.payments_rounded, 'Cobrar',
+                    onCobrar,
+                    esCobrar: true),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       color: Theme.of(context).colorScheme.surface,
       elevation: 2,
@@ -915,8 +943,16 @@ class DockMostrador extends StatelessWidget {
             // a dos líneas creciendo el Dock, acortar la
             // etiqueta o quitar una acción) son decisión
             // suya con captura del banco.
+            // 1.48 (F3H-07): «Cobrar» con flex 2 frente a
+            // flex 1 del resto en el Dock desplegado del
+            // ENTRENADOR (4 acciones: a 360 dp cada una
+            // queda ≥48 dp). En el DUEÑO (7 acciones) el
+            // flex 2 rompería el suelo de 48 dp de las
+            // demás, así que manda la jerarquía de
+            // F2S-18 (108/100) — punto que no cierra a
+            // 360 dp, anotado para el veredicto de Jc.
             accion('dock-cobrar', Icons.payments_rounded, 'Cobrar', onCobrar,
-                esCobrar: true, flex: esDueno ? 108 : 1),
+                esCobrar: true, flex: esDueno ? 108 : 2),
             const SizedBox(width: 2),
             // 1.41 (recogida siempre visible): la puerta
             // «Recogida» junto a Cobrar, solo del dueño.
