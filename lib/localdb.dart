@@ -1336,6 +1336,9 @@ class LocalDb {
           try {
             final rows = await db.query('suplementos', columns: ['id', 'data']);
             for (final r in rows) {
+              // F1B-11: red por fila — una fila mala no aborta el
+              // backfill del resto (la versión sellaba igual).
+              try {
               final data = Map<String, dynamic>.from(
                   jsonDecode(r['data'] as String) as Map);
               var cambio = false;
@@ -1351,6 +1354,7 @@ class LocalDb {
                 await db.update('suplementos', {'data': jsonEncode(data)},
                     where: 'id = ?', whereArgs: [r['id']]);
               }
+              } catch (_) {}
             }
           } catch (_) {
             // Tabla puede no existir en BDs mínimas de tests; el código
@@ -1721,8 +1725,8 @@ class LocalDb {
           await _addColumnIfMissing(
               db, 'ventas_suplementos', 'registrado_por', 'INTEGER');
           await _addColumnIfMissing(db, 'ventas_suplementos', 'moneda', 'TEXT');
-          await _crearIndicesVentasV61(db);
-          await _backfillColumnasVentas(db);
+          await _crearIndicesVentasV61(db, relanzarErrores: true);
+          await _backfillColumnasVentas(db, relanzarErrores: true);
           // Argón 3ª pasada (optimización 5): el índice
           // compuesto de la cola viaja en esta misma migración
           // para no abrir una v62 solo por él. Tolerante como
@@ -2069,6 +2073,7 @@ class LocalDb {
           columns: ['v'], where: 'k=?', whereArgs: ['info_publica_pendiente']);
       if (filas.isEmpty) return;
       final crudo = '${filas.first['v'] ?? ''}'.trim();
+      var volcadoOk = true;
       if (crudo.isNotEmpty) {
         try {
           final j = jsonDecode(crudo);
@@ -2083,11 +2088,27 @@ class LocalDb {
             }
           }
         } catch (_) {
-          // JSON corrupto: se descarta, sin romper el arranque.
+          // F1B-11: JSON corrupto o INSERT fallido — la meta NO se
+          // borra (antes se descartaba en silencio y la marca se
+          // perdía) y queda asiento en app_log.
+          volcadoOk = false;
         }
       }
-      await db
-          .delete('meta', where: 'k=?', whereArgs: ['info_publica_pendiente']);
+      if (volcadoOk) {
+        await db.delete('meta',
+            where: 'k=?', whereArgs: ['info_publica_pendiente']);
+      } else {
+        try {
+          await db.insert('app_log', {
+            'ts': isoHabana(ahoraHabana()),
+            'modulo': 'migracion',
+            'evento': 'info_publica_meta_no_volcada',
+            'detalle': 'meta info_publica_pendiente conservada: '
+                'el volcado a la tabla por filas falló',
+            'nivel': 'error',
+          });
+        } catch (_) {}
+      }
     } catch (_) {
       // La migración de datos NUNCA revienta el onUpgrade: si algo
       // falla, la tabla nueva simplemente nace vacía.
@@ -2217,52 +2238,53 @@ class LocalDb {
   /// instalación limpia y en upgrade (paridad de esquema).
   /// Tolerante como [_crearIndicesPagosSiExiste]: en BDs
   /// mínimas de test la tabla puede no existir.
-  static Future<void> _crearIndicesVentasV61(DatabaseExecutor db) async {
+  static Future<void> _crearIndicesVentasV61(DatabaseExecutor db,
+      {bool relanzarErrores = false}) async {
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_dia '
-            'ON servicio_ventas(fecha)');
+            'ON servicio_ventas(fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_resp_fecha '
-            'ON servicio_ventas(responsable_efectivo_id, fecha)');
+            'ON servicio_ventas(responsable_efectivo_id, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_reg_fecha '
-            'ON servicio_ventas(registrado_por, fecha)');
+            'ON servicio_ventas(registrado_por, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_cliente_fecha '
-            'ON servicio_ventas(cliente_id, fecha)');
+            'ON servicio_ventas(cliente_id, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_metodo_fecha '
-            'ON servicio_ventas(metodo, fecha)');
+            'ON servicio_ventas(metodo, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_fecha '
-            'ON ventas_suplementos(fecha)');
+            'ON ventas_suplementos(fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_cliente_fecha '
-            'ON ventas_suplementos(cliente_id, fecha)');
+            'ON ventas_suplementos(cliente_id, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_reg_fecha '
-            'ON ventas_suplementos(registrado_por, fecha)');
+            'ON ventas_suplementos(registrado_por, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_moneda_fecha '
-            'ON ventas_suplementos(moneda, fecha)');
+            'ON ventas_suplementos(moneda, fecha)', relanzarErrores: relanzarErrores);
   }
 
   /// 1.23 (v61): backfill de las columnas dedicadas de los dos
@@ -2273,7 +2295,8 @@ class LocalDb {
   /// la migración; las fechas anómalas quedan en NULL (los
   /// lectores indexados las recogen por su fallback en Dart) y
   /// se cuentan en app_log como en el backfill de pagos v26.
-  static Future<void> _backfillColumnasVentas(Database db) async {
+  static Future<void> _backfillColumnasVentas(Database db,
+      {bool relanzarErrores = false}) async {
     var anomalas = 0;
     Future<void> rellenar(String tabla,
         Map<String, Object?> Function(Map<String, dynamic>) extractor) async {
@@ -2300,7 +2323,11 @@ class LocalDb {
           }
         }
         if (cambios > 0) await batch.commit(noResult: true);
-      } catch (_) {}
+      } catch (e) {
+        // F1B-11: como v78 en pagos — en la migración, un fallo no
+        // benigno relanza para no sellar la versión sin backfill.
+        if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
+      }
     }
 
     await rellenar('servicio_ventas', columnasServicioVentas);
@@ -2862,7 +2889,8 @@ class LocalDb {
   /// creó; en una BD real todas estas tablas existen y el índice
   /// se crea igual.
   static Future<void> _crearIndiceSiExisteTabla(
-      DatabaseExecutor db, String tabla, String sql) async {
+      DatabaseExecutor db, String tabla, String sql,
+      {bool relanzarErrores = false}) async {
     try {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='$tabla'");
@@ -2873,6 +2901,9 @@ class LocalDb {
       // deja debugPrint nominal, no silencio (el síntoma tardío
       // sería un pull con escaneo completo, sin señal).
       debugPrint('LocalDb: índice no creado en $tabla: $e');
+      // F1B-11: en migración (v61), como v78 en pagos: un fallo no
+      // benigno relanza para no sellar sin el índice.
+      if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
     }
   }
 
@@ -9824,7 +9855,12 @@ class LocalDb {
               k.startsWith('panel_cifras_v1_') ||
               k.startsWith('panel_badges_v1_'))
           .toList()) {
-        await p.remove(k);
+        // F1B-11: try por clave — si un remove lanza a mitad, el
+        // resto de claves (borradores, plantillas, campaña, panel)
+        // se sigue intentando.
+        try {
+          await p.remove(k);
+        } catch (_) {}
       }
     } catch (_) {}
   }
@@ -9884,15 +9920,13 @@ class LocalDb {
   /// Borra en UNA transacción todas las metas cuyo nombre
   /// empieza con [prefijo]. Devuelve cuántas claves había.
   Future<int> borrarMetasConPrefijo(String prefijo) async {
-    final claves = await metasConPrefijo(prefijo);
-    if (claves.isEmpty) return 0;
+    // F1B-11: borrado DIRECTO por prefijo, sin leer primero —
+    // metasConPrefijo traga su error y devuelve [], y con lista
+    // vacía la purga de sesión no borraba nada ni avisaba (las
+    // fb23_ del dueño sobrevivían al cierre en silencio). Un
+    // fallo aquí SÍ se propaga al llamador.
     final d = await db;
-    await d.transaction((txn) async {
-      for (final k in claves) {
-        await txn.delete('meta', where: 'k = ?', whereArgs: [k]);
-      }
-    });
-    return claves.length;
+    return d.rawDelete('DELETE FROM meta WHERE k LIKE ?', ['$prefijo%']);
   }
 
   /// 1.28 (M1-A4/R2M1-F8): la pareja de calibración de la hora
@@ -12607,13 +12641,16 @@ class LocalDb {
     String? resultadoJson,
     required bool revision,
   }) async {
+    // F1B-11: guarda de estado VIVO, como bumpOp/retenerOpPausada —
+    // una resolución tardía o duplicada no resucita una op que ya
+    // transitó a un estado terminal.
     await txn.update(
         'ops_queue',
         {
           'estado': revision ? 'necesita_revision' : 'rechazada',
           'error': motivo,
         },
-        where: 'op_uuid=?',
+        where: "op_uuid=? AND estado IN ('pendiente','enviada','error')",
         whereArgs: [opUuid]);
     if (resultadoJson != null) {
       await txn.update('ops_queue', {'resultado_servidor': resultadoJson},
@@ -13110,10 +13147,22 @@ class LocalDb {
   /// Los op_uuid reconocidos hasta hoy (conjunto vacío si la
   /// meta no existe o está dañada: ante la duda, nada se da
   /// por reconocido y todo sigue contando).
-  Future<Set<String>> opsRechazadasReconocidas({DatabaseExecutor? txn}) async {
+  Future<Set<String>> opsRechazadasReconocidas(
+      {DatabaseExecutor? txn, bool propagarErrorLectura = false}) async {
+    // F1B-11 (patrón M4B-03): la lectura de la meta va FUERA del
+    // try de decodificación — un error de BD no es «meta corrupta».
+    // En la vía de escritura (marcarOpRechazadaReconocida) el error
+    // se PROPAGA: sobrescribir la meta con solo el uuid nuevo tras
+    // un fallo de lectura des-reconocía todos los rechazos previos.
+    final String? v;
     try {
-      final v = await getMeta(metaOpsRechazadasReconocidas, txn: txn);
-      if (v == null || v.isEmpty) return {};
+      v = await getMeta(metaOpsRechazadasReconocidas, txn: txn);
+    } catch (_) {
+      if (propagarErrorLectura) rethrow;
+      return {};
+    }
+    if (v == null || v.isEmpty) return {};
+    try {
       final l = jsonDecode(v);
       if (l is List) {
         return {
@@ -13163,7 +13212,8 @@ class LocalDb {
       if ('${op['estado']}' != 'rechazada') return false;
       final motivo = motivoServidorDeOp(op);
       if (motivo == null) return false;
-      final reconocidas = await opsRechazadasReconocidas(txn: txn);
+      final reconocidas = await opsRechazadasReconocidas(
+          txn: txn, propagarErrorLectura: true);
       if (reconocidas.contains(opUuid)) return true;
       reconocidas.add(opUuid);
       await setMetaEn(
@@ -14269,6 +14319,20 @@ class LocalDb {
     }.contains(tipo)) {
       try {
         await setMetaEn(ex, 'forzar_redescarga_clientes', '1');
+      } catch (_) {}
+    }
+    if (tipo == 'agregar_comentario_incidencia' && payload != null) {
+      // F1B-11 (F1-14-02): el descarte manual también resuelve la
+      // fila del comentario — las vías del servidor ya lo hacían
+      // (resolverComentarioIncidenciaRechazado); sin esto quedaba
+      // en sync_estado='pending' para siempre.
+      try {
+        final comentarioId = payload['id'] as String?;
+        if (comentarioId != null) {
+          await ex.update('incidencias_comentarios',
+              {'sync_estado': 'error'},
+              where: 'id=?', whereArgs: [comentarioId]);
+        }
       } catch (_) {}
     }
     if (_tiposIncidenciaLocal.contains(tipo) && payload != null) {
