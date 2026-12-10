@@ -608,6 +608,9 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
         children: [
           // SL-9 (G09-5): fuera la banda de sync repetida — la
           // sync se dice una sola vez, en la cabecera de la app.
+          // F2G-24 (127-10): intro y buscador solo existen
+          // cuando hay lista que buscar.
+          if (_res.isNotEmpty || _filtro.isNotEmpty)
           Padding(
             padding: const EdgeInsets.all(AppEspacio.md),
             child: Text(
@@ -625,14 +628,28 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
             Padding(
               padding:
                   const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                'Recuperar, renovar y eliminar son acciones del dueño.',
-                style: AppTexto.metadato.copyWith(
-                    color: AppColores.textoSecundario(context)),
-                textAlign: TextAlign.center,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.lock_rounded,
+                      size: 16,
+                      color: AppColores.textoSecundario(context)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      // F2G-24 (127-11): la razón de rol con peso
+                      // de aviso, no en el texto más débil.
+                      'Recuperar, renovar y eliminar son acciones del dueño.',
+                      style: AppTexto.secundario
+                          .copyWith(fontWeight: FontWeight.w600),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
               ),
             ),
           // v1.3.9 (Argón): buscador en tiempo real.
+          if (_res.isNotEmpty || _filtro.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: TextField(
@@ -669,8 +686,21 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                   vertical: AppEspacio.sm),
               child: Row(
                 children: [
-                  Text('${_seleccionados.length} seleccionados',
-                      style: AppTexto.subtitulo),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${_seleccionados.length} seleccionados',
+                          style: AppTexto.subtitulo),
+                      // F2G-24 (127-04): el modo se anuncia —
+                      // el toque ahora selecciona, no abre ficha.
+                      Text(
+                        'Modo selección: tocar una fila la selecciona. «Limpiar» sale del modo.',
+                        style: AppTexto.minuscula.copyWith(
+                            color:
+                                AppColores.textoSecundario(context)),
+                      ),
+                    ],
+                  ),
                   const Spacer(),
                   // 1.36 H-B3 (136-850): «Seleccionar todo»
                   // lo filtrado, dentro de la banda del modo
@@ -781,6 +811,9 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                         return FilaCliente(
                           cliente: c,
                           onTap: () {
+                            // F2G-24 (127-08): «Trabajando…»
+                            // deshabilita la fila ENTERA.
+                            if (_enCurso.contains(id)) return;
                             // Toque simple: abre ficha. Toque con selección activa: alterna.
                             if (_seleccionados.isNotEmpty) {
                               setState(() {
@@ -801,7 +834,7 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                           // solo-dueño (el entrenador no tiene acciones
                           // en lote y el toque simple dejaba de abrir
                           // la ficha con algo seleccionado).
-                          onLongPress: esDueno
+                          onLongPress: esDueno && !_enCurso.contains(id)
                               ? () {
                             // Mantener presionado inicia la selección múltiple
                             setState(() {
@@ -881,13 +914,17 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                                     // checkbox y la foto y la
                                     // fila desbordaba 16 px por
                                     // la derecha.
-                                    TextButton.icon(
+                                    // F2G-24 (127-07): Recuperar es
+                                    // la acción principal de la fila
+                                    // y pesa como tal (botón tonal
+                                    // relleno, no terciario).
+                                    FilledButton.tonalIcon(
                                       icon: const Icon(
                                           Icons
                                               .restore_from_trash_rounded,
                                           size: 18),
                                       label: const Text('Recuperar'),
-                                      style: TextButton.styleFrom(
+                                      style: FilledButton.styleFrom(
                                         padding: const EdgeInsets
                                             .symmetric(
                                                 horizontal: 8,
@@ -914,28 +951,22 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
                                     // «Recuperar» queda como
                                     // ÚNICA acción visible y el
                                     // nombre respira a 360 dp.
-                                    PopupMenuButton<String>(
-                                      icon: const Icon(
-                                          Icons.more_vert_rounded,
-                                          size: 20),
-                                      tooltip: 'Más acciones',
-                                      padding: EdgeInsets.zero,
-                                      constraints:
-                                          const BoxConstraints(
-                                              minWidth: 36,
-                                              minHeight: 36),
-                                      onSelected: (v) {
-                                        if (v == 'renovar') {
-                                          _recuperarYRenovar(c);
-                                        }
-                                      },
-                                      itemBuilder: (ctx) => const [
-                                        PopupMenuItem(
-                                          value: 'renovar',
-                                          child: Text(
-                                              'Recuperar y renovar'),
-                                        ),
-                                      ],
+                                    // F2G-24 (127-01): «Recuperar y
+                                    // renovar» es una acción VISIBLE
+                                    // que abre el flujo completo de
+                                    // cobro — no vive escondida en un
+                                    // menú de un solo ítem.
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        minimumSize:
+                                            const Size(0, 48),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize
+                                                .padded,
+                                      ),
+                                      onPressed: () =>
+                                          _recuperarYRenovar(c),
+                                      child: const Text('Renovar'),
                                     ),
                                   ],
                                 )
