@@ -6138,6 +6138,45 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             Expanded(child: _cuerpo()),
           ],
         ),
+        // F2D-16: «Guardar» FIJO en la barra inferior —
+        // siempre alcanzable sin desplazar hasta el final
+        // del formulario; durante el guardado la barra
+        // dice «Guardando…» y el formulario NO se sustituye
+        // por un spinner (conserva scroll y lo tecleado).
+        bottomNavigationBar: (_cargando || _error != null)
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                      AppEspacio.sm, AppEspacio.lg, AppEspacio.sm),
+                  child: AnimatedSwitcher(
+                    duration: AppMovimiento.media,
+                    child: _guardando
+                        ? const Row(
+                            key: ValueKey('guardando-info'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColores.naranja),
+                              ),
+                              SizedBox(width: AppEspacio.sm),
+                              Text('Guardando…',
+                                  style: AppTexto.subtitulo),
+                            ],
+                          )
+                        : BotonPrimario(
+                            key: const ValueKey('guardar-info'),
+                            texto: 'Guardar información pública',
+                            icono: Icons.save_rounded,
+                            onPressed: _guardar,
+                          ),
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -6249,23 +6288,9 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             ),
           const SizedBox(height: AppEspacio.md),
         ],
-        const SizedBox(height: AppEspacio.sm),
-        // 1.36 H-B3 (136-706): botón ↔ spinner con transición
-        // (antes el botón de Info Pública cambiaba en seco).
-        AnimatedSwitcher(
-          duration: AppMovimiento.media,
-          child: _guardando
-              ? const Center(
-                  key: ValueKey('guardando-info'),
-                  child:
-                      CircularProgressIndicator(color: AppColores.naranja))
-              : BotonPrimario(
-                  key: const ValueKey('guardar-info'),
-                  texto: 'Guardar información pública',
-                  icono: Icons.save_rounded,
-                  onPressed: _guardar,
-                ),
-        ),
+        // F2D-16: el botón de guardar vive FIJO en la
+        // barra inferior de la pantalla (ver build), no al
+        // final del scroll.
         const SizedBox(height: AppEspacio.lg),
       ],
     );
