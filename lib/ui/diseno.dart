@@ -326,7 +326,10 @@ class AppColores {
   static const indigoTactico = Color(0xFF6D28D9);
 
   /// Cuenta a la Casa (tema oscuro; exclusivo, jamás genérico).
-  static const doradoReal = Color(0xFFF59E0B);
+  /// 1.48 (F2S-01): era #F59E0B, EL MISMO hex que [alerta] —
+  /// un hex, dos significados. El dorado de Casa tiene hex
+  /// propio, distinto del ámbar de alerta.
+  static const doradoReal = Color(0xFFF0B429);
 
   /// Cuenta a la Casa (Modo Sol).
   static const doradoRealOscuro = Color(0xFFB45309);
@@ -554,7 +557,10 @@ class AppColores {
   // en toda la app. Guarda: el dorado de módulo no se usa
   // como tinte dentro de las pantallas de caja — dentro
   // del dinero, dorado significa una sola cosa: efectivo.
-  static const moduloCaja = Color(0xFFD9A441);
+  /// 1.48 (F2S-01): era #D9A441, compartido con
+  /// metodoEfectivo y casaDorado. El bronce de módulo es
+  /// hex propio; el #D9A441 queda SOLO en [casaDorado].
+  static const moduloCaja = Color(0xFFCD7F32);
   static const moduloClientes = info;
   static const moduloEquipo = naranja;
   static const moduloSuplementos = Color(0xFFA855F7);
@@ -605,7 +611,11 @@ class AppColores {
   /// Método de pago: efectivo = dorado, transferencia =
   /// azul. Solo junto a la palabra «efectivo» /
   /// «transferencia»: el color refuerza, no sustituye.
-  static const metodoEfectivo = Color(0xFFD9A441);
+  /// 1.48 (F2S-01): era #D9A441 (triple asignación con
+  /// moduloCaja y casaDorado). El dorado de efectivo es
+  /// hex propio; su par claro sigue siendo
+  /// [metodoEfectivoClaro].
+  static const metodoEfectivo = Color(0xFFD4A017);
   static const metodoEfectivoClaro = Color(0xFFB28635);
   static const metodoTransferencia = Color(0xFF60A5FA);
   static const metodoTransferenciaClaro = Color(0xFF538ED7);
@@ -637,6 +647,34 @@ class AppColores {
   static const casaIcono = Color(0xFFB8860B);
   static const casaTexto = Color(0xFF7A5A00);
 
+  /// 1.48 (F2S-01, regla D12): par OSCURO de la familia
+  /// casa* — hasta aquí la pastilla era «tinte claro fijo
+  /// en ambos temas» sin par declarado, contra la regla de
+  /// pares del propio archivo. Los resolutores de abajo
+  /// son la vía de consumo; las constantes claras quedan
+  /// para las superficies que simulan papel.
+  static const casaFondoOscuro = Color(0xFF3A2E0C);
+  static const casaIconoOscuro = Color(0xFFE3B341);
+  static const casaTextoOscuro = Color(0xFFF5D67B);
+
+  /// Fondo de la pastilla Casa según el brillo actual (D12).
+  static Color casaFondoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? casaFondoOscuro
+          : casaFondo;
+
+  /// Icono de la pastilla Casa según el brillo actual (D12).
+  static Color casaIconoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? casaIconoOscuro
+          : casaIcono;
+
+  /// Texto de la pastilla Casa según el brillo actual (D12).
+  static Color casaTextoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? casaTextoOscuro
+          : casaTexto;
+
   /// 1.36 H-B1 (136-473): el MARCO de la Casa en la ficha —
   /// token dorado propio, distinto del alerta de
   /// por-vencer (antes ambos eran AppColores.alerta y una
@@ -647,9 +685,10 @@ class AppColores {
   /// superficies oscuras — el chip «CUENTA A LA CASA» de la
   /// ficha (adjudicación de la cabecera: dorado real
   /// #D9A441, no ámbar) y el sello dorado de veredicto
-  /// (pieza 9: dorado solo Casa y logros). Mismo valor que
-  /// moduloCaja/metodoEfectivo pero OTRO significado: no
-  /// mezclarlos — un color, un significado.
+  /// (pieza 9: dorado solo Casa y logros).
+  /// 1.48 (F2S-01): #D9A441 es SOLO de esta token —
+  /// moduloCaja y metodoEfectivo, que lo compartían, tienen
+  /// hex propios desde esta pieza. Un hex, un significado.
   static const casaDorado = Color(0xFFD9A441);
 
   /// Dorado de la pastilla y la línea Plus de Invitados.
