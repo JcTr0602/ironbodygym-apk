@@ -396,14 +396,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // de error: se conserva la copia y se avisa.
       if (pintoCache) {
         setState(() => _cargando = false);
+        // P-GES-48: con caché pintada, el fallo se dice
+        // «actualizando datos guardados» — no «sin
+        // conexión» sin prueba (el mensaje crudo del error
+        // de red lo afirmaba) — y la ruta de caché TAMBIÉN
+        // refresca el conteo de reportes, como la de éxito.
         mostrarSnack(context,
-            e is InvitadoError
-                ? e.mensaje
-                // 1.36 H-B1 (136-319): un error sin
-                // clasificar NO se atribuye a la conexión.
-                : 'No se pudo actualizar: se muestra la '
-                    'última lista guardada.',
+            textoErrorConCacheInvitados(
+                fueRed: e is InvitadoError && e.codigo == 'RED'),
             significado: SignificadoChip.alerta);
+        unawaited(_actualizarConteoReportes(gen));
         return;
       }
       // 1.28 (M4-A11/R2M4-H6): si la pantalla YA enseña datos
@@ -942,11 +944,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       if (gen != _cargaGen || busquedaAlSalir != _busqueda) return;
       _ultimaPaginaCompleta = mas.length >= 50;
       if (mas.isNotEmpty) {
-        final nueva = [..._lista, ...mas];
+        // P-GES-48: fusión POR ID — la página nueva no
+        // duplica filas que ya estaban pintadas.
+        final nueva = fusionarPaginaInvitados(_lista, mas);
         setState(() => _lista = nueva);
         _cargarVisitasLista(nueva);
       }
-    } catch (_) {
+    } catch (e) {
+      // P-GES-48: ningún handler mudo — el fallo queda en
+      // el registro además del aviso.
+      AppLog.error('invitados', 'cargar_mas_fallo', d: '$e');
       if (mounted) {
         mostrarSnack(context, 'No se pudieron cargar más invitados.',
             significado: SignificadoChip.error);
@@ -3213,6 +3220,45 @@ List<EventoLineaInvitado> lineaTiempoInvitado(
   return eventos;
 }
 
+/// P-GES-48 (1.48): TODOS los eventos de reporte pendiente
+/// de la ficha, no solo el primero — cada uno se pinta en
+/// su tarjeta y es decidible por su propio destacado en la
+/// bandeja. Puro.
+@visibleForTesting
+List<EventoLineaInvitado> reportesPendientesDe(InvitadoDetalle d) {
+  return [
+    for (final e in lineaTiempoInvitado(
+        d.plus?.historial ?? const [], d.staffAcciones))
+      if (e.esReportePendiente) e,
+  ];
+}
+
+/// P-GES-48 (1.48): fusión de una página nueva de la lista
+/// con lo ya cargado, POR ID: una fila que el servidor
+/// repite entre páginas (la lista se movió entre lecturas)
+/// no se duplica; gana la copia ya pintada. Puro.
+@visibleForTesting
+List<InvitadoResumen> fusionarPaginaInvitados(
+    List<InvitadoResumen> actual, List<InvitadoResumen> nueva) {
+  final vistos = {for (final i in actual) i.id};
+  return [
+    ...actual,
+    for (final i in nueva)
+      if (vistos.add(i.id)) i,
+  ];
+}
+
+/// P-GES-48 (1.48): el texto del fallo cuando la pantalla
+/// sigue pintando la caché — se dice «actualizando datos
+/// guardados», nunca «sin conexión» sin prueba de que la
+/// causa sea la red. Puro.
+@visibleForTesting
+String textoErrorConCacheInvitados({required bool fueRed}) => fueRed
+    ? 'Actualizando datos guardados: no se pudo refrescar la '
+        'lista; se muestra la última guardada.'
+    : 'No se pudo actualizar: se muestra la última lista '
+        'guardada.';
+
 /// G142 · D4 (llamador de la ficha): el detalle NO trae el
 /// id del reporte pendiente (el historial del Plus no lleva
 /// reporte_id — verificado en la definición viva de
@@ -3330,7 +3376,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       final v = aj['precio_app_plus'];
       setState(() => _precioPlus =
           v is num ? v.toDouble() : double.tryParse('${v ?? ''}'));
-    } catch (_) {}
+    } catch (e) {
+      // P-GES-48: sin precio no se pinta nada (no se inventa
+      // una cifra), pero el fallo queda registrado.
+      AppLog.error('invitados', 'precio_plus_ficha_fallo', d: '$e');
+    }
   }
 
   Future<void> _cargar({bool verificar = true}) async {
@@ -3897,7 +3947,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // pendiente sale de la línea de tiempo a bloque
           // propio, segundo.
           _tarjetaDatos(d),
-          if (_reportePendienteDe(d) case final reporte?) ...[
+          // P-GES-48: TODOS los reportes pendientes de la
+          // ficha, cada uno en su tarjeta y decidible (antes
+          // solo se pintaba el primero y el resto quedaba
+          // invisible hasta entrar a la bandeja).
+          for (final reporte in reportesPendientesDe(d)) ...[
             const SizedBox(height: AppEspacio.md),
             _tarjetaReportePendiente(reporte),
           ],
@@ -4646,7 +4700,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           Text(textoEstado,
               style: AppTexto.cuerpo
                   .copyWith(fontWeight: FontWeight.w700)),
-          if (p.hasta != null) ...[
+          // P-GES-48: el REVOCADO no pinta «Hasta el…» — su
+          // fecha no es una vigencia que corra: el dueño lo
+          // quitó. Solo activo/vencido nombran su fecha.
+          if (p.hasta != null && p.estado != 'revocado') ...[
             const SizedBox(height: 2),
             Text(
               p.estado == 'vencido'
@@ -4794,7 +4851,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         montoCup: e.montoCup,
         fecha: e.fecha,
       );
-    } catch (_) {
+    } catch (e) {
+      // P-GES-48: fallo con registro (la bandeja abre igual,
+      // sin destacado: degradado limpio, pero no mudo).
+      AppLog.error('invitados', 'destacado_reporte_fallo', d: '$e');
       id = null;
     }
     if (!mounted) return;
@@ -4812,16 +4872,6 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// tarjeta. Con reporte pendiente, su fila resaltada ES
   /// la acción primaria (D7·F8): toca y lleva a la bandeja,
   /// sin botón duplicado.
-  /// 1.44 (V3 §7.1): el evento de reporte pendiente de
-  /// esta ficha, si lo hay (para su bloque propio).
-  EventoLineaInvitado? _reportePendienteDe(InvitadoDetalle d) {
-    for (final e in lineaTiempoInvitado(
-        d.plus?.historial ?? const [], d.staffAcciones)) {
-      if (e.esReportePendiente) return e;
-    }
-    return null;
-  }
-
   /// 1.44 (V3 §7.1): el bloque «Reporte pendiente» de la
   /// ficha — la fila que vivía dentro de la línea de
   /// tiempo, extraída a tarjeta propia en segunda
@@ -5276,13 +5326,22 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
     super.initState();
     for (final c in clavesInfoPublica) {
       _ctrls[c.clave] = TextEditingController();
+      // P-GES-49: listener por controlador — _hayCambiosInfo
+      // deja de depender de que algo fuerce un rebuild: cada
+      // tecla reevalúa el estado (y el PopScope de salida).
+      _ctrls[c.clave]!.addListener(_alEditarInfo);
     }
     _cargar();
+  }
+
+  void _alEditarInfo() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     for (final c in _ctrls.values) {
+      c.removeListener(_alEditarInfo);
       c.dispose();
     }
     super.dispose();
@@ -5391,7 +5450,11 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       if (quedan.isEmpty) {
         mostrarSnack(context, 'Información pública actualizada: la app de '
                 'clientes la verá en su próxima sincronización', significado: SignificadoChip.exito);
-        await _cargar();
+        // P-GES-49: el éxito actualiza el estado SIN recargar
+        // la pantalla entera (los _originales ya se fusionaron
+        // arriba): lo tecleado se queda como está y la marca
+        // de «sin guardar» se apaga sola.
+        setState(() {});
       } else {
         mostrarSnack(context,
             'Se guardó una parte y ${quedan.length} '
@@ -5408,6 +5471,89 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  /// P-GES-49: la etiqueta legible de una clave de info
+  /// pública (la del catálogo; la clave cruda si no está).
+  String _etiquetaClaveInfo(String clave) {
+    for (final c in clavesInfoPublica) {
+      if (c.clave == clave) return c.etiqueta;
+    }
+    return clave;
+  }
+
+  /// P-GES-49: reintento del banner de pendientes — republica
+  /// lo durable y refresca SOLO el banner (sin recargar la
+  /// pantalla): lo que siga pendiente se queda nombrado.
+  Future<void> _reintentarPendientesInfo() async {
+    setState(() => _guardando = true);
+    try {
+      await _svc.republicarInfoPublicaPendiente();
+      final quedan =
+          await LocalDb.instance.infoPublicaPendientes();
+      if (!mounted) return;
+      setState(() => _pendientesInfo = quedan);
+      mostrarSnack(context,
+          quedan.isEmpty
+              ? 'Información pública al día: todo quedó publicado.'
+              : 'Siguen ${quedan.length} '
+                  '${quedan.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
+                  'de publicar.',
+          significado: quedan.isEmpty
+              ? SignificadoChip.exito
+              : SignificadoChip.alerta);
+    } catch (e) {
+      AppLog.error('invitados', 'reintento_info_publica_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo reintentar la publicación. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  /// P-GES-49: el diálogo de ajuste de UNA clave pendiente:
+  /// nombra la clave, el valor que se publicará y —si es de
+  /// teléfono— el teléfono a contrastar.
+  Future<void> _dialogoAjusteClaveInfo(
+      String clave, String valor) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: _etiquetaClaveInfo(clave),
+        iconoTitulo: Icons.publish_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Clave pendiente de publicar: $clave',
+                style: AppTexto.secundario),
+            const SizedBox(height: AppEspacio.sm),
+            Text('Valor a publicar: $valor',
+                style: AppTexto.cuerpo),
+            const SizedBox(height: AppEspacio.sm),
+            Text(textoContrasteClaveInfoPublica(clave, valor),
+                style: AppTexto.cuerpo),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cerrar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _reintentarPendientesInfo();
+            },
+            child: const Text('Reintentar publicación'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 1.25 T89: ¿hay texto tecleado sin guardar? Mismo
@@ -5504,13 +5650,42 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
               color: AppColores.alerta.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppRadio.md),
             ),
-            child: Text(
-              '⏳ ${_pendientesInfo.length} '
-              '${_pendientesInfo.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
-              'de publicar: el resto sí se aplicó. Se reintentan '
-              'solas con la próxima sincronización.',
-              style: AppTexto.cuerpo.copyWith(
-                  fontWeight: FontWeight.w600),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '⏳ ${_pendientesInfo.length} '
+                  '${_pendientesInfo.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
+                  'de publicar: el resto sí se aplicó. Se reintentan '
+                  'solas con la próxima sincronización.',
+                  style: AppTexto.cuerpo.copyWith(
+                      fontWeight: FontWeight.w600),
+                ),
+                // P-GES-49: el banner nombra CADA clave con su
+                // valor (tocar una abre su diálogo de ajuste,
+                // con el teléfono a contrastar si es de
+                // teléfono) y ofrece reintento propio.
+                for (final e in _pendientesInfo.entries)
+                  InkWell(
+                    onTap: () => _dialogoAjusteClaveInfo(e.key, e.value),
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.only(top: AppEspacio.xs),
+                      child: Text(
+                        '• ${_etiquetaClaveInfo(e.key)}: ${e.value}',
+                        style: AppTexto.secundario,
+                      ),
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed:
+                        _guardando ? null : _reintentarPendientesInfo,
+                    child: const Text('Reintentar ahora'),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -5525,6 +5700,10 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
               controller: _ctrls[c.clave],
               etiqueta: c.etiqueta,
               hint: c.ayuda,
+              // P-GES-49: campos bloqueados durante el
+              // guardado — nada cambia bajo la foto que se
+              // está publicando.
+              soloLectura: _guardando,
             ),
           const SizedBox(height: AppEspacio.md),
         ],

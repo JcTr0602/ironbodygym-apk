@@ -131,6 +131,12 @@ class FotoPendientesModulos {
   /// lectura nueva.
   final int cambiosPorSubir;
 
+  /// P-GES-51 (1.48): las cifras de esta fuente vienen
+  /// sostenidas por foto/caché (no frescas): su fila lleva
+  /// la marca «datos guardados (foto)» en el propio detalle.
+  final bool reportesDeFoto;
+  final bool reservasDeFoto;
+
   /// Control: filas pendientes del espejo
   /// incidencias_sync, con el cliente ya resuelto por
   /// quien carga (payload o padrón) cuando se pudo.
@@ -153,6 +159,8 @@ class FotoPendientesModulos {
     this.preciosSinFijar = const [],
     this.cambiosPorSubir = 0,
     this.incidencias = const [],
+    this.reportesDeFoto = false,
+    this.reservasDeFoto = false,
   });
 }
 
@@ -209,10 +217,13 @@ Map<ModuloPanel, List<ItemPorRevisar>> pendientesPorModulo(
         icono: Icons.star_rounded,
         tinte: AppColores.moduloClientes,
         titulo: 'Reporte Plus de ${r.nombre}',
-        detalle: r.referencia.isEmpty
-            ? '${fmtMonto(r.monto)} CUP por confirmar'
-            : '${fmtMonto(r.monto)} CUP por confirmar · '
-                'Ref: ${r.referencia}',
+        detalle: (r.referencia.isEmpty
+                ? '${fmtMonto(r.monto)} CUP por confirmar'
+                : '${fmtMonto(r.monto)} CUP por confirmar · '
+                    'Ref: ${r.referencia}') +
+            // P-GES-51: cifra sostenida por foto/caché =
+            // marcada en la propia fila.
+            (foto.reportesDeFoto ? ' · datos guardados (foto)' : ''),
       ),
     for (final v in foto.vales)
       ItemPorRevisar(
@@ -254,7 +265,12 @@ Map<ModuloPanel, List<ItemPorRevisar>> pendientesPorModulo(
         icono: Icons.inventory_2_rounded,
         tinte: AppColores.moduloSuplementos,
         titulo: 'Reserva de ${r.suplemento}',
-        detalle: '${r.cliente} · ${r.cantidad} uds',
+        // P-GES-51: la reserva se nombra como solicitud de
+        // 24 h que se paga al recoger (sin «por confirmar»),
+        // y con su marca si la cifra viene de foto/caché.
+        detalle: '${r.cliente} · ${r.cantidad} uds · '
+                'Solicitud de 24 h · se paga al recoger' +
+            (foto.reservasDeFoto ? ' · datos guardados (foto)' : ''),
       ),
   ];
 

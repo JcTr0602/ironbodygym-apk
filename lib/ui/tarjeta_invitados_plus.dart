@@ -276,6 +276,55 @@ String textoReportesPorConfirmar(FotoInvitadosInicio foto) {
       'por confirmar';
 }
 
+/// Pieza-2 (Gestión 1.48, pieza original 2 de LISTA.md):
+/// ¿debe pintarse la tarjeta en estado «cargando»? Mientras
+/// el primer pase de datos del dueño no completa NO hay
+/// foto: antes Home dejaba el hueco vacío y la tarjeta
+/// parecía haber «desaparecido» tras actualizar (campo de
+/// Jc, 2026-12-07). La regla: solo el dueño tiene tarjeta,
+/// y sin foto se pinta [TarjetaInvitadosPlusCargando] —
+/// nunca un cero inventado ni un hueco. Con foto (aunque
+/// sostenga la última guardada) manda la tarjeta normal.
+bool tarjetaInvitadosEnCargando({
+  required bool esDueno,
+  required bool tieneFoto,
+}) =>
+    esDueno && !tieneFoto;
+
+/// Pieza-2: la tarjeta «Invitados · App Plus» en estado
+/// CARGANDO — misma cabecera e identidad que la tarjeta
+/// con datos, con la señal de carga del contrato honesto
+/// (P-GES-08) en el cuerpo. No afirma ninguna cifra: el
+/// primer pase del dueño aún no ha completado.
+class TarjetaInvitadosPlusCargando extends StatelessWidget {
+  const TarjetaInvitadosPlusCargando({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tarjeta(
+      key: const ValueKey('invitados-inicio-cargando'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.workspace_premium_rounded,
+                  size: 22, color: AppColores.doradoPlusDe(context)),
+              const SizedBox(width: AppEspacio.sm),
+              const Expanded(
+                child:
+                    Text('Invitados · App Plus', style: AppTexto.titulo),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.md),
+          const EstadoCargando(texto: 'Cargando invitados y Plus…'),
+        ],
+      ),
+    );
+  }
+}
+
 /// La tarjeta en sí. Stateless: Home le pasa la foto y los
 /// tres destinos (lista con filtro, bandeja, reintento).
 class TarjetaInvitadosPlus extends StatelessWidget {
