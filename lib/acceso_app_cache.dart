@@ -128,8 +128,12 @@ class AccesoCliente {
       debeCambiarPin: j['debe_cambiar_pin'] == true,
       forzarCambioPin: j['forzar_cambio_pin'] == true,
       bloqueadoManual: j['bloqueado'] == true,
+      // F1D-23: aunque la clave nueva venga, re-juzgar la
+      // caducidad: bloqueado_hasta vencido = ya no vigente.
       bloqueoManualVigente: j['bloqueo_manual_vigente'] != null
-          ? j['bloqueo_manual_vigente'] == true
+          ? (j['bloqueo_manual_vigente'] == true &&
+              (hastaBloqueo == null ||
+                  hastaBloqueo.toUtc().isAfter(ahoraUtcReal())))
           : (j['bloqueado'] == true &&
               (hastaBloqueo == null ||
                   // 1.24 Bloque 2 (auditoría de reloj, hallazgo 2):
