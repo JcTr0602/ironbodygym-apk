@@ -120,7 +120,7 @@ List<String> lineasDiffMontos(
     for (final e in cambios.entries)
       if ((montoAjusteTolerante(actuales[e.key]) ?? 0) != e.value)
         '${etiquetaMonto(e.key)}: '
-            '${fmtMonto(montoAjusteTolerante(actuales[e.key]) ?? 0)} → '
+            '${fmtMonto(montoAjusteTolerante(actuales[e.key]) ?? 0)} CUP → '
             '${fmtMonto(e.value)} CUP',
   ];
 }
@@ -133,7 +133,7 @@ String textoDiffTipoPago(TipoPago antes, TipoPago despues) {
     if (antes.nombre != despues.nombre)
       'Nombre: ${antes.nombre} → ${despues.nombre}',
     if (antes.monto != despues.monto)
-      'Monto: ${fmtMonto(antes.monto)} → ${fmtMonto(despues.monto)} CUP',
+      'Monto: ${fmtMonto(antes.monto)} CUP → ${fmtMonto(despues.monto)} CUP',
     if (antes.dias != despues.dias)
       'Días: ${antes.dias} → ${despues.dias}',
   ];
@@ -476,8 +476,10 @@ class _AdminScreenState extends State<AdminScreen> {
         for (final e in mapa.entries)
           (
             telegramId: e.key,
+            // F2D-22 (078-09): sin nombre canónico la fila
+            // no finge llamarse «Entrenador» a secas.
             nombre: (canon[e.key] ?? '').trim().isEmpty
-                ? 'Entrenador'
+                ? 'Entrenador sin nombre'
                 : canon[e.key]!.trim(),
             monto: e.value,
           ),
@@ -498,7 +500,7 @@ class _AdminScreenState extends State<AdminScreen> {
           (
             telegramId: e.key,
             nombre: (canon[e.key] ?? '').trim().isEmpty
-                ? 'Entrenador'
+                ? 'Entrenador sin nombre'
                 : canon[e.key]!.trim(),
             monto: e.value,
           ),
@@ -1502,9 +1504,14 @@ class _AdminScreenState extends State<AdminScreen> {
       return confirma == true;
     });
     if (mounted) {
-      mostrarSnack(context, ok
-          ? 'Archivos listos para compartir'
-          : 'Exportación cancelada o no generada');
+      // F2D-22 (078-06): éxito y error con el significado
+      // de su resultado, como en el resto de guardados.
+      mostrarSnack(context,
+          ok
+              ? 'Archivos listos para compartir'
+              : 'No se pudo generar el archivo',
+          significado:
+              ok ? SignificadoChip.exito : SignificadoChip.error);
     }
   }
 
@@ -1662,7 +1669,7 @@ class _AdminScreenState extends State<AdminScreen> {
     if (ok != true || !mounted) return;
     await aplicarCambiosBancarios(cambios, aj);
     if (!mounted) return;
-    mostrarSnack(context, 'Datos bancarios guardados (se sincronizarán)', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Datos bancarios guardados · se aplicarán en la próxima sincronización', significado: SignificadoChip.exito);
     // ARG136-08: por la vía que consume el error a propósito.
     SyncEngine.instance.pushEnSegundoPlano();
   }
@@ -1744,6 +1751,21 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _toggleTipo(TipoPago t, bool v) async {
     // 1.39 G8-05: guarda de dueño en el mutador.
     if (!AuthService().isOwner) return;
+    // F2D-23 (078-07): DESACTIVAR un tipo lo retira del
+    // cobro — pide la misma confirmación que editar su
+    // precio o eliminarlo. Activar sigue al momento.
+    if (!v) {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Desactivar tipo de pago',
+        mensaje: '«${t.nombre}» dejará de ofrecerse al cobrar '
+            'en cuanto se aplique. Podrás reactivarlo cuando '
+            'quieras.',
+        aceptar: 'Desactivar',
+        icono: Icons.visibility_off_rounded,
+      );
+      if (ok != true || !mounted) return;
+    }
     final anteriores = _tipos;
     setState(() {
       _tipos = [
@@ -1780,8 +1802,14 @@ class _AdminScreenState extends State<AdminScreen> {
     final monto = double.tryParse(
         datos.monto.trim().replaceAll(',', '.'));
     final dias = int.tryParse(datos.dias.trim());
-    if (nombre.isEmpty || monto == null || !monto.isFinite || monto <= 0) {
-      mostrarSnack(context, 'Nombre y monto válido requeridos', significado: SignificadoChip.alerta);
+    // F2D-22 (078-11): la validación nombra el campo y la
+    // causa, no un genérico con el número gramatical mal.
+    if (nombre.isEmpty) {
+      mostrarSnack(context, 'El nombre del tipo no puede estar vacío.', significado: SignificadoChip.alerta);
+      return;
+    }
+    if (monto == null || !monto.isFinite || monto <= 0) {
+      mostrarSnack(context, 'El monto debe ser un número mayor que cero.', significado: SignificadoChip.alerta);
       return;
     }
     final nuevo = TipoPago(
@@ -1820,7 +1848,7 @@ class _AdminScreenState extends State<AdminScreen> {
     });
     final okPersist = await _confirmarPersistenciaTipos(anteriores);
     if (!mounted || !okPersist) return;
-    mostrarSnack(context, 'Tipo de pago actualizado (se sincronizará)', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Tipo de pago actualizado · se aplicará en la próxima sincronización', significado: SignificadoChip.exito);
   }
 
   Future<void> _agregarTipo() async {
@@ -1839,12 +1867,16 @@ class _AdminScreenState extends State<AdminScreen> {
     final monto = double.tryParse(
         datos.monto.trim().replaceAll(',', '.'));
     final dias = int.tryParse(datos.dias.trim()) ?? 30;
-    if (nombre.isEmpty ||
-        monto == null ||
-        !monto.isFinite ||
-        monto <= 0 ||
-        dias <= 0) {
-      mostrarSnack(context, 'Nombre, monto y días válidos requeridos', significado: SignificadoChip.alerta);
+    if (nombre.isEmpty) {
+      mostrarSnack(context, 'El nombre del tipo no puede estar vacío.', significado: SignificadoChip.alerta);
+      return;
+    }
+    if (monto == null || !monto.isFinite || monto <= 0) {
+      mostrarSnack(context, 'El monto debe ser un número mayor que cero.', significado: SignificadoChip.alerta);
+      return;
+    }
+    if (dias <= 0) {
+      mostrarSnack(context, 'Los días deben ser un número mayor que cero.', significado: SignificadoChip.alerta);
       return;
     }
     final id = nombre
@@ -1968,7 +2000,7 @@ class _AdminScreenState extends State<AdminScreen> {
       await LocalDb.instance.setAjustes(nuevos, executor: txn);
     });
     if (!mounted) return;
-    mostrarSnack(context, 'Tipos guardados (se sincronizarán)', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Tipos guardados · se aplicarán en la próxima sincronización', significado: SignificadoChip.exito);
     // ARG136-08: por la vía que consume el error a propósito.
     SyncEngine.instance.pushEnSegundoPlano();
   }
@@ -2422,7 +2454,9 @@ class _AdminScreenState extends State<AdminScreen> {
                         // operar nada); en su lugar, la versión
                         // instalada, que sí sirve al diagnosticar.
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+                          // F2D-25 (079-24): el pie usa los
+                          // tokens de espaciado de la lista.
+                          padding: const EdgeInsets.fromLTRB(AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.xs),
                           child: ConVersion(
                             builder: (v) => Text(
                               'Gestión v$v · Solo el '
@@ -2456,7 +2490,10 @@ class _AdminScreenState extends State<AdminScreen> {
             children: [
               Text.rich(
                 TextSpan(
-                  style: AppTexto.displayPequeno.copyWith(fontWeight: FontWeight.w700),
+                  // F2D-24 (079-01): la identidad baja de
+                  // peso — la AppBar ya dice «Administración»
+                  // y los datos (Cobrar, KPIs) mandan.
+                  style: AppTexto.titulo,
                   children: const [
                     TextSpan(text: 'Panel '),
                     TextSpan(
@@ -2516,8 +2553,19 @@ class _AdminScreenState extends State<AdminScreen> {
 
     // 1.14 (rediseño): 5 visibles y el resto (hasta 9 en total)
     // desplegable, en vez de quedarse fuera con una nota.
-    final visibles =
-        _atencionExpandida ? pendientes : pendientes.take(5).toList();
+    // F2D-24 (079-04): un BLOQUEANTE (gravedad 0) nunca queda
+    // plegado tras el «+N más» — los bloqueantes van primero
+    // y siempre visibles; el cupo de 5 se llena tras ellos.
+    final visibles = _atencionExpandida
+        ? pendientes
+        : () {
+            final bloqueantes =
+                pendientes.where((p) => p.gravedad == 0).toList();
+            final resto =
+                pendientes.where((p) => p.gravedad != 0).toList();
+            final cupo = bloqueantes.length > 5 ? bloqueantes.length : 5;
+            return [...bloqueantes, ...resto].take(cupo).toList();
+          }();
     final ocultos = pendientes.length - visibles.length;
     // 1.25 T35: si entre lo plegado hay bloqueantes (sync),
     // el rótulo del pliegue lo dice y va en rojo: un «+N más»
@@ -2577,11 +2625,17 @@ class _AdminScreenState extends State<AdminScreen> {
                 for (var i = 0; i < visibles.length; i++)
                   _filaAtencion(visibles[i],
                       ultima: i == visibles.length - 1 && ocultos == 0),
-                if (pendientes.length > 5)
+                if (pendientes.length > visibles.length ||
+                    _atencionExpandida)
                   InkWell(
                     onTap: () => setState(
                         () => _atencionExpandida = !_atencionExpandida),
-                    child: Padding(
+                    // F2D-24 (079-05): el pliegue también es
+                    // zona de toque de 48 dp.
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(minHeight: 48),
+                      child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Text(
                         _atencionExpandida
@@ -2589,7 +2643,8 @@ class _AdminScreenState extends State<AdminScreen> {
                             : ocultosBloqueantes > 0
                                 ? '+$ocultos '
                                     '${ocultos == 1 ? 'pendiente' : 'pendientes'} '
-                                    'más · $ocultosBloqueantes de sync'
+                                    'más · $ocultosBloqueantes bloqueantes '
+                                    'de sincronización'
                                 : '+$ocultos '
                                     '${ocultos == 1 ? 'pendiente' : 'pendientes'} más',
                         style: AppTexto.metadato.copyWith(
@@ -2597,6 +2652,7 @@ class _AdminScreenState extends State<AdminScreen> {
                                 ? AppColores.error
                                 : AppColores.naranja,
                             fontWeight: FontWeight.w700),
+                      ),
                       ),
                     ),
                   ),
@@ -2647,26 +2703,27 @@ class _AdminScreenState extends State<AdminScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            InkWell(
-              borderRadius: BorderRadius.circular(AppRadio.circular),
-              onTap: p.onTap,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: AppEspacio.md, vertical: AppEspacio.sm),
-                decoration: BoxDecoration(
-                  color: p.primario
-                      ? AppColores.naranja
-                      : AppColores.superficie(context),
-                  borderRadius: BorderRadius.circular(AppRadio.circular),
-                  border: p.primario
-                      ? null
-                      : Border.all(color: AppColores.borde(context)),
-                ),
-                child: Text(p.boton,
-                    style: AppTexto.metadato.copyWith(color: p.primario
-                            ? AppColores.sobreNaranjaOscuro
-                            : null, fontWeight: FontWeight.w700)),
+            // F2D-24 (079-05): fuera el InkWell anidado —
+            // la fila entera es la zona de toque; la píldora
+            // es solo la señal visual, con alto de 48 dp.
+            Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              alignment: Alignment.center,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: AppEspacio.md, vertical: AppEspacio.sm),
+              decoration: BoxDecoration(
+                color: p.primario
+                    ? AppColores.naranja
+                    : AppColores.superficie(context),
+                borderRadius: BorderRadius.circular(AppRadio.circular),
+                border: p.primario
+                    ? null
+                    : Border.all(color: AppColores.borde(context)),
               ),
+              child: Text(p.boton,
+                  style: AppTexto.metadato.copyWith(color: p.primario
+                          ? AppColores.sobreNaranjaOscuro
+                          : null, fontWeight: FontWeight.w700)),
             ),
           ],
         ),
@@ -2711,7 +2768,7 @@ class _AdminScreenState extends State<AdminScreen> {
           children: [
             Expanded(
               child: _accionRapida(
-                  Icons.account_balance_wallet_rounded, 'Arqueo rápido',
+                  Icons.account_balance_wallet_rounded, 'Arqueo del día',
                   onTap: () => _ir(const ArqueoScreen())),
             ),
             const SizedBox(width: 8),
@@ -3222,7 +3279,7 @@ class _AdminScreenState extends State<AdminScreen> {
         Icons.payments_rounded,
         'Nómina del mes',
         // 1.14: el pago base ya es configurable (módulo 5), no 150 fijo.
-        'Proyección: clientes pagados × $_pagoEntrenador CUP',
+        'Proyección: clientes pagados × ${fmtMonto(_pagoEntrenador)} CUP',
         () => _ir(const NominaScreen()),
       ),
       _tarjetaFlujo(
@@ -3599,7 +3656,7 @@ class _AdminScreenState extends State<AdminScreen> {
       _tarjetaFlujo(
         Icons.payments_rounded,
         'Pago base a entrenadores',
-        '$_pagoEntrenador CUP por cliente que pagó',
+        '${fmtMonto(_pagoEntrenador)} CUP por cliente que pagó',
         () => _elegirPagoEntrenador(),
       ),
       _subModulo('CONFIGURACIÓN'),
@@ -3699,8 +3756,11 @@ class _AdminScreenState extends State<AdminScreen> {
         () => _ir(const IncidenciasSyncScreen()),
       ),
       _tarjetaFlujo(
-        Icons.sync_problem_rounded,
-        'Errores de sync',
+        // F2D-25 (079-17): el clúster de sincronización se
+        // distingue por icono Y por nombre — «Errores» no
+        // comparte glifo con «Incidencias de sync».
+        Icons.error_rounded,
+        'Errores al sincronizar',
         'En sencillo, sin «Descartar» para ops de datos',
         () => _ir(const ErroresSyncPanelScreen()),
       ),
@@ -4093,15 +4153,18 @@ class _DialogoPagoEntrenadorState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Pago a entrenadores'),
-      content: Column(
+    // F2D-25 (079-23): los diálogos administrativos van
+    // sobre DialogoApp, como el resto del archivo.
+    return DialogoApp(
+      titulo: 'Pago a entrenadores',
+      iconoTitulo: Icons.payments_rounded,
+      contenido: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
               'CUP por cada cliente que pagó su mensualidad:'),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppEspacio.md),
           TextField(
             controller: _ctrl,
             keyboardType: TextInputType.number,
@@ -4111,14 +4174,14 @@ class _DialogoPagoEntrenadorState
             ),
           ),
           if (_error != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppEspacio.sm),
             Text(_error!,
                 style: AppTexto.cuerpo
                     .copyWith(color: AppColores.error)),
           ],
         ],
       ),
-      actions: [
+      acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
@@ -4212,17 +4275,14 @@ class _DialogoConfirmarEntregaState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
-            onPressed: () => Navigator.pop(context, _notaCtrl.text),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Confirmar')),
+        // F2D-25 (080-01/080-02): la acción principal NOMBRA
+        // lo que registra y la nota viaja recortada.
+        BotonPrimario(
+          texto: 'Confirmar entrega',
+          expandido: false,
+          onPressed: () =>
+              Navigator.pop(context, _notaCtrl.text.trim()),
+        ),
       ],
     );
   }

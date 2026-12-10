@@ -602,27 +602,18 @@ class _PanelPermisosState extends State<PanelPermisos> {
     // P-1: guarda de método (ver _cargar).
     if (!AuthService().isOwner) return;
     if (ent.activo) {
-      // Suspender requiere confirmación (Argón)
-      final confirmar = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Suspender acceso'),
-          content: Text(
-            '¿Suspender el acceso de ${ent.nombre}? No podrá usar la app.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: TextButton.styleFrom(
-                  foregroundColor: AppColores.error),
-              child: const Text('Suspender'),
-            ),
-          ],
-        ),
+      // Suspender requiere confirmación (Argón).
+      // F2D-38 (086-06): con DialogoApp y peso de peligro,
+      // como las demás destructivas de la casa.
+      final confirmar = await DialogoApp.confirmar(
+        context,
+        titulo: 'Suspender acceso',
+        mensaje:
+            '¿Suspender el acceso de ${ent.nombre}? No podrá '
+            'usar la app hasta que lo reactives.',
+        aceptar: 'Suspender',
+        icono: Icons.block_rounded,
+        peligro: true,
       );
       if (confirmar != true) return;
     }
@@ -825,11 +816,18 @@ class _PanelPermisosState extends State<PanelPermisos> {
                       Text(
                         ent.nombre,
                         style: AppTexto.titulo,
+                        // F2D-37 (086-17): política de
+                        // recorte única — una línea con
+                        // elipsis, nombre y correo igual.
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         ent.email,
                         style: AppTexto.metadato.copyWith(
                             color: AppColores.textoSecundario(context)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
@@ -837,17 +835,10 @@ class _PanelPermisosState extends State<PanelPermisos> {
                 // Toggle maestro ACTIVO
                 Column(
                   children: [
-                    // SL-9 (G09-14): el estado va en el chip de
-                    // la casa y con sus tokens, no en un texto
-                    // con colores crudos a pelo.
-                    ChipEstado.semantico(
-                      texto: ent.activo ? 'ACTIVO' : 'SUSPENDIDO',
-                      significado: ent.activo
-                          ? SignificadoChip.exito
-                          : SignificadoChip.error,
-                    ),
-                    // (1.36 H-B4 136-891) el interruptor
-                    // maestro se anuncia y se explica.
+                    // F2D-37 (086-01): el estado se dice UNA
+                    // vez — el interruptor (con su Semantics y
+                    // su tooltip) es la señal; fuera el chip
+                    // ACTIVO/SUSPENDIDO duplicado permanente.
                     Semantics(
                       label: 'Entrenador activo',
                       toggled: ent.activo,
@@ -881,32 +872,37 @@ class _PanelPermisosState extends State<PanelPermisos> {
             // un entrenador con turno/pendiente pero sin
             // sync no enseñaba nada; su «Sin registro de
             // sync» queda como valor parcial de la fila.
+            // F2D-37 (086-02): la fila viva solo pinta datos
+            // DE ESTE entrenador — si su turno o su sync no
+            // constan, no se pinta un «Sin turno/Sin sync»
+            // prestado de los demás.
             if (ent.telegramId != null &&
-                (_syncPorTid.isNotEmpty ||
-                    _enTurnoHoy.isNotEmpty ||
-                    _pendientePorTid.isNotEmpty))
+                (_syncPorTid.containsKey(ent.telegramId) ||
+                    _enTurnoHoy.contains(ent.telegramId) ||
+                    (_pendientePorTid[ent.telegramId] ?? 0) > 0))
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.sm),
                 child: Wrap(
                   spacing: AppEspacio.md,
                   runSpacing: AppEspacio.xs,
                   children: [
-                    _datoVivo(
-                      Icons.schedule_rounded,
-                      _enTurnoHoy.contains(ent.telegramId)
-                          ? 'Turno abierto hoy'
-                          : 'Sin turno abierto hoy',
-                    ),
-                    _datoVivo(
-                      Icons.sync_rounded,
-                      _syncPorTid[ent.telegramId] ??
-                          'Sin registro de sync',
-                    ),
+                    if (_enTurnoHoy.contains(ent.telegramId))
+                      _datoVivo(
+                        Icons.schedule_rounded,
+                        'Turno abierto hoy',
+                      ),
+                    if (_syncPorTid.containsKey(ent.telegramId))
+                      _datoVivo(
+                        Icons.sync_rounded,
+                        _syncPorTid[ent.telegramId]!,
+                      ),
                     if ((_pendientePorTid[ent.telegramId] ?? 0) > 0)
                       _datoVivo(
                         Icons.payments_rounded,
+                        // F2D-37 (086-03): el pendiente con
+                        // formato de dinero de la casa.
                         'Pendiente a entregar: '
-                        '\$${fmtMonto(_pendientePorTid[ent.telegramId]!)}',
+                        '${fmtMonto(_pendientePorTid[ent.telegramId]!)} CUP',
                       ),
                   ],
                 ),
@@ -969,15 +965,34 @@ class _PanelPermisosState extends State<PanelPermisos> {
                     if (EntrenadorPermiso.porClave[clave] != null)
                       EntrenadorPermiso.porClave[clave]!,
                 ])
+                  // F2D-38 (086-08): con el entrenador
+                  // suspendido, sus permisos se leen como
+                  // SOLO LECTURA legible (estado en palabra),
+                  // no como interruptores muertos atenuados.
+                  if (ent.activo)
                     SwitchListTile(
                       title: Text(p.$2,
                           style: AppTexto.cuerpo),
                       subtitle: Text(p.$3,
                           style: AppTexto.metadato),
                       value: ent.permisos[p.$1] ?? false,
-                      onChanged: ent.activo
-                          ? (v) => _togglePermiso(ent, p.$1, v)
-                          : null,
+                      onChanged: (v) =>
+                          _togglePermiso(ent, p.$1, v),
+                      dense: true,
+                    )
+                  else
+                    ListTile(
+                      title: Text(p.$2,
+                          style: AppTexto.cuerpo),
+                      subtitle: Text(p.$3,
+                          style: AppTexto.metadato),
+                      trailing: Text(
+                        (ent.permisos[p.$1] ?? false)
+                            ? 'Activado'
+                            : 'Desactivado',
+                        style: AppTexto.metadato.copyWith(
+                            fontWeight: FontWeight.w700),
+                      ),
                       dense: true,
                     ),
               ],

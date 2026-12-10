@@ -141,6 +141,17 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   /// en ReservasScreen): un segundo toque no puede encolar una
   /// decisión contradictoria sobre el mismo reporte.
   final Set<String> _enCurso = {};
+
+  /// F2D-17 (076-03): reportes en fase de DECISIÓN (refresco
+  /// previo + diálogo abierto): la tarjeta se bloquea con
+  /// progreso visible durante todo el proceso — antes los
+  /// toques no tenían feedback y la tarjeta podía pintar un
+  /// estado «encolada» antes de encolar nada.
+  final Set<String> _decidiendo = {};
+
+  /// F2D-17 (076-19): reintentos de envío en curso por
+  /// reporte — el botón se deshabilita y el fallo se dice.
+  final Set<String> _reintentando = {};
   bool _cargando = true;
   String? _error;
 
@@ -170,6 +181,10 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   /// tarjeta para desplazarla a la vista.
   String? _destacadoId;
   Timer? _timerDestacado;
+
+  /// F2D-19 (076-17): el aviso «ese reporte ya no está
+  /// pendiente» se dice una sola vez por llegada.
+  bool _destacadoAvisado = false;
   final Map<String, GlobalKey> _clavesTarjeta = {};
 
   @override
@@ -304,12 +319,24 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   void _aplicarDestacado() {
     final id = widget.reporteDestacadoId;
     if (id == null || _cargando || _error != null) return;
-    if (!_reportes.any((r) => r.id == id)) return;
+    if (!_reportes.any((r) => r.id == id)) {
+      // F2D-19 (076-17): llegar desde la ficha a un reporte
+      // que YA no está pendiente se dice, no se ignora en
+      // silencio.
+      if (!_destacadoAvisado) {
+        _destacadoAvisado = true;
+        mostrarSnack(context,
+            'Ese reporte ya no está pendiente: puede haberse '
+            'decidido o vencido.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
     setState(() => _destacadoId = id);
+    // F2D-19 (076-17): la marca NO caduca sola a los 4 s
+    // por un temporizador de color — permanece mientras la
+    // tarjeta siga en la bandeja.
     _timerDestacado?.cancel();
-    _timerDestacado = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _destacadoId = null);
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _clavesTarjeta[id]?.currentContext;
       if (ctx != null) {
@@ -452,6 +479,11 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
         servidor: _decididosHoyServidor,
         sesion: _decididosSesion,
       );
+
+  /// F2D-18 (076-14): total pendiente de la bandeja, para
+  /// que el agregado de cabecera lleve la cifra principal.
+  num get _totalPendiente =>
+      _reportes.fold<num>(0, (s, r) => s + r.monto);
 
   /// Total confirmado hoy (para el «Bandeja limpia ✓» de
   /// D8): confirmados del servidor de hoy + los confirmados
@@ -617,10 +649,21 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   bool _esConvertido(ReportePlus r) => _convertidos.containsKey(r.invitadoId);
 
   Future<void> _confirmar(ReportePlus r0) async {
-    if (_bloqueado(r0)) return;
+    if (_bloqueado(r0) || _decidiendo.contains(r0.id)) return;
     // F23: con el identificador dañado no se abre ni el
     // diálogo (la guarda dura está en encolarDecisionPlus).
     if (!idReportePlusValido(r0.id)) return;
+    // F2D-17: la tarjeta se bloquea con progreso desde el
+    // primer toque (refresco previo incluido).
+    setState(() => _decidiendo.add(r0.id));
+    try {
+      await _confirmarInterno(r0);
+    } finally {
+      if (mounted) setState(() => _decidiendo.remove(r0.id));
+    }
+  }
+
+  Future<void> _confirmarInterno(ReportePlus r0) async {
     final r = await _refrescarSiVencida(r0);
     if (r == null || !mounted || _bloqueado(r)) return;
     // El contrato pide `monto_cup` en la confirmación: el dueño
@@ -661,8 +704,17 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
   }
 
   Future<void> _rechazar(ReportePlus r0) async {
-    if (_bloqueado(r0)) return;
+    if (_bloqueado(r0) || _decidiendo.contains(r0.id)) return;
     if (!idReportePlusValido(r0.id)) return; // F23
+    setState(() => _decidiendo.add(r0.id));
+    try {
+      await _rechazarInterno(r0);
+    } finally {
+      if (mounted) setState(() => _decidiendo.remove(r0.id));
+    }
+  }
+
+  Future<void> _rechazarInterno(ReportePlus r0) async {
     // 1.39 (Argón M6-01, residuo): el mismo refresco
     // previo que al confirmar (ver _refrescarSiVencida).
     final r = await _refrescarSiVencida(r0);
@@ -779,10 +831,15 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
           if (_reportes.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.md),
+              // F2D-18 (076-14): el agregado lleva la cifra
+              // principal — el total pendiente en CUP, sin
+              // que el dueño tenga que sumar tarjetas.
               child: Text(
                 _reportes.length == 1
-                    ? '1 reporte por decidir'
-                    : '${_reportes.length} reportes por decidir',
+                    ? '1 reporte por decidir · '
+                        '${fmtMonto(_totalPendiente)} CUP'
+                    : '${_reportes.length} reportes por decidir · '
+                        '${fmtMonto(_totalPendiente)} CUP',
                 style: AppTexto.titulo,
               ),
             ),
@@ -792,6 +849,9 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             // no un vacío mudo.
             if (_decididosHoyVista.isNotEmpty)
               Tarjeta(
+                // F2D-19: la tarjeta limpia abre la misma
+                // hoja de «Decidido hoy» que el pie.
+                onTap: _mostrarHojaDecididosHoy,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -856,8 +916,60 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
           // 1.42 INV-BANDEJA (ND8): al pie, los decididos
           // del día — solo si los hay (fila en cero no se
           // pinta).
-          if (_decididosHoyVista.isNotEmpty) _pieDecididosHoy(),
+          // F2D-18 (076-13): con la bandeja vacía, la
+          // tarjeta «Bandeja limpia» YA resume lo de hoy y
+          // abre la hoja — el pie no lo repite en el mismo
+          // scroll.
+          if (_decididosHoyVista.isNotEmpty && _reportes.isNotEmpty)
+            _pieDecididosHoy(),
         ],
+      ),
+    );
+  }
+
+  /// F2D-19 (076-11): la hoja «Decidido hoy» con scroll
+  /// propio y tope de altura — con muchos decididos o el
+  /// teclado abierto el contenido se desplaza, no se corta.
+  /// La foto es la de la vista actual (se lee al abrir).
+  void _mostrarHojaDecididosHoy() {
+    final filas = _decididosHoyVista;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.85,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppEspacio.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Decidido hoy', style: AppTexto.titulo),
+                const SizedBox(height: AppEspacio.sm),
+                for (final f in filas)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(f.nombre,
+                              style: AppTexto.etiqueta),
+                        ),
+                        Text(f.estado, style: AppTexto.metadato),
+                        const SizedBox(width: AppEspacio.sm),
+                        Text('${fmtMonto(f.monto)} CUP',
+                            style: AppTexto.metadato),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -869,41 +981,7 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
     return Padding(
       padding: const EdgeInsets.only(top: AppEspacio.md),
       child: Tarjeta(
-        onTap: () {
-          showModalBottomSheet<void>(
-            context: context,
-            builder: (_) => SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(AppEspacio.lg),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Decidido hoy', style: AppTexto.titulo),
-                    const SizedBox(height: AppEspacio.sm),
-                    for (final f in filas)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                            top: AppEspacio.xs),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(f.nombre,
-                                  style: AppTexto.etiqueta),
-                            ),
-                            Text(f.estado, style: AppTexto.metadato),
-                            const SizedBox(width: AppEspacio.sm),
-                            Text('${fmtMonto(f.monto)} CUP',
-                                style: AppTexto.metadato),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+        onTap: _mostrarHojaDecididosHoy,
         child: Row(
           children: [
             Icon(Icons.history_rounded,
@@ -934,22 +1012,27 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
             InkWell(
               onTap: () =>
                   setState(() => _verVencidos = !_verVencidos),
-              child: Row(
-                children: [
-                  Icon(
-                    _verVencidos
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    color: AppColores.textoSecundario(context),
-                  ),
-                  const SizedBox(width: AppEspacio.sm),
-                  const Expanded(
-                    child: Text('Vencidos recientes (7 días)',
-                        style: AppTexto.titulo),
-                  ),
-                  Text('${_vencidos.length}',
-                      style: AppTexto.metadato),
-                ],
+              // F2D-19: los desplegables de la bandeja usan
+              // un solo patrón — fila de 48 dp.
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  children: [
+                    Icon(
+                      _verVencidos
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      color: AppColores.textoSecundario(context),
+                    ),
+                    const SizedBox(width: AppEspacio.sm),
+                    const Expanded(
+                      child: Text('Vencidos recientes (7 días)',
+                          style: AppTexto.titulo),
+                    ),
+                    Text('${_vencidos.length}',
+                        style: AppTexto.metadato),
+                  ],
+                ),
               ),
             ),
             if (_verVencidos) ...[
@@ -1033,10 +1116,13 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               children: [
                 ChipEstado.semantico(
                   texto: rotuloTipoReportePlus(tipo),
+                  // F2D-18 (076-06): el color no cambia de
+                  // significado — una compra nueva aún sin
+                  // decidir va NEUTRA, no en verde de éxito.
                   significado: switch (tipo) {
                     'extension' => SignificadoChip.info,
                     'renovacion' => SignificadoChip.alerta,
-                    _ => SignificadoChip.exito,
+                    _ => SignificadoChip.neutral,
                   },
                 ),
                 const SizedBox(width: AppEspacio.sm),
@@ -1051,11 +1137,15 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               ],
             ),
             const SizedBox(height: AppEspacio.xs),
-            _fila(Icons.phone_rounded, r.telefono.isEmpty
-                ? 'Sin teléfono'
-                : r.telefono),
-            _fila(Icons.receipt_long_rounded,
-                'Referencia: ${r.referencia}'),
+            // F2D-18 (076-09): las filas vacías no se
+            // pintan — sin teléfono o sin referencia, la
+            // fila no existe (no «Sin teléfono» ni
+            // «Referencia: » en blanco).
+            if (r.telefono.isNotEmpty)
+              _fila(Icons.phone_rounded, r.telefono),
+            if (r.referencia.isNotEmpty)
+              _fila(Icons.receipt_long_rounded,
+                  'Referencia: ${r.referencia}'),
             // Multimes (pieza 4 de Gestión): el paquete va EN
             // LA FILA, junto al monto — con paquetes de varios
             // meses, el monto solo ya no dice qué se aprueba.
@@ -1116,11 +1206,11 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Re-reporte: esta referencia estuvo en '
-                        'una solicitud que venció sin '
-                        'confirmarse. Busca la transferencia en '
-                        'la fecha de aquella solicitud, no en '
-                        'la de este reporte.',
+                        'Esta referencia ya estuvo en una '
+                        'solicitud que venció sin confirmarse. '
+                        'Busca la transferencia en la fecha de '
+                        'aquella solicitud, no en la de este '
+                        'reporte.',
                         style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -1175,8 +1265,8 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                     Expanded(
                       child: Text(
                         'La cotización venció y el precio cambió: '
-                        'Reportado: ${fmtMonto(r.monto)} · '
-                        'Vigente: ${fmtMonto(_precioVigentePaquete(r))}',
+                        'Reportado: ${fmtMonto(r.monto)} CUP · '
+                        'Vigente: ${fmtMonto(_precioVigentePaquete(r))} CUP',
                         style: AppTexto.metadato.copyWith(color: AppColores.alerta, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -1229,7 +1319,11 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                   ],
                 ),
               ),
-            const SizedBox(height: AppEspacio.sm),
+            // F2D-18 (076-21): el hueco previo a las
+            // acciones solo existe si hay acciones o estado
+            // que mostrar — sin espacio muerto al pie.
+            if (bloqueado || _decidiendo.contains(r.id) || _puedeDecidir)
+              const SizedBox(height: AppEspacio.sm),
             if (bloqueado)
               Row(
                 children: [
@@ -1247,19 +1341,59 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
                   // 1.36 H-C3 (136-1042, GF-078): con la op
                   // aún pendiente, la tarjeta ofrece
                   // reintentar el envío sin salir.
+                  // F2D-17 (076-19): sin toques repetidos
+                  // mientras envía y el fallo SE DICE.
                   if (_conOpPendiente.contains(r.id) &&
                       !_enCurso.contains(r.id))
                     TextButton(
-                      onPressed: () {
-                        unawaited(SyncEngine.instance
-                            .push()
-                            .then((_) {
-                          if (mounted) _cargar();
-                        }, onError: (_) {}));
-                      },
-                      child: const Text('Reintentar envío'),
+                      onPressed: _reintentando.contains(r.id)
+                          ? null
+                          : () async {
+                              setState(
+                                  () => _reintentando.add(r.id));
+                              try {
+                                await SyncEngine.instance.push();
+                                if (mounted) _cargar();
+                              } catch (_) {
+                                if (mounted) {
+                                  mostrarSnack(context,
+                                      'No se pudo reintentar el '
+                                      'envío. Revisa la conexión.',
+                                      significado:
+                                          SignificadoChip.error);
+                                }
+                              } finally {
+                                if (mounted) {
+                                  setState(() =>
+                                      _reintentando.remove(r.id));
+                                }
+                              }
+                            },
+                      child: Text(_reintentando.contains(r.id)
+                          ? 'Enviando…'
+                          : 'Reintentar envío'),
                     ),
                 ],
+              )
+            // F2D-17 (076-03): decidiendo — la tarjeta se
+            // bloquea con progreso visible; ningún estado
+            // «encolada» se pinta antes de encolar.
+            else if (_decidiendo.contains(r.id))
+              const Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: AppColores.naranja),
+                    ),
+                    SizedBox(width: AppEspacio.sm),
+                    Text('Comprobando el reporte…',
+                        style: AppTexto.secundario),
+                  ],
+                ),
               )
             else if (_puedeDecidir && !idValido)
               const SizedBox.shrink()
@@ -1268,66 +1402,66 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
               // («Confirmar residual») y aparece «Ver
               // cliente ›» — aprobar ya no es el gesto por
               // inercia en un reporte de quien ya es cliente.
+              // F2D-17 (076-01): Confirmar y Rechazar ya NO
+              // son dos Expanded gemelos del mismo peso —
+              // Rechazar (destructiva, dinero) va separada
+              // debajo y con peso de peligro.
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: BotonSecundario(
-                          texto: 'Confirmar residual',
-                          icono: Icons.check_rounded,
-                          onPressed: () => _confirmar(r),
-                        ),
-                      ),
-                      const SizedBox(width: AppEspacio.sm),
-                      Expanded(
-                        child: BotonSecundario(
-                          texto: 'Rechazar',
-                          icono: Icons.close_rounded,
-                          onPressed: () => _rechazar(r),
-                        ),
-                      ),
-                    ],
+                  BotonSecundario(
+                    texto: 'Confirmar residual',
+                    icono: Icons.check_rounded,
+                    onPressed: () => _confirmar(r),
                   ),
-                  if (_convertidos[r.invitadoId] != null)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: () => Navigator.of(context).push(
-                          RutaIron(
-                            builder: (_) => FichaScreen(
-                                clienteId: _convertidos[r.invitadoId]!),
-                          ),
+                  const SizedBox(height: AppEspacio.sm),
+                  BotonPeligro(
+                    texto: 'Rechazar',
+                    icono: Icons.close_rounded,
+                    onPressed: () => _rechazar(r),
+                  ),
+                  // F2D-18 (076-18): «Ver cliente» entra en
+                  // la parrilla de acciones, no como enlace
+                  // suelto alineado a la derecha.
+                  if (_convertidos[r.invitadoId] != null) ...[
+                    const SizedBox(height: AppEspacio.sm),
+                    BotonSecundario(
+                      texto: 'Ver cliente',
+                      icono: Icons.person_rounded,
+                      onPressed: () => Navigator.of(context).push(
+                        RutaIron(
+                          builder: (_) => FichaScreen(
+                              clienteId: _convertidos[r.invitadoId]!),
                         ),
-                        child: const Text('Ver cliente ›'),
                       ),
                     ),
+                  ],
                 ],
               )
             else if (_puedeDecidir)
-              Row(
+              // F2D-17 (076-01/076-02): Confirmar manda a
+              // ancho completo y con el importe SIEMPRE en
+              // la etiqueta (la misma que usa el diálogo);
+              // Rechazar va separado debajo, con peso de
+              // peligro — fuera los Expanded gemelos y la
+              // inversión de peso tarjeta→diálogo.
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: BotonPrimario(
-                      // HD4: el botón dice el monto VIGENTE
-                      // cuando la cotización venció y el
-                      // precio cambió.
-                      texto: hd4
-                          ? 'Confirmar por '
-                              '${fmtMonto(_precioVigentePaquete(r))} CUP'
-                          : 'Confirmar',
-                      icono: Icons.check_rounded,
-                      onPressed: () => _confirmar(r),
-                    ),
+                  BotonPrimario(
+                    // HD4: el botón dice el monto VIGENTE
+                    // cuando la cotización venció y el
+                    // precio cambió; si no, el reportado.
+                    texto: 'Confirmar por '
+                        '${fmtMonto(hd4 ? _precioVigentePaquete(r) : r.monto)} CUP',
+                    icono: Icons.check_rounded,
+                    onPressed: () => _confirmar(r),
                   ),
-                  const SizedBox(width: AppEspacio.sm),
-                  Expanded(
-                    child: BotonSecundario(
-                      texto: 'Rechazar',
-                      icono: Icons.close_rounded,
-                      onPressed: () => _rechazar(r),
-                    ),
+                  const SizedBox(height: AppEspacio.sm),
+                  BotonPeligro(
+                    texto: 'Rechazar',
+                    icono: Icons.close_rounded,
+                    onPressed: () => _rechazar(r),
                   ),
                 ],
               ),
@@ -1339,12 +1473,12 @@ class _ReportesPlusScreenState extends State<ReportesPlusScreen> {
 
   Widget _fila(IconData icono, String texto) {
     return Padding(
-      padding: const EdgeInsets.only(top: 2),
+      padding: const EdgeInsets.only(top: AppEspacio.xs),
       child: Row(
         children: [
           Icon(icono,
-              size: 15, color: AppColores.textoSecundario(context)),
-          const SizedBox(width: 8),
+              size: 16, color: AppColores.textoSecundario(context)),
+          const SizedBox(width: AppEspacio.sm),
           Expanded(
             child: Text(texto, style: AppTexto.secundario),
           ),
@@ -1523,8 +1657,8 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
           if (widget.precioVigente != null) ...[
             const SizedBox(height: AppEspacio.sm),
             Text(
-              'Reportado: ${fmtMonto(widget.monto)} · Vigente: '
-              '${fmtMonto(widget.precioVigente)} — el monto '
+              'Reportado: ${fmtMonto(widget.monto)} CUP · Vigente: '
+              '${fmtMonto(widget.precioVigente)} CUP — el monto '
               'nace en el precio vigente.',
               style: AppTexto.secundario.copyWith(
                   color: AppColores.alerta,
@@ -1616,7 +1750,14 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
         ),
-        FilledButton(
+        // F2D-17 (076-02): el diálogo usa la primitiva de
+        // la casa y la MISMA etiqueta con importe que la
+        // tarjeta — la jerarquía no se invierte al abrir.
+        BotonPrimario(
+          texto: _exigeSegunda
+              ? 'Confirmar de todos modos'
+              : 'Confirmar por ${fmtMonto(_montoTeclado ?? _precioBase)} CUP',
+          expandido: false,
           // Yunque B (YB-FLU-03): con la cotización vencida,
           // sin la aceptación expresa no se confirma.
           // 1.36 H-C3 (136-1041, GF-077): la validez del monto
@@ -1628,7 +1769,6 @@ class _DialogoConfirmarPlusState extends State<_DialogoConfirmarPlus> {
                   !montoConfirmacionPlusValido(_montoTeclado)
               ? null
               : _confirmar,
-          child: Text(_exigeSegunda ? 'Confirmar de todos modos' : 'Confirmar'),
         ),
       ],
     );

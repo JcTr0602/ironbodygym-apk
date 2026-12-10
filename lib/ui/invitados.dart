@@ -42,6 +42,18 @@ import 'widgets.dart';
 // Bandeja (lista)
 // ---------------------------------------------------------------------------
 
+/// F2D-01 (073-19): el texto ÚNICO de la banda offline de
+/// Invitados (lista y ficha lo comparten). Dice qué SÍ se
+/// puede (consultar e inscribir, que es lo que la
+/// conversión sin conexión permite) y qué no (el resto
+/// espera a la sincronización) — fuera el «solo consulta
+/// (puedes inscribirlo)» que se contradecía en una frase.
+String textoBandaOfflineInvitados(DateTime? guardadosEn) =>
+    '📴 Sin conexión · datos guardados '
+    '${guardadosEn != null ? hace(guardadosEn) : ''} · '
+    'puedes consultar e inscribir; el resto se aplica al '
+    'sincronizar';
+
 class InvitadosScreen extends StatefulWidget {
   /// v1.6.0: embebida como pestaña de «Usuarios» (sin Scaffold ni
   /// AppBar propios; las acciones de la AppBar van en una fila).
@@ -137,6 +149,25 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   // insignia de candidato SIN entrar uno a uno. Se
   // cargan tras la lista, sin bloquear la pintura.
   Map<String, int> _visitasLista = {};
+
+  /// F2D-02 (073-20): las visitas de la lista ya cargaron —
+  /// sin esto, los conteos locales se afirmaban con las
+  /// visitas aún en vuelo.
+  bool _visitasListaCargadas = false;
+
+  /// F2D-02 (073-03): la copia guardada está pintada y la
+  /// lectura fresca sigue en curso — se declara
+  /// «actualizando» en vez de sustituir en silencio.
+  bool _actualizando = false;
+
+  /// F2D-02 (073-02): el filtro al que pertenece la lista
+  /// pintada; al cambiar de filtro, las filas del anterior
+  /// no se enseñan como si fueran del nuevo.
+  String _filtroPintado = 'todos';
+
+  /// F2D-02 (073-11): el párrafo de contexto de la cabecera
+  /// se puede plegar (la cabecera fija come lista).
+  bool _contextoExpandido = true;
   int _umbralLista = umbralVisitasDefecto;
   // v1.6.0: ids de clientes de la base LOCAL, para contar la historia
   // completa del convertido (si su cliente ya no existe aquí, fue
@@ -282,6 +313,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     setState(() {
       _cargando = true;
       _error = null;
+      // F2D-02: la carga nueva invalida las visitas de la
+      // lista anterior hasta que las suyas carguen.
+      _visitasListaCargadas = false;
     });
     // 1.32 (H-B5-2): el cierre de conversiones SALE del camino
     // de pintado. verificarConversiones puede disparar
@@ -315,6 +349,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           _vaciarSeleccion();
           _cargando = false;
           _error = null;
+          // F2D-02 (073-03): la copia se presenta como lo
+          // que es — una foto mientras se actualiza.
+          _actualizando = true;
+          _filtroPintado = 'todos';
         });
         // Jornada 2 · 1.35: las visitas son dato LOCAL
         // (tabla visitas_invitados + umbral en meta): el
@@ -376,6 +414,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         };
         _fechasEliminados = fechas;
         _cargando = false;
+        _actualizando = false;
+        _filtroPintado = _filtro;
       });
       _cargarVisitasLista(lista);
       // 1.36 H-B3 (136-711): filas omitidas por sucias ya no
@@ -395,7 +435,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // un fallo al refrescar no tumba la vista a la pantalla
       // de error: se conserva la copia y se avisa.
       if (pintoCache) {
-        setState(() => _cargando = false);
+        setState(() {
+          _cargando = false;
+          _actualizando = false;
+        });
         // P-GES-48: con caché pintada, el fallo se dice
         // «actualizando datos guardados» — no «sin
         // conexión» sin prueba (el mensaje crudo del error
@@ -414,7 +457,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       // conserva la vista y se avisa. La caché solo manda
       // cuando no hay nada fresco que conservar.
       if (e is InvitadoError && e.codigo == 'RED' && _lista.isNotEmpty) {
-        setState(() => _cargando = false);
+        setState(() {
+          _cargando = false;
+          _actualizando = false;
+        });
         // 136-319: «RED» del clasificador es «red O
         // servidor» — el aviso no atribuye la causa.
         mostrarSnack(context,
@@ -438,6 +484,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             _offline = true;
             _cacheAt = cache.cachedAt;
             _filtro = 'todos';
+            _filtroPintado = 'todos';
+            _actualizando = false;
             _vaciarSeleccion();
             _cargando = false;
             _error = null;
@@ -459,6 +507,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             ? e.mensaje
             : 'No se pudo cargar la lista de invitados.';
         _cargando = false;
+        _actualizando = false;
       });
     }
   }
@@ -618,7 +667,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// activo y la carga completa (A-02): sobre una vista
   /// parcial serían un subconjunto disfrazado de total.
   bool get _conteosLocalesFiables =>
-      _filtro == 'todos' && !_hayMasInvitados && _conteos != null;
+      _filtro == 'todos' &&
+      !_hayMasInvitados &&
+      _conteos != null &&
+      // F2D-02 (073-20): también con las visitas cargadas.
+      _visitasListaCargadas;
 
   int? _conteoFiltroActivo() {
     if (_filtroLocal == 'candidatos') {
@@ -631,8 +684,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   }
 
   String get _etiquetaFiltroActiva {
-    if (_filtroLocal == 'candidatos') return 'Por inscribir';
-    if (_filtroLocal == 'con_reporte') return 'Pago por revisar';
+    // F2D-06 (073-08): UN nombre por filtro en botón, hoja
+    // y línea de conteo — los de la hoja.
+    if (_filtroLocal == 'candidatos') return 'Listos para inscribir';
+    if (_filtroLocal == 'con_reporte') return 'Con pago por revisar';
     return _filtros
         .firstWhere((f) => f.id == _filtro, orElse: () => _filtros.first)
         .etiqueta;
@@ -682,15 +737,24 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           significado: SignificadoChip.alerta);
       return;
     }
+    // F2D-08 (073-16): si había búsqueda, limpiarla al
+    // cambiar de filtro de servidor se AVISA — antes
+    // desaparecía en silencio y la lista «cambiaba sola».
+    final teniaBusqueda = _busqueda.trim().isNotEmpty;
     setState(() {
       _filtro = id;
       _filtroLocal = null;
       _vaciarSeleccion();
-      // La búsqueda no sobrevive en silencio al cambio de
-      // filtro (regla que ya tenía la fila de chips).
+      // La búsqueda no sobrevive al cambio de filtro
+      // (regla que ya tenía la fila de chips).
       _busqueda = '';
       _busquedaCtrl.clear();
     });
+    if (teniaBusqueda) {
+      mostrarSnack(context,
+          'La búsqueda se limpió al cambiar de filtro.',
+          significado: SignificadoChip.info);
+    }
     if (!_offline) _cargar();
   }
 
@@ -719,7 +783,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     required VoidCallback onTap,
   }) {
     return ListTile(
-      dense: true,
+      // F2D-06 (073-14): diana de 48 dp declarada y UNA
+      // sola señal de activa (el radio) — fuera el doble
+      // radio+check redundante y el dense sin mínimo.
+      minTileHeight: 48,
       leading: Icon(
         activa
             ? Icons.radio_button_checked
@@ -729,9 +796,6 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             : AppColores.textoSecundario(context),
       ),
       title: Text(conteo == null ? etiqueta : '$etiqueta ($conteo)'),
-      trailing: activa
-          ? const Icon(Icons.check_rounded, color: AppColores.naranja)
-          : null,
       onTap: onTap,
     );
   }
@@ -745,6 +809,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               .copyWith(fontWeight: FontWeight.w700),
         ),
       );
+
+  /// F2D-06 (073-07): una opción de servidor con conteo
+  /// cero FIABLE no se pinta (como ya hacían las locales);
+  /// la activa y «todos» siempre se pintan (salir de la
+  /// vista debe seguir siendo posible).
+  bool _opcionServidorVisible(String id, {required bool activa}) {
+    if (activa || id == 'todos') return true;
+    final c = _conteoServidor(id);
+    return c == null || c > 0;
+  }
 
   Future<void> _abrirHojaFiltros() async {
     // N-13: una opción local con conteo fiable en cero NO
@@ -767,7 +841,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           children: [
             _grupoHoja('Estado'),
             for (final f in _filtros)
-              if (f.id != 'plus' && f.id != 'plus_por_vencer')
+              if (f.id != 'plus' &&
+                  f.id != 'plus_por_vencer' &&
+                  _opcionServidorVisible(f.id,
+                      activa: _filtroLocal == null && _filtro == f.id))
                 _filaOpcionHoja(
                   etiqueta: f.etiqueta,
                   conteo: _conteoServidor(f.id),
@@ -779,7 +856,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 ),
             _grupoHoja('Tipo'),
             for (final f in _filtros)
-              if (f.id == 'plus' || f.id == 'plus_por_vencer')
+              if ((f.id == 'plus' || f.id == 'plus_por_vencer') &&
+                  _opcionServidorVisible(f.id,
+                      activa: _filtroLocal == null && _filtro == f.id))
                 _filaOpcionHoja(
                   etiqueta: f.etiqueta,
                   conteo: _conteoServidor(f.id),
@@ -816,16 +895,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           ],
         ),
       ),
-      pie: Builder(
-        builder: (ctxHoja) => BotonSecundario(
-          texto: 'Ver todos los invitados',
-          icono: Icons.people_rounded,
-          onPressed: () {
-            Navigator.of(ctxHoja).pop();
-            _aplicarFiltroServidor('todos');
-          },
-        ),
-      ),
+      // F2D-06 (073-22): fuera el pie «Ver todos los
+      // invitados» — duplicaba la fila «Todos» del grupo
+      // Estado con el mismo destino.
     );
   }
 
@@ -871,6 +943,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       setState(() {
         _visitasLista = mapa;
         _umbralLista = umbral;
+        _visitasListaCargadas = true;
       });
     } catch (_) {}
   }
@@ -1046,13 +1119,20 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// LA acción principal de la tarjeta (una sola), con la
   /// prioridad y el rol de la tabla §4.2: dueño+reporte →
   /// «Revisar pago» lleno; conversión preparada → «Reanudar
-  /// inscripción» lleno; solicitud o candidato → «Convertir
-  /// en cliente» lleno (el candidato convierte en un toque
-  /// con el flujo de siempre; con solicitud se entra a la
-  /// ficha, donde la conversión la atiende); activo normal →
-  /// «Convertir» discreto. Con el número ya de un cliente,
-  /// la conversión se degrada a discreta (§4.3). Convertido
-  /// o vencido: sin acción de conversión.
+  /// inscripción» lleno; candidato sin solicitud →
+  /// «Convertir en cliente» lleno (convierte en un toque
+  /// con el flujo de siempre); activo normal → «Ver ficha»
+  /// discreto. Convertido o vencido: sin acción.
+  ///
+  /// F2D-03 (073-04): una etiqueta = un destino = un peso.
+  /// Antes «Convertir en cliente» convertía en un toque
+  /// para el candidato pero solo ABRÍA la ficha para la
+  /// solicitud o el teléfono ya cliente, y «Convertir»
+  /// discreto también abría la ficha: la misma palabra
+  /// prometía dos cosas. Ahora «Convertir en cliente» es
+  /// SOLO la conversión en un toque; lo que abre la ficha
+  /// se llama como lo que hace («Revisar solicitud» /
+  /// «Revisar en la ficha» / «Ver ficha»).
   Widget? _accionTarjeta(
     InvitadoResumen inv, {
     required bool esDueno,
@@ -1079,23 +1159,36 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     if (inv.tieneSolicitudPendiente || candidato) {
       if (inv.telefonoYaCliente) {
+        // F2D-03: abre la ficha (el número ya es de un
+        // cliente: la conversión se resuelve ahí) — no se
+        // viste de conversión en un toque.
         return OutlinedButton(
           onPressed: () => _abrirDetalleInvitado(inv),
-          child: Text('Convertir en cliente',
+          child: Text('Revisar en la ficha',
           maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
         );
       }
-      return FilledButton(
-        onPressed: candidato && !inv.tieneSolicitudPendiente
-            ? () => _convertirDesdeLista(inv)
-            : () => _abrirDetalleInvitado(inv),
-        child: Text('Convertir en cliente',
-          maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+      if (candidato && !inv.tieneSolicitudPendiente) {
+        // La ÚNICA «Convertir en cliente» de la tarjeta:
+        // convierte en un toque, siempre lo mismo.
+        return FilledButton(
+          onPressed: () => _convertirDesdeLista(inv),
+          child: Text('Convertir en cliente',
+            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        );
+      }
+      // Con solicitud pendiente, la acción abre la ficha
+      // donde la solicitud se atiende: se llama así.
+      return FilledButton.icon(
+        icon: const Icon(Icons.assignment_rounded, size: 16),
+        label: Text('Revisar solicitud',
+            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        onPressed: () => _abrirDetalleInvitado(inv),
       );
     }
     return OutlinedButton(
       onPressed: () => _abrirDetalleInvitado(inv),
-      child: Text('Convertir',
+      child: Text('Ver ficha',
           maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
     );
   }
@@ -1277,7 +1370,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(icono, size: 20, color: colorAccion),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: AppEspacio.xs),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
@@ -1486,7 +1579,22 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// servidor 59f2ffd) que purga las cuentas vencidas; las ya
   /// convertidas se conservan 90 días desde la conversión. La
   /// confirmación previa explica el alcance con el conteo.
+  /// F2D-08 (073-18): la purga espera la lectura fresca
+  /// del total antes del diálogo — ese espera se refleja
+  /// en su disparador.
+  bool _purgando = false;
+
   Future<void> _limpiarCaducados() async {
+    if (_purgando) return;
+    setState(() => _purgando = true);
+    try {
+      await _limpiarCaducadosInterno();
+    } finally {
+      if (mounted) setState(() => _purgando = false);
+    }
+  }
+
+  Future<void> _limpiarCaducadosInterno() async {
     // Lote 1.35 (SL-1 · A-18): la RPC purga TODOS los vencidos
     // del servidor, no la página visible (≤50): confirmar con
     // el conteo de la vista era confirmar 3 y purgar 7. El
@@ -1519,12 +1627,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     final n = total;
     final conBusqueda = _busqueda.isNotEmpty;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Limpiar cuentas vencidas'),
-        content: Text(
-          'Se eliminarán las $n cuentas vencidas que hay en '
+    // F2D-04 (073-05): la confirmación de la purga usa el
+    // sistema de peligro de la casa (DialogoApp.confirmar
+    // con peligro) y el botón nombra la consecuencia con
+    // su cifra — fuera el AlertDialog a mano con un
+    // FilledButton neutro.
+    final ok = await DialogoApp.confirmar(
+      context,
+      titulo: 'Limpiar cuentas vencidas',
+      mensaje: 'Se eliminarán las $n cuentas vencidas que hay en '
           'el servidor — también las que no ves en esta lista '
           '(aquí se ven ${_listaVisible.length}).'
           '${conBusqueda ? '\n\nOjo: tienes una búsqueda activa, '
@@ -1532,18 +1643,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               'ves.' : ''}\n\nLas ya convertidas en clientes '
           'se conservan 90 días desde su conversión y no se tocan '
           'aquí. Esta acción no se puede deshacer.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Limpiar'),
-          ),
-        ],
-      ),
+      aceptar: 'Limpiar las $n cuentas',
+      icono: Icons.delete_sweep_rounded,
+      peligro: true,
     );
     if (ok != true || !mounted) return;
     try {
@@ -1607,7 +1709,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       IconButton(
         tooltip: 'Actualizar',
         icon: const Icon(Icons.refresh_rounded),
-        onPressed: _cargando ? null : _cargar,
+        // F2D-09: en estado de error, el único reintento
+        // visible es el botón central del estado — el icono
+        // de actualizar no lo duplica.
+        onPressed: (_cargando || _error != null) ? null : _cargar,
       ),
     ];
   }
@@ -1620,7 +1725,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         // 1.35 (campo nº 13): embebida en el pilar, sin
         // banda — el estado de sync lo dice una sola vez
         // la píldora de la cabecera de la app.
-        if (!widget.embebido) const SyncBanner(compact: true),
+        // F2D-01: sync/conexión se dice UNA vez — con la
+        // banda offline visible, el SyncBanner se retira
+        // (antes se apilaban dos bandas del mismo hecho).
+        if (!widget.embebido && !_offline)
+          const SyncBanner(compact: true),
         if (_offline)
           Container(
             width: double.infinity,
@@ -1628,16 +1737,35 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
             child: Text(
-              // 1.44 (V3 §6.1): sin el doble «hace» (hace()
-              // ya lo trae) y sin «solo lectura»: la banda
-              // dice qué SÍ se puede — inscribirlo —, que es
-              // lo que la conversión sin conexión permite.
-              '📴 Sin conexión · datos guardados '
-              '${hace(_cacheAt)} · solo consulta '
-              '(puedes inscribirlo)',
+              // F2D-01 (073-19): fuera la contradicción
+              // «solo consulta (puedes inscribirlo)» — la
+              // banda dice qué sí y qué no se puede.
+              textoBandaOfflineInvitados(_cacheAt),
               style: AppTexto.secundario.copyWith(
                   color: AppColores.alertaOscuro,
                   fontWeight: FontWeight.w600),
+            ),
+          ),
+        // F2D-02 (073-03): con la copia guardada pintada y
+        // la lectura fresca en curso, el estado visible es
+        // «actualizando» — la sustitución no llega en
+        // silencio.
+        if (_actualizando)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+                AppEspacio.lg, AppEspacio.xs, AppEspacio.lg, 0),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: AppColores.naranja),
+                ),
+                SizedBox(width: AppEspacio.sm),
+                Text('Actualizando con el servidor…',
+                    style: AppTexto.secundario),
+              ],
             ),
           ),
         if (_modoSeleccion && !_offline)
@@ -1649,19 +1777,35 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    // 1.44 (V3 §5.2): la banda dice cuántos
-                    // van elegidos con su plural real, y con
-                    // cero lo dice también (el modo existe
-                    // aunque aún no haya elegidos).
-                    _seleccion.isEmpty
-                        ? 'Ningún invitado elegido todavía'
-                        : _seleccion.length == 1
-                            ? '1 invitado elegido'
-                            : '${_seleccion.length} invitados '
-                                'elegidos',
-                    style: AppTexto.secundario
-                        .copyWith(fontWeight: FontWeight.w700),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        // 1.44 (V3 §5.2): la banda dice cuántos
+                        // van elegidos con su plural real, y con
+                        // cero lo dice también (el modo existe
+                        // aunque aún no haya elegidos).
+                        _seleccion.isEmpty
+                            ? 'Ningún invitado elegido todavía'
+                            : _seleccion.length == 1
+                                ? '1 invitado elegido'
+                                : '${_seleccion.length} invitados '
+                                    'elegidos',
+                        style: AppTexto.secundario
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      // F2D-08 (073-15): entrar en selección
+                      // ya no hace desaparecer el contexto —
+                      // el filtro y la búsqueda vigentes se
+                      // siguen viendo en la banda.
+                      Text(
+                        'En «$_etiquetaFiltroActiva»'
+                        '${_busqueda.trim().isNotEmpty ? ' · búsqueda: «${_busqueda.trim()}»' : ''}',
+                        style: AppTexto.metadato,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
                 // 1.39 (campo): el botón va en Flexible con
@@ -1717,13 +1861,28 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Personas registradas en la app del gym. '
                     'Aquí las contactas o las inscribes como '
                     'clientes.',
                     style: AppTexto.secundario,
+                    // F2D-02 (073-11): contexto plegable —
+                    // la cabecera fija no come lista para
+                    // siempre.
+                    maxLines: _contextoExpandido ? 3 : 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                ),
+                IconButton(
+                  tooltip: _contextoExpandido
+                      ? 'Plegar el contexto'
+                      : 'Ver el contexto',
+                  icon: Icon(_contextoExpandido
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded),
+                  onPressed: () => setState(
+                      () => _contextoExpandido = !_contextoExpandido),
                 ),
                 if (widget.embebido) ..._acciones(esAdmin),
               ],
@@ -1737,7 +1896,15 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
             child: TextField(
               controller: _busquedaCtrl,
+              // F2D-02 (073-02): durante la carga inicial o
+              // el error, la cabecera no finge estar activa.
+              enabled: !((_cargando && _lista.isEmpty) ||
+                  _error != null),
               decoration: InputDecoration(
+                // F2D-02 (073-12): rótulo persistente — al
+                // escribir, el hint desaparece y el campo
+                // quedaba sin nombre.
+                labelText: 'Buscar invitado',
                 hintText: _offline
                     ? 'Buscar en la copia guardada '
                         '(nombre o teléfono)'
@@ -1785,6 +1952,9 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   flex: 3,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
+                      // F2D-06 (073-13): diana de 48 dp en
+                      // los botones duales de la cabecera.
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6),
                     ),
@@ -1795,7 +1965,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onPressed: _abrirHojaFiltros,
+                    // F2D-02 (073-02): cabecera inerte
+                    // durante carga inicial/error.
+                    onPressed: ((_cargando && _lista.isEmpty) ||
+                            _error != null)
+                        ? null
+                        : _abrirHojaFiltros,
                   ),
                 ),
                 const SizedBox(width: AppEspacio.sm),
@@ -1803,6 +1978,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   flex: 2,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6),
                     ),
@@ -1813,7 +1989,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onPressed: _abrirHojaOrden,
+                    onPressed: ((_cargando && _lista.isEmpty) ||
+                            _error != null)
+                        ? null
+                        : _abrirHojaOrden,
                   ),
                 ),
               ],
@@ -1838,37 +2017,105 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           // urgencia manda): solo con algo que atender, o
           // con el fallo de la consulta, que no se esconde
           // (la ventana de 24 h puede estar corriendo).
-          if ((_reportesPlusPendientes ?? 0) > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  avatar: const Icon(Icons.star_rounded, size: 16),
-                  label: Text('Reportes Plus por atender '
-                      '($_reportesPlusPendientes)'),
-                  onPressed: _abrirBandejaReportes,
-                ),
-              ),
-            ),
-          if (_conteoReportesFallo && !_offline)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  avatar: const Icon(
-                      Icons.warning_amber_rounded,
-                      size: 16),
-                  label: const Text(
-                      'Reportes Plus: sin verificar · Reintentar'),
-                  onPressed: () =>
-                      _actualizarConteoReportes(_cargaGen),
-                ),
-              ),
-            ),
+          // F2D-05 (073-06): fuera el ActionChip pequeño —
+          // la señal urgente va en una pastilla de 48 dp
+          // garantizados, con la estrella en el dorado
+          // resuelto de la casa (doradoPlusDe) y peso de
+          // aviso; el hueco se anima con AnimatedSize para
+          // que su aparición no desplace la lista de golpe.
+          AnimatedSize(
+            duration: AppMovimiento.media,
+            alignment: Alignment.topCenter,
+            child: ((_reportesPlusPendientes ?? 0) > 0)
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Material(
+                        color: AppColores.alerta.withValues(alpha: 0.12),
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.md),
+                        child: InkWell(
+                          borderRadius:
+                              BorderRadius.circular(AppRadio.md),
+                          onTap: _abrirBandejaReportes,
+                          child: ConstrainedBox(
+                            constraints:
+                                const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: AppEspacio.md,
+                                  vertical: AppEspacio.sm),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.star_rounded,
+                                      size: 20,
+                                      color: AppColores.doradoPlusDe(
+                                          context)),
+                                  const SizedBox(width: AppEspacio.sm),
+                                  Text(
+                                      'Reportes Plus por atender '
+                                      '($_reportesPlusPendientes)',
+                                      style: AppTexto.subtitulo),
+                                  const SizedBox(width: AppEspacio.xs),
+                                  const Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 20),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : (_conteoReportesFallo && !_offline)
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                            AppEspacio.sm, AppEspacio.lg, 0),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Material(
+                            color:
+                                AppColores.alerta.withValues(alpha: 0.12),
+                            borderRadius:
+                                BorderRadius.circular(AppRadio.md),
+                            child: InkWell(
+                              borderRadius:
+                                  BorderRadius.circular(AppRadio.md),
+                              onTap: () => _actualizarConteoReportes(
+                                  _cargaGen),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                    minHeight: 48),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(
+                                      horizontal: AppEspacio.md,
+                                      vertical: AppEspacio.sm),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                          Icons.warning_amber_rounded,
+                                          size: 20,
+                                          color: AppColores.alerta),
+                                      SizedBox(width: AppEspacio.sm),
+                                      Text(
+                                          'Reportes Plus: sin verificar '
+                                          '· Reintentar',
+                                          style: AppTexto.subtitulo),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+          ),
           // 5 · Línea de ayuda con la puerta VISIBLE a la
           // selección: «Seleccionar» es un botón de texto, no
           // una palabra dentro de una frase (antes la única
@@ -1909,14 +2156,29 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
+                  // F2D-04 (073-05): la purga global e
+                  // irreversible no se viste de botón neutro
+                  // de filtro — lleva la señal de peligro a
+                  // plena intensidad desde la puerta.
                   icon: const Icon(
-                      Icons.cleaning_services_rounded,
-                      size: 18),
+                      Icons.delete_sweep_rounded,
+                      size: 18,
+                      color: AppColores.error),
                   // SIN número: la purga es GLOBAL en el
                   // servidor y el conteo visible (filtrado)
                   // mentiría el alcance real.
-                  label: const Text('Limpiar cuentas vencidas'),
-                  onPressed: _limpiarCaducados,
+                  // F2D-08 (073-18): mientras consulta el
+                  // total fresco, el botón lo dice y se
+                  // deshabilita.
+                  label: Text(
+                      _purgando
+                          ? 'Consultando el total…'
+                          : 'Limpiar cuentas vencidas',
+                      style: const TextStyle(color: AppColores.error)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColores.error),
+                  ),
+                  onPressed: _purgando ? null : _limpiarCaducados,
                 ),
               ),
             ),
@@ -1934,7 +2196,8 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           child: AnimatedSwitcher(
             duration: AppMovimiento.media,
             child: KeyedSubtree(
-              key: ValueKey(_cargando && _lista.isEmpty
+              key: ValueKey(_cargando &&
+                      (_lista.isEmpty || _filtroPintado != _filtro)
                   ? 'cargando'
                   : _error != null
                       ? 'error'
@@ -1969,7 +2232,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   }
 
   Widget _cuerpo() {
-    if (_cargando && _lista.isEmpty) {
+    // F2D-02 (073-02): al cambiar de filtro, las filas del
+    // filtro anterior no se enseñan como si fueran del
+    // nuevo ni aparece un falso vacío: esqueleto mientras
+    // carga la vista pedida. Con el MISMO filtro, el
+    // refresco conserva la lista pintada.
+    if (_cargando && (_lista.isEmpty || _filtroPintado != _filtro)) {
       // 1.36 H-B3 (136-706): la carga inicial pinta el
       // esqueleto de tarjetas de la casa, no un spinner
       // aislado. Con lista ya pintada, el refresco la
@@ -1995,12 +2263,18 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       ? Icons.cloud_off_rounded
                       : Icons.error_outline_rounded,
                   size: 40,
-                  color: AppColores.alerta),
+                  // F2D-09: red y servidor no comparten
+                  // tampoco el color de la señal.
+                  color: fueRed
+                      ? AppColores.alerta
+                      : AppColores.error),
               const SizedBox(height: AppEspacio.md),
               Text(
-                  fueRed
-                      ? _error!
-                      : 'El servidor devolvió un error.',
+                  // F2D-09 (073-21): el error que no es de
+                  // red enseña SU mensaje útil — antes se
+                  // descartaba por el genérico «El servidor
+                  // devolvió un error.».
+                  _error!,
                   textAlign: TextAlign.center),
               const SizedBox(height: AppEspacio.sm),
               Text(
@@ -2232,8 +2506,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       );
                       Color colorInsignia(InsigniaFilaInvitado ins) {
                         switch (ins.clave) {
+                          // F2D-10 (074-06): un color por
+                          // significado — reporte (dinero por
+                          // revisar) en alerta, candidato en
+                          // éxito y SOLO el Plus en dorado;
+                          // antes los tres compartían dorado
+                          // y la insignia no distinguía.
                           case 'reporte':
+                            return AppColores.alertaOscuro;
                           case 'candidato':
+                            return AppColores.exitoOscuro;
                           case 'plus':
                             return AppColores.doradoPlusDe(context);
                           case 'estado':
@@ -2330,7 +2612,12 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       Expanded(
                         child: Text(inv.nombre,
                             style: AppTexto.subtitulo,
-                            maxLines: 1,
+                            // F2D-10 (074-02): el nombre es la
+                            // identidad de la fila — no se
+                            // corta a una línea mientras la
+                            // acción se encoge; dos líneas
+                            // antes de elidir.
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis),
                       ),
                       // La tarjeta entera abre la ficha; el
@@ -2341,11 +2628,26 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                                 AppColores.textoSecundario(context)),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '📱 ${inv.telefono} · Registrado '
-                    '${inv.creadoEn != null ? hace(inv.creadoEn) : '—'}',
-                    style: AppTexto.secundario,
+                  const SizedBox(height: AppEspacio.xs),
+                  // F2D-10 (074-07/074-08): fuera los emojis
+                  // interpolados en el texto — icono de la
+                  // casa teñible, y la fecha de registro con
+                  // el mismo formato relativo que el resto
+                  // de líneas de la tarjeta.
+                  Row(
+                    children: [
+                      Icon(Icons.phone_iphone_rounded,
+                          size: 14,
+                          color: AppColores.textoSecundario(context)),
+                      const SizedBox(width: AppEspacio.xs),
+                      Expanded(
+                        child: Text(
+                          '${inv.telefono} · Registrado '
+                          '${inv.creadoEn != null ? hace(inv.creadoEn) : '—'}',
+                          style: AppTexto.secundario,
+                        ),
+                      ),
+                    ],
                   ),
                   // 1.44 (V3 §4.1): la señal SUPERIOR de la
                   // tarjeta — pidió inscribirse desde su app.
@@ -2353,14 +2655,28 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   // regla 1+1: es lo primero que el staff
                   // debe ver de esta fila.
                   if (inv.tieneSolicitudPendiente) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '📝 Pidió inscribirse desde su app'
-                      '${inv.solicitudDesde != null ? ' · ${hace(inv.solicitudDesde)}' : ''}',
-                      style: AppTexto.secundario.copyWith(
-                        color: AppColores.doradoPlusDe(context),
-                        fontWeight: FontWeight.w700,
-                      ),
+                    const SizedBox(height: AppEspacio.xs),
+                    // F2D-10: la solicitud MANDA en la
+                    // tarjeta (es la señal superior) — icono
+                    // propio y peso mayor que el resto de
+                    // líneas, sin emoji en el texto.
+                    Row(
+                      children: [
+                        Icon(Icons.assignment_rounded,
+                            size: 16,
+                            color: AppColores.doradoPlusDe(context)),
+                        const SizedBox(width: AppEspacio.xs),
+                        Expanded(
+                          child: Text(
+                            'Pidió inscribirse desde su app'
+                            '${inv.solicitudDesde != null ? ' · ${hace(inv.solicitudDesde)}' : ''}',
+                            style: AppTexto.cuerpo.copyWith(
+                              color: AppColores.doradoPlusDe(context),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                   // 1.44 (V3 §4.1): principal + UN secundario
@@ -2401,9 +2717,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                         EstadoConvertido.sincronizandoFicha =>
                           'Ya es cliente · su ficha se está creando',
                         _ =>
+                          // F2D-07: fuera el «Cliente #id»
+                          // de la UI — la persona se nombra,
+                          // no se numera.
                           'Ya es cliente'
-                          '${inv.convertidoEn != null ? ' · el ${fechaAbsoluta(inv.convertidoEn)}' : ''}'
-                          '${inv.clienteId != null ? ' · Cliente #${inv.clienteId}' : ''}',
+                          '${inv.convertidoEn != null ? ' · el ${fechaAbsoluta(inv.convertidoEn)}' : ''}',
                       },
                       style: AppTexto.secundario,
                     ),
@@ -2411,34 +2729,56 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   // v1.8.0: línea Plus (el residual de un convertido
                   // NO se pinta: es inerte, diseño §2).
                   if (inv.plusActivo && !inv.convertido) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      // 1.42 (D5): plantilla ÚNICA de metadatos
-                      // del Plus, en orden fijo (fecha · origen);
-                      // «quedan N días» sale de la línea: la
-                      // urgencia la dice el aviso de abajo.
-                      '⭐ ${lineaPlusInvitado(fechaHasta: inv.plusHasta != null ? fmtFecha(inv.plusHasta!.toIso8601String()) : '—', origen: inv.plusOrigen)}',
-                      style: AppTexto.secundario.copyWith(
-                        color: inv.plusPorVencer
-                            ? AppColores.alertaOscuro
-                            : AppColores.doradoPlusDe(context),
-                        fontWeight: FontWeight.w600,
-                      ),
+                    const SizedBox(height: AppEspacio.xs),
+                    // F2D-10 (074-07): la estrella es un Icon
+                    // de la casa, no un emoji en el texto.
+                    Row(
+                      children: [
+                        Icon(Icons.star_rounded,
+                            size: 14,
+                            color: inv.plusPorVencer
+                                ? AppColores.alertaOscuro
+                                : AppColores.doradoPlusDe(context)),
+                        const SizedBox(width: AppEspacio.xs),
+                        Expanded(
+                          child: Text(
+                            // 1.42 (D5): plantilla ÚNICA de
+                            // metadatos del Plus, en orden
+                            // fijo (fecha · origen).
+                            lineaPlusInvitado(fechaHasta: inv.plusHasta != null ? fmtFecha(inv.plusHasta!.toIso8601String()) : '—', origen: inv.plusOrigen),
+                            style: AppTexto.secundario.copyWith(
+                              color: inv.plusPorVencer
+                                  ? AppColores.alertaOscuro
+                                  : AppColores.doradoPlusDe(context),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     // v1.12.0 (C2): aviso urgente a 3 días, distinto
                     // del filtro de exploración a 7 días.
                     if (inv.plusPorVencerPronto)
-                      const SizedBox(height: 2),
+                      const SizedBox(height: AppEspacio.xs),
                     if (inv.plusPorVencerPronto)
-                      Text(
-                        '⚠ El Plus vence en '
-                        '${inv.plusDiasRestantes} '
-                            '${inv.plusDiasRestantes == 1 ? 'día' : 'días'}: avísale '
-                        'antes de que se le acabe.',
-                        style: AppTexto.secundario.copyWith(
-                          color: AppColores.alertaOscuro,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded,
+                              size: 14, color: AppColores.alertaOscuro),
+                          const SizedBox(width: AppEspacio.xs),
+                          Expanded(
+                            child: Text(
+                              'El Plus vence en '
+                              '${inv.plusDiasRestantes} '
+                                  '${inv.plusDiasRestantes == 1 ? 'día' : 'días'}: avísale '
+                              'antes de que se le acabe.',
+                              style: AppTexto.secundario.copyWith(
+                                color: AppColores.alertaOscuro,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                   // 1.44 (V3 §4.3): el aviso de teléfono que
@@ -2446,13 +2786,22 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   // línea propia (antes era una insignia más
                   // que competía por los 2 huecos).
                   if (inv.telefonoYaCliente && !inv.convertido) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '⚠ Este número ya es de un cliente',
-                      style: AppTexto.secundario.copyWith(
-                        color: AppColores.alertaOscuro,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    const SizedBox(height: AppEspacio.xs),
+                    Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            size: 14, color: AppColores.alertaOscuro),
+                        const SizedBox(width: AppEspacio.xs),
+                        Expanded(
+                          child: Text(
+                            'Este número ya es de un cliente',
+                            style: AppTexto.secundario.copyWith(
+                              color: AppColores.alertaOscuro,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                   // 1.44 (V3 §4.2): la fila de acciones —
@@ -2483,13 +2832,16 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 padding: EdgeInsets.zero,
-                                minimumSize: const Size(40, 40),
+                                // F2D-11 (074-01): diana de
+                                // 48 dp — fuera el 40×40 con
+                                // shrinkWrap.
+                                minimumSize: const Size(48, 48),
                                 tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                    MaterialTapTargetSize.padded,
                               ),
                               onPressed: () => _whatsappInvitado(inv),
                               child: const Icon(Icons.chat_rounded,
-                                  size: 18),
+                                  size: 20),
                             ),
                           ),
                         if (_whatsDe(inv) && _llamarDe(inv))
@@ -2500,13 +2852,13 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 padding: EdgeInsets.zero,
-                                minimumSize: const Size(40, 40),
+                                minimumSize: const Size(48, 48),
                                 tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                    MaterialTapTargetSize.padded,
                               ),
                               onPressed: () => _llamarInvitado(inv),
                               child: const Icon(Icons.call_rounded,
-                                  size: 18),
+                                  size: 20),
                             ),
                           ),
                         const Spacer(),
@@ -2759,7 +3111,9 @@ class _DialogoLoteState extends State<_DialogoLote> {
           children: [
             Text(n == 1
                 ? 'Para ${widget.aplicables.first.nombre}.'
-                : 'Para $n invitado(s).'),
+                // F2D-08 (074-11): plural real, fuera el
+                // «invitado(s)» de plantilla.
+                : 'Para $n invitados.'),
             if (widget.accion == 'plus_cortesia') ...[
               const SizedBox(height: AppEspacio.sm),
               Text(
@@ -2799,13 +3153,30 @@ class _DialogoLoteState extends State<_DialogoLote> {
             if (widget.excluidos.isNotEmpty) ...[
               const SizedBox(height: AppEspacio.sm),
               Text(
-                '${widget.excluidos.length} no aplica(n):',
+                // F2D-08 (074-11): plural real.
+                widget.excluidos.length == 1
+                    ? '1 no aplica:'
+                    : '${widget.excluidos.length} no aplican:',
                 style: AppTexto.secundario
                     .copyWith(fontWeight: FontWeight.w600),
               ),
-              for (final (inv, motivo) in widget.excluidos)
-                Text('· ${inv.nombre} — $motivo',
-                    style: AppTexto.secundario),
+              // F2D-08 (074-12): la lista de excluidos va
+              // ACOTADA con su propio scroll — sin cota,
+              // un lote grande empujaba el formulario
+              // fuera de pantalla.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 144),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final (inv, motivo) in widget.excluidos)
+                        Text('· ${inv.nombre} — $motivo',
+                            style: AppTexto.secundario),
+                    ],
+                  ),
+                ),
+              ),
             ],
             if (widget.accion != 'plus_quitar') ...[
               const SizedBox(height: AppEspacio.md),
@@ -2817,8 +3188,17 @@ class _DialogoLoteState extends State<_DialogoLote> {
                   for (final d in _presets)
                     ChoiceChip(
                       label: Text('$d días'),
-                      selected: _dias == d,
-                      onSelected: (_) => setState(() => _dias = d),
+                      // F2D-08 (074-10): la selección se lee
+                      // de los días EFECTIVOS — con un
+                      // personalizado válido, ningún preset
+                      // puede parecer activo a la vez.
+                      selected: _diasEfectivos == d,
+                      onSelected: (_) => setState(() {
+                        _dias = d;
+                        // Elegir un preset retira el
+                        // personalizado: un solo activo.
+                        _diasCtrl.clear();
+                      }),
                     ),
                 ],
               ),
@@ -2853,6 +3233,16 @@ class _DialogoLoteState extends State<_DialogoLote> {
                     ? 'Motivo (obligatorio)'
                     : 'Motivo (opcional)',
                 style: AppTexto.secundario),
+            // F2D-08: el motivo obligatorio se EXPLICA junto
+            // al campo, no solo en el botón deshabilitado.
+            if (_motivoObligatorio && _motivo.isEmpty) ...[
+              const SizedBox(height: AppEspacio.xs),
+              const Text(
+                'Elige un motivo o escribe uno corto: sin '
+                'motivo no se puede aplicar.',
+                style: AppTexto.secundario,
+              ),
+            ],
             const SizedBox(height: AppEspacio.xs),
             Wrap(
               spacing: AppEspacio.sm,
@@ -2892,19 +3282,49 @@ class _DialogoLoteState extends State<_DialogoLote> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancelar'),
         ),
-        FilledButton(
-          onPressed: n == 0 ||
-                  (_motivoObligatorio && _motivo.isEmpty) ||
-                  _diasInvalido
-              ? null
-              : () => Navigator.of(context)
-                  .pop((dias: _diasEfectivos, motivo: _motivo)),
-          child: const Text('Confirmar'),
-        ),
+        // F2D-04 (074-09): para «Quitar el Plus» el botón
+        // NO es el «Confirmar» genérico de la cortesía —
+        // es el BotonPeligro de la casa y nombra la acción
+        // (con un Plus pagado, el aviso del dinero no
+        // reembolsable ya vive en el primer viewport del
+        // contenido, sobre este botón).
+        if (widget.accion == 'plus_quitar')
+          BotonPeligro(
+            texto: 'Quitar el Plus',
+            expandido: false,
+            onPressed: n == 0 ||
+                    (_motivoObligatorio && _motivo.isEmpty) ||
+                    _diasInvalido
+                ? null
+                : () => Navigator.of(context)
+                    .pop((dias: _diasEfectivos, motivo: _motivo)),
+          )
+        else
+          FilledButton(
+            onPressed: n == 0 ||
+                    (_motivoObligatorio && _motivo.isEmpty) ||
+                    _diasInvalido
+                ? null
+                : () => Navigator.of(context)
+                    .pop((dias: _diasEfectivos, motivo: _motivo)),
+            child: const Text('Confirmar'),
+          ),
       ],
     );
   }
 }
+
+/// F2D-07 (074-13): traducción de los códigos de resultado
+/// del lote a lenguaje llano (patrón G12-7: lo conocido con
+/// su texto; lo desconocido, «No se pudo aplicar» — jamás
+/// el código crudo a pantalla).
+String motivoCodigoLote(String codigo) => switch (codigo) {
+      'error' => 'Falló al aplicarlo',
+      'ya_convertido' => 'Ya es cliente',
+      'caducado' => 'La cuenta ya caducó',
+      'sin_plus' => 'No tiene Plus activo',
+      _ => 'No se pudo aplicar',
+    };
 
 /// Resultado del lote construido desde la RESPUESTA de la RPC:
 /// aunque la recarga de la lista falle después, el dueño ve qué
@@ -2917,10 +3337,11 @@ class _DialogoResultadoLote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     String nombreDe(ItemLote it) => nombres[it.id] ?? 'Invitado';
-    return AlertDialog(
-      title: Text('${tituloLote(res.accion)} — resultado'),
-      content: SingleChildScrollView(
-        child: Column(
+    // F2D-08 (074-14): el resultado usa el DialogoApp de
+    // la casa, como el resto de diálogos de la ficha.
+    return DialogoApp(
+      titulo: '${tituloLote(res.accion)} — resultado',
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2928,11 +3349,15 @@ class _DialogoResultadoLote extends StatelessWidget {
               // 1.44 (V3 fila 24): la primera línea dice el
               // resultado en llano; el detalle por invitado
               // va debajo, como siempre.
-              'Listo: se aplicó a ${res.aplicados} de '
-              '${res.aplicados + res.omitidos + res.fallidos} '
-              'invitados.'
-              '${res.omitidos > 0 ? ' ${res.omitidos} omitido(s).' : ''}'
-              '${res.fallidos > 0 ? ' ${res.fallidos} fallido(s).' : ''}',
+              // F2D-08: sin aplicados NO se dice «Listo», y
+              // los plurales son reales (fuera «(s)»).
+              res.aplicados == 0
+                  ? 'No se aplicó a ningún invitado.'
+                  : 'Listo: se aplicó a ${res.aplicados} de '
+                      '${res.aplicados + res.omitidos + res.fallidos} '
+                      'invitados.'
+                      '${res.omitidos > 0 ? ' ${res.omitidos} ${res.omitidos == 1 ? 'omitido' : 'omitidos'}.' : ''}'
+                      '${res.fallidos > 0 ? ' ${res.fallidos} ${res.fallidos == 1 ? 'fallido' : 'fallidos'}.' : ''}',
               style: AppTexto.secundario
                   .copyWith(fontWeight: FontWeight.w600),
             ),
@@ -2952,7 +3377,10 @@ class _DialogoResultadoLote extends StatelessWidget {
                           '${it.plusHasta != null ? ' — Plus hasta el ${fmtFecha(it.plusHasta!.toIso8601String())}' : ''}'
                           '${it.caducaEn != null ? ' — caduca el ${fmtFecha(it.caducaEn!.toIso8601String())}' : ''}'
                       : '${it.codigo == 'error' ? '❌' : '⏭'} '
-                          '${nombreDe(it)} — ${it.motivo ?? it.codigo}',
+                          // F2D-07 (074-13): nunca el código
+                          // crudo a pantalla — traducción o
+                          // frase llana.
+                          '${nombreDe(it)} — ${it.motivo ?? motivoCodigoLote(it.codigo)}',
                   style: AppTexto.secundario,
                 ),
               ),
@@ -2963,11 +3391,11 @@ class _DialogoResultadoLote extends StatelessWidget {
               ),
           ],
         ),
-      ),
-      actions: [
-        FilledButton(
+      acciones: [
+        BotonPrimario(
+          texto: 'Entendido',
+          expandido: false,
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Entendido'),
         ),
       ],
     );
@@ -3336,6 +3764,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   // 1.23 (W7): visitas locales del invitado (ventana 30 días)
   // y el umbral de candidato vigente.
   int _visitas30 = 0;
+
+  /// F2D-15 (075-12): el conteo de visitas ya cargó (o
+  /// falló declarándose) — antes un fallo tragado pintaba
+  /// el 0 como si fuera el conteo real.
+  bool _visitasCargadas = false;
+  bool _visitasError = false;
   int _umbralVisitas = umbralVisitasDefecto;
   String _claveVisitas = '';
   // 1.28 (M4-A1/R2M4-H8): registro de visita en curso.
@@ -3386,7 +3820,10 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   Future<void> _cargar({bool verificar = true}) async {
     final gen = ++_cargaGen;
     setState(() {
-      _cargando = true;
+      // F2D-12 (074-15): refrescar NO borra la ficha — con
+      // datos ya pintados, la carga va en silencio y la
+      // ficha (y su barra de acción) se quedan.
+      _cargando = _d == null;
       _error = null;
     });
     // 1.32 (H-B5-2): como en la lista, el cierre de
@@ -3404,7 +3841,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     var pintoCache = false;
     final cachePrevia = await _svc.leerDetalleCache(widget.invitadoId);
     if (!mounted || gen != _cargaGen) return;
-    if (cachePrevia != null) {
+    // F2D-12: en un REFRESCO (la ficha ya está pintada) la
+    // caché no entra por piezas — pisaría tarjetas con la
+    // foto vieja y haría saltar la pantalla; la RPC fresca
+    // sustituye de una vez al llegar.
+    if (cachePrevia != null && _d == null) {
       pintoCache = true;
       setState(() {
         _d = cachePrevia.detalle;
@@ -3493,6 +3934,14 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       // ficha: se queda la copia (el fallback de abajo
       // pintaría esa misma caché, tras el timeout).
       if (pintoCache) return;
+      // F2D-12: refresco fallido con la ficha pintada — el
+      // error va SOBRE los datos (aviso), no en su lugar.
+      if (_d != null) {
+        setState(() => _cargando = false);
+        _snack('No se pudo actualizar la ficha: se mantiene '
+            'la última cargada.');
+        return;
+      }
       // v1.12.0 (D5): sin conexión, el detalle en caché se muestra
       // en SOLO LECTURA con su marca de frescura (nunca acciones).
       if (e is InvitadoError && e.codigo == 'RED') {
@@ -3827,7 +4276,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   /// conversión quedó preparada (T87).
   Widget? _barraAccionesDetalle() {
     final d = _d;
-    if (d == null || _cargando) return null;
+    // F2D-12: la barra de acción fija está presente
+    // también durante un refresco (solo falta sin ficha).
+    if (d == null) return null;
     final reanudar = reanudarPara(
         local: _local, enServidor: d.conversionPreparada);
     // Lote 1.35 (SL-1 · G12-3, VIS aprobada por Jc): la barra
@@ -3877,7 +4328,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       appBar: appBarIron(context, _d?.nombre ?? 'Ficha del invitado'),
       body: Column(
         children: [
-          const SyncBanner(compact: true),
+          // F2D-01: con la ficha servida desde la caché
+          // offline, la banda de la propia ficha es la ÚNICA
+          // superficie que dice la conexión; el SyncBanner
+          // no se apila sobre ella.
+          if (!_offlineCache) const SyncBanner(compact: true),
           // v1.12.0 (G3): entrada suave transversal.
           Expanded(child: FadeEntrada(child: _cuerpo())),
         ],
@@ -3887,7 +4342,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   }
 
   Widget _cuerpo() {
-    if (_cargando) {
+    // F2D-12: el spinner a pantalla completa es solo de
+    // la PRIMERA carga (sin ficha que conservar).
+    if (_cargando && _d == null) {
       return const Center(
           child: CircularProgressIndicator(color: AppColores.naranja));
     }
@@ -3928,12 +4385,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 borderRadius: BorderRadius.circular(AppRadio.md),
               ),
               child: Text(
-                // 1.44 (V3 §7.1 · fila 44): la misma banda
-                // que la lista — sin el doble «hace» y
-                // diciendo qué SÍ se puede: inscribirlo.
-                '📴 Sin conexión · datos guardados '
-                '${hace(_cacheAt)} · solo consulta '
-                '(puedes inscribirlo)',
+                // F2D-01: la misma banda que la lista, con
+                // el texto único sin contradicción.
+                textoBandaOfflineInvitados(_cacheAt),
                 style: AppTexto.cuerpo.copyWith(
                     fontWeight: FontWeight.w600),
               ),
@@ -4022,14 +4476,17 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                   child: Text(d.nombre, style: AppTexto.titulo)),
               const SizedBox(width: AppEspacio.sm),
               _chip(_estadoLegibleInvitado(d.estado),
-                  d.caducado
-                      ? AppColores.error
-                      : d.convertido
-                          ? AppColores.exitoOscuro
+                  // F2D-15 (075-06): chip y fila «Caduca» con
+                  // la MISMA prioridad — convertido manda
+                  // sobre caducado en los dos sitios.
+                  d.convertido
+                      ? AppColores.exitoOscuro
+                      : d.caducado
+                          ? AppColores.error
                           : AppColores.infoOscuro),
             ],
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: AppEspacio.xs),
           // G142 · F9: fuera el aviso permanente «teléfono no
           // verificado» (un chip que nunca se puede quitar);
           // queda la explicación.
@@ -4043,21 +4500,36 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // G142 · D14·HD2: el teléfono es accionable EN su
           // fila — WhatsApp, llamar y copiar viven SOLO aquí
           // (fuera el botón de la tarjeta Acciones).
-          _linea('📱 Teléfono', d.telefono),
+          // F2D-14 (075-04): las etiquetas de dato van sin
+          // emoji — texto llano en la columna de la casa.
+          _linea('Teléfono', d.telefono),
+          // F2D-11 (075-02/075-03): las acciones del
+          // teléfono van EN su fila, a 48 dp y con peso por
+          // intención — contactar (WhatsApp/Llamar) en
+          // botón con borde; copiar, discreto.
           Wrap(
             spacing: AppEspacio.xs,
             children: [
-              TextButton.icon(
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
                 icon: const Icon(Icons.chat_rounded, size: 18),
                 label: const Text('WhatsApp'),
                 onPressed: _whatsapp,
               ),
-              TextButton.icon(
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
                 icon: const Icon(Icons.call_rounded, size: 18),
                 label: const Text('Llamar'),
                 onPressed: _llamar,
               ),
               TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
                 icon: const Icon(Icons.copy_rounded, size: 18),
                 label: const Text('Copiar'),
                 onPressed: _copiarTelefono,
@@ -4066,38 +4538,66 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           ),
           // G142 · D15: nacimiento con la edad calculada.
           if (d.fechaNac != null)
-            _linea('🎂 Nacimiento',
+            _linea('Nacimiento',
                 textoNacimientoConEdad(d.fechaNac, ahoraHabana())),
-          // Carnet (0.9.1): los viejos no lo tienen → «Sin carnet».
-          _linea('🪪 Carnet', d.carnet ?? 'Sin carnet'),
+          // F2D-15 (075-05): sin carnet, la fila no se
+          // pinta — fuera las filas con cero datos.
+          if (d.carnet != null) _linea('Carnet', d.carnet!),
           // Ronda 3-9 #9: aviso si el carnet existe pero no tiene
           // 11 dígitos o su fecha AAMMDD no es real (no bloquea).
           if (d.carnet != null && !validarCarnetInvitado11(d.carnet))
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Text(
-                '⚠ Carnet inválido: debe tener 11 dígitos y una '
-                'fecha real.',
-                style: AppTexto.secundario,
+            // F2D-14 (075-11): un solo tratamiento por clase
+            // de aviso — icono + color semántico + peso,
+            // como los demás avisos de la ficha.
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.xs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      size: 16, color: AppColores.alertaOscuro),
+                  const SizedBox(width: AppEspacio.xs),
+                  Expanded(
+                    child: Text(
+                      'Carnet inválido: debe tener 11 dígitos y '
+                      'una fecha real.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaOscuro,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
             ),
-          _linea('🗓 Registrado', fechaAbsoluta(d.creadoEn)),
+          _linea('Registrado', fechaAbsoluta(d.creadoEn)),
           // G142 · EF4: «Caduca» solo enseña la fecha, sin hora.
           _linea(
-              '⏳ Caduca',
+              'Caduca',
               d.convertido
                   ? 'ya convertido'
                   : '${fmtFecha(d.caducaEn?.toIso8601String())}${d.caducado ? ' (caducado)' : ''}'),
           // G142 · F19 ampliado (ficha): el aviso de teléfono
           // compartido con un cliente ya vivía aquí; se queda.
           if (d.telefonoYaCliente)
-            const Padding(
-              padding: EdgeInsets.only(top: AppEspacio.sm),
-              child: Text(
-                'ℹ️ Este teléfono también es de un cliente. El '
-                'Plus y las acciones aplican SOLO a la cuenta de '
-                'invitado.',
-                style: AppTexto.secundario,
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_rounded,
+                      size: 16, color: AppColores.infoOscuro),
+                  const SizedBox(width: AppEspacio.xs),
+                  Expanded(
+                    child: Text(
+                      'Este teléfono también es de un cliente. '
+                      'El Plus y las acciones aplican solo a '
+                      'la cuenta de invitado.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.infoOscuro,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -4168,10 +4668,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             ],
           ),
           const SizedBox(height: AppEspacio.sm),
-          _linea('Última sync',
-              d.ultimaSync != null ? hace(d.ultimaSync) : '—'),
-          _linea('Medidas sincronizadas',
-              '${d.medicionesSincronizadas}'),
+          // F2D-07: fuera el anglicismo «sync» de las
+          // filas visibles. F2D-15 (075-05): sin sync, la
+          // fila no se pinta con un «—»; y el contador de
+          // medidas no se pinta en cero (la línea plegada
+          // ya lo dice).
+          if (d.ultimaSync != null)
+            _linea('Última sincronización', hace(d.ultimaSync)),
+          if (d.medicionesSincronizadas > 0)
+            _linea('Medidas sincronizadas',
+                '${d.medicionesSincronizadas}'),
           if (d.mediciones.isEmpty)
             const Text(
               'Aún no ha sincronizado medidas.',
@@ -4180,7 +4686,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           else
             for (final m in d.mediciones) ...[
               const Divider(height: 16),
-              _linea('📅 ${fmtFecha(m.fecha)}',
+              _linea(fmtFecha(m.fecha),
                   m.resumen.isEmpty ? 'medida registrada' : m.resumen),
               if (_detalleMedida(m).isNotEmpty)
                 Text(_detalleMedida(m), style: AppTexto.secundario),
@@ -4235,8 +4741,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
             ),
             const SizedBox(height: AppEspacio.sm),
             Text(
-              'Convertido ${d.convertidoEn != null ? fechaAbsoluta(d.convertidoEn) : ''}'
-              '${d.clienteId != null ? ' · Cliente #${d.clienteId}' : ''}.',
+              'Convertido ${d.convertidoEn != null ? fechaAbsoluta(d.convertidoEn) : ''}.',
               style: AppTexto.cuerpo,
             ),
             // 1.40 (conversión automática): la conversión la
@@ -4380,7 +4885,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                       color: AppColores.error,
                       fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: AppEspacio.xs),
                 Text(
                   'El cliente ya se creó, pero la confirmación '
                   'en el servidor falló: '
@@ -4472,6 +4977,28 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 ],
               ),
               const SizedBox(height: AppEspacio.sm),
+              // F2D-13 (075-01/075-10): la acción principal
+              // va ANTES de los párrafos procedimentales (no
+              // enterrada tras ellos), y con un bloqueo
+              // vigente NO invita a convertir: se deshabilita
+              // y la explicación dice la salida válida.
+              BotonPrimario(
+                texto: 'Convertir en cliente',
+                icono: Icons.person_add_rounded,
+                onPressed: (_actuando || (enSrv?.lockVigente ?? false))
+                    ? null
+                    : _convertir,
+              ),
+              if (enSrv?.lockVigente ?? false) ...[
+                const SizedBox(height: AppEspacio.xs),
+                const Text(
+                  'No disponible mientras dure el bloqueo: '
+                  'termina la conversión en el teléfono que '
+                  'la preparó o espera a que venza.',
+                  style: AppTexto.secundario,
+                ),
+              ],
+              const SizedBox(height: AppEspacio.sm),
               if (enSrv != null)
                 Text(
                   enSrv.lockVigente
@@ -4479,7 +5006,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                           '${enSrv.preparadaPor != null ? ' por ${enSrv.preparadaPor}' : ''} '
                           'con bloqueo hasta '
                           '${enSrv.expiraLockEn != null ? fechaAbsoluta(enSrv.expiraLockEn) : '—'}. '
-                          'Si la preparaste tú en OTRO teléfono, termínala allá; '
+                          'Si la preparaste tú en otro teléfono, termínala allá; '
                           'si intentas convertir ahora, el servidor lo rechazará '
                           'hasta que venza el bloqueo.'
                       : 'Hubo una conversión preparada cuyo bloqueo '
@@ -4509,12 +5036,6 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 'de su Plus.',
                 style: AppTexto.secundario,
               ),
-              const SizedBox(height: AppEspacio.md),
-              BotonPrimario(
-                texto: 'Convertir en cliente',
-                icono: Icons.person_add_rounded,
-                onPressed: _actuando ? null : _convertir,
-              ),
             ],
           ),
         );
@@ -4531,19 +5052,26 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     var conteo = 0;
     var umbral = umbralVisitasDefecto;
     var yaHoy = false;
+    var fallo = false;
     try {
       if (clave.isNotEmpty) {
         conteo = await conteoVisitasInvitado(clave);
         yaHoy = await yaVisitoHoyInvitado(clave);
       }
       umbral = await umbralVisitasInvitado();
-    } catch (_) {}
+    } catch (_) {
+      // F2D-15 (075-12): el fallo se DECLARA — no se traga
+      // pintando un cero como conteo real.
+      fallo = true;
+    }
     if (!mounted) return;
     setState(() {
       _claveVisitas = clave;
       _visitas30 = conteo;
       _umbralVisitas = umbral;
       _yaVisitoHoy = yaHoy;
+      _visitasCargadas = true;
+      _visitasError = fallo;
     });
   }
 
@@ -4598,7 +5126,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
   }
 
   Widget _tarjetaVisitas(InvitadoDetalle d) {
-    final candidato = _claveVisitas.isNotEmpty &&
+    // F2D-15 (075-12): candidato solo con el conteo
+    // CARGADO de verdad (ni en vuelo ni fallido).
+    final candidato = _visitasCargadas &&
+        !_visitasError &&
+        _claveVisitas.isNotEmpty &&
         _visitas30 >= _umbralVisitas;
     return Tarjeta(
       child: Column(
@@ -4612,36 +5144,45 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               const Text('Visitas', style: AppTexto.subtitulo),
               const Spacer(),
               if (candidato)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppEspacio.sm,
-                      vertical: AppEspacio.xs),
-                  decoration: BoxDecoration(
-                    color:
-                        AppColores.exito.withValues(alpha: 0.15),
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.sm),
-                  ),
-                  // 1.44 (V3 fila 31): la misma insignia
-                  // que en la lista — «Listo para
-                  // inscribirse» en las dos pantallas.
-                  child: Text('Listo para inscribirse',
-                      style: AppTexto.etiqueta
-                          .copyWith(color: AppColores.exito)),
-                ),
+                // F2D-14 (075-13): el chip de la casa
+                // (_chip/ChipEstado), como en la lista —
+                // fuera el Container hecho a mano con el
+                // verde claro que no usa el resto.
+                _chip('Listo para inscribirse',
+                    AppColores.exitoOscuro),
             ],
           ),
           const SizedBox(height: AppEspacio.sm),
           Text(
-            _claveVisitas.isEmpty
-                ? 'Sin carnet, teléfono ni nombre utilizables: '
-                    'no se puede llevar su conteo de visitas.'
-                : '$_visitas30 visita(s) en los últimos '
-                    '$diasVentanaVisitas días en ESTE teléfono '
-                    '(el conteo no viaja entre teléfonos). El '
-                    'umbral de candidato es $_umbralVisitas.',
+            // F2D-15 (075-12): sin cargar o con fallo, el
+            // conteo se dice como lo que es — nunca un cero
+            // pintado como real.
+            !_visitasCargadas
+                ? 'Cargando el conteo de visitas…'
+                : _visitasError
+                    ? 'No se pudo cargar el conteo de visitas.'
+                    : _claveVisitas.isEmpty
+                        ? 'Sin carnet, teléfono ni nombre '
+                            'utilizables: no se puede llevar su '
+                            'conteo de visitas.'
+                        : '$_visitas30 visita(s) en los últimos '
+                            '$diasVentanaVisitas días en este '
+                            'teléfono (el conteo no viaja entre '
+                            'teléfonos). El umbral de candidato '
+                            'es $_umbralVisitas.',
             style: AppTexto.cuerpo,
           ),
+          // F2D-15 (075-20): el modo solo lectura por caché
+          // se señaliza igual en toda la ficha — también
+          // aquí, donde el botón desaparece.
+          if (_offlineCache) ...[
+            const SizedBox(height: AppEspacio.sm),
+            const Text(
+              'Solo lectura (copia guardada): registrar '
+              'visitas espera a que vuelva la conexión.',
+              style: AppTexto.secundario,
+            ),
+          ],
           if (_claveVisitas.isNotEmpty && !_offlineCache) ...[
             // G-A-60: aviso visible de que hoy ya vino
             // (antes solo se veía el total de 30 días).
@@ -4684,10 +5225,18 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
     // narra en una frase corrida: estado en su línea, fecha
     // y días en la siguiente, y el origen como chip.
     final textoEstado = switch (p.estado) {
-      'activo' => '⭐ Activo',
+      'activo' => 'Activo',
       'vencido' => 'Vencido',
       'revocado' => 'Revocado (lo quitó el dueño; no venció solo)',
       _ => 'Sin Plus',
+    };
+    // F2D-15 (075-14): el estado del Plus se codifica por
+    // color, como el resto de tarjetas de la ficha.
+    final colorEstado = switch (p.estado) {
+      'activo' => AppColores.doradoPlusDe(context),
+      'vencido' => AppColores.alertaOscuro,
+      'revocado' => AppColores.error,
+      _ => AppColores.textoSecundario(context),
     };
     final finResidual =
         finVentanaResidualPlus(p.hasta, estado: p.estado);
@@ -4695,16 +5244,26 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Invitado Plus', style: AppTexto.subtitulo),
+          // F2D-15 (075-14): la tarjeta Plus lleva la
+          // cabecera de la casa — icono inicial, como sus
+          // hermanas de la ficha.
+          Row(
+            children: [
+              Icon(Icons.workspace_premium_rounded,
+                  color: AppColores.doradoPlusDe(context)),
+              const SizedBox(width: AppEspacio.sm),
+              const Text('Invitado Plus', style: AppTexto.subtitulo),
+            ],
+          ),
           const SizedBox(height: AppEspacio.sm),
           Text(textoEstado,
-              style: AppTexto.cuerpo
-                  .copyWith(fontWeight: FontWeight.w700)),
+              style: AppTexto.cuerpo.copyWith(
+                  fontWeight: FontWeight.w700, color: colorEstado)),
           // P-GES-48: el REVOCADO no pinta «Hasta el…» — su
           // fecha no es una vigencia que corra: el dueño lo
           // quitó. Solo activo/vencido nombran su fecha.
           if (p.hasta != null && p.estado != 'revocado') ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: AppEspacio.xs),
             Text(
               p.estado == 'vencido'
                   ? 'Venció el ${fmtFecha(p.hasta!.toIso8601String())}'
@@ -4713,14 +5272,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               style: AppTexto.cuerpo,
             ),
           ],
+          // F2D-15 (075-16): el origen es un DATO para
+          // cobrar/decidir, no un adorno — va como fila de
+          // dato con su etiqueta, junto al precio.
           if (p.origen != null) ...[
             const SizedBox(height: AppEspacio.sm),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _chip(
-                  'Origen: ${p.origen == 'cortesia' ? 'cortesía' : 'pago'}',
-                  AppColores.doradoPlusDe(context)),
-            ),
+            _linea('Origen',
+                p.origen == 'cortesia' ? 'Cortesía' : 'Pago'),
           ],
           // 1.44 (V3 §8.1): el aviso de la ficha usa el
           // umbral compartido (≤3), como la lista.
@@ -4749,7 +5307,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 // y, aparte, la ventana extra de Plan y
                 // Progreso (+90 días, fija).
                 'Ya es cliente: su Plus sigue vigente hasta su '
-                'vencimiento SIN dar crédito (la mensualidad '
+                'vencimiento sin dar crédito (la mensualidad '
                 'manda). No se puede quitar desde la app.'
                 '${finResidual != null ? ' Aparte, su Plan y su Progreso quedan abiertos hasta el ${fmtFecha(finResidual.toIso8601String())} (90 días después del fin de su Plus).' : ''}',
                 style: AppTexto.secundario,
@@ -4763,18 +5321,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // la app del invitado, no aquí).
           if (!p.activo && _precioPlus != null) ...[
             const SizedBox(height: AppEspacio.sm),
-            Text(
-              // YUNQUE 1.42 (C-4): un precio en 0 es «sin
-              // fijar» (la misma verdad de N4 en Precios y
-              // Por revisar), no un «0 CUP» con apariencia
-              // de precio.
-              _precioPlus! > 0
-                  ? 'Precio del Plus: ${fmtMonto(_precioPlus!)} CUP · '
-                      'se cambia en Precios'
-                  : 'Precio del Plus sin fijar · se fija en '
-                      'Precios',
-              style: AppTexto.secundario,
-            ),
+            // F2D-15 (075-16): el precio también es fila de
+            // dato. YUNQUE 1.42 (C-4): un precio en 0 es
+            // «sin fijar», no un «0 CUP» con apariencia de
+            // precio.
+            _linea(
+                'Precio',
+                _precioPlus! > 0
+                    ? '${fmtMonto(_precioPlus!)} CUP · se cambia '
+                        'en Precios'
+                    : 'Sin fijar · se fija en Precios'),
           ],
           // G142 · EF1·HD3: con Plus activo, la cortesía se
           // puede SUMAR sobre el vencimiento (la RPC ya
@@ -4810,18 +5366,16 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  icon: Icon(Icons.star_border_rounded,
-                      size: 18,
-                      color: AppColores.error
-                          .withValues(alpha: 0.75)),
-                  label: Text('Quitar Plus',
-                      style: TextStyle(
-                          color: AppColores.error
-                              .withValues(alpha: 0.85))),
+                  // F2D-04 (075-17): la señal de peligro va
+                  // a plena intensidad — fuera los alfas
+                  // rebajados (0.75/0.85/0.45) que la
+                  // dejaban a medio decir.
+                  icon: const Icon(Icons.star_border_rounded,
+                      size: 18, color: AppColores.error),
+                  label: const Text('Quitar Plus',
+                      style: TextStyle(color: AppColores.error)),
                   style: OutlinedButton.styleFrom(
-                    side: BorderSide(
-                        color: AppColores.error
-                            .withValues(alpha: 0.45)),
+                    side: const BorderSide(color: AppColores.error),
                   ),
                   onPressed: _actuando || plusBloqueado
                       ? null
@@ -4858,6 +5412,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       id = null;
     }
     if (!mounted) return;
+    // F2D-14 (075-19): si el reporte no se pudo destacar,
+    // se AVISA — antes la bandeja abría genérica en
+    // silencio y el toque prometía un destino destacado.
+    if (id == null) {
+      _snack('No se pudo destacar ese reporte en la bandeja: '
+          'búscalo en la lista.');
+    }
     await Navigator.of(context).push(RutaIron(
       builder: (_) => ReportesPlusScreen(reporteDestacadoId: id),
     ));
@@ -4919,41 +5480,20 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         children: [
           const Text('Historial', style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.sm),
+          // F2D-14 (075-18): estado vacío propio y filas sin
+          // cajas grises anidadas. La rama de reporte
+          // pendiente que vivía aquí era MUERTA (los
+          // eventos llegan ya filtrados: el pendiente vive
+          // en su bloque propio, arriba).
+          if (visibles.isEmpty)
+            const Text(
+              'Sin movimientos todavía.',
+              style: AppTexto.secundario,
+            ),
           for (final e in visibles)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: AppEspacio.sm),
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 10, vertical: AppEspacio.sm),
-              decoration: BoxDecoration(
-                color: e.esReportePendiente
-                    ? AppColores.naranja.withValues(alpha: 0.14)
-                    : Colors.grey.withValues(alpha: 0.10),
-                border: e.esReportePendiente
-                    ? Border.all(
-                        color: AppColores.naranja
-                            .withValues(alpha: 0.65))
-                    : null,
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-              child: e.esReportePendiente
-                  ? InkWell(
-                      // G142 · D4: la bandeja abre con ESTE
-                      // reporte destacado (scroll + resaltado
-                      // 4 s del carril INV-BANDEJA).
-                      onTap: () => _abrirReportePendiente(e),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(e.texto,
-                                style: AppTexto.cuerpo.copyWith(
-                                    fontWeight: FontWeight.w600)),
-                          ),
-                          const Icon(Icons.chevron_right_rounded),
-                        ],
-                      ),
-                    )
-                  : Text(e.texto, style: AppTexto.secundario),
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(e.texto, style: AppTexto.secundario),
             ),
           if (!_verHistorialCompleto && eventos.length > 3) ...[
             const SizedBox(height: AppEspacio.sm),
@@ -5267,13 +5807,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColores.error,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Eliminar')),
+          // F2D-04: la destructiva usa el BotonPeligro de
+          // la casa, como las demás de la familia.
+          BotonPeligro(
+              texto: 'Eliminar',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -5599,6 +6138,45 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             Expanded(child: _cuerpo()),
           ],
         ),
+        // F2D-16: «Guardar» FIJO en la barra inferior —
+        // siempre alcanzable sin desplazar hasta el final
+        // del formulario; durante el guardado la barra
+        // dice «Guardando…» y el formulario NO se sustituye
+        // por un spinner (conserva scroll y lo tecleado).
+        bottomNavigationBar: (_cargando || _error != null)
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                      AppEspacio.sm, AppEspacio.lg, AppEspacio.sm),
+                  child: AnimatedSwitcher(
+                    duration: AppMovimiento.media,
+                    child: _guardando
+                        ? const Row(
+                            key: ValueKey('guardando-info'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColores.naranja),
+                              ),
+                              SizedBox(width: AppEspacio.sm),
+                              Text('Guardando…',
+                                  style: AppTexto.subtitulo),
+                            ],
+                          )
+                        : BotonPrimario(
+                            key: const ValueKey('guardar-info'),
+                            texto: 'Guardar información pública',
+                            icono: Icons.save_rounded,
+                            onPressed: _guardar,
+                          ),
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -5654,10 +6232,13 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
+                  // F2D-01 (075-25): la sincronización la
+                  // dice el SyncBanner de la pantalla; este
+                  // banner dice SOLO el hecho propio (qué
+                  // claves faltan) y su reintento.
                   '⏳ ${_pendientesInfo.length} '
                   '${_pendientesInfo.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
-                  'de publicar: el resto sí se aplicó. Se reintentan '
-                  'solas con la próxima sincronización.',
+                  'de publicar: el resto sí se aplicó.',
                   style: AppTexto.cuerpo.copyWith(
                       fontWeight: FontWeight.w600),
                 ),
@@ -5707,23 +6288,9 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
             ),
           const SizedBox(height: AppEspacio.md),
         ],
-        const SizedBox(height: AppEspacio.sm),
-        // 1.36 H-B3 (136-706): botón ↔ spinner con transición
-        // (antes el botón de Info Pública cambiaba en seco).
-        AnimatedSwitcher(
-          duration: AppMovimiento.media,
-          child: _guardando
-              ? const Center(
-                  key: ValueKey('guardando-info'),
-                  child:
-                      CircularProgressIndicator(color: AppColores.naranja))
-              : BotonPrimario(
-                  key: const ValueKey('guardar-info'),
-                  texto: 'Guardar información pública',
-                  icono: Icons.save_rounded,
-                  onPressed: _guardar,
-                ),
-        ),
+        // F2D-16: el botón de guardar vive FIJO en la
+        // barra inferior de la pantalla (ver build), no al
+        // final del scroll.
         const SizedBox(height: AppEspacio.lg),
       ],
     );
@@ -5855,21 +6422,37 @@ class _DialogoAjustarClaveInvitadoState
               'directamente como cliente.',
               style: AppTexto.secundario,
             ),
+            // F2D-14 (075-22): el botón deshabilitado
+            // EXPLICA qué falta — antes había dos causas
+            // posibles y ninguna se decía.
+            if (!(_confirmado && _claveValida)) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                !_confirmado
+                    ? 'Para ajustar la clave, marca primero '
+                        'la confirmación de la persona.'
+                    : 'Escribe una clave válida: de 6 a 32 '
+                        'caracteres, sin espacios.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.alertaOscuro,
+                    fontWeight: FontWeight.w600),
+              ),
+            ],
           ],
         ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        // F2D-14: la acción primaria del diálogo es el
+        // BotonPrimario de la casa, no un ElevatedButton
+        // con receta propia.
+        BotonPrimario(
+          texto: 'Ajustar clave',
+          expandido: false,
           onPressed: _confirmado && _claveValida
               ? () => Navigator.pop(context, _ctrl.text.trim())
               : null,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColores.naranja,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Ajustar clave'),
         ),
       ],
     );

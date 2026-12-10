@@ -334,8 +334,13 @@ class _LoginScreenState extends State<LoginScreen>
                         borderRadius:
                             BorderRadius.circular(AppRadio.xl),
                         child: Image.asset('assets/logo.jpg',
-                            height: 130,
-                            width: 130,
+                            // F2D-36 (085-08): la marca no
+                            // entierra la tarea — logo más
+                            // recogido para que el primer
+                            // viewport llegue a «Entrar» aun
+                            // con el teclado abierto.
+                            height: 96,
+                            width: 96,
                             // 1.39 (GC-13): contain — el arte
                             // no es cuadrado y cover recortaba
                             // el wordmark («RON BODY GYM»).
@@ -351,24 +356,11 @@ class _LoginScreenState extends State<LoginScreen>
                       ),
                     ),
                     const SizedBox(height: AppEspacio.lg),
-                    RichText(
-                      text: TextSpan(
-                        style: AppTexto.display.copyWith(
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1),
-                        children: [
-                          TextSpan(
-                              text: 'IRON ',
-                              style:
-                                  TextStyle(color: AppColores.textoSobreOscuro)),
-                          TextSpan(
-                              text: 'BODY',
-                              style: TextStyle(
-                                  color: AppColores.naranja)),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppEspacio.sm),
+                    // F2D-36 (085-08): fuera la marca duplicada
+                    // — el arte del logo ya trae el wordmark
+                    // «IRON BODY»; debajo solo queda el nombre
+                    // de ESTA app.
+                    const SizedBox(height: AppEspacio.xs),
                     Text('G E S T I Ó N',
                         style: AppTexto.etiqueta.copyWith(
                             color: AppColores.textoSobreOscuroSuave,
@@ -376,17 +368,17 @@ class _LoginScreenState extends State<LoginScreen>
                             letterSpacing: 4)),
                     const SizedBox(height: AppEspacio.xxl),
                     // Campo usuario.
-                    // 1.35 (UI-16): teclado de correo, sin
-                    // corrector ni sugerencias, con su pista
-                    // de autorrelleno y «siguiente» hacia la
-                    // contraseña.
+                    // F2D-36 (085-10): teclado de TEXTO — el
+                    // usuario es un alias, no un correo; el
+                    // teclado de correo invitaba la «@» que
+                    // el propio login reprocha después.
                     _campoOscuro(
                       controller: _user,
                       focusNode: _userFocus,
                       hint: 'Usuario',
                       icono: Icons.person_rounded,
                       textCapitalization: TextCapitalization.none,
-                      keyboardType: TextInputType.emailAddress,
+                      keyboardType: TextInputType.text,
                       autofillHints: const [AutofillHints.username],
                       autocorrect: false,
                       enableSuggestions: false,
@@ -453,8 +445,11 @@ class _LoginScreenState extends State<LoginScreen>
                                   width: AppEspacio.sm),
                               Expanded(
                                 child: Text(_error!,
-                                    // 1.36 (136-290): papel de texto de error (errorTextoOscuro), no el brillante crudo (3,94–4,21)
-                                    style: AppTexto.secundario.copyWith(color: AppColores.errorTextoOscuro)),
+                                    // F2D-36 (085-11): el texto
+                                    // del banner usa el token de
+                                    // SU significado — aviso en
+                                    // alerta, error en error.
+                                    style: AppTexto.secundario.copyWith(color: _errorEsAviso ? AppColores.alertaTextoOscuro : AppColores.errorTextoOscuro)),
                               ),
                             ],
                           ),
@@ -486,14 +481,17 @@ class _LoginScreenState extends State<LoginScreen>
                     const SizedBox(height: AppEspacio.xxl),
                     Text(
                       '© Creado por JcTr0602',
-                      style: AppTexto.metadato.copyWith(color: AppColores.textoSobreOscuroTenue),
+                      // F2D-36 (085-07): el pie no baja del
+                      // peldaño Medio (≥4,5:1) — Tenue era
+                      // 3,56:1 y Mínimo aún menos.
+                      style: AppTexto.metadato.copyWith(color: AppColores.textoSobreOscuroMedio),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 4),
                     ConVersion(
                       builder: (v) => Text(
                         'v$v',
-                        style: AppTexto.minuscula.copyWith(color: AppColores.textoSobreOscuroMinimo),
+                        style: AppTexto.minuscula.copyWith(color: AppColores.textoSobreOscuroMedio),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -555,6 +553,14 @@ class _LoginScreenState extends State<LoginScreen>
         style: const TextStyle(color: AppColores.textoSobreOscuro),
         onSubmitted: onSubmitted,
         decoration: InputDecoration(
+          // F2D-36 (085-11): etiqueta PERSISTENTE — al
+          // teclear, el nombre del campo sigue visible
+          // flotando, no desaparece con la pista.
+          labelText: hint,
+          labelStyle:
+              const TextStyle(color: AppColores.textoSobreOscuroMedio),
+          floatingLabelStyle:
+              const TextStyle(color: AppColores.textoSobreOscuroMedio),
           hintText: hint,
           // 1.36 (136-290): la pista es texto FUNCIONAL —
           // peldaño Medio (6,0:1), no Tenue (3,56).

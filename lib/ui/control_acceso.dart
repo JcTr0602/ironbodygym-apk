@@ -141,10 +141,32 @@ class ControlAccesoScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!AuthService().isOwner) {
+      // F2D-32 (083-14): la misma cabecera que ve el dueño
+      // y la denegación CON SALIDA — no un Center pelado sin
+      // camino de vuelta.
       return Scaffold(
         appBar: appBarIron(context, 'Usuarios'),
-        body: const Center(
-          child: Text('Solo el dueño puede gestionar los accesos.'),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppEspacio.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Solo el dueño puede gestionar los accesos.',
+                  textAlign: TextAlign.center,
+                  style: AppTexto.cuerpo,
+                ),
+                const SizedBox(height: AppEspacio.md),
+                BotonSecundario(
+                  texto: 'Volver',
+                  icono: Icons.arrow_back_rounded,
+                  expandido: false,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -294,8 +316,11 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // Lote 1 Argón: sin dueño no se dispara el RPC.
     if (!AuthService().isOwner) return;
     final gen = ++_genCarga;
+    // F2D-33 (084-05): recargar conserva la lista y el
+    // scroll — el estado de carga solo aparece si aún no
+    // hay foto que pintar.
     setState(() {
-      _cargando = true;
+      _cargando = !AccesoAppCache.instance.cargado;
       _error = null;
     });
     // Yunque R3-M6-3: si la caché ya tiene foto (memoria o
@@ -515,19 +540,13 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           child: _cargando
               ? const EstadoCargando(texto: 'Cargando control de acceso…')
               : _error != null
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_error!, style: AppTexto.secundario),
-                          const SizedBox(height: AppEspacio.md),
-                          FilledButton.icon(
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
-                            label: const Text('Reintentar'),
-                            onPressed: _cargar,
-                          ),
-                        ],
-                      ),
+                  // F2D-33 (084-04): el error general usa el
+                  // mismo EstadoError del sistema que las
+                  // demás vistas, no un Center artesanal.
+                  ? EstadoError(
+                      titulo: 'No se pudo cargar el control de acceso',
+                      detalle: _error!,
+                      onReintentar: _cargar,
                     )
                   : _contenido(),
         ),
@@ -808,8 +827,30 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
                           child: const Text('Ver'),
                         ),
                         TextButton(
-                          onPressed: () =>
-                              setState(() => _ultimosResultados = null),
+                          // F2D-34 (084-14): descartar los
+                          // PINs de la última generación pide
+                          // confirmación con su consecuencia —
+                          // no un toque que los borra en
+                          // silencio.
+                          onPressed: () async {
+                            final ok =
+                                await DialogoApp.confirmar(
+                              context,
+                              titulo: 'Descartar estos PINs',
+                              mensaje:
+                                  'Si ya entregaste cada PIN a '
+                                  'su cliente, se borran de esta '
+                                  'pantalla y no se podrán volver '
+                                  'a ver.',
+                              aceptar: 'Ya los entregué',
+                              icono: Icons.delete_sweep_rounded,
+                              peligro: true,
+                            );
+                            if (ok == true && mounted) {
+                              setState(
+                                  () => _ultimosResultados = null);
+                            }
+                          },
                           child: const Text('Ya los entregué'),
                         ),
                       ],
@@ -821,15 +862,33 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(AppEspacio.lg),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.group_add_rounded, size: 18),
-                  label: Text(
-                      'Generar acceso a ${selVisibles.length} seleccionados'),
-                  onPressed:
-                      _generandoAcceso ? null : _generarMasivo,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // F2D-34 (084-13): el tope se explica
+                  // ANTES de tocar, no al chocar con él.
+                  const Text(
+                    'Se genera un PIN por cliente, hasta 40 '
+                    'por lote.',
+                    style: AppTexto.secundario,
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.group_add_rounded,
+                          size: 18),
+                      label: Text(_generandoAcceso
+                          ? 'Generando…'
+                          : selVisibles.length == 1
+                              ? 'Generar acceso a 1 seleccionado'
+                              : 'Generar acceso a '
+                                  '${selVisibles.length} seleccionados'),
+                      onPressed:
+                          _generandoAcceso ? null : _generarMasivo,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -864,6 +923,10 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     final seleccionada = _vista == vista;
     final texto = '$etiqueta · $valor';
     final chip = Container(
+      // F2D-33 (084-07): los chips de filtro son zona de
+      // toque de 48 dp, con el color de su fila.
+      constraints: const BoxConstraints(minHeight: 48),
+      alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(
           horizontal: AppEspacio.md, vertical: AppEspacio.sm),
       decoration: BoxDecoration(
@@ -980,8 +1043,14 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${a.telefono} · $ultimo'
-              '${a.pinPendiente ? ' · PIN sin cambiar' : ''}',
+              // F2D-33 (084-10): sin teléfono la línea no
+              // empieza por « · » — las partes se unen solo
+              // si existen.
+              [
+                if (a.telefono.isNotEmpty) a.telefono,
+                ultimo,
+                if (a.pinPendiente) 'PIN sin cambiar',
+              ].join(' · '),
             ),
             const SizedBox(height: 4),
             ChipEstado.semantico(
@@ -1030,6 +1099,11 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
   /// PIN invalidaba el primero. Una sola bandera para ambas vías
   /// (actúan sobre la misma lista y no pueden solaparse).
   bool _generandoAcceso = false;
+
+  /// F2D-34 (084-12): la generación INDIVIDUAL en curso es
+  /// de ESTA fila — el «Generando…» no se pinta en todas.
+  /// En la masiva queda null y lo declara el botón masivo.
+  int? _generandoClienteId;
 
   /// conexión lenta el dueño podía confirmar dos acciones rápidas
   /// sobre el mismo acceso (p. ej. dos reseteos de PIN: el segundo
@@ -1213,8 +1287,10 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               onPressed:
                   _generandoAcceso ? null : () => _generarPin(c),
               // (1.36 H-B4 136-884) la generación en curso se dice.
-              child: Text(
-                  _generandoAcceso ? 'Generando…' : 'Generar PIN'),
+              // F2D-34 (084-12): solo en la fila que genera.
+              child: Text(_generandoClienteId == c.clienteId
+                  ? 'Generando…'
+                  : 'Generar PIN'),
             ),
           ));
       },
@@ -1244,7 +1320,10 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // _generandoAcceso). Sin esto, dos toques disparaban dos RPC y el
     // segundo PIN invalidaba el primero.
     if (!AuthService().isOwner || _generandoAcceso) return;
-    setState(() => _generandoAcceso = true);
+    setState(() {
+      _generandoAcceso = true;
+      _generandoClienteId = cli.clienteId;
+    });
     // 1.39 (corr139-g6 nº39 · G6-04 pata a): la mutación
     // invalida la caché ANTES de la RPC: el cargar() posterior
     // no puede unirse a un vuelo anterior a la mutación ni
@@ -1358,7 +1437,12 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         mostrarModalPin(context, pin!, cli.telefono, cli.nombre);
       }
     } finally {
-      if (mounted) setState(() => _generandoAcceso = false);
+      if (mounted) {
+        setState(() {
+          _generandoAcceso = false;
+          _generandoClienteId = null;
+        });
+      }
     }
   }
 
@@ -1656,8 +1740,26 @@ class _DialogoResultadosMasivosState
                     return ListTile(
                       dense: true,
                       title: Text('${r['nombre'] ?? ''}'),
-                      subtitle: Text(
-                          'PIN: ${r['pin_temporal']} · ${r['telefono'] ?? ''}'),
+                      // F2D-34 (084-16): el PIN es el dato
+                      // crítico de la fila — va con peso
+                      // propio dentro de la misma gramática
+                      // (nombre / PIN · teléfono / acciones).
+                      subtitle: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: 'PIN ${r['pin_temporal']}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: [
+                                    FontFeature.tabularFigures()
+                                  ]),
+                            ),
+                            TextSpan(
+                                text: ' · ${r['telefono'] ?? ''}'),
+                          ],
+                        ),
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

@@ -98,17 +98,18 @@ Widget filaAdmin(BuildContext context, IconData? icono, String etiqueta,
           ),
         ),
         const SizedBox(width: AppEspacio.sm),
-        // SL-9 (G09-8): el VALOR también cede — dentro de su
-        // Flexible, con ellipsis y alineado a la derecha: un
-        // valor largo desbordaba la fila a 360 dp porque solo
-        // cedía la etiqueta.
+        // F2D-26 (081-01/081-02): el VALOR no se recorta —
+        // importes y diagnósticos se leen enteros (envuelve
+        // si hace falta); la etiqueta sigue cediendo. Y la
+        // fila en negrita (el Neto) usa la cifra de fila de
+        // la casa, no solo más peso al mismo tamaño.
         Flexible(
           child: Text(valor,
-              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.right,
-              style: TextStyle(
-                  fontWeight:
-                      negrita ? FontWeight.bold : FontWeight.w600)),
+              style: negrita
+                  ? AppTexto.cifraFila
+                      .copyWith(fontWeight: FontWeight.bold)
+                  : const TextStyle(fontWeight: FontWeight.w600)),
         ),
       ],
     ),
@@ -208,7 +209,9 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
   Future<void> _confirmarYActualizar(
       {int? trainerId, required String nombre}) async {
     if (_operandoCobros) return;
-    _operandoCobros = true;
+    // F2D-26 (081-09): operar se VE — el candado repinta al
+    // abrir y al cerrar, como en Gastos.
+    setState(() => _operandoCobros = true);
     try {
       await widget.onConfirmarEntrega(
           trainerId: trainerId, nombre: nombre);
@@ -216,6 +219,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -224,7 +228,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       required String nombre,
       required double pendiente}) async {
     if (_operandoCobros) return;
-    _operandoCobros = true;
+    setState(() => _operandoCobros = true);
     try {
       await widget.onRegistrarRecogida(
           trainerId: trainerId, nombre: nombre, pendiente: pendiente);
@@ -232,6 +236,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -243,13 +248,14 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
   // veía en «Caja de hoy» hasta salir y volver a entrar.
   Future<void> _registrarGeneralYActualizar() async {
     if (_operandoCobros) return;
-    _operandoCobros = true;
+    setState(() => _operandoCobros = true);
     try {
       await widget.onRegistrarRecogidaGeneral!();
       if (mounted) setState(() {});
       unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -484,6 +490,25 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                       onPressed: _registrarGeneralYActualizar,
                     ),
                   ),
+                // F2D-26 (081-09): mientras una acción de
+                // cobro corre, la pantalla lo dice.
+                if (_operandoCobros)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppEspacio.sm),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColores.naranja),
+                        ),
+                        SizedBox(width: AppEspacio.sm),
+                        Text('Aplicando…'),
+                      ],
+                    ),
+                  ),
                 for (final t in pend) ...[
                   ListTile(
                     dense: true,
@@ -507,11 +532,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                     children: [
                       Expanded(
                         child: BotonSecundario(
-                          // 1.36 H-B3 (136-823): la etiqueta
-                          // dice el MONTO antes de registrar
-                          // la recogida o la entrega.
-                          texto:
-                              'Recogida ${fmtMonto(t['total'])} CUP',
+                          // F2D-26 (081-08/081-10): el monto
+                          // vive UNA vez (el subtítulo de la
+                          // fila); el botón nombra a la PERSONA
+                          // y se distingue de la puerta general
+                          // «Registrar recogida…».
+                          texto: 'Recogida de ${t['nombre']}',
                           icono: Icons.handshake_rounded,
                           onPressed: () => _registrarYActualizar(
                               trainerId: t['id'] as int?,
@@ -522,9 +548,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                       ),
                       const SizedBox(width: AppEspacio.sm),
                       Expanded(
-                        child: BotonPrimario(
-                          texto:
-                              'Confirmar ${fmtMonto(t['total'])} CUP',
+                        // F2D-26 (081-06): un solo
+                        // BotonPrimario por pantalla — el de
+                        // «Confirmar todo»; el de cada
+                        // entrenador baja a secundario.
+                        child: BotonSecundario(
+                          texto: 'Confirmar entrega',
                           icono: Icons.done_rounded,
                           onPressed: () => _confirmarYActualizar(
                               trainerId: t['id'] as int?,
@@ -561,6 +590,14 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         x.nombre,
                         'Recogido sin aplicar: '
                             '${fmtMonto(x.monto)} CUP'),
+                  // F2D-26 (081-12): «Recogido sin aplicar»
+                  // con TOTAL propio, como el pendiente.
+                  filaAdmin(
+                      context,
+                      Icons.summarize_rounded,
+                      'Total recogido sin aplicar',
+                      '${fmtMonto(sinAplicar.fold<double>(0, (s, x) => s + x.monto))} CUP',
+                      negrita: true),
                 ],
                 // 1.38 (recogida USD): las filas USD, con su
                 // moneda — nunca sumadas a las CUP.
@@ -764,6 +801,12 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
                         color: t.activo
                             ? null
                             : AppColores.textoSecundario(context))),
+                // F2D-26 (081-16/081-17): el trailing ya no
+                // apila interruptor + editar + eliminar
+                // (~148 dp que ahogaban el importe): quedan
+                // el interruptor y un menú donde eliminar se
+                // LEE como acción con consecuencia, no como
+                // un icono rojo junto al de editar.
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -771,22 +814,37 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
                       value: t.activo,
                       onChanged: (v) => _toggleYActualizar(t, v),
                     ),
-                    IconButton(
-                      // 1.36 H-B3 (136-825): tooltip y
-                      // etiqueta accesible en editar/eliminar.
-                      tooltip: 'Editar tipo',
-                      icon: const Icon(Icons.edit_rounded, size: 20),
-                      onPressed: () => _editarYActualizar(t),
+                    PopupMenuButton<String>(
+                      tooltip: 'Acciones del tipo',
+                      icon: const Icon(Icons.more_vert_rounded),
+                      onSelected: (v) {
+                        if (v == 'editar') _editarYActualizar(t);
+                        if (v == 'eliminar') _eliminarYActualizar(t);
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'editar',
+                          child: Text('Editar tipo'),
+                        ),
+                        if (!widget.esTipoFijo(t.id))
+                          const PopupMenuItem(
+                            value: 'eliminar',
+                            child: Text('Eliminar tipo…'),
+                          ),
+                      ],
                     ),
-                    if (!widget.esTipoFijo(t.id))
-                      IconButton(
-                        tooltip: 'Eliminar tipo',
-                        icon: const Icon(Icons.delete_outline_rounded,
-                            size: 20, color: AppColores.error),
-                        onPressed: () => _eliminarYActualizar(t),
-                      ),
                   ],
                 ),
+              ),
+            // F2D-26 (081-19): sin tipos, la sección lo
+            // dice con el vacío del sistema, como Cobros y
+            // Gastos.
+            if (tipos.isEmpty)
+              const EstadoVacio(
+                icono: Icons.payments_rounded,
+                titulo: 'Sin tipos de pago',
+                subtitulo:
+                    'Agrega el primer tipo para poder cobrarlo.',
               ),
             const SizedBox(height: 4),
             BotonSecundario(
@@ -956,9 +1014,15 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // F2D-27 (081-28): el monto manda en la hoja —
+            // su propia línea con la cifra de la casa; fecha,
+            // categoría y método debajo.
+            Text(
+              '${fmtMonto(g['monto'])} CUP',
+              style: AppTexto.cifraFila,
+            ),
             Text(
               '${fmtFecha(g['fecha'] as String?)} · '
-              '${fmtMonto(g['monto'])} CUP · '
               '${g['categoria'] ?? 'Otros'} · '
               '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}',
               style: AppTexto.secundario,
@@ -977,7 +1041,10 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                 'podrás editarlo o anularlo.',
                 style: AppTexto.secundario,
               ),
-            const SizedBox(height: AppEspacio.md),
+            // F2D-27 (081-28): sin acciones no queda el
+            // hueco muerto final de la hoja.
+            if (id > 0 && !anulado)
+              const SizedBox(height: AppEspacio.md),
             if (id > 0 && !anulado) ...[
               BotonSecundario(
                 texto: 'Editar gasto',
@@ -1022,7 +1089,9 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
   /// el recordatorio mensual.
   List<({String categoria, String texto})> _fijosFaltantes(
       List<Map<String, dynamic>> delMes) {
-    if (!_esMesActual || _busqueda.isNotEmpty) return const [];
+    // F2D-27 (081-24): buscar no esconde el aviso de la
+    // renta — se conserva también con la búsqueda activa.
+    if (!_esMesActual) return const [];
     bool hay(String cat) =>
         delMes.any((g) => g['categoria'] == cat && g['anulado'] != true);
     return [
@@ -1094,8 +1163,9 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
           const SizedBox(height: AppEspacio.md),
           // 1.44 (G-02): cabecera del mes con navegación
           // (nunca al futuro) y su nombre.
-          if (!buscando)
-            Row(
+          // F2D-27 (081-24): la navegación de mes se queda
+          // también al buscar — no desaparece sin aviso.
+          Row(
               children: [
                 IconButton(
                   icon: const Icon(Icons.chevron_left_rounded),
@@ -1125,7 +1195,10 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
               Icons.receipt_long_rounded,
               buscando
                   ? 'Resultados de la búsqueda'
-                  : 'Gastos de ${nombreMesDePref(_prefMes)}', [
+                  // F2D-27 (081-23): el mes se dice UNA vez
+                  // (la fila de navegación); la sección no
+                  // lo repite en su título.
+                  : 'Gastos del mes', [
             if (visibles.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -1202,6 +1275,13 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                   '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
                   '${(g['nota'] as String?)?.isNotEmpty ?? false ? ' · ${g['nota']}' : ''}'
                   '${g['anulado'] == true ? ' · Anulado' : ''}',
+                  // F2D-27 (081-27): el anulado se trata
+                  // igual en título, monto Y subtítulo.
+                  style: g['anulado'] == true
+                      ? TextStyle(
+                          decoration: TextDecoration.lineThrough,
+                          color: AppColores.textoSecundario(context))
+                      : null,
                 ),
                 trailing: Text(
                   '${fmtMonto(g['monto'])} CUP',
@@ -1298,6 +1378,74 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   /// teléfono que puede estar operando sin que su trabajo
   /// llegue al servidor. «Inactivo» (>24 h sin turno) va en
   /// alerta. El resto conserva la fila F4 de siempre.
+  /// F2D-28 (081-32): la tarjeta «Estado» se ordena por
+  /// gravedad y cada fila lleva semáforo icono+palabra —
+  /// fuera el muro plano donde un ERROR se veía como un OK.
+  /// Las filas a cero no se pintan.
+  List<MapEntry<String, String>> _datosOrdenadosDiag() {
+    int rango(MapEntry<String, String> e) =>
+        e.value.startsWith('ERROR')
+            ? 0
+            : e.value.startsWith('SIN VERIFICAR')
+                ? 1
+                : 2;
+    final lista =
+        _datos.entries.where((e) => e.value.trim() != '0').toList();
+    lista.sort((a, b) => rango(a).compareTo(rango(b)));
+    return lista;
+  }
+
+  Widget _filaEstadoDiag(String etiqueta, String valor) {
+    final grave = valor.startsWith('ERROR');
+    final sinVerificar = valor.startsWith('SIN VERIFICAR');
+    final (IconData icono, Color color) = grave
+        ? (Icons.error_rounded, AppColores.error)
+        : sinVerificar
+            ? (Icons.warning_amber_rounded, AppColores.alerta)
+            : (Icons.check_circle_rounded, AppColores.exito);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+      child: Row(
+        children: [
+          Icon(icono, size: 18, color: color),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(child: Text(etiqueta)),
+          Flexible(
+            child: Text(valor,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: grave || sinVerificar ? color : null)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// F2D-28 (081-35): «Teléfonos con sync vieja» lista SOLO
+  /// los viejos, con lo grave (atrasado en turno) primero.
+  List<Map<String, dynamic>> _telefonosViejosOrdenados() {
+    int rango(Map<String, dynamic> f) {
+      final tid = LocalDb.normalizarTelegramId(f['telegram_user_id']);
+      final e = clasificarSyncTelefono(
+        ultimoSyncAt: f['ultimo_sync_at'] as String?,
+        ahoraServidorUtc: _ahoraServidor,
+        enTurno: tid != null && _enTurnoHoy.contains(tid),
+      );
+      return switch (e) {
+        EstadoSyncTelefono.atrasado => 0,
+        EstadoSyncTelefono.sinRegistro => 1,
+        EstadoSyncTelefono.inactivo => 2,
+        EstadoSyncTelefono.sinVerificar => 3,
+        EstadoSyncTelefono.alDia => 4,
+      };
+    }
+
+    final lista = _ultimoSync.where((f) => rango(f) < 4).toList();
+    lista.sort((a, b) => rango(a).compareTo(rango(b)));
+    return lista;
+  }
+
   Widget _filaTelefonoSync(Map<String, dynamic> f) {
     final tid = LocalDb.normalizarTelegramId(f['telegram_user_id']);
     final estado = clasificarSyncTelefono(
@@ -1630,9 +1778,12 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancelar'),
           ),
-          FilledButton(
+          // F2D-28 (081-37): la acción va con la primitiva
+          // de la casa, como el resto del archivo.
+          BotonPrimario(
+            texto: 'Reparar',
+            expandido: false,
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Reparar'),
           ),
         ],
       ),
@@ -1728,8 +1879,8 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
                 padding: const EdgeInsets.all(AppEspacio.lg),
                 children: [
                   seccionAdmin(context, Icons.monitor_heart_rounded, 'Estado', [
-                    for (final e in _datos.entries)
-                      filaAdmin(context, null, e.key, e.value),
+                    for (final e in _datosOrdenadosDiag())
+                      _filaEstadoDiag(e.key, e.value),
                   ]),
                   // Módulo 6 (estado único): sync por teléfono, antes
                   // en EstadoSyncScreen (F4). Solo el dueño ve otros
@@ -1796,7 +1947,15 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
                               ],
                             ),
                           ),
-                        ..._ultimoSync.map(_filaTelefonoSync),
+                        if (_telefonosViejosOrdenados().isEmpty)
+                          const Text(
+                            'Ningún teléfono con sync vieja: '
+                            'todos están al día.',
+                            style: AppTexto.secundario,
+                          )
+                        else
+                          ..._telefonosViejosOrdenados()
+                              .map(_filaTelefonoSync),
                         // Delta del panel: en turno SIN fila =
                         // nunca sincronizó: riesgo visible, no
                         // ausencia silenciosa.
@@ -2020,9 +2179,19 @@ class _HistorialSyncScreenState extends State<HistorialSyncScreen> {
               : _eventos.isEmpty
               // 1.36 H-B3 (136-830): el vacío confirmado con
               // la primitiva de la casa.
-              ? const EstadoVacio(
-                  icono: Icons.sync_rounded,
-                  titulo: 'Sin eventos de sync recientes.',
+              // F2D-28 (081-38): el vacío también se puede
+              // refrescar tirando, como la rama con datos.
+              ? RefrescoIron(
+                  onRefresh: () => refrescoGeneralIron(releer: _cargar),
+                  child: ListView(
+                    children: const [
+                      SizedBox(height: 120),
+                      EstadoVacio(
+                        icono: Icons.sync_rounded,
+                        titulo: 'Sin eventos de sync recientes.',
+                      ),
+                    ],
+                  ),
                 )
               : RefrescoIron(
                   onRefresh: () => refrescoGeneralIron(releer: _cargar),
@@ -2040,6 +2209,11 @@ class _HistorialSyncScreenState extends State<HistorialSyncScreen> {
                                 _significadoNivel('${e['nivel']}') ==
                                 SignificadoChip.error)
                             .length;
+                        final avisos = _eventos
+                            .where((e) =>
+                                _significadoNivel('${e['nivel']}') ==
+                                SignificadoChip.alerta)
+                            .length;
                         return Padding(
                           padding:
                               const EdgeInsets.only(bottom: AppEspacio.md),
@@ -2053,12 +2227,19 @@ class _HistorialSyncScreenState extends State<HistorialSyncScreen> {
                                       style: AppTexto.cuerpo),
                                 ),
                                 ChipEstado.semantico(
-                                  texto: errores == 0
-                                      ? 'Sin errores'
-                                      : '$errores con error',
-                                  significado: errores == 0
-                                      ? SignificadoChip.exito
-                                      : SignificadoChip.error,
+                                  // F2D-28 (081-39): el chip
+                                  // no dice «Sin errores» en
+                                  // verde con avisos vivos.
+                                  texto: errores > 0
+                                      ? '$errores con error'
+                                      : avisos > 0
+                                          ? '$avisos con aviso'
+                                          : 'Sin errores ni avisos',
+                                  significado: errores > 0
+                                      ? SignificadoChip.error
+                                      : avisos > 0
+                                          ? SignificadoChip.alerta
+                                          : SignificadoChip.exito,
                                 ),
                               ],
                             ),
@@ -2329,7 +2510,9 @@ class _VerificacionEspejoScreenState
     }
     final sinContar =
         _conteos.values.where((v) => v == null).length;
-    if (sinContar > 0) return '$sinContar sin contar';
+    // F2D-29 (082-07): el nulo se llama igual en el resumen
+    // y en la fila — «sin espejo» en los dos sitios.
+    if (sinContar > 0) return '$sinContar sin espejo';
     if (_pendientes > 0) return '$_pendientes por subir';
     return 'Espejo contado';
   }
@@ -2413,13 +2596,10 @@ class _VerificacionEspejoScreenState
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                if (_resultado != null) ...[
-                  Tarjeta(
-                    child: Text(_resultado!, style: AppTexto.cuerpo),
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                const SizedBox(height: AppEspacio.md),
+                // F2D-29 (082-06): el resultado vive junto al
+                // botón de verificar (al final), no entre la
+                // cabecera y el detalle.
                 ExpansionTile(
                   title: const Text('Detalle por tabla',
                       style: AppTexto.subtitulo),
@@ -2463,9 +2643,14 @@ class _VerificacionEspejoScreenState
                                       fontFeatures: const [
                                         FontFeature.tabularFigures()
                                       ],
+                                      // F2D-29 (082-09): el
+                                      // delta usa los tokens
+                                      // de TEXTO (Oscuro),
+                                      // legibles sobre la
+                                      // superficie.
                                       color: delta.startsWith('+')
-                                          ? AppColores.exito
-                                          : AppColores.alerta),
+                                          ? AppColores.exitoOscuro
+                                          : AppColores.alertaOscuro),
                                 ),
                               ],
                             ],
@@ -2476,12 +2661,22 @@ class _VerificacionEspejoScreenState
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _verificando ? null : _verificar,
-                  child: Text(_verificando
+                const SizedBox(height: AppEspacio.md),
+                if (_resultado != null) ...[
+                  Tarjeta(
+                    child: Text(_resultado!, style: AppTexto.cuerpo),
+                  ),
+                  const SizedBox(height: AppEspacio.md),
+                ],
+                // F2D-29 (082-05): verificar con la primitiva
+                // principal de la casa.
+                BotonPrimario(
+                  texto: _verificando
                       ? 'Verificando…'
-                      : 'Verificar ahora (sube y baja)'),
+                      : 'Verificar ahora (sube y baja)',
+                  icono: Icons.fact_check_rounded,
+                  cargando: _verificando,
+                  onPressed: _verificando ? null : _verificar,
                 ),
               ],
             ),
@@ -2553,6 +2748,10 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
   int _pendientes = -1;
   bool _copiaEnSesion = false;
   bool _ocupado = false;
+
+  /// F2D-29 (082-11): qué acción corre — cada botón de la
+  /// Bajada enseña ocupado solo cuando trabaja ÉL.
+  String? _accionEnCurso;
   String? _resultadoBajada;
 
   @override
@@ -2574,7 +2773,10 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
   }
 
   Future<void> _subir() async {
-    setState(() => _ocupado = true);
+    setState(() {
+      _ocupado = true;
+      _accionEnCurso = 'subir';
+    });
     try {
       await SyncEngine.instance.run(forzar: true);
       await _cargar();
@@ -2582,12 +2784,20 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     } catch (e) {
       _snack('No se pudo subir: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _accionEnCurso = null;
+        });
+      }
     }
   }
 
   Future<void> _copiar() async {
-    setState(() => _ocupado = true);
+    setState(() {
+      _ocupado = true;
+      _accionEnCurso = 'copiar';
+    });
     try {
       await exportarCopiaFria();
       await registrarAccionMantenimiento(
@@ -2597,7 +2807,12 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     } catch (e) {
       _snack('No se pudo crear la copia: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _accionEnCurso = null;
+        });
+      }
     }
   }
 
@@ -2627,6 +2842,7 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     if (!ok) return;
     setState(() {
       _ocupado = true;
+      _accionEnCurso = 'bajar';
       _resultadoBajada = null;
     });
     try {
@@ -2639,11 +2855,19 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _resultadoBajada =
-            'No se pudo bajar: $e. Las banderas quedaron marcadas y '
-            'el próximo ciclo reintenta solo.');
+            // F2D-29 (082-16): las excepciones se dicen con
+            // el traductor amable de la casa, no crudas.
+            'No se pudo bajar: ${mensajeErrorAmable(e)}. Las '
+            'banderas quedaron marcadas y el próximo ciclo '
+            'reintenta solo.');
       }
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _accionEnCurso = null;
+        });
+      }
     }
   }
 
@@ -2700,8 +2924,8 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
           // preparatorias como secundarias de la casa (antes
           // tres botones llenos competían al mismo nivel).
           BotonSecundario(
-            texto: _ocupado
-                ? 'Trabajando…'
+            texto: _accionEnCurso == 'subir'
+                ? 'Subiendo…'
                 : 'Subir pendientes ahora',
             icono: Icons.upload_rounded,
             onPressed: (_ocupado || sinPendientes) ? null : _subir,
@@ -2718,7 +2942,9 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
             ),
           const SizedBox(height: 8),
           BotonSecundario(
-            texto: 'Crear copia local',
+            texto: _accionEnCurso == 'copiar'
+                ? 'Creando copia…'
+                : 'Crear copia local',
             icono: Icons.backup_rounded,
             onPressed: _ocupado ? null : _copiar,
           ),
@@ -2726,9 +2952,11 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
           // 1.36 H-B3 (136-828): el botón principal con la
           // primitiva de la casa, no un FilledButton suelto.
           BotonPrimario(
-            texto: _ocupado ? 'Trabajando…' : 'Bajar todo de nuevo',
+            texto: _accionEnCurso == 'bajar'
+                ? 'Bajando…'
+                : 'Bajar todo de nuevo',
             icono: Icons.download_rounded,
-            cargando: _ocupado,
+            cargando: _accionEnCurso == 'bajar',
             // P-GES-74: sin conteo fiable no se baja a ciegas.
             onPressed: (_ocupado ||
                     !bajarTodoHabilitado(pendientes: _conteoPendientes))
@@ -2893,10 +3121,14 @@ class _InvitadosFrecuentesScreenState
                             style: AppTexto.subtitulo),
                         const SizedBox(height: AppEspacio.sm),
                         Text(
+                          // F2D-30 (082-13): el número del
+                          // umbral se dice UNA vez (el stepper);
+                          // el párrafo ya no lo repite.
                           'Un invitado es candidato cuando suma '
-                          '$_umbral visitas en $diasVentanaVisitas '
-                          'días, contadas en ESTE teléfono con el '
-                          'botón «Registrar visita» de su ficha.',
+                          'el umbral de visitas en '
+                          '$diasVentanaVisitas días, contadas en '
+                          'ESTE teléfono con el botón «Registrar '
+                          'visita» de su ficha.',
                           style: AppTexto.cuerpo,
                         ),
                         const SizedBox(height: AppEspacio.md),
@@ -2905,6 +3137,7 @@ class _InvitadosFrecuentesScreenState
                               MainAxisAlignment.center,
                           children: [
                             IconButton(
+                              tooltip: 'Bajar el umbral',
                               onPressed: _umbral <= 2
                                   ? null
                                   : () => _cambiarUmbral(-1),
@@ -2914,6 +3147,7 @@ class _InvitadosFrecuentesScreenState
                             Text('$_umbral visitas',
                                 style: AppTexto.subtitulo),
                             IconButton(
+                              tooltip: 'Subir el umbral',
                               onPressed: _umbral >= 30
                                   ? null
                                   : () => _cambiarUmbral(1),
@@ -2922,19 +3156,29 @@ class _InvitadosFrecuentesScreenState
                             ),
                           ],
                         ),
+                        const SizedBox(height: AppEspacio.xs),
+                        const Center(
+                          child: Text(
+                            'Entre 2 y 30 visitas.',
+                            style: AppTexto.metadato,
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: AppEspacio.lg),
                   if (_candidatos.isEmpty)
-                    const Tarjeta(
-                      child: Text(
-                        'Ningún invitado llega al umbral todavía. '
-                        'Registra las visitas desde la ficha de '
-                        'cada invitado y los frecuentes aparecerán '
-                        'aquí.',
-                        style: AppTexto.cuerpo,
-                      ),
+                    // F2D-30 (082-15): el vacío del sistema,
+                    // con texto que sirve también cuando aún
+                    // no hay ninguna ficha creada.
+                    const EstadoVacio(
+                      icono: Icons.how_to_reg_rounded,
+                      titulo:
+                          'Ningún invitado llega al umbral todavía',
+                      subtitulo:
+                          'Registra las visitas desde la ficha de '
+                          'cada invitado y los frecuentes '
+                          'aparecerán aquí.',
                     )
                   else
                     for (final c in _candidatos)
@@ -2947,20 +3191,24 @@ class _InvitadosFrecuentesScreenState
                           // que no existe: ofrece «Crear
                           // ficha» yendo a Invitados, donde
                           // la ficha se crea de verdad.
-                          onTap: () async {
-                            await Navigator.of(context).push(
-                              RutaIron(
-                                builder: (_) => c['invitado_id'] ==
-                                        null
-                                    ? const InvitadosScreen()
-                                    : InvitadoDetalleScreen(
-                                        invitadoId:
-                                            '${c['invitado_id']}'),
-                              ),
-                            );
-                            if (!mounted) return;
-                            _cargar();
-                          },
+                          // F2D-30 (082-12): sin ficha, la
+                          // tarjeta NO es tocable — el único
+                          // gesto es su botón «Crear ficha» (no
+                          // dos gestos al mismo destino).
+                          onTap: c['invitado_id'] == null
+                              ? null
+                              : () async {
+                                  await Navigator.of(context).push(
+                                    RutaIron(
+                                      builder: (_) =>
+                                          InvitadoDetalleScreen(
+                                              invitadoId:
+                                                  '${c['invitado_id']}'),
+                                    ),
+                                  );
+                                  if (!mounted) return;
+                                  _cargar();
+                                },
                           child: Row(
                             children: [
                               IconoModuloBadge.verde(
@@ -2988,6 +3236,11 @@ class _InvitadosFrecuentesScreenState
                                       '${haceX(c['ultima'] as String?, ahoraHabana()) ?? '—'}'
                                       '${c['invitado_id'] == null ? ' · sin ficha enlazada' : ''}',
                                       style: AppTexto.secundario,
+                                      // F2D-30 (082-14): la línea
+                                      // de metadatos con control
+                                      // de líneas.
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
