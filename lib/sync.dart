@@ -4362,6 +4362,29 @@ class SyncEngine {
               bajados: bajados,
               motivo: msgIncidencias,
               error: msgIncidencias);
+        } else if (!pushOk) {
+          // 1.48 (F1C-10): DOBLE fallo sin excepciones (push
+          // sucio + pull incompleto): las ramas de push exigen
+          // completo o errPush y la cadena caía al else final,
+          // que registraba solo la bajada (y last_push_error ya
+          // se había escrito '' arriba): soporte perseguía la
+          // pierna equivocada. Aquí el veredicto nombra AMBAS
+          // piernas y el rastro de la subida no se borra.
+          const msgDoble = 'La subida dejó operaciones sin '
+              'enviar y la descarga quedó incompleta; ambas se '
+              'reintentarán en el próximo ciclo.';
+          await _db.setMeta('last_push_error',
+              'La subida dejó operaciones sin enviar');
+          await _persistirErrorCorrida(
+              codigo: 'bajada_incompleta',
+              pierna: 'bajada',
+              tablasClaves: await _clavesTablasBajadaEnRojo());
+          errorCorrida = msgDoble;
+          _diarioVeredicto(EstadoCorrida.parcial,
+              subidos: subidos,
+              bajados: bajados,
+              motivo: msgDoble,
+              error: msgDoble);
         } else {
           // 1.28 (M1-A7/R1M1-H2): push OK y pull SIN
           // excepciones pero INCOMPLETO (el watermark no
