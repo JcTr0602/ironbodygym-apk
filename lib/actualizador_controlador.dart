@@ -1380,11 +1380,13 @@ class ActualizadorControlador {
   Future<EstadoReleaseRemoto> _estadoRemotoParaInstalar(
       String releaseId) async {
     final cache = _remotoCache;
-    if (cache != null &&
-        cache.releaseId == releaseId &&
-        DateTime.now().difference(cache.en) <
-            const Duration(minutes: 2)) {
-      return cache.estado;
+    if (cache != null && cache.releaseId == releaseId) {
+      // F1F-03: una diferencia NEGATIVA (reloj atrasado)
+      // no es «fresco sin límite»: es caché caducada.
+      final edad = DateTime.now().difference(cache.en);
+      if (!edad.isNegative && edad < const Duration(minutes: 2)) {
+        return cache.estado;
+      }
     }
     // El chequeo al tocar va con timeout de 6 s: una
     // red muda no deja el toque colgado (el desenlace
@@ -1393,8 +1395,12 @@ class ActualizadorControlador {
         .estadoRemoto(releaseId)
         .timeout(const Duration(seconds: 6),
             onTimeout: () => EstadoReleaseRemoto.desconocido);
-    _remotoCache =
-        (releaseId: releaseId, estado: remoto, en: DateTime.now());
+    // F1F-03: `desconocido` NO se cachea — un timeout no
+    // puede congelar el veredicto dos minutos.
+    if (remoto != EstadoReleaseRemoto.desconocido) {
+      _remotoCache =
+          (releaseId: releaseId, estado: remoto, en: DateTime.now());
+    }
     return remoto;
   }
 
@@ -1406,7 +1412,14 @@ class ActualizadorControlador {
     if (_instalando) return ResultadoInstalacion.noLista;
     _instalando = true;
     try {
-      return await _instalar();
+      final r = await _instalar();
+      // F1F-03: si el intento no llegó a abrir el
+      // instalador, la caché remota no sobrevive: el
+      // siguiente toque re-consulta el estado vivo.
+      if (r != ResultadoInstalacion.instaladorAbierto) {
+        _remotoCache = null;
+      }
+      return r;
     } finally {
       _instalando = false;
     }
