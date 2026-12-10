@@ -10713,6 +10713,15 @@ Future<
   return (opEsMia: opEsMia, espejoEsMio: espejoEsMio);
 }
 
+/// F1A-16 (1.48): predicado tolerante ÚNICO de gasto anulado —
+/// la marca del espejo puede bajar como 1, true o '1' (el patrón
+/// de la casa para flags de espejo); gastosDe/gastosDelMes solo
+/// miraban `== true`.
+bool esGastoAnulado(Map<String, dynamic> g) {
+  final a = g['anulado'];
+  return a == 1 || a == true || a == '1';
+}
+
 Future<List<Map<String, dynamic>>> _gastosPendientes() async {
   final out = <Map<String, dynamic>>[];
   final db = await LocalDb.instance.db;
@@ -10759,6 +10768,9 @@ Future<List<Map<String, dynamic>>> _gastosPendientes() async {
     // propia y la op gemela de otro entrenador podía
     // consumir la ocurrencia de la mía.
     if (!filtro.espejoEsMio(g)) continue;
+    // F1A-16: una fila ANULADA no consume la ocurrencia de un
+    // gasto nuevo idéntico (lo descartaba como «ya espejado»).
+    if (esGastoAnulado(g)) continue;
     final clave = '${fechaNegocioHabana(g['fecha'])}|${g['concepto']}|'
         '${_montoGastoTolerante(g['monto'])}';
     conteoEspejo[clave] = (conteoEspejo[clave] ?? 0) + 1;
@@ -10834,7 +10846,7 @@ Future<double> gastosDe(String fechaIso) async {
   for (final g in await LocalDb.instance.allMirror('gastos')) {
     if (!filtroG.espejoEsMio(g)) continue;
     // 1.44 (G-04): un gasto anulado no cuenta en ningún total.
-    if (g['anulado'] == true) continue;
+    if (esGastoAnulado(g)) continue;
     if ('${g['fecha'] ?? ''}'.length >= 10 &&
         fechaNegocioHabana(g['fecha']) == fechaIso) {
       t += _montoGastoTolerante(g['monto']);
@@ -10861,7 +10873,7 @@ Future<double> gastosDelMes(String pref) async {
   final filtroG = await _filtroGastos();
   for (final g in await LocalDb.instance.allMirror('gastos')) {
     if (!filtroG.espejoEsMio(g)) continue;
-    if (g['anulado'] == true) continue;
+    if (esGastoAnulado(g)) continue;
     if (fechaNegocioHabana(g['fecha']).startsWith(pref)) {
       t += _montoGastoTolerante(g['monto']);
     }
