@@ -122,7 +122,27 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
           // Es el mismo criterio que «Pendiente a recoger»
           // ya aplica a su tarjeta total. Cargando sí se
           // pinta (es el esqueleto de la cifra que viene).
-          if (cargando || combinadoCup! > 0 || (_fiadosUsd ?? 0) > 0)
+          // F2G-25: el héroe no nace/muere desplazando las
+          // pestañas — en cero, el mismo hueco confirma
+          // «Nada por cobrar».
+          if (!cargando && (combinadoCup ?? 0) <= 0 && (_fiadosUsd ?? 0) <= 0)
+          Padding(
+            padding: const EdgeInsets.all(AppEspacio.md),
+            child: Tarjeta(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.check_circle_rounded,
+                      size: 18, color: AppColores.exitoTexto(context)),
+                  const SizedBox(width: AppEspacio.sm),
+                  Text('Nada por cobrar',
+                      style: AppTexto.subtitulo.copyWith(
+                          color: AppColores.exitoTexto(context))),
+                ],
+              ),
+            ),
+          )
+          else if (cargando || combinadoCup! > 0 || (_fiadosUsd ?? 0) > 0)
           Padding(
             padding: const EdgeInsets.all(AppEspacio.md),
             child: Tarjeta(
@@ -130,7 +150,9 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
               child: Column(
                 children: [
                   Text(
-                    'Dinero en la calle',
+                    // F2G-25 (128-06): un solo nombre para el
+                    // concepto — el de la pantalla.
+                    'Por cobrar',
                     // 1.36 H-C2 (136-678): texto sobre carbón
                     // con el token de la casa, no white70 fijo.
                     style: AppTexto.secundario.copyWith(
@@ -139,25 +161,51 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                   // SL-5B G04-12: la cifra se asienta con
                   // MontoAnimado (la pieza de la casa), no
                   // salta de «…» a la cifra en un Text crudo.
+                  // F2G-25 (128-01): si solo hay USD, el héroe
+                  // manda en USD — nunca un «0 CUP» gigante con
+                  // el dinero real en letra pequeña.
                   MontoAnimado(
-                    valor: cargando ? 0 : combinadoCup!,
+                    valor: cargando
+                        ? 0
+                        : (combinadoCup ?? 0) > 0
+                            ? combinadoCup!
+                            : (_fiadosUsd ?? 0),
                     // 1.36 (136-309/318): cifra y moneda con
                     // espacio duro (fmtMontoConMoneda).
                     // 1.36 H-C2 (136-678): SOLO el CUP se
                     // anima; el USD va en su línea secundaria
                     // fija (antes viajaba dentro del formato
                     // animado y parpadeaba con cada paso).
-                    formato: (v) =>
-                        cargando ? '…' : fmtMontoConMoneda(v, 'CUP'),
+                    formato: (v) => cargando
+                        ? '…'
+                        : fmtMontoConMoneda(
+                            v,
+                            (combinadoCup ?? 0) > 0 ? 'CUP' : 'USD'),
                     style: AppTexto.display
                         .copyWith(color: AppColores.naranja),
                   ),
-                  Text(
-                    'Vencidos ${_vencidosFallo ? 'no se pudo cargar' : _totalVencidos == null ? '…' : fmtMontoConMoneda(_totalVencidos!, 'CUP')}'
-                    ' · Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : fmtMontoConMoneda(_fiadosCup!, 'CUP')}',
-                    style: AppTexto.minuscula.copyWith(
-                        color: AppColores.textoSobreOscuroSuave),
-                  ),
+                  // F2G-25 (128-02): con ambas cubetas
+                  // cargadas, el desglose no pinta la que
+                  // está en cero.
+                  if (_vencidosFallo ||
+                      _fiadosFallo ||
+                      _totalVencidos == null ||
+                      _fiadosCup == null ||
+                      (_totalVencidos! > 0 && _fiadosCup! > 0))
+                    Text(
+                      'Vencidos ${_vencidosFallo ? 'no se pudo cargar' : _totalVencidos == null ? '…' : fmtMontoConMoneda(_totalVencidos!, 'CUP')}'
+                      ' · Fiados ${_fiadosFallo ? 'no se pudo cargar' : _fiadosCup == null ? '…' : fmtMontoConMoneda(_fiadosCup!, 'CUP')}',
+                      style: AppTexto.minuscula.copyWith(
+                          color: AppColores.textoSobreOscuroSuave),
+                    )
+                  else if (_totalVencidos! > 0 || _fiadosCup! > 0)
+                    Text(
+                      _totalVencidos! > 0
+                          ? 'Vencidos ${fmtMontoConMoneda(_totalVencidos!, 'CUP')}'
+                          : 'Fiados ${fmtMontoConMoneda(_fiadosCup!, 'CUP')}',
+                      style: AppTexto.minuscula.copyWith(
+                          color: AppColores.textoSobreOscuroSuave),
+                    ),
                   if (!_fiadosFallo && (_fiadosUsd ?? 0) > 0)
                     Text(
                       'Fiados en USD: ${fmtMontoConMoneda(_fiadosUsd!, 'USD')}',
