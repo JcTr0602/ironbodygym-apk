@@ -3800,7 +3800,35 @@ Future<String> crearLiquidacion({
   }
   final liqId = const Uuid().v4();
   final db = LocalDb.instance;
-  await db.queueOp(
+  // F1A-17 (1.48): comprobación + encolado en UNA transacción
+  // (patrón atómico de P-GES-06): dos invocaciones concurrentes
+  // ya no pueden encolar dos liquidar_caja del mismo pendiente.
+  final dLiq = await db.db;
+  await dLiq.transaction((txn) async {
+    final enCola = await txn.query('ops_queue',
+        columns: ['payload'],
+        where: "tipo = 'liquidar_caja' AND estado IN "
+            "('pendiente', 'enviada', 'error')");
+    for (final op in enCola) {
+      try {
+        final pl = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        if (LocalDb.normalizarTelegramId(
+                pl['entrenador_telegram_id']) ==
+            entrenadorTelegramId &&
+            '${pl['moneda'] ?? 'CUP'}'.trim().toUpperCase() ==
+                moneda.trim().toUpperCase()) {
+          throw Exception(
+              'Ya hay una liquidación de este entrenador en cola de '
+              'sincronización: espera a que sincronice antes de '
+              'liquidar de nuevo.');
+        }
+      } catch (e) {
+        if (e is Exception && '$e'.contains('Ya hay una')) rethrow;
+      }
+    }
+    await db.queueOp(
+    txn: txn,
     opUuid: liqId,
     tipo: 'liquidar_caja',
     payload: {
@@ -3822,7 +3850,8 @@ Future<String> crearLiquidacion({
         'explicacion': explicacionExpediente.trim(),
       'creada_en': isoHabana(ahoraHabana()),
     },
-  );
+    );
+  });
   // Push en segundo plano; el pull silencioso posterior trae la fila
   // espejo (invariante 1C: _download inmediato tras el 200 OK).
   unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
@@ -4121,6 +4150,41 @@ Future<List<Map<String, dynamic>>> incidenciasSyncResueltas() async {
 
 /// Aprueba una incidencia: el servidor aplica la op original a su tabla
 /// destino. Solo dueño.
+/// F1A-17 (1.48): decisión de incidencia atómica — la
+/// comprobación de «ya hay decisión en cola» y el encolado van
+/// en UNA transacción (patrón P-GES-06), no en dos pasos.
+Future<void> _encolarDecisionIncidencia(
+    String tipo, Map<String, dynamic> payload) async {
+  final db = LocalDb.instance;
+  final d = await db.db;
+  await d.transaction((txn) async {
+    final enCola = await txn.query('ops_queue',
+        columns: ['payload'],
+        where: "tipo IN ('aprobar_incidencia_sync', "
+            "'descartar_incidencia_sync') AND estado IN "
+            "('pendiente', 'enviada', 'error')");
+    for (final op in enCola) {
+      try {
+        final pl = jsonDecode(op['payload'] as String)
+            as Map<String, dynamic>;
+        if ('${pl['incidencia_id'] ?? ''}' ==
+            '${payload['incidencia_id'] ?? ''}') {
+          throw Exception(
+              'Ya hay una decisión en cola para esta incidencia');
+        }
+      } catch (e) {
+        if (e is Exception && '$e'.contains('Ya hay una')) rethrow;
+      }
+    }
+    await db.queueOp(
+      txn: txn,
+      opUuid: const Uuid().v4(),
+      tipo: tipo,
+      payload: payload,
+    );
+  });
+}
+
 Future<void> aprobarIncidenciaSync(String incidenciaId) async {
   if (!AuthService().isOwner) {
     throw Exception('Solo el dueño puede aprobar incidencias');
@@ -4132,11 +4196,8 @@ Future<void> aprobarIncidenciaSync(String incidenciaId) async {
     throw Exception(
         'Ya hay una decisión en cola para esta incidencia');
   }
-  await LocalDb.instance.queueOp(
-    opUuid: const Uuid().v4(),
-    tipo: 'aprobar_incidencia_sync',
-    payload: {'incidencia_id': incidenciaId},
-  );
+  await _encolarDecisionIncidencia(
+      'aprobar_incidencia_sync', {'incidencia_id': incidenciaId});
   unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
 }
 
@@ -4151,14 +4212,10 @@ Future<void> descartarIncidenciaSync(String incidenciaId,
     throw Exception(
         'Ya hay una decisión en cola para esta incidencia');
   }
-  await LocalDb.instance.queueOp(
-    opUuid: const Uuid().v4(),
-    tipo: 'descartar_incidencia_sync',
-    payload: {
-      'incidencia_id': incidenciaId,
-      if (nota != null && nota.isNotEmpty) 'nota': nota,
-    },
-  );
+  await _encolarDecisionIncidencia('descartar_incidencia_sync', {
+    'incidencia_id': incidenciaId,
+    if (nota != null && nota.isNotEmpty) 'nota': nota,
+  });
   unawaited(SyncEngine.instance.push().then((_) {}, onError: (_) {}));
 }
 
@@ -5435,6 +5492,11 @@ Future<void> ajustarStockSuplemento({
   required String motivo,
   String? nota,
 }) async {
+  // F1A-17 (1.48): la guarda de rol vive en el SERVICIO, no solo
+  // en el menú que lo invoca (defensa en profundidad).
+  if (!AuthService().isOwner) {
+    throw Exception('Solo el dueño puede ajustar el stock');
+  }
   if (nuevoStock < 0) throw Exception('Stock inválido');
   if (!kMotivosAjusteStock.contains(motivo)) {
     throw Exception('Motivo de ajuste inválido');
