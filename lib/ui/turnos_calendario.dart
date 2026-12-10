@@ -338,8 +338,13 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                             _excepciones[iso] = delDia;
                           }
                         });
-                        Navigator.of(ctx).pop();
+                        // F2B-22: el guardado se completa
+                        // (encolado) ANTES de cerrar el diálogo:
+                        // nada se pinta como hecho antes de
+                        // encolar, y _guardando bloquea la
+                        // pantalla mientras tanto.
                         await _guardar(previas: previas);
+                        if (ctx.mounted) Navigator.of(ctx).pop();
                       },
                 child: const Text('Guardar'),
               ),
@@ -474,6 +479,11 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                   ),
                 const SizedBox(height: AppEspacio.md),
                 // 1.25 T81: leyenda de las marcas reales.
+                // F2B-22: la leyenda incluye «parcial» y solo
+                // se pinta si el mes VISTO tiene alguna marca.
+                if (_aperturasPorDia.keys.any((k) =>
+                    k.startsWith(
+                        '${_mes.year}-${_mes.month.toString().padLeft(2, '0')}')))
                 Wrap(
                   spacing: AppEspacio.md,
                   runSpacing: AppEspacio.xs,
@@ -481,6 +491,7 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                     for (final (color, txt) in [
                       (AppColores.exito, 'Abrió el programado'),
                       (AppColores.alerta, 'Abrió otro'),
+                      (AppColores.info, 'Abrió solo una franja'),
                       (AppColores.error, 'Nadie abrió'),
                     ])
                       Row(
@@ -664,10 +675,13 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
                           if (marca == null) {
                             return const SizedBox.shrink();
                           }
+                          // F2B-22: «parcial» tiene su PROPIO
+                          // color (info) — antes compartía el de
+                          // «distinto» y la leyenda ni lo nombraba.
                           final color = switch (marca) {
                             'abrio' => AppColores.exito,
                             'distinto' => AppColores.alerta,
-                            'parcial' => AppColores.alerta,
+                            'parcial' => AppColores.info,
                             _ => AppColores.error,
                           };
                           return Container(
