@@ -13,6 +13,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'diseno.dart';
+import 'transversales.dart';
 
 /// Esqueleto visual de una hoja: ver [showHojaIron] para
 /// abrir una simple, o componer esta clase como raíz de una
@@ -26,6 +27,14 @@ class HojaAccion extends StatelessWidget {
   /// null, la hoja no lleva franja de acciones.
   final Widget? pie;
 
+  /// 1.48 (F3B-02): línea de estado/impedimento/error que
+  /// vive JUSTO ENCIMA del pie fijo, con la primitiva común
+  /// [ResumenVivo] (el error ocupa el slot si viene en
+  /// [errorPie]). Aditivo: sin estos parámetros la hoja se
+  /// pinta como siempre.
+  final String? estadoPie;
+  final String? errorPie;
+
   /// Al cerrar con la X; por defecto cierra la hoja con el
   /// Navigator de ESTE contexto (el de la hoja).
   final VoidCallback? onCerrar;
@@ -37,6 +46,8 @@ class HojaAccion extends StatelessWidget {
     required this.cuerpo,
     this.pie,
     this.onCerrar,
+    this.estadoPie,
+    this.errorPie,
   });
 
   @override
@@ -109,7 +120,14 @@ class HojaAccion extends StatelessWidget {
                   AppEspacio.sm,
                   AppEspacio.lg,
                   AppEspacio.md),
-              child: pie!,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ResumenVivo(frase: estadoPie, error: errorPie),
+                  pie!,
+                ],
+              ),
             ),
         ],
       ),
@@ -128,6 +146,8 @@ Future<T?> showHojaIron<T>(
   IconData? icono,
   required Widget cuerpo,
   Widget? pie,
+  String? estadoPie,
+  String? errorPie,
 }) {
   return showModalBottomSheet<T>(
     context: context,
@@ -139,6 +159,8 @@ Future<T?> showHojaIron<T>(
       icono: icono,
       cuerpo: cuerpo,
       pie: pie,
+      estadoPie: estadoPie,
+      errorPie: errorPie,
     ),
   );
 }
