@@ -602,27 +602,18 @@ class _PanelPermisosState extends State<PanelPermisos> {
     // P-1: guarda de método (ver _cargar).
     if (!AuthService().isOwner) return;
     if (ent.activo) {
-      // Suspender requiere confirmación (Argón)
-      final confirmar = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Suspender acceso'),
-          content: Text(
-            '¿Suspender el acceso de ${ent.nombre}? No podrá usar la app.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: TextButton.styleFrom(
-                  foregroundColor: AppColores.error),
-              child: const Text('Suspender'),
-            ),
-          ],
-        ),
+      // Suspender requiere confirmación (Argón).
+      // F2D-38 (086-06): con DialogoApp y peso de peligro,
+      // como las demás destructivas de la casa.
+      final confirmar = await DialogoApp.confirmar(
+        context,
+        titulo: 'Suspender acceso',
+        mensaje:
+            '¿Suspender el acceso de ${ent.nombre}? No podrá '
+            'usar la app hasta que lo reactives.',
+        aceptar: 'Suspender',
+        icono: Icons.block_rounded,
+        peligro: true,
       );
       if (confirmar != true) return;
     }
@@ -974,15 +965,34 @@ class _PanelPermisosState extends State<PanelPermisos> {
                     if (EntrenadorPermiso.porClave[clave] != null)
                       EntrenadorPermiso.porClave[clave]!,
                 ])
+                  // F2D-38 (086-08): con el entrenador
+                  // suspendido, sus permisos se leen como
+                  // SOLO LECTURA legible (estado en palabra),
+                  // no como interruptores muertos atenuados.
+                  if (ent.activo)
                     SwitchListTile(
                       title: Text(p.$2,
                           style: AppTexto.cuerpo),
                       subtitle: Text(p.$3,
                           style: AppTexto.metadato),
                       value: ent.permisos[p.$1] ?? false,
-                      onChanged: ent.activo
-                          ? (v) => _togglePermiso(ent, p.$1, v)
-                          : null,
+                      onChanged: (v) =>
+                          _togglePermiso(ent, p.$1, v),
+                      dense: true,
+                    )
+                  else
+                    ListTile(
+                      title: Text(p.$2,
+                          style: AppTexto.cuerpo),
+                      subtitle: Text(p.$3,
+                          style: AppTexto.metadato),
+                      trailing: Text(
+                        (ent.permisos[p.$1] ?? false)
+                            ? 'Activado'
+                            : 'Desactivado',
+                        style: AppTexto.metadato.copyWith(
+                            fontWeight: FontWeight.w700),
+                      ),
                       dense: true,
                     ),
               ],
