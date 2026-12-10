@@ -42,6 +42,18 @@ import 'widgets.dart';
 // Bandeja (lista)
 // ---------------------------------------------------------------------------
 
+/// F2D-01 (073-19): el texto ÚNICO de la banda offline de
+/// Invitados (lista y ficha lo comparten). Dice qué SÍ se
+/// puede (consultar e inscribir, que es lo que la
+/// conversión sin conexión permite) y qué no (el resto
+/// espera a la sincronización) — fuera el «solo consulta
+/// (puedes inscribirlo)» que se contradecía en una frase.
+String textoBandaOfflineInvitados(DateTime? guardadosEn) =>
+    '📴 Sin conexión · datos guardados '
+    '${guardadosEn != null ? hace(guardadosEn) : ''} · '
+    'puedes consultar e inscribir; el resto se aplica al '
+    'sincronizar';
+
 class InvitadosScreen extends StatefulWidget {
   /// v1.6.0: embebida como pestaña de «Usuarios» (sin Scaffold ni
   /// AppBar propios; las acciones de la AppBar van en una fila).
@@ -1620,7 +1632,11 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
         // 1.35 (campo nº 13): embebida en el pilar, sin
         // banda — el estado de sync lo dice una sola vez
         // la píldora de la cabecera de la app.
-        if (!widget.embebido) const SyncBanner(compact: true),
+        // F2D-01: sync/conexión se dice UNA vez — con la
+        // banda offline visible, el SyncBanner se retira
+        // (antes se apilaban dos bandas del mismo hecho).
+        if (!widget.embebido && !_offline)
+          const SyncBanner(compact: true),
         if (_offline)
           Container(
             width: double.infinity,
@@ -1628,13 +1644,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             padding: const EdgeInsets.symmetric(
                 horizontal: AppEspacio.lg, vertical: AppEspacio.sm),
             child: Text(
-              // 1.44 (V3 §6.1): sin el doble «hace» (hace()
-              // ya lo trae) y sin «solo lectura»: la banda
-              // dice qué SÍ se puede — inscribirlo —, que es
-              // lo que la conversión sin conexión permite.
-              '📴 Sin conexión · datos guardados '
-              '${hace(_cacheAt)} · solo consulta '
-              '(puedes inscribirlo)',
+              // F2D-01 (073-19): fuera la contradicción
+              // «solo consulta (puedes inscribirlo)» — la
+              // banda dice qué sí y qué no se puede.
+              textoBandaOfflineInvitados(_cacheAt),
               style: AppTexto.secundario.copyWith(
                   color: AppColores.alertaOscuro,
                   fontWeight: FontWeight.w600),
@@ -3877,7 +3890,11 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       appBar: appBarIron(context, _d?.nombre ?? 'Ficha del invitado'),
       body: Column(
         children: [
-          const SyncBanner(compact: true),
+          // F2D-01: con la ficha servida desde la caché
+          // offline, la banda de la propia ficha es la ÚNICA
+          // superficie que dice la conexión; el SyncBanner
+          // no se apila sobre ella.
+          if (!_offlineCache) const SyncBanner(compact: true),
           // v1.12.0 (G3): entrada suave transversal.
           Expanded(child: FadeEntrada(child: _cuerpo())),
         ],
@@ -3928,12 +3945,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                 borderRadius: BorderRadius.circular(AppRadio.md),
               ),
               child: Text(
-                // 1.44 (V3 §7.1 · fila 44): la misma banda
-                // que la lista — sin el doble «hace» y
-                // diciendo qué SÍ se puede: inscribirlo.
-                '📴 Sin conexión · datos guardados '
-                '${hace(_cacheAt)} · solo consulta '
-                '(puedes inscribirlo)',
+                // F2D-01: la misma banda que la lista, con
+                // el texto único sin contradicción.
+                textoBandaOfflineInvitados(_cacheAt),
                 style: AppTexto.cuerpo.copyWith(
                     fontWeight: FontWeight.w600),
               ),
@@ -5654,10 +5668,13 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
+                  // F2D-01 (075-25): la sincronización la
+                  // dice el SyncBanner de la pantalla; este
+                  // banner dice SOLO el hecho propio (qué
+                  // claves faltan) y su reintento.
                   '⏳ ${_pendientesInfo.length} '
                   '${_pendientesInfo.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
-                  'de publicar: el resto sí se aplicó. Se reintentan '
-                  'solas con la próxima sincronización.',
+                  'de publicar: el resto sí se aplicó.',
                   style: AppTexto.cuerpo.copyWith(
                       fontWeight: FontWeight.w600),
                 ),
