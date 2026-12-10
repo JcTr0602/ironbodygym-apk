@@ -212,14 +212,23 @@ class BonosNominaService {
       final d = await _db.db;
       final corte =
           isoHabana(ahoraHabana().subtract(const Duration(hours: 48)));
-      aplicadas = await d.query('ops_queue',
-          where: "tipo IN (?, ?) AND estado = 'aplicada' "
-              'AND creada_ts >= ?',
+      final aplicadasCrudas = await d.query('ops_queue',
+          where: "tipo IN (?, ?) AND estado = 'aplicada'",
           whereArgs: [
             kTipoOpRegistrarBonoNomina,
             kTipoOpEliminarBonoNomina,
-            corte,
           ]);
+      // F1D-09: la ventana de 48 h se mide desde la APLICACION
+      // (enviada_ts, respaldo creada_ts), no desde la creacion:
+      // un bono creado offline y aplicado tarde no desaparece
+      // antes de que el pull lo baje al espejo.
+      aplicadas = [
+        for (final op in aplicadasCrudas)
+          if ('${op['enviada_ts'] ?? op['creada_ts'] ?? ''}'
+                  .compareTo(corte) >=
+              0)
+            op,
+      ];
       rechazadas = await d.query('ops_queue',
           where: "tipo IN (?, ?) AND estado IN "
               "('rechazada', 'necesita_revision')",
