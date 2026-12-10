@@ -235,3 +235,57 @@ class _VistaPreviaVivaState extends State<VistaPreviaViva> {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// F3B-14 · Zona de riesgo separada al final, en todas partes
+// ---------------------------------------------------------------------------
+
+/// Grupo final separado y rotulado para las acciones
+/// destructivas o irreversibles: vive AL FINAL del scroll,
+/// lejos de las acciones seguras, con rótulo propio y borde
+/// de peligro. Nunca aloja un primario neutro: sus hijos
+/// deben ser [BotonPeligro] o filas equivalentes de peligro.
+class ZonaRiesgo extends StatelessWidget {
+  final List<Widget> hijos;
+  final String rotulo;
+
+  const ZonaRiesgo({
+    super.key,
+    required this.hijos,
+    this.rotulo = 'Zona de riesgo',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: AppEspacio.xxl),
+        Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded,
+                size: 18, color: AppColores.error),
+            const SizedBox(width: AppEspacio.sm),
+            Text(rotulo,
+                style: AppTexto.etiqueta
+                    .copyWith(color: AppColores.error)),
+          ],
+        ),
+        const SizedBox(height: AppEspacio.sm),
+        Tarjeta(
+          colorBorde: AppColores.error,
+          padding: const EdgeInsets.all(AppEspacio.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < hijos.length; i++) ...[
+                if (i > 0) const SizedBox(height: AppEspacio.sm),
+                hijos[i],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
