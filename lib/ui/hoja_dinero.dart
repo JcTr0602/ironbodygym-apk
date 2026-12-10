@@ -1,0 +1,122 @@
+/// F3B-18 (1.48): piezas de superficie de la HOJA DE
+/// DINERO ÚNICA — el esqueleto entrada→confirmación→recibo
+/// que comparten liquidación, recogida y confirmaciones
+/// de arqueo vive en `HojaAccion`/`DialogoApp`; aquí vive
+/// lo que faltaba para que las tres hablen igual:
+///
+/// - [ResumenDineroTresColumnas]: el resumen vivo de tres
+///   columnas (esperado · entregado · lo que queda) que se
+///   repinta mientras se teclea, SIN fórmulas propias: el
+///   llamador pasa las tres cifras ya calculadas con sus
+///   predicados de siempre (esta pieza no toca dinero,
+///   solo lo presenta).
+/// - [FilaReciboHojaDinero]: la fila etiqueta/valor del
+///   estado-recibo en la misma hoja.
+library;
+
+import 'package:flutter/material.dart';
+
+import '../negocio.dart' show fmtMonto;
+import 'componentes.dart';
+import 'diseno.dart';
+
+/// Resumen vivo de tres columnas de una hoja de dinero.
+/// Las cifras llegan calculadas por el llamador; una
+/// columna con cero NO se pinta como «0» protagonista:
+/// la tercera columna dice su palabra («Completo») cuando
+/// no queda nada, en la línea de la cáscara honesta.
+class ResumenDineroTresColumnas extends StatelessWidget {
+  final double esperado;
+  final double entregado;
+  final double queda;
+  final String moneda;
+  final String etiquetaEsperado;
+  final String etiquetaEntregado;
+  final String etiquetaQueda;
+
+  const ResumenDineroTresColumnas({
+    super.key,
+    required this.esperado,
+    required this.entregado,
+    required this.queda,
+    required this.moneda,
+    this.etiquetaEsperado = 'Esperado',
+    this.etiquetaEntregado = 'Entregado',
+    this.etiquetaQueda = 'Queda',
+  });
+
+  Widget _columna(String etiqueta, String valor, {bool manda = false}) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(etiqueta,
+              style: AppTexto.metadato,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text(valor,
+              style: AppTexto.cuerpo.copyWith(
+                  fontWeight:
+                      manda ? FontWeight.w700 : FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final completo = queda <= 0.01;
+    return Semantics(
+      label: '$etiquetaEsperado: ${fmtMonto(esperado)} $moneda. '
+          '$etiquetaEntregado: ${fmtMonto(entregado)} $moneda. '
+          '${completo ? 'Completo' : '$etiquetaQueda: ${fmtMonto(queda)} $moneda'}',
+      child: Tarjeta(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _columna(etiquetaEsperado, '${fmtMonto(esperado)} $moneda'),
+            _columna(etiquetaEntregado, '${fmtMonto(entregado)} $moneda'),
+            _columna(
+              etiquetaQueda,
+              completo ? 'Completo' : '${fmtMonto(queda)} $moneda',
+              manda: !completo,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Fila etiqueta/valor del recibo que cierra una hoja de
+/// dinero (la misma anatomía en liquidación, recogida y
+/// confirmación de arqueo).
+class FilaReciboHojaDinero extends StatelessWidget {
+  final String etiqueta;
+  final String valor;
+  final bool manda;
+
+  const FilaReciboHojaDinero({
+    super.key,
+    required this.etiqueta,
+    required this.valor,
+    this.manda = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppEspacio.xs),
+      child: Row(
+        children: [
+          Expanded(child: Text(etiqueta, style: AppTexto.secundario)),
+          Text(valor,
+              style: AppTexto.cuerpo.copyWith(
+                  fontWeight:
+                      manda ? FontWeight.w700 : FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}

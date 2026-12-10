@@ -26,6 +26,7 @@ import '../tiempo.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'hoja_accion.dart';
+import 'hoja_dinero.dart';
 import 'recogida.dart';
 import 'skeleton.dart';
 import 'primitivas.dart';
@@ -327,10 +328,14 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
 
   @override
   Widget build(BuildContext context) {
-    final parcial = !_cargando &&
-        (double.tryParse(_entregadoCtrl.text.replaceAll(',', '.')) ??
-                _esperado) <
-            _esperado - 0.01;
+    // F3B-18 (1.48): el entregado tecleado, parseado UNA
+    // vez para el resumen vivo de tres columnas y para el
+    // aviso de parcial (mismo parseo de siempre; ninguna
+    // fórmula de dinero cambia).
+    final entregadoTecleado =
+        double.tryParse(_entregadoCtrl.text.replaceAll(',', '.')) ??
+            _esperado;
+    final parcial = !_cargando && entregadoTecleado < _esperado - 0.01;
     // 1.30 (D3, UI130-15): la hoja compone HojaAccion (asa,
     // cabecera y pie fijo de la casa); la superficie y el
     // radio los da el bottomSheetTheme. El monto pasa por
@@ -402,6 +407,21 @@ class _HojaLiquidarState extends State<HojaLiquidar> {
                         .copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
+                // F3B-18 (1.48): resumen vivo de tres
+                // columnas de la hoja de dinero única —
+                // esperado · entregado · lo que queda, con
+                // las cifras que la hoja ya calculaba.
+                if (_esperado > 0) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  ResumenDineroTresColumnas(
+                    esperado: _esperado,
+                    entregado: entregadoTecleado,
+                    queda: (_esperado - entregadoTecleado)
+                        .clamp(0, double.infinity),
+                    moneda: _moneda,
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                ],
                 Text(
                   // F2C-04 (1.48): sin jerga contable ni
                   // referencias al servidor en la hoja.
