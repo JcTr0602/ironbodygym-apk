@@ -5,6 +5,7 @@ import 'package:gestion/localdb.dart';
 import 'package:gestion/plantilla_mensaje.dart';
 import 'package:gestion/plus_reportes.dart';
 import 'package:gestion/plus_residual.dart';
+import 'package:gestion/salud_sync.dart';
 import 'package:gestion/servicios.dart';
 
 void main() {
@@ -174,6 +175,24 @@ void main() {
       expect(coincideBusquedaHistorialServicio(e, 'pena', ''), isTrue);
       expect(coincideBusquedaHistorialServicio(e, 'racion', ''), isTrue);
       expect(coincideBusquedaHistorialServicio(e, 'xyz', ''), isFalse);
+    });
+  });
+
+  group('F1F-25 server_seq sin leer no compone verde', () {
+    test('semaforoTabla con sinLeer jamás da verde', () {
+      final s = semaforoTabla(
+        hayError: false,
+        corruptas: 0,
+        divergente: false,
+        ausente: false,
+        sinPermiso: false,
+        sinVerificar: false,
+        watermark: 10,
+        serverSeq: 0,
+        filas: 25,
+        sinLeer: true,
+      );
+      expect(s, SemaforoTabla.sinLeer);
     });
   });
 }
