@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../caja_reglas.dart';
 import '../diferencias_caja.dart';
 import '../errores_sync.dart';
 import '../negocio.dart';
@@ -55,7 +56,10 @@ class _DialogoResolverDiferencia extends StatefulWidget {
 
 class _DialogoResolverDiferenciaState
     extends State<_DialogoResolverDiferencia> {
-  var _resolucion = 'vuelto';
+  // P-GES-24 (1.48): la resolución nace SIN preselección —
+  // antes abría en «vuelto» elegido y un toque distraído
+  // resolvía con la opción equivocada.
+  String? _resolucion;
   final _notaCtrl = TextEditingController();
   var _errorNota = false;
   // Yunque R4-M7-2: guarda de vuelo y error visible al
@@ -185,7 +189,10 @@ class _DialogoResolverDiferenciaState
               child: const Text('Cancelar'),
             ),
             ElevatedButton(
-              onPressed: _resolviendo
+              // P-GES-24: el primario queda deshabilitado hasta
+              // elegir una resolución.
+              onPressed: (_resolviendo ||
+                      !resolucionDiferenciaElegida(_resolucion))
                   ? null
                   : () async {
                       if (notaObligatoria &&
@@ -206,7 +213,7 @@ class _DialogoResolverDiferenciaState
                         await DiferenciasCajaService.instance
                             .resolver(
                           expedienteId: '${expediente['id']}',
-                          resolucion: _resolucion,
+                          resolucion: _resolucion!,
                           nota: _notaCtrl.text,
                         );
                         if (context.mounted) {
@@ -290,6 +297,9 @@ class _DiferenciasCajaScreenState
   bool _falloCarga = false;
   List<Map<String, dynamic>> _abiertas = [];
   List<Map<String, dynamic>> _resueltas = [];
+  // P-GES-24 (1.48): las resueltas ya no se cortan en silencio
+  // a 20: se muestran 20 y un «Mostrar más» trae el resto.
+  bool _mostrarTodasResueltas = false;
 
   bool get _filtrada => widget.soloEntrenadorTid != null;
 
@@ -316,7 +326,6 @@ class _DiferenciasCajaScreenState
               .toList();
           _resueltas = filas
               .where((r) => '${r['estado']}' == 'resuelta')
-              .take(20)
               .toList();
           _cargando = false;
         });
@@ -463,9 +472,34 @@ class _DiferenciasCajaScreenState
                     )
                   else
                     for (final e in _abiertas) _fila(e),
+                  // P-GES-24 (1.48): total pendiente por moneda
+                  // siempre a la vista sobre la lista.
+                  if (_abiertas.isNotEmpty)
+                    Tarjeta(
+                      child: Text(
+                        'Total pendiente: '
+                        '${fmtMonto(_abiertas.where((e) => '${e['moneda'] ?? 'CUP'}' != 'USD').fold<double>(0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0)))} CUP'
+                        '${_abiertas.any((e) => '${e['moneda'] ?? ''}' == 'USD') ? ' · ${fmtMonto(_abiertas.where((e) => '${e['moneda'] ?? ''}' == 'USD').fold<double>(0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0)))} USD' : ''}',
+                        style: AppTexto.subtitulo,
+                      ),
+                    ),
                   if (_resueltas.isNotEmpty) ...[
-                    const EncabezadoSeccion(titulo: 'Resueltas'),
-                    for (final e in _resueltas) _fila(e),
+                    EncabezadoSeccion(
+                        titulo: 'Resueltas · '
+                            '${fmtMonto(_resueltas.fold<double>(0, (s, e) => s + ((e['monto'] as num?)?.toDouble() ?? 0)))} en total'),
+                    for (final e in (_mostrarTodasResueltas
+                        ? _resueltas
+                        : _resueltas.take(20).toList()))
+                      _fila(e),
+                    if (!_mostrarTodasResueltas &&
+                        _resueltas.length > 20)
+                      BotonSecundario(
+                        texto: 'Mostrar más '
+                            '(${_resueltas.length - 20} más)',
+                        icono: Icons.expand_more_rounded,
+                        onPressed: () => setState(
+                            () => _mostrarTodasResueltas = true),
+                      ),
                   ],
                 ],
               ),

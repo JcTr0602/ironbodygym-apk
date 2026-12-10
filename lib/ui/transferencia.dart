@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../caja_reglas.dart';
 import '../localdb.dart';
 import '../negocio.dart' show lineaMensajeAutomatico;
 import 'componentes.dart';
@@ -113,12 +114,41 @@ bool hayDatosTransferencia(String bandec, String bpa) =>
 /// 4 en 4, como se dictan; la que no esté configurada
 /// no se menciona, y el titular y el móvil de
 /// confirmación solo viajan si existen.
+/// P-GES-28 (1.48): los datos que salen en un mensaje de cobro
+/// se VALIDAN antes de enviar: tarjeta completa de 16 dígitos
+/// y móvil de confirmación de 8 dígitos (con o sin prefijo 53).
+/// Devuelve los motivos; lista vacía = datos enviables.
+List<String> motivosDatosTransferenciaInvalidos({
+  required String bandec,
+  required String bpa,
+  required String movil,
+}) {
+  final motivos = <String>[];
+  if (bandec.trim().isNotEmpty && tarjetaValida(bandec) == null) {
+    motivos.add('La tarjeta BANDEC no tiene 16 dígitos.');
+  }
+  if (bpa.trim().isNotEmpty && tarjetaValida(bpa) == null) {
+    motivos.add('La tarjeta BPA no tiene 16 dígitos.');
+  }
+  if (movil.trim().isNotEmpty &&
+      telefonoTransferenciaValido(movil) == null) {
+    motivos.add('El móvil de confirmación no tiene 8 dígitos.');
+  }
+  if (bandec.trim().isEmpty && bpa.trim().isEmpty) {
+    motivos.add('No hay ninguna tarjeta configurada.');
+  }
+  return motivos;
+}
+
 String mensajeDatosTransferencia({
   required String bandec,
   required String bpa,
   required String movil,
   required String titular,
   required String montoTxt,
+  // P-GES-28: el mensaje nombra el CONCEPTO REAL del cobro
+  // (antes decía siempre «mensualidad»).
+  String concepto = 'mensualidad',
 }) {
   final tarjetas = <String>[
     if (bandec.trim().isNotEmpty)
@@ -142,7 +172,7 @@ String mensajeDatosTransferencia({
       montoTxt.trim().isEmpty ? '' : ' ($montoTxt CUP)';
   // 1.39 G-E-04: todo mensaje automático al cliente cierra con
   // la línea oficial (regla de Jc 2026-11-01).
-  return 'Iron Body Gym: paga tu mensualidad$montoParte por '
+  return 'Iron Body Gym: paga tu $concepto$montoParte por '
       'Transfermóvil/Enzona $destino$titularTxt. '
       '${movilTxt}IMPORTANTE: activa la opción para que se vea '
       'tu número y así verificamos el pago.'

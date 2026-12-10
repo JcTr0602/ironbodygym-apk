@@ -278,8 +278,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                 filaAdmin(context, Icons.receipt_long_rounded, 'Gastos',
                     '${fmtMonto(gastosHoy)} CUP'),
               const Divider(),
-              filaAdmin(context, Icons.inventory_2_rounded, 'Neto',
-                  '${fmtMonto(neto)} CUP',
+              // P-GES-17 (1.48): el Neto es dinero, no inventario:
+              // icono de dinero y método protagonista en la tarjeta
+              // de cierre (la fila «Gastos» nombra que no lleva
+              // método de cobro).
+              filaAdmin(context, Icons.account_balance_wallet_rounded,
+                  'Neto', '${fmtMonto(neto)} CUP',
                   negrita: true),
             ],
           ]),
@@ -292,7 +296,23 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                   ? 'Pendiente a entregar (${fmtMonto(totalPend)} CUP)'
                   : 'Pendiente a entregar',
               [
-                if (pend.isEmpty)
+                if (pend.isEmpty &&
+                    (sinAplicar.isNotEmpty || sinAplicarUsd.isNotEmpty))
+                  // P-GES-17 (1.48): con «Recogido sin aplicar»
+                  // en CUP o USD NO hay titular de éxito: panel
+                  // de aviso con salida al Arqueo.
+                  EstadoVacio(
+                    icono: Icons.warning_amber_rounded,
+                    titulo: 'Hay recogido sin aplicar: no está '
+                        'todo cuadrado.',
+                    textoAccion: 'Ir al Arqueo',
+                    onAccion: () =>
+                        _irYActualizar(const ArqueoScreen()),
+                    sinMarco: true,
+                  ),
+                if (pend.isEmpty &&
+                    sinAplicar.isEmpty &&
+                    sinAplicarUsd.isEmpty)
                   // 1.36 H-B3 (136-823): el vacío con la
                   // primitiva de la casa y su acción.
                   EstadoVacio(
@@ -594,6 +614,9 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
                             ? null
                             : AppColores.textoSecundario(context))),
                 subtitle: Text(
+                    // P-GES-18 (1.48): el estado del tipo se dice
+                    // con PALABRA, no solo con el interruptor.
+                    '${t.activo ? 'Activo' : 'Inactivo'} · '
                     '${fmtMonto(t.monto)} CUP · ${t.dias} días'
                     '${t.soloMenores ? ' · solo menores' : ''}',
                     // 1.36 H-B3 (136-825): la fila inactiva
@@ -894,6 +917,16 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
             (g['anulado'] == true
                 ? 0
                 : ((g['monto'] as num?)?.toDouble() ?? 0)));
+    // P-GES-18 (1.48): el total se calcula sobre lo MOSTRADO
+    // también al buscar (antes la búsqueda dejaba la pantalla
+    // sin total y el del mes seguía siendo el titular).
+    final totalVisibles = visibles.fold<double>(
+        0,
+        (a, g) =>
+            a +
+            (g['anulado'] == true
+                ? 0
+                : ((g['monto'] as num?)?.toDouble() ?? 0)));
     final fijos = _fijosFaltantes(delMes);
     final lista = ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
@@ -954,19 +987,20 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
               buscando
                   ? 'Resultados de la búsqueda'
                   : 'Gastos de ${nombreMesDePref(_prefMes)}', [
-            if (!buscando && delMes.isNotEmpty) ...[
+            if (visibles.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '${delMes.length} gasto${delMes.length == 1 ? '' : 's'}',
+                        '${visibles.length} gasto${visibles.length == 1 ? '' : 's'}'
+                        '${buscando ? ' en la búsqueda' : ''}',
                         style: AppTexto.secundario,
                       ),
                     ),
                     Text(
-                      '${fmtMonto(totalMes)} CUP',
+                      '${fmtMonto(buscando ? totalVisibles : totalMes)} CUP',
                       style: AppTexto.cifraFila,
                     ),
                   ],

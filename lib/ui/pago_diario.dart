@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../caja_reglas.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../permisos_entrenador.dart';
@@ -57,7 +58,13 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
       _ctrlDeshacer;
   bool _editandoRegistro = false;
-  double _precio = 200;
+  // P-GES-29 (1.48): el precio NUNCA nace en 200 — nace SIN
+  // precio y «Registrar» queda deshabilitado hasta cargar la
+  // tarifa vigente de ajustes (hoy 500). Sin tarifa legible, la
+  // pantalla lo dice y no cobra con un importe inventado.
+  double _precio = 0;
+  bool _tarifaCargada = false;
+  String? _errorTarifa;
   List<Map<String, dynamic>> _hoy = [];
   final _notaCtrl = TextEditingController();
 
@@ -95,12 +102,29 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
     _turno = ahoraHabana().hour >= 12 ? 'tarde' : 'mañana';
     LocalDb.instance.getAjustes().then((aj) {
       if (mounted) {
-        // Yunque 3 (K6-3): lector tolerante A2-D2 — con el
-        // ajuste en texto («250») el cast duro tumbaba la
-        // carga y la pantalla cobraba con el 200 inicial en
-        // silencio.
-        setState(
-            () => _precio = montoAjusteTolerante(aj['pago_diario']) ?? 200);
+        // Yunque 3 (K6-3): lector tolerante A2-D2.
+        // P-GES-29: sin ajuste legible NO hay precio de reserva:
+        // la tarifa queda sin cargar y Registrar deshabilitado.
+        final monto = montoAjusteTolerante(aj['pago_diario']);
+        setState(() {
+          if (pagoDiarioListo(monto)) {
+            _precio = monto!;
+            _tarifaCargada = true;
+            _errorTarifa = null;
+          } else {
+            _errorTarifa =
+                'No se pudo cargar la tarifa del pago diario. '
+                'Reintenta antes de registrar.';
+          }
+        });
+      }
+    }).catchError((Object e) {
+      // P-GES-29: el fallo de lectura se DICE, no se cobra a 200.
+      AppLog.error('pago_diario', 'tarifa_fallo', d: '$e');
+      if (mounted) {
+        setState(() => _errorTarifa =
+            'No se pudo cargar la tarifa del pago diario. '
+            'Reintenta antes de registrar.');
       }
     });
     _cargarHoy();
@@ -338,6 +362,13 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
 
   Future<void> _guardar() async {
     if (_guardando) return;
+    // P-GES-29: sin tarifa vigente cargada no se registra nada.
+    if (!pagoDiarioListo(_tarifaCargada ? _precio : null)) {
+      mostrarSnack(context,
+          'La tarifa del pago diario aún no cargó; no se registró.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     // 1.36 H-B2 (136-615): la guarda sube ANTES de la
     // comprobación de permiso: durante ese await el botón
     // ya está deshabilitado y un segundo toque no pasa.
@@ -807,11 +838,25 @@ class _PagoDiarioScreenState extends State<PagoDiarioScreen> {
                       // 1.25 T23: UN solo botón principal,
                       // con la cantidad y el total DENTRO
                       // de su rótulo.
+                      if (_errorTarifa != null)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                              bottom: AppEspacio.sm),
+                          child: Text(_errorTarifa!,
+                              style: AppTexto.metadato.copyWith(
+                                  color: AppColores.errorTexto(
+                                      context))),
+                        ),
                       BotonPrimario(
-                        texto:
-                            'Registrar $_cantidad · ${fmtMonto(_precio * _cantidad)} CUP',
+                        texto: _tarifaCargada
+                            ? 'Registrar $_cantidad · ${fmtMonto(_precio * _cantidad)} CUP'
+                            : 'Cargando tarifa…',
                         icono: Icons.flash_on_rounded,
-                        onPressed: _guardando ? null : _guardar,
+                        // P-GES-29: deshabilitado hasta que la
+                        // tarifa vigente esté cargada.
+                        onPressed: (_guardando || !_tarifaCargada)
+                            ? null
+                            : _guardar,
                       ),
                       if (_cantidad > 1)
                         Align(

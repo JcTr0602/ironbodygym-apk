@@ -1468,11 +1468,37 @@ class _AdminScreenState extends State<AdminScreen> {
     // Ronda 17 M2-H1: exportar el Excel completo exige la
     // misma guarda de dueño que _exportar().
     if (!AuthService().isOwner) return;
-    final ok = await exportarExcel();
+    // P-GES-30 (1.48): preparar → confirmar (hojas, totales y
+    // «sin nómina» nombrado) → compartir.
+    final ok = await exportarExcel(confirmar: (resumen) async {
+      if (!mounted) return false;
+      final confirma = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => DialogoApp(
+          titulo: 'Exportar el mes',
+          iconoTitulo: Icons.ios_share_rounded,
+          contenido: Text(
+              'Se preparó la exportación del mes: ${resumen.texto}.'
+              '${resumen.incluyeNomina ? '' : ' La nómina no se pudo generar y NO va en el paquete.'}'
+              '${resumen.excluidos > 0 ? ' ${resumen.excluidos} clientes protegidos quedan fuera, como siempre.' : ''}'),
+          acciones: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            BotonPrimario(
+              texto: 'Compartir',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      );
+      return confirma == true;
+    });
     if (mounted) {
       mostrarSnack(context, ok
           ? 'Archivos listos para compartir'
-          : 'No se pudo generar el archivo');
+          : 'Exportación cancelada o no generada');
     }
   }
 
@@ -1980,6 +2006,13 @@ class _AdminScreenState extends State<AdminScreen> {
 
   Future<void> _confirmarEntregaImpl(
       {int? trainerId, required String nombre}) async {
+    // P-GES-20 (1.48): los ids de pagos y ADELANTOS se derivan
+    // UNA sola vez ANTES del diálogo y quedan CONGELADOS para
+    // la op: antes los adelantos se releían tras el diálogo,
+    // fuera del total que el dueño había confirmado.
+    final idsCongelados =
+        await idsPendientesEntrega(trainerId: trainerId);
+    if (!mounted) return;
     final notaTexto = await showDialog<String>(
       context: context,
       builder: (ctx) => _DialogoConfirmarEntrega(nombre: nombre),
@@ -2021,7 +2054,8 @@ class _AdminScreenState extends State<AdminScreen> {
     // por entrenador). Las listas las calcula idsPendientesEntrega
     // (negocio.dart): efectivo + pendiente + Casa fuera +
     // responsable del efectivo, menos lo ya liquidado parcial.
-    final ids = await idsPendientesEntrega(trainerId: trainerId);
+    // P-GES-20: se usan los ids CONGELADOS antes del diálogo.
+    final ids = idsCongelados;
     final pagoIds = ids.pagos;
     final diarioIds = ids.diarios;
     final suplementoIds = ids.suplementos;
@@ -3073,7 +3107,11 @@ class _AdminScreenState extends State<AdminScreen> {
         'Arqueo del día',
         pendTotal > 0
             ? '${fmtMonto(pendTotal)} CUP por liquidar'
-            : 'Todo cuadrado',
+            : (_sinAplicar.isNotEmpty || _sinAplicarUsd.isNotEmpty)
+                // P-GES-17 (1.48): sin aplicar en cualquier moneda
+                // bloquea el «Todo cuadrado».
+                ? 'Hay recogido sin aplicar'
+                : 'Todo cuadrado',
         () => _ir(const ArqueoScreen()),
       ),
       _tarjetaFlujo(

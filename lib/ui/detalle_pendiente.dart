@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../caja_reglas.dart';
 import '../negocio.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -280,6 +281,15 @@ class _DetallePendienteScreenState extends State<DetallePendienteScreen> {
                 ],
               ),
             ],
+            // P-GES-20 (1.48): CAMPO-15 dicho en pantalla, donde
+            // se mira el pendiente a entregar.
+            const Divider(height: 14),
+            Text(
+              kTextoCampo15,
+              style: TextStyle(
+                  fontSize: 12,
+                  color: AppColores.textoSecundario(context)),
+            ),
           ],
         ),
       ),

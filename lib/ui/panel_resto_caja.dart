@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../bloque2_resto.dart';
+import '../caja_reglas.dart';
 import '../invitados.dart' as invitados_svc;
 import '../localdb.dart';
 import '../negocio.dart';
@@ -1044,6 +1045,26 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
     });
     try {
       await guardarConfigGym({k: v});
+      // P-GES-26 (1.48): tras guardar se VERIFICA el valor
+      // aplicado releyendo ajustes — el ✓ no promete
+      // «sincronizado» por «encolado»: si lo aplicado difiere
+      // de lo pedido, el campo vuelve a su valor real y el
+      // aviso nombra el precio.
+      final ajVerif = await LocalDb.instance.getAjustes();
+      final aplicado = montoAjusteTolerante(ajVerif[k]);
+      if (!valorGuardadoVerificado(
+          esperado: v, leido: aplicado)) {
+        ctrl.text = '${_valores[k] ?? ''}';
+        if (mounted) {
+          setState(() => _guardandoCampo = null);
+          mostrarSnack(context,
+              'No se pudo comprobar el guardado de '
+              '${_kEtiquetasPrecios[k] ?? k}: el campo volvió a '
+              'su valor real.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
       // P2#16: republicar precio_app_plus a info_publica con
       // reintento durable (la cotización S2 lee el precio de
       // ahí, no del ajuste local).
@@ -1060,6 +1081,9 @@ class _PreciosMetodoScreenState extends State<PreciosMetodoScreen> {
         });
       }
     } catch (e) {
+      // P-GES-26: si el guardado falla, el campo VUELVE a su
+      // valor real (antes quedaba el texto no guardado).
+      ctrl.text = '${_valores[k] ?? ''}';
       if (mounted) {
         setState(() => _guardandoCampo = null);
         AppLog.error('panel_caja', 'guardar_campo_fallo', d: '$e');

@@ -1074,7 +1074,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               // repetición los conserve si algún día se
               // escribe para una venta del dueño.
               'vendedor_es_dueno': _esDueno && vendedorSel == _miTid,
-              'vendedor_id': _esDueno ? vendedorSel : null,
+              // P-GES-23 (1.48): el descriptor guarda VENDEDOR
+              // y FECHA reales (antes el vendedor del entrenador
+              // se guardaba null y «Otra igual» podía ofrecer la
+              // venta de otro en el mismo teléfono).
+              'vendedor_id': _esDueno ? vendedorSel : _miTid,
+              'fecha': hoyHabanaIso(),
               'responsable_efectivo_id': responsableForm,
             }),
           );
@@ -1720,7 +1725,10 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
               // ARG136-12: roles de la venta, como en el
               // flujo simple.
               'vendedor_es_dueno': _esDueno && vendedorSel == _miTid,
-              'vendedor_id': _esDueno ? vendedorSel : null,
+              // P-GES-23 (1.48): vendedor y fecha reales, como
+              // en el flujo simple.
+              'vendedor_id': _esDueno ? vendedorSel : _miTid,
+              'fecha': hoyHabanaIso(),
               'responsable_efectivo_id':
                   _esDueno && !esCasa && metodo == 'efectivo'
                       ? responsableSel

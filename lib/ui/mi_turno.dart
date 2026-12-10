@@ -377,7 +377,18 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
           await LocalDb.instance.getMeta('ultima_venta_servicio');
       if (raw != null && raw.isNotEmpty) {
         final d = jsonDecode(raw);
-        if (d is Map) ultimaVenta = Map<String, dynamic>.from(d);
+        if (d is Map) {
+          final candidata = Map<String, dynamic>.from(d);
+          // P-GES-23 (1.48): «Otra igual» solo se ofrece si la
+          // venta es del USUARIO ACTUAL y de HOY (vendedor y
+          // fecha guardados en el descriptor desde Servicios).
+          final vendedor = (candidata['vendedor_id'] as num?)?.toInt();
+          final esMia = vendedor != null &&
+              vendedor == AuthService().telegramId;
+          final esDeHoy =
+              '${candidata['fecha'] ?? ''}' == hoyHabanaIso();
+          if (esMia && esDeHoy) ultimaVenta = candidata;
+        }
       }
     } catch (_) {}
     if (mounted) {

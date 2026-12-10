@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../adelantos.dart';
 import '../auth.dart';
+import '../caja_reglas.dart';
 import '../cliente_protegido.dart';
 import '../localdb.dart';
 import '../negocio.dart'
@@ -195,10 +196,27 @@ List<String> filaNominaMes(
   ];
 }
 
+/// P-GES-30 (1.48): resumen TIPADO de lo preparado, que la
+/// confirmación enseña ANTES de compartir (hojas, filas,
+/// excluidos contados y si la nómina va o no va).
+typedef ResumenExportacionPreparada = ({
+  int hojas,
+  int filas,
+  int excluidos,
+  bool incluyeNomina,
+  String texto,
+});
+
 /// Genera y comparte los CSV del mes (clientes, pagos, ventas,
 /// suplementos y nómina; la nómina se omite si su cálculo falla).
 /// Devuelve true si se compartió, false si hubo error.
-Future<bool> exportarExcel() async {
+/// P-GES-30: preparar → CONFIRMAR → compartir: si [confirmar]
+/// viene, recibe el resumen de lo preparado y su «no» aborta
+/// antes de compartir nada.
+Future<bool> exportarExcel({
+  Future<bool> Function(ResumenExportacionPreparada resumen)?
+      confirmar,
+}) async {
   try {
     // Cliente protegido (2026-10-26, Protegido 2 H8): exportar es
     // solo del dueño, y ningún protegido viaja en los CSV.
@@ -469,6 +487,31 @@ Future<bool> exportarExcel() async {
       XFile(f4.path),
       if (f5 != null) XFile(f5.path),
     ];
+    // P-GES-30: confirmación previa con el resumen de lo
+    // PREPARADO (los protegidos excluidos van contados).
+    if (confirmar != null) {
+      int filasDe(String csv) =>
+          '\n'.allMatches(csv).length;
+      final resumen = (
+        hojas: archivos.length,
+        filas: filasDe(csvClientes) +
+            filasDe(csvPagos) +
+            filasDe(csvVentas) +
+            filasDe(csvSuplementos),
+        excluidos: protegidos.length,
+        incluyeNomina: f5 != null,
+        texto: resumenExportacion(
+          hojas: archivos.length,
+          filas: filasDe(csvClientes) +
+              filasDe(csvPagos) +
+              filasDe(csvVentas) +
+              filasDe(csvSuplementos),
+          excluidos: protegidos.length,
+          incluyeNomina: f5 != null,
+        ),
+      );
+      if (!await confirmar(resumen)) return false;
+    }
     // Yunque R5-M3-5: el texto anuncia solo las hojas que
     // de verdad van en el paquete; si la nómina falló, no
     // se promete en el mensaje ni se pretende que va.

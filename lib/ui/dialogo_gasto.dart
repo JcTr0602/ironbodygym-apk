@@ -277,21 +277,17 @@ class _DialogoAnularGastoState extends State<_DialogoAnularGasto> {
             onPressed:
                 _anulando ? null : () => Navigator.pop(context),
             child: const Text('Volver')),
-        ElevatedButton(
+        // P-GES-18 (1.48): anular va con BotonPeligro de la
+        // casa (el diálogo ya nombra concepto e importe).
+        BotonPeligro(
+          texto: 'Anular gasto',
+          icono: Icons.block_rounded,
           onPressed: _anulando
               ? null
               : () {
                   setState(() => _anulando = true);
                   Navigator.pop(context, _motivoCtrl.text.trim());
                 },
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColores.error,
-            foregroundColor: AppColores.sobreMarca,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadio.md),
-            ),
-          ),
-          child: const Text('Anular gasto'),
         ),
       ],
     );

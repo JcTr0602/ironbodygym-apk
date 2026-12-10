@@ -232,8 +232,21 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final r =
-        await ConciliacionService.instance.marcarLoteComprobadas(filas);
+    // P-GES-27 (1.48): el lote tenía el await SIN catch — un
+    // fallo del servicio moría como excepción asíncrona y la
+    // bandeja no decía nada. Ahora el fallo se ve y se nombra.
+    late final ({int marcadas, int omitidas}) r;
+    try {
+      r = await ConciliacionService.instance
+          .marcarLoteComprobadas(filas);
+    } catch (e) {
+      AppLog.error('conciliacion', 'lote_fallo', d: '$e');
+      if (!mounted) return;
+      mostrarSnack(context,
+          'No se pudo conciliar el lote: ${mensajeErrorAmable(e)}',
+          significado: SignificadoChip.error);
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _seleccion.clear();
@@ -657,7 +670,9 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
   late final String _actual;
   late final List<String> _opciones;
   late final TextEditingController _notaCtrl;
-  late String _destino;
+  // P-GES-27 (1.48): el destino nace SIN preselección (antes
+  // abría en «comprobada» elegido).
+  String? _destino;
   bool _errorNota = false;
   // (M2-A A10) guarda en vuelo del Guardar + error de
   // servicio visible sin cerrar el diálogo.
@@ -685,8 +700,7 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
     // dejar rastro (el servicio también lo rechaza).
     const destinos = ['comprobada', 'problema', 'rechazada'];
     _opciones = destinos.where((d) => d != _actual).toList();
-    _destino =
-        _opciones.contains('comprobada') ? 'comprobada' : _opciones.first;
+    _destino = null;
     // FIN-02 de Argón (1.20): la nota previa se precarga (si la
     // transferencia ya tenía una, el dueño la ve al reabrir).
     _notaCtrl = TextEditingController(
@@ -815,7 +829,7 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
               // 1.39 (Argón M6-04): también bloqueado si el
               // pago ya está comprobado o ya tiene una marca
               // viva en cola.
-              onPressed: (_guardando || _bloqueado)
+              onPressed: (_guardando || _bloqueado || _destino == null)
                   ? null
                   : () async {
                       if (notaObligatoria &&
@@ -827,7 +841,7 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                       try {
                         await ConciliacionService.instance.marcar(
                           pagoId: (widget.pago['id'] as num).toInt(),
-                          estado: _destino,
+                          estado: _destino!,
                           estadoEsperado: _actual,
                           nota: _notaCtrl.text,
                         );
