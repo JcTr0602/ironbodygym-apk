@@ -2,9 +2,10 @@
 // 1.35 (UX-14): momento de marca al abrir. La marca se
 // monta SOBRE la carga que la app ya hace al arrancar (la
 // raíz pinta la pantalla real desde el primer frame,
-// debajo): no se añade ni un milisegundo de espera, la
-// capa es IgnorePointer (jamás bloquea un toque) y se
-// retira sola tras una pausa breve y un fundido corto.
+// debajo): no se añade ni un milisegundo de espera y la
+// capa se retira sola tras una pausa breve y un fundido
+// corto. F2F-09: mientras la marca opaca se ve, absorbe
+// los toques (lo visible = lo tocable).
 // Con «reducir movimiento» (sistema o preferencia de la
 // app, que ya viaja en MediaQuery) el fundido es
 // instantáneo. Solo vive en el arranque en frío: la raíz
@@ -68,7 +69,12 @@ class _EnvoltorioArranqueMarcaState
       children: [
         widget.child,
         Positioned.fill(
-          child: IgnorePointer(
+          // F2F-09 (105-22): mientras la marca OPACA está en
+          // pantalla, ella recibe los toques: lo que se ve es
+          // lo que se toca (antes IgnorePointer dejaba caer
+          // los toques a la pantalla de debajo, invisible
+          // tras la marca, durante el arranque).
+          child: AbsorbPointer(
             child: AnimatedOpacity(
               opacity: _fase == 0 ? 1 : 0,
               duration: sinMovimiento
@@ -141,9 +147,15 @@ class MarcaArranque extends StatelessWidget {
                       // Como en la puerta (H-C1): si el logo
                       // faltara, un rayo de marca, no una
                       // caja rota sobre el arranque.
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.bolt_rounded,
-                              size: 72, color: AppColores.naranja)),
+                      // F2F-09 (105-23): el respaldo conserva
+                      // el tamaño de la tarjeta (156): antes
+                      // el icono de 72 encogía la composición.
+                      errorBuilder: (_, __, ___) => const SizedBox(
+                          width: 156,
+                          height: 156,
+                          child: Center(
+                              child: Icon(Icons.bolt_rounded,
+                                  size: 72, color: AppColores.naranja))),
                 ),
               ),
               const SizedBox(height: AppEspacio.lg),
@@ -157,12 +169,19 @@ class MarcaArranque extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppEspacio.sm),
-              Text(
-                'G E S T I Ó N',
-                style: AppTexto.etiqueta.copyWith(
-                  color: AppColores.textoSobreOscuroSuave,
-                  fontWeight: FontWeight.normal,
-                  letterSpacing: 4,
+              // F2F-09 (105-23): la etiqueta espaciada se
+              // anuncia como «Gestión», no letra a letra.
+              Semantics(
+                label: 'Gestión',
+                child: ExcludeSemantics(
+                  child: Text(
+                    'G E S T I Ó N',
+                    style: AppTexto.etiqueta.copyWith(
+                      color: AppColores.textoSobreOscuroSuave,
+                      fontWeight: FontWeight.normal,
+                      letterSpacing: 4,
+                    ),
+                  ),
                 ),
               ),
             ],
