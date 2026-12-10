@@ -3,17 +3,30 @@
 ///
 /// Antes el mismo estado se traducía en TRES sitios con
 /// precedencias escritas a mano (la variante del banner
-/// deprecado, la píldora y el icono de cabecera) y el Centro
-/// componía la suya cuarta: cualquier matiz nuevo había que
-/// replicarlo en todos o las superficies se contradecían
-/// (la historia de esta pantalla está llena de eso).
+/// deprecado, la píldora y el icono de cabecera): cualquier
+/// matiz nuevo había que replicarlo en todos o las
+/// superficies se contradecían (la historia de esta
+/// pantalla está llena de eso). El Centro compone una
+/// CUARTA precedencia, la de mostrador — ver la excepción
+/// nombrada más abajo antes de «unificarla».
 ///
 /// Aquí vive LA tabla de precedencia cerrada, pura y sin
 /// dependencias de Flutter ni del motor: recibe los datos
 /// primitivos de la foto y devuelve el estado canónico con
-/// su palabra visible. Las superficies (cabecera, banner
-/// legado, Centro) derivan de este resultado; ninguna
-/// compone su propia precedencia.
+/// su palabra visible. Las superficies de ESTADO (cabecera,
+/// banner legado, píldora) derivan de este resultado.
+///
+/// EXCEPCIÓN NOMBRADA (1.48, al cerrar P-GES-12): el
+/// veredicto de MOSTRADOR del Centro (resumenMostradorSync)
+/// conserva su precedencia propia adjudicada en 136-892
+/// (lo accionable primero: pendientes y fallos fuera de
+/// cola mandan sobre «sin conexión»), que COLISIONA con
+/// esta tabla en el orden sinConexion/porSubir — ambas
+/// están fijadas por tests de adjudicaciones distintas
+/// (gestion129 para el banner, ha1_sync_136 para el
+/// Centro). Unificarlas exige decidir cuál de las dos
+/// precedencias adjudicadas gana: queda como bandera
+/// para Jc, no se funden por construcción.
 ///
 /// Precedencia (de arriba a abajo, la primera que casa
 /// manda):
