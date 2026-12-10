@@ -738,13 +738,42 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (widget.nombreCliente != null &&
-                    widget.nombreCliente!.isNotEmpty)
-                  Text(widget.nombreCliente!, style: AppTexto.subtitulo),
-                Text(
-                  '${fmtMonto(widget.pago['monto'])} CUP · '
-                  '${fmtFecha('${widget.pago['fecha'] ?? ''}')}',
-                  style: AppTexto.secundario,
+                // F3B-46: el movimiento que se concilia va
+                // FIJADO arriba del diálogo en su tarjeta
+                // (importe héroe, fecha y concepto/cliente):
+                // no se pierde de vista mientras se elige el
+                // destino, y el resto del contenido cuelga
+                // debajo de esta tarjeta.
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppEspacio.md),
+                  decoration: BoxDecoration(
+                    color: AppColores.superficieElevada(context),
+                    borderRadius:
+                        BorderRadius.circular(AppRadio.md),
+                    border: Border.all(
+                        color: AppColores.bordeTarjeta(context)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${fmtMonto(widget.pago['monto'])} CUP',
+                        style: AppTexto.titulo.copyWith(
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: const [
+                            FontFeature.tabularFigures()
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${fmtFecha('${widget.pago['fecha'] ?? ''}')}'
+                        '${widget.nombreCliente != null && widget.nombreCliente!.isNotEmpty ? ' · ${widget.nombreCliente}' : ''}',
+                        style: AppTexto.secundario,
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: AppEspacio.sm),
                 Row(
@@ -796,6 +825,32 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                       ),
                   ],
                 ),
+                // F3B-46: la selección se DICE (check +
+                // palabra), no solo se pinta el chip; y si
+                // falta, el motivo vive junto al primario
+                // deshabilitado de abajo.
+                if (_destino != null) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  Row(
+                    children: [
+                      Icon(Icons.check_circle_rounded,
+                          size: 16, color: AppColores.exito),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Elegido: ${etiquetaConciliacion(_destino!)}',
+                        style: AppTexto.secundario.copyWith(
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ] else if (!_bloqueado) ...[
+                  const SizedBox(height: AppEspacio.sm),
+                  Text(
+                    'Elige el nuevo estado para poder conciliar.',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.textoSecundario(context)),
+                  ),
+                ],
                 const SizedBox(height: AppEspacio.lg),
                 CampoTexto(
                   controller: _notaCtrl,
