@@ -242,10 +242,23 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
               onTap: alTocar,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(AppRadio.md),
+                // 1.48 (F2A-11): TODA Image.file lleva
+                // errorBuilder — un archivo roto enseña el
+                // estado de error con el mismo alto (180),
+                // no un hueco ni un icono roto (025-04).
                 child: Image.file(archivo,
                     height: 180,
                     width: double.infinity,
-                    fit: BoxFit.cover),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                          height: 180,
+                          width: double.infinity,
+                          color:
+                              AppColores.superficieHundida(context),
+                          child: const Center(
+                            child: Text('No se pudo cargar la foto'),
+                          ),
+                        )),
               ),
             ),
           ),
@@ -266,12 +279,39 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
       builder: (ctx) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(AppEspacio.lg),
-        child: GestureDetector(
-          onTap: () => Navigator.of(ctx).pop(),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadio.lg),
-            child: Image.file(f, fit: BoxFit.contain),
-          ),
+        // 1.48 (F2A-11): el visor se cierra con una señal
+        // VISIBLE (botón de cerrar), no solo tocando la
+        // imagen, y su error lleva fondo propio (025-05).
+        child: Stack(
+          children: [
+            GestureDetector(
+              onTap: () => Navigator.of(ctx).pop(),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadio.lg),
+                child: Image.file(f,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => Container(
+                          padding: const EdgeInsets.all(AppEspacio.lg),
+                          decoration: BoxDecoration(
+                            color: AppColores.superficie(ctx),
+                            borderRadius:
+                                BorderRadius.circular(AppRadio.lg),
+                          ),
+                          child: const Text(
+                              'No se pudo abrir la foto'),
+                        )),
+              ),
+            ),
+            Positioned(
+              top: AppEspacio.xs,
+              right: AppEspacio.xs,
+              child: IconButton.filled(
+                tooltip: 'Cerrar',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -390,10 +430,22 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                   onTap: _verGrande,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(AppRadio.md),
+                    // 1.48 (F2A-11): errorBuilder también en
+                    // la foto sola (025-04).
                     child: Image.file(_archivo!,
                         height: 180,
                         width: double.infinity,
-                        fit: BoxFit.cover),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                              height: 180,
+                              width: double.infinity,
+                              color: AppColores.superficieHundida(
+                                  context),
+                              child: const Center(
+                                child:
+                                    Text('No se pudo cargar la foto'),
+                              ),
+                            )),
                   ),
                 )
               else
