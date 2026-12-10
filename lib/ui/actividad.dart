@@ -2011,9 +2011,12 @@ class _ActividadScreenState extends State<ActividadScreen>
     // para el dueño siempre es false aquí.
     final esProtegido = cliId != null && _protegidosIds.contains(cliId);
     final nombreCli = cliId != null ? _nombres[cliId] : null;
-    final titulo = nombreRealActividad(nombreCli) != null
-        ? nombreCli
-        : (cliId == null && nombreTexto != null && AuthService().isOwner
+    // Reparación de compilación (continuación F2F): el ternario
+    // dejaba titulo como String? y rompía 9 llamadas; el nombre
+    // real se captura en una local no nula.
+    final nombreReal1 = nombreRealActividad(nombreCli);
+    final titulo = nombreReal1 ??
+        (cliId == null && nombreTexto != null && AuthService().isOwner
             ? nombreTexto
             // ACT-IMPL-16: nombre del payload de la op en cola.
             : (a['_nombre_op'] as String?) ?? _tituloAccion(accion));
@@ -3723,11 +3726,11 @@ class _ActividadScreenState extends State<ActividadScreen>
     // Título: nombre del cliente o concepto.
     // PROHIBIDO repetir nombre/monto/hora.
     final nombreCli = cliId != null ? _nombres[cliId] : null;
-    final titulo = nombreRealActividad(nombreCli) != null
-        ? nombreCli
+    final titulo = nombreRealActividad(nombreCli) ??
         // ACT-IMPL-16: la inscripción en cola titula con
         // el nombre de su payload.
-        : (a['_nombre_op'] as String?) ?? _tituloAccion(accion);
+        (a['_nombre_op'] as String?) ??
+        _tituloAccion(accion);
     final subtitulo = _subtituloNuevo(a, titulo);
     final fotoPath = cliId != null ? _fotos[cliId] : null;
     // Monto único (C2): solo a la derecha.
