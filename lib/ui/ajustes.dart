@@ -1935,6 +1935,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
     // para envolverla en _escrituraAjuste (try/catch +
     // reversión), no como un ValueChanged mudo.
     required Future<void> Function(bool) onChanged,
+    // F2E-11: un switch puede nacer deshabilitado (p. ej.
+    // mientras una operación de Datos bloquea la zona).
+    bool habilitado = true,
   }) {
     // 1.25 T113: filtro del buscador de ajustes.
     if (!coincideBusquedaAjuste(titulo, _busquedaAjustes)) {
@@ -1948,7 +1951,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
               style: AppTexto.metadato)
           : null,
       value: valor,
-      onChanged: (v) => _escrituraAjuste(() => onChanged(v)),
+      onChanged: habilitado
+          ? (v) => _escrituraAjuste(() => onChanged(v))
+          : null,
     );
   }
 
@@ -2003,15 +2008,36 @@ class _AjustesScreenState extends State<AjustesScreen> {
                 // que se ven pueden ser los de por defecto,
                 // no los del usuario.
                 if (_cargaPerfilFallo)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: AppEspacio.md),
-                    child: Text(
-                      '⚠ No se pudo leer tu perfil completo: '
-                      'algunos valores se muestran por defecto. '
-                      'Sal y vuelve a entrar para reintentar.',
-                      style: TextStyle(
-                          color: AppColores.error,
-                          fontWeight: FontWeight.w600),
+                  // F2E-11: el fallo de lectura del perfil
+                  // es una TARJETA de aviso con icono, un
+                  // solo texto (rol errorTexto, no el
+                  // AppColores.error crudo ni un Text
+                  // suelto con estilo ad hoc) y «Reintentar»
+                  // SIN salir de la pantalla.
+                  Padding(
+                    padding: const EdgeInsets.only(
+                        bottom: AppEspacio.md),
+                    child: Tarjeta(
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline_rounded,
+                              color:
+                                  AppColores.errorTexto(context)),
+                          const SizedBox(width: AppEspacio.sm),
+                          const Expanded(
+                            child: Text(
+                              'No se pudo leer tu perfil '
+                              'completo: algunos valores se '
+                              'muestran por defecto.',
+                              style: AppTexto.cuerpo,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _cargar(),
+                            child: const Text('Reintentar'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 if (_busquedaAjustes.isNotEmpty &&
@@ -2433,6 +2459,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     titulo: 'Sincronizar al abrir la app',
                     subtitulo:
                         'Sube lo pendiente en segundo plano',
+                    // F2E-11: el bloqueo por operación de
+                    // Datos también cubre este switch.
+                    habilitado: !_datosOcupado,
                     valor: _autoSync,
                     onChanged: (v) async {
                       await _perfil.setAutoSync(v);
@@ -2508,7 +2537,9 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     // si el texto acababa en salto de línea).
                     subtitulo: _espacioTexto ??
                         'Toca para ver el detalle',
-                    onTap: _verEspacio,
+                    // F2E-11: «Espacio usado» también queda
+                    // cubierto por el bloqueo de Datos.
+                    onTap: _datosOcupado ? null : _verEspacio,
                   ),
                   if (_auth.isOwner)
                     _opcion(
