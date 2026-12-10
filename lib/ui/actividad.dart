@@ -1355,6 +1355,18 @@ class _ActividadScreenState extends State<ActividadScreen>
       }
     } catch (_) {}
     await _cargarGuardados();
+    // F2F-04 (102-11): la tasa se resuelve ANTES de bajar
+    // _cargando: la pantalla no se presenta «lista» con los
+    // totales en USD aún sin convertir (la degradación sin
+    // tasa la anuncia la hoja de filtros, no un total falso).
+    try {
+      final aj = await LocalDb.instance.getAjustes();
+      // Yunque 3 (K6-3, clase completa): lector tolerante —
+      // con la tasa en texto el cast duro dejaba _tasaUsd en
+      // null en silencio y el filtro por monto quedaba ciego.
+      final t = montoAjusteTolerante(aj['tasa_usd']) ?? 0;
+      if (t > 0) _tasaUsd = t;
+    } catch (_) {}
     if (mounted) {
       setState(() {
         _items = lista;
@@ -1362,15 +1374,6 @@ class _ActividadScreenState extends State<ActividadScreen>
         _feedRecortado = nMeta >= 500;
       });
     }
-    // v1.3.7 (Fase 2, B2): tasa del día para el filtro por monto.
-    try {
-      final aj = await LocalDb.instance.getAjustes();
-      // Yunque 3 (K6-3, clase completa): lector tolerante —
-      // con la tasa en texto el cast duro dejaba _tasaUsd en
-      // null en silencio y el filtro por monto quedaba ciego.
-      final t = montoAjusteTolerante(aj['tasa_usd']) ?? 0;
-      if (mounted && t > 0) setState(() => _tasaUsd = t);
-    } catch (_) {}
     // Marcar como leídas al abrir.
     // ACT-IMPL-4 (H6.2): con la caché ilegible la marca NO
     // avanza: marcar sobre una lista que no se pudo leer
@@ -1768,8 +1771,26 @@ class _ActividadScreenState extends State<ActividadScreen>
       case 'pago_mensual':
       case 'pago':
       case 'mensual':
-        final per = '${payload['periodo'] ?? 'mensual'}';
-        final met = '${payload['metodo'] ?? 'efectivo'}';
+        // F2F-04 (102-09): periodo y método pasan por
+        // diccionario, no crudos del payload (un valor interno
+        // tipo «oferta_50» no se le enseña al dueño como texto).
+        const periodos = {
+          'mensual': 'mensual',
+          '15dias': '15 días',
+          'quincena': '15 días',
+          'semana': 'semanal',
+          'semanal': 'semanal',
+          'diario': 'diario',
+        };
+        const metodos = {
+          'efectivo': 'efectivo',
+          'transferencia': 'transferencia',
+          'tarjeta': 'tarjeta',
+        };
+        final perRaw = '${payload['periodo'] ?? 'mensual'}';
+        final metRaw = '${payload['metodo'] ?? 'efectivo'}';
+        final per = periodos[perRaw] ?? perRaw.replaceAll('_', ' ');
+        final met = metodos[metRaw] ?? metRaw.replaceAll('_', ' ');
         return 'Pago mensual ($per, $met)${montoTxt.isNotEmpty ? ' — $montoTxt' : ''}';
       case 'pago_diario':
       case 'diario':
@@ -1838,7 +1859,10 @@ class _ActividadScreenState extends State<ActividadScreen>
     // ACT-IMPL-2 (H5.4 ii): el filtro de monto es de COBROS:
     // un fiado del servidor no pasa (su importe no es dinero
     // cobrado), como ya lo excluye el KPI.
-    if (a['_en_cola'] != true && _esFiado(a)) return false;
+    // F2F-04 (102-09): el fiado se trata igual venga local o
+    // del servidor (antes el local pasaba el filtro de monto
+    // y el del servidor no).
+    if (_esFiado(a)) return false;
     return pasaFiltroMonto(
         _montoCupTotal(a), _filtroMonto, _montoMin, _montoMax);
   }
@@ -2896,7 +2920,14 @@ class _ActividadScreenState extends State<ActividadScreen>
             Text('Total cobrado',
                 style: AppTexto.metadato
                     .copyWith(color: AppColores.textoSecundario(context))),
-            Text(totalTxt.isEmpty ? '0 CUP' : totalTxt,
+            // F2F-04 (103-02): cargando o sin cobros en el
+            // filtro, esto no es «0 CUP»: es «sin datos» y se
+            // dice como tal (la cabecera vive fuera del
+            // esqueleto y pintaba un cero falso).
+            Text(
+                totalTxt.isEmpty
+                    ? (_cargando ? 'Cargando…' : 'Sin cobros')
+                    : totalTxt,
                 style: AppTexto.cifraFila.copyWith(color: AppColores.exito)),
           ],
         ),
@@ -3062,7 +3093,10 @@ class _ActividadScreenState extends State<ActividadScreen>
         final hayFiltros = _filtro != 'todo' ||
             _filtroActor != 'todos' ||
             _busqueda.trim().isNotEmpty ||
-            _filtroMonto != 'todo';
+            _filtroMonto != 'todo' ||
+            // F2F-04 (103-17): la ruta también filtra el total
+            // que se compara contra el global anterior.
+            _rutaFiltroActivo;
         final r = textoComparativa(
             actualCup, previo, hayFiltros ? '${ant.$3} (global)' : ant.$3);
         comp = Text(r.$1,
@@ -3091,7 +3125,13 @@ class _ActividadScreenState extends State<ActividadScreen>
           ),
         ),
         const SizedBox(height: 12),
-        Text('Resumen · $_etiquetaVentana', style: AppTexto.titulo),
+        // F2F-04 (103-17): el título decía «· ventana» pero
+        // el total sale de los FILTRADOS: si hay filtros (o
+        // ruta) activos, el título lo declara.
+        Text(
+            'Resumen · $_etiquetaVentana'
+            '${(_filtro != 'todo' || _filtroActor != 'todos' || _filtroMonto != 'todo' || _busqueda.trim().isNotEmpty || _rutaFiltroActivo) ? ' · con los filtros actuales' : ''}',
+            style: AppTexto.titulo),
         const SizedBox(height: 8),
         Text(
           pendientes > 0
@@ -3103,8 +3143,9 @@ class _ActividadScreenState extends State<ActividadScreen>
         ),
         const SizedBox(height: 4),
         Text(
+          // F2F-04 (103-02): el Resumen tampoco inventa «0 CUP».
           'Total cobrado: '
-          '${montoTxtActividad(totalCup, usd).isEmpty ? '0 CUP' : montoTxtActividad(totalCup, usd)}',
+          '${montoTxtActividad(totalCup, usd).isEmpty ? 'Sin cobros' : montoTxtActividad(totalCup, usd)}',
           style: AppTexto.subtitulo
               .copyWith(fontWeight: FontWeight.bold, color: AppColores.exito),
         ),
@@ -3203,20 +3244,45 @@ class _ActividadScreenState extends State<ActividadScreen>
       return _barraPendientesEntrenador();
     }
     if (widget.embebida) {
-      return SizedBox(
-        height: 60,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppEspacio.lg, vertical: 6),
-          child: Row(
-            children: [
-              Expanded(child: _campoBusqueda()),
-              const SizedBox(width: 8),
-              _botonPeriodo(corto: true),
-              _botonFiltrosIcono(),
-            ],
+      // F2F-04 (103-03): la embebida enseña los MISMOS chips
+      // de filtros activos que la completa (antes se perdían
+      // y el total de su cinta no se podía explicar).
+      final chipsEmb = _chipsSecundariosActivos();
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 60,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.lg, vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(child: _campoBusqueda()),
+                  const SizedBox(width: 8),
+                  _botonPeriodo(corto: true),
+                  _botonFiltrosIcono(),
+                ],
+              ),
+            ),
           ),
-        ),
+          if (chipsEmb.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, 2, AppEspacio.lg, 0),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final chip in chipsEmb) ...[
+                      chip,
+                      const SizedBox(width: 8),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
       );
     }
     final chips = _chipsSecundariosActivos();
@@ -3471,9 +3537,13 @@ class _ActividadScreenState extends State<ActividadScreen>
                                             AppEspacio.lg, 4, AppEspacio.lg, 0),
                                         child: Row(
                                           children: [
+                                            // F2F-04 (103-03):
+                                            // solo la ventana:
+                                            // «Total cobrado» ya
+                                            // lo rotula _bloqueTotal
+                                            // (antes salía dos veces).
                                             Text(
-                                              'Total cobrado · '
-                                              '$_etiquetaVentana',
+                                              _etiquetaVentana,
                                               style: AppTexto.metadato,
                                             ),
                                             const Spacer(),
@@ -3733,13 +3803,14 @@ class _ActividadScreenState extends State<ActividadScreen>
       final ts = '${a['ts'] ?? ''}';
       if (!tsEnRangoHabana(ts, ini, fin)) continue;
       double cup = 0, usd = 0;
+      // F2F-04 (103-01): fiado fuera del total en ambas ramas.
+      if (_esFiado(a)) continue;
       if (a['_en_cola'] == true) {
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         usd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
       } else {
         final accion = '${a['accion'] ?? ''}';
         if (!_esCobroServidor(accion)) continue;
-        if (_esFiado(a)) continue;
         final m = _montosDe(a);
         cup = m.$1;
         usd = m.$2;
@@ -3786,6 +3857,11 @@ class _ActividadScreenState extends State<ActividadScreen>
       double cup = 0, u = 0;
       String cat;
       if (a['_en_cola'] == true) {
+        // F2F-04 (103-01): el fiado LOCAL tampoco suma: antes
+        // la rama en cola sumaba sin pasar por _esFiado y la
+        // fila pintaba el fiado con «+» verde mientras el del
+        // servidor se excluía. Dinero mal rotulado.
+        if (_esFiado(a)) continue;
         cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
         u = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
         cat = _categoriaDe('${a['accion'] ?? ''}');
