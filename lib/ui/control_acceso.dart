@@ -15,6 +15,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../acceso_app_cache.dart';
+import '../app_log.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
@@ -1249,6 +1250,19 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // no puede unirse a un vuelo anterior a la mutación ni
     // aplicar su foto vieja.
     AccesoAppCache.instance.invalidar();
+    // P-GES-06 (1.48, B05-P2): el REGISTRO y lo que viene
+    // DESPUÉS (recarga de caché, modal del PIN) son pasos
+    // separados: el resultado del registro se captura en una
+    // instantánea (pin u omisión) y ningún fallo posterior se
+    // presenta como «no se generó». Y un TIMEOUT de la
+    // escritura no es un «no»: es «sin confirmar» — se
+    // VERIFICA contra la caché de accesos antes de decir
+    // nada, porque reintentar a ciegas generaría un segundo
+    // PIN que invalida el primero.
+    String? pin;
+    String? omitido;
+    Object? fallo;
+    var fueTimeout = false;
     try {
       final res = await Supabase.instance.client
           .rpc(
@@ -1265,7 +1279,61 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
       // servidor (conversión con vale vivo) se enseña con
       // su `mensaje` como aviso; el cliente NO sale de
       // «sin acceso» ni se finge un PIN generado.
-      final omitido = mensajeOmitidoGeneracion(data);
+      omitido = mensajeOmitidoGeneracion(data);
+      if (omitido == null) {
+        pin = '${data['pin_temporal'] ?? ''}';
+        if (pin.isEmpty) throw 'El servidor no devolvió el PIN';
+      }
+    } on TimeoutException {
+      fueTimeout = true;
+    } catch (e) {
+      fallo = e;
+    }
+    try {
+      if (fueTimeout) {
+        // Verificación antes de declarar: ¿el acceso existe?
+        var confirmado = false;
+        try {
+          AccesoAppCache.instance.invalidar();
+          await AccesoAppCache.instance.cargar();
+          confirmado =
+              AccesoAppCache.instance.obtener(cli.clienteId) != null;
+        } catch (_) {
+          // Ni la comprobación respondió: queda sin confirmar.
+        }
+        if (mounted) {
+          if (confirmado) {
+            setState(() {
+              _sinAcceso
+                  .removeWhere((c) => c.clienteId == cli.clienteId);
+              _seleccion.remove(cli.clienteId);
+            });
+            mostrarSnack(context,
+                'El acceso de ${cli.nombre} SÍ se generó, pero '
+                'el PIN no llegó en la respuesta. Revisa su '
+                'ficha de acceso antes de generar otro: un '
+                'segundo PIN invalidaría el primero.',
+                significado: SignificadoChip.alerta,
+                duracion: const Duration(seconds: 8));
+          } else {
+            mostrarSnack(context,
+                'Sin confirmar: no se sabe si el PIN de '
+                '${cli.nombre} se generó (la respuesta no '
+                'llegó). Revisa la lista antes de reintentar: '
+                'un segundo PIN invalidaría el primero.',
+                significado: SignificadoChip.alerta,
+                duracion: const Duration(seconds: 8));
+          }
+        }
+        return;
+      }
+      if (fallo != null) {
+        if (mounted) {
+          mostrarSnack(context, 'Error: ${mensajeErrorAmable(fallo)}',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
       if (omitido != null) {
         if (mounted) {
           mostrarSnack(context, omitido,
@@ -1274,19 +1342,20 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         }
         return;
       }
-      final pin = '${data['pin_temporal'] ?? ''}';
-      if (pin.isEmpty) throw 'El servidor no devolvió el PIN';
-      await AccesoAppCache.instance.cargar();
+      // Éxito con instantánea: la recarga de la caché y el
+      // modal van FUERA del try del registro — si la recarga
+      // falla, el PIN generado se enseña igual.
+      try {
+        await AccesoAppCache.instance.cargar();
+      } catch (e) {
+        AppLog.error('acceso', 'recarga_tras_generar_pin', d: '$e');
+      }
       if (mounted) {
         setState(() {
           _sinAcceso.removeWhere((c) => c.clienteId == cli.clienteId);
           _seleccion.remove(cli.clienteId);
         });
-        mostrarModalPin(context, pin, cli.telefono, cli.nombre);
-      }
-    } catch (e) {
-      if (mounted) {
-        mostrarSnack(context, 'Error: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        mostrarModalPin(context, pin!, cli.telefono, cli.nombre);
       }
     } finally {
       if (mounted) setState(() => _generandoAcceso = false);
@@ -1345,6 +1414,15 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
     // 1.39 (nº39 · G6-04 pata a): invalidar antes de la RPC,
     // como en _generarPin.
     AccesoAppCache.instance.invalidar();
+    // P-GES-06 (B05-P2): como en _generarPin — el resultado
+    // del registro se captura en una instantánea y la
+    // recarga de la caché va FUERA del try: un fallo de la
+    // recarga nunca esconde PINs ya generados ni se anuncia
+    // como «no se generó». Un timeout es «sin confirmar»:
+    // se verifica contra la caché antes de decir nada.
+    List<Map<String, dynamic>>? resultados;
+    Object? fallo;
+    var fueTimeout = false;
     try {
       final res = await Supabase.instance.client
           .rpc(
@@ -1354,14 +1432,56 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
           // 1.24 Bloque 4: timeout de escritura (12 s).
           .timeout(const Duration(seconds: 12));
       final data = Map<String, dynamic>.from(res as Map);
-      final resultados = ((data['resultados'] as List?) ?? [])
+      resultados = ((data['resultados'] as List?) ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
+    } on TimeoutException {
+      fueTimeout = true;
+    } catch (e) {
+      fallo = e;
+    }
+    try {
+      if (fueTimeout) {
+        var confirmados = 0;
+        try {
+          AccesoAppCache.instance.invalidar();
+          await AccesoAppCache.instance.cargar();
+          confirmados = ids
+              .where((id) =>
+                  AccesoAppCache.instance.obtener(id) != null)
+              .length;
+        } catch (_) {
+          // Ni la comprobación respondió: queda sin confirmar.
+        }
+        if (mounted) {
+          mostrarSnack(context,
+              confirmados > 0
+                  ? 'Sin confirmar del todo: la respuesta no '
+                      'llegó, pero $confirmados de ${ids.length} '
+                      'accesos SÍ aparecen generados. Revisa la '
+                      'lista antes de reintentar: un segundo PIN '
+                      'invalidaría el primero.'
+                  : 'Sin confirmar: no se sabe si los PINs se '
+                      'generaron (la respuesta no llegó). Revisa '
+                      'la lista antes de reintentar.',
+              significado: SignificadoChip.alerta,
+              duracion: const Duration(seconds: 8));
+        }
+        return;
+      }
+      if (fallo != null) {
+        if (mounted) {
+          mostrarSnack(context, 'Error: ${mensajeErrorAmable(fallo)}',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      final listaResultados = resultados!;
       // 1.39 (nº42): con la lista de resultados VACÍA no hay
       // diálogo de «PINs generados» que valga: se dice la
       // verdad (el servidor no devolvió a nadie) y la
       // selección queda intacta para reintentar.
-      if (resultados.isEmpty) {
+      if (listaResultados.isEmpty) {
         if (mounted) {
           mostrarSnack(context,
               'El servidor no devolvió ningún resultado y no se generó ningún PIN. La selección sigue marcada para reintentarlo.',
@@ -1370,7 +1490,11 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         }
         return;
       }
-      await AccesoAppCache.instance.cargar();
+      try {
+        await AccesoAppCache.instance.cargar();
+      } catch (e) {
+        AppLog.error('acceso', 'recarga_tras_masivo', d: '$e');
+      }
       if (mounted) {
         // Auditoría OpenCode 2026-10-20: solo salen de la lista los
         // que el servidor confirmó; los fallidos quedan seleccionados
@@ -1380,17 +1504,13 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         // servidor (ok sin PIN) ya no saca al cliente de
         // «sin acceso» — queda en la lista y en la selección,
         // visible para cuando su vale se canjee o caduque.
-        final okIds = idsGeneradosMasivos(resultados);
+        final okIds = idsGeneradosMasivos(listaResultados);
         setState(() {
           _sinAcceso.removeWhere((c) => okIds.contains(c.clienteId));
           _seleccion.removeWhere((id) => okIds.contains(id));
-          _ultimosResultados = resultados;
+          _ultimosResultados = listaResultados;
         });
-        _mostrarResultadosMasivos(resultados);
-      }
-    } catch (e) {
-      if (mounted) {
-        mostrarSnack(context, 'Error: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        _mostrarResultadosMasivos(listaResultados);
       }
     } finally {
       if (mounted) setState(() => _generandoAcceso = false);

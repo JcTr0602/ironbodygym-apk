@@ -226,6 +226,11 @@ class _InscribirScreenState extends State<InscribirScreen> {
   void initState() {
     super.initState();
     _preciosFut = _precios();
+    // P-GES-06 (B06-P5): recuperar el intento de inscripción
+    // persistido (si la app murió o la pantalla se cerró con
+    // un intento a medias, el reintento continúa ESE intento
+    // con su mismo uuid en vez de nacer otro alta).
+    _restaurarIntentoInscripcion();
     // 1.25 T61: la barra de pasos y el resumen en vivo
     // (T60) se refrescan al teclear nombre/teléfono.
     _nombre.addListener(_refrescar);
@@ -556,6 +561,21 @@ class _InscribirScreenState extends State<InscribirScreen> {
     return '$_meses mes${_meses == 1 ? '' : 'es'}';
   }
 
+  /// P-GES-06 (B06-P5): trae el intento persistido a los
+  /// campos del State (el guardado lo persiste ANTES de
+  /// encolar; ver _guardarAhora).
+  Future<void> _restaurarIntentoInscripcion() async {
+    try {
+      final intento = await LocalDb.instance.leerIntentoInscripcion();
+      if (intento == null || !mounted) return;
+      _opUuidIntento = intento.opUuid;
+      _payloadIntentoJson = intento.payloadJson;
+      _opIntentoEncolada = intento.encolada;
+    } catch (_) {
+      // Sin intento legible se empieza de cero, como siempre.
+    }
+  }
+
   Future<void> _guardar() async {
     // 1.24 Bloque 3: sin can_inscribir_clientes, aviso al tocar
     // y no se abre el flujo de guardado (el servidor rebotaría
@@ -793,15 +813,29 @@ class _InscribirScreenState extends State<InscribirScreen> {
         };
         // 136-689: reintento del MISMO payload = mismo uuid
         // y la op no se vuelve a encolar (solo la foto).
+        // P-GES-06 (B06-P5): corrección tras encolar = mismo
+        // uuid y payload de la op pendiente actualizado
+        // (como el flujo normal), nunca una segunda alta.
         final payloadCasaJson = jsonEncode(payloadCasa);
-        if (_opUuidCasaIntento == null ||
-            _payloadCasaIntentoJson != payloadCasaJson) {
+        var casaCorregidaTrasEncolar = false;
+        if (_opUuidCasaIntento == null) {
           _opUuidCasaIntento = const Uuid().v4();
           _payloadCasaIntentoJson = payloadCasaJson;
           _opCasaEncolada = false;
+        } else if (_payloadCasaIntentoJson != payloadCasaJson) {
+          if (_opCasaEncolada) {
+            casaCorregidaTrasEncolar = true;
+            _payloadCasaIntentoJson = payloadCasaJson;
+          } else {
+            _opUuidCasaIntento = const Uuid().v4();
+            _payloadCasaIntentoJson = payloadCasaJson;
+          }
         }
         final opUuidCasa = _opUuidCasaIntento!;
-        if (!_opCasaEncolada) {
+        if (casaCorregidaTrasEncolar) {
+          await LocalDb.instance
+              .actualizarPayloadOpPendiente(opUuidCasa, payloadCasa);
+        } else if (!_opCasaEncolada) {
           await LocalDb.instance.queueOp(
             opUuid: opUuidCasa,
             tipo: 'inscribir',
@@ -929,17 +963,44 @@ class _InscribirScreenState extends State<InscribirScreen> {
       };
       // 1.36 (136-689): el uuid del intento se decide con el
       // payload YA construido: mismo payload que el intento
-      // vivo = mismo uuid (y abajo la op no se re-encola);
-      // payload distinto = intento nuevo.
+      // vivo = mismo uuid (y abajo la op no se re-encola).
+      // P-GES-06 (1.48, B06-P5): si el payload CAMBIÓ pero la
+      // op del intento YA está encolada (el fallo fue el paso
+      // de la foto y el usuario corrigió los datos), se
+      // REUTILIZA el mismo uuid y se ACTUALIZA el payload de
+      // la op pendiente — antes nacía un intento nuevo y la
+      // persona quedaba inscrita DOS veces. Solo si el
+      // intento aún no encoló nada, un payload distinto nace
+      // como intento nuevo. Y el intento se PERSISTE en
+      // LocalDb ANTES de encolar (sobrevive a la pantalla y
+      // a la app; se restaura en initState).
       final payloadIntentoJson = jsonEncode(payload);
-      if (_opUuidIntento == null ||
-          _payloadIntentoJson != payloadIntentoJson) {
+      var payloadCorregidoTrasEncolar = false;
+      if (_opUuidIntento == null) {
         _opUuidIntento = const Uuid().v4();
         _payloadIntentoJson = payloadIntentoJson;
         _opIntentoEncolada = false;
+      } else if (_payloadIntentoJson != payloadIntentoJson) {
+        if (_opIntentoEncolada) {
+          payloadCorregidoTrasEncolar = true;
+          _payloadIntentoJson = payloadIntentoJson;
+        } else {
+          _opUuidIntento = const Uuid().v4();
+          _payloadIntentoJson = payloadIntentoJson;
+        }
       }
       final opUuid = _opUuidIntento!;
-      if (!_opIntentoEncolada) {
+      await LocalDb.instance.guardarIntentoInscripcion(
+        opUuid: opUuid,
+        payloadJson: payloadIntentoJson,
+        encolada: _opIntentoEncolada,
+      );
+      if (payloadCorregidoTrasEncolar) {
+        // La op sigue pendiente con el payload corregido:
+        // una sola alta, con los datos buenos.
+        await LocalDb.instance
+            .actualizarPayloadOpPendiente(opUuid, payload);
+      } else if (!_opIntentoEncolada) {
         // v1.5.0 (Bloque G, G1): en una conversión, el registro
         // local durable `opEncolada` con ESTE op_uuid se persiste
         // ANTES de encolar la op, y la op se encola con ese mismo
@@ -967,6 +1028,14 @@ class _InscribirScreenState extends State<InscribirScreen> {
           );
         }
         _opIntentoEncolada = true;
+        // P-GES-06: el intento persistido refleja ya el
+        // encolado (si la foto falla y la app muere, el
+        // reintento sabe que la op YA está en la cola).
+        await LocalDb.instance.guardarIntentoInscripcion(
+          opUuid: opUuid,
+          payloadJson: payloadIntentoJson,
+          encolada: true,
+        );
       }
       if (fotoPath != null) {
         // v1.2.9: usar la cola persistente (no fotos_pendientes).
@@ -975,10 +1044,12 @@ class _InscribirScreenState extends State<InscribirScreen> {
           rutaOriginal: fotoPath,
         );
       }
-      // Guardado completo: el intento se cierra.
+      // Guardado completo: el intento se cierra (también el
+      // persistido).
       _opUuidIntento = null;
       _payloadIntentoJson = null;
       _opIntentoEncolada = false;
+      await LocalDb.instance.borrarIntentoInscripcion();
       if (!mounted) return;
       // 1.35 (UI-02): la inscripción guardada se siente.
       Tacto.confirmacion();

@@ -2462,6 +2462,13 @@ class _EditarSuplementoScreenState
   final _servicios = TextEditingController();
   String? _pesoUnidad;
 
+  /// P-GES-06 (1.48, B04-P13): el uuid de la op de CREACIÓN
+  /// se genera UNA vez por intento y se reutiliza entre
+  /// reintentos del guardado: si el primer intento encoló la
+  /// op pero falló un paso posterior (la foto), reintentar
+  /// con un uuid nuevo creaba un SEGUNDO suplemento.
+  String? _crearUuidIntento;
+
   // Presentación tal como venía al abrir la ficha (para mandar las
   // claves al servidor SOLO si cambió; ver _guardar).
   double? _presPesoIni;
@@ -2708,8 +2715,10 @@ class _EditarSuplementoScreenState
     // ya oculta el botón; esto frena un cambio de sesión a mitad).
     if (!AuthService().isOwner) return;
     final nombre = _nombre.text.trim();
-    final precio = double.tryParse(
-        _precio.text.trim().replaceAll(',', '.'));
+    // P-GES-06 (B04-P13): parseo con MILES de la casa —
+    // «3.000» son tres mil, no tres (el tryParse decimal
+    // guardaba 3 CUP por un suplemento de 3.000).
+    final precio = parseMonedaMiles(_precio.text);
     // El stock se lee de su parseo ESTRICTO de abajo
     // (stockParse): el blando con «?? 0» traducía en
     // silencio un texto no numérico a stock 0.
@@ -2828,10 +2837,12 @@ class _EditarSuplementoScreenState
       // es negativo) es un ERROR y no se guarda — jamás se
       // traduce en silencio a «sin costo», porque al editar eso
       // significaba perder el costo bueno sin darse cuenta.
-      final costoTxt = _costo.text.trim().replaceAll(',', '.');
+      final costoTxt = _costo.text.trim();
       double? costo;
       if (costoTxt.isNotEmpty) {
-        costo = double.tryParse(costoTxt);
+        // P-GES-06 (B04-P13): el costo parsea con la misma
+        // regla de miles que el precio.
+        costo = parseMonedaMiles(costoTxt);
         if (costo == null || !costo.isFinite || costo < 0) {
           await DialogoApp.confirmar(context,
               titulo: 'Revisa el costo',
@@ -2916,7 +2927,10 @@ class _EditarSuplementoScreenState
       };
       // v1.2.1 fix auditoría Gemini: el uuid de creación se genera aquí
       // para ligar la foto pendiente a la op (así no se pierde offline).
-      final crearOpUuid = const Uuid().v4();
+      // P-GES-06 (B04-P13): el uuid es DEL INTENTO — se
+      // reutiliza si el guardado se reintenta (queueOp es
+      // idempotente por uuid: la op no se duplica).
+      final crearOpUuid = _crearUuidIntento ??= const Uuid().v4();
       if (_editando) {
         await LocalDb.instance.queueOp(
           opUuid: const Uuid().v4(),
@@ -2964,6 +2978,9 @@ class _EditarSuplementoScreenState
         }
       }
       unawaited(SyncEngine.instance.push());
+      // P-GES-06: op y foto encoladas — el intento de
+      // creación se cierra (un guardado futuro es otro alta).
+      _crearUuidIntento = null;
       // v1.4.6: si el dueño cambió la moneda de un suplemento
       // existente, aviso breve (sin bloquear): el cambio solo
       // afecta a ventas y reservas futuras; lo ya vendido o
@@ -3243,13 +3260,15 @@ class _EditarSuplementoScreenState
                   children: [
                     Expanded(
                       flex: 3,
-                      child: CampoTexto(
+                      // P-GES-06 (B04-P13): el precio va en el
+                      // CampoMoneda de la casa (formato de
+                      // tecleo y sufijo de moneda), no en un
+                      // CampoTexto genérico.
+                      child: CampoMoneda(
                           controller: _precio,
                           focusNode: _focoPrecio,
-                          etiqueta: 'Precio oficial ($_moneda)',
-                          teclado:
-                              const TextInputType.numberWithOptions(
-                                  decimal: true)),
+                          etiqueta: 'Precio oficial',
+                          moneda: _moneda),
                     ),
                     const SizedBox(width: AppEspacio.md),
                     // v1.4.6: selector de moneda del precio oficial.
@@ -3271,13 +3290,12 @@ class _EditarSuplementoScreenState
                 // v1.3.7 (Fase B §6.2): costo (solo dueño, sensible).
                 if (AuthService().isOwner) ...[
                   const SizedBox(height: AppEspacio.sm),
-                  CampoTexto(
+                  // P-GES-06 (B04-P13): también CampoMoneda.
+                  CampoMoneda(
                       controller: _costo,
                       focusNode: _focoCosto,
-                      etiqueta: 'Costo por unidad (USD)',
-                      teclado:
-                          const TextInputType.numberWithOptions(
-                              decimal: true)),
+                      etiqueta: 'Costo por unidad',
+                      moneda: 'USD'),
                 ],
               ],
             ),

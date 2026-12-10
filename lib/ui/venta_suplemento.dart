@@ -585,6 +585,12 @@ class _VentaSuplementoScreenState
     // v1.3.1 (Argón regresión 1): activar _guardando solo aquí, después de
     // validaciones y confirmación. El finally lo restaura siempre.
     setState(() => _guardando = true);
+    // P-GES-06 (1.48, B05-P2): el REGISTRO y el comprobante
+    // son pasos separados — si armar/enseñar el comprobante
+    // falla DESPUÉS de registrar, la venta ya existe y jamás
+    // se anuncia «No se registró la venta» (ese aviso falso
+    // invitaba a vender dos veces).
+    var registrada = false;
     try {
       // v1.3.4 (B1-Unificación): ÚNICO camino de venta — transacción
       // atómica (descuento de stock en el JSON + op en ops_queue).
@@ -616,18 +622,7 @@ class _VentaSuplementoScreenState
             ? null
             : _metodoPago,
       );
-      // v1.3.1 (Argón): pop solo si el registro tuvo éxito.
-      // v1.3.7: antes de cerrar, muestra el comprobante con opción
-      // de enviarlo por WhatsApp (pedido de Jc).
-      if (mounted) {
-        await _mostrarComprobante(
-          nombreComprador: nombreComprador,
-          total: total,
-          conPromo: conPromo,
-          precio: precio,
-        );
-        if (mounted) Navigator.pop(context, true);
-      }
+      registrada = true;
     } catch (e) {
       // v1.3.1: si falla el registro, avisar y NO cerrar (evita duplicado).
       // SL-6 (G05-1): a pantalla va SOLO el mensaje amable de
@@ -645,6 +640,24 @@ class _VentaSuplementoScreenState
       // v1.3.1 (Argón regresión 1): restaura _guardando siempre.
       if (mounted) setState(() => _guardando = false);
     }
+    if (!registrada || !mounted) return;
+    // v1.3.1 (Argón): pop solo si el registro tuvo éxito.
+    // v1.3.7: antes de cerrar, muestra el comprobante con opción
+    // de enviarlo por WhatsApp (pedido de Jc).
+    // P-GES-06: el comprobante va en su PROPIO try — su fallo
+    // se registra en bitácora y la pantalla cierra igual con
+    // la venta hecha; nunca se disfraza de fallo de registro.
+    try {
+      await _mostrarComprobante(
+        nombreComprador: nombreComprador,
+        total: total,
+        conPromo: conPromo,
+        precio: precio,
+      );
+    } catch (e) {
+      AppLog.error('venta_suplemento', 'comprobante_fallo', d: '$e');
+    }
+    if (mounted) Navigator.pop(context, true);
   }
 
   /// v1.8.1: arma el comprobante de la venta — lo usan la VISTA
