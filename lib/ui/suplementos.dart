@@ -957,7 +957,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
   Widget _cabeceraMini() {
     final categoria = _filtroCategoria == null
         ? 'Todas'
-        : (_nombreCategoria(_filtroCategoria) ?? 'Categoría');
+        : _nombreCategoria(_filtroCategoria);
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppEspacio.md,
           AppEspacio.sm, AppEspacio.md, AppEspacio.sm),
