@@ -149,6 +149,14 @@ Future<ResultadoHojaArqueo?> mostrarHojaLiquidarArqueo(
     context: context,
     isScrollControlled: true,
     showDragHandle: false,
+    // DIN-A-07 (1.48): el arrastre de descarte llama a
+    // Navigator.pop SIN pasar por PopScope, así que no se
+    // puede bloquear solo «mientras registra» desde
+    // dentro: el arrastre queda desactivado siempre y la
+    // hoja se descarta por barrera, atrás o la X — las
+    // tres vías SÍ pasan por maybePop y el PopScope de la
+    // hoja las bloquea durante el registro.
+    enableDrag: false,
     builder: (_) => HojaLiquidarArqueo(
       telegramId: telegramId,
       nombre: nombre,
@@ -600,7 +608,20 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
             : contado >= 0 &&
                 _esperado > 0 &&
                 contado - _esperado <= 0.01);
-    return HojaAccion(
+    // DIN-A-07 (1.48, origen DIN-8-03): con un registro en
+    // curso la hoja NO se descarta — barrera, atrás y la X
+    // pasan por maybePop y este PopScope los bloquea; el
+    // arrastre ya nace desactivado en mostrarHojaLiquidar
+    // Arqueo. Sin esto, descartar la hoja durante el
+    // registro perdía el resultado de una operación YA
+    // creada (el llamador recibía null = «cerró sin
+    // liquidar») y, en modo C1 — sin guarda de cola en el
+    // motor — la misma recogida podía registrarse dos
+    // veces. Al completar, el propio flujo hace pop con el
+    // resultado: se entrega aunque el gesto llegara antes.
+    return PopScope(
+      canPop: !_liquidando,
+      child: HojaAccion(
       titulo: 'Liquidar Arqueo · ${widget.nombre}',
       icono: Icons.account_balance_wallet_rounded,
       cuerpo: _cargando
@@ -896,6 +917,7 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
               onConfirmar: () =>
                   esC1 ? _registrarEntregaC1() : _liquidar(),
             ),
+      ),
     );
   }
 }
