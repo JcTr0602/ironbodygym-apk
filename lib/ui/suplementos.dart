@@ -159,8 +159,9 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
         mensaje = 'Sin conexión, mostrando datos locales';
         esError = true;
       } else if (r.parcial) {
-        mensaje = 'Bajada parcial: ${r.fallidas} filas no '
-            'bajaron; mostrando lo que hay';
+        // F2B-24: sin jerga — qué pasó, en lenguaje claro.
+        mensaje = 'Actualización incompleta: ${r.fallidas} '
+            'datos no llegaron; mostrando lo que hay';
         esError = true;
       } else if (r.bajados == 0) {
         mensaje = 'Suplementos al día, sin cambios';

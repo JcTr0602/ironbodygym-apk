@@ -690,8 +690,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         mensaje = 'Sin conexión, mostrando datos locales';
         esError = true;
       } else if (r.parcial) {
-        mensaje = 'Bajada parcial: ${r.fallidas} filas no '
-            'bajaron; mostrando lo que hay';
+        // F2B-24: sin jerga — qué pasó, en lenguaje claro.
+        mensaje = 'Actualización incompleta: ${r.fallidas} '
+            'datos no llegaron; mostrando lo que hay';
         esError = true;
       } else if (r.bajados == 0) {
         mensaje = 'Servicios al día, sin cambios';
@@ -730,17 +731,32 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final actual = _pomoActual;
     if (actual != null) return actual;
     var confirmado = false;
+    // F2B-24 (037-09): la causa REAL del fallo de sync, desde
+    // el motivo del resultado — no un «Conéctate» genérico
+    // cuando la causa es la sesión o un ciclo en curso.
+    String? motivoSync;
     try {
       // P-7: con datos frescos el espejo local YA es la
       // comprobación (regla de Jc); si están viejos manda
       // el alcance, y una bajada parcial NO confirma.
       final r = await refrescoScopeIron('servicios');
       confirmado = r == null || (r.corrio && !r.error && !r.parcial);
+      if (r != null && !confirmado) {
+        motivoSync = r.motivo == SyncMotivoNoCorrio.sinSesion
+            ? 'no hay sesión iniciada'
+            : r.motivo == SyncMotivoNoCorrio.enCurso
+                ? 'ya hay una sincronización en curso'
+                : r.error
+                    ? 'no hay conexión'
+                    : 'la bajada llegó incompleta';
+      }
     } catch (_) {}
     if (!confirmado) {
       _aviso(
           'No aparece un pomo activo y no pude sincronizar '
-          'para comprobarlo. Conéctate y vuelve a intentarlo.',
+          'para comprobarlo'
+          '${motivoSync != null ? ' ($motivoSync)' : ''}. '
+          'Vuelve a intentarlo.',
           error: true);
       return null;
     }

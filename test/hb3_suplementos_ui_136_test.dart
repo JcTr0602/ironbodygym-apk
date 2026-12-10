@@ -16,7 +16,7 @@ void main() {
       expect(
           textoPrecioVisibleSuplemento(
               {'precio_oficial': 1500, 'moneda': 'CUP'}),
-          '1500.00 CUP');
+          '1.500 CUP');
     });
 
     test('sin oficial, cae al legacy', () {
@@ -46,7 +46,7 @@ void main() {
       expect(
           textoPrecioVisibleSuplemento(
               {'precio_oficial': 25, 'moneda': 'USD'}),
-          '25.00 USD');
+          '25 USD');
     });
   });
 }

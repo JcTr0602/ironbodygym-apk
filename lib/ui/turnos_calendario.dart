@@ -191,7 +191,7 @@ class _CalendarioTurnosScreenState extends State<CalendarioTurnosScreen> {
       await LocalDb.instance.setAjustes(aj);
       _excepciones = podadas;
       if (mounted) {
-        mostrarSnack(context, 'Excepciones guardadas (se sincronizarán)', significado: SignificadoChip.exito);
+        mostrarSnack(context, 'Excepciones guardadas', significado: SignificadoChip.exito);
       }
     } catch (e) {
       // G-A-33: el guardado falló → la edición NO quedó

@@ -2877,7 +2877,7 @@ class _NominaScreenState extends State<NominaScreen> {
         return;
       }
       if (mounted) {
-        mostrarSnack(context, 'Adelanto registrado (se sincronizará)', significado: SignificadoChip.exito);
+        mostrarSnack(context, 'Adelanto registrado', significado: SignificadoChip.exito);
         _cargar();
       }
     } finally {

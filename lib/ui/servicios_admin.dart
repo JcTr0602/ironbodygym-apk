@@ -388,7 +388,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         costoBote: costo,
       );
       _aviso('Bote abierto: sus dosis van al pomo principal '
-          '(se sincronizará)');
+          '');
       await _cargar();
     } catch (e) {
       _aviso(_limpio(e), error: true);
@@ -443,7 +443,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         pomoDestinoId: (pomo['id'] as num).toInt(),
         dosis: dosis,
       );
-      _aviso('Pomo rellenado (se sincronizará)');
+      _aviso('Pomo rellenado');
       await _cargar();
       return true;
     } catch (e) {

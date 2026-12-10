@@ -440,7 +440,7 @@ class _ServiciosPreciosScreenState
       }
       _guardadoEn[stem] = _horaHabana();
     });
-    _aviso('Precios guardados (se sincronizarán)');
+    _aviso('Precios guardados');
   }
 
   /// 1.30 D5 (UI130-17): la comisión es su propio grupo, con
@@ -513,7 +513,7 @@ class _ServiciosPreciosScreenState
       _erroresCampo.remove('comision');
       _guardadoEn['comision'] = _horaHabana();
     });
-    _aviso('Precios guardados (se sincronizarán)');
+    _aviso('Precios guardados');
   }
 
   /// El final común de todo guardado de ajustes de esta

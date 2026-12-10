@@ -830,7 +830,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
             significado: SignificadoChip.alerta);
       } else if (r.parcial) {
         mostrarSnack(context,
-            'Bajada parcial: ${r.fallidas} filas no bajaron; mostrando lo que hay',
+            'Actualización incompleta: ${r.fallidas} datos no llegaron; mostrando lo que hay',
             significado: SignificadoChip.alerta);
       } else if (r.bajados == 0) {
         mostrarSnack(context, 'Reservas al día, sin cambios',
@@ -1024,7 +1024,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
       if (ok && mounted) {
         await _encolar('confirmar_reserva', {'reserva_id': r.id},
             'Confirmación de la reserva de ${r.clienteNombre} '
-            '(${r.cantidad} × ${r.suplementoNombre}) encolada',
+            '(${r.cantidad} × ${r.suplementoNombre}) guardada',
             accionYaMarcada: true);
       }
     } finally {
@@ -1087,7 +1087,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
       if (ok && mounted) {
         await _encolar('cancelar_reserva', {'reserva_id': r.id},
             'Cancelación de la reserva de ${r.clienteNombre} '
-            '(${r.cantidad} × ${r.suplementoNombre}) encolada',
+            '(${r.cantidad} × ${r.suplementoNombre}) guardada',
             accionYaMarcada: true);
       }
     } finally {
@@ -1451,7 +1451,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                           child: Text(
                             // P-GES-56: frescura con desenlace
                             // y DÍA, no solo la hora.
-                            '${_bajadaTipo == 'parcial' ? 'Bajada parcial' : 'Actualizado'} '
+                            '${_bajadaTipo == 'parcial' ? 'Actualización incompleta' : 'Actualizado'} '
                             'el ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())} a las '
                             '${_ultimaSync!.hour.toString().padLeft(2, '0')}:'
                             '${_ultimaSync!.minute.toString().padLeft(2, '0')}',
@@ -2106,7 +2106,7 @@ class TarjetaReserva extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.only(top: AppEspacio.sm),
                 child: ChipEstado.semantico(
-                  texto: 'Acción encolada — sincronizando',
+                  texto: 'Acción guardada — sincronizando',
                   significado: SignificadoChip.info,
                   icono: Icons.hourglass_top_rounded,
                 ),

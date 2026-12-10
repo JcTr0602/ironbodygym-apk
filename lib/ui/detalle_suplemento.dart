@@ -1194,7 +1194,7 @@ class _DetalleSuplementoScreenState
         await ventaRapidaSuplemento(context, suplemento, tasaUsd);
     if (!context.mounted) return;
     if (ok) {
-      mostrarSnack(context, 'Venta registrada (se sincronizará)', significado: SignificadoChip.exito);
+      mostrarSnack(context, 'Venta registrada', significado: SignificadoChip.exito);
       Navigator.pop(context, true);
     }
   }

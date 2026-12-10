@@ -296,9 +296,9 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
       mostrarSnack(
           context,
           espejoFallo
-              ? 'Horario guardado (se sincronizará); la copia de '
+              ? 'Horario guardado; la copia de '
                   'este teléfono se actualizará al sincronizar'
-              : 'Horario de turnos guardado (se sincronizará)',
+              : 'Horario de turnos guardado',
           significado: SignificadoChip.exito);
       Navigator.of(context).pop();
     }
