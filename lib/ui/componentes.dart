@@ -1835,6 +1835,16 @@ class FormateadorMoneda extends TextInputFormatter {
       if (resto.contains(RegExp(r'[.,]'))) return oldValue;
       if (resto.length > 2) return oldValue;
     }
+    // P-GES-91: la COMA se normaliza a punto EN el
+    // controlador — el texto que el campo guarda y enseña
+    // es siempre el canónico con punto (antes la coma
+    // quedaba en el controlador y cada lector tenía que
+    // acordarse de convertirla; quien no lo hacía parseaba
+    // otro importe). La sustitución es 1:1 en longitud:
+    // la selección no se mueve.
+    if (texto.contains(',')) {
+      return newValue.copyWith(text: texto.replaceAll(',', '.'));
+    }
     return newValue;
   }
 }
@@ -2085,7 +2095,15 @@ class CampoCantidad extends StatelessWidget {
     return TextFormField(
       controller: controller,
       keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        // P-GES-91: las cotas mandan TAMBIÉN al teclear —
+        // un valor por encima de [maximo] no entra (antes
+        // solo los botones −/+ acotaban y el teclado podía
+        // dejar una cantidad imposible que el lector
+        // descubría tarde).
+        if (maximo != null) _FormateadorCotaCantidad(maximo!),
+      ],
       onChanged: onChanged,
       style: AppTexto.cuerpo,
       decoration: _decoracionCampo(context,
@@ -2111,6 +2129,24 @@ class CampoCantidad extends StatelessWidget {
               ),
       ),
     );
+  }
+}
+
+/// P-GES-91: cota superior de [CampoCantidad] al TECLEAR —
+/// rechaza la edición que dejaría un entero mayor que el
+/// máximo (la edición vacía o no numérica no es su asunto:
+/// ya la filtra digitsOnly).
+class _FormateadorCotaCantidad extends TextInputFormatter {
+  final int maximo;
+  const _FormateadorCotaCantidad(this.maximo);
+
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    if (newValue.text.isEmpty) return newValue;
+    final v = int.tryParse(newValue.text);
+    if (v != null && v > maximo) return oldValue;
+    return newValue;
   }
 }
 
@@ -2480,8 +2516,10 @@ class _CampoSelectorCerradoState
 /// el campo sustituido —; [opciones] son pares valor/etiqueta
 /// (la etiqueta nunca es el id); [alCambiar] en null = campo
 /// deshabilitado, como en el SDK. Un [valor] no nulo fuera de
-/// [opciones] se señala con una aserción en debug y en release
-/// se enseña la primera opción: nunca revienta (el SDK sí).
+/// [opciones] es un estado EXPLÍCITO (P-GES-91): el campo no
+/// enseña ninguna opción como elegida y lo dice bajo el
+/// campo — nunca la primera opción fingida (el SDK revienta;
+/// aquí tampoco se afirma lo que no es).
 /// Un [valor] null con tipo nullable es «sin selección» y
 /// enseña la [pista], como hoy.
 class SelectorIron<T> extends StatelessWidget {
@@ -2522,6 +2560,13 @@ class SelectorIron<T> extends StatelessWidget {
     return null;
   }
 
+  /// P-GES-91: el valor NO está entre las opciones — un
+  /// estado EXPLÍCITO, nunca «la primera opción como si
+  /// estuviera elegida» (antes el release enseñaba la
+  /// primera opción y el campo afirmaba una elección que
+  /// nadie hizo).
+  bool get _fueraDeLista => valor != null && _seleccionada == null;
+
   String? get _textoSeleccion {
     // Sin selección CON pista: manda la pista (así enseñaban
     // su «Todos…» los filtros del SDK con hint: el hint gana
@@ -2530,10 +2575,10 @@ class SelectorIron<T> extends StatelessWidget {
     if (valor == null && pista != null) return null;
     final sel = _seleccionada;
     if (sel != null) return sel.etiqueta;
-    if (valor == null) return null; // sin selección: manda la pista
-    assert(false,
-        'SelectorIron: el valor ($valor) no está entre las opciones');
-    return opciones.isEmpty ? null : opciones.first.etiqueta;
+    // Sin selección o fuera de lista: sin texto de selección
+    // (manda la pista y, si está fuera de lista, el error
+    // explícito de abajo). Nunca la primera opción.
+    return null;
   }
 
   @override
@@ -2549,7 +2594,11 @@ class SelectorIron<T> extends StatelessWidget {
       textoSeleccion: texto,
       iconoSeleccion: texto == null ? null : sel?.icono,
       colorIconoSeleccion: texto == null ? null : sel?.colorIcono,
-      errorText: errorText,
+      // P-GES-91: fuera de lista se DICE bajo el campo.
+      errorText: errorText ??
+          (_fueraDeLista
+              ? 'El valor guardado ya no está entre las opciones'
+              : null),
       habilitado: alCambiar != null,
       alTocar: alCambiar == null
           ? null
@@ -2573,8 +2622,8 @@ class SelectorIron<T> extends StatelessWidget {
 /// pueden perderlo: diseño DIS-05 §2.2). Comparte campo
 /// cerrado y panel con [SelectorIron], y la misma semántica
 /// de valor: [valorInicial] explícito, null = sin selección,
-/// fuera de la lista = aserción en debug y primera opción en
-/// release, nunca un crash.
+/// fuera de la lista = estado explícito con error bajo el
+/// campo (P-GES-91), nunca una opción fingida ni un crash.
 class SelectorIronForm<T> extends FormField<T> {
   /// El valor que manda el padre en ESTA construcción. Se
   /// guarda como campo (además de pasar a `initialValue`)
@@ -2611,11 +2660,11 @@ class SelectorIronForm<T> extends FormField<T> {
               }
             }
             String? texto = seleccionada?.etiqueta;
-            if (texto == null && valorActual != null) {
-              assert(false,
-                  'SelectorIronForm: el valor ($valorActual) no está entre las opciones');
-              texto = opciones.isEmpty ? null : opciones.first.etiqueta;
-            }
+            // P-GES-91: valor fuera de la lista = estado
+            // explícito (sin texto de selección + error bajo
+            // el campo), nunca la primera opción fingida.
+            final fueraDeLista =
+                valorActual != null && seleccionada == null;
             // Sin selección CON pista: manda la pista, como
             // en el sabor simple (la opción de valor null
             // sigue en el panel).
@@ -2630,7 +2679,10 @@ class SelectorIronForm<T> extends FormField<T> {
               iconoSeleccion: texto == null ? null : seleccionada?.icono,
               colorIconoSeleccion:
                   texto == null ? null : seleccionada?.colorIcono,
-              errorText: estado.errorText,
+              errorText: estado.errorText ??
+                  (fueraDeLista
+                      ? 'El valor guardado ya no está entre las opciones'
+                      : null),
               habilitado: activo,
               alTocar: !activo
                   ? null
@@ -2787,6 +2839,21 @@ class FormularioIron extends StatelessWidget {
                         crossAxisAlignment:
                             CrossAxisAlignment.stretch,
                         children: [
+                          // P-GES-91: los errores van CONTADOS
+                          // antes de la lista — el usuario sabe
+                          // cuántos quedan por corregir sin
+                          // contar líneas, y el primero de la
+                          // lista es el primero por corregir.
+                          Text(
+                            errores.length == 1
+                                ? 'Hay 1 error por corregir:'
+                                : 'Hay ${errores.length} errores por corregir:',
+                            style: AppTexto.etiqueta.copyWith(
+                                color:
+                                    AppColores.errorTexto(context),
+                                fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: AppEspacio.xs),
                           for (final e in errores) ...[
                             ErrorInline(e),
                             const SizedBox(
@@ -4756,19 +4823,30 @@ bool avisoEsCritico(SignificadoChip significado,
 /// Decisión pura de la política de prioridades (Argón B6 §1),
 /// testeable sin temporizadores: ¿se descarta el aviso
 /// entrante? Solo se descarta un P1 AUTOMÁTICO cuando una P2
-/// lleva menos de [kProteccionAvisoCritico] en pantalla. Una
+/// lleva menos que su ventana de protección en pantalla. Una
 /// acción directa del usuario pisa siempre, y un P2 entrante
 /// también (reemplaza a lo que haya).
+///
+/// P-GES-91 (B05-P4): si la barra activa lleva ACCIÓN (p.
+/// ej. «Deshacer»), su ventana de protección es TODA su
+/// ventana anunciada ([ventanaActiva]), no los 3 s fijos:
+/// un aviso automático no puede pisarla a los 4 s cuando al
+/// usuario le quedan 4 s de Deshacer en pantalla.
 bool avisoEntranteSeDescarta({
   required bool activaEsCritica,
   required Duration antiguedadActiva,
   required bool entranteEsCritica,
   required OrigenAviso origenEntrante,
+  bool activaConAccion = false,
+  Duration? ventanaActiva,
 }) {
   if (origenEntrante == OrigenAviso.usuario) return false;
   if (entranteEsCritica) return false;
   if (!activaEsCritica) return false;
-  return antiguedadActiva < kProteccionAvisoCritico;
+  final ventana = activaConAccion
+      ? (ventanaActiva ?? kProteccionAvisoCritico)
+      : kProteccionAvisoCritico;
+  return antiguedadActiva < ventana;
 }
 
 /// Barra viva según el helper, para la política de
@@ -4780,10 +4858,17 @@ class _AvisoActivo {
   final ScaffoldMessengerState dueno;
   final bool critica;
   final DateTime desde;
+
+  /// P-GES-91: la barra lleva acción y su ventana anunciada
+  /// completa — la protección dura lo que la barra promete.
+  final bool conAccion;
+  final Duration ventana;
   const _AvisoActivo({
     required this.dueno,
     required this.critica,
     required this.desde,
+    this.conAccion = false,
+    this.ventana = kProteccionAvisoCritico,
   });
 }
 
@@ -5015,6 +5100,10 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
         antiguedadActiva: _relojAvisos().difference(activo.desde),
         entranteEsCritica: critica,
         origenEntrante: origen,
+        // P-GES-91: la barra con acción se protege durante
+        // TODA su ventana anunciada.
+        activaConAccion: activo.conAccion,
+        ventanaActiva: activo.ventana,
       )) {
     return null;
   }
@@ -5026,7 +5115,12 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   // encola jamás (Argón B6 §1).
   messenger.clearSnackBars();
   final registro = _AvisoActivo(
-      dueno: messenger, critica: critica, desde: _relojAvisos());
+    dueno: messenger,
+    critica: critica,
+    desde: _relojAvisos(),
+    conAccion: conAccion,
+    ventana: duracion ?? duracionAviso(significado),
+  );
   _avisosActivos[messenger] = registro;
   final ctrl = messenger.showSnackBar(
     SnackBar(
@@ -5161,6 +5255,15 @@ String? textoCanonicoErrorClasificado(ClaseError clase) =>
 /// por accidente. [alAccion] ejecuta la acción de la clase
 /// (Reintentar en C1, Verificar en C3, Ver cola en C5); si es
 /// null, o la clase no admite acción, la barra va sin botón.
+///
+/// P-GES-91 (B05-P4): el TEXTO también sale de la clase
+/// cuando la clase tiene texto canónico — el [mensaje] del
+/// llamador solo manda en las clases sin canónico (C2/C4/C5,
+/// donde la causa exacta es del contexto). Antes cada
+/// llamador redactaba el suyo y el mismo C1 salía con tres
+/// frases distintas según la pantalla. Y si la clase EXIGE
+/// acción y el llamador no la pasa, la degradación queda
+/// registrada en debug (assert), no en silencio.
 void mostrarErrorClasificado(
   BuildContext context,
   ClaseError clase,
@@ -5170,9 +5273,16 @@ void mostrarErrorClasificado(
   ScaffoldMessengerState? messengerState,
 }) {
   final cfg = configErrorClasificado(clase);
+  assert(
+    cfg.etiquetaAccion == null || alAccion != null,
+    'mostrarErrorClasificado: la clase $clase exige su acción '
+    '«${cfg.etiquetaAccion}» y el llamador no la pasó — la barra '
+    'sale degradada, sin botón.',
+  );
+  final texto = textoCanonicoErrorClasificado(clase) ?? mensaje;
   mostrarSnack(
     context,
-    mensaje,
+    texto,
     significado: cfg.significado,
     duracion: cfg.duracion,
     accion: cfg.etiquetaAccion,
