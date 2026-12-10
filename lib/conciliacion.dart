@@ -192,6 +192,12 @@ class ConciliacionService {
       throw ArgumentError('Destino de conciliación no válido: '
           '$estado.');
     }
+    // F1D-19: el servidor exige nota para problema/rechazada.
+    if ((estado == 'problema' || estado == 'rechazada') &&
+        (nota == null || nota.trim().isEmpty)) {
+      throw ArgumentError(
+          'Para marcar «$estado» hay que escribir la nota.');
+    }
     if (estadoEsperado == 'comprobada') {
       throw StateError(
           'Ese pago ya está comprobado: no se puede volver '
