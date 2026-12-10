@@ -44,7 +44,8 @@ String etiquetaMonto(String clave) {
   for (final (c, e) in clavesMontoConfig) {
     if (c == clave) return e;
   }
-  return clave;
+  // F2E-17: nunca la clave cruda en snake_case al dueño.
+  return 'Monto sin nombre en la lista';
 }
 
 /// Claves de ajustes que son datos BANCARIOS (texto validado).

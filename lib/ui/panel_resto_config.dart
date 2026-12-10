@@ -27,6 +27,7 @@ import '../bloque2_resto.dart';
 import '../version_app.dart';
 import '../copia_seguridad.dart';
 import '../localdb.dart';
+import '../negocio.dart';
 import '../nomina_calc.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
@@ -277,7 +278,7 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
       return Scaffold(
           appBar: appBarIron(context, 'Ajustes del gym'),
           body: const Center(
-              child: Text('Solo el dueño cambia ajustes.')));
+              child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
     // 1.26 (BAJA): atrás con cambios sin guardar pregunta,
     // mismo patrón que T89 en Horario del Gym.
@@ -586,7 +587,7 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
       return Scaffold(
           appBar: appBarIron(context, 'Registro mensual'),
           body: const Center(
-              child: Text('Solo el dueño ve el registro mensual.')));
+              child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
     final r = _resumen;
     final md = r == null
@@ -619,21 +620,34 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
                 ),
                 const SizedBox(height: 12),
                 if (r != null) ...[
-                  Text('Mes: $_mes', style: AppTexto.titulo),
-                  const SizedBox(height: 8),
-                  Text('Efectivo: ${r.efectivo.toStringAsFixed(0)} CUP',
-                      style: AppTexto.cuerpo),
-                  Text(
-                      'Transferencia: ${r.transferencia.toStringAsFixed(0)} CUP',
-                      style: AppTexto.cuerpo),
-                  Text('Total: ${r.total.toStringAsFixed(0)} CUP',
+                  // F2E-17: el Total manda sobre la etiqueta
+                  // del mes; dinero con fmtMonto de la casa;
+                  // conceptos en cero no se pintan; el
+                  // desglose va agrupado en su tarjeta.
+                  Text(_mes, style: AppTexto.secundario),
+                  const SizedBox(height: 4),
+                  Text('Total: ${fmtMonto(r.total)} CUP',
                       style: AppTexto.titulo),
                   const SizedBox(height: 8),
-                  for (final c in kConceptosC5)
-                    Text(
-                        '${c[0].toUpperCase()}${c.substring(1)}: '
-                        '${(r.porConcepto[c] ?? 0).toStringAsFixed(0)} CUP',
-                        style: AppTexto.cuerpo),
+                  Tarjeta(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            'Efectivo: ${fmtMonto(r.efectivo)} CUP',
+                            style: AppTexto.cuerpo),
+                        Text(
+                            'Transferencia: ${fmtMonto(r.transferencia)} CUP',
+                            style: AppTexto.cuerpo),
+                        for (final c in kConceptosC5)
+                          if ((r.porConcepto[c] ?? 0) > 0)
+                            Text(
+                                '${c[0].toUpperCase()}${c.substring(1)}: '
+                                '${fmtMonto(r.porConcepto[c])} CUP',
+                                style: AppTexto.cuerpo),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text('Pagaron el mes: $_pagaron',
                       style: AppTexto.cuerpo),
@@ -649,7 +663,8 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
                     onPressed: () async {
                       await Clipboard.setData(ClipboardData(text: md));
                       if (context.mounted) {
-                        mostrarSnack(context, 'Resumen copiado. Pégalo en tu archivo.');
+                        mostrarSnack(context, 'Resumen copiado. Pégalo en tu archivo.',
+                            significado: SignificadoChip.exito);
                       }
                     },
                     expandido: false,
@@ -796,6 +811,21 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  /// F2E-17: los nombres internos de tabla no salen al
+  /// dueño en snake_case: se traducen a su nombre común.
+  String _nombreTablaCopia(String clave) {
+    const nombres = {
+      'clientes': 'Clientes',
+      'pagos': 'Pagos',
+      'gastos': 'Gastos',
+      'suplementos': 'Suplementos',
+      'inventario': 'Inventario',
+      'turnos': 'Turnos',
+      'sync_ops': 'Operaciones de sincronización',
+    };
+    return nombres[clave] ?? clave.replaceAll('_', ' ');
   }
 
   bool _esVieja(String? fechaIso) {
@@ -997,7 +1027,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       return Scaffold(
           appBar: appBarIron(context, 'Copia de seguridad'),
           body: const Center(
-              child: Text('Exportar la BD es solo el dueño.')));
+              child: Padding(padding: EdgeInsets.all(AppEspacio.lg), child: Text('Solo el dueño puede ver esta pantalla.', textAlign: TextAlign.center))));
     }
     return Scaffold(
       appBar: appBarIron(context, 'Copia de seguridad'),
@@ -1107,7 +1137,9 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
                       style: AppTexto.subtitulo),
                   const SizedBox(height: 4),
                   for (final e in _ultimaVerificacion!.entries)
-                    Text('${e.key}: ${e.value} registros',
+                    Text(
+                        '${_nombreTablaCopia(e.key)}: '
+                        '${e.value} ${e.value == 1 ? 'registro' : 'registros'}',
                         style: AppTexto.cuerpo),
                 ],
               ),
@@ -1135,7 +1167,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${'${r['fecha'] ?? ''}'.length >= 10 ? '${r['fecha']}'.substring(0, 10) : '${r['fecha'] ?? ''}'} · '
+                        '${fmtFecha('${r['fecha'] ?? ''}')} · '
                         '${_tamano((r['tamano_bytes'] as num?)?.toInt() ?? 0)} · '
                         '${r['version'] ?? ''}',
                         style: AppTexto.cuerpo,
@@ -1163,7 +1195,7 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
                       ),
                       if (r['registros'] is Map)
                         Text(
-                          'Registros: ${(r['registros'] as Map).entries.map((e) => '${e.key} ${e.value}').join(' · ')}',
+                          'Registros: ${(r['registros'] as Map).entries.map((e) => '${_nombreTablaCopia('${e.key}')} ${e.value}').join(' · ')}',
                           style: AppTexto.secundario,
                         ),
                       // P-GES-89 (A-06): el resultado de
