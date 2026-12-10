@@ -9154,8 +9154,10 @@ class LocalDb {
     // apuntan a archivos ya ido).
     final archivosTrasCommit = <String>[];
     var borrarDirectorioComprobantes = false;
+    var commitOk = false;
+    int resultado;
     try {
-      return await dbReal.transaction((txn) async {
+      resultado = await dbReal.transaction((txn) async {
         final d = txn;
         var n = 0;
         // Argón 1.21 AR-C04: recoger ANTES de borrar las filas los
@@ -9382,8 +9384,25 @@ class LocalDb {
           // todos aquí, con su aviso previo.
           if (!conservarComprobantesPendientes) 'comprobantes_pago',
         ]) {
+          // F1B-04 (como el bucle B-24 de abajo, YC-9): delete y
+          // reseteo en try SEPARADOS y con asiento en app_log — antes
+          // un solo try mudo: si el delete fallaba, datos del dueño
+          // quedaban para la siguiente cuenta; si fallaba solo el
+          // reseteo, el dueño al volver veía esas tablas vacías.
           try {
             n += await d.delete(t);
+          } catch (e) {
+            try {
+              await d.insert('app_log', {
+                'ts': isoHabana(ahoraHabana()),
+                'modulo': 'sesion',
+                'evento': 'purga_borrado_fallo',
+                'detalle': 'tabla=$t $e',
+                'nivel': 'error',
+              });
+            } catch (_) {}
+          }
+          try {
             // 1.23 AT-05 (auditoría total de Argón): la purga
             // dejaba vivas las marcas de la tabla. Tres correcciones:
             // (1) wm_<t> se pone a '0' con INSERT OR REPLACE — como
@@ -9400,7 +9419,17 @@ class LocalDb {
             await d.delete('meta',
                 where: 'k IN (?, ?)',
                 whereArgs: ['wm_${t}_sin_permiso', 'wm_${t}_ausente']);
-          } catch (_) {}
+          } catch (e) {
+            try {
+              await d.insert('app_log', {
+                'ts': isoHabana(ahoraHabana()),
+                'modulo': 'sesion',
+                'evento': 'purga_reseteo_fallo',
+                'detalle': 'tabla=$t $e',
+                'nivel': 'error',
+              });
+            } catch (_) {}
+          }
         }
         // Auditoría Definitiva (B-24): las tablas SOLO-DUEÑO de
         // tablasProhibidasEntrenador que la lista anterior no
@@ -9507,11 +9536,18 @@ class LocalDb {
         // se purgan desde AuthService.signOut.
         return n;
       });
+      commitOk = true;
     } finally {
-      // Archivos físicos fuera de la transacción ya
-      // comiteada (fotos de privadas purgadas y
-      // comprobantes 'subido'; en la manual, el directorio
-      // entero de comprobantes).
+      try {
+        await setMeta('purga_en_curso', '');
+      } catch (_) {}
+    }
+    // F1B-04: los archivos físicos se borran SOLO tras commit
+    // confirmado. Antes vivían en el finally de la envoltura y un
+    // rollback borraba igual fotos de incidencias y el directorio de
+    // comprobantes, dejando filas vivas apuntando a archivos
+    // destruidos (evidencia de transferencias incluida).
+    if (commitOk) {
       for (final ruta in archivosTrasCommit) {
         try {
           await File(ruta).delete();
@@ -9526,10 +9562,8 @@ class LocalDb {
           }
         } catch (_) {}
       }
-      try {
-        await setMeta('purga_en_curso', '');
-      } catch (_) {}
     }
+    return resultado;
   }
 
   /// v1.2.5 (#10): incidencias relacionadas con una entidad.
