@@ -520,6 +520,14 @@ bool fotoSyncSustantivamenteIgual(SyncStatus a, SyncStatus b) {
       a.fueraColaSinLeer == b.fueraColaSinLeer &&
       a.hayNovedades == b.hayNovedades &&
       a.enLinea == b.enLinea &&
+      // 1.48 (F1C-02): campos que _construirFoto rellena y las
+      // superficies pintan (frescura de bajada, código ámbar/rojo
+      // del aviso y su hora): sin compararlos, la foto nueva se
+      // asignaba a _current pero nunca se publicaba al stream.
+      a.ultimaBajada == b.ultimaBajada &&
+      a.avisoSyncCodigo == b.avisoSyncCodigo &&
+      a.avisoSyncTs == b.avisoSyncTs &&
+      a.ultimoResumenHora == b.ultimoResumenHora &&
       a.ultimoResumen == b.ultimoResumen &&
       a.avisoSyncCorto == b.avisoSyncCorto &&
       a.watermarkMinimo == b.watermarkMinimo &&
@@ -2604,6 +2612,10 @@ class SyncEngine {
         // 1.33: la emisión ligera tampoco recalcula el
         // aviso del error persistido: lo hereda tal cual.
         avisoSyncCorto: _current.avisoSyncCorto,
+        // 1.48 (F1C-02): la ligera también hereda el CÓDIGO del
+        // aviso (antes quedaba en null y borraba la distinción
+        // ámbar/rojo que la foto completa acababa de publicar).
+        avisoSyncCodigo: _current.avisoSyncCodigo,
         avisoSyncTs: _current.avisoSyncTs);
     _emitAplicada = seqEmision;
     _status.add(_current);

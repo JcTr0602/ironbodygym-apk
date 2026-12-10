@@ -299,7 +299,8 @@ void main() {
       expect(r.ok, isTrue);
     });
 
-    test('UUIDs inválidos → sin conflicto', () {
+    test('UUIDs inválidos → ok:false (F1C-01: sin evidencia no se sella)',
+        () {
       final r = analizarConflictoTurno({
         'ok': true,
         'resultado': {
@@ -309,12 +310,20 @@ void main() {
         }
       });
       expect(r.local, isNull);
-      expect(r.ok, isTrue);
+      expect(r.ok, isFalse);
     });
 
-    test('resultado no-Map → lectura válida sin conflicto', () {
+    test('conflicto sin ids → ok:false (F1C-01)', () {
+      final r = analizarConflictoTurno({
+        'ok': true,
+        'resultado': {'conflicto': true}
+      });
+      expect(r, (ok: false, local: null, canonico: null));
+    });
+
+    test('resultado no-Map → ok:false (F1C-01)', () {
       final r = analizarConflictoTurno(null);
-      expect(r, (ok: true, local: null, canonico: null));
+      expect(r, (ok: false, local: null, canonico: null));
     });
   });
 
