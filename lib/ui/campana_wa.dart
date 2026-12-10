@@ -100,6 +100,14 @@ Map<String, int> conteoAudienciaCampana({
   };
 }
 
+/// F3B-42: la etiqueta legible de cada audiencia de la
+/// campaña (las mismas palabras de los chips del paso 1).
+String etiquetaAudienciaCampana(String audiencia) => switch (audiencia) {
+      'sin_acceso' => 'Sin acceso',
+      'activos' => 'Activos con app',
+      _ => 'Con acceso sin activar',
+    };
+
 class CampanaWaScreen extends StatefulWidget {
   const CampanaWaScreen({super.key});
 
@@ -144,6 +152,11 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
       '\n\n$lineaMensajeAutomatico';
 
   String _fase = 'setup'; // setup | run | fin
+  // F3B-42: paso del asistente de preparación
+  // (0 Audiencia · 1 Mensaje · 2 Revisión). El borrador
+  // (audiencia, plantilla y texto) vive en el estado de la
+  // pantalla: cambiar de paso nunca lo pierde.
+  int _pasoAsistente = 0;
   String _audiencia = 'sin_activar';
   List<Map<String, dynamic>> _plantillas = [];
   String _plantillaSel = ''; // nombre de plantilla o '' = texto libre
@@ -926,9 +939,15 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
 
   Widget _vistaSetup() {
     final esDueno = AuthService().isOwner;
-    return ListView(
-      padding: const EdgeInsets.all(AppEspacio.lg),
+    return Column(
       children: [
+        // F3B-42: cabecera fija del asistente en 3 pasos.
+        _cabeceraPasosCampana(),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(AppEspacio.lg),
+            children: [
+              if (_pasoAsistente == 0) ...[
         if (_hayTandaPrevia)
           // F2F-14 (107-15/107-31): reanudar es un BOTÓN con
           // la misma forma que «Iniciar tanda» (antes un
@@ -1089,7 +1108,8 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
             );
           }),
         ],
-        const SizedBox(height: 16),
+              ],
+              if (_pasoAsistente == 1) ...[
         Row(
           children: [
             Expanded(
@@ -1151,25 +1171,160 @@ class _CampanaWaScreenState extends State<CampanaWaScreen> {
             ),
             child: Text(_textoElegido),
           ),
+        const SizedBox(height: 16),
+        // F3B-42: el mensaje se ve como BURBUJA, tal como
+        // lo recibirá el cliente (con un nombre de ejemplo).
+        const Text('Así se verá',
+            style: AppTexto.etiqueta),
+        const SizedBox(height: 8),
+        _burbujaPreviewCampana(),
+              ],
+              if (_pasoAsistente == 2) ...[
+        // F3B-42 · Revisión: audiencia y texto, juntos,
+        // antes de iniciar (sin envío real desde aquí: la
+        // tanda sigue siendo asistida, uno a uno).
+        Text('Revisión',
+            style: AppTexto.subtitulo
+                .copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Text('Audiencia: ${etiquetaAudienciaCampana(_audiencia)}',
+            style: AppTexto.cuerpo),
+        const SizedBox(height: 12),
+        _burbujaPreviewCampana(),
         if (_errorAudiencia != null) ...[
           const SizedBox(height: 12),
           Text(_errorAudiencia!,
               style: TextStyle(color: AppColores.errorTexto(context))),
         ],
-        const SizedBox(height: 20),
-        // F2F-14 (107-21): ocupado se VE: spinner y texto
-        // de proceso (la RPC puede tardar segundos).
-        FilledButton.icon(
-          icon: _iniciando
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.playlist_play_rounded),
-          label: Text(_iniciando ? 'Iniciando…' : 'Iniciar tanda'),
-          onPressed: _iniciando ? null : _iniciarTanda,
+              ],
+            ],
+          ),
         ),
+        // F3B-42: barra inferior fija en los tres pasos
+        // (atrás / continuar-enviar), sin perder el borrador.
+        _barraPasosCampana(),
       ],
+    );
+  }
+
+  /// F3B-42: la cabecera fija «Audiencia · Mensaje ·
+  /// Revisión» con el paso en curso destacado.
+  Widget _cabeceraPasosCampana() {
+    const pasos = ['Audiencia', 'Mensaje', 'Revisión'];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, AppEspacio.sm),
+      child: Row(
+        children: [
+          for (var i = 0; i < pasos.length; i++) ...[
+            if (i > 0)
+              Expanded(
+                child: Divider(
+                  color: i <= _pasoAsistente
+                      ? AppColores.naranja
+                      : AppColores.bordeTarjeta(context)),
+              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 14,
+                  backgroundColor: i <= _pasoAsistente
+                      ? AppColores.naranja
+                      : AppColores.superficieElevada(context),
+                  child: Text('${i + 1}',
+                      style: AppTexto.minuscula.copyWith(
+                          color: i <= _pasoAsistente
+                              ? Colors.white
+                              : AppColores.textoSecundario(context),
+                          fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(height: 4),
+                Text(pasos[i],
+                    style: AppTexto.minuscula.copyWith(
+                        fontWeight: i == _pasoAsistente
+                            ? FontWeight.bold
+                            : FontWeight.normal)),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// F3B-42: la burbuja del mensaje tal como se verá en
+  /// WhatsApp, con {nombre} sustituido por un ejemplo.
+  Widget _burbujaPreviewCampana() {
+    final texto = _textoElegido.replaceAll('{nombre}', 'Ana');
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 320),
+        padding: const EdgeInsets.all(AppEspacio.md),
+        decoration: BoxDecoration(
+          color: AppColores.superficieElevada(context),
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(AppRadio.md),
+            topRight: Radius.circular(AppRadio.md),
+            bottomRight: Radius.circular(AppRadio.md),
+            bottomLeft: Radius.circular(2),
+          ),
+          border:
+              Border.all(color: AppColores.bordeTarjeta(context)),
+        ),
+        child: Text(texto, style: AppTexto.cuerpo),
+      ),
+    );
+  }
+
+  /// F3B-42: barra inferior fija atrás / continuar; en el
+  /// último paso, el botón es «Iniciar tanda» (la acción de
+  /// siempre, con su estado ocupado visible — F2F-14).
+  Widget _barraPasosCampana() {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+            AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
+        child: Row(
+          children: [
+            if (_pasoAsistente > 0)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                label: const Text('Atrás'),
+                onPressed: () =>
+                    setState(() => _pasoAsistente--),
+              ),
+            if (_pasoAsistente > 0)
+              const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: _pasoAsistente < 2
+                  ? FilledButton.icon(
+                      icon: const Icon(Icons.arrow_forward_rounded,
+                          size: 18),
+                      label: const Text('Continuar'),
+                      onPressed: () =>
+                          setState(() => _pasoAsistente++),
+                    )
+                  : FilledButton.icon(
+                      // F2F-14 (107-21): ocupado se VE.
+                      icon: _iniciando
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2))
+                          : const Icon(Icons.playlist_play_rounded),
+                      label: Text(
+                          _iniciando ? 'Iniciando…' : 'Iniciar tanda'),
+                      onPressed: _iniciando ? null : _iniciarTanda,
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
