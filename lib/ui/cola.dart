@@ -2454,20 +2454,41 @@ class _ColaScreenState extends State<ColaScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '✅ No tienes operaciones por subir.',
-              style: AppTexto.cuerpo,
+            // F2F-17 (109-05): un solo sistema de iconos
+            // (Material) en esta tarjeta — fuera la mezcla
+            // ✅📷🧾⚠️ de emojis con los iconos de la app.
+            const Row(
+              children: [
+                Icon(Icons.check_circle_rounded,
+                    size: 18, color: AppColores.exito),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'No tienes operaciones por subir.',
+                    style: AppTexto.cuerpo,
+                  ),
+                ),
+              ],
             ),
             // 1.35 (SP-04): con 0 operaciones pero fotos en
             // la cola, el resumen NO declara vacío total:
             // nombra las fotos (por foto, SP-05).
             if (_fotosPendientes + _fotosSubiendo > 0) ...[
               const SizedBox(height: 4),
-              Text(
-                // (1.36 H-B4 136-914) plural real.
-                '📷 Además, ${_fotosPendientes + _fotosSubiendo} '
-                '${(_fotosPendientes + _fotosSubiendo) == 1 ? 'foto' : 'fotos'} por subir.',
-                style: AppTexto.cuerpo,
+              Row(
+                children: [
+                  const Icon(Icons.photo_camera_rounded,
+                      size: 18, color: AppColores.info),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      // (1.36 H-B4 136-914) plural real.
+                      'Además, ${_fotosPendientes + _fotosSubiendo} '
+                      '${(_fotosPendientes + _fotosSubiendo) == 1 ? 'foto' : 'fotos'} por subir.',
+                      style: AppTexto.cuerpo,
+                    ),
+                  ),
+                ],
               ),
             ],
             // UI136-12: los comprobantes de transferencia
@@ -2477,26 +2498,44 @@ class _ColaScreenState extends State<ColaScreen> {
             // anunciaba 1 y aquí no se decía de qué.
             if (_esDueno && _compPendientes > 0) ...[
               const SizedBox(height: 4),
-              Text(
-                '🧾 Además, $_compPendientes '
-                '${_compPendientes == 1 ? 'comprobante' : 'comprobantes'} '
-                'de transferencia por subir.',
-                style: AppTexto.cuerpo,
+              Row(
+                children: [
+                  const Icon(Icons.receipt_long_rounded,
+                      size: 18, color: AppColores.info),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Además, $_compPendientes '
+                      '${_compPendientes == 1 ? 'comprobante' : 'comprobantes'} '
+                      'de transferencia por subir.',
+                      style: AppTexto.cuerpo,
+                    ),
+                  ),
+                ],
               ),
             ],
             if (_fotosError > 0) ...[
               const SizedBox(height: 4),
-              Text(
-                // 1.39 (GD-07): la referencia direccional
-                // decía «en «Fotos», aquí abajo» cuando la
-                // tarjeta de Fotos está ARRIBA de este
-                // pliegue; y desde GD-07 las fotos en error
-                // viven en «Qué falló», que también está
-                // arriba.
-                '⚠️ $_fotosError '
-                '${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} al subir — '
-                'míralas en «Qué falló», aquí arriba.',
-                style: AppTexto.cuerpo,
+              Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      size: 18, color: AppColores.error),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      // 1.39 (GD-07): la referencia direccional
+                      // decía «en «Fotos», aquí abajo» cuando la
+                      // tarjeta de Fotos está ARRIBA de este
+                      // pliegue; y desde GD-07 las fotos en error
+                      // viven en «Qué falló», que también está
+                      // arriba.
+                      '$_fotosError '
+                      '${_fotosError == 1 ? 'foto falló' : 'fotos fallaron'} al subir — '
+                      'míralas en «Qué falló», aquí arriba.',
+                      style: AppTexto.cuerpo,
+                    ),
+                  ),
+                ],
               ),
             ],
             if (errorVigente != null) ...[
@@ -2631,9 +2670,10 @@ class _ColaScreenState extends State<ColaScreen> {
           borderRadius: BorderRadius.circular(AppRadio.md),
         ),
         child: Text(
-          '⚠ La tabla «$nombre» quedó atascada al bajar: una '
+          'La tabla «$nombre» quedó atascada al bajar: una '
           'fila no se pudo verificar'
-          '${_atasco.seq != null ? ' (posición ${_atasco.seq})' : ''}'
+          // F2F-17 (109-16): la «posición N» interna no
+          // sale a la vista.
           '${_atasco.filas > 0 ? ' · ${_atasco.filas} ${_atasco.filas == 1 ? 'fila' : 'filas'} con problema' : ''}. '
           'El resto de la app sigue funcionando y esa tabla se '
           'reintenta sola en cada ciclo. Toca «Sincronizar '
@@ -3067,6 +3107,11 @@ class _ColaScreenState extends State<ColaScreen> {
           'nota': notaDescarte ?? '',
           'fecha': isoHabana(ahoraHabana()),
         });
+        // F2F-17 (109-13): el registro tiene TOPE (50): sin
+        // él crecía sin fin en el meta del teléfono.
+        while (lista.length > 50) {
+          lista.removeAt(0);
+        }
         await LocalDb.instance
             .setMeta('descartes_dinero_cola', descartesDineroAMeta(lista));
       } catch (e) {
@@ -3146,7 +3191,14 @@ class _ColaScreenState extends State<ColaScreen> {
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Volver'),
             ),
+            // F2F-17 (109-14): descartar dinero lleva la
+            // señal de peligro de la casa (fondo de error),
+            // no un botón neutro.
             ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColores.error,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () {
                 final t = ctrl.text.trim();
                 if (t.isEmpty) {
@@ -3192,8 +3244,10 @@ class _ColaScreenState extends State<ColaScreen> {
           ),
           const SizedBox(height: AppEspacio.sm),
           Text(
+            // F2F-17 (109-13): el último descarte va FECHADO.
             'Ese dinero no se aplicó. Último descarte: '
             '${ultimo['etiqueta'] ?? ''}'
+            '${(ultimo['fecha'] ?? '').toString().isNotEmpty ? ' · ${fmtFecha('${ultimo['fecha']}')}' : ''}'
             '${(ultimo['nota'] ?? '').toString().isNotEmpty ? ' — «${ultimo['nota']}»' : ''}',
             style: AppTexto.secundario,
           ),
