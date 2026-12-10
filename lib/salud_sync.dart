@@ -237,6 +237,12 @@ class SaludSyncDatos {
   final bool telefonosSinLeer;
   final bool modoDiarioSinLeer;
 
+  /// P-GES-13 (1.48): la foto es ÚNICA y trae su hora —
+  /// todas las secciones de la pantalla leen de esta
+  /// misma foto, tomada en [cargadoEn] (hora de La
+  /// Habana). Null en fotos construidas a mano (tests).
+  final DateTime? cargadoEn;
+
   const SaludSyncDatos({
     required this.tablas,
     required this.chequeoEn,
@@ -256,6 +262,7 @@ class SaludSyncDatos {
     this.copiaSinLeer = false,
     this.telefonosSinLeer = false,
     this.modoDiarioSinLeer = false,
+    this.cargadoEn,
   });
 }
 
@@ -286,9 +293,7 @@ bool mostrarSeccionTelefonosSalud({
 /// dato (null) no se afirma nada (la foto no miente por
 /// omisión: simplemente no hay dato que juzgar).
 bool modoDiarioAnomalo(String? modo) =>
-    modo != null &&
-    modo.isNotEmpty &&
-    modo.toLowerCase() != 'wal';
+    modo != null && modo.isNotEmpty && modo.toLowerCase() != 'wal';
 
 /// Yunque 3 (K1-4, pura): el aviso que pinta Salud cuando el
 /// modo de diario no es 'wal'; null cuando no hay aviso.
@@ -505,8 +510,7 @@ Future<SaludSyncDatos> cargarSaludSync() async {
   // pantalla en «cargando» eterno.
   var serverSeq = 0;
   try {
-    serverSeq =
-        int.tryParse(await db.getMeta('server_seq') ?? '0') ?? 0;
+    serverSeq = int.tryParse(await db.getMeta('server_seq') ?? '0') ?? 0;
   } catch (_) {}
 
   final tablas = <EstadoTablaSalud>[];
@@ -551,18 +555,16 @@ Future<SaludSyncDatos> cargarSaludSync() async {
       hayError = errorBajada.isNotEmpty;
       // Yunque B (YB-SYNC-02): el atasco persistido por el
       // pull (distinto del «sin verificar» del manifiesto).
-      atascada =
-          (await db.getMeta('wm_sinverificar_$t') ?? '').isNotEmpty;
+      atascada = (await db.getMeta('wm_sinverificar_$t') ?? '').isNotEmpty;
       ausente = await db.getMeta('wm_${t}_ausente') == '1';
       sinPermiso = await db.getMeta('wm_${t}_sin_permiso') == '1';
       // 1.32 (F-8): la persistencia de la caída (contador
       // de pasadas que mantiene el motor en _download).
-      final ciclosAus = int.tryParse(
-              await db.getMeta('wm_${t}_ausente_ciclos') ?? '') ??
-          0;
-      final ciclosSin = int.tryParse(
-              await db.getMeta('wm_${t}_sin_permiso_ciclos') ?? '') ??
-          0;
+      final ciclosAus =
+          int.tryParse(await db.getMeta('wm_${t}_ausente_ciclos') ?? '') ?? 0;
+      final ciclosSin =
+          int.tryParse(await db.getMeta('wm_${t}_sin_permiso_ciclos') ?? '') ??
+              0;
       caidaPersistente = esCaidaPersistente(
         ausente: ausente,
         sinPermiso: sinPermiso,
@@ -690,8 +692,7 @@ Future<SaludSyncDatos> cargarSaludSync() async {
   try {
     // Yunque 3 (K1-4): la constancia del modo de diario que
     // LocalDb deja en meta en cada apertura entra en la foto.
-    modoDiarioEfectivo =
-        await db.getMeta('journal_mode_efectivo') ?? '';
+    modoDiarioEfectivo = await db.getMeta('journal_mode_efectivo') ?? '';
   } catch (_) {
     modoDiarioSinLeer = true;
   }
@@ -710,8 +711,7 @@ Future<SaludSyncDatos> cargarSaludSync() async {
   try {
     final sv = await db.getMeta('manifiesto_sin_verificar');
     if (sv != null && sv.isNotEmpty) {
-      sinVerificarLista =
-          sv.split(',').where((x) => x.isNotEmpty).toList();
+      sinVerificarLista = sv.split(',').where((x) => x.isNotEmpty).toList();
     }
   } catch (_) {
     manifiestoSinLeer = true;
@@ -728,13 +728,12 @@ Future<SaludSyncDatos> cargarSaludSync() async {
     copiaSinLeer = true;
   }
 
-  var telefonos = const <
-      ({
-        int? telegramId,
-        Map<String, dynamic>? fila,
-        bool enTurno,
-        EstadoSyncTelefono estado,
-      })>[];
+  var telefonos = const <({
+    int? telegramId,
+    Map<String, dynamic>? fila,
+    bool enTurno,
+    EstadoSyncTelefono estado,
+  })>[];
   var telefonosSinLeer = false;
   try {
     telefonos = await evaluarTelefonosSync();
@@ -786,5 +785,6 @@ Future<SaludSyncDatos> cargarSaludSync() async {
     copiaSinLeer: copiaSinLeer,
     telefonosSinLeer: telefonosSinLeer,
     modoDiarioSinLeer: modoDiarioSinLeer,
+    cargadoEn: ahoraHabana(),
   );
 }

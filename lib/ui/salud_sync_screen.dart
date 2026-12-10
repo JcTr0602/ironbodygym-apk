@@ -37,18 +37,15 @@ import 'reparar_sync_screen.dart';
   final estado = estadoSaludSync(
     pendientes: d.pendientes,
     fallidas: d.fallidas,
-    hayTablasEnRojo:
-        d.tablas.any((t) => t.estado == SemaforoTabla.rojo),
+    hayTablasEnRojo: d.tablas.any((t) => t.estado == SemaforoTabla.rojo),
     trabajoFueraCola: d.trabajoFueraCola,
     // 1.39 (G15-02 + GS-07 nº 6): divergentes, atrasadas
     // y sin leer también vetan el «Todo subió». Con el
     // manifiesto sin leer, su conteo de divergentes no
     // es un hecho: manda el «sin verificar».
     divergentes: d.manifiestoSinLeer ? 0 : d.divergentes,
-    hayTablasAtrasadas:
-        d.tablas.any((t) => t.estado == SemaforoTabla.ambar),
-    hayTablasSinLeer: d.tablas.any(
-            (t) => t.estado == SemaforoTabla.sinLeer) ||
+    hayTablasAtrasadas: d.tablas.any((t) => t.estado == SemaforoTabla.ambar),
+    hayTablasSinLeer: d.tablas.any((t) => t.estado == SemaforoTabla.sinLeer) ||
         d.sinVerificar.isNotEmpty,
     manifiestoSinLeer: d.manifiestoSinLeer,
     // 1.39 (GD-02): la descomposición manda — lo
@@ -149,9 +146,7 @@ import 'reparar_sync_screen.dart';
       significado: SignificadoChip.exito,
     );
   }
-  final sustantivo = divergentes == 1
-      ? 'tabla desfasada'
-      : 'tablas desfasadas';
+  final sustantivo = divergentes == 1 ? 'tabla desfasada' : 'tablas desfasadas';
   final errorRedescarga = redescarga?.error;
   final redescargo = redescarga != null &&
       redescarga.corrio &&
@@ -183,6 +178,13 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
   bool _comprobando = false;
   bool _errorCarga = false;
   SaludSyncDatos? _datos;
+  // P-GES-13 (1.48): single-flight con generación y
+  // último dato bueno: un fallo de recarga se pinta
+  // SOBRE los datos (con su hora), nunca los sustituye
+  // por la pantalla de error.
+  Future<void>? _cargaEnVuelo;
+  int _generacionCarga = 0;
+  DateTime? _horaErrorCarga;
 
   @override
   void initState() {
@@ -190,7 +192,14 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
     _cargar();
   }
 
-  Future<void> _cargar() async {
+  Future<void> _cargar() {
+    return _cargaEnVuelo ??= _cargarInterno().whenComplete(() {
+      _cargaEnVuelo = null;
+    });
+  }
+
+  Future<void> _cargarInterno() async {
+    final generacion = ++_generacionCarga;
     // 1.36 (136-897): la lectura de salud puede FALLAR (BD
     // cerrada a mitad de arranque, meta ilegible): sin este
     // try/catch la excepción se perdía y la pantalla se
@@ -199,16 +208,20 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
     // error con reintento, como manda el patrón de la casa.
     try {
       final d = await cargarSaludSync();
-      if (!mounted) return;
+      if (!mounted || generacion != _generacionCarga) return;
       setState(() {
         _datos = d;
         _errorCarga = false;
         _cargando = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generacion != _generacionCarga) return;
       setState(() {
+        // Con dato bueno previo, el error va SOBRE los
+        // datos (la pantalla lo pinta como aviso con su
+        // hora); sin dato, manda la pantalla de error.
         _errorCarga = true;
+        _horaErrorCarga = ahoraHabana();
         _cargando = false;
       });
     }
@@ -252,8 +265,7 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
   Future<void> _exportarBitacora() async {
     try {
       final (path, _) = await AppLog.exportar();
-      await Share.shareXFiles([XFile(path)],
-          text: 'Bitácora Iron Body Gym');
+      await Share.shareXFiles([XFile(path)], text: 'Bitácora Iron Body Gym');
     } catch (_) {
       if (mounted) {
         mostrarSnack(context, 'No se pudo exportar la bitácora',
@@ -330,7 +342,7 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
       appBar: appBarIron(context, 'Salud de la sincronización'),
       body: _cargando
           ? const EstadoCargando(texto: 'Leyendo la salud del sync…')
-          : _errorCarga || d == null
+          : (_errorCarga && d == null) || d == null
               ? EstadoError(
                   titulo: 'No se pudo leer la salud del sync',
                   detalle: 'La lectura local falló. La '
@@ -342,264 +354,304 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                   },
                 )
               : RefrescoIron(
-              onRefresh: _cargar,
-              child: ListView(
-                padding: const EdgeInsets.all(AppEspacio.lg),
-                children: [
-                  // D-16: el estado general, dicho en el
-                  // lenguaje de estados de la casa antes
-                  // que el detalle por secciones.
-                  Builder(builder: (context) {
-                    final aviso = avisoSaludSyncDe(d);
-                    return AvisoEstado(
-                        tipo: aviso.tipo, texto: aviso.texto);
-                  }),
-                  const SizedBox(height: AppEspacio.lg),
-                  seccionAdmin(
-                      context, Icons.fact_check_rounded, 'Autocura', [
-                    filaAdmin(context, null, 'Última comprobación',
-                        _fmtFechaHora(d.chequeoEn,
-                            sinLeer: d.manifiestoSinLeer)),
-                    filaAdmin(context, null, 'Última completa',
-                        _fmtFechaHora(d.completaEn,
-                            sinLeer: d.manifiestoSinLeer)),
-                    filaAdmin(context, null, 'Tablas divergentes',
-                        '${d.divergentes}', negrita: d.divergentes > 0),
-                    // 1.36 (136-142, C-3): el estado de la
-                    // autocura dicho en una línea HONESTA:
-                    // «divergente» (hay tablas que no cuadran)
-                    // es lo único que se pinta en rojo; el
-                    // ESTALE («sin verificar desde hace
-                    // mucho», con su fecha) va en alerta, no
-                    // en rojo — el campo lo veía todo rojo
-                    // con 0 tablas divergentes.
-                    Builder(builder: (context) {
-                      final estAutocura = estadoAutocura(
-                          completaEn: d.completaEn,
-                          divergentes: d.divergentes,
-                          ahora: ahoraHabana(),
-                          sinLeer: d.manifiestoSinLeer);
-                      return Text(
-                        textoEstadoAutocura(
-                            completaEn: d.completaEn,
-                            divergentes: d.divergentes,
-                            ahora: ahoraHabana(),
-                            sinLeer: d.manifiestoSinLeer),
-                        style: AppTexto.secundario.copyWith(
-                            color: estAutocura ==
-                                    EstadoAutocura.divergente
-                                ? AppColores.error
-                                : estAutocura == EstadoAutocura.estale
-                                    ? AppColores.alertaOscuro
-                                    : AppColores.textoSecundario(
-                                        context)),
-                      );
-                    }),
-                    filaAdmin(context, null, 'Sin verificar',
-                        d.manifiestoSinLeer
-                            ? 'sin verificar'
-                            : '${d.sinVerificar.length}',
-                        negrita: d.manifiestoSinLeer ||
-                            d.sinVerificar.isNotEmpty),
-                    // Yunque 3 (K1-4): el modo de diario
-                    // efectivo de la BD (meta que LocalDb deja
-                    // en cada apertura) por fin tiene lector:
-                    // se pinta como dato de la foto y, si no es
-                    // 'wal', como aviso con su consecuencia.
-                    filaAdmin(context, null, 'Modo de diario (BD)',
-                        d.modoDiarioSinLeer
-                            ? 'sin verificar'
-                            : d.modoDiarioEfectivo.isEmpty
-                                ? '—'
-                                : d.modoDiarioEfectivo,
-                        negrita:
-                            modoDiarioAnomalo(d.modoDiarioEfectivo)),
-                    if (avisoModoDiario(d.modoDiarioEfectivo)
-                        case final avisoDiario?)
-                      Text(
-                        avisoDiario,
-                        style: AppTexto.secundario
-                            .copyWith(color: AppColores.error),
-                      ),
-                    const SizedBox(height: AppEspacio.xs),
-                    // (1.36 H-B4 136-898) qué hace el botón.
-                    const Text(
-                      '«Comprobar ahora» fuerza una comprobación '
-                      'completa contra el servidor y, si hay tablas '
-                      'desfasadas, sincroniza y las re-descarga.',
-                      style: AppTexto.secundario,
-                    ),
-                    const SizedBox(height: AppEspacio.sm),
-                    Wrap(
-                      spacing: AppEspacio.sm,
-                      runSpacing: AppEspacio.sm,
-                      children: [
-                        FilledButton.icon(
-                          onPressed:
-                              _comprobando ? null : _comprobarAhora,
-                          icon: _comprobando
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2))
-                              : const Icon(Icons.fact_check_rounded),
-                          label: const Text('Comprobar ahora'),
+                  onRefresh: _cargar,
+                  child: ListView(
+                    padding: const EdgeInsets.all(AppEspacio.lg),
+                    children: [
+                      // P-GES-13: el fallo de la última recarga
+                      // se pinta SOBRE los datos buenos, con su
+                      // hora — la foto vieja se conserva y se
+                      // dice de cuándo es.
+                      if (_errorCarga) ...[
+                        AvisoEstado(
+                          tipo: TipoAviso.error,
+                          texto: 'La última recarga falló'
+                              '${_horaErrorCarga == null ? '' : ' a las '
+                                  '${_horaErrorCarga!.hour.toString().padLeft(2, '0')}:'
+                                  '${_horaErrorCarga!.minute.toString().padLeft(2, '0')}'}'
+                              ': se conserva la foto anterior'
+                              '${d.cargadoEn == null ? '' : ' de las '
+                                  '${d.cargadoEn!.hour.toString().padLeft(2, '0')}:'
+                                  '${d.cargadoEn!.minute.toString().padLeft(2, '0')}'}'
+                              '. Tira para reintentar.',
                         ),
-                        OutlinedButton.icon(
-                          onPressed: () => Navigator.of(context)
-                              .push(RutaIron(
-                                  builder: (_) =>
-                                      const RepararSyncScreen()))
-                              .then((_) => _cargar()),
-                          icon: const Icon(Icons.build_rounded),
-                          label: const Text('Reparar'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _exportarBitacora,
-                          icon: const Icon(Icons.share_rounded),
-                          label: const Text('Exportar bitácora'),
-                        ),
+                        const SizedBox(height: AppEspacio.md),
                       ],
-                    ),
-                  ]),
-                  seccionAdmin(
-                      context, Icons.backup_rounded, 'Copia automática', [
-                    filaAdmin(context, null, 'Última copia',
-                        _fmtFechaHora(d.copiaUltima,
-                            sinLeer: d.copiaSinLeer)),
-                    if (d.copiaSinLeer)
-                      Text(
-                        'Sin verificar: no se pudo leer el '
-                        'estado de la copia automática.',
-                        style: AppTexto.secundario
-                            .copyWith(color: AppColores.alerta),
-                      )
-                    else if (d.copiaError.isNotEmpty)
-                      Text(
-                        // Fase 1 (SYNC-10): el error guardado
-                        // de la copia es la excepción cruda;
-                        // pasa por el traductor de diagnóstico
-                        // de la casa, como las notas de tabla
-                        // de esta misma pantalla.
-                        'La última copia automática falló: '
-                        '${resumenErrorDiagnostico(d.copiaError)}',
-                        style: AppTexto.secundario
-                            .copyWith(color: AppColores.error),
-                      )
-                    else
-                      const Text(
-                        'Se hace sola cada semana tras una '
-                        'sincronización buena.',
-                        style: AppTexto.secundario,
-                      ),
-                  ]),
-                  // S-03: con la lectura fallida la sección
-                  // no desaparece: pinta «Sin verificar».
-                  if (mostrarSeccionTelefonosSalud(
-                      cantidadTelefonos: d.telefonos.length,
-                      telefonosSinLeer: d.telefonosSinLeer))
-                    seccionAdmin(context, Icons.phone_android_rounded,
-                        'Teléfonos', [
-                      if (d.telefonosSinLeer)
-                        filaAdmin(context, null,
-                            'Estado de los teléfonos',
-                            'sin verificar',
-                            negrita: true),
-                      for (final t in d.telefonos)
-                        filaAdmin(
-                          context,
-                          null,
-                          '${t.fila?['nombre'] ?? 'Teléfono ${t.telegramId ?? ''}'}'
-                          '${t.enTurno ? ' (en turno)' : ''}',
-                          _textoTelefono(t.estado),
-                          negrita: t.estado ==
-                                  EstadoSyncTelefono.atrasado ||
-                              t.estado ==
-                                  EstadoSyncTelefono.sinRegistro,
+                      if (d.cargadoEn != null) ...[
+                        Text(
+                          'Foto de las '
+                          '${d.cargadoEn!.hour.toString().padLeft(2, '0')}:'
+                          '${d.cargadoEn!.minute.toString().padLeft(2, '0')}'
+                          ' — todas las secciones leen de esta foto.',
+                          style: AppTexto.minuscula.copyWith(
+                              color: AppColores.textoSecundario(context)),
                         ),
-                    ]),
-                  seccionAdmin(context, Icons.table_chart_rounded,
-                      'Tablas (${d.tablas.length})', [
-                    // (1.36 H-B4 136-898) plegadas por estado:
-                    // primero las que necesitan atención.
-                    for (final grupo in SemaforoTabla.values)
-                      if (d.tablas.any((t) => t.estado == grupo))
-                        ExpansionTile(
-                          initiallyExpanded: grupo == SemaforoTabla.rojo ||
-                              grupo == SemaforoTabla.sinLeer,
-                          title: Text(
-                            '${_etiquetaGrupoTablas(grupo)} · ${d.tablas.where((t) => t.estado == grupo).length}',
-                            style: AppTexto.cuerpo,
+                        const SizedBox(height: AppEspacio.sm),
+                      ],
+                      // D-16: el estado general, dicho en el
+                      // lenguaje de estados de la casa antes
+                      // que el detalle por secciones.
+                      Builder(builder: (context) {
+                        final aviso = avisoSaludSyncDe(d);
+                        return AvisoEstado(
+                            tipo: aviso.tipo, texto: aviso.texto);
+                      }),
+                      const SizedBox(height: AppEspacio.lg),
+                      seccionAdmin(
+                          context, Icons.fact_check_rounded, 'Autocura', [
+                        filaAdmin(
+                            context,
+                            null,
+                            'Última comprobación',
+                            _fmtFechaHora(d.chequeoEn,
+                                sinLeer: d.manifiestoSinLeer)),
+                        filaAdmin(
+                            context,
+                            null,
+                            'Última completa',
+                            _fmtFechaHora(d.completaEn,
+                                sinLeer: d.manifiestoSinLeer)),
+                        filaAdmin(context, null, 'Tablas divergentes',
+                            '${d.divergentes}',
+                            negrita: d.divergentes > 0),
+                        // 1.36 (136-142, C-3): el estado de la
+                        // autocura dicho en una línea HONESTA:
+                        // «divergente» (hay tablas que no cuadran)
+                        // es lo único que se pinta en rojo; el
+                        // ESTALE («sin verificar desde hace
+                        // mucho», con su fecha) va en alerta, no
+                        // en rojo — el campo lo veía todo rojo
+                        // con 0 tablas divergentes.
+                        Builder(builder: (context) {
+                          final estAutocura = estadoAutocura(
+                              completaEn: d.completaEn,
+                              divergentes: d.divergentes,
+                              ahora: ahoraHabana(),
+                              sinLeer: d.manifiestoSinLeer);
+                          return Text(
+                            textoEstadoAutocura(
+                                completaEn: d.completaEn,
+                                divergentes: d.divergentes,
+                                ahora: ahoraHabana(),
+                                sinLeer: d.manifiestoSinLeer),
+                            style: AppTexto.secundario.copyWith(
+                                color: estAutocura == EstadoAutocura.divergente
+                                    ? AppColores.error
+                                    : estAutocura == EstadoAutocura.estale
+                                        ? AppColores.alertaOscuro
+                                        : AppColores.textoSecundario(context)),
+                          );
+                        }),
+                        filaAdmin(
+                            context,
+                            null,
+                            'Sin verificar',
+                            d.manifiestoSinLeer
+                                ? 'sin verificar'
+                                : '${d.sinVerificar.length}',
+                            negrita: d.manifiestoSinLeer ||
+                                d.sinVerificar.isNotEmpty),
+                        // Yunque 3 (K1-4): el modo de diario
+                        // efectivo de la BD (meta que LocalDb deja
+                        // en cada apertura) por fin tiene lector:
+                        // se pinta como dato de la foto y, si no es
+                        // 'wal', como aviso con su consecuencia.
+                        filaAdmin(
+                            context,
+                            null,
+                            'Modo de diario (BD)',
+                            d.modoDiarioSinLeer
+                                ? 'sin verificar'
+                                : d.modoDiarioEfectivo.isEmpty
+                                    ? '—'
+                                    : d.modoDiarioEfectivo,
+                            negrita: modoDiarioAnomalo(d.modoDiarioEfectivo)),
+                        if (avisoModoDiario(d.modoDiarioEfectivo)
+                            case final avisoDiario?)
+                          Text(
+                            avisoDiario,
+                            style: AppTexto.secundario
+                                .copyWith(color: AppColores.error),
                           ),
+                        const SizedBox(height: AppEspacio.xs),
+                        // (1.36 H-B4 136-898) qué hace el botón.
+                        const Text(
+                          '«Comprobar ahora» fuerza una comprobación '
+                          'completa contra el servidor y, si hay tablas '
+                          'desfasadas, sincroniza y las re-descarga.',
+                          style: AppTexto.secundario,
+                        ),
+                        const SizedBox(height: AppEspacio.sm),
+                        Wrap(
+                          spacing: AppEspacio.sm,
+                          runSpacing: AppEspacio.sm,
                           children: [
-                    for (final t in d.tablas)
-                      if (t.estado == grupo)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                            bottom: AppEspacio.sm),
-                        // 1.33 (coherencia de sync, §7.6): la
-                        // fila pasa a DOS PISOS — el nombre a
-                        // ancho completo en su línea y la nota
-                        // debajo, a ancho completo. El Row
-                        // anterior (nombre en Expanded + nota
-                        // sin Flexible al lado) dejaba el
-                        // nombre a 0,0 px en cuanto la nota
-                        // era larga (el wm_err crudo): un
-                        // carácter por línea, como en la
-                        // captura de Jc. Solo cambia la
-                        // estructura: punto, estilos y colores
-                        // son los mismos.
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                            FilledButton.icon(
+                              onPressed: _comprobando ? null : _comprobarAhora,
+                              icon: _comprobando
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : const Icon(Icons.fact_check_rounded),
+                              label: const Text('Comprobar ahora'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context)
+                                  .push(RutaIron(
+                                      builder: (_) =>
+                                          const RepararSyncScreen()))
+                                  .then((_) => _cargar()),
+                              icon: const Icon(Icons.build_rounded),
+                              label: const Text('Reparar'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _exportarBitacora,
+                              icon: const Icon(Icons.share_rounded),
+                              label: const Text('Exportar bitácora'),
+                            ),
+                          ],
+                        ),
+                      ]),
+                      seccionAdmin(
+                          context, Icons.backup_rounded, 'Copia automática', [
+                        filaAdmin(
+                            context,
+                            null,
+                            'Última copia',
+                            _fmtFechaHora(d.copiaUltima,
+                                sinLeer: d.copiaSinLeer)),
+                        if (d.copiaSinLeer)
+                          Text(
+                            'Sin verificar: no se pudo leer el '
+                            'estado de la copia automática.',
+                            style: AppTexto.secundario
+                                .copyWith(color: AppColores.alerta),
+                          )
+                        else if (d.copiaError.isNotEmpty)
+                          Text(
+                            // Fase 1 (SYNC-10): el error guardado
+                            // de la copia es la excepción cruda;
+                            // pasa por el traductor de diagnóstico
+                            // de la casa, como las notas de tabla
+                            // de esta misma pantalla.
+                            'La última copia automática falló: '
+                            '${resumenErrorDiagnostico(d.copiaError)}',
+                            style: AppTexto.secundario
+                                .copyWith(color: AppColores.error),
+                          )
+                        else
+                          const Text(
+                            'Se hace sola cada semana tras una '
+                            'sincronización buena.',
+                            style: AppTexto.secundario,
+                          ),
+                      ]),
+                      // S-03: con la lectura fallida la sección
+                      // no desaparece: pinta «Sin verificar».
+                      if (mostrarSeccionTelefonosSalud(
+                          cantidadTelefonos: d.telefonos.length,
+                          telefonosSinLeer: d.telefonosSinLeer))
+                        seccionAdmin(
+                            context, Icons.phone_android_rounded, 'Teléfonos', [
+                          if (d.telefonosSinLeer)
+                            filaAdmin(context, null, 'Estado de los teléfonos',
+                                'sin verificar',
+                                negrita: true),
+                          for (final t in d.telefonos)
+                            filaAdmin(
+                              context,
+                              null,
+                              '${t.fila?['nombre'] ?? 'Teléfono ${t.telegramId ?? ''}'}'
+                              '${t.enTurno ? ' (en turno)' : ''}',
+                              _textoTelefono(t.estado),
+                              negrita: t.estado ==
+                                      EstadoSyncTelefono.atrasado ||
+                                  t.estado == EstadoSyncTelefono.sinRegistro,
+                            ),
+                        ]),
+                      seccionAdmin(context, Icons.table_chart_rounded,
+                          'Tablas (${d.tablas.length})', [
+                        // (1.36 H-B4 136-898) plegadas por estado:
+                        // primero las que necesitan atención.
+                        for (final grupo in SemaforoTabla.values)
+                          if (d.tablas.any((t) => t.estado == grupo))
+                            ExpansionTile(
+                              initiallyExpanded: grupo == SemaforoTabla.rojo ||
+                                  grupo == SemaforoTabla.sinLeer,
+                              title: Text(
+                                '${_etiquetaGrupoTablas(grupo)} · ${d.tablas.where((t) => t.estado == grupo).length}',
+                                style: AppTexto.cuerpo,
+                              ),
                               children: [
-                                Container(
-                                  width: 12,
-                                  height: 12,
-                                  decoration: BoxDecoration(
-                                    color: _colorSemaforo(t.estado),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(
-                                    width: AppEspacio.sm),
-                                Expanded(
-                                  child: Text(t.nombre,
-                                      style: AppTexto.cuerpo),
-                                ),
+                                for (final t in d.tablas)
+                                  if (t.estado == grupo)
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                          bottom: AppEspacio.sm),
+                                      // 1.33 (coherencia de sync, §7.6): la
+                                      // fila pasa a DOS PISOS — el nombre a
+                                      // ancho completo en su línea y la nota
+                                      // debajo, a ancho completo. El Row
+                                      // anterior (nombre en Expanded + nota
+                                      // sin Flexible al lado) dejaba el
+                                      // nombre a 0,0 px en cuanto la nota
+                                      // era larga (el wm_err crudo): un
+                                      // carácter por línea, como en la
+                                      // captura de Jc. Solo cambia la
+                                      // estructura: punto, estilos y colores
+                                      // son los mismos.
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 12,
+                                                height: 12,
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      _colorSemaforo(t.estado),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                  width: AppEspacio.sm),
+                                              Expanded(
+                                                child: Text(t.nombre,
+                                                    style: AppTexto.cuerpo),
+                                              ),
+                                            ],
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                left: 12 + AppEspacio.sm,
+                                                top: 2),
+                                            child: Text(t.nota,
+                                                style: AppTexto.metadato),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                               ],
                             ),
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                  left: 12 + AppEspacio.sm,
-                                  top: 2),
-                              child: Text(t.nota,
-                                  style: AppTexto.metadato),
-                            ),
-                          ],
+                      ]),
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).push(
+                          RutaIron(
+                              builder: (_) => const SeccionDiagnosticoScreen()),
+                        ),
+                        icon: const Icon(Icons.analytics_rounded),
+                        label: const Text('Diagnóstico técnico'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
                         ),
                       ),
-                          ],
-                        ),
-                  ]),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      RutaIron(
-                          builder: (_) =>
-                              const SeccionDiagnosticoScreen()),
-                    ),
-                    icon: const Icon(Icons.analytics_rounded),
-                    label: const Text('Diagnóstico técnico'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
-                    ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
     );
   }
 }
