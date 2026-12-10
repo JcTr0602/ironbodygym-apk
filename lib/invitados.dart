@@ -129,9 +129,14 @@ String? _textoTolerante(dynamic v) {
 List<InvitadoResumen> _resumenSeguro(dynamic j) {
   try {
     if (j is! Map) return const [];
-    return [
-      InvitadoResumen.fromJson(j.map((k, v) => MapEntry('$k', v))),
-    ];
+    final r =
+        InvitadoResumen.fromJson(j.map((k, v) => MapEntry('$k', v)));
+    // F1E-04: una fila sin id válido NO es un invitado: es
+    // una fila omitida (el llamador la cuenta en
+    // omitidasUltimaLista). Antes un {} entraba como
+    // fantasma id='' estado='activo'.
+    if (r.id.trim().isEmpty) return const [];
+    return [r];
   } catch (_) {
     return const [];
   }
@@ -1628,7 +1633,14 @@ class InvitadosService {
       'p_limite': limite,
       'p_desde': desde,
     });
-    final lista = res is Map ? res['invitados'] : null;
+    // F1E-04 (triestado de la casa): respuesta malformada
+    // ≠ lista vacía real. Sin mapa o sin la clave de lista
+    // es un fallo de respuesta, no «no hay invitados».
+    if (res is! Map || res['invitados'] is! List) {
+      throw const InvitadoError(
+          'RED', 'Respuesta inesperada del servidor.');
+    }
+    final lista = res['invitados'];
     // 1.28 (M4-A11): fila a fila con red de seguridad — una
     // fila sucia se salta; la lista sobrevive.
     final crudas = lista is List ? lista : const [];
@@ -1654,11 +1666,21 @@ class InvitadosService {
   Future<InvitadosConteos?> resumen() async {
     try {
       final res = await _rpcLectura('invitados_resumen');
-      errorUltimoResumen = null;
-      if (res is Map) {
+      if (res is Map && res.isNotEmpty) {
+        errorUltimoResumen = null;
         return InvitadosConteos.fromJson(
             res.map((k, v) => MapEntry('$k', v)));
       }
+      if (res is Map) {
+        // F1E-04: un Map vacío NO son conteos a cero (este
+        // resumen es la fuente única de «Plus vigentes»):
+        // es una respuesta malformada y se declara como
+        // error, devolviendo null como el fallo de red.
+        errorUltimoResumen =
+            'El servidor devolvió un resumen vacío.';
+        return null;
+      }
+      errorUltimoResumen = null;
     } catch (e) {
       // 1.36 H-B3 (136-711): el fallo queda distinguible de
       // «la RPC aún no existe» (res no-Map → null sin error).
@@ -1795,15 +1817,22 @@ class InvitadosService {
       throw const InvitadoError(
           'RED', 'Respuesta inesperada del servidor.');
     }
-    // D5: la respuesta cruda queda en caché local para abrir el
-    // detalle sin red (con marca de frescura). Nunca se cachea un
-    // detalle de otro invitado bajo esta clave.
-    try {
-      await LocalDb.instance.guardarDetalleCacheInvitado(
-          invitadoId, jsonEncode(res));
-    } catch (_) {}
-    return InvitadoDetalle.fromJson(
+    final detalle = InvitadoDetalle.fromJson(
         res.map((k, v) => MapEntry('$k', v)));
+    // F1E-04: solo se cachea un detalle con id válido y
+    // coincidente con el pedido — una respuesta vacía o
+    // parcial NO sobrescribe el último detalle bueno (la
+    // ficha offline pintaba el fantasma).
+    if (detalle.id.isNotEmpty && detalle.id == invitadoId) {
+      // D5: la respuesta cruda queda en caché local para abrir el
+      // detalle sin red (con marca de frescura). Nunca se cachea un
+      // detalle de otro invitado bajo esta clave.
+      try {
+        await LocalDb.instance.guardarDetalleCacheInvitado(
+            invitadoId, jsonEncode(res));
+      } catch (_) {}
+    }
+    return detalle;
   }
 
   /// D5: detalle cacheado (solo lectura offline) con su marca de
@@ -2109,7 +2138,16 @@ class InvitadosService {
     // igual que el resto de lecturas del servicio.
     final res = await _rpcLectura('info_publica_listar');
     final info = res is Map ? res['info_publica'] : null;
-    if (info is! Map) return {};
+    // F1E-04 (triestado): sin la clave `info_publica` como
+    // mapa la respuesta es malformada, no «sin información
+    // pública» — un {} como éxito dejaba «sin dato» y
+    // «vacío real» indistinguibles. Los llamadores ya
+    // tratan el fallo (la reconciliación lo reintenta; el
+    // panel pinta su error).
+    if (info is! Map) {
+      throw const InvitadoError(
+          'RED', 'Respuesta inesperada del servidor.');
+    }
     return info.map((k, v) => MapEntry('$k', '${v ?? ''}'));
   }
 
