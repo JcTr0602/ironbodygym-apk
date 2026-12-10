@@ -262,6 +262,19 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
                           style: AppTexto.cuerpo),
                     ),
                     const SizedBox(height: AppEspacio.lg),
+                    // F2G-05 (119-07): si se sabe que no se podrá
+                    // enviar (sin teléfono), el motivo va JUNTO al
+                    // botón, no se descubre al tocar.
+                    if (telefonoEfectivoWa(_cliente!).isEmpty)
+                      Padding(
+                        padding:
+                            const EdgeInsets.only(bottom: AppEspacio.sm),
+                        child: Text(
+                          'Este cliente no tiene teléfono registrado: no se puede enviar por WhatsApp.',
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.alertaTexto(context)),
+                        ),
+                      ),
                     BotonPrimario(
                       texto: 'Enviar por WhatsApp',
                       icono: Icons.chat_rounded,
