@@ -2909,7 +2909,9 @@ class _DialogoEditarTextoAjustesState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
             onPressed: () {
               final e = widget.validar?.call(_ctrl.text);
               if (e != null) {
@@ -2917,15 +2919,7 @@ class _DialogoEditarTextoAjustesState
                 return;
               }
               Navigator.pop(context, _ctrl.text);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Guardar')),
+            }),
       ],
     );
   }
@@ -3090,7 +3084,9 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        BotonPrimario(
+            texto: 'Cambiar',
+            expandido: false,
             onPressed: () {
               // 136-321: coincidencia y mínimo se validan
               // AQUÍ (antes el diálogo cerraba y el aviso
@@ -3111,15 +3107,7 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
                 nueva: _nueva.text,
                 nueva2: _nueva2.text,
               ));
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Cambiar')),
+            }),
       ],
     );
   }
