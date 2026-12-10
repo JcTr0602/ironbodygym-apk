@@ -5319,6 +5319,10 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   VoidCallback? alAccion,
   Duration? duracion,
   OrigenAviso origen = OrigenAviso.usuario,
+  // 1.48 (F2S-15): la cuenta atrás es OPCIONAL también
+  // aquí (antes solo vivía en la variante hermana); la
+  // adopción en cada pantalla es de su carril de área.
+  bool cuentaAtras = false,
 }) {
   return _mostrarSnackEn(
     messenger,
@@ -5328,7 +5332,26 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     alAccion: alAccion,
     duracion: duracion,
     origen: origen,
+    cuentaAtras: cuentaAtras,
   );
+}
+
+/// 1.48 (F2S-15): duración de un aviso COMÚN según la
+/// LONGITUD de su mensaje — la matriz por significado
+/// (3/4/6) es el suelo; un mensaje largo gana un segundo
+/// por cada ~50 caracteres extra sobre 60, con techo de
+/// 10 s. Los errores CLASIFICADOS no pasan por aquí: su
+/// duración explícita (tabla B6) manda intacta.
+Duration duracionAvisoPorLongitud(
+    SignificadoChip significado, String mensaje) {
+  final base = duracionAviso(significado);
+  final extra = mensaje.length <= 60
+      ? 0
+      : ((mensaje.length - 60) / 50).ceil();
+  final total = base + Duration(seconds: extra);
+  return total > const Duration(seconds: 10)
+      ? const Duration(seconds: 10)
+      : total;
 }
 
 /// SL-X1 (G10-12): variante CON CUENTA ATRÁS del helper
@@ -5419,14 +5442,30 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   required OrigenAviso origen,
   bool cuentaAtras = false,
 }) {
+  // 1.48 (F2S-15): el vocabulario se distingue entero —
+  // «agotado» tiene su icono (inventario) y su color de
+  // chip por brillo (antes era un clon de «alerta»);
+  // «neutral» usa el token textoSobreOscuro, no el
+  // literal Colors.white; «error» lleva el icono
+  // RELLENO, como su peso pide.
+  final oscuro =
+      Theme.of(messenger.context).brightness == Brightness.dark;
   final (icono, color) = switch (significado) {
     SignificadoChip.exito => (Icons.check_circle_rounded, AppColores.exito),
     SignificadoChip.info => (Icons.info_rounded, AppColores.info),
     SignificadoChip.alerta => (Icons.warning_amber_rounded, AppColores.alerta),
-    SignificadoChip.error => (Icons.error_outline_rounded, AppColores.error),
-    SignificadoChip.agotado => (Icons.warning_amber_rounded, AppColores.alerta),
-    SignificadoChip.neutral => (Icons.info_rounded, Colors.white),
+    SignificadoChip.error => (Icons.error_rounded, AppColores.error),
+    SignificadoChip.agotado => (
+        Icons.inventory_2_rounded,
+        colorSignificadoChip(SignificadoChip.agotado, oscuro)
+      ),
+    SignificadoChip.neutral =>
+      (Icons.info_rounded, AppColores.textoSobreOscuro),
   };
+  // 1.48 (F2S-15): sin duración explícita, el aviso
+  // común dura según la longitud de su mensaje.
+  final ventana =
+      duracion ?? duracionAvisoPorLongitud(significado, mensaje);
   final conAccion = accion != null && alAccion != null;
   final critica = avisoEsCritico(significado, conAccion: conAccion);
   // Política de prioridades (Argón B6 §1): una P2 joven no la
@@ -5458,7 +5497,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     critica: critica,
     desde: _relojAvisos(),
     conAccion: conAccion,
-    ventana: duracion ?? duracionAviso(significado),
+    ventana: ventana,
   );
   _avisosActivos[messenger] = registro;
   final ctrl = messenger.showSnackBar(
@@ -5469,7 +5508,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
       // 8 s del Deshacer) mandan, así que ninguna barra del
       // sistema es persistente.
       persist: false,
-      duration: duracion ?? duracionAviso(significado),
+      duration: ventana,
       content: Row(
         children: [
           Icon(icono, color: color, size: 20),
@@ -5477,8 +5516,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
           Expanded(
               child: cuentaAtras
                   ? _TextoSnackCuentaAtras(
-                      mensaje: mensaje,
-                      duracion: duracion ?? duracionAviso(significado))
+                      mensaje: mensaje, duracion: ventana)
                   : Text(mensaje)),
         ],
       ),
@@ -5618,6 +5656,14 @@ void mostrarErrorClasificado(
     '«${cfg.etiquetaAccion}» y el llamador no la pasó — la barra '
     'sale degradada, sin botón.',
   );
+  // 1.48 (F2S-15): la degradación queda REGISTRADA
+  // también fuera de debug (el assert no existe en
+  // release y el silencio era total).
+  if (cfg.etiquetaAccion != null && alAccion == null) {
+    debugPrint('mostrarErrorClasificado: la clase $clase exige '
+        'su acción «${cfg.etiquetaAccion}» y el llamador no la '
+        'pasó — la barra sale degradada, sin botón.');
+  }
   final texto = textoCanonicoErrorClasificado(clase) ?? mensaje;
   mostrarSnack(
     context,
