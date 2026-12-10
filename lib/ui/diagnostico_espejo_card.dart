@@ -416,23 +416,18 @@ class _TarjetaDiagnosticoEspejoState
               spacing: AppEspacio.sm,
               runSpacing: AppEspacio.sm,
               children: [
-                FilledButton.icon(
+                // F2E-16 (resto): «Sincronizar ahora» se
+                // presenta como en el Centro — BotonPrimario
+                // de la casa, con la etiqueta cambiante
+                // («Sincronizando…») y su estado de carga.
+                BotonPrimario(
+                  texto: _sincronizando
+                      ? 'Sincronizando…'
+                      : 'Sincronizar ahora',
+                  icono: Icons.sync_rounded,
+                  expandido: false,
+                  cargando: _sincronizando,
                   onPressed: _sincronizando ? null : _sincronizar,
-                  icon: _sincronizando
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            // (1.36 H-B4 136-909) legible
-                            // sobre el botón relleno.
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onPrimary,
-                          ),
-                        )
-                      : const Icon(Icons.sync_rounded),
-                  label: const Text('Sincronizar ahora'),
                 ),
                 if (esDueno)
                   OutlinedButton.icon(
