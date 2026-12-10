@@ -161,7 +161,7 @@ class SenalAtencion {
     final partes = <String>[];
     final p = _sano(reportesPlus);
     if (p > 0) {
-      partes.add(p == 1 ? '1 reporte Plus' : '$p reportes Plus');
+      partes.add(p == 1 ? '1 reporte App Plus' : '$p reportes App Plus');
     }
     return partes.join(' · ');
   }
@@ -204,12 +204,12 @@ const bloquesEstacionDiaria =
   (
     id: 'bandeja',
     titulo: 'Bandeja de WhatsApp',
-    ayuda: 'La fila de avisos del día en Atención hoy (solo dueño)',
+    ayuda: 'La fila de avisos del día en «Te espera» (solo dueño)',
   ),
   (
     id: 'alertas',
     titulo: 'Tira de alertas',
-    ayuda: 'Los avisos urgentes bajo Por Decidir',
+    ayuda: 'Los avisos urgentes dentro de «Te espera», bajo Por Decidir',
   ),
 ];
 
@@ -676,20 +676,41 @@ class _HomeScreenState extends State<HomeScreen>
         titulo: suspendido
             ? 'Acceso suspendido'
             : 'Cuenta no habilitada',
-        contenido: Text((suspendido
+        // 1.48 (F2H-01): el aviso de purga va en su propio
+        // bloque visual (no pegado al cuerpo en el mismo
+        // Text) y el único botón nombra lo que hace:
+        // cerrar la sesión, no un neutro «Entendido».
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(suspendido
                 ? 'Tu acceso fue suspendido por el administrador. '
-                    'Contacta a Julio Cesar.'
+                    'Contacta a Julio César.'
                 : 'Tu cuenta todavía no fue habilitada por el '
                     'administrador. Avisa a Julio César para que la '
-                    'active.') +
-            (aviso == null ? '' : '\n\n$aviso')),
+                    'active.'),
+            if (aviso != null) ...[
+              const SizedBox(height: AppEspacio.md),
+              Container(
+                padding: const EdgeInsets.all(AppEspacio.md),
+                decoration: BoxDecoration(
+                  color: AppColores.error.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(AppRadio.md),
+                ),
+                child: Text(aviso),
+              ),
+            ],
+          ],
+        ),
         acciones: [
-          TextButton(
+          BotonPeligro(
+            texto: 'Cerrar sesión',
+            expandido: false,
             onPressed: () {
               Navigator.pop(ctx);
               AuthService().signOut();
             },
-            child: const Text('Entendido'),
           ),
         ],
       ),
@@ -2293,11 +2314,21 @@ class _HomeScreenState extends State<HomeScreen>
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
-          BotonPrimario(
-            texto: aviso == null ? 'Salir' : 'Cerrar sesión igualmente',
-            onPressed: () => Navigator.pop(ctx, true),
-            expandido: false,
-          ),
+          // 1.48 (F2H-01): con purga pendiente la salida
+          // es destructiva y pesa como tal (BotonPeligro);
+          // sin aviso, el primario de siempre.
+          if (aviso == null)
+            BotonPrimario(
+              texto: 'Salir',
+              onPressed: () => Navigator.pop(ctx, true),
+              expandido: false,
+            )
+          else
+            BotonPeligro(
+              texto: 'Cerrar sesión igualmente',
+              onPressed: () => Navigator.pop(ctx, true),
+              expandido: false,
+            ),
         ],
       ),
     );
@@ -2705,7 +2736,9 @@ class _HomeScreenState extends State<HomeScreen>
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Luego'),
             ),
-            TextButton(
+            BotonPrimario(
+              texto: 'Pedir la actualización',
+              expandido: false,
               onPressed: () {
                 Navigator.of(ctx).pop();
                 unawaited(launchUrl(
@@ -2713,7 +2746,6 @@ class _HomeScreenState extends State<HomeScreen>
                   mode: LaunchMode.externalApplication,
                 ).catchError((_) => false));
               },
-              child: const Text('Pedir la actualización'),
             ),
           ],
         ),
@@ -2754,7 +2786,7 @@ class _HomeScreenState extends State<HomeScreen>
               uriWhatsAppVersionGestion(v),
               mode: LaunchMode.externalApplication,
             ).catchError((_) => false)),
-            child: const Text('Pedir'),
+            child: const Text('Pedir por WhatsApp'),
           ),
         ],
       ),
@@ -2973,12 +3005,13 @@ class _HomeScreenState extends State<HomeScreen>
                 // diana declarada. (En este SDK el ajuste
                 // va por IconButton.styleFrom: el
                 // constructor no trae el parámetro.)
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+                // 1.48 (F2H-05): diana real de 48 dp — el
+                // suelo táctil de la casa manda sobre la
+                // compactación G8 de la 1.38 (la línea de
+                // contexto ya mide ~48 con sus dos voces).
                 padding: const EdgeInsets.all(AppEspacio.sm),
                 constraints: const BoxConstraints(
-                    minWidth: 36, minHeight: 36),
+                    minWidth: 48, minHeight: 48),
                 icon: const Icon(Icons.tune_rounded, size: 20),
                 onPressed: _personalizarEstacion,
               ),
@@ -4974,7 +5007,9 @@ class _HomeScreenState extends State<HomeScreen>
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, 2),
                     child: const Text('Cancelar')),
-                BotonPrimario(
+                // 1.48 (F2H-01): la confirmación con riesgo
+                // pesa como peligro, no como primario.
+                BotonPeligro(
                   texto: 'Cerrar de todos modos',
                   onPressed: () => Navigator.pop(ctx, 1),
                   expandido: false,
@@ -6213,9 +6248,10 @@ class _DialogoEstacionDiariaState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        TextButton(
-            onPressed: () => Navigator.pop(context, _sel),
-            child: const Text('Guardar')),
+        BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
+            onPressed: () => Navigator.pop(context, _sel)),
       ],
     );
   }
