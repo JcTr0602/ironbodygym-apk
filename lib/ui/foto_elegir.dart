@@ -34,6 +34,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_log.dart';
+import '../sis_admin.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
 import 'editor_foto.dart';
@@ -297,9 +298,12 @@ Future<XFile?> elegirFotoSegura(
         AppLog.aviso('foto_elegir', 'datos_perdidos_con_error',
             d: '${perdida.exception}');
       }
-      if (perdida.file != null &&
-          await fotoRecuperadaEsDeEsteFlujo(
-              flujoFoto, entidadIdFoto)) {
+      // P-GES-83: la recuperada solo se acepta si su
+      // validación pasa (fail-closed, fotoRecuperadaAceptable).
+      if (fotoRecuperadaAceptable(
+          validacionOk: perdida.file != null &&
+              await fotoRecuperadaEsDeEsteFlujo(
+                  flujoFoto, entidadIdFoto))) {
         // 1.32 (H-B6-1): la foto recuperada se ANUNCIA —
         // antes volvía en silencio y el usuario veía una
         // foto «de la nada» en un flujo que acababa de
@@ -417,8 +421,11 @@ Future<File?> _elegirFotoFlujo(
     // se anuncia al entregar el resultado (ver el aviso
     // tras el editor): que no entre «de la nada».
     var recuperada = false;
-    if (perdida.file != null &&
-        await fotoRecuperadaEsDeEsteFlujo(flujoFoto, entidadIdFoto)) {
+    // P-GES-83: aceptación fail-closed de la recuperada.
+    if (fotoRecuperadaAceptable(
+        validacionOk: perdida.file != null &&
+            await fotoRecuperadaEsDeEsteFlujo(
+                flujoFoto, entidadIdFoto))) {
       elegida = perdida.file;
       recuperada = true;
     } else {
@@ -444,9 +451,15 @@ Future<File?> _elegirFotoFlujo(
 
     // 3) Copia a almacenamiento propio (el temporal del picker
     // puede borrarse).
+    // P-GES-83: nombre ÚNICO de copia gestionada — lleva el
+    // id de la fila/flujo y un sufijo de intento: dos filas
+    // nunca comparten nombre destino ni se sobrescriben.
     final dir = await getApplicationDocumentsDirectory();
-    destino = File(
-        '${dir.path}/foto_${ahoraHabana().millisecondsSinceEpoch}.jpg');
+    destino = File('${dir.path}/${nombreCopiaGestionada(
+      filaId: entidadIdFoto ?? flujoFoto ?? 'sin_flujo',
+      extension: '.jpg',
+      sufijoUnico: '${ahoraHabana().millisecondsSinceEpoch}',
+    )}');
     await File(elegida.path).copy(destino.path);
     if (!context.mounted) {
       await _borrar(destino);
