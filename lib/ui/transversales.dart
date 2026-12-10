@@ -484,3 +484,103 @@ class _TarjetaDecisionState extends State<TarjetaDecision> {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// F3B-31 · Cabeceras pegajosas de día/sección con su subtotal
+// ---------------------------------------------------------------------------
+
+/// Cabecera pegajosa de día/sección: al hacer scroll queda
+/// anclada arriba con su subtotal/total visible (por moneda,
+/// sin mezclar: el llamador pasa ya la línea de subtotal
+/// compuesta). Generaliza el único precedente de la casa
+/// (`SliverPersistentHeader` en Actividad). Con
+/// [compactaAlBajar], la cabecera reduce su padding cuando
+/// está anclada (variante de la cabecera de compras).
+class CabeceraPegajosaSeccion extends StatelessWidget {
+  final String titulo;
+  final String? subtotalTexto;
+  final bool compactaAlBajar;
+  final bool anclada;
+
+  const CabeceraPegajosaSeccion({
+    super.key,
+    required this.titulo,
+    this.subtotalTexto,
+    this.compactaAlBajar = false,
+    this.anclada = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final compacta = compactaAlBajar && anclada;
+    return Container(
+      color: AppColores.superficie(context),
+      padding: EdgeInsets.symmetric(
+        horizontal: AppEspacio.lg,
+        vertical: compacta ? AppEspacio.xs : AppEspacio.sm,
+      ),
+      child: Row(
+        children: [
+          Expanded(child: Text(titulo, style: AppTexto.cabeceraSeccion)),
+          if (subtotalTexto != null && subtotalTexto!.isNotEmpty)
+            Text(subtotalTexto!,
+                style: AppTexto.conTabulares(AppTexto.subtitulo)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Delegado listo para `SliverPersistentHeader(pinned: true)`
+/// con una [CabeceraPegajosaSeccion]: informa a la cabecera
+/// si está anclada para que pueda compactarse.
+class DelegadoCabeceraPegajosa extends SliverPersistentHeaderDelegate {
+  final String titulo;
+  final String? subtotalTexto;
+  final bool compactaAlBajar;
+
+  const DelegadoCabeceraPegajosa({
+    required this.titulo,
+    this.subtotalTexto,
+    this.compactaAlBajar = false,
+  });
+
+  @override
+  double get minExtent => 40;
+
+  @override
+  double get maxExtent => 44;
+
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return CabeceraPegajosaSeccion(
+      titulo: titulo,
+      subtotalTexto: subtotalTexto,
+      compactaAlBajar: compactaAlBajar,
+      anclada: shrinkOffset > 0 || overlapsContent,
+    );
+  }
+
+  @override
+  bool shouldRebuild(DelegadoCabeceraPegajosa oldDelegate) =>
+      titulo != oldDelegate.titulo ||
+      subtotalTexto != oldDelegate.subtotalTexto ||
+      compactaAlBajar != oldDelegate.compactaAlBajar;
+}
+
+/// Atajo: el sliver de cabecera pegajosa de una sección.
+SliverPersistentHeader cabeceraPegajosaSliver({
+  required String titulo,
+  String? subtotalTexto,
+  bool compactaAlBajar = false,
+}) {
+  return SliverPersistentHeader(
+    pinned: true,
+    delegate: DelegadoCabeceraPegajosa(
+      titulo: titulo,
+      subtotalTexto: subtotalTexto,
+      compactaAlBajar: compactaAlBajar,
+    ),
+  );
+}
