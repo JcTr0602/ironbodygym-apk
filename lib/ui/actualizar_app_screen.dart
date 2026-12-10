@@ -710,6 +710,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           'Versión instalada: '
           '${_versionInstalada ?? '…'}'
           '${comprobacion == null ? '' : ' · Última comprobación: '
+              '${comprobacion.day}/${comprobacion.month} '
               '${dos(comprobacion.hour)}:${dos(comprobacion.minute)}'}',
           style: AppTexto.cuerpo
               .copyWith(color: AppColores.textoSecundario(context)),
@@ -907,9 +908,26 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             ahora: DateTime.now(),
             progresoAplicacion: _c.progresoAplicacionEnCurso,
           );
+    // F2E-01 (resto): la cabecera se deriva de la fase —
+    // en revocada no promete «disponible», en lista no
+    // habla de descargar y en curso habla de actualizar.
+    final titularFase = switch (fase) {
+      FaseDescarga.revocada =>
+        'Versión ${oferta.version ?? oferta.versionCode} retirada',
+      FaseDescarga.lista =>
+        'Versión ${oferta.version ?? oferta.versionCode} lista para instalar',
+      FaseDescarga.descargando ||
+      FaseDescarga.aplicando ||
+      FaseDescarga.verificando =>
+        'Actualizando a la versión ${oferta.version ?? oferta.versionCode}',
+      FaseDescarga.error =>
+        'La actualización a la versión ${oferta.version ?? oferta.versionCode} se detuvo',
+      _ =>
+        'Versión ${oferta.version ?? oferta.versionCode} disponible',
+    };
     final hijos = <Widget>[
       Text(
-        'Versión ${oferta.version ?? oferta.versionCode} disponible',
+        titularFase,
         style: AppTexto.subtitulo
             .copyWith(color: AppColores.texto(context)),
       ),
@@ -940,6 +958,40 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       // variante A el héroe manda y las novedades no
       // compiten con él en la cabecera.
     ];
+
+    // F2E-01 (resto): las novedades, tituladas con su
+    // versión, van ANTES de la acción cuando la fase ya
+    // decide (lista/ofrecida/pausada): la información
+    // precede al botón que la usa.
+    var novedadesYaPintadas = false;
+    if ((oferta.notes ?? '').trim().isNotEmpty &&
+        (fase == FaseDescarga.lista ||
+            fase == FaseDescarga.ofrecida ||
+            fase == FaseDescarga.pausada)) {
+      novedadesYaPintadas = true;
+      hijos.addAll([
+        Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Novedades de la versión '
+                '${oferta.version ?? oferta.versionCode}',
+                style: AppTexto.subtitulo
+                    .copyWith(color: AppColores.texto(context)),
+              ),
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                oferta.notes!.trim(),
+                style: AppTexto.cuerpo.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppEspacio.lg),
+      ]);
+    }
 
     // P3 (corrección del actualizador): mientras se
     // trabaja y la fase aún no tiene pintura propia,
@@ -1330,7 +1382,8 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
     // — en su PROPIA tarjeta bajo el estado, como manda
     // la variante A (hasta la 1.46 iban como texto
     // plano en la cabecera, compitiendo con la fase).
-    if ((oferta.notes ?? '').trim().isNotEmpty) {
+    if ((oferta.notes ?? '').trim().isNotEmpty &&
+        !novedadesYaPintadas) {
       hijos.addAll([
         const SizedBox(height: AppEspacio.lg),
         Tarjeta(
@@ -1338,7 +1391,8 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Novedades de esta versión',
+                'Novedades de la versión '
+                '${oferta.version ?? oferta.versionCode}',
                 style: AppTexto.subtitulo
                     .copyWith(color: AppColores.texto(context)),
               ),
