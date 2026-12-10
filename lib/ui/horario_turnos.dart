@@ -346,25 +346,35 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
         // puerta («Patrón semanal» en el hub de turnos):
         // el nombre dice lo que la pantalla ES.
         'Patrón semanal',
-        acciones: [
-          if (!_cargando)
-            TextButton(
-              // 1.36 H-B3 (136-780): sin patrón leído no se
-              // guarda (ver _guardar, que también lo frena).
-              onPressed:
-                  (_guardando || _errorLecturaPatron) ? null : _guardar,
-              child: _guardando
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text('Guardar',
-                      style: TextStyle(color: Colors.white)),
-            ),
-        ],
       ),
+      // F2B-16: Guardar con peso de acción principal en barra
+      // inferior, tamaño estable, y el estado «sucio» visible
+      // en su propio rótulo («Guardar cambios» / «Sin cambios»).
+      bottomNavigationBar: _cargando
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                    AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
+                child: FilledButton(
+                  onPressed: (_guardando ||
+                          _errorLecturaPatron ||
+                          !_hayCambios)
+                      ? null
+                      : _guardar,
+                  child: _guardando
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2),
+                        )
+                      : Text(_hayCambios
+                          ? 'Guardar cambios'
+                          : 'Sin cambios'),
+                ),
+              ),
+            ),
       body: _cargando
           ? const EstadoCargando(texto: 'Cargando horario…')
           : ListView(
@@ -416,9 +426,15 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
                             'No se pudo leer el patrón guardado '
                             '(o su forma no es válida): '
                             'el guardado está bloqueado para no '
-                            'pisarlo. Sal y vuelve a entrar.',
+                            'pisarlo.',
                             style: AppTexto.secundario,
                           ),
+                        ),
+                        // F2B-16: salida EN la tarjeta, sin
+                        // «sal y vuelve a entrar».
+                        TextButton(
+                          onPressed: _cargar,
+                          child: const Text('Reintentar'),
                         ),
                       ],
                     ),
@@ -466,12 +482,14 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
                 for (var d = 1; d <= 6; d++) _tarjetaDia(d),
                 // F3-30: componentes de la casa (antes Card
                 // de Material con Colors.red crudo).
-                const Tarjeta(
+                Tarjeta(
                   child: ListTile(
+                    // F2B-16: el domingo cerrado es un ESTADO,
+                    // no un error — fuera el rojo.
                     leading: Icon(Icons.block_rounded,
-                        color: AppColores.error),
-                    title: Text('Domingo'),
-                    subtitle: Text('Cerrado — sin turnos'),
+                        color: AppColores.textoSecundario(context)),
+                    title: const Text('Domingo'),
+                    subtitle: const Text('Cerrado — sin turnos'),
                   ),
                 ),
               ],
@@ -524,7 +542,8 @@ class _HorarioTurnosScreenState extends State<HorarioTurnosScreen> {
           flex: 3,
           child: SelectorIron<String?>(
             valor: valor,
-            tituloPanel: etiqueta,
+            // F2B-16: el panel dice DÍA y franja («Lunes · Mañana»).
+            tituloPanel: '${_nombres[dia]} · $etiqueta',
             opciones: [
               const OpcionSelector<String?>(null, 'Sin asignar'),
               for (final n in _entrenadores)
