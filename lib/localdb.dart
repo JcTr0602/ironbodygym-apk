@@ -924,10 +924,16 @@ class LocalDb {
           // Ajuste preventivo (veredicto final): try-catch defensivo por si
           // la tabla no existe o tiene estructura distinta en algún teléfono.
           try {
+            // F1B-08: mismo criterio que v32 — solo 'pendiente'
+            // (una 'descartada'/'lista' no resucita) y dedup por
+            // op_uuid quedándose con la fila más reciente y sin
+            // duplicar lo ya presente en fotos_cola.
             await db.execute(
                 "INSERT INTO fotos_cola (op_uuid, tipo, cliente_id, suplemento_id, ruta_local, estado, intentos, creado_en, actualizado_en) "
-                "SELECT op_uuid, 'original', cliente_id, suplemento_id, local_path, 'pendiente', 0, datetime('now'), datetime('now') "
-                "FROM fotos_pendientes WHERE local_path IS NOT NULL");
+                "SELECT fp.op_uuid, 'original', fp.cliente_id, fp.suplemento_id, fp.local_path, 'pendiente', 0, datetime('now'), datetime('now') "
+                "FROM fotos_pendientes fp WHERE fp.estado = 'pendiente' AND fp.local_path IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM fotos_cola fc WHERE fc.op_uuid = fp.op_uuid) "
+                "AND fp.id = (SELECT MAX(f2.id) FROM fotos_pendientes f2 WHERE f2.op_uuid = fp.op_uuid AND f2.estado = 'pendiente')");
           } catch (_) {}
         }
         if (oldV < 14) {
