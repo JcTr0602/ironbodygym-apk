@@ -621,7 +621,10 @@ class _ServiciosPreciosScreenState
             children: [
               Expanded(
                 child: CampoMoneda(
-                  etiqueta: 'Efectivo',
+                  // F2B-12: el método apagado se ve en su campo.
+                  etiqueta: _activoMet['${stem}_efectivo']!
+                      ? 'Efectivo'
+                      : 'Efectivo (apagado)',
                   controller: _precioCtrl['${stem}_efectivo']!,
                   // P-GES-88 (B-04): el error vive bajo el
                   // campo exacto y se borra al editarlo.
@@ -633,7 +636,9 @@ class _ServiciosPreciosScreenState
               const SizedBox(width: AppEspacio.sm),
               Expanded(
                 child: CampoMoneda(
-                  etiqueta: 'Transferencia',
+                  etiqueta: _activoMet['${stem}_transferencia']!
+                      ? 'Transferencia'
+                      : 'Transferencia (apagado)',
                   controller: _precioCtrl['${stem}_transferencia']!,
                   errorText: _erroresCampo['${stem}_transferencia'],
                   onChanged: (_) => setState(() =>
@@ -675,6 +680,19 @@ class _ServiciosPreciosScreenState
                       () => _activoMet['${stem}_transferencia'] = v),
             ),
           ),
+          // F2B-12: ambos métodos apagados = invendible, y se
+          // anuncia EN la tarjeta, no al final de la pantalla.
+          if (!_activoMet['${stem}_efectivo']! &&
+              !_activoMet['${stem}_transferencia']!)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Text(
+                'Sin métodos activos: este producto no se puede vender.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.errorTexto(context),
+                    fontWeight: FontWeight.bold),
+              ),
+            ),
           Row(
             children: [
               Expanded(child: _estadoGrupo(stem, _grupoSucio(stem))),

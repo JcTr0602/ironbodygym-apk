@@ -422,6 +422,12 @@ class _ServiciosHistorialCuerpoState
         'ops': t.operaciones,
         'importe': t.importe,
         'protegidas': t.protegidas,
+        // F2B-12 (044-04 ALTA): el total declara su alcance —
+        // con filtro/búsqueda es «de lo visible», nunca se
+        // pinta como total de la jornada.
+        'filtrado': _filtroTipo != null ||
+            _filtroVendedor != null ||
+            _busqueda.isNotEmpty,
       });
       items.addAll(delDia);
       delDia = <Map<String, dynamic>>[];
@@ -758,7 +764,8 @@ class _ServiciosHistorialCuerpoState
                                 // con filas protegidas en el día
                                 // se dice, sin nombrar ni sumar
                                 // lo protegido.
-                                '${it['ops']} operaciones · '
+                                '${it['filtrado'] == true ? 'Total de lo visible · ' : 'Total del día · '}'
+                                '${it['ops']} ${it['ops'] == 1 ? 'operación' : 'operaciones'} · '
                                 '${fmtMonto((it['importe'] as num).toDouble())} CUP'
                                 '${((it['protegidas'] as num?)?.toInt() ?? 0) > 0 ? ' visibles · ${it['protegidas']} protegidas' : ''}',
                                 style: AppTexto.metadato,
