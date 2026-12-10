@@ -349,13 +349,22 @@ class _ReporteMensualDiariosScreenState
                     // rápido a mes/año.
                     InkWell(
                       onTap: _saltarAMes,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: AppEspacio.sm,
-                            vertical: AppEspacio.xs),
-                        child: Text(
-                          '${_meses[_mes.month - 1]} ${_mes.year}',
-                          style: AppTexto.subtitulo,
+                      child: ConstrainedBox(
+                        // F2E-38: señal y alto de toque de
+                        // 48 dp para el salto rápido de mes.
+                        constraints:
+                            const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: AppEspacio.sm,
+                              vertical: AppEspacio.xs),
+                          child: Center(
+                            widthFactor: 1,
+                            child: Text(
+                              '${_meses[_mes.month - 1]} ${_mes.year}',
+                              style: AppTexto.subtitulo,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -419,7 +428,9 @@ class _ReporteMensualDiariosScreenState
                                   color:
                                       Colors.white)),
                       Text(
-                          '${diasConRegistro.length} días con registro',
+                          _conteo(diasConRegistro.length,
+                              'día con registro',
+                              'días con registro'),
                           style: AppTexto.minuscula
                               .copyWith(
                                   color: Colors.white
@@ -471,7 +482,7 @@ class _ReporteMensualDiariosScreenState
                                   style: AppTexto.titulo,
                                 ),
                                 Text(
-                                    '${((porTurno[turnosVisibles[i]]?['cantidad'] as num?)?.toDouble() ?? 0).toInt()} pagos'),
+                                    _conteo(((porTurno[turnosVisibles[i]]?['cantidad'] as num?)?.toDouble() ?? 0).toInt(), 'pago', 'pagos')),
                               ],
                             ),
                           ),
@@ -498,7 +509,7 @@ class _ReporteMensualDiariosScreenState
                             style: AppTexto.titulo,
                           ),
                           Text(
-                              '${((porTurno['noche']?['cantidad'] as num?)?.toDouble() ?? 0).toInt()} pagos'),
+                              _conteo(((porTurno['noche']?['cantidad'] as num?)?.toDouble() ?? 0).toInt(), 'pago', 'pagos')),
                         ],
                       ),
                     ),
@@ -508,7 +519,7 @@ class _ReporteMensualDiariosScreenState
                 const Text('Por entrenador',
                     style: AppTexto.subtitulo),
                 const SizedBox(height: 8),
-                if (porEntrenador.isEmpty)
+                if (entrenadoresVisibles.isEmpty)
                   Tarjeta(
                     child: Text(
                         'Sin registros este mes.',
@@ -521,7 +532,7 @@ class _ReporteMensualDiariosScreenState
                   )
                 else
                   for (final e
-                      in porEntrenador.entries)
+                      in entrenadoresVisibles)
                     Padding(
                       padding:
                           const EdgeInsets.only(
@@ -537,7 +548,7 @@ class _ReporteMensualDiariosScreenState
                                           FontWeight
                                               .w600)),
                           subtitle: Text(
-                              '${((e.value['cantidad'] as num?)?.toDouble() ?? 0).toInt()} pagos'),
+                              _conteo(((e.value['cantidad'] as num?)?.toDouble() ?? 0).toInt(), 'pago', 'pagos')),
                           trailing: Text(
                             '${fmtMonto((e.value['total'] as num?)?.toDouble() ?? 0)} CUP',
                             style: const TextStyle(
@@ -592,6 +603,11 @@ class _ReporteMensualDiariosScreenState
   }
 }
 
+
+/// F2E-38: conteo con su singular — «1 pago», «1 día
+/// con registro»; nunca «1 pagos» ni «1 días».
+String _conteo(int n, String singular, String plural) =>
+    '$n ${n == 1 ? singular : plural}';
 
 /// 1.25 T72: los totales de pagos diarios por día del
 /// mes (índice 0 = día 1), 0 donde no hubo registro.
