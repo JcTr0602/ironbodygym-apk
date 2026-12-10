@@ -3276,10 +3276,17 @@ class _HomeScreenState extends State<HomeScreen>
         // 1.42 (INV-INICIO · §3): la tarjeta «Invitados ·
         // App Plus» en 3.ª posición — tras la Acción y
         // antes de las Puertas, visible sin bajar en un
-        // día normal. Solo existe tras el primer pase del
-        // dueño (sin foto no se pinta nada inventado).
-        invitados:
-            _fotoInvitados == null ? null : _tarjetaInvitadosInicio(),
+        // día normal.
+        // Pieza-2 (1.48): mientras el primer pase del dueño
+        // no completa (sin foto), la tarjeta se pinta en
+        // estado «cargando» en vez de dejar el hueco vacío
+        // que parecía una desaparición; con foto —incluida
+        // la última guardada que el pase sostiene— se pinta
+        // la tarjeta normal.
+        invitados: tarjetaInvitadosEnCargando(
+                esDueno: true, tieneFoto: _fotoInvitados != null)
+            ? const TarjetaInvitadosPlusCargando()
+            : _tarjetaInvitadosInicio(),
         // E3-G (G-A): la rejilla de puertas del dueño.
         puertas: _rejillaPuertas(esDueno: true),
         onPersonalizar: _personalizarEstacion,
