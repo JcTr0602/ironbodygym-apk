@@ -42,11 +42,21 @@ class ParteBuzon {
   /// Dice lo mismo en las palabras del inventario.
   final String etiqueta;
 
+  /// F3B-41: severidad de la parte para ordenar la bandeja
+  /// del Buzón (menor = más urgente primero). Ranking de la
+  /// pieza: 0 transferencias por comprobar (dinero ya
+  /// cobrado sin verificar), 1 reservas por responder
+  /// (un cliente esperando respuesta), 2 adelantos por
+  /// responder (dinero solicitado), 3 rellenos de pomos
+  /// (operativa interna).
+  final int severidad;
+
   const ParteBuzon({
     required this.destino,
     required this.conteo,
     required this.texto,
     required this.etiqueta,
+    this.severidad = 99,
   });
 }
 
@@ -158,6 +168,7 @@ class ConteoBuzon {
             // F2F-13 (107-11): un nombre por pendiente en
             // las tres superficies (rejilla, texto y banner).
             etiqueta: 'Reservas por responder',
+            severidad: 1,
           ),
         if (adelantos > 0)
           ParteBuzon(
@@ -167,6 +178,7 @@ class ConteoBuzon {
                 ? '1 solicitud de adelanto'
                 : '$adelantos solicitudes de adelanto',
             etiqueta: 'Adelantos por responder',
+            severidad: 2,
           ),
         if (rellenos > 0)
           ParteBuzon(
@@ -178,6 +190,7 @@ class ConteoBuzon {
             // F2F-13 (107-11): «Pomos» explicado: son los
             // pomos de dosis de los entrenadores.
             etiqueta: 'Solicitudes de relleno de pomos',
+            severidad: 3,
           ),
         // 1.30 (D2, UI130-33): la cuarta parte va AL
         // FINAL, tras rellenos, con la gramática de la
@@ -190,8 +203,17 @@ class ConteoBuzon {
                 ? '1 transferencia por comprobar'
                 : '$conciliaciones transferencias por comprobar',
             etiqueta: 'Transferencias por comprobar',
+            severidad: 0,
           ),
       ];
+
+  /// F3B-41: las partes ORDENADAS POR SEVERIDAD (la
+  /// bandeja del Buzón se lee de lo más urgente a lo
+  /// menos, no en el orden en que las fuentes se cuentan).
+  /// [partes] conserva el orden de conteo de siempre para
+  /// el texto completo y los demás consumidores.
+  List<ParteBuzon> get partesPorSeveridad =>
+      [...partes]..sort((a, b) => a.severidad.compareTo(b.severidad));
 
   /// El texto completo del aviso, con las partes unidas
   /// («2 reservas por responder · 1 solicitud de
