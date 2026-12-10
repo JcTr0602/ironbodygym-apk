@@ -28,6 +28,7 @@ import 'app_bar.dart';
 import 'diseno.dart';
 import 'componentes.dart';
 import 'foto_elegir.dart';
+import 'editor_contenido.dart';
 
 class _RefEdit {
   final titulo = TextEditingController();
@@ -1252,26 +1253,31 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                   style: AppTexto.metadato.copyWith(
                       color: AppColores.textoSecundario(context)),
                 ),
-                if (_hayPublicado) ...[
-                  const SizedBox(height: 24),
-                  const Divider(),
-                  ListTile(
-                    leading: const Icon(Icons.visibility_off_rounded,
-                        color: AppColores.error),
-                    title: const Text('Retirar artículo',
-                        style: TextStyle(color: AppColores.error)),
-                    subtitle: const Text(
-                        'Deja de verse en la app de clientes al sincronizar.'),
-                    onTap: _ocupado ? null : _retirar,
+                // F3B-21 (1.48): la destructiva en su zona
+                // separada al final del scroll, como en el
+                // resto de editores de contenido.
+                if (_hayPublicado)
+                  ZonaDestructivaEditor(
+                    hijos: [
+                      ListTile(
+                        leading: const Icon(
+                            Icons.visibility_off_rounded,
+                            color: AppColores.error),
+                        title: const Text('Retirar artículo',
+                            style: TextStyle(color: AppColores.error)),
+                        subtitle: const Text(
+                            'Deja de verse en la app de clientes al sincronizar.'),
+                        onTap: _ocupado ? null : _retirar,
+                      ),
+                    ],
                   ),
-                ],
               ],
             ),
           ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Row(
+          // F3B-21 (1.48): el pie fijo pasa por la
+          // cáscara común de editores de contenido.
+          PieFijoEditorContenido(
+            child: Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
@@ -1296,7 +1302,6 @@ class _GympediaEditorScreenState extends State<GympediaEditorScreen> {
                   ),
                 ],
               ),
-            ),
           ),
         ],
       ),

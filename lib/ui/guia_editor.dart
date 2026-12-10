@@ -27,6 +27,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'foto_elegir.dart';
 import 'diseno.dart';
+import 'editor_contenido.dart';
 
 class GuiaEditorScreen extends StatefulWidget {
   final Map<String, dynamic>? publicado;
@@ -977,7 +978,7 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
             : (_slug.text.isEmpty ? 'Nueva ficha' : 'Ficha'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
           _seccion('Identificación', [
             _campo(_titulo, 'Título'),
@@ -1189,34 +1190,47 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
                   color: AppColores.textoSecundario(context)),
             ),
           ]),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _ocupado ? null : _guardarBorrador,
-            icon: const Icon(Icons.save_rounded),
-            label: const Text('Guardar borrador'),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: _ocupado ? null : _publicar,
-            icon: _publicando
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.publish_rounded),
-            label: Text(_publicando
-                ? 'Publicando…'
-                : 'Publicar (con vista previa)'),
-          ),
-          if (_publicadoExiste) ...[
+          // F3B-21 (1.48): la destructiva vive al final
+          // del scroll, en su zona separada; Guardar y
+          // Publicar van FIJOS al pie (bottomNavigationBar
+          // con la cáscara común de editores).
+          if (_publicadoExiste)
+            ZonaDestructivaEditor(
+              hijos: [
+                OutlinedButton.icon(
+                  onPressed: _ocupado ? null : _retirar,
+                  icon: const Icon(Icons.visibility_off_rounded),
+                  label: const Text('Retirar ficha'),
+                ),
+              ],
+            ),
+        ],
+      ),
+      bottomNavigationBar: PieFijoEditorContenido(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton.icon(
+              onPressed: _ocupado ? null : _guardarBorrador,
+              icon: const Icon(Icons.save_rounded),
+              label: const Text('Guardar borrador'),
+            ),
             const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _ocupado ? null : _retirar,
-              icon: const Icon(Icons.visibility_off_rounded),
-              label: const Text('Retirar ficha'),
+            FilledButton.icon(
+              onPressed: _ocupado ? null : _publicar,
+              icon: _publicando
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.publish_rounded),
+              label: Text(_publicando
+                  ? 'Publicando…'
+                  : 'Publicar (con vista previa)'),
             ),
           ],
-        ],
+        ),
       ),
     );
   }
