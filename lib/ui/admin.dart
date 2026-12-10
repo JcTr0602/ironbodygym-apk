@@ -1751,6 +1751,21 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _toggleTipo(TipoPago t, bool v) async {
     // 1.39 G8-05: guarda de dueño en el mutador.
     if (!AuthService().isOwner) return;
+    // F2D-23 (078-07): DESACTIVAR un tipo lo retira del
+    // cobro — pide la misma confirmación que editar su
+    // precio o eliminarlo. Activar sigue al momento.
+    if (!v) {
+      final ok = await DialogoApp.confirmar(
+        context,
+        titulo: 'Desactivar tipo de pago',
+        mensaje: '«${t.nombre}» dejará de ofrecerse al cobrar '
+            'en cuanto se aplique. Podrás reactivarlo cuando '
+            'quieras.',
+        aceptar: 'Desactivar',
+        icono: Icons.visibility_off_rounded,
+      );
+      if (ok != true || !mounted) return;
+    }
     final anteriores = _tipos;
     setState(() {
       _tipos = [
