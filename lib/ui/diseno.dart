@@ -2046,7 +2046,9 @@ class AppTema {
           foregroundColor:
               oscuro ? AppColores.naranja : AppColores.naranjaTexto,
           disabledForegroundColor: deshabilitadoTexto,
-          minimumSize: const Size(48, 44),
+          // 1.48 (F2S-06): el TextButton del tema sube al
+          // suelo de 48 de alto, como el SegmentedButton.
+          minimumSize: const Size(48, 48),
           // 1.48 (F2S-04): forma cerrada también en el
           // TextButton (solo el Filled la fijaba).
           shape: forma,

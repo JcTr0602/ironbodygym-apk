@@ -234,10 +234,12 @@ class PadNumerico extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadio.sm),
               onTap: apagada ? null : () => _tecla(t),
               child: SizedBox(
-                // 1.36 H-C1 (136-351): objetivo táctil de
-                // 48 dp por tecla — 42 útiles + el padding
-                // de 3 por lado de la celda.
-                height: 42,
+                // 1.48 (F2S-06): objetivo táctil de 48 dp
+                // ÚTILES dentro del InkWell — eran 42 y el
+                // comentario sumaba el padding EXTERIOR de
+                // la celda (3 por lado), que no es zona de
+                // toque de la tecla.
+                height: 48,
                 child: Center(
                   child: Semantics(
                     button: true,
@@ -983,6 +985,11 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
               children: [
                 for (final r in widget.rapidos!)
                   ActionChip(
+                    // 1.48 (F2S-06): objetivo táctil con
+                    // relleno — el chip de hoja garantiza
+                    // sus 48 dp, no hereda el del tema.
+                    materialTapTargetSize:
+                        MaterialTapTargetSize.padded,
                     label: Text(r.etiqueta),
                     // 1.36 H-B1 (136-324): elegir un importe
                     // rápido se siente, como todo segmento/chip.

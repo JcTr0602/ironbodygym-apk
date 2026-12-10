@@ -911,6 +911,9 @@ class Tarjeta extends StatelessWidget {
       child: Material(
         color: color ?? colorTema ?? AppColores.superficie(context),
         borderRadius: radio,
+        // 1.48 (F2S-06): el contenido se RECORTA al radio
+        // — un hijo recto ya no pinta sobre las esquinas.
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           borderRadius: radio,
           // 1.36 H-B1 (136-430): la onda de la tarjeta va
@@ -918,7 +921,11 @@ class Tarjeta extends StatelessWidget {
           splashColor: AppColores.naranja.withValues(alpha: 0.16),
           highlightColor: AppColores.naranja.withValues(alpha: 0.08),
           onTap: onTap,
-          child: Container(
+          // 1.48 (F2S-06): la rama tocable garantiza el
+          // suelo de 48 dp de alto, como toda primitiva.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Container(
             decoration: BoxDecoration(
               borderRadius: radio,
               border: Border.all(
@@ -931,6 +938,7 @@ class Tarjeta extends StatelessWidget {
                 Padding(padding: padding, child: child),
                 if (lineaLuz != null) lineaLuz,
               ],
+            ),
             ),
           ),
         ),
@@ -3206,7 +3214,9 @@ class EncabezadoSeccion extends StatelessWidget {
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(
                   horizontal: AppEspacio.sm),
-              minimumSize: const Size(48, 44),
+              // 1.48 (F2S-06): suelo de 48 también en la
+              // acción de sección.
+              minimumSize: const Size(48, 48),
             ),
             child: Text(accionTexto!,
                 style: AppTexto.etiqueta.copyWith(
@@ -3219,8 +3229,9 @@ class EncabezadoSeccion extends StatelessWidget {
             tooltip: accionTooltip,
             iconSize: 20,
             padding: const EdgeInsets.all(AppEspacio.md),
+            // 1.48 (F2S-06): 48×48, el suelo de la casa.
             constraints: const BoxConstraints(
-                minWidth: 44, minHeight: 44),
+                minWidth: 48, minHeight: 48),
             // 1.36 H-B1 (136-417): token de la casa, no grey.
             color: AppColores.textoSecundario(context),
             icon: Icon(accionIcono),
@@ -5660,13 +5671,20 @@ class SelectorMes extends StatelessWidget {
         Expanded(
           child: InkWell(
             onTap: () => _elegirDirecto(context),
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(vertical: AppEspacio.sm),
-              child: Text(
-                rotulo,
-                style: AppTexto.titulo,
-                textAlign: TextAlign.center,
+            // 1.48 (F2S-06): el rótulo tocable del
+            // SelectorMes tiene 48 dp de alto mínimo.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: AppEspacio.sm),
+                  child: Text(
+                    rotulo,
+                    style: AppTexto.titulo,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
               ),
             ),
           ),
