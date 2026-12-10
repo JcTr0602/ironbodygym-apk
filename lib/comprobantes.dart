@@ -15,6 +15,7 @@
 /// pendiente en ESTE teléfono.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -116,12 +117,46 @@ class ComprobantesService {
   /// reactivar, purgar): antes corrían fuera de toda serie
   /// y solo el CAS por generación mitigaba las carreras
   /// entre ellas. En este isolate, una mutación a la vez.
-  static Future<void> _cadenaMutaciones = Future.value();
+  ///
+  /// FIX-TIMERS (1.48): la cadena de Futures guardada
+  /// (_cadenaMutaciones.then…) quedó VARADA entre tests:
+  /// probado con sonda en argon_m2_01 — el eslabón creado en
+  /// la zona FakeAsync de un testWidgets ya cerrado nunca
+  /// entrega su terminación a los oyentes del test
+  /// siguiente, y la purga del segundo ciclo de sync
+  /// esperaba para siempre (el ciclo quedaba vivo con su
+  /// latido de 60 s y el test cerraba con temporizador
+  /// pendiente). El estado «libre» pasa a ser un BOOL (sin
+  /// futuro de por medio) y la espera, una cola de
+  /// Completer creados por cada esperante en SU zona: la
+  /// semántica no cambia (serie FIFO, una a la vez, el
+  /// error de una acción es solo de su llamador y no
+  /// envenena la serie — la liberación va en finally).
+  static bool _candadoMutacionesOcupado = false;
+  static final List<Completer<void>> _candadoMutacionesCola = [];
 
-  static Future<T> _conCandadoMutaciones<T>(Future<T> Function() accion) {
-    final resultado = _cadenaMutaciones.then((_) => accion());
-    _cadenaMutaciones = resultado.then((_) {}, onError: (_) {});
-    return resultado;
+  static Future<T> _conCandadoMutaciones<T>(
+      Future<T> Function() accion) async {
+    if (_candadoMutacionesOcupado) {
+      final turno = Completer<void>();
+      _candadoMutacionesCola.add(turno);
+      await turno.future;
+      // El relevo ya nos traspasó la ocupación: no se
+      // vuelve a marcar, el finally la cede igual.
+    } else {
+      _candadoMutacionesOcupado = true;
+    }
+    try {
+      return await accion();
+    } finally {
+      if (_candadoMutacionesCola.isNotEmpty) {
+        // Relevo: la ocupación pasa al siguiente SIN
+        // ventana libre intermedia.
+        _candadoMutacionesCola.removeAt(0).complete();
+      } else {
+        _candadoMutacionesOcupado = false;
+      }
+    }
   }
 
   /// Guarda la foto elegida (comprimida a máx. 1600 px, WebP

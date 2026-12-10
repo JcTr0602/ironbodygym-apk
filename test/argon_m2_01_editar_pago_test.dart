@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/negocio.dart';
+import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/ficha.dart';
 
@@ -65,12 +66,50 @@ Future<void> _drenar(WidgetTester tester,
 // de 60 s); hay que quemarlos con tiempo falso mientras las
 // ventanas runAsync dejan que el ciclo termine y los
 // cancele, o el invariante del arnés tumba el test.
+//
+// FIX-TIMERS (1.48): la variante de 14000 cerraba con UN
+// temporizador pendiente — probado en aislado: el latido
+// periódico de 60 s de SyncEngine._conLock (sync.dart:5039)
+// de un ciclo solo_push que NUNCA terminaba. La cadena
+// probada, eslabón a eslabón: el ciclo llegaba a
+// ComprobantesService.procesar → purgarSubidosViejos →
+// _conCandadoMutaciones (P-GES-11 B-08), cuya cadena de
+// Futures guardada quedó varada entre tests — el eslabón
+// creado en la zona FakeAsync del test de 2000 nunca
+// entregó su terminación en la zona del test de 14000
+// (sonda: un .then sobre la cadena jamás disparó), así que
+// la purga ni empezaba y el ciclo quedaba vivo para
+// siempre con la op ya 'rechazada'. La corrección va en el
+// candado (bool + cola de Completer por esperante, misma
+// semántica FIFO), no en este test: aquí solo se refuerza
+// la quema de cierre a condición (abajo). Aserciones
+// intactas.
+Future<bool> _syncLibre() async {
+  final db = await LocalDb.instance.db;
+  final rows =
+      await db.query('meta', where: 'k = ?', whereArgs: ['sync_lock']);
+  return rows.isEmpty;
+}
+
 Future<void> _quemarTimers(WidgetTester tester) async {
-  for (var i = 0; i < 10; i++) {
+  // FIX-TIMERS (1.48): la quema queda como red de cierre —
+  // vueltas runAsync+pump hasta ver el candado persistente
+  // de sync libre en 3 sondeos seguidos (techo 60), la
+  // condición real de «el ciclo alcanzó el finally de
+  // _conLock y canceló su latido». Con el candado de
+  // mutaciones de comprobantes reparado (ver
+  // _conCandadoMutaciones en comprobantes.dart), el ciclo
+  // de la segunda variante ya termina dentro de estas
+  // vueltas; la dosis fija original (10) quedaba corta
+  // porque el ciclo varado NUNCA terminaba, no por dosis.
+  var libresSeguidos = 0;
+  for (var i = 0; i < 60 && libresSeguidos < 3; i++) {
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     });
     await tester.pump(const Duration(seconds: 10));
+    final libre = await tester.runAsync(_syncLibre) ?? false;
+    libresSeguidos = libre ? libresSeguidos + 1 : 0;
   }
 }
 
