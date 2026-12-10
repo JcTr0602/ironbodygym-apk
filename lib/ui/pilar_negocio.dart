@@ -32,6 +32,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../version_app.dart';
+import '../carga_honesta.dart';
 import '../entrenador_identidad.dart';
 import '../negocio.dart';
 import '../novedades.dart';
@@ -40,6 +41,7 @@ import 'ajustes.dart';
 import 'arqueo.dart';
 import 'avisos_entrenador.dart';
 import 'bandeja.dart';
+import 'carga_honesta_widgets.dart';
 import 'comparativa_entrenadores.dart';
 import 'componentes.dart';
 import 'congelaciones.dart';
@@ -416,8 +418,21 @@ class _TabCaja extends StatefulWidget {
   State<_TabCaja> createState() => _TabCajaState();
 }
 
+/// Foto de la pestaña Caja (P-GES-25, 1.48): las tres
+/// secciones con sus fallos NOMBRADOS por sección — el
+/// contrato de carga honesta (P-GES-08) aplicado a esta
+/// pestaña: la carga corre bajo [CargadorFuente] (generación
+/// que blinda éxito, catch y finally) y un fallo de UNA
+/// sección no tumba ni vacía las demás.
+typedef _FotoTabCaja = ({
+  List<Map<String, dynamic>> pendientes,
+  List<({int telegramId, String nombre, double monto})> sinAplicar,
+  List<({int telegramId, String nombre, double monto})> sinAplicarUsd,
+  Map<String, Object> fallos,
+});
+
 class _TabCajaState extends State<_TabCaja> {
-  List<Map<String, dynamic>> _pendientes = const [];
+  final _fuente = CargadorFuente<_FotoTabCaja>();
 
   /// ARGON-138 P3-A1: recogidas anticipadas SIN aplicar
   /// de entrenadores que NO salen en la lista de
@@ -427,16 +442,25 @@ class _TabCajaState extends State<_TabCaja> {
   /// pendiente de entregar.» sin rastro del dinero ya
   /// recogido — y en campo eso invita a registrarla dos
   /// veces. La fórmula es la de «Pendiente a recoger»
-  /// (recogidoSinAplicarPorEntrenador).
+  /// (recogidoSinAplicarPorEntrenador). La foto en USD es
+  /// su propia lista, rotulada USD; nunca se suma con la CUP.
+  List<Map<String, dynamic>> get _pendientes =>
+      _fuente.estado.valor?.pendientes ?? const [];
+  List<({int telegramId, String nombre, double monto})> get _sinAplicar =>
+      _fuente.estado.valor?.sinAplicar ?? const [];
   List<({int telegramId, String nombre, double monto})>
-      _sinAplicar = const [];
+      get _sinAplicarUsd => _fuente.estado.valor?.sinAplicarUsd ?? const [];
+  Map<String, Object> get _fallosSeccion =>
+      _fuente.estado.valor?.fallos ?? const {};
 
-  /// 1.38 (recogida USD): la misma foto en USD — su propia
-  /// lista, rotulada USD; nunca se suma con la CUP.
-  List<({int telegramId, String nombre, double monto})>
-      _sinAplicarUsd = const [];
-  bool _cargando = true;
-  bool _fallo = false;
+  /// Cargando SIN foto buena que pintar (la recarga sobre
+  /// datos conserva el contenido: no es «cargando» aquí).
+  bool get _cargando =>
+      _fuente.estado.estaCargando && !_fuente.estado.tieneDato;
+
+  /// Error SIN foto buena: la pantalla de error entera.
+  /// Con foto buena, el error va en su banda sobre los datos.
+  bool get _fallo => _fuente.estado.conError && !_fuente.estado.tieneDato;
   // Recogida sin pendiente (campo 2026-11-20): candado
   // anti-doble-toque de la puerta de recogida de la
   // pestaña (el patrón de las demás puertas de dinero).
@@ -468,85 +492,129 @@ class _TabCajaState extends State<_TabCaja> {
     widget.alVolverDePantalla?.call();
   }
 
+  /// P-GES-25 (1.48): la carga corre por el CargadorFuente
+  /// de la pestaña — generación que blinda también el
+  /// finally: una recarga superada no baja banderas ni pisa
+  /// la foto de la carga viva.
   Future<void> _cargar() async {
     // 1.36 H-B1 (136-338): cada recarga se anuncia — el
     // «Reintentar» no gira en silencio sobre la foto vieja.
-    if (mounted && !_cargando) setState(() => _cargando = true);
+    final futura = _fuente.cargar(_cargarFoto);
+    if (mounted) setState(() {});
+    await futura;
+    if (mounted) setState(() {});
+  }
+
+  /// La foto de la pestaña, sección a sección: pendientes
+  /// es la fuente raíz (sin ella no hay foto: su fallo va al
+  /// estado de la fuente); el «recogido sin aplicar» de cada
+  /// moneda se lee en su propio try/catch y su fallo queda
+  /// NOMBRADO en la foto, conservando la lista buena
+  /// anterior de ESA sección.
+  Future<_FotoTabCaja> _cargarFoto() async {
+    final previa = _fuente.estado.valor;
+    final fallos = <String, Object>{};
+    final lista = await entrenadoresConPendiente();
+    // ARGON-USD-APP 2.1: la exclusión es POR MONEDA.
+    // La regla nació monomoneda (exceso > 0 ⟺
+    // pendiente 0 en LA MISMA moneda); con dos
+    // monedas, estar en la lista por el CUP no puede
+    // esconder el exceso USD, ni al revés: cada lista
+    // de exceso se filtra solo contra el pendiente de
+    // SU moneda (los campos cup/usd que
+    // entrenadoresConPendiente ya trae por entrenador).
+    final enListaCup = {
+      for (final e in lista)
+        if (((e['cup'] as num?)?.toDouble() ?? 0) > 0)
+          (e['telegram_id'] as num?)?.toInt(),
+    };
+    final enListaUsd = {
+      for (final e in lista)
+        if (((e['usd'] as num?)?.toDouble() ?? 0) > 0)
+          (e['telegram_id'] as num?)?.toInt(),
+    };
+    // ARGON-138 P3-A1: el exceso «recogido sin aplicar» de
+    // quien NO está en la lista (pendiente 0): la anticipada
+    // registrada se sigue viendo.
+    Map<int, double>? mapaSinAplicar;
     try {
-      final lista = await entrenadoresConPendiente();
-      // ARGON-138 P3-A1: el exceso «recogido sin
-      // aplicar» de quien NO está en la lista (pendiente
-      // 0): la anticipada registrada se sigue viendo.
-      final mapaSinAplicar =
-          await recogidoSinAplicarPorEntrenador();
-      // ARGON-USD-APP 2.1: la exclusión es POR MONEDA.
-      // La regla nació monomoneda (exceso > 0 ⟺
-      // pendiente 0 en LA MISMA moneda); con dos
-      // monedas, estar en la lista por el CUP no puede
-      // esconder el exceso USD, ni al revés: cada lista
-      // de exceso se filtra solo contra el pendiente de
-      // SU moneda (los campos cup/usd que
-      // entrenadoresConPendiente ya trae por entrenador).
-      final enListaCup = {
-        for (final e in lista)
-          if (((e['cup'] as num?)?.toDouble() ?? 0) > 0)
-            (e['telegram_id'] as num?)?.toInt(),
-      };
-      final enListaUsd = {
-        for (final e in lista)
-          if (((e['usd'] as num?)?.toDouble() ?? 0) > 0)
-            (e['telegram_id'] as num?)?.toInt(),
-      };
-      final excesos =
-          <({int telegramId, String nombre, double monto})>[];
-      final tidsExceso = [
+      mapaSinAplicar = await recogidoSinAplicarPorEntrenador();
+    } catch (e) {
+      fallos['sinAplicar'] = e;
+    }
+    Map<int, double>? mapaSinAplicarUsd;
+    try {
+      mapaSinAplicarUsd =
+          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
+    } catch (e) {
+      fallos['sinAplicarUsd'] = e;
+    }
+    // Sección leída bien: su lista nace vacía y se rellena
+    // abajo si hay excesos. Sección en fallo: conserva la
+    // lista buena anterior (el error se pinta SOBRE ella).
+    var excesos = mapaSinAplicar == null
+        ? (previa?.sinAplicar ?? const [])
+        : <({int telegramId, String nombre, double monto})>[];
+    var excesosUsd = mapaSinAplicarUsd == null
+        ? (previa?.sinAplicarUsd ?? const [])
+        : <({int telegramId, String nombre, double monto})>[];
+    final tidsExceso = [
+      if (mapaSinAplicar != null)
         for (final t in mapaSinAplicar.keys)
           if (!enListaCup.contains(t)) t,
-      ];
-      // 1.38 (recogida USD): la foto USD, con la misma
-      // regla (fuera de la lista de pendientes USD).
-      final mapaSinAplicarUsd =
-          await recogidoSinAplicarPorEntrenador(moneda: 'USD');
-      final excesosUsd =
-          <({int telegramId, String nombre, double monto})>[];
-      final tidsExcesoUsd = [
+    ];
+    final tidsExcesoUsd = [
+      if (mapaSinAplicarUsd != null)
         for (final t in mapaSinAplicarUsd.keys)
           if (!enListaUsd.contains(t)) t,
-      ];
-      if (tidsExceso.isNotEmpty || tidsExcesoUsd.isNotEmpty) {
+    ];
+    if (tidsExceso.isNotEmpty || tidsExcesoUsd.isNotEmpty) {
+      try {
         final canon = await nombresCanonEntrenadores();
-        for (final t in tidsExceso) {
-          final nombre = (canon[t] ?? '').trim();
-          excesos.add((
-            telegramId: t,
-            nombre: nombre.isEmpty ? 'Entrenador' : nombre,
-            monto: mapaSinAplicar[t]!,
-          ));
+        if (mapaSinAplicar != null) {
+          excesos = [
+            for (final t in tidsExceso)
+              (
+                telegramId: t,
+                nombre: (canon[t] ?? '').trim().isEmpty
+                    ? 'Entrenador'
+                    : (canon[t] ?? '').trim(),
+                monto: mapaSinAplicar[t]!,
+              ),
+          ];
         }
-        for (final t in tidsExcesoUsd) {
-          final nombre = (canon[t] ?? '').trim();
-          excesosUsd.add((
-            telegramId: t,
-            nombre: nombre.isEmpty ? 'Entrenador' : nombre,
-            monto: mapaSinAplicarUsd[t]!,
-          ));
+        if (mapaSinAplicarUsd != null) {
+          excesosUsd = [
+            for (final t in tidsExcesoUsd)
+              (
+                telegramId: t,
+                nombre: (canon[t] ?? '').trim().isEmpty
+                    ? 'Entrenador'
+                    : (canon[t] ?? '').trim(),
+                monto: mapaSinAplicarUsd[t]!,
+              ),
+          ];
+        }
+      } catch (e) {
+        // Los nombres son de la sección «sin aplicar»: su
+        // fallo se nombra ahí y las listas conservan la
+        // foto buena anterior.
+        if (tidsExceso.isNotEmpty) {
+          fallos['sinAplicar'] = e;
+          excesos = previa?.sinAplicar ?? const [];
+        }
+        if (tidsExcesoUsd.isNotEmpty) {
+          fallos['sinAplicarUsd'] = e;
+          excesosUsd = previa?.sinAplicarUsd ?? const [];
         }
       }
-      if (!mounted) return;
-      setState(() {
-        _pendientes = lista;
-        _sinAplicar = excesos;
-        _sinAplicarUsd = excesosUsd;
-        _cargando = false;
-        _fallo = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _cargando = false;
-        _fallo = true;
-      });
     }
+    return (
+      pendientes: lista,
+      sinAplicar: excesos,
+      sinAplicarUsd: excesosUsd,
+      fallos: fallos,
+    );
   }
 
   Future<void> _liquidar(Map<String, dynamic> e) async {
@@ -671,6 +739,14 @@ class _TabCajaState extends State<_TabCaja> {
       padding: const EdgeInsets.all(AppEspacio.lg),
       children: [
         const EncabezadoSeccion(titulo: 'PENDIENTE POR RECOGER'),
+        // P-GES-25 (1.48): si la recarga falló pero hay foto
+        // buena, el error va SOBRE los datos, con su hora —
+        // nunca los sustituye (contrato P-GES-08).
+        if (_fuente.estado.conError && _fuente.estado.tieneDato)
+          BandaErrorSobreDatos(
+            horaError: _fuente.estado.horaError,
+            onReintentar: _cargar,
+          ),
         if (_cargando)
           const Padding(
             padding: EdgeInsets.all(AppEspacio.lg),
@@ -746,6 +822,31 @@ class _TabCajaState extends State<_TabCaja> {
                 ),
               ),
             ),
+        // P-GES-25 (1.48): el fallo de UNA sección del
+        // «recogido sin aplicar» se nombra en su sección,
+        // sobre la lista buena conservada — no tumba la
+        // pestaña ni se disfraza de «sin recogidos».
+        if (!_cargando &&
+            !_fallo &&
+            (_fallosSeccion.containsKey('sinAplicar') ||
+                _fallosSeccion.containsKey('sinAplicarUsd'))) ...[
+          const SizedBox(height: AppEspacio.md),
+          const EncabezadoSeccion(titulo: 'RECOGIDO SIN APLICAR'),
+          if (_fallosSeccion.containsKey('sinAplicar'))
+            BandaErrorSobreDatos(
+              horaError: _fuente.estado.horaError,
+              mensaje:
+                  'No se pudo actualizar el recogido sin aplicar en CUP',
+              onReintentar: _cargar,
+            ),
+          if (_fallosSeccion.containsKey('sinAplicarUsd'))
+            BandaErrorSobreDatos(
+              horaError: _fuente.estado.horaError,
+              mensaje:
+                  'No se pudo actualizar el recogido sin aplicar en USD',
+              onReintentar: _cargar,
+            ),
+        ],
         // ARGON-138 P3-A1: lo ya recogido y aún sin
         // aplicar se VE, aunque su dueño no deba nada:
         // la anticipada no desaparece de la pestaña al
