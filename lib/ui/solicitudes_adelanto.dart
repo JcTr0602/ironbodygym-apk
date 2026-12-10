@@ -25,6 +25,7 @@ import '../negocio.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'skeleton.dart';
 import 'widgets.dart';
 import '../errores_sync.dart';
 import '../app_log.dart';
@@ -240,9 +241,10 @@ class _SolicitudesAdelantoScreenState
 
   Widget _cuerpo() {
     if (_cargando) {
-      // 1.36 H-B3 (136-812): el componente de carga de la
-      // casa, no el spinner crudo.
-      return const EstadoCargando(texto: 'Cargando solicitudes…');
+      // F2G-32: la bandeja carga con SU esqueleto (regla
+      // UI-09: pantalla completa = esqueleto de su forma,
+      // nunca spinner de cuerpo).
+      return const SkeletonAdelantos();
     }
     // (136-802) fallo de carga: error con reintento, no vacío.
     if (_errorCarga != null) {

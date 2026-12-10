@@ -111,7 +111,12 @@ class BloqueEsqueleto extends StatelessWidget {
           width: ancho,
           height: alto,
           decoration: BoxDecoration(
-            color: base.withValues(alpha: 0.08 + 0.08 * t),
+            // F2G-32: la señal de carga se mide contra el
+            // fondo — con alfa 0,08–0,16 el bloque quedaba
+            // muy por debajo de 3:1 y la carga era invisible
+            // en pantallas claras; el suelo sube a 0,35–0,45
+            // (≈3:1 sin llegar a leerse como contenido).
+            color: base.withValues(alpha: 0.35 + 0.10 * t),
             shape: circular ? BoxShape.circle : BoxShape.rectangle,
             borderRadius:
                 circular ? null : BorderRadius.circular(alto / 2),
@@ -976,10 +981,80 @@ class SkeletonFicha extends StatelessWidget {
           ),
         ),
         SizedBox(height: AppEspacio.md),
+        // F2G-32: la silueta del botón «Cobrar» de la ficha
+        // real — un bloque a todo ancho y 48 dp en su sitio,
+        // para que la carga no «salte» al llegar el botón.
+        SkeletonLinea(ancho: double.infinity, alto: 48),
+        SizedBox(height: AppEspacio.md),
         SkeletonTarjeta(),
         SizedBox(height: AppEspacio.md),
         SkeletonTarjeta(),
       ],
     ));
+  }
+}
+
+/// F2G-32: esqueleto de la bandeja de Adelantos — espeja su
+/// pantalla (cabecera con el total y tarjetas con nombre ·
+/// monto, motivo, fecha y los dos botones de decisión a
+/// 48 dp). La bandeja cargaba con un spinner de cuerpo,
+/// contra la regla de la casa (UI-09).
+class SkeletonAdelantos extends StatelessWidget {
+  const SkeletonAdelantos({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return conPulsoEsqueleto(
+      context,
+      ListView(
+        padding: const EdgeInsets.all(AppEspacio.lg),
+        children: [
+          const Tarjeta(
+            child: Row(
+              children: [
+                Expanded(child: SkeletonLinea(ancho: 220, alto: 16)),
+                SizedBox(width: AppEspacio.sm),
+                SkeletonLinea(ancho: 72, alto: 24),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppEspacio.md),
+          for (var i = 0; i < 3; i++) ...[
+            const Tarjeta(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                          child: SkeletonLinea(ancho: 200, alto: 16)),
+                      SizedBox(width: AppEspacio.sm),
+                      SkeletonLinea(ancho: 64, alto: 22),
+                    ],
+                  ),
+                  SizedBox(height: AppEspacio.sm),
+                  SkeletonLinea(ancho: 240),
+                  SizedBox(height: AppEspacio.sm),
+                  SkeletonLinea(ancho: 140),
+                  SizedBox(height: AppEspacio.md),
+                  Row(
+                    children: [
+                      Expanded(
+                          child: SkeletonLinea(
+                              ancho: double.infinity, alto: 48)),
+                      SizedBox(width: AppEspacio.sm),
+                      Expanded(
+                          child: SkeletonLinea(
+                              ancho: double.infinity, alto: 48)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppEspacio.md),
+          ],
+        ],
+      ),
+    );
   }
 }
