@@ -1,6 +1,8 @@
 /// F2S-01 (1.48): un hex, un significado — guardián de la
 /// triple asignación de #D9A441 (caja/efectivo/Casa) y del
 /// dorado de Casa compartido con el ámbar de alerta.
+import 'dart:ui' show Color;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
 

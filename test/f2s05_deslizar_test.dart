@@ -42,14 +42,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(
         find.byKey(const ValueKey('deslizar-pulgar')), const Offset(400, 0));
-    await tester.pumpAndSettle();
+    // Sin pumpAndSettle: el estado «confirmando» lleva un
+    // indicador de progreso en el pulgar (animación
+    // infinita) y el árbol nunca se asienta.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(llamadas, 1);
     // Estado «confirmando»: rótulo del flujo, SIN check.
     expect(find.text('Liquidando…'), findsOneWidget);
     expect(find.byIcon(Icons.check_rounded), findsNothing);
     // El padre confirma: ahora sí el ✓.
     await tester.pumpWidget(_envolver(exito: true, alConfirmar: () => llamadas++));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
   });
 }
