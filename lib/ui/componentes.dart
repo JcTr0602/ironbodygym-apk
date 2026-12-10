@@ -2658,7 +2658,12 @@ class _CampoSelectorCerradoState
                 : AppColores.textoSecundario(context)),
       ),
     ).copyWith(enabled: widget.habilitado);
-    return Material(
+    // 1.48 (F2S-12): el selector cerrado ANUNCIA su
+    // estado de expansión al lector de pantalla.
+    return Semantics(
+      button: true,
+      expanded: _abierto,
+      child: Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: widget.habilitado ? _abrir : null,
@@ -2694,6 +2699,7 @@ class _CampoSelectorCerradoState
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -2941,6 +2947,11 @@ class SeccionFormulario extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-12): la sección de formulario habla el
+    // MISMO lenguaje que EncabezadoSeccion — el rol
+    // cabeceraSeccion y su ritmo (la cabecera respira
+    // sm antes de su contenido) — con su icono propio;
+    // ya no es una tercera cabecera con rol etiqueta.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2951,12 +2962,12 @@ class SeccionFormulario extends StatelessWidget {
                   size: 18, color: AppColores.textoNaranja(context)),
               const SizedBox(width: AppEspacio.xs),
             ],
-            Text(titulo,
-                style: AppTexto.etiqueta
-                    .copyWith(fontWeight: FontWeight.w700)),
+            Expanded(
+              child: Text(titulo, style: AppTexto.cabeceraSeccion),
+            ),
           ],
         ),
-        const SizedBox(height: AppEspacio.md),
+        const SizedBox(height: AppEspacio.sm),
         for (var i = 0; i < campos.length; i++) ...[
           if (i > 0) const SizedBox(height: AppEspacio.md),
           campos[i],
@@ -3019,43 +3030,40 @@ class FormularioIron extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 1.36 H-C1 (136-409): el bloque de errores
-                // va ACOTADO (máx. 96 dp con su scroll): con
-                // muchos errores a la vez ya no comprime el
-                // formulario ni empuja la CTA fuera.
+                // 1.48 (F2S-12): la lista de errores va
+                // COMPLETA, sin scroll anidado invisible
+                // (el acotado a 96 dp escondía errores que
+                // el usuario no podía ver ni contar); el
+                // cuerpo del formulario ya vive en su
+                // propio scroll y la barra inferior cede
+                // su alto real.
                 if (errores.isNotEmpty)
-                  ConstrainedBox(
-                    constraints:
-                        const BoxConstraints(maxHeight: 96),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment:
-                            CrossAxisAlignment.stretch,
-                        children: [
-                          // P-GES-91: los errores van CONTADOS
-                          // antes de la lista — el usuario sabe
-                          // cuántos quedan por corregir sin
-                          // contar líneas, y el primero de la
-                          // lista es el primero por corregir.
-                          Text(
-                            errores.length == 1
-                                ? 'Hay 1 error por corregir:'
-                                : 'Hay ${errores.length} errores por corregir:',
-                            style: AppTexto.etiqueta.copyWith(
-                                color:
-                                    AppColores.errorTexto(context),
-                                fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: AppEspacio.xs),
-                          for (final e in errores) ...[
-                            ErrorInline(e),
-                            const SizedBox(
-                                height: AppEspacio.xs),
-                          ],
-                        ],
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment:
+                        CrossAxisAlignment.stretch,
+                    children: [
+                      // P-GES-91: los errores van CONTADOS
+                      // antes de la lista — el usuario sabe
+                      // cuántos quedan por corregir sin
+                      // contar líneas, y el primero de la
+                      // lista es el primero por corregir.
+                      Text(
+                        errores.length == 1
+                            ? 'Hay 1 error por corregir:'
+                            : 'Hay ${errores.length} errores por corregir:',
+                        style: AppTexto.etiqueta.copyWith(
+                            color:
+                                AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w700),
                       ),
-                    ),
+                      const SizedBox(height: AppEspacio.xs),
+                      for (final e in errores) ...[
+                        ErrorInline(e),
+                        const SizedBox(
+                            height: AppEspacio.xs),
+                      ],
+                    ],
                   ),
                 if (resumen != null) ...[
                   resumen!,
@@ -3282,7 +3290,11 @@ class FranjaResumenLista extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
+            // 1.48 (F2S-12): la franja es de UNA línea de
+            // verdad — el principal también elide.
             child: Text(principal,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: AppTexto.etiqueta
                     .copyWith(fontWeight: FontWeight.w700)),
           ),
@@ -3392,8 +3404,11 @@ class EncabezadoSeccion extends StatelessWidget {
                     // 1.48 (F2S-02): texto pequeño con su
                     // rol *Texto por brillo, no naranja crudo.
                     color: AppColores.textoNaranja(context))),
-          ),
-        if (accionIcono != null && onAccion != null)
+          )
+        // 1.48 (F2S-12): la acción de sección tiene UNA
+        // sola presentación — si hay texto e icono, manda
+        // el texto; antes se pintaban los dos botones.
+        else if (accionIcono != null && onAccion != null)
           IconButton(
             tooltip: accionTooltip,
             iconSize: 20,
@@ -3433,9 +3448,17 @@ class EncabezadoSeccion extends StatelessWidget {
           ),
         ),
         if (derecha != null)
-          Text(derecha!,
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context))),
+          // 1.48 (F2S-12): el metadato de la derecha cede
+          // con elipsis — antes empujaba el título fuera
+          // de la fila.
+          Flexible(
+            child: Text(derecha!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: AppTexto.metadato.copyWith(
+                    color: AppColores.textoSecundario(context))),
+          ),
       ],
     );
   }
