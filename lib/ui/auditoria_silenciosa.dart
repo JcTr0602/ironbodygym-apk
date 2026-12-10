@@ -420,6 +420,11 @@ class _AuditoriaSilenciosaScreenState
       final tid = op['telegram_id'];
       // ¿Hay un ajuste de caja del mismo autor cerca en el tiempo?
       var respaldada = false;
+      // P-GES-05 (1.48): si la comprobación de respaldo no se
+      // pudo HACER (falla la consulta o el autor no se puede
+      // identificar), el caso NO se presenta como «sin
+      // respaldo»: queda «pendiente de comprobación».
+      var respaldoNoVerificable = false;
       if (tid != null && ts.isNotEmpty) {
         try {
           // 1.32 (H-B7-1): comparación por instante (epoch),
@@ -429,8 +434,14 @@ class _AuditoriaSilenciosaScreenState
           if (tidInt != null) {
             respaldada = await ajusteRespaldaEnVentana(db, tidInt,
                 DateTime.parse(ts), _Umbrales.ajusteVentanaHoras);
+          } else {
+            respaldoNoVerificable = true;
           }
-        } catch (_) {}
+        } catch (_) {
+          respaldoNoVerificable = true;
+        }
+      } else {
+        respaldoNoVerificable = true;
       }
       if (respaldada) continue;
       // FB-17: el cliente del pago editado sale del payload
@@ -447,9 +458,12 @@ class _AuditoriaSilenciosaScreenState
       } catch (_) {}
       _casos.add(_Caso(
         'edicion',
-        'Edición sin respaldo: ${descripcionOp('${op['tipo']}')}',
+        // P-GES-05: lo no comprobable se nombra como tal.
+        respaldoNoVerificable
+            ? 'Edición pendiente de comprobación: ${descripcionOp('${op['tipo']}')}'
+            : 'Edición sin respaldo: ${descripcionOp('${op['tipo']}')}',
         'Por ${_nombreEntrenador(tid)} · ${etiquetaEstadoOp('${op['estado']}')} · '
-            'sin ajuste de caja en ±${_Umbrales.ajusteVentanaHoras}h',
+            '${respaldoNoVerificable ? 'no se pudo comprobar si tiene ajuste de caja en ±${_Umbrales.ajusteVentanaHoras}h' : 'sin ajuste de caja en ±${_Umbrales.ajusteVentanaHoras}h'}',
         ts.length >= 10 ? ts.substring(0, 10) : '',
         idFuente: '${op['op_uuid'] ?? ''}',
         clienteId: clienteIdEdicion,

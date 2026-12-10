@@ -4580,15 +4580,63 @@ String textoReciboPago({
       .trim();
 }
 
-/// T16 (1.20): busca en la cola una op CASI idéntica
-/// creada hace pocos minutos (doble toque, reintento con
-/// mala conexión, entrar «solo a ver» y registrar de
-/// nuevo). [coincide] recibe el payload DECODIFICADO de
-/// cada op reciente del mismo tipo y decide si es «la
-/// misma» operación. Devuelve la op o null. Solo mira
-/// pendientes/enviadas de los últimos [minutos]: es la
-/// señal fiable sin conexión (el espejo puede ir detrás).
-Future<Map<String, dynamic>?> opRecienteParecida({
+/// P-GES-05 (1.48): desenlace de la comprobación de duplicado
+/// reciente. «No se pudo comprobar» NUNCA colapsa con «no
+/// hay»: antes opRecienteParecida devolvía null tanto si la
+/// lectura de la cola fallaba como si de verdad no había
+/// ninguna parecida, y el llamador seguía como si hubiera
+/// comprobado.
+enum EstadoParecida { parecida, sinParecida, noVerificable }
+
+/// P-GES-05: resultado completo de [buscarOpRecienteParecida].
+class ResultadoParecida {
+  final EstadoParecida estado;
+
+  /// La op que coincide (solo con estado = parecida).
+  final Map<String, dynamic>? op;
+
+  /// Su payload decodificado (para enseñar qué coincide).
+  final Map<String, dynamic>? payload;
+
+  /// Por qué no se pudo verificar (solo con noVerificable):
+  /// 'lectura' (la cola no se pudo leer) o 'payload_ilegible'
+  /// (había ops recientes del tipo que no se pudieron leer:
+  /// no se puede afirmar que no haya una parecida).
+  final String? motivoNoVerificable;
+
+  const ResultadoParecida(this.estado,
+      {this.op, this.payload, this.motivoNoVerificable});
+}
+
+/// P-GES-05: resumen en llano de los campos que coinciden en
+/// el payload de una op parecida, para que el diálogo enseñe
+/// QUÉ coincide (y el usuario juzgue si es la misma operación
+/// o una distinta que se le parece).
+String resumenCoincidenciaParecida(Map<String, dynamic> payload) {
+  final partes = <String>[];
+  void agrega(String etiqueta, Object? v) {
+    if (v == null) return;
+    final s = '$v'.trim();
+    if (s.isEmpty || s == 'null') return;
+    partes.add('$etiqueta: $s');
+  }
+
+  agrega('cliente', payload['cliente_id']);
+  agrega('monto', payload['monto']);
+  agrega('precio', payload['precio']);
+  agrega('cantidad', payload['cantidad']);
+  agrega('suplemento', payload['suplemento_id']);
+  agrega('método', payload['metodo_pago'] ?? payload['metodo']);
+  agrega('periodo', payload['periodo']);
+  return partes.join(' · ');
+}
+
+/// P-GES-05 (1.48): la comprobación de duplicado con
+/// desenlace triestado. Misma ventana y misma normalización
+/// de hora que la T16 original; lo nuevo es que el fallo de
+/// lectura y el payload ilegible se DEVUELVEN como
+/// noVerificable en vez de disfrazarse de «sin parecida».
+Future<ResultadoParecida> buscarOpRecienteParecida({
   required String tipo,
   required bool Function(Map<String, dynamic> payload) coincide,
   int minutos = 10,
@@ -4601,10 +4649,13 @@ Future<Map<String, dynamic>?> opRecienteParecida({
         whereArgs: [tipo],
         orderBy: 'creada_ts DESC',
         limit: 50);
-  } catch (_) {
-    return null;
+  } catch (e) {
+    AppLog.error('negocio', 'parecida_no_verificable', d: '$e');
+    return const ResultadoParecida(EstadoParecida.noVerificable,
+        motivoNoVerificable: 'lectura');
   }
   final ahora = ahoraHabana();
+  var huboIlegible = false;
   for (final op in ops) {
     final creada = DateTime.tryParse('${op['creada_ts'] ?? ''}');
     if (creada == null) continue;
@@ -4624,12 +4675,44 @@ Future<Map<String, dynamic>?> opRecienteParecida({
       final payload = crudo is String
           ? Map<String, dynamic>.from(jsonDecode(crudo) as Map)
           : Map<String, dynamic>.from(crudo as Map);
-      if (coincide(payload)) return op;
+      if (coincide(payload)) {
+        return ResultadoParecida(EstadoParecida.parecida,
+            op: op, payload: payload);
+      }
     } catch (_) {
+      // P-GES-05: un payload ilegible NO se salta en silencio:
+      // si ninguna otra op coincide, la comprobación queda
+      // «no verificable» (fail-closed para quien lo exija).
+      huboIlegible = true;
       continue;
     }
   }
-  return null;
+  if (huboIlegible) {
+    return const ResultadoParecida(EstadoParecida.noVerificable,
+        motivoNoVerificable: 'payload_ilegible');
+  }
+  return const ResultadoParecida(EstadoParecida.sinParecida);
+}
+
+/// T16 (1.20): busca en la cola una op CASI idéntica
+/// creada hace pocos minutos (doble toque, reintento con
+/// mala conexión, entrar «solo a ver» y registrar de
+/// nuevo). [coincide] recibe el payload DECODIFICADO de
+/// cada op reciente del mismo tipo y decide si es «la
+/// misma» operación. Devuelve la op o null. Solo mira
+/// pendientes/enviadas de los últimos [minutos]: es la
+/// señal fiable sin conexión (el espejo puede ir detrás).
+/// P-GES-05: queda como envoltorio del triestado para los
+/// llamadores antiguos; los nuevos usan
+/// [buscarOpRecienteParecida], que distingue «no verificable».
+Future<Map<String, dynamic>?> opRecienteParecida({
+  required String tipo,
+  required bool Function(Map<String, dynamic> payload) coincide,
+  int minutos = 10,
+}) async {
+  final r = await buscarOpRecienteParecida(
+      tipo: tipo, coincide: coincide, minutos: minutos);
+  return r.estado == EstadoParecida.parecida ? r.op : null;
 }
 
 /// F7 (1.20): foto del mes por entrenador para la
