@@ -770,7 +770,7 @@ class _TabCajaState extends State<_TabCaja> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              icon: const Icon(Icons.handshake_rounded, size: 18),
+              icon: const Icon(Icons.payments_rounded, size: 18),
               label: const Text('Registrar recogida…'),
               onPressed:
                   _recogidaEnCurso ? null : _registrarRecogidaGeneral,
@@ -807,32 +807,24 @@ class _TabCajaState extends State<_TabCaja> {
           )
         else if (_fallo)
           // Error ≠ vacío: una caída de lectura jamás se
-          // pinta como «nadie debe nada».
-          Tarjeta(
-            child: Row(
-              children: [
-                const Icon(Icons.cloud_off_rounded,
-                    color: AppColores.error),
-                const SizedBox(width: AppEspacio.sm),
-                const Expanded(
-                  child: Text(
-                    'No se pudo leer el pendiente en este '
-                    'teléfono. No significa que nadie deba '
-                    'nada: reintenta.',
-                    style: AppTexto.secundario,
-                  ),
-                ),
-                TextButton(
-                    onPressed: _cargar, child: const Text('Reintentar')),
-              ],
-            ),
+          // pinta como «nadie debe nada». F2E-35: el error
+          // es el EstadoError de la casa, no una tarjeta
+          // artesanal.
+          EstadoError(
+            mensaje: 'No se pudo leer el pendiente en este '
+                'teléfono. No significa que nadie deba '
+                'nada: reintenta.',
+            onReintentar: _cargar,
           )
-        else if (_pendientes.isEmpty)
-          const Tarjeta(
-            child: Text(
-              'Nadie tiene efectivo pendiente de entregar.',
-              style: AppTexto.secundario,
-            ),
+        else if (_pendientes.isEmpty &&
+            _sinAplicar.isEmpty &&
+            _sinAplicarUsd.isEmpty)
+          // F2E-35: el vacío no compite con los importes
+          // recogidos — si hay «sin aplicar», su sección
+          // de abajo ya lo dice y esta no se pinta.
+          const EstadoVacio(
+            icono: Icons.payments_rounded,
+            titulo: 'Nadie tiene efectivo pendiente de entregar.',
           )
         else
           for (final e in _pendientes)
@@ -871,6 +863,18 @@ class _TabCajaState extends State<_TabCaja> {
                         label: const Text('Liquidar Arqueo'),
                       ),
                     ),
+                    // F2E-35: el botón deshabilitado explica
+                    // su porqué AQUÍ, junto a la tarjeta —
+                    // no dentro de un flujo inalcanzable.
+                    if (e['telegram_id'] == null) ...[
+                      const SizedBox(height: AppEspacio.xs),
+                      const Text(
+                        'Este entrenador no tiene identificador '
+                        'en este teléfono: su liquidación se '
+                        'registra desde su ficha.',
+                        style: AppTexto.metadato,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -911,18 +915,32 @@ class _TabCajaState extends State<_TabCaja> {
             (_sinAplicar.isNotEmpty || _sinAplicarUsd.isNotEmpty)) ...[
           const SizedBox(height: AppEspacio.md),
           const EncabezadoSeccion(titulo: 'RECOGIDO SIN APLICAR'),
-          for (final x in _sinAplicar)
+          // F2E-35: un solo modelo de doble moneda — el
+          // mismo entrenador sale UNA vez con sus dos
+          // importes, no dos veces separado por moneda; y
+          // la etiqueta no repite el encabezado de la
+          // sección: el importe manda solo.
+          for (final nombre in <String>{
+            for (final x in _sinAplicar) x.nombre,
+            for (final x in _sinAplicarUsd) x.nombre,
+          })
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.sm),
               child: Tarjeta(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(x.nombre, style: AppTexto.subtitulo),
+                    Text(nombre, style: AppTexto.subtitulo),
                     const SizedBox(height: AppEspacio.xs),
                     Text(
-                      'Recogido sin aplicar: '
-                      '${fmtMonto(x.monto)} CUP',
+                      [
+                        for (final x in _sinAplicar)
+                          if (x.nombre == nombre)
+                            '${fmtMonto(x.monto)} CUP',
+                        for (final x in _sinAplicarUsd)
+                          if (x.nombre == nombre)
+                            '${fmtMonto(x.monto)} USD',
+                      ].join(' · '),
                       style:
                           AppTexto.conTabulares(AppTexto.metrica),
                     ),
@@ -936,38 +954,14 @@ class _TabCajaState extends State<_TabCaja> {
                 ),
               ),
             ),
-          for (final x in _sinAplicarUsd)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
-              child: Tarjeta(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(x.nombre, style: AppTexto.subtitulo),
-                    const SizedBox(height: AppEspacio.xs),
-                    Text(
-                      'Recogido sin aplicar: '
-                      '${fmtMonto(x.monto)} USD',
-                      style:
-                          AppTexto.conTabulares(AppTexto.metrica),
-                    ),
-                    const SizedBox(height: AppEspacio.xs),
-                    const Text(
-                      'Ya te lo entregó en mano: se descuenta '
-                      'solo cuando sincronice sus ventas en USD.',
-                      style: AppTexto.metadato,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () =>
-                  widget.onIr(const PendienteScreen()),
-              child: const Text('Ver en Pendiente a recoger'),
-            ),
+          // F2E-35: «Ver en Pendiente a recoger» como
+          // fila-puerta, con la gramática de los enlaces
+          // de esta misma pestaña.
+          _enlace(
+            'Ver en Pendiente a recoger',
+            'La lista completa de lo pendiente por entrenador',
+            Icons.list_alt_rounded,
+            () => widget.onIr(const PendienteScreen()),
           ),
         ],
         const SizedBox(height: AppEspacio.md),
