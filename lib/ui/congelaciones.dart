@@ -17,6 +17,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../auth.dart';
+import '../clientes_cli.dart';
 import '../congelaciones_gestion.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
@@ -343,9 +344,10 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
         titulo: 'Cerrar la congelación ahora',
         iconoTitulo: Icons.ac_unit_rounded,
         contenido: Text(
+          // P-GES-46: prohibido afirmar «terminó ayer» cuando
+          // no es el caso: la frase sale de la fecha real.
           'La congelación de ${c.clienteNombre ?? 'el cliente'} '
-          'terminó ayer: los días congelados hasta ayer se le '
-          'devuelven '
+          '${congelacionTerminoAyer(c.hastaEfectivo ?? c.hasta) ? 'terminó ayer: los días congelados hasta ayer se le devuelven ' : 'se cierra ahora con los datos reales de su rango: los días que correspondan se le devuelven '}'
           'al sincronizar y desde hoy su mensualidad corre '
           'normal. Si aún no había empezado, se cancela con 0 '
           'días. Queda registrado que la cerraste tú.',
@@ -371,7 +373,17 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
         _snack(res['ya_cerrada'] == true
             ? 'La congelación ya estaba cerrada.'
             : 'Congelación cerrada.');
-        await _cargar();
+        // P-GES-46: la recarga tras cerrar va en su PROPIO try:
+        // un fallo de recarga no se anuncia como fallo de cierre.
+        try {
+          await _cargar();
+        } catch (e) {
+          AppLog.error('congelaciones', 'recarga_tras_cerrar_fallo',
+              d: '$e');
+          if (mounted) {
+            _snack('Cerrada, pero no se pudo recargar la lista.');
+          }
+        }
       } else {
         // P-01: igual que en _resolver — detalle a la
         // bitácora, rama amable única a pantalla.
