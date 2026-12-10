@@ -196,8 +196,9 @@ void main() {
 
   testWidgets(
       'la rechazada por diseño (CAMPO-15) se nombra en '
-      '«Qué falló», primero, con su explicación y su '
-      'acción; reconocerla cierra la sección',
+      '«Qué falló» en su grupo de diseño (P-GES-14), con '
+      'su explicación y su acción, sin contar en el héroe; '
+      'reconocerla cierra la sección',
       (tester) async {
     tester.view.physicalSize = const Size(420, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -214,32 +215,34 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
     await _pumps(tester);
 
-    // El héroe, antes de rodar (el ListView retira lo que
-    // sale de pantalla): dice 1, como la sección de abajo.
-    // Re-fijado en la reconciliación 1.37 citando CAMPO-G4:
-    // el subtítulo del pliegue «Resumen y detalle» resume su
-    // contenido con el NOMBRE del estado del héroe (diseño
-    // G08-4) — antes llevaba además los conteos con flechas
-    // («Atención requerida · ↓ 0 · ↑ 3») y no casaba exacto;
-    // CAMPO-G4 quitó los conteos y el nombre quedó solo, así
-    // que el texto aparece dos veces: héroe y resumen del
-    // pliegue. Lo que CAMPO-G4 prohíbe es el conteo
-    // contradictorio, y eso es lo que se guarda aquí.
-    expect(find.text('Atención requerida'), findsNWidgets(2));
+    // INTEGRACIÓN 1.48 R2 (contrato actualizado a lo
+    // adjudicado en P-GES-14, LISTA.md): el héroe y «Qué
+    // falló» SEPARAN los descartes por diseño (CAMPO-15)
+    // de los fallos de subida — la rechazada por diseño
+    // NO se suma a «necesitan tu revisión» ni pone el
+    // héroe en «Atención requerida». El contrato 1.37
+    // esperaba el héroe CON la rechazada dentro (1
+    // elemento falló): manda P-GES-14. La sección sí sale
+    // (solo por el grupo de diseño) y la fila se nombra
+    // en su grupo, con su explicación y su «Reconocer»;
+    // reconocerla sigue cerrando la sección.
+    expect(find.text('Atención requerida'), findsNothing,
+        reason: 'un descarte por diseño no es un fallo que '
+            'necesite revisión (P-GES-14)');
     expect(find.textContaining('↓'), findsNothing);
     expect(find.textContaining('↑'), findsNothing);
     expect(find.text('1 elemento falló y necesita tu revisión'),
-        findsOneWidget);
+        findsNothing);
 
     await tester.scrollUntilVisible(find.text('Qué falló'), 120,
         scrollable: find.byType(Scrollable).first);
     await _pumps(tester, 4);
 
     expect(find.text('Qué falló'), findsOneWidget);
-    expect(
-        find.text('Es el elemento del aviso de arriba: '
-            'aquí está su motivo y su acción.'),
-        findsOneWidget);
+    expect(find.text('Descartadas por diseño (no son fallos)'),
+        findsOneWidget,
+        reason: 'el grupo propio de P-GES-14 dentro de '
+            '«Qué falló»');
     // Primero: «Qué falló» va por encima de las recientes.
     expect(
         tester.getTopLeft(find.text('Qué falló')).dy,

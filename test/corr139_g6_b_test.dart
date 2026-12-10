@@ -93,7 +93,19 @@ void main() {
     test('contrato de fuente: sin resultados no hay diálogo '
         'de éxito', () {
       final s = File('lib/ui/control_acceso.dart').readAsStringSync();
-      expect(s, contains('if (resultados.isEmpty)'));
+      // INTEGRACIÓN 1.48 R2 (decisión documentada): es
+      // CONTRATO, no código. La guarda existe y manda en
+      // la base 25cc2c29 y en F2D por igual — sobre la
+      // local `listaResultados` (de `resultados!`), con el
+      // mismo mensaje «no se generó ningún PIN» y el mismo
+      // retorno sin diálogo; el literal viejo
+      // `if (resultados.isEmpty)` ya contaba 0 apariciones
+      // en la BASE (pin roto preexistente, no una pérdida
+      // de F2D-34: ADJ_F2_A4 manda el «Generando…» por
+      // fila, la confirmación al descartar y la jerarquía
+      // del PIN, no esta guarda de la 1.39). El pin se
+      // actualiza al nombre real de la variable.
+      expect(s, contains('if (listaResultados.isEmpty)'));
       expect(s, contains('no se generó ningún PIN'));
     });
   });

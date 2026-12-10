@@ -581,8 +581,14 @@ void main() {
       ));
       await _pumpReal(tester); // FIX-TIMERS: drenar cargarCajaDia
       await tester.pumpAndSettle();
-      expect(find.text('Recogida 500 CUP'), findsOneWidget,
-          reason: 'la fila trae su propia recogida');
+      // INTEGRACIÓN 1.48 R2 (contrato actualizado a lo
+      // adjudicado en F2D-26, ADJ_F2_A4): el botón de la
+      // fila ya no repite el monto («Recogida 500 CUP») —
+      // el monto vive una sola vez en el subtítulo de la
+      // fila y el botón nombra a la persona.
+      expect(find.text('Recogida de Gabriel'), findsOneWidget,
+          reason: 'la fila trae su propia recogida, con el '
+              'nombre del entrenador (F2D-26)');
       expect(find.text('Registrar recogida…'), findsOneWidget,
           reason: 'la puerta general (roster completo) '
               'vive también con pendientes ajenos: es la '
@@ -798,13 +804,22 @@ void main() {
       expect(find.text('RECOGIDO SIN APLICAR'), findsOneWidget,
           reason: 'la pestaña Caja gana la sección del '
               'exceso (ARGON-138 P3-A1)');
-      expect(find.text('Recogido sin aplicar: 5.000 CUP'),
-          findsOneWidget);
+      // INTEGRACIÓN 1.48 R2 (contrato actualizado a lo
+      // adjudicado en F2E-35): la tarjeta del «sin
+      // aplicar» ya no repite el rótulo de la sección —
+      // manda el importe solo («5.000 CUP») bajo el nombre;
+      // y el vacío «Nadie tiene…» ya no compite con los
+      // importes recogidos: con «sin aplicar» presente, la
+      // tarjeta de vacío no se pinta.
+      expect(find.text('5.000 CUP'), findsOneWidget,
+          reason: 'el importe del recogido sin aplicar, '
+              'sin repetir el rótulo de la sección (F2E-35)');
       expect(
           find.text('Nadie tiene efectivo pendiente de entregar.'),
-          findsOneWidget,
-          reason: 'el pendiente sigue siendo cero — pero ya '
-              'no es la única foto: el dinero recogido se ve');
+          findsNothing,
+          reason: 'con recogido sin aplicar presente, el '
+              'vacío no se pinta (F2E-35): el dinero recogido '
+              'es la foto, no el «nadie debe nada»');
     });
   });
 }

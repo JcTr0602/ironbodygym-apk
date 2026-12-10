@@ -4,11 +4,21 @@
 /// Guion (GUIONES.md S-09), sobre la pantalla ENSAMBLADA
 /// ColaScreen (Sincronización) con sesión de dueño, 420×800:
 /// una liquidación de efectivo del PROPIO DUEÑO rechazada por
-/// el servidor (CAMPO-15) se nombra PRIMERO en la sección
+/// el servidor (CAMPO-15) se nombra en la sección
 /// «Qué falló», con su fila y el motivo en lenguaje llano de
 /// DISEÑO («No es un fallo… es por diseño»), no como fallo
-/// genérico; y el conteo de la sección = las filas nombradas
-/// (héroe y sección cuentan el mismo conjunto).
+/// genérico.
+///
+/// ACTUALIZADO en la INTEGRACIÓN 1.48 R2 a lo adjudicado en
+/// P-GES-14 (LISTA.md): el héroe y la sección separan los
+/// descartes por diseño de los fallos de subida, SIN
+/// sumarlos a «necesitan tu revisión». El guion 1.37
+/// esperaba el héroe contando 2 (la de CAMPO-15 + la de
+/// error): manda P-GES-14 — el héroe cuenta SOLO el fallo
+/// real (1) y la de CAMPO-15 se nombra en su grupo
+/// «Descartadas por diseño (no son fallos)». La lista de
+/// BD (opsFallidas) no cambia: sigue trayendo las dos,
+/// con la de CAMPO-15 primera por antigüedad.
 library;
 
 import 'dart:convert';
@@ -49,9 +59,9 @@ void main() {
   });
 
   testWidgets(
-      'S-09 · la rechazada por CAMPO-15 se nombra primero en '
-      '«Qué falló», con motivo de diseño, y el conteo casa con '
-      'las filas', (tester) async {
+      'S-09 · la rechazada por CAMPO-15 se nombra en '
+      '«Qué falló» en su grupo de diseño (P-GES-14), y el '
+      'héroe cuenta solo el fallo real', (tester) async {
     final toques = ContadorToques();
     await jornadaPreparar(tester);
     await jornadaSesionDueno(tester);
@@ -75,11 +85,12 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: ColaScreen()));
     await jornadaDrenar(tester, vueltas: 12);
 
-    // El héroe cuenta 2 y la sección nombra 2: el número se
-    // puede reconciliar con las filas (lección CAMPO-G4).
+    // P-GES-14: el héroe cuenta SOLO el fallo de subida
+    // (1); la de CAMPO-15 no se suma a «necesitan tu
+    // revisión» — se nombra abajo, en su grupo de diseño.
     await jornadaEsperar(
-        tester, find.text('2 elementos fallaron y necesitan tu revisión'));
-    expect(find.text('2 elementos fallaron y necesitan tu revisión'),
+        tester, find.text('1 elemento falló y necesita tu revisión'));
+    expect(find.text('1 elemento falló y necesita tu revisión'),
         findsOneWidget);
     final fallidas = await tester.runAsync(
         () => LocalDb.instance.opsFallidas());
@@ -90,6 +101,9 @@ void main() {
     await toques.scrollHasta(tester, find.text('Qué falló'));
     await jornadaDrenar(tester, vueltas: 4);
     expect(find.text('Qué falló'), findsOneWidget);
+    // P-GES-14: la de CAMPO-15 va en su grupo propio.
+    expect(find.text('Descartadas por diseño (no son fallos)'),
+        findsOneWidget);
     // Primero: «Qué falló» va por encima de «Operaciones recientes».
     expect(
         tester.getTopLeft(find.text('Qué falló')).dy,
