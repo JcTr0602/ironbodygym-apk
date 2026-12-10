@@ -1384,6 +1384,50 @@ class AccionLoteInvitados {
   String _huella = '';
   bool _enVuelo = false;
 
+  /// F1E-02: la pareja (huella, op_id) se PERSISTE en meta
+  /// hasta el desenlace del lote. La definición VIVA de
+  /// `invitado_accion_lote` (verificada con
+  /// pg_get_functiondef, 2026-12-10) deduplica SOLO por
+  /// op_id dentro de 24 h y `plus_cortesia` apila días
+  /// (GREATEST(activo_hasta, now()) + p_dias): si el
+  /// proceso moría tras aplicar el servidor y el reintento
+  /// manual generaba un op_id nuevo, los días se apilaban.
+  /// Con la pareja durable, el reintento idéntico tras la
+  /// muerte del proceso reutiliza el MISMO op_id y el
+  /// servidor devuelve el resultado cacheado.
+  static const _metaLotePendiente = 'invitado_lote_pendiente_v1';
+
+  Future<void> _cargarLotePersistido() async {
+    if (_huella.isNotEmpty) return;
+    try {
+      final raw =
+          await LocalDb.instance.getMeta(_metaLotePendiente);
+      if (raw == null || raw.isEmpty) return;
+      final j = jsonDecode(raw);
+      if (j is Map &&
+          '${j['huella'] ?? ''}'.isNotEmpty &&
+          '${j['op_id'] ?? ''}'.isNotEmpty) {
+        _huella = '${j['huella']}';
+        _opId = '${j['op_id']}';
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistirLote() async {
+    try {
+      await LocalDb.instance.setMeta(
+          _metaLotePendiente,
+          jsonEncode({'huella': _huella, 'op_id': _opId}));
+    } catch (_) {}
+  }
+
+  Future<void> _limpiarLotePersistido() async {
+    _huella = '';
+    try {
+      await LocalDb.instance.setMeta(_metaLotePendiente, '');
+    } catch (_) {}
+  }
+
   /// El op_id (UUID de idempotencia) usado por la última llamada a
   /// [ejecutar]. E4 lo persiste como lote_id junto al resultado
   /// ANTES de pintar el resumen.
@@ -1425,10 +1469,14 @@ class AccionLoteInvitados {
     }
     _enVuelo = true;
     try {
+      // F1E-02: recuperar la intención persistida de un
+      // proceso anterior antes de decidir el op_id.
+      await _cargarLotePersistido();
       final huella = _huellaDe(ids, accion, dias, motivo);
       if (huella != _huella) {
         _opId = const Uuid().v4();
         _huella = huella;
+        await _persistirLote();
       }
       try {
         final r = await svc.accionLote(
@@ -1438,7 +1486,8 @@ class AccionLoteInvitados {
           motivo: motivo,
           opId: _opId,
         );
-        _huella = ''; // respuesta válida: la intención se consumió
+        // respuesta válida: la intención se consumió
+        await _limpiarLotePersistido();
         return r;
       } catch (e) {
         // (136-709) el op_id SOLO se reutiliza si el fallo fue de
@@ -1447,7 +1496,9 @@ class AccionLoteInvitados {
         // o una respuesta inesperada — consume la intención:
         // reusar el op_id devolvería el resultado cacheado del
         // lote original y los fallidos jamás se ejecutarían.
-        if (!esErrorTransporteInvitado(e)) _huella = '';
+        if (!esErrorTransporteInvitado(e)) {
+          await _limpiarLotePersistido();
+        }
         rethrow;
       }
     } finally {
@@ -1637,7 +1688,11 @@ class InvitadosService {
           'El lote supera el máximo de 50 invitados.');
     }
     final res = await _rpc('invitado_accion_lote', {
-      'p_ids': ids,
+      // F1E-02: ids deduplicados, como la huella presupone —
+      // la RPC viva recorre p_ids SIN deduplicar y un id
+      // repetido recibía la acción dos veces en el mismo
+      // lote (en plus_cortesia, días apilados).
+      'p_ids': ids.toSet().toList(),
       'p_accion': accion,
       if (dias != null) 'p_dias': dias,
       if (motivo != null && motivo.isNotEmpty) 'p_motivo': motivo,
