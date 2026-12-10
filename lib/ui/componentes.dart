@@ -6072,7 +6072,8 @@ class SelectorMes extends StatelessWidget {
     // valor escrito se perdía sin «Ir».
     final elegido = await showDialog<String>(
       context: context,
-      builder: (ctx) => _DialogoIrAMes(prefInicial: pref),
+      builder: (ctx) =>
+          _DialogoIrAMes(prefInicial: pref, prefMaximo: prefMaximo),
     );
     if (elegido == null || !context.mounted) return;
     if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(elegido) ||
@@ -6104,16 +6105,35 @@ class SelectorMes extends StatelessWidget {
             onTap: () => _elegirDirecto(context),
             // 1.48 (F2S-06): el rótulo tocable del
             // SelectorMes tiene 48 dp de alto mínimo.
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      vertical: AppEspacio.sm),
-                  child: Text(
-                    rotulo,
-                    style: AppTexto.titulo,
-                    textAlign: TextAlign.center,
+            // 1.48 (F2S-17): el gesto se ANUNCIA — icono
+            // de edición junto al rótulo y semántica de
+            // botón con su destino.
+            child: Semantics(
+              button: true,
+              label: 'Ir a un mes: $rotulo',
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        vertical: AppEspacio.sm),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            rotulo,
+                            style: AppTexto.titulo,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        const SizedBox(width: AppEspacio.xs),
+                        Icon(Icons.edit_rounded,
+                            size: 16,
+                            color:
+                                AppColores.textoSecundario(context)),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -6140,9 +6160,14 @@ class SelectorMes extends StatelessWidget {
 /// como se cierre. Devuelve el texto escrito al pulsar
 /// «Ir»; la validación del formato sigue en el llamador.
 class _DialogoIrAMes extends StatefulWidget {
-  const _DialogoIrAMes({required this.prefInicial});
+  const _DialogoIrAMes(
+      {required this.prefInicial, required this.prefMaximo});
 
   final String prefInicial;
+
+  /// 1.48 (F2S-17): el diálogo conoce el máximo — valida
+  /// EN LÍNEA y la rejilla no ofrece meses futuros.
+  final String prefMaximo;
 
   @override
   State<_DialogoIrAMes> createState() => _DialogoIrAMesState();
@@ -6151,6 +6176,16 @@ class _DialogoIrAMes extends StatefulWidget {
 class _DialogoIrAMesState extends State<_DialogoIrAMes> {
   late final TextEditingController _ctrl =
       TextEditingController(text: widget.prefInicial);
+  late int _ano =
+      int.tryParse(widget.prefInicial.split('-').first) ??
+          ahoraHabana().year;
+  String? _error;
+
+  static const _meses = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre',
+    'Diciembre',
+  ];
 
   @override
   void dispose() {
@@ -6158,24 +6193,96 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
     super.dispose();
   }
 
+  String _prefDe(int ano, int mes) =>
+      '$ano-${mes.toString().padLeft(2, '0')}';
+
+  void _ir() {
+    final texto = _ctrl.text.trim();
+    if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(texto)) {
+      // 1.48 (F2S-17): el error va JUNTO al campo y lo
+      // tecleado se CONSERVA — antes el diálogo se cerraba
+      // y un snack en la pantalla de detrás decía el
+      // formato, perdiendo lo escrito.
+      setState(() => _error =
+          'Escribe el mes como AAAA-MM (p. ej. 2026-09).');
+      return;
+    }
+    if (texto.compareTo(widget.prefMaximo) > 0) {
+      setState(() => _error = 'Ese mes aún no llega.');
+      return;
+    }
+    Navigator.pop(context, texto);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final anoMax =
+        int.tryParse(widget.prefMaximo.split('-').first) ??
+            _ano;
     return DialogoApp(
       titulo: 'Ir a un mes',
-      contenido: CampoTexto(
-        controller: _ctrl,
-        etiqueta: 'Mes (AAAA-MM)',
-        hint: '2026-09',
-        teclado: TextInputType.datetime,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 1.48 (F2S-17): la vía principal es la REJILLA
+          // de meses en lenguaje natural — año con paso
+          // ‹ › y cada mes un toque que cierra devolviendo
+          // su AAAA-MM; los meses futuros no se ofrecen.
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                tooltip: 'Año anterior',
+                onPressed: () => setState(() => _ano--),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Text('$_ano', style: AppTexto.titulo),
+              IconButton(
+                tooltip: 'Año siguiente',
+                onPressed: _ano >= anoMax
+                    ? null
+                    : () => setState(() => _ano++),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: AppEspacio.sm,
+            runSpacing: AppEspacio.sm,
+            children: [
+              for (var m = 1; m <= 12; m++)
+                ChoiceChip(
+                  label: Text(_meses[m - 1]),
+                  selected: _prefDe(_ano, m) == widget.prefInicial,
+                  onSelected:
+                      _prefDe(_ano, m).compareTo(widget.prefMaximo) > 0
+                          ? null
+                          : (_) => Navigator.pop(
+                              context, _prefDe(_ano, m)),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.lg),
+          CampoTexto(
+            controller: _ctrl,
+            etiqueta: 'Mes (AAAA-MM)',
+            hint: '2026-09',
+            teclado: TextInputType.datetime,
+            errorText: _error,
+          ),
+        ],
       ),
       acciones: [
-        TextButton(
+        BotonSecundario(
+          texto: 'Cancelar',
+          expandido: false,
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
-          child: const Text('Ir'),
+        BotonPrimario(
+          texto: 'Ir',
+          expandido: false,
+          onPressed: _ir,
         ),
       ],
     );
