@@ -809,8 +809,6 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   /// y las dos resoluciones sin salir de ella.
   Widget _tarjetaReporte(ReporteComunidadAdmin r) {
     final ocupado = _ocupados.contains('r${r.id}');
-    final nombreReportado = r.reportadoNick ??
-        r.reportadoNombreReal;
     // 1.40 (ADJ-SISG-10): Tarjeta de la casa; fuera la
     // Card cruda (la lógica remota no se toca).
     return Padding(
