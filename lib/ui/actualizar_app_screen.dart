@@ -804,15 +804,6 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           ? AppColores.esmeralda
           : AppColores.verdeBosque;
 
-  /// El texto que se lee SOBRE el menta lleno (el botón
-  /// Pausar protagonista de la variante A).
-  /// 1.48 (P-GES-93 · B08-P16): SIEMPRE desde token de
-  /// la casa — fuera el `Colors.white` suelto.
-  Color _sobreMenta(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-          ? AppColores.sobreEsmeralda
-          : AppColores.sobreVerdeBosque;
-
   static String _versionCorta(String? v) {
     if (v == null || v.trim().isEmpty) return '…';
     final mas = v.indexOf('+');
