@@ -21,7 +21,7 @@ import '../negocio.dart' show fmtFecha;
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
-import 'skeleton.dart';
+
 
 class MarcasClienteScreen extends StatefulWidget {
   final int clienteId;
