@@ -155,8 +155,11 @@ void main() {
     await tester.pump();
     await tester.enterText(find.byType(TextField).first, 'Cliente Nuevo');
     await tester.runAsync(() async {
+      // F3B-13 (CONTRATO MOVIDO): el primario del
+      // formulario es «Revisar la inscripción + venta» y
+      // las guardas corren en ese toque.
       await tester
-          .tap(find.text('Confirmar inscripción + venta'));
+          .tap(find.text('Revisar la inscripción + venta'));
       // La guarda hace E/S real (refresco de permisos).
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });

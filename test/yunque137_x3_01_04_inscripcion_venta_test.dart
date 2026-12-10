@@ -126,9 +126,19 @@ Future<void> _esperar(WidgetTester tester, Finder buscador) async {
   await tester.pump();
 }
 
-/// Toca «Confirmar inscripción + venta» [veces] veces y deja
-/// que el flujo real llegue al diálogo de confirmación.
+/// F3B-13 (CONTRATO MOVIDO): el primario del formulario
+/// pasó a «Revisar la inscripción + venta» y la
+/// confirmación vive en la vista de revisión de la MISMA
+/// pantalla (recibo sin modal intermedio); [veces] cuenta
+/// los toques sobre el «Confirmar inscripción + venta»
+/// DE LA REVISIÓN, y el flujo llega directo al diálogo
+/// final «Inscripción en cola».
 Future<void> _tocarConfirmar(WidgetTester tester, int veces) async {
+  await tester.runAsync(() async {
+    await tester.tap(find.text('Revisar la inscripción + venta'));
+  });
+  await _esperar(
+      tester, find.text('Confirmar inscripción + venta'));
   await tester.runAsync(() async {
     for (var i = 0; i < veces; i++) {
       await tester.tap(find.text('Confirmar inscripción + venta'));
@@ -137,10 +147,10 @@ Future<void> _tocarConfirmar(WidgetTester tester, int veces) async {
   await _esperar(tester, find.byType(Dialog));
 }
 
-/// Confirma el diálogo de confirmación y deja que el flujo
-/// encole y abra el diálogo final.
+/// F3B-13: ya no hay diálogo de confirmación que confirmar
+/// — confirmar en la revisión encola y abre directamente
+/// el diálogo final; aquí solo se espera a que aparezca.
 Future<void> _confirmarDialogo(WidgetTester tester) async {
-  await tester.tap(find.text('Confirmar'));
   await _esperar(tester, find.text('Inscripción en cola'));
 }
 
@@ -179,8 +189,8 @@ void main() {
 
     await _tocarConfirmar(tester, 2);
     expect(find.byType(Dialog), findsOneWidget,
-        reason: 'dos toques no pueden abrir dos diálogos de '
-            'confirmación apilados');
+        reason: 'dos toques no pueden encolar dos veces: '
+            'solo nace el diálogo final, una sola vez');
 
     await _confirmarDialogo(tester);
     expect(find.text('Inscripción en cola'), findsOneWidget);

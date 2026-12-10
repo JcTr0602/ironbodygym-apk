@@ -164,6 +164,29 @@ Future<void> _sembrarBusqueda() async {
   }, 1);
 }
 
+
+/// F3B-09: despide la hoja de cierre de la venta (espejo
+/// del helper de jornada1_servicios_test): el primer
+/// toque es el del guión (contado) y se repite SIN contar
+/// hasta que la ruta modal sale bajo el reloj falso.
+Future<void> _despedirHojaCierre(
+    WidgetTester tester, ContadorToques toques) async {
+  await jornadaEsperar(tester, find.text('Listo'));
+  await jornadaDrenar(tester, vueltas: 6);
+  await toques.tap(tester, find.text('Listo'));
+  for (var i = 0;
+      i < 3 && find.byType(BottomSheet).evaluate().isNotEmpty;
+      i++) {
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    if (find.byType(BottomSheet).evaluate().isEmpty) break;
+    await tester.tap(find.text('Listo'));
+  }
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pump();
+  await jornadaDrenar(tester, vueltas: 4);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -192,7 +215,9 @@ void main() {
           reason: 'el agua común sí se ve: es stock común');
 
       await toques.tap(tester, find.text('Dosis'));
-      await jornadaEsperar(tester, find.text('Cobrar'));
+      // F3B-09 (CONTRATO MOVIDO): el formulario cierra con
+      // «Revisar» y el «Cobrar» vive en la revisión-recibo.
+      await jornadaEsperar(tester, find.text('Revisar'));
       expect(find.text('A nombre de:'), findsNothing,
           reason: 'la dosis del entrenador no ofrece '
               'atribuirla a otro');
@@ -202,8 +227,11 @@ void main() {
           tester, find.text('Buscar por nombre o carnet…'));
       await toques.tap(tester, find.text('Cliente Normal'));
       await jornadaDrenar(tester, vueltas: 4);
+      await toques.tap(tester, find.text('Revisar'));
+      await jornadaEsperar(tester, find.text('Cobrar'));
       await toques.tap(tester, find.text('Cobrar'));
       await jornadaDrenar(tester, vueltas: 6);
+      await _despedirHojaCierre(tester, toques);
 
       final ops = await jornadaOpsTodas('venta_servicio');
       expect(ops, hasLength(1));
@@ -226,9 +254,10 @@ void main() {
           9,
           reason: 'el pomo del titular descuenta la dosis: '
               '10 − 1 = 9');
-      expect(toques.n, 5,
+      expect(toques.n, 7,
           reason: 'entrada 1 + Dosis 1 + elegir cliente 1 + '
-              'cliente 1 + Cobrar 1 = 5');
+              'cliente 1 + Revisar 1 + Cobrar 1 + Listo 1 '
+              '= 7 (F3B-09)');
       await _salirServicios(tester);
     });
 
@@ -249,7 +278,7 @@ void main() {
 
       // Contraste en DOSIS: el desplegable no ofrece a Duany.
       await toques.tap(tester, find.text('Dosis'));
-      await jornadaEsperar(tester, find.text('Cobrar'));
+      await jornadaEsperar(tester, find.text('Revisar'));
       expect(find.text('A nombre de:'), findsOneWidget);
       await _tapVisible(
           tester,
@@ -265,10 +294,21 @@ void main() {
       await tester.pumpAndSettle();
       await _tapVisible(tester, toques, find.text('Cancelar'));
       await jornadaDrenar(tester, vueltas: 4);
+      // F3B-09: mismo fenómeno de la ruta modal que en
+      // jornada1 — repetir sin contar hasta que salga.
+      for (var i = 0;
+          i < 3 && find.byType(AlertDialog).evaluate().isNotEmpty;
+          i++) {
+        await tester.tap(find.text('Cancelar'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+      }
+      await jornadaDrenar(tester, vueltas: 4);
 
-      // AGUA a nombre de Duany: sí se puede.
+      // AGUA a nombre de Duany: sí se puede (mismo diálogo:
+      // también pasa por Revisar → Cobrar).
       await toques.tap(tester, find.text('Agua'));
-      await jornadaEsperar(tester, find.text('Cobrar'));
+      await jornadaEsperar(tester, find.text('Revisar'));
       await _tapVisible(
           tester,
           toques,
@@ -279,8 +319,11 @@ void main() {
       await jornadaEsperar(tester, find.text('Duany'));
       await toques.tap(tester, find.text('Duany').last);
       await tester.pumpAndSettle();
+      await toques.tap(tester, find.text('Revisar'));
+      await jornadaEsperar(tester, find.text('Cobrar'));
       await toques.tap(tester, find.text('Cobrar'));
       await jornadaDrenar(tester, vueltas: 6);
+      await _despedirHojaCierre(tester, toques);
 
       final ops = await jornadaOpsTodas('venta_servicio');
       expect(ops, hasLength(1));
@@ -290,10 +333,11 @@ void main() {
           reason: 'el agua sale del stock común, sin pomo');
       expect(payload['vendedor_id'], _tidDuany,
           reason: 'la venta de agua queda a nombre de Duany');
-      expect(toques.n, 9,
+      expect(toques.n, 11,
           reason: 'entrada 1 + contraste dosis (Dosis + '
               'desplegable + Yo + Cancelar = 4) + agua '
-              '(Agua + desplegable + Duany + Cobrar = 4)');
+              '(Agua + desplegable + Duany + Revisar + Cobrar '
+              '+ Listo = 6) = 11 (F3B-09)');
       await _salirServicios(tester);
     });
   });
