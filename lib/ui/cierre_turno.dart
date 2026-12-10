@@ -184,8 +184,13 @@ Future<bool> cerrarTurnoConDialogo(BuildContext context) async {
   if (context.mounted) {
     // 1.36 H-B2 (136-655): la ruta de la casa (RutaIron),
     // no un MaterialPageRoute crudo.
+    // P-GES-22 (1.48): la tarjeta final se compone desde el
+    // resumen de la CONFIRMACIÓN (lo confirmado manda sobre
+    // la foto de la preparación: la preparación solo rellena
+    // lo que la confirmación no trae).
     await Navigator.of(context).push(RutaIron(
-      builder: (_) => TarjetaCierreTurnoScreen(prep: prep),
+      builder: (_) => TarjetaCierreTurnoScreen(
+          prep: {...prep, ...conf}),
     ));
   }
   return true;
@@ -383,6 +388,20 @@ class _TarjetaCierreTurnoScreenState
                             AppEspacio.lg, AppEspacio.xs),
                         child: Column(
                           children: [
+                            // P-GES-22 (1.48): el aviso de
+                            // parcialidad va ANTES de las cifras,
+                            // no debajo de ellas.
+                            if (_avisoParcial != null) ...[
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: AppEspacio.sm),
+                                child: Text(
+                                  '⚠ $_avisoParcial.',
+                                  style: AppTexto.secundario,
+                                ),
+                              ),
+                              const Divider(),
+                            ],
                             _fila('Pagos del día', '$_pagos'),
                             // Las filas en cero no
                             // aparecen (regla de Jc).
@@ -397,20 +416,6 @@ class _TarjetaCierreTurnoScreenState
                             if (_revision > 0) ...[
                               const Divider(),
                               _fila('En revisión', '$_revision'),
-                            ],
-                            // G-A-32: la tarjeta tampoco
-                            // presenta como exacta una cifra
-                            // que la preparación marcó parcial.
-                            if (_avisoParcial != null) ...[
-                              const Divider(),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    vertical: AppEspacio.sm),
-                                child: Text(
-                                  '⚠ $_avisoParcial.',
-                                  style: AppTexto.secundario,
-                                ),
-                              ),
                             ],
                           ],
                         ),
