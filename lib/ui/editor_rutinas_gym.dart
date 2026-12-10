@@ -33,6 +33,8 @@
 /// mismo saneador del servidor.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -129,16 +131,32 @@ String? errorValidacionSeriesRutina(List<EjercicioGymAdmin> ejercicios,
 /// Un ejercicio de la rutina con sus series prescritas.
 class EjercicioGymAdmin {
   final String fichaId;
+
+  /// P-GES-71: clave ESTABLE de ESTE ejercicio dentro de su
+  /// rutina (distinta de la ficha: la identidad de la tarjeta
+  /// del editor y de su estado). Viaja en el JSON cuando la
+  /// trae; si falta, [conClavesEstables] la deriva de forma
+  /// determinista al cargar la rutina.
+  final String clave;
   final int? descansoSeg;
   final String nota;
   final List<SerieGymAdmin> series;
 
   const EjercicioGymAdmin({
     required this.fichaId,
+    this.clave = '',
     this.descansoSeg,
     this.nota = '',
     required this.series,
   });
+
+  EjercicioGymAdmin conClave(String nueva) => EjercicioGymAdmin(
+        fichaId: fichaId,
+        clave: nueva,
+        descansoSeg: descansoSeg,
+        nota: nota,
+        series: series,
+      );
 
   /// Las series con las que nace un ejercicio recién
   /// añadido: 3 × 10 sin peso (Jc las ajusta en el editor).
@@ -165,6 +183,7 @@ class EjercicioGymAdmin {
     }
     return EjercicioGymAdmin(
       fichaId: '${j['ficha_id'] ?? ''}',
+      clave: '${j['clave'] ?? ''}',
       descansoSeg: (j['descanso_seg'] as num?)?.toInt(),
       nota: '${j['nota'] ?? ''}',
       series: series.isEmpty ? List.of(seriesPorDefecto) : series,
@@ -173,6 +192,7 @@ class EjercicioGymAdmin {
 
   Map<String, dynamic> toJson() => {
         'ficha_id': fichaId,
+        if (clave.isNotEmpty) 'clave': clave,
         if (descansoSeg != null) 'descanso_seg': descansoSeg,
         if (nota.isNotEmpty) 'nota': nota,
         'series': series.map((s) => s.toJson()).toList(),
@@ -242,6 +262,48 @@ Map<String, dynamic>? contenidoGuardadoRutina({
   return null;
 }
 
+/// P-GES-71: asigna claves estables y ÚNICAS a los ejercicios
+/// que no la traen o la traen repetida, de forma determinista
+/// (misma entrada ⇒ mismas claves): la base es la clave
+/// guardada o la ficha, con sufijo «#n» para las repetidas.
+List<EjercicioGymAdmin> conClavesEstables(
+    List<EjercicioGymAdmin> ejercicios) {
+  final usadas = <String>{};
+  final out = <EjercicioGymAdmin>[];
+  for (final e in ejercicios) {
+    var c = e.clave.isNotEmpty ? e.clave : e.fichaId;
+    if (c.isEmpty) c = 'ejercicio';
+    if (usadas.contains(c)) {
+      var n = 2;
+      while (usadas.contains('$c#$n')) {
+        n++;
+      }
+      c = '$c#$n';
+    }
+    usadas.add(c);
+    out.add(e.clave == c ? e : e.conClave(c));
+  }
+  return out;
+}
+
+/// P-GES-71: huella de borrador de una lista de ejercicios
+/// (sustituye al flag «series editadas»: la huella dice QUÉ
+/// cambió comparando el contenido, no que algo se tocó).
+String huellaEjercicios(List<EjercicioGymAdmin> ejercicios) =>
+    jsonEncode([for (final e in ejercicios) e.toJson()]);
+
+/// P-GES-71: UNA sola función de descanso efectivo —
+/// el fijado en la rutina manda, si no el de la ficha, si
+/// no 60 s. El chip, la hoja de descanso y los totales la
+/// consumen todos: nunca dicen cifras distintas.
+int descansoEfectivoSeg({int? deRutina, int? deFicha}) =>
+    deRutina ?? deFicha ?? 60;
+
+/// Origen del descanso efectivo, para decirlo igual en el
+/// chip y en la hoja: 'rutina' | 'ficha' | 'defecto'.
+String origenDescanso({int? deRutina, int? deFicha}) =>
+    deRutina != null ? 'rutina' : (deFicha != null ? 'ficha' : 'defecto');
+
 class RutinaGymAdmin {
   final int id;
   final String nombre;
@@ -301,12 +363,12 @@ class RutinaGymAdmin {
       nota = '${contenido['nota'] ?? ''}';
       final lista = contenido['ejercicios'];
       if (lista is List) {
-        ejercicios = [
+        ejercicios = conClavesEstables([
           for (final e in lista)
             if (e is Map)
               EjercicioGymAdmin.fromJson(
                   Map<String, dynamic>.from(e)),
-        ];
+        ]);
       }
     }
     // RUT C-05: metadatos primero de la fila y luego del
@@ -645,8 +707,8 @@ TotalesRutinaAdmin totalesRutinaAdmin(List<EjercicioGymAdmin> ejercicios,
   var series = 0;
   var totalSeg = 0.0;
   for (final e in ejercicios) {
-    final descanso =
-        e.descansoSeg ?? descansoFichaPorId[e.fichaId] ?? 60;
+    final descanso = descansoEfectivoSeg(
+        deRutina: e.descansoSeg, deFicha: descansoFichaPorId[e.fichaId]);
     for (final s in e.series) {
       series++;
       final reps = s.repsMax ?? s.repsMin;
@@ -981,7 +1043,12 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
   /// los pide): se conservan y se re-emiten al guardar
   /// para que editar la rutina no se los arranque.
   late final Map<String, dynamic> _metadatosPrograma;
-  bool _seriesEditadas = false;
+  // P-GES-71: huella del contenido tal como cargó; «series
+  // editadas» = la huella actual difiere de la inicial.
+  String _huellaInicial = '';
+  bool get _seriesEditadas =>
+      _huellaInicial.isNotEmpty &&
+      huellaEjercicios(_ejercicios) != _huellaInicial;
   bool _cargandoCatalogo = true;
 
   /// D-22: la carga del catálogo puede FALLAR (BD
@@ -1015,6 +1082,13 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
     // claves duplicadas justo para corregirla.
     final vistos = <String>{};
     _ejercicios.retainWhere((e) => vistos.add(e.fichaId));
+    // P-GES-71: claves estables para las tarjetas y huella
+    // inicial del borrador, ya con la lista definitiva.
+    final conClaves = conClavesEstables(_ejercicios);
+    _ejercicios
+      ..clear()
+      ..addAll(conClaves);
+    _huellaInicial = huellaEjercicios(_ejercicios);
     _cargarCatalogoFormulario();
   }
 
@@ -1111,10 +1185,12 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       final porId = {for (final e in _ejercicios) e.fichaId: e};
       _ejercicios
         ..clear()
-        ..addAll([
+        // P-GES-71: las que siguen conservan su clave; las
+        // nuevas reciben la suya sin colisionar.
+        ..addAll(conClavesEstables([
           for (final id in elegidas)
             porId[id] ?? EjercicioGymAdmin.desdeFicha(id),
-        ]);
+        ]));
     });
   }
 
@@ -1500,7 +1576,12 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                           _ejercicios.insert(despues, movido);
                         }),
                         itemBuilder: (ctx, i) => Padding(
-                          key: ValueKey(_ejercicios[i].fichaId),
+                          // P-GES-71: la tarjeta se ata a la
+                          // CLAVE del ejercicio, no a la ficha:
+                          // su estado viaja con el ejercicio.
+                          key: ValueKey(_ejercicios[i].clave.isNotEmpty
+                              ? _ejercicios[i].clave
+                              : _ejercicios[i].fichaId),
                           padding: const EdgeInsets.only(
                               bottom: AppEspacio.sm),
                           child: _TarjetaEjercicioEditor(
@@ -1510,8 +1591,9 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                             bloqueado: _guardando,
                             reordenable: _ejercicios.length > 1,
                             onCambio: (nuevo) => setState(() {
+                              // La huella (getter) detecta el
+                              // cambio; ya no hay flag que poner.
                               _ejercicios[i] = nuevo;
-                              _seriesEditadas = true;
                             }),
                             onQuitar: () => _quitarEjercicio(i),
                           ),
@@ -1930,6 +2012,9 @@ class _TarjetaEjercicioEditorState
   void _emitir() {
     widget.onCambio(EjercicioGymAdmin(
       fichaId: widget.datos.fichaId,
+      // P-GES-71: la clave del ejercicio se conserva en cada
+      // emisión — la tarjeta y su estado no cambian de dueño.
+      clave: widget.datos.clave,
       descansoSeg: _descansoSeg,
       nota: _nota,
       series: [
@@ -1945,13 +2030,20 @@ class _TarjetaEjercicioEditorState
     ));
   }
 
-  /// El descanso efectivo que enseña el chip del pie: el
-  /// fijado en la rutina o, si no hay, el de la ficha.
+  /// El descanso efectivo que enseña el chip del pie, desde
+  /// la función ÚNICA [descansoEfectivoSeg] con su origen:
+  /// el de la rutina, el de la ficha o los 60 s por defecto
+  /// (antes decía «De la ficha» aunque la ficha no trajera
+  /// ninguno: el origen mentía).
   String get _textoChipDescanso {
-    if (_descansoSeg != null) return textoDuracionSeg(_descansoSeg!);
     final deFicha = widget.ficha?.descansoSeg;
-    if (deFicha != null) return '${textoDuracionSeg(deFicha)} · ficha';
-    return 'De la ficha';
+    final efectivo =
+        descansoEfectivoSeg(deRutina: _descansoSeg, deFicha: deFicha);
+    return switch (origenDescanso(deRutina: _descansoSeg, deFicha: deFicha)) {
+      'rutina' => textoDuracionSeg(efectivo),
+      'ficha' => '${textoDuracionSeg(efectivo)} · ficha',
+      _ => '${textoDuracionSeg(efectivo)} · por defecto',
+    };
   }
 
   Future<void> _editarDescanso() async {
@@ -1968,8 +2060,11 @@ class _TarjetaEjercicioEditorState
                 subtitle: Text(_descansoSeg != null
                     ? 'Ahora: ${textoDuracionSeg(_descansoSeg!)} '
                         '(fijado en la rutina)'
-                    : 'Ahora: el de la ficha de la Guía'
-                        '${deFicha != null ? ' (${textoDuracionSeg(deFicha)})' : ''}'),
+                    : deFicha != null
+                        ? 'Ahora: el de la ficha de la Guía '
+                            '(${textoDuracionSeg(deFicha)})'
+                        : 'Ahora: ${textoDuracionSeg(descansoEfectivoSeg(deRutina: null, deFicha: null))} '
+                            'por defecto (la ficha no trae descanso)'),
               ),
               ListTile(
                 title: const Text('El de la ficha de la Guía'),
