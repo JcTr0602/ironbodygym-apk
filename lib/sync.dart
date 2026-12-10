@@ -6641,7 +6641,16 @@ class SyncEngine {
         (seqConfirmado != null && seqConfirmado > 0)
             ? seqConfirmado
             : null;
-    if (_serverSeqConfirmadoEnCorrida == null) return 0;
+    if (_serverSeqConfirmadoEnCorrida == null) {
+      // 1.48 (F1C-14): aunque el estado no confirme seq, las
+      // ops SÍ se confirman en este viaje (lo que anuncia
+      // G41): antes el return temprano dejaba _syncOpStatus
+      // condicionado a que sync_estado respondiera 200 con
+      // server_seq > 0 en ese instante, y las ops quedaban
+      // 'enviada' hasta el barrido del próximo pull.
+      await _syncOpStatus();
+      return 0;
+    }
     // G41 (AUD-CONFIRMACIONES A5): la confirmación ligera
     // confirma también LAS OPS. Hasta hoy este viaje leía
     // el estado y el mapa pero no preguntaba por las ops
