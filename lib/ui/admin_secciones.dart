@@ -3121,10 +3121,14 @@ class _InvitadosFrecuentesScreenState
                             style: AppTexto.subtitulo),
                         const SizedBox(height: AppEspacio.sm),
                         Text(
+                          // F2D-30 (082-13): el número del
+                          // umbral se dice UNA vez (el stepper);
+                          // el párrafo ya no lo repite.
                           'Un invitado es candidato cuando suma '
-                          '$_umbral visitas en $diasVentanaVisitas '
-                          'días, contadas en ESTE teléfono con el '
-                          'botón «Registrar visita» de su ficha.',
+                          'el umbral de visitas en '
+                          '$diasVentanaVisitas días, contadas en '
+                          'ESTE teléfono con el botón «Registrar '
+                          'visita» de su ficha.',
                           style: AppTexto.cuerpo,
                         ),
                         const SizedBox(height: AppEspacio.md),
@@ -3133,6 +3137,7 @@ class _InvitadosFrecuentesScreenState
                               MainAxisAlignment.center,
                           children: [
                             IconButton(
+                              tooltip: 'Bajar el umbral',
                               onPressed: _umbral <= 2
                                   ? null
                                   : () => _cambiarUmbral(-1),
@@ -3142,6 +3147,7 @@ class _InvitadosFrecuentesScreenState
                             Text('$_umbral visitas',
                                 style: AppTexto.subtitulo),
                             IconButton(
+                              tooltip: 'Subir el umbral',
                               onPressed: _umbral >= 30
                                   ? null
                                   : () => _cambiarUmbral(1),
@@ -3150,19 +3156,29 @@ class _InvitadosFrecuentesScreenState
                             ),
                           ],
                         ),
+                        const SizedBox(height: AppEspacio.xs),
+                        const Center(
+                          child: Text(
+                            'Entre 2 y 30 visitas.',
+                            style: AppTexto.metadato,
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: AppEspacio.lg),
                   if (_candidatos.isEmpty)
-                    const Tarjeta(
-                      child: Text(
-                        'Ningún invitado llega al umbral todavía. '
-                        'Registra las visitas desde la ficha de '
-                        'cada invitado y los frecuentes aparecerán '
-                        'aquí.',
-                        style: AppTexto.cuerpo,
-                      ),
+                    // F2D-30 (082-15): el vacío del sistema,
+                    // con texto que sirve también cuando aún
+                    // no hay ninguna ficha creada.
+                    const EstadoVacio(
+                      icono: Icons.how_to_reg_rounded,
+                      titulo:
+                          'Ningún invitado llega al umbral todavía',
+                      subtitulo:
+                          'Registra las visitas desde la ficha de '
+                          'cada invitado y los frecuentes '
+                          'aparecerán aquí.',
                     )
                   else
                     for (final c in _candidatos)
@@ -3175,20 +3191,24 @@ class _InvitadosFrecuentesScreenState
                           // que no existe: ofrece «Crear
                           // ficha» yendo a Invitados, donde
                           // la ficha se crea de verdad.
-                          onTap: () async {
-                            await Navigator.of(context).push(
-                              RutaIron(
-                                builder: (_) => c['invitado_id'] ==
-                                        null
-                                    ? const InvitadosScreen()
-                                    : InvitadoDetalleScreen(
-                                        invitadoId:
-                                            '${c['invitado_id']}'),
-                              ),
-                            );
-                            if (!mounted) return;
-                            _cargar();
-                          },
+                          // F2D-30 (082-12): sin ficha, la
+                          // tarjeta NO es tocable — el único
+                          // gesto es su botón «Crear ficha» (no
+                          // dos gestos al mismo destino).
+                          onTap: c['invitado_id'] == null
+                              ? null
+                              : () async {
+                                  await Navigator.of(context).push(
+                                    RutaIron(
+                                      builder: (_) =>
+                                          InvitadoDetalleScreen(
+                                              invitadoId:
+                                                  '${c['invitado_id']}'),
+                                    ),
+                                  );
+                                  if (!mounted) return;
+                                  _cargar();
+                                },
                           child: Row(
                             children: [
                               IconoModuloBadge.verde(
@@ -3216,6 +3236,11 @@ class _InvitadosFrecuentesScreenState
                                       '${haceX(c['ultima'] as String?, ahoraHabana()) ?? '—'}'
                                       '${c['invitado_id'] == null ? ' · sin ficha enlazada' : ''}',
                                       style: AppTexto.secundario,
+                                      // F2D-30 (082-14): la línea
+                                      // de metadatos con control
+                                      // de líneas.
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
