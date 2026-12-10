@@ -1091,7 +1091,9 @@ class _VentaSuplementoScreenState
     final stock = _stockVigenteState ??
         (widget.suplemento['stock'] as num?)?.toInt() ??
         0;
-    return Scaffold(
+    return PopScope(
+      canPop: !_guardando && !_confirmando,
+      child: Scaffold(
       appBar: appBarIron(context, 'Registrar venta'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
@@ -1153,7 +1155,7 @@ class _VentaSuplementoScreenState
           // v1.3.4 (candado b): motivo del precio distinto. Obligatorio
           // (mín. 5 caracteres) si quien vende NO es el dueño.
           if (_precioDifiere) ...[
-            const EncabezadoSeccion(titulo: 'Nota de precio'),
+            const EncabezadoSeccion(titulo: 'Motivo del precio distinto'),
             CampoTexto(
               controller: _notaPrecio,
               etiqueta: _permisos.esDueno
@@ -1267,7 +1269,7 @@ class _VentaSuplementoScreenState
               ),
           ],
           // v1.2.1: nota opcional de la venta.
-          const EncabezadoSeccion(titulo: 'Nota (opcional)'),
+          const EncabezadoSeccion(titulo: 'Nota de la venta (opcional)'),
           CampoTexto(
             controller: _nota,
             hint: 'Ej: apartado…',
@@ -1298,7 +1300,7 @@ class _VentaSuplementoScreenState
                     Text(
                       textoTotalVenta(_total, _moneda,
                           _moneda == 'CUP' ? _tasaUsd : null),
-                      style: AppTexto.subtitulo.copyWith(
+                      style: AppTexto.titulo.copyWith(
                         fontWeight: FontWeight.bold,
                         fontFeatures: const [
                           FontFeature.tabularFigures()
@@ -1309,9 +1311,18 @@ class _VentaSuplementoScreenState
                 ),
               ),
               const SizedBox(width: AppEspacio.md),
+              if (stock < 1)
+                Expanded(
+                  child: Text('Sin stock: no se puede vender.',
+                      style: AppTexto.secundario.copyWith(
+                          color:
+                              AppColores.errorTexto(context))),
+                ),
               BotonPrimario(
+                // F2B-02: el primer toque solo REVISAR (abre la
+                // previa); quien confirma es el botón del diálogo.
                 texto:
-                    _guardando ? 'Registrando…' : 'Confirmar venta',
+                    _guardando ? 'Registrando…' : 'Revisar venta',
                 expandido: false,
                 // Argón P1#2-parte: deshabilitado sin stock o si
                 // la cantidad supera el stock (el pre-chequeo en
@@ -1403,7 +1414,8 @@ class _VentaSuplementoScreenState
                     : null,
               ),
               Text('$_cantidad',
-                  style: AppTexto.displayPequeno),
+                  style: AppTexto.subtitulo
+                      .copyWith(fontWeight: FontWeight.bold)),
               IconButton(
                 icon: const Icon(Icons.add_circle_outline_rounded),
                 onPressed: _cantidad < stock
@@ -1413,9 +1425,16 @@ class _VentaSuplementoScreenState
             ],
           ),
           Text(
-            'Quedan ${stock - _cantidad} unidades tras esta venta',
-            style: AppTexto.minuscula.copyWith(
-                color: AppColores.textoSecundario(context)),
+            stock - _cantidad < 0
+                ? 'Sin stock suficiente: quedan $stock unidades'
+                : 'Quedan ${stock - _cantidad} unidades tras esta venta',
+            style: AppTexto.secundario.copyWith(
+                color: stock - _cantidad < 0
+                    ? AppColores.errorTexto(context)
+                    : AppColores.textoSecundario(context),
+                fontWeight: stock - _cantidad < 0
+                    ? FontWeight.bold
+                    : FontWeight.normal),
           ),
         ],
       ),
@@ -1575,6 +1594,7 @@ class _VentaSuplementoScreenState
                 color: AppColores.textoSecundario(context)),
           ),
         ],
+      ),
       ),
     );
   }

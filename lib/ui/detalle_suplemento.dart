@@ -561,10 +561,17 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
               CampoTexto(
                 controller: _notaPrecio,
                 etiqueta: _permisos.esDueno
-                    ? 'Motivo del precio (opcional para el dueño)'
-                    : 'Motivo del precio (obligatorio, mín. 5 caracteres)',
+                    ? 'Motivo del precio distinto (opcional para el dueño)'
+                    : 'Motivo del precio distinto (obligatorio)',
                 hint: 'Ej: Autorizado por Jc',
                 icono: Icons.edit_note_rounded,
+                // F2B-02: el motivo que apaga Confirmar se dice
+                // JUNTO al campo, con su contador en vivo.
+                errorText: (!_permisos.esDueno &&
+                        _notaPrecio.text.trim().length < 5)
+                    ? 'Faltan ${5 - _notaPrecio.text.trim().length} '
+                        'caracteres para poder confirmar'
+                    : null,
                 onChanged: (_) => setState(() {}),
               ),
             ],
@@ -714,7 +721,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
             const SizedBox(height: AppEspacio.sm),
             CampoTexto(
               controller: _nota,
-              etiqueta: 'Nota (opcional)',
+              etiqueta: 'Nota de la venta (opcional)',
               hint: 'Ej: lo recoge el viernes',
               icono: Icons.sticky_note_2_rounded,
               onChanged: (_) => setState(() {}),
