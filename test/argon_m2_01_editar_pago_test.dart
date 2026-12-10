@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ironbody_gym/localdb.dart';
 import 'package:ironbody_gym/negocio.dart';
+import 'package:ironbody_gym/sync.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/ficha.dart';
 
@@ -68,23 +69,21 @@ Future<void> _drenar(WidgetTester tester,
 //
 // FIX-TIMERS (1.48): la variante de 14000 cerraba con UN
 // temporizador pendiente — probado en aislado: el latido
-// periódico de 60 s de SyncEngine._conLock (sync.dart:5039),
-// creado por el push que dispara la edición. No es un
-// defecto de producción: el latido vive lo que vive su
-// ciclo y _conLock lo cancela en su finally, y el ciclo
-// está acotado (el pull del push lleva el CorteManifiesto
-// de 4 min de M4A-05). Es un artefacto de test: una dosis
-// FIJA de quema no sirve — al liberar el candado, un push
-// rebotado se re-dispara a 200 ms como corrida nueva
-// (_consumirPushPendienteTrasLock), así que «quemar N
-// vueltas» puede cerrar justo con otra corrida en vuelo
-// (pasó con 10 y con 40 vueltas en la segunda variante,
-// cuya BD hereda la op de la primera). La quema pasa a ser
-// por CONDICIÓN: se quema hasta que el candado persistente
-// de sync (meta 'sync_lock') se ve libre en 3 sondeos
-// seguidos, cada uno tras un pump de 10 s que daría tiempo
-// a cualquier re-disparo a re-ocuparlo; techo 60 vueltas.
-// Aserciones intactas.
+// periódico de 60 s de SyncEngine._conLock (sync.dart:5039)
+// de un ciclo solo_push que NUNCA terminaba. La cadena
+// probada, eslabón a eslabón: el ciclo llegaba a
+// ComprobantesService.procesar → purgarSubidosViejos →
+// _conCandadoMutaciones (P-GES-11 B-08), cuya cadena de
+// Futures guardada quedó varada entre tests — el eslabón
+// creado en la zona FakeAsync del test de 2000 nunca
+// entregó su terminación en la zona del test de 14000
+// (sonda: un .then sobre la cadena jamás disparó), así que
+// la purga ni empezaba y el ciclo quedaba vivo para
+// siempre con la op ya 'rechazada'. La corrección va en el
+// candado (bool + cola de Completer por esperante, misma
+// semántica FIFO), no en este test: aquí solo se refuerza
+// la quema de cierre a condición (abajo). Aserciones
+// intactas.
 Future<bool> _syncLibre() async {
   final db = await LocalDb.instance.db;
   final rows =
@@ -93,6 +92,16 @@ Future<bool> _syncLibre() async {
 }
 
 Future<void> _quemarTimers(WidgetTester tester) async {
+  // FIX-TIMERS (1.48): la quema queda como red de cierre —
+  // vueltas runAsync+pump hasta ver el candado persistente
+  // de sync libre en 3 sondeos seguidos (techo 60), la
+  // condición real de «el ciclo alcanzó el finally de
+  // _conLock y canceló su latido». Con el candado de
+  // mutaciones de comprobantes reparado (ver
+  // _conCandadoMutaciones en comprobantes.dart), el ciclo
+  // de la segunda variante ya termina dentro de estas
+  // vueltas; la dosis fija original (10) quedaba corta
+  // porque el ciclo varado NUNCA terminaba, no por dosis.
   var libresSeguidos = 0;
   for (var i = 0; i < 60 && libresSeguidos < 3; i++) {
     await tester.runAsync(() async {
