@@ -3923,7 +3923,13 @@ class _HomeScreenState extends State<HomeScreen>
                       child: InkWell(
                         borderRadius:
                             BorderRadius.circular(AppRadio.md),
-                        onTap: () => _ir(const MiTurnoScreen()),
+                        // 1.48 (F3H-09): con el estado sin
+                        // leer, la cabecera NO navega: dice
+                        // «Sin leer el estado» y su toque
+                        // reintenta la carga.
+                        onTap: _turnoSinLeer && _turnoActual == null
+                            ? () => _cargar(forceRefresh: true)
+                            : () => _ir(const MiTurnoScreen()),
                         // 1.23 B11: el área tocable de la
                         // cabecera mide 48 con el contenido
                         // centrado (el dibujo no cambia).
@@ -3938,7 +3944,12 @@ class _HomeScreenState extends State<HomeScreen>
                                     color: AppColores.fantasmaBarra),
                                 const SizedBox(width: 8),
                                 Flexible(
-                                  child: Text('Mi Turno Hoy',
+                                  child: Text(
+                                      _turnoSinLeer &&
+                                              _turnoActual == null
+                                          ? 'Sin leer el estado — '
+                                              'toca para reintentar'
+                                          : 'Mi turno hoy',
                                       maxLines: 1,
                                       overflow:
                                           TextOverflow.ellipsis,
@@ -3967,42 +3978,14 @@ class _HomeScreenState extends State<HomeScreen>
                 // en su PROPIA fila, alineada a la
                 // derecha: en la fila del título, a
                 // 360 dp el título quedaba estrangulado.
+                // 1.48 (F3H-09): la acción Abrir/Cerrar
+                // turno gana su fila propia a ANCHO
+                // COMPLETO (48 dp): sale de la esquina.
                 if (accion != null) ...[
                   const SizedBox(height: AppEspacio.xs),
-                  Align(
-                    alignment: Alignment.centerRight,
+                  SizedBox(
+                    width: double.infinity,
                     child: accion,
-                  ),
-                ],
-                // 1.39 (Argón M1-03c): la ausencia de
-                // turno no leída se DICE, no se disfraza
-                // de «sin turno» (y sin botón de abrir:
-                // ver _botonAccionTurno).
-                if (_turnoSinLeer && _turnoActual == null) ...[
-                  const SizedBox(height: AppEspacio.xs),
-                  // 1.39 (Hydrogen H-11, adjudicado): la
-                  // línea ofrece su reintento.
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'No se pudo leer el turno de hoy.',
-                          style: AppTexto.metadato.copyWith(
-                              color: AppColores.fantasmaBarra),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () =>
-                            _cargar(forceRefresh: true),
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: Size.zero,
-                          tapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text('Reintentar'),
-                      ),
-                    ],
                   ),
                 ],
                 const SizedBox(height: AppEspacio.sm),
@@ -4072,59 +4055,42 @@ class _HomeScreenState extends State<HomeScreen>
                 // fila entera como puerta a la lista),
                 // porque para él esa cifra es su medidor
                 // de nómina.
-                _filaPagaronMesEntrenador(),
-                // 1.39 (Argón M1-07 + Hydrogen H-08): la
-                // celda «Mi base del mes» manda el MISMO
-                // permiso que el pie «Mi nómina» y abre la
-                // MISMA pantalla (MiNominaScreen, la
-                // suya). 1.41: con «Pagaron el mes» ya en
-                // su fila protagonista, la base ocupa el
-                // ancho completo bajo ella.
-                if (puedeNomina) ...[
-                  const SizedBox(height: AppEspacio.sm),
+                // 1.48 (F3H-09): el mes en PAREJA de
+                // celdas con la gramática común (F3H-04):
+                // «Pagaron el mes» (36 naranja → lista) |
+                // «Mi base del mes» como ÚNICA puerta a
+                // Mi Nómina — sale el botón «Mi nómina»
+                // duplicado (F2H-08). Si el conteo está
+                // sin leer, la zona colapsa a ancho
+                // completo sin-leer y la base no se pinta
+                // (F2H-10).
+                if (_pagaronMesSinLeer)
+                  _datoBanda(
+                    'Pagaron el mes',
+                    '$_pagaronMes',
+                    AppColores.naranja,
+                    detalle: 'No se pudo leer el conteo del mes',
+                    alReintentar: () => _cargar(forceRefresh: true),
+                  )
+                else
                   IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment:
                           CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                            child: _datoBandaTappable(
-                                'Mi base del mes (×$_tarifaMes)',
-                                fmtMonto(_pagaronMes * _tarifaMes),
-                                AppColores.esmeralda,
-                                () =>
-                                    _ir(const MiNominaScreen()))),
+                        Expanded(child: _celdaPagaronMesEntrenador()),
+                        if (puedeNomina) ...[
+                          Container(width: 1, color: fileteBanda),
+                          Expanded(
+                              child: _datoBandaTappable(
+                                  'Mi base del mes (×$_tarifaMes)',
+                                  fmtMonto(_pagaronMes * _tarifaMes),
+                                  AppColores.esmeralda,
+                                  () => _ir(const MiNominaScreen()))),
+                        ],
                       ],
                     ),
                   ),
-                ],
-                // Vista previa de nómina en vivo, como
-                // pie a ancho completo (T116 F1-14: el
-                // destino se llama igual siempre).
-                if (puedeNomina) ...[
-                  const SizedBox(height: AppEspacio.sm),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      // E3-G: sobre la banda grafito el
-                      // botón se declara en su voz clara —
-                      // el estilo del tema (pensado para
-                      // superficies claras en Modo Sol) lo
-                      // dejaba oscuro sobre oscuro.
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(
-                            color: AppColores.fantasmaBarra),
-                      ),
-                      icon: const Icon(
-                          Icons.account_balance_wallet_rounded,
-                          size: 18),
-                      label: const Text('Mi nómina'),
-                      onPressed: () =>
-                          _ir(const MiNominaScreen()),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -4132,36 +4098,30 @@ class _HomeScreenState extends State<HomeScreen>
       );
   }
 
-  /// 1.41 (pieza 8): la fila protagonista «Pagaron el
-  /// mes» de la banda del entrenador — la misma
-  /// gramática de la cifra protagonista del dueño
-  /// (rótulo y chevron arriba, la cifra en naranja
-  /// 36/w800, el detalle debajo): el número de
-  /// clientes que pagaron el mes, su % de activos y
-  /// la fila entera como puerta a la lista
-  /// (PagaronMesScreen, su destino de siempre). Si el
-  /// conteo no se pudo leer, el detalle lo dice y la
-  /// fila ofrece reintentar, como la fila del dueño
-  /// (M1-03a / H-11).
-  Widget _filaPagaronMesEntrenador() {
+  /// 1.48 (F3H-09): la celda «Pagaron el mes» del
+  /// entrenador en la pareja del mes — la gramática de la
+  /// cifra protagonista (rótulo y chevron arriba, la cifra
+  /// en naranja 36/w800, el detalle debajo) y la celda
+  /// entera como puerta a la lista (PagaronMesScreen).
+  Widget _celdaPagaronMesEntrenador() {
     final pct = porcentajeSaludMes(_pagaronMes, _activosMes);
     return InkWell(
       key: const ValueKey('hoy-pagaron-mes'),
       borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: () => _ir(const PagaronMesScreen()),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-            vertical: AppEspacio.xs),
+        padding: const EdgeInsets.all(AppEspacio.sm),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
-                Text('Pagaron el mes',
-                    style: AppTexto.secundario.copyWith(
-                        color: AppColores.fantasmaBarra)),
-                const Spacer(),
+                Expanded(
+                  child: Text('Pagaron el mes',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.fantasmaBarra)),
+                ),
                 const Icon(Icons.chevron_right_rounded,
                     size: 22, color: AppColores.fantasmaBarra),
               ],
@@ -4174,28 +4134,12 @@ class _HomeScreenState extends State<HomeScreen>
                     color: AppColores.naranja)),
             const SizedBox(height: AppEspacio.xs),
             Text(
-              _pagaronMesSinLeer
-                  ? 'No se pudo leer el conteo del mes'
-                  : _activosMes > 0
-                      ? '${pct ?? 0} % de $_activosMes activos'
-                      : 'sin activos cargados',
+              _activosMes > 0
+                  ? '${pct ?? 0} % de $_activosMes activos'
+                  : 'sin activos cargados',
               style: AppTexto.metadato
                   .copyWith(color: AppColores.fantasmaBarra),
             ),
-            if (_pagaronMesSinLeer)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => _cargar(forceRefresh: true),
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    tapTargetSize:
-                        MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text('Reintentar'),
-                ),
-              ),
           ],
         ),
       ),
@@ -5063,9 +5007,15 @@ class _HomeScreenState extends State<HomeScreen>
         }
         return ('Abierto ✓ $horaAp', AppColores.exito);
       case 'cerrado_sincronizado':
-        return ('Cerrado ✓$sufijoInc', AppColores.exito);
       case 'cerrado_local':
-        return ('Cerrado ⏳$sufijoInc', AppColores.alerta);
+        // 1.48 (F2H-03): «Cerrado ✓» lleva su hora como
+        // el abierto — la hora de cierre del registro,
+        // cuando consta.
+        final horaCi = horaCorta('${t['hora_cierre'] ?? ''}');
+        final conHora = horaCi.isNotEmpty ? ' $horaCi' : '';
+        return estado == 'cerrado_sincronizado'
+            ? ('Cerrado ✓$conHora$sufijoInc', AppColores.exito)
+            : ('Cerrado ⏳$conHora$sufijoInc', AppColores.alerta);
       case 'no_cerrado':
         return ('Sin cerrar', AppColores.alerta);
       default:
@@ -5127,6 +5077,13 @@ class _HomeScreenState extends State<HomeScreen>
           // 1.36 H-B1 (136-332): icono de cierre, no de apertura.
           icon: const Icon(Icons.lock_rounded, size: 18),
           label: Text(procesando ? 'Procesando…' : 'Cerrar turno'),
+          // 1.48 (F3H-09): contorno EXPLÍCITO sobre el
+          // grafito — el estilo del tema lo dejaba oscuro
+          // sobre oscuro en Modo Sol.
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white,
+            side: const BorderSide(color: AppColores.fantasmaBarra),
+          ),
           onPressed: procesando ? null : _cierreRapido,
         );
       default:
@@ -5136,10 +5093,52 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// v1.3.3: sección "Turnos pendientes" (auditoría ChatGPT #2).
   /// Turnos abiertos de fecha/franja anteriores sin resolver.
+  /// 1.48 (F3H-09): la ventana de turnos sin cerrar con
+  /// la lista COMPLETA y las fechas formateadas (fuera
+  /// la fecha ISO cruda).
+  Future<void> _mostrarTurnosSinCerrar() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Turnos sin cerrar',
+        iconoTitulo: Icons.warning_amber_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final t in _turnosPendientes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+                child: Text(
+                    '• ${fechaAbsoluta(DateTime.tryParse('${t['fecha_turno']}'))} '
+                    '· turno de ${_nombreTurno('${t['turno']}')} '
+                    '· abierto ${horaCorta('${t['hora_apertura']}')}',
+                    style: AppTexto.cuerpo),
+              ),
+            const SizedBox(height: AppEspacio.sm),
+            const Text(
+              'Se marcarán como «no cerrado» al abrir el turno actual.',
+              style: AppTexto.secundario,
+            ),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _turnosPendientesCard() {
     final pend = _turnosPendientes;
     if (pend.isEmpty) return const SizedBox.shrink();
-    return Container(
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadio.md),
+      onTap: _mostrarTurnosSinCerrar,
+      child: Container(
       // 1.39 (Argón M1-09): también aire por debajo — la
       // banda pegaba contra la tarjeta financiera que la
       // sigue, sin el respiro que sí tiene por arriba.
@@ -5176,7 +5175,8 @@ class _HomeScreenState extends State<HomeScreen>
             Padding(
               padding: const EdgeInsets.only(bottom: AppEspacio.xs),
               child: Text(
-                  '• ${t['fecha_turno']} · ${_nombreTurno('${t['turno']}')} '
+                  '• ${fechaAbsoluta(DateTime.tryParse('${t['fecha_turno']}'))} '
+                  '· ${_nombreTurno('${t['turno']}')} '
                   '· abierto ${horaCorta('${t['hora_apertura']}')}',
                   style: AppTexto.secundario),
             ),
@@ -5192,6 +5192,7 @@ class _HomeScreenState extends State<HomeScreen>
             style: AppTexto.metadato,
           ),
         ],
+      ),
       ),
     );
   }
@@ -6255,6 +6256,44 @@ class _VistaHoyDueno extends StatelessWidget {
             ),
           ),
         ),
+      // 1.48 (F2H-16 · mapa §2.3-7): la estación vacía se
+      // anuncia ANTES de las puertas, en tarjeta, con el
+      // botón «Personalizar mi día» en el cuerpo y el
+      // texto que declara que los accesos quedan debajo.
+      if (bloquesHoy.isEmpty)
+        KeyedSubtree(
+          key: const ValueKey('hoy-vacio'),
+          child: ItemCascada(
+            indice: 3,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              child: Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                        porDecidirTiene
+                            ? 'Ocultaste todos los bloques de tu día. '
+                                '«Por Decidir» sigue visible arriba y '
+                                'los accesos quedan debajo.'
+                            : 'Ocultaste todos los bloques de tu día. '
+                                '«Por Decidir» sigue activa: se '
+                                'mostrará en cuanto haya algo que '
+                                'decidir. Los accesos quedan debajo.',
+                        textAlign: TextAlign.center,
+                        style: AppTexto.secundario),
+                    const SizedBox(height: AppEspacio.md),
+                    BotonPrimario(
+                      texto: 'Personalizar mi día',
+                      onPressed: onPersonalizar,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       // E3-G (G-A): la rejilla de puertas cierra la pila —
       // visible sin bajar en un día normal, con cada
       // destino una sola vez.
@@ -6269,44 +6308,6 @@ class _VistaHoyDueno extends StatelessWidget {
           ),
         ),
       ),
-      // Panel 19: si la estación quedó vacía por
-      // elección, se dice. F02-PB (z06_mostrador-3): en
-      // estado vacío queda UN solo acceso a «Personalizar
-      // mi día» — el IconButton permanente de la cabecera
-      // (mostrador-personalizar); el TextButton duplicado
-      // de esta vista se retira.
-      if (bloquesHoy.isEmpty)
-        KeyedSubtree(
-          key: const ValueKey('hoy-vacio'),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.xxl, AppEspacio.lg, 0),
-            child: Center(
-              child: Column(
-                children: [
-                  // 1.36 H-B1 (136-329): el texto del vacío
-                  // dice lo que de verdad queda visible —
-                  // «Por Decidir» no es un bloque ocultable.
-                  // 1.39 (Hydrogen H-04, adjudicado): solo
-                  // «sigue visible arriba» si la bandeja
-                  // tiene contenido y está pintada; sin
-                  // contenido va montada e invisible y lo
-                  // que sigue es «activa», no visible.
-                  Text(
-                      porDecidirTiene
-                          ? 'Ocultaste todos los bloques de tu día. '
-                              '«Por Decidir» sigue visible arriba.'
-                          : 'Ocultaste todos los bloques de tu día. '
-                              '«Por Decidir» sigue activa: se '
-                              'mostrará en cuanto haya algo que '
-                              'decidir.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.secundario),
-                ],
-              ),
-            ),
-          ),
-        ),
       // 1.35 (campo nº 5): el aire inferior baja de 96 a
       // un respiro mínimo — el Dock ya no es un FAB que
       // tape el final; los 96 dp eran espacio muerto.
@@ -6405,12 +6406,53 @@ class _VistaHoyEntrenador extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                   AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+              // 1.48 (F2H-16): el cero verificado se dice
+              // con el MISMO patrón que el dueño — la línea
+              // sobria «Mostrador al día», sin tarjeta.
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    vertical: AppEspacio.sm),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.check_circle_rounded,
+                        size: 18,
+                        color: AppColores.exitoTexto(context)),
+                    const SizedBox(width: AppEspacio.sm),
+                    const Text('Mostrador al día',
+                        style: AppTexto.subtitulo),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      // 1.48 (F2H-16 · mapa §2.4-5): la estación vacía,
+      // la misma tarjeta común del dueño, ANTES de las
+      // puertas.
+      if (bloquesHoy.isEmpty)
+        KeyedSubtree(
+          key: const ValueKey('hoy-vacio'),
+          child: ItemCascada(
+            indice: 3,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
               child: Tarjeta(
-                child: Text(
-                  'Día en cero por ahora: sin cobros ni '
-                  'nada por entregar hoy.',
-                  textAlign: TextAlign.center,
-                  style: AppTexto.secundario,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                        'Ocultaste todos los bloques de tu día. '
+                        'Los accesos quedan debajo.',
+                        textAlign: TextAlign.center,
+                        style: AppTexto.secundario),
+                    const SizedBox(height: AppEspacio.md),
+                    BotonPrimario(
+                      texto: 'Personalizar mi día',
+                      onPressed: onPersonalizar,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -6430,28 +6472,6 @@ class _VistaHoyEntrenador extends StatelessWidget {
           ),
         ),
       ),
-      // Panel 19: estación vacía por elección. F02-PB
-      // (z06_mostrador-3): sin TextButton duplicado — el
-      // único acceso a «Personalizar mi día» en vacío es
-      // el IconButton permanente de la cabecera.
-      if (bloquesHoy.isEmpty)
-        const KeyedSubtree(
-          key: ValueKey('hoy-vacio'),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                AppEspacio.lg, AppEspacio.xxl, AppEspacio.lg, 0),
-            child: Center(
-              child: Column(
-                children: [
-                  Text('Tu día está vacío: ocultaste '
-                      'todos los bloques.',
-                      textAlign: TextAlign.center,
-                      style: AppTexto.secundario),
-                ],
-              ),
-            ),
-          ),
-        ),
       // 1.35 (campo nº 5): el aire inferior baja de 96 a
       // un respiro mínimo, como en la vista del dueño.
       const SizedBox(key: ValueKey('hoy-aire'), height: 24),
