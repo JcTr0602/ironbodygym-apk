@@ -1009,6 +1009,19 @@ class AuthService {
             .timeout(const Duration(seconds: 12));
       } catch (e2) {
         AppLog.error('auth', 'signout_local_fallo', d: '$e2');
+        // F1D-24: respaldo manual: borrar la clave persistida
+        // sb-...-auth-token para que la sesion no resucite.
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final ref =
+              Uri.parse(AppConfig.supabaseUrl).host.split('.').first;
+          await prefs.remove('sb-$ref-auth-token');
+          AppLog.error('auth', 'signout_borrado_manual_clave',
+              d: 'clave persistida borrada a mano tras fallo local');
+        } catch (e3) {
+          AppLog.error('auth', 'signout_borrado_manual_fallo',
+              d: '$e3');
+        }
       }
     }
   }
