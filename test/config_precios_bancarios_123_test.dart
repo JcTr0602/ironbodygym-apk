@@ -10,33 +10,9 @@ void main() {
   TextEditingController ctrl(String t) =>
       TextEditingController(text: t);
 
-  group('parsearCambiosMontos', () {
-    test('acepta válidos con coma decimal; ignora el resto', () {
-      final cambios = parsearCambiosMontos({
-        'transferencia': ctrl('2500'),
-        'pago_diario': ctrl('200,5'),
-        'mensualidad_menores': ctrl(''),
-        'tasa_usd': ctrl('abc'),
-        'precio_app_plus': ctrl('-100'),
-      });
-      expect(cambios, {'transferencia': 2500.0, 'pago_diario': 200.5});
-    });
-
-    test('Infinity NO se cuela como precio (clase N-2)', () {
-      final cambios = parsearCambiosMontos({
-        'tasa_usd': ctrl('Infinity'),
-        'transferencia': ctrl('1e999'),
-      });
-      expect(cambios, isEmpty);
-    });
-
-    test('cero no es un precio válido', () {
-      final cambios = parsearCambiosMontos({
-        'pago_diario': ctrl('0'),
-      });
-      expect(cambios, isEmpty);
-    });
-  });
+  // P-GES-94: el grupo «parsearCambiosMontos» se retiró con
+  // la función (código muerto sin llamador vivo; la vía real
+  // es el Centro de Precios).
 
   group('validarCambiosBancarios', () {
     test('tarjeta válida se normaliza en grupos de 4', () {

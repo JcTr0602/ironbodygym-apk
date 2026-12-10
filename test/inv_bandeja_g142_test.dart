@@ -25,7 +25,6 @@ import 'package:ironbody_gym/negocio.dart';
 import 'package:ironbody_gym/plus_reportes.dart';
 import 'package:ironbody_gym/tiempo.dart';
 import 'package:ironbody_gym/ui/componentes.dart';
-import 'package:ironbody_gym/ui/config_precios_bancarios.dart';
 import 'package:ironbody_gym/ui/diseno.dart';
 import 'package:ironbody_gym/ui/reportes_plus.dart';
 import 'package:path/path.dart' as p;
@@ -155,23 +154,10 @@ void main() {
       expect(parsearMontoTeclado('0,500'), 0.5);
       expect(parsearMontoTeclado('1,000'), 1000);
     });
-    test('X5: los precios de Administración usan el mismo '
-        'parser', () {
-      final ctrls = {
-        for (final (clave, _) in clavesMontoConfig)
-          clave: TextEditingController(),
-      };
-      ctrls['precio_app_plus']!.text = '1,000';
-      final r = parsearCambiosMontosConErrores(ctrls);
-      expect(r.errores, isEmpty);
-      expect(r.cambios['precio_app_plus'], 1000,
-          reason: 'teclear 1,000 en el precio del Plus ya no '
-              'lo fija en 1 CUP');
-      expect(parsearCambiosMontos(ctrls)['precio_app_plus'], 1000);
-      for (final c in ctrls.values) {
-        c.dispose();
-      }
-    });
+    // P-GES-94: el test «X5: los precios de Administración
+    // usan el mismo parser» se retiró con
+    // parsearCambiosMontos/ConErrores (código muerto sin
+    // llamador vivo; la vía real es el Centro de Precios).
 
     // Panel Neon 1.42 (P3-H5): bordes del parser que la
     // suite no ejercía — el cero, los negativos y los
@@ -204,28 +190,9 @@ void main() {
       expect(parsearMontoTeclado('   '), isNull);
     });
 
-    test('P3-H5/X5: Administración marca error en texto '
-        'inválido, en cero y en negativos — sin cambio', () {
-      final ctrls = {
-        for (final (clave, _) in clavesMontoConfig)
-          clave: TextEditingController(),
-      };
-      ctrls['precio_app_plus']!.text = 'abc';
-      var r = parsearCambiosMontosConErrores(ctrls);
-      expect(r.errores['precio_app_plus'], 'Escribe un importe válido');
-      expect(r.cambios.containsKey('precio_app_plus'), isFalse);
-      ctrls['precio_app_plus']!.text = '0';
-      r = parsearCambiosMontosConErrores(ctrls);
-      expect(r.errores['precio_app_plus'], 'Debe ser mayor que 0');
-      expect(r.cambios.containsKey('precio_app_plus'), isFalse);
-      ctrls['precio_app_plus']!.text = '-100';
-      r = parsearCambiosMontosConErrores(ctrls);
-      expect(r.errores['precio_app_plus'], 'Debe ser mayor que 0');
-      expect(r.cambios.containsKey('precio_app_plus'), isFalse);
-      for (final c in ctrls.values) {
-        c.dispose();
-      }
-    });
+    // P-GES-94: el test «P3-H5/X5: Administración marca
+    // error…» se retiró con parsearCambiosMontosConErrores
+    // (código muerto sin llamador vivo).
   });
 
   group('F3 - descuadre grave', () {
