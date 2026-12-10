@@ -638,37 +638,72 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
                 ),
                 const SizedBox(height: 12),
                 if (r != null) ...[
-                  // F2E-17: el Total manda sobre la etiqueta
-                  // del mes; dinero con fmtMonto de la casa;
-                  // conceptos en cero no se pintan; el
-                  // desglose va agrupado en su tarjeta.
-                  Text(_mes, style: AppTexto.secundario),
-                  const SizedBox(height: 4),
-                  Text('Total: ${fmtMonto(r.total)} CUP',
-                      style: AppTexto.titulo),
-                  const SizedBox(height: 8),
+                  // F2E-17 + F3B-29: primero la RESPUESTA —
+                  // la tarjeta-resumen abre con el total
+                  // del mes (el Total manda sobre la
+                  // etiqueta del mes; dinero con fmtMonto
+                  // de la casa) y el reparto por vía de
+                  // cobro; el detalle por concepto queda
+                  // plegado bajo «Ver detalle», sin repetir
+                  // el titular.
                   Tarjeta(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Text(_mes, style: AppTexto.secundario),
+                        const SizedBox(height: 4),
+                        Text('Total: ${fmtMonto(r.total)} CUP',
+                            style: AppTexto.titulo),
+                        const SizedBox(height: 8),
                         Text(
                             'Efectivo: ${fmtMonto(r.efectivo)} CUP',
                             style: AppTexto.cuerpo),
                         Text(
                             'Transferencia: ${fmtMonto(r.transferencia)} CUP',
                             style: AppTexto.cuerpo),
-                        for (final c in kConceptosC5)
-                          if ((r.porConcepto[c] ?? 0) > 0)
-                            Text(
-                                '${c[0].toUpperCase()}${c.substring(1)}: '
-                                '${fmtMonto(r.porConcepto[c])} CUP',
-                                style: AppTexto.cuerpo),
+                        const SizedBox(height: 4),
+                        Text('Pagaron el mes: $_pagaron',
+                            style: AppTexto.cuerpo),
                       ],
                     ),
                   ),
+                  // F3B-29: el detalle por concepto, solo
+                  // si trae datos (conceptos en cero no se
+                  // pintan, F2E-17) y sin repetir el total.
+                  if (kConceptosC5
+                      .any((c) => (r.porConcepto[c] ?? 0) > 0)) ...[
+                    const SizedBox(height: 8),
+                    Tarjeta(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: AppEspacio.lg,
+                          vertical: AppEspacio.xs),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        childrenPadding:
+                            const EdgeInsets.only(bottom: AppEspacio.sm),
+                        title: const Text('Ver detalle',
+                            style: AppTexto.cuerpo),
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                for (final c in kConceptosC5)
+                                  if ((r.porConcepto[c] ?? 0) > 0)
+                                    Text(
+                                        '${c[0].toUpperCase()}${c.substring(1)}: '
+                                        '${fmtMonto(r.porConcepto[c])} CUP',
+                                        style: AppTexto.cuerpo),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
-                  Text('Pagaron el mes: $_pagaron',
-                      style: AppTexto.cuerpo),
                   const Text(
                     'Altas/bajas: se dictan en el archivo maestro (la '
                     'app no guarda fecha de alta en el espejo y no '
@@ -705,6 +740,42 @@ class _RegistroMensualScreenState extends State<RegistroMensualScreen> {
 // ---------------------------------------------------------------------------
 // H5
 // ---------------------------------------------------------------------------
+
+/// F3B-29: la respuesta de Copia en una frase — la
+/// tarjeta-resumen que abre la pantalla: si la última
+/// copia está verificada y cuándo se hizo. El registro
+/// va de nueva a vieja: la última copia es la primera
+/// entrada. Sin copias, la frase lo dice y no inventa
+/// fecha ni verificación. Pura.
+({String titulo, String texto}) resumenCopiaSeguridad(
+    List<Map<String, dynamic>> registro) {
+  if (registro.isEmpty) {
+    return (
+      titulo: 'Aún no hay copias en este teléfono',
+      texto: 'La primera copia que exportes quedará registrada aquí.',
+    );
+  }
+  final ultima = registro.first;
+  final fecha = fmtFecha('${ultima['fecha'] ?? ''}');
+  if (ultima['verificada'] == true) {
+    return (
+      titulo: 'Copia verificada',
+      texto: 'La última copia se hizo el $fecha y está verificada: '
+          'abre y trae sus registros.',
+    );
+  }
+  if (ultima['verificacion_error'] != null) {
+    return (
+      titulo: 'La última copia no se pudo verificar',
+      texto: 'Se hizo el $fecha. Exporta una copia nueva o verifica '
+          'la de esta sesión.',
+    );
+  }
+  return (
+    titulo: 'Última copia sin verificar',
+    texto: 'Se hizo el $fecha y no consta su verificación.',
+  );
+}
 
 class CopiaSeguridadScreen extends StatefulWidget {
   const CopiaSeguridadScreen({super.key});
@@ -1052,6 +1123,26 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
+          // F3B-29: primero la respuesta — la tarjeta-
+          // resumen (copia verificada y su fecha) abre la
+          // pantalla; el detalle va debajo. Mientras la
+          // carga inicial no resuelve, no se afirma nada.
+          if (!_cargando) ...[
+            Builder(builder: (context) {
+              final res = resumenCopiaSeguridad(_registro);
+              return Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(res.titulo, style: AppTexto.subtitulo),
+                    const SizedBox(height: 4),
+                    Text(res.texto, style: AppTexto.secundario),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 16),
+          ],
           Tarjeta(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1148,31 +1239,41 @@ class _CopiaSeguridadScreenState extends State<CopiaSeguridadScreen> {
           ],
           if (_ultimaVerificacion != null) ...[
             const SizedBox(height: 12),
+            // F3B-29: el detalle de tablas de la
+            // verificación va plegado bajo «Ver detalle»;
+            // la tarjeta dice el desenlace, no la lista.
             Tarjeta(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppEspacio.lg, vertical: AppEspacio.xs),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding:
+                    const EdgeInsets.only(bottom: AppEspacio.sm),
+                title: const Text('Copia verificada: abre y trae',
+                    style: AppTexto.subtitulo),
+                subtitle: const Text('Ver detalle',
+                    style: AppTexto.secundario),
                 children: [
-                  const Text('Copia verificada: abre y trae',
-                      style: AppTexto.subtitulo),
-                  const SizedBox(height: 4),
-                  for (final e in _ultimaVerificacion!.entries)
-                    Text(
-                        '${_nombreTablaCopia(e.key)}: '
-                        '${e.value} ${e.value == 1 ? 'registro' : 'registros'}',
-                        style: AppTexto.cuerpo),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final e in _ultimaVerificacion!.entries)
+                          Text(
+                              '${_nombreTablaCopia(e.key)}: '
+                              '${e.value} ${e.value == 1 ? 'registro' : 'registros'}',
+                              style: AppTexto.cuerpo),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
           ],
-          if (_registro.isEmpty) ...[
-            const SizedBox(height: 16),
-            const EstadoVacio(
-              icono: Icons.backup_rounded,
-              titulo: 'Aún no hay copias en este teléfono',
-              subtitulo:
-                  'La primera copia que exportes quedará registrada aquí.',
-            ),
-          ],
+          // F3B-29: el vacío «aún no hay copias» vive en
+          // la tarjeta-resumen de arriba — aquí no se
+          // repite el titular.
           if (_registro.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Text('Copias anteriores (registro, no archivo)',

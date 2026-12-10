@@ -16,6 +16,7 @@ import '../auth.dart';
 import '../errores_sync.dart';
 import '../reparar_sync.dart';
 import '../sync.dart';
+import '../tiempo.dart';
 import 'app_bar.dart';
 import 'cola.dart';
 import 'componentes.dart';
@@ -48,6 +49,30 @@ class RepararSyncScreen extends StatefulWidget {
 
 enum _FaseReparar { diagnostico, reparando, resumen, error }
 
+/// F3B-28: el veredicto del diagnóstico en UNA frase
+/// (nivel 1 de la plantilla de sistema): cuántas cosas
+/// hay por atender y cómo se reparten entre lo que se
+/// repara solo y lo que decide el dueño. Sin hallazgos
+/// no hay frase: el veredicto es el «Todo está en orden»
+/// de siempre y no se duplica. Pura.
+String? fraseVeredictoReparar({
+  required int autoReparables,
+  required int delDueno,
+}) {
+  final total = autoReparables + delDueno;
+  if (total == 0) return null;
+  final partes = <String>[
+    if (autoReparables > 0)
+      '$autoReparables se '
+          '${autoReparables == 1 ? 'repara sola' : 'reparan solas'}',
+    if (delDueno > 0)
+      '$delDueno ${delDueno == 1 ? 'la decides' : 'las decides'} tú',
+  ];
+  return 'La revisión encontró $total '
+      '${total == 1 ? 'cosa' : 'cosas'} por atender: '
+      '${partes.join(' y ')}.';
+}
+
 class _RepararSyncScreenState extends State<RepararSyncScreen> {
   _FaseReparar _fase = _FaseReparar.diagnostico;
   bool _cargando = true;
@@ -70,6 +95,9 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
   // 1.39 (GD-05): la corrida que dispara «Sincronizar
   // ahora» desde el propio diagnóstico.
   bool _sincronizandoAhora = false;
+  // F3B-28: la frescura del veredicto (nivel 1) — cuándo
+  // se tomó la foto que la pantalla está leyendo.
+  DateTime? _diagnosticadoEn;
 
   @override
   void initState() {
@@ -95,6 +123,7 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
       if (!mounted) return;
       setState(() {
         _foto = foto;
+        _diagnosticadoEn = ahoraHabana();
         _cargando = false;
         _fase = _FaseReparar.diagnostico;
         _resultado = null;
@@ -261,7 +290,27 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
     final avisoPersistido = errSync == null
         ? SyncEngine.instance.currentStatus.avisoSyncCorto
         : null;
+    // F3B-28 (nivel 1): frescura y veredicto en una
+    // frase abren la vista — el detalle (error vivo,
+    // hallazgos por clase) va debajo, como siempre.
+    final fraseVeredicto = fraseVeredictoReparar(
+        autoReparables: auto.length, delDueno: dueno.length);
     return [
+      if (_diagnosticadoEn != null) ...[
+        Text(
+          'Revisión de las '
+          '${_diagnosticadoEn!.hour.toString().padLeft(2, '0')}:'
+          '${_diagnosticadoEn!.minute.toString().padLeft(2, '0')}'
+          ' — lo de abajo lee de esta revisión.',
+          style: AppTexto.minuscula
+              .copyWith(color: AppColores.textoSecundario(context)),
+        ),
+        const SizedBox(height: AppEspacio.sm),
+      ],
+      if (fraseVeredicto != null) ...[
+        AvisoEstado(tipo: TipoAviso.aviso, texto: fraseVeredicto),
+        const SizedBox(height: AppEspacio.md),
+      ],
       if (errSync != null) ...[
         AvisoEstado(
           tipo: TipoAviso.error,

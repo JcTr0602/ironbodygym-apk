@@ -27,7 +27,7 @@ import 'package:flutter/material.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../negocio.dart' show clientePorId, fmtFecha, tiempoRelativo;
-import '../tiempo.dart' show aHabana;
+import '../tiempo.dart' show aHabana, ahoraHabana;
 import '../bloque2_resto.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
@@ -36,6 +36,7 @@ import '../tipos_operacion.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'plantilla_sistema.dart';
 
 Widget _soloDueno(String titulo) => Scaffold(
       // Sin appBarIron: función top-level, no hay BuildContext.
@@ -59,6 +60,67 @@ Widget _soloDueno(String titulo) => Scaffold(
 /// cobros sin subir. -1 (aún cargando) también bloquea, como
 /// antes: el botón solo se habilitaba con exactamente 0.
 bool puedeRedescargarEspejo(int pendientes) => pendientes == 0;
+
+/// F3B-28: el veredicto de Errores en UNA frase (nivel 1
+/// de la plantilla de sistema): cuántas operaciones y
+/// cuántas fotos huérfanas esperan decisión. Con cero,
+/// la frase es la de orden — y la pantalla pinta su
+/// vacío de siempre en vez de esta línea. Puro.
+({TipoAviso tipo, String texto}) veredictoErroresSync({
+  required int ops,
+  required int huerfanas,
+}) {
+  final total = ops + huerfanas;
+  if (total == 0) {
+    return (
+      tipo: TipoAviso.exito,
+      texto: 'Sin errores: la sincronización no tiene nada atascado.',
+    );
+  }
+  final partes = <String>[
+    if (ops > 0)
+      '$ops ${ops == 1 ? 'operación con error' : 'operaciones con error'}',
+    if (huerfanas > 0)
+      '$huerfanas '
+          '${huerfanas == 1 ? 'foto huérfana' : 'fotos huérfanas'}',
+  ];
+  return (
+    tipo: TipoAviso.error,
+    texto: 'Hay $total ${total == 1 ? 'cosa' : 'cosas'} por atender: '
+        '${partes.join(' y ')}.',
+  );
+}
+
+/// F3B-28: el veredicto de Mantenimiento en UNA frase
+/// (nivel 1): el estado de la cola, sin afirmar nada
+/// que la lectura no sepa (cargando y error se nombran
+/// como lo que son). Puro.
+({TipoAviso tipo, String texto}) veredictoMantenimiento({
+  required int pendientes,
+  required bool errorCarga,
+}) {
+  if (errorCarga) {
+    return (
+      tipo: TipoAviso.error,
+      texto: 'No se pudo comprobar la cola de sincronización.',
+    );
+  }
+  if (pendientes < 0) {
+    return (tipo: TipoAviso.info, texto: 'Comprobando la cola…');
+  }
+  if (pendientes == 0) {
+    return (
+      tipo: TipoAviso.exito,
+      texto: 'Todo subió: la cola de sincronización está vacía.',
+    );
+  }
+  return (
+    tipo: TipoAviso.aviso,
+    texto: 'Hay $pendientes '
+        '${pendientes == 1 ? 'operación pendiente' : 'operaciones pendientes'} '
+        'de subir.',
+  );
+}
 
 Future<bool> _confirmar(BuildContext context, String titulo, String texto,
     {bool peligro = false, String etiquetaAccion = 'Confirmar'}) async {
@@ -110,6 +172,8 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
   final Set<String> _enCurso = {};
   // (136-802) triestado de carga con EstadoError y reintento.
   String? _errorCarga;
+  // F3B-28: la frescura del veredicto (nivel 1).
+  DateTime? _cargadoEn;
 
   Future<void> _reintentarOp(Map<String, dynamic> op) async {
     final clave = 'op:${op['op_uuid'] ?? op['id']}';
@@ -189,6 +253,7 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
           _huerfanas = huerfanas;
           _nombresClientes = nombres;
           _errorCarga = null;
+          _cargadoEn = ahoraHabana();
           _cargando = false;
         });
       }
@@ -280,6 +345,32 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
               : ListView(
                   padding: const EdgeInsets.all(AppEspacio.lg),
                   children: [
+                    // F3B-28 (nivel 1): el veredicto en
+                    // una frase con su frescura abre la
+                    // pantalla; los hallazgos van debajo
+                    // (las ops con error primero, las
+                    // fotos huérfanas después). Sin
+                    // hallazgos manda el vacío de siempre
+                    // y el veredicto no se duplica.
+                    if (_ops.isNotEmpty || _huerfanas.isNotEmpty) ...[
+                      Builder(builder: (context) {
+                        final v = veredictoErroresSync(
+                            ops: _ops.length,
+                            huerfanas: _huerfanas.length);
+                        return AvisoEstado(tipo: v.tipo, texto: v.texto);
+                      }),
+                      if (_cargadoEn != null) ...[
+                        const SizedBox(height: AppEspacio.xs),
+                        Text(
+                          'Revisado a las '
+                          '${_cargadoEn!.hour.toString().padLeft(2, '0')}:'
+                          '${_cargadoEn!.minute.toString().padLeft(2, '0')}.',
+                          style: AppTexto.minuscula.copyWith(
+                              color: AppColores.textoSecundario(context)),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                    ],
                     const Text(
                       'En palabras claras, con los textos de Diagnóstico. '
                   'Las operaciones de datos NO tienen botón «Descartar»: '
@@ -419,6 +510,8 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
   String _tabla = 'clientes';
   // (1.36 H-B4 136-866) acción en curso: deshabilita e indica.
   bool _enCurso = false;
+  // F3B-28: la frescura del veredicto (nivel 1).
+  DateTime? _cargadoEn;
 
   Future<void> _accion(Future<void> Function() cuerpo) async {
     if (_enCurso) return;
@@ -451,6 +544,7 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
           _pendientes = p;
           _tamano = t;
           _errorCarga = false;
+          _cargadoEn = ahoraHabana();
         });
       }
     } catch (e) {
@@ -475,11 +569,43 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
     }
     void irSnack(String m) =>
         mostrarSnack(context, m, significado: SignificadoChip.exito);
+    // F3B-28: reintentar la cola es la siguiente acción
+    // (nivel 2) cuando hay pendientes — un solo cuerpo
+    // para el botón, venga de donde venga el toque.
+    Future<void> reintentarCola() async {
+      if (!await _confirmar(context, 'Reintentar cola',
+          'Se intentará subir la cola pendiente ahora.')) {
+        return;
+      }
+      await SyncEngine.instance.push();
+      await registrarAccionMantenimiento('f5_reintentar_cola', {});
+      await _cargar();
+      if (mounted) irSnack('Cola reintentada');
+    }
+
     return Scaffold(
       appBar: appBarIron(context, 'Mantenimiento'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
+          // F3B-28 (nivel 1): el veredicto en una frase
+          // con su frescura abre la pantalla.
+          Builder(builder: (context) {
+            final v = veredictoMantenimiento(
+                pendientes: _pendientes, errorCarga: _errorCarga);
+            return AvisoEstado(tipo: v.tipo, texto: v.texto);
+          }),
+          if (_cargadoEn != null) ...[
+            const SizedBox(height: AppEspacio.xs),
+            Text(
+              'Comprobado a las '
+              '${_cargadoEn!.hour.toString().padLeft(2, '0')}:'
+              '${_cargadoEn!.minute.toString().padLeft(2, '0')}.',
+              style: AppTexto.minuscula
+                  .copyWith(color: AppColores.textoSecundario(context)),
+            ),
+          ],
+          const SizedBox(height: 12),
           // 1.25 T121 (F5-14): la política de prohibiciones
           // vive en el CÓDIGO (lista cerrada de herramientas),
           // no como párrafo para el dueño.
@@ -489,6 +615,17 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
             style: AppTexto.secundario,
           ),
           const SizedBox(height: 12),
+          // F3B-28 (nivel 2): con pendientes, la única
+          // primaria es reintentar la cola; sin
+          // pendientes no hay bloque.
+          if (_pendientes > 0) ...[
+            AccionSiguienteSistema(
+              icono: Icons.sync_rounded,
+              etiqueta: _enCurso ? 'Reintentando…' : 'Reintentar cola de sync',
+              onAccion: _enCurso ? null : () => _accion(reintentarCola),
+            ),
+            const SizedBox(height: 12),
+          ],
           Tarjeta(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -550,38 +687,14 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Tarjeta(
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading:
-                  Icon(Icons.sync_rounded, color: AppColores.textoSecundario(context)),
-              title: const Text('Reintentar cola de sync',
-                  style: AppTexto.cuerpo),
-              trailing: TextButton(
-                onPressed: _enCurso
-                    ? null
-                    : () => _accion(() async {
-                          if (!await _confirmar(context, 'Reintentar cola',
-                              'Se intentará subir la cola pendiente ahora.')) {
-                            return;
-                          }
-                          await SyncEngine.instance.push();
-                          await registrarAccionMantenimiento(
-                              'f5_reintentar_cola', {});
-                          await _cargar();
-                          if (mounted) irSnack('Cola reintentada');
-                        }),
-                child: _enCurso
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Ejecutar'),
-              ),
-            ),
-          ),
-          Tarjeta(
-            child: Column(
+          // F3B-28 (nivel 4): las herramientas quedan
+          // plegadas al final — re-descargar el espejo y
+          // la puerta a descartar huérfanas ya no
+          // compiten con el veredicto ni con la siguiente
+          // acción. (Reintentar la cola subió al nivel 2.)
+          DetalleTecnicoSistema(
+            hijos: [
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ListTile(
@@ -651,9 +764,8 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                 ),
               ],
             ),
-          ),
-          Tarjeta(
-            child: ListTile(
+            const Divider(),
+            ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.broken_image_rounded,
                   color: AppColores.naranja),
@@ -672,6 +784,7 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                 child: const Text('Abrir errores'),
               ),
             ),
+            ],
           ),
         ],
       ),
