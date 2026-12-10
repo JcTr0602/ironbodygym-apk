@@ -872,6 +872,23 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     if (_deshaciendo) return;
     final uuid = _uuidEnCola;
     if (uuid == null) return;
+    // F2C-03 (1.48, ALTA): deshacer una liquidación pide
+    // confirmación con recibo — importe/moneda del resumen
+    // en cola y la consecuencia — con el mismo peso de
+    // peligro que liquidar; ya no es un toque suelto entre
+    // las acciones seguras.
+    final okDeshacer = await DialogoApp.confirmar(
+      context,
+      titulo: '¿Deshacer esta liquidación?',
+      mensaje: 'Se deshace la liquidación en cola en '
+          '$_moneda${_resumenReciente != null ? ':\n\n$_resumenReciente' : ''}'
+          '\n\nEl pendiente del entrenador volverá a '
+          'subir y la liquidación dejará de estar en cola.',
+      aceptar: 'Deshacer liquidación',
+      icono: Icons.undo_rounded,
+      peligro: true,
+    );
+    if (!okDeshacer || !mounted) return;
     setState(() => _deshaciendo = true);
     try {
       await _deshacerEnColaReal(uuid);
