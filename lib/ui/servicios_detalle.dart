@@ -428,8 +428,12 @@ Future<void> mostrarDetalleVentaServicio(
                       icono: Icons.undo_rounded,
                     ),
                   if (esCasa)
+                    // P-GES-52: la venta marcada Casa ES el
+                    // consumo propio del dueño (sin cliente):
+                    // se nombra así, separado de la «Cuenta
+                    // Casa» del cliente, que se cobra igual.
                     const ChipEstado.semantico(
-                      texto: 'Cuenta a la Casa',
+                      texto: 'Consumo del dueño · sin cobro',
                       significado: SignificadoChip.alerta,
                       icono: Icons.star_rounded,
                     ),

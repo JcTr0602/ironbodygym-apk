@@ -421,6 +421,7 @@ class _ServiciosHistorialCuerpoState
         'dia': diaActual,
         'ops': t.operaciones,
         'importe': t.importe,
+        'protegidas': t.protegidas,
       });
       items.addAll(delDia);
       delDia = <Map<String, dynamic>>[];
@@ -752,8 +753,14 @@ class _ServiciosHistorialCuerpoState
                                     style: AppTexto.subtitulo),
                               ),
                               Text(
+                                // P-GES-52: el importe de la
+                                // cabecera es el total VISIBLE;
+                                // con filas protegidas en el día
+                                // se dice, sin nombrar ni sumar
+                                // lo protegido.
                                 '${it['ops']} operaciones · '
-                                '${fmtMonto((it['importe'] as num).toDouble())} CUP',
+                                '${fmtMonto((it['importe'] as num).toDouble())} CUP'
+                                '${((it['protegidas'] as num?)?.toInt() ?? 0) > 0 ? ' visibles · ${it['protegidas']} protegidas' : ''}',
                                 style: AppTexto.metadato,
                               ),
                             ],

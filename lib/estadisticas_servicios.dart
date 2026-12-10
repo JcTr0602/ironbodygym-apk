@@ -70,6 +70,32 @@ int? diaSemanaHabana(String? fecha) {
   return f.weekday;
 }
 
+/// P-GES-55: cubeta de fecha ÚNICA de las estadísticas — el
+/// día 'YYYY-MM-DD' si la fecha es válida, o la cubeta
+/// «sin asignar» si falta o no existe (31 de febrero). Antes
+/// cada agrupación decidía por su cuenta y las filas sin
+/// fecha desaparecían de los cortes sin dejar rastro: ahora
+/// se cuentan y la pantalla las nombra. PURO.
+String cubetaFechaEstadistica(String? fecha) {
+  if (fecha == null || fecha.length < 10) return 'sin asignar';
+  final dia = fecha.substring(0, 10);
+  return diaSemanaHabana(dia) == null ? 'sin asignar' : dia;
+}
+
+/// P-GES-55: cuántas filas caen en la cubeta «sin asignar».
+/// PURO.
+int contarSinFechaAsignada(List<Map<String, dynamic>> filas) =>
+    filas.where((v) => cubetaFechaEstadistica('${v['fecha'] ?? ''}') == 'sin asignar').length;
+
+/// P-GES-55: texto seguro para pintar/exportar un valor de
+/// un mapa — null (o el texto 'null' que deja una
+/// interpolación vieja) se lee «—», nunca «null». PURO.
+String textoSeguroEstadistica(Object? v) {
+  if (v == null) return '—';
+  final t = '$v'.trim();
+  return (t.isEmpty || t == 'null') ? '—' : t;
+}
+
 /// 1.28 (M3-A9), PURO: ¿la fila de venta es Cuenta a la Casa?
 /// Tolerante con el dato sucio: acepta 1, true y '1'. El cast
 /// directo `(v as num?)` reventaba con un bool true (una fila

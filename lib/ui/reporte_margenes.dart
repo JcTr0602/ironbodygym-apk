@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../auth.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../negocio.dart' show fmtMonto;
 import '../tipos_pago.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
@@ -77,6 +78,10 @@ class ReporteMargenesScreen extends StatefulWidget {
 class _ReporteMargenesScreenState
     extends State<ReporteMargenesScreen> {
   List<Map<String, dynamic>> _datos = [];
+  // P-GES-58: la tasa aplicada en ESTA foto del reporte —
+  // se muestra en pantalla (un margen en USD sin decir a
+  // qué tasa salió no se puede contrastar).
+  double? _tasaAplicada;
   bool _cargando = true;
   // 1.36 H-B3 (136-763): el fallo de carga se pinta con
   // reintento, no como «Sin productos».
@@ -128,14 +133,17 @@ class _ReporteMargenesScreenState
       final m = margenSuplementoUsd(s: s, tasaUsd: tasa);
       datos.add({
         'nombre': '${s['nombre'] ?? ''}',
-        'costo': (s['costo'] as num?)?.toDouble() ?? 0.0,
-        'precio': (s['precio_oficial'] as num?)?.toDouble() ?? 0.0,
+        // P-GES-58: costo/precio/stock AUSENTES quedan null
+        // en la foto — la fila los lee «sin costo / sin
+        // precio / sin stock», no como un 0 inventado.
+        'costo': (s['costo'] as num?)?.toDouble(),
+        'precio': (s['precio_oficial'] as num?)?.toDouble(),
         'precio_usd': m.precioUsd,
         'moneda': moneda,
         'sin_tasa': m.margenUnitario == null &&
             moneda == 'CUP' &&
             (tasa == null || tasa <= 1.0),
-        'stock': (s['stock'] as num?)?.toInt() ?? 0,
+        'stock': (s['stock'] as num?)?.toInt(),
         'margen_unitario': m.margenUnitario,
         'margen_potencial': m.margenPotencial,
         'pct': m.pct,
@@ -152,6 +160,7 @@ class _ReporteMargenesScreenState
     if (mounted) {
       setState(() {
         _datos = datos;
+        _tasaAplicada = tasa;
         _cargando = false;
       });
     }
@@ -245,6 +254,17 @@ class _ReporteMargenesScreenState
                     ],
                   ),
                 ),
+                // P-GES-58: la tasa aplicada se muestra.
+                if (_tasaAplicada != null &&
+                    _datos.any((r) => r['moneda'] == 'CUP'))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(
+                      'Tasa aplicada: ${fmtMonto(_tasaAplicada!)} CUP por 1 USD.',
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.textoSecundario(context)),
+                    ),
+                  ),
                 if (_datos.any((r) => r['sin_tasa'] == true))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -278,12 +298,11 @@ class _ReporteMargenesScreenState
                               ?.toDouble();
                       final pct =
                           (r['pct'] as num?)?.toDouble();
-                      final stock =
-                          (r['stock'] as num?)?.toInt() ?? 0;
-                      final costo =
-                          (r['costo'] as num?)?.toDouble() ?? 0.0;
+                      // P-GES-58: ausente ≠ cero.
+                      final stock = (r['stock'] as num?)?.toInt();
+                      final costo = (r['costo'] as num?)?.toDouble();
                       final precio =
-                          (r['precio'] as num?)?.toDouble() ?? 0.0;
+                          (r['precio'] as num?)?.toDouble();
                       final precioUsd =
                           (r['precio_usd'] as num?)?.toDouble();
                       final moneda = '${r['moneda'] ?? 'CUP'}';
@@ -295,11 +314,13 @@ class _ReporteMargenesScreenState
                                 fontWeight:
                                     FontWeight.w600)),
                         subtitle: Text(
-                          'Costo: \$${costo.toStringAsFixed(2)} USD · '
-                          'Precio: \$${precio.toStringAsFixed(2)} $moneda'
+                          // P-GES-58: «sin costo / sin precio /
+                          // sin stock» cuando el dato no existe.
+                          '${costo == null ? 'Sin costo' : 'Costo: \$${costo.toStringAsFixed(2)} USD'} · '
+                          '${precio == null ? 'Sin precio' : 'Precio: \$${precio.toStringAsFixed(2)} $moneda'}'
                           '${moneda == 'CUP' && precioUsd != null ? ' (≈ \$${precioUsd.toStringAsFixed(2)} USD)' : ''}'
                           '${sinTasa ? ' · sin tasa USD' : ''} '
-                          '($stock disp.)'
+                          '${stock == null ? '(sin stock)' : '($stock disp.)'}'
                           '${margenPot != null ? '\nMargen en stock: \$${margenPot.toStringAsFixed(2)} USD' : ''}',
                           style: AppTexto.metadato.copyWith(
                               color: AppColores.textoSecundario(ctx)),
@@ -322,7 +343,10 @@ class _ReporteMargenesScreenState
                                 // 1.36 H-B3 (136-763): tokens
                                 // de éxito/error de la casa, no
                                 // los acentos crudos de Material.
-                                color: margenUnit == null
+                                // P-GES-58: el margen CERO no es
+                                // una pérdida — va neutro, no rojo.
+                                color: margenUnit == null ||
+                                        margenUnit == 0
                                     ? AppColores.textoSecundario(ctx)
                                     : margenUnit > 0
                                         ? AppColores.exito
@@ -332,7 +356,10 @@ class _ReporteMargenesScreenState
                             Text(
                                 pct == null
                                     ? '—'
-                                    : '${pct.toStringAsFixed(1)}%',
+                                    // P-GES-58: la base del %
+                                    // va rotulada (sobre el
+                                    // precio de venta, G05-2).
+                                    : '${pct.toStringAsFixed(1)}% s/ venta',
                                 style: AppTexto.metadato),
                           ],
                         ),

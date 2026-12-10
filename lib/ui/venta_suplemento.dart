@@ -90,6 +90,26 @@ bool conPromoVentaSuplemento(
     (tipoComprador == 'cliente' || tipoComprador == 'inscribir_nuevo') &&
     !esFiado;
 
+/// P-GES-54: un precio EDITADO a mano también se convierte al
+/// cambiar de moneda — conservar la cifra cruda al pasar de
+/// USD a CUP cobraba 50 CUP por 50 USD. null = sin conversión
+/// posible (misma moneda no convierte; sin tasa válida no se
+/// inventa): el llamador avisa y no conserva la cifra. PURO.
+double? precioEditadoConvertidoEntreMonedas(
+  double precio, {
+  required String de,
+  required String a,
+  required double? tasaUsd,
+}) {
+  if (de == a) return precio;
+  if (tasaUsd == null || tasaUsd <= 0 || !tasaUsd.isFinite) {
+    return null;
+  }
+  if (de == 'USD' && a == 'CUP') return precio * tasaUsd;
+  if (de == 'CUP' && a == 'USD') return precio / tasaUsd;
+  return null;
+}
+
 /// 1.15 V3: precio oficial convertido a la moneda de la venta,
 /// para el camino inscripción+venta. null = referencia no
 /// convertible (falta tasa válida): ese camino se BLOQUEA, no
@@ -240,11 +260,13 @@ class _VentaSuplementoScreenState
   }
 
   void _cambiarMoneda(String m) {
-    final anterior = _oficialEn(_moneda);
+    final monedaVieja = _moneda;
+    final anterior = _oficialEn(monedaVieja);
     final actual =
         double.tryParse(_precio.text.trim().replaceAll(',', '.'));
     final sinTocar = actual == null ||
         (anterior != null && (actual - anterior).abs() < 0.01);
+    String? aviso;
     setState(() {
       _moneda = m;
       // 1.15 V1: al pasar a USD el fiado se apaga (no hay fiado USD).
@@ -258,8 +280,34 @@ class _VentaSuplementoScreenState
             : (m == 'USD'
                 ? nuevo.toStringAsFixed(2)
                 : nuevo.toStringAsFixed(0));
+      } else {
+        // P-GES-54: el precio EDITADO también se convierte; si
+        // no hay tasa para convertirlo, NO se conserva la
+        // cifra de la otra moneda: se limpia y se avisa.
+        final convertido = precioEditadoConvertidoEntreMonedas(
+          actual,
+          de: monedaVieja,
+          a: m,
+          tasaUsd: _tasaUsd,
+        );
+        if (convertido != null) {
+          _precio.text = m == 'USD'
+              ? convertido.toStringAsFixed(2)
+              : convertido.toStringAsFixed(0);
+          aviso = 'Precio convertido: '
+              '${fmtMonto(actual)} $monedaVieja → '
+              '${fmtMonto(convertido)} $m';
+        } else {
+          _precio.text = '';
+          aviso = 'Sin tasa válida no se puede convertir el '
+              'precio editado: escribe el precio en $m.';
+        }
       }
     });
+    if (aviso != null && mounted) {
+      mostrarSnack(context, aviso!,
+          significado: SignificadoChip.info);
+    }
   }
 
   // Autoauditoría 1.22 #2 (clase N-2): la tasa no finita no es
@@ -291,6 +339,25 @@ class _VentaSuplementoScreenState
     if (widget.clienteIdInicial != null) {
       _clienteId = widget.clienteIdInicial;
       _clienteNombre = widget.clienteNombreInicial ?? '';
+      // P-GES-54: el preseleccionado se valida contra el
+      // padrón cargado — si ya no es un cliente activo de
+      // este teléfono, la selección se retira (la venta no
+      // nace a nombre de una foto vieja).
+      LocalDb.instance.allMirror('clientes').then((clientes) {
+        if (!mounted || _clienteId == null) return;
+        final sigue = clientes.any((c) =>
+            (c['id'] as num?)?.toInt() == _clienteId &&
+            (c['estado'] as String?) == 'activo');
+        if (!sigue) {
+          setState(() {
+            _clienteId = null;
+            _clienteNombre = '';
+          });
+        }
+      }).onError((Object e, StackTrace _) {
+        AppLog.error('venta_suplemento', 'validar_cliente_fallo',
+            d: '$e');
+      });
     }
     _resolverFotoMini();
     _repintarStockVigente();
@@ -1094,21 +1161,21 @@ class _VentaSuplementoScreenState
           ],
           const SizedBox(height: AppEspacio.sm),
           _selectorMoneda(),
-          // v1.3.4 (pedido Jc 2026-10-16): en USD no se muestra el
-          // equivalente en CUP ni el campo de tasa — solo tienen sentido
-          // si la moneda es CUP.
-          if (_moneda == 'CUP') ...[
-            const SizedBox(height: AppEspacio.sm),
-            // 1.32 (O2F2, Pieza 4): la tasa también va con el
-            // pad — un dígito mal puesto falsea el precio en
-            // USD de toda la venta.
-            CampoMontoPad(
-              etiqueta: 'Tasa (CUP por 1 USD) — obligatoria',
-              valor: _tasa.text,
-              sufijo: 'CUP',
-              onTap: _editarTasaConPad,
-            ),
-          ],
+          // P-GES-54: la tasa se ve y se corrige TAMBIÉN en
+          // USD (convierte el precio editado al cambiar de
+          // moneda y el equivalente del comprobante) — antes
+          // solo existía en CUP (v1.3.4) y en USD no había
+          // forma de verla ni arreglarla sin volver a CUP.
+          const SizedBox(height: AppEspacio.sm),
+          // 1.32 (O2F2, Pieza 4): la tasa también va con el
+          // pad — un dígito mal puesto falsea el precio en
+          // USD de toda la venta.
+          CampoMontoPad(
+            etiqueta: 'Tasa (CUP por 1 USD) — obligatoria',
+            valor: _tasa.text,
+            sufijo: 'CUP',
+            onTap: _editarTasaConPad,
+          ),
           const EncabezadoSeccion(titulo: 'Comprador'),
           _selectorComprador(),
           const SizedBox(height: AppEspacio.xs),
@@ -1587,8 +1654,20 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
                         // intercepta en el acto (el diálogo queda
                         // abierto); el servidor rechazaría la venta
                         // de todos modos.
+                        // P-GES-54: el MISMO patrón de fila
+                        // de cliente que la venta rápida —
+                        // avatar, nombre, teléfono y la marca
+                        // «Protegido» con su explicación al
+                        // tocar (mensajeClienteProtegido).
+                        final tel = '${c['telefono'] ?? ''}'.trim();
                         return ListTile(
+                          leading: AvatarCliente(
+                              nombre: '${c['nombre'] ?? ''}',
+                              tamano: TamanoAvatar.s),
                           title: Text('${c['nombre'] ?? ''}'),
+                          subtitle: Text(
+                              '${tel.isEmpty ? 'Sin teléfono' : tel}'
+                              '${esVistaProtegida(c) ? ' · Protegido' : ''}'),
                           trailing: esVistaProtegida(c)
                               ? const Icon(Icons.lock_rounded,
                                   color: AppColores.naranja)

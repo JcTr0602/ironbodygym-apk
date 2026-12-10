@@ -11,6 +11,7 @@ import '../etiqueta_producto.dart';
 import '../localdb.dart';
 import '../negocio.dart' show fmtMonto, fmtFecha;
 import '../servicios.dart';
+import '../tiempo.dart' show hace;
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
@@ -521,15 +522,19 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
               )
             : ListView(
             padding: const EdgeInsets.all(AppEspacio.lg),
+            // P-GES-52: orden de trabajo de la pantalla —
+            // Solicitudes → Pomos → Agua → Botes → Precios
+            // (lo que pide acción va primero; los precios,
+            // consulta, cierran la pantalla).
             children: [
-              _tarjetaIrPrecios(),
-              const SizedBox(height: AppEspacio.md),
               _seccionSolicitudesRelleno(),
-              _seccionAgua(),
-              const SizedBox(height: AppEspacio.md),
               _seccionPomos(),
               const SizedBox(height: AppEspacio.md),
+              _seccionAgua(),
+              const SizedBox(height: AppEspacio.md),
               _seccionBotes(),
+              const SizedBox(height: AppEspacio.md),
+              _tarjetaIrPrecios(),
             ],
           );
     if (widget.embebida) return cuerpo;
@@ -893,7 +898,11 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
                       '${s.entrenadorNombre ?? _nombrePersona(s.entrenadorTelegramId)}'
                       ' · ${s.suplementoNombre ?? _nombreSup(s.suplementoId)}'),
                   subtitle: Text(
-                      'Pidió relleno${s.creadoEn != null ? ' · ${fmtFecha(s.creadoEn)}' : ''}'),
+                      // P-GES-52: la solicitud dice su
+                      // ANTIGÜEDAD además de la fecha — una
+                      // petición de hace 3 días no pesa igual
+                      // que una de hace 10 minutos.
+                      'Pidió relleno${s.creadoEn != null ? ' · ${fmtFecha(s.creadoEn)} · ${hace(DateTime.tryParse(s.creadoEn!))}' : ''}'),
                   trailing: FilledButton.tonal(
                     // 1.37 (HOME-D2): tonal de verdad.
                     style: AppTema.estiloBotonTonal(context),
@@ -1484,11 +1493,15 @@ class _DialogoAbrirBote extends StatefulWidget {
 }
 
 class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
-  late int _supId;
+  // P-GES-52: SIN preselección — antes el diálogo nacía con
+  // el primer producto elegido y un toque distraído abría
+  // el bote equivocado; ahora el producto se elige a mano.
+  int? _supId;
   final _rendCtrl = TextEditingController(text: '30');
   final _costoCtrl = TextEditingController();
   String? _errorRend;
   String? _errorCosto;
+  String? _errorProducto;
 
   // 1.36 H-B1 (136-321): validación dentro del diálogo
   // (el costo vacío sigue siendo «sin costo nuevo»).
@@ -1499,6 +1512,8 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
         ? null
         : double.tryParse(costoTexto.replaceAll(',', '.'));
     setState(() {
+      _errorProducto =
+          _supId == null ? 'Elige el producto del bote.' : null;
       _errorRend = (rend == null || rend <= 0)
           ? 'Escribe el rendimiento (dosis mayor que 0).'
           : null;
@@ -1507,18 +1522,14 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
           ? 'Costo no válido: déjalo vacío o mayor que 0.'
           : null;
     });
-    if (_errorRend != null || _errorCosto != null) return;
+    if (_errorProducto != null ||
+        _errorRend != null ||
+        _errorCosto != null) return;
     Navigator.pop(context, (
-      supId: _supId,
+      supId: _supId!,
       rendimiento: _rendCtrl.text,
       costo: _costoCtrl.text,
     ));
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _supId = (widget.suplementos.first['id'] as num).toInt();
   }
 
   @override
@@ -1546,8 +1557,18 @@ class _DialogoAbrirBoteState extends State<_DialogoAbrirBote> {
                   etiquetaDeSuplemento(s, widget.categorias),
                 ),
             ],
-            alCambiar: (v) => setState(() => _supId = v ?? _supId),
+            alCambiar: (v) => setState(() {
+              _supId = v;
+              _errorProducto = null;
+            }),
           ),
+          if (_errorProducto != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(_errorProducto!,
+                  style: AppTexto.metadato
+                      .copyWith(color: AppColores.error)),
+            ),
           TextField(
             controller: _rendCtrl,
             keyboardType: TextInputType.number,

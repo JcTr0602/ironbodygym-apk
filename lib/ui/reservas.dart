@@ -121,6 +121,18 @@ class ReservaVista {
     return vence != null && vence.isBefore(ahora);
   }
 
+  /// P-GES-56: el ESTADO EFECTIVO único de la reserva —
+  /// «vencida» manda sobre el estado crudo del espejo (una
+  /// solicitada o reservada cuyo plazo ya pasó ES vencida
+  /// aunque el barrido del servidor aún no la haya movido).
+  /// Chip, ordenación y secciones consumen ESTE estado, no
+  /// el crudo, para que ninguna superficie diga «Reservada»
+  /// de lo que ya venció.
+  String estadoEfectivo(DateTime ahora) =>
+      (apartadoVencido(ahora) || solicitudVencida(ahora))
+          ? 'vencida'
+          : estado;
+
   /// Diferencia total contra el precio vigente del catálogo
   /// (null si el suplemento ya no está en el espejo, o si la
   /// moneda del catálogo difiere de la snapshot: restar unidades
@@ -226,14 +238,29 @@ BandejaReservas construirBandeja(
   }
 
   final todas = [for (final r in reservasVisibles) vista(r)];
+  // P-GES-56: la ORDENACIÓN también consume el estado
+  // efectivo — dentro de su sección, las vencidas van
+  // primero (son las que ya no admiten acción y hay que
+  // verlas como cerradas, no mezcladas entre las vivas).
+  final ahoraOrden = ahoraUtcReal();
+  int rangoVencida(ReservaVista v) =>
+      v.estadoEfectivo(ahoraOrden) == 'vencida' ? 0 : 1;
   final solicitadas = [
     for (final v in todas)
       if (v.estado == 'solicitada') v
-  ]..sort((a, b) => a.creadaTs.compareTo(b.creadaTs));
+  ]..sort((a, b) {
+      final r = rangoVencida(a).compareTo(rangoVencida(b));
+      return r != 0 ? r : a.creadaTs.compareTo(b.creadaTs);
+    });
   final reservadas = [
     for (final v in todas)
       if (v.estado == 'reservada') v
-  ]..sort((a, b) => (a.expiraEn ?? '9999').compareTo(b.expiraEn ?? '9999'));
+  ]..sort((a, b) {
+      final r = rangoVencida(a).compareTo(rangoVencida(b));
+      return r != 0
+          ? r
+          : (a.expiraEn ?? '9999').compareTo(b.expiraEn ?? '9999');
+    });
   final historial = [
     for (final v in todas)
       if (v.estado != 'solicitada' && v.estado != 'reservada') v
@@ -545,6 +572,11 @@ String textoVenceEn(String? expiraEnIso, DateTime ahora) {
 
 String etiquetaEstadoReserva(String estado) {
   switch (estado) {
+    case 'vencida':
+      // P-GES-56: el estado efectivo vencida tiene su
+      // palabra propia (antes la fila vencida seguía
+      // diciendo «Reservada»/«Solicitada»).
+      return 'Vencida';
     case 'solicitada':
       return 'Solicitada';
     case 'reservada':
@@ -568,6 +600,8 @@ String etiquetaEstadoReserva(String estado) {
 /// (puro, sin contexto: el gris fijo vale en ambos modos).
 Color colorEstadoReserva(String estado) {
   switch (estado) {
+    case 'vencida':
+      return AppColores.error;
     case 'solicitada':
       return AppColores.alerta;
     case 'reservada':
@@ -589,6 +623,8 @@ Color colorEstadoReserva(String estado) {
 /// roja, resto neutro), en el vocabulario V6.
 SignificadoChip significadoEstadoReserva(String estado) {
   switch (estado) {
+    case 'vencida':
+      return SignificadoChip.error;
     case 'solicitada':
       return SignificadoChip.alerta;
     case 'reservada':
@@ -658,6 +694,10 @@ class _ReservasScreenState extends State<ReservasScreen> {
   // buena y búsqueda/filtro de la bandeja.
   bool _refrescando = false;
   DateTime? _ultimaSync;
+  // P-GES-56: la frescura distingue el desenlace de la
+  // última bajada: 'completa' | 'parcial' | 'local' (no
+  // bajó nada: se muestran los datos de este teléfono).
+  String? _bajadaTipo;
   String _busqueda = '';
   String _filtro = 'todas';
 
@@ -749,7 +789,17 @@ class _ReservasScreenState extends State<ReservasScreen> {
       await _cargar();
       if (!mounted) return;
       if (!lanzo && (r == null || (r.corrio && !r.error))) {
-        setState(() => _ultimaSync = ahoraHabana());
+        setState(() {
+          _ultimaSync = ahoraHabana();
+          // P-GES-56: la frescura nombra el desenlace.
+          _bajadaTipo =
+              (r != null && r.parcial) ? 'parcial' : 'completa';
+        });
+      } else {
+        // P-GES-56: sin bajada, la frescura lo dice — la
+        // hora guardada es la de la última bajada de verdad,
+        // no se finge una actualización de ahora.
+        setState(() => _bajadaTipo = 'local');
       }
       if (silencioso) return;
       if (lanzo) {
@@ -1078,7 +1128,10 @@ class _ReservasScreenState extends State<ReservasScreen> {
           significado: SignificadoChip.error);
       return;
     }
-    var metodo = metodos.efectivo ? 'efectivo' : 'transferencia';
+    // P-GES-56: SIN método preseleccionado — el cobro de una
+    // reserva se paga al recoger y el método lo elige quien
+    // cobra, en el acto; el botón final nombra método y total.
+    String? metodo;
     final dif = r.diferenciaTotal;
     final avisoMoneda = avisoMonedaReserva(r);
     final ok = await showDialog<bool>(
@@ -1129,11 +1182,14 @@ class _ReservasScreenState extends State<ReservasScreen> {
                         label: Text('Transferencia'),
                         icon: Icon(Icons.account_balance_rounded)),
                 ],
-                selected: {metodo},
-                // 136-322: guarda de selección vacía.
+                emptySelectionAllowed: true,
+                selected: metodo == null ? <String>{} : {metodo!},
+                // P-GES-56: la selección puede quedar vacía
+                // (es el estado inicial): el botón de cobrar
+                // se habilita solo con método elegido.
                 onSelectionChanged: (s) {
-                  if (s.isEmpty) return;
-                  setStateDlg(() => metodo = s.first);
+                  setStateDlg(
+                      () => metodo = s.isEmpty ? null : s.first);
                 },
               ),
             ],
@@ -1144,20 +1200,28 @@ class _ReservasScreenState extends State<ReservasScreen> {
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Cobrar'),
+              onPressed: metodo == null
+                  ? null
+                  : () => Navigator.pop(ctx, true),
+              // P-GES-56: el botón nombra método y total.
+              child: Text(metodo == null
+                  ? 'Elige el método'
+                  : 'Cobrar ${fmtMonto(r.totalFoto)} ${r.moneda} '
+                      'en ${metodo == 'efectivo' ? 'efectivo' : 'transferencia'}'),
             ),
           ],
         ),
       ),
     );
-    if (ok == true && mounted) {
+    if (ok == true && mounted && metodo != null) {
       await _encolar(
           'cobrar_reserva',
           {'reserva_id': r.id, 'metodo': metodo},
-          'Cobro de la reserva de ${r.clienteNombre} '
-              '(${r.cantidad} × ${r.suplementoNombre}) encolado — '
-              'se sincroniza ahora',
+          // P-GES-56: el acuse recapitula método y total.
+          'Cobro encolado: ${fmtMonto(r.totalFoto)} ${r.moneda} '
+              'en ${metodo == 'efectivo' ? 'efectivo' : 'transferencia'} '
+              '— reserva de ${r.clienteNombre} '
+              '(${r.cantidad} × ${r.suplementoNombre}); se sincroniza ahora',
           accionYaMarcada: true);
     }
   }
@@ -1292,6 +1356,29 @@ class _ReservasScreenState extends State<ReservasScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(AppEspacio.md),
                     children: [
+                      // P-GES-56: con datos en pantalla, un
+                      // fallo de recarga se pinta SOBRE la
+                      // lista (no la sustituye ni se esconde):
+                      // la bandeja sigue usable y el error
+                      // tiene su reintento.
+                      if (_errorCarga != null)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                              bottom: AppEspacio.sm),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                  child: ErrorInline(_errorCarga!)),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() => _errorCarga = null);
+                                  _cargar();
+                                },
+                                child: const Text('Reintentar'),
+                              ),
+                            ],
+                          ),
+                        ),
                       // 1.36 H-B3 (136-749): buscador, chips de
                       // estado y hora de última sincronización
                       // sobre la bandeja.
@@ -1327,12 +1414,29 @@ class _ReservasScreenState extends State<ReservasScreen> {
                           ],
                         ),
                       ),
-                      if (_ultimaSync != null)
+                      if (_bajadaTipo == 'local')
                         Padding(
                           padding:
                               const EdgeInsets.only(top: AppEspacio.xs),
                           child: Text(
-                            'Actualizado a las '
+                            // P-GES-56: sin bajada no hay hora
+                            // que presumir: se dice que lo que
+                            // se ve es lo local.
+                            'Sin bajada nueva: mostrando los datos '
+                            'de este teléfono'
+                            '${_ultimaSync != null ? ' (última bajada: ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())})' : ''}',
+                            style: AppTexto.secundario,
+                          ),
+                        )
+                      else if (_ultimaSync != null)
+                        Padding(
+                          padding:
+                              const EdgeInsets.only(top: AppEspacio.xs),
+                          child: Text(
+                            // P-GES-56: frescura con desenlace
+                            // y DÍA, no solo la hora.
+                            '${_bajadaTipo == 'parcial' ? 'Bajada parcial' : 'Actualizado'} '
+                            'el ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())} a las '
                             '${_ultimaSync!.hour.toString().padLeft(2, '0')}:'
                             '${_ultimaSync!.minute.toString().padLeft(2, '0')}',
                             style: AppTexto.secundario,
@@ -1800,9 +1904,12 @@ class TarjetaReserva extends StatelessWidget {
               ),
               // V27: chip de estado del sistema V6 (el significado
               // conserva el reparto de colorEstadoReserva).
+              // P-GES-56: el chip consume el estado EFECTIVO
+              // (vencida manda), no el crudo del espejo.
               ChipEstado.semantico(
-                texto: etiquetaEstadoReserva(r.estado),
-                significado: significadoEstadoReserva(r.estado),
+                texto: etiquetaEstadoReserva(r.estadoEfectivo(ahora)),
+                significado:
+                    significadoEstadoReserva(r.estadoEfectivo(ahora)),
               ),
             ],
           ),
@@ -1868,7 +1975,13 @@ class TarjetaReserva extends StatelessWidget {
                             ? AppColores.alerta
                             : AppColores.textoSecundario(context)),
                     const SizedBox(width: 4),
-                    Text(textoVenceEn(r.expiraEn, ahora),
+                    Text(
+                        // P-GES-56: el vencimiento lleva su
+                        // FECHA ABSOLUTA junto al relativo —
+                        // «vence en 2 d» sin decir qué día es
+                        // obligaba a calcular de cabeza.
+                        '${textoVenceEn(r.expiraEn, ahora)}'
+                        '${r.expiraEn != null && r.expiraEn!.isNotEmpty ? ' · ${fmtFechaDeInstanteServidor(r.expiraEn)}' : ''}',
                         style: AppTexto.secundario.copyWith(
                             color: venceProntoReserva(r, ahora)
                                 ? AppColores.alerta

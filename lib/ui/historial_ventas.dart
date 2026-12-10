@@ -134,15 +134,46 @@ int? vendedorVentaSuplementoId(Map<String, dynamic> v) =>
 /// siempre (registrado_por_nombre, registrado_por, '?').
 /// PURO.
 String nombreVendedorVentaSuplemento(Map<String, dynamic> v) {
+  // P-GES-57: el nombre del vendedor NUNCA cae al telegram
+  // id crudo ni a «?» — esta función alimenta también el
+  // recibo EXTERNO de WhatsApp, y un id interno (o un «?»
+  // sin nombre) no puede salir del teléfono.
   final vendId = LocalDb.normalizarTelegramId(v['vendedor_id']);
   if (vendId != null) {
     final n = '${v['vendedor_nombre'] ?? ''}'.trim();
-    return n.isNotEmpty ? n : '$vendId';
+    return n.isNotEmpty ? n : 'Vendedor';
   }
   final r = '${v['registrado_por_nombre'] ?? ''}'.trim();
   if (r.isNotEmpty) return r;
-  final regId = LocalDb.normalizarTelegramId(v['registrado_por']);
-  return regId != null ? '$regId' : '?';
+  return 'Vendedor';
+}
+
+/// P-GES-57: ¿la venta del historial es de un cliente
+/// protegido para quien mira? La protección se resuelve SIN
+/// depender de que la ficha del cliente esté en el mapa
+/// cargado: manda la marca que la propia venta traiga; con
+/// cliente en el mapa, la de su ficha; y si la venta nombra
+/// un cliente que NO está en el mapa, un no-dueño no puede
+/// comprobar que no sea protegido → se falla CERRADO (se
+/// oculta), como manda la doctrina de cliente_protegido.
+/// PURO.
+bool ventaHistorialProtegida(
+  Map<String, dynamic> v,
+  Map<int, Map<String, dynamic>> clientesPorId, {
+  required bool esDueno,
+}) {
+  if (esDueno) return false;
+  if (v.containsKey('protegido') || v.containsKey('comprador_protegido')) {
+    return clienteEstaProtegido(v.containsKey('protegido')
+        ? {'protegido': v['protegido']}
+        : {'protegido': v['comprador_protegido']});
+  }
+  final cid = (v['cliente_id'] as num?)?.toInt() ??
+      (v['fiado_cliente_id'] as num?)?.toInt();
+  if (cid == null) return false;
+  final cli = clientesPorId[cid];
+  if (cli == null) return true;
+  return clienteEstaProtegido(cli);
 }
 
 /// Filtro del historial de ventas (PURO): texto (producto, comprador o
@@ -769,7 +800,7 @@ class _HistorialVentasScreenState
     final total =
         (v['total'] as num?)?.toDouble() ?? precio * cant;
     final vendedor = nombreVendedorVentaSuplemento(v);
-    final comprador = '${v['comprador_nombre'] ?? '?'}';
+    final comprador = '${v['comprador_nombre'] ?? 'Cliente'}';
     // Cliente protegido (2026-10-26, A5): candado junto al nombre
     // del comprador. Anular ya es solo dueño (v1.2.1), así que no
     // hay botón que ocultar en la fila.
@@ -780,9 +811,10 @@ class _HistorialVentasScreenState
     // (136-764) el DUEÑO no tiene vista protegida: sin pasar
     // esDueno, su propia fila le ocultaba total, recibo y
     // detalle como a un entrenador.
-    final ventaProtegida = clienteVenta != null &&
-        esVistaProtegida(clienteVenta,
-            esDueno: AuthService().isOwner);
+    // P-GES-57: la resolución ya no depende del mapa — si el
+    // cliente no está en él, el no-dueño falla cerrado.
+    final ventaProtegida = ventaHistorialProtegida(v, _clientes,
+        esDueno: AuthService().isOwner);
     final fecha = '${v['fecha'] ?? ''}'.length >= 10
         ? '${v['fecha']}'.substring(0, 10)
         : '${v['fecha'] ?? ''}';
@@ -958,7 +990,7 @@ class _HistorialVentasScreenState
       precio: precio,
       moneda: moneda,
       total: total,
-      nombreComprador: '${v['comprador_nombre'] ?? '?'}',
+      nombreComprador: '${v['comprador_nombre'] ?? 'Cliente'}',
       fechaIso: '${v['fecha'] ?? ''}',
       conPromo: ventaConPromo(v),
       esFiado: v['es_fiado'] == 1 || v['es_fiado'] == true,
@@ -988,7 +1020,7 @@ class _HistorialVentasScreenState
     // la fila con la regla de la casa (TJ-14: el fiado
     // nunca lleva sello PAGADO ni banda de promo).
     final tarjeta = TarjetaWaComprobante(
-      cliente: '${v['comprador_nombre'] ?? '?'}',
+      cliente: '${v['comprador_nombre'] ?? 'Cliente'}',
       titulo: 'Suplemento',
       producto: '${prod?['nombre'] ?? 'Producto $prodId'}',
       cantidad: cant,
@@ -1066,7 +1098,7 @@ class _HistorialVentasScreenState
             children: [
               const EncabezadoSeccion(titulo: 'Cliente'),
               fila('Nombre',
-                  '${v['comprador_nombre'] ?? cliente?['nombre'] ?? '?'}'),
+                  '${v['comprador_nombre'] ?? cliente?['nombre'] ?? 'Cliente'}'),
               // Cliente protegido (2026-10-26, A5): el entrenador
               // NO ve teléfono, estado ni vencimiento del comprador
               // protegido; solo el nombre y el candado. El resto de
@@ -1111,6 +1143,19 @@ class _HistorialVentasScreenState
               // Yunque 1.34 (C2-3): el detalle no nombraba al
               // vendedor (la fila y el diálogo de anular sí).
               fila('Vendedor', nombreVendedorVentaSuplemento(v)),
+              // P-GES-57: el detalle también dice el método,
+              // si fue fiado y si su anulación está en camino
+              // (antes había que salir a la fila a buscarlo).
+              fila('Método',
+                  '${v['metodo'] ?? ''}'.trim().isEmpty
+                      ? '—'
+                      : '${v['metodo']}'),
+              if (v['es_fiado'] == 1 || v['es_fiado'] == true)
+                fila('Fiado', 'Sí — quedó a deber'),
+              if (_anuladasPendientes
+                  .contains((v['id'] as num?)?.toInt()))
+                fila('Anulación',
+                    'Encolada — pendiente de sincronizar'),
               if (conPromo)
                 fila('Promo', '1 mes gratis asignado'),
             ],
@@ -1352,6 +1397,24 @@ class _HojaFiltrosVentasState extends State<_HojaFiltrosVentas> {
   late String? _desde = widget.desde;
   late String? _hasta = widget.hasta;
 
+  /// P-GES-57: el producto filtrado ya no está en el
+  /// catálogo cargado (eliminado tras filtrar): la hoja lo
+  /// detecta, lo restablece y lo DICE — antes el selector
+  /// quedaba con un valor fuera de catálogo y la lista en
+  /// un callejón sin salida.
+  bool _productoFueraDeCatalogo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_productoId != null &&
+        !widget.productos
+            .any((p) => (p['id'] as num?)?.toInt() == _productoId)) {
+      _productoId = null;
+      _productoFueraDeCatalogo = true;
+    }
+  }
+
   /// 1.36 H-B3 (136-765): rango imposible (desde > hasta).
   bool get _rangoInvalido =>
       _desde != null && _hasta != null && _desde!.compareTo(_hasta!) > 0;
@@ -1368,6 +1431,9 @@ class _HojaFiltrosVentasState extends State<_HojaFiltrosVentas> {
       lastDate: ahora,
     );
     if (elegida == null) return;
+    // P-GES-57: la hoja pudo cerrarse mientras el selector
+    // de fechas estaba abierto — no se toca un State muerto.
+    if (!mounted) return;
     final iso = '${elegida.year.toString().padLeft(4, '0')}-'
         '${elegida.month.toString().padLeft(2, '0')}-'
         '${elegida.day.toString().padLeft(2, '0')}';
@@ -1404,6 +1470,13 @@ class _HojaFiltrosVentasState extends State<_HojaFiltrosVentas> {
             ),
             const SizedBox(height: AppEspacio.sm),
             const Text('Producto', style: AppTexto.etiqueta),
+            if (_productoFueraDeCatalogo)
+              const Padding(
+                padding: EdgeInsets.only(bottom: AppEspacio.xs),
+                child: ErrorInline(
+                    'El producto filtrado ya no está en el catálogo: '
+                    'el filtro se restableció a «Todos».'),
+              ),
             SelectorIron<int?>(
               valor: _productoId,
               pista: 'Todos los productos',
@@ -1490,14 +1563,13 @@ class _HojaFiltrosVentasState extends State<_HojaFiltrosVentas> {
             // y bloquea Aplicar — antes la lista quedaba
             // vacía sin explicación.
             if (_rangoInvalido)
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Text(
-                  'La fecha «desde» es posterior a «hasta»: '
-                  'ese rango no puede dar ventas.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.errorTexto(context)),
-                ),
+              const Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                // P-GES-57: el error de la hoja va con el
+                // ErrorInline de la casa.
+                child: ErrorInline(
+                    'La fecha «desde» es posterior a «hasta»: '
+                    'ese rango no puede dar ventas.'),
               ),
             const SizedBox(height: AppEspacio.md),
             Row(

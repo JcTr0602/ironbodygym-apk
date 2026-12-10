@@ -414,14 +414,28 @@ List<Map<String, dynamic>> entradasHistorialServicios({
 /// reverso el mismo día daban 1800 en vez de 0). Las salidas
 /// no mueven dinero. Es el número que el encabezado de día
 /// enseña.
-({int operaciones, double importe}) totalesDiaHistorialServicios(
-    List<Map<String, dynamic>> entradasDelDia) {
+({int operaciones, double importe, int protegidas})
+    totalesDiaHistorialServicios(
+        List<Map<String, dynamic>> entradasDelDia) {
   var importe = 0.0;
+  var protegidas = 0;
   for (final e in entradasDelDia) {
     if (e['kind'] != 'venta') continue;
+    // P-GES-52: las entradas protegidas nacen con monto 0
+    // (blindaje X4-04): el importe es el TOTAL VISIBLE y la
+    // cabecera lo dice separando cuántas filas son
+    // protegidas, en vez de presentar el visible como total.
+    if (e['protegida'] == true) {
+      protegidas++;
+      continue;
+    }
     importe += (e['monto'] as num?)?.toDouble() ?? 0;
   }
-  return (operaciones: entradasDelDia.length, importe: importe);
+  return (
+    operaciones: entradasDelDia.length,
+    importe: importe,
+    protegidas: protegidas
+  );
 }
 
 /// Buscador del historial de servicios (11/25, PURO): el texto
