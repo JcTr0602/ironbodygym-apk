@@ -1850,6 +1850,9 @@ double _montoUsdOp(Map<String, dynamic> op) {
     if ('${payload['moneda'] ?? 'CUP'}'.toUpperCase() != 'USD') {
       return 0;
     }
+    // F1A-20 (1.48): guarda de método de su gemela CUP — un saldo
+    // cobrado por transferencia NO es USD a entregar (va al banco).
+    if ('${payload['metodo'] ?? 'efectivo'}' != 'efectivo') return 0;
     return (payload['monto'] as num?)?.toDouble() ?? 0;
   }
   Map<String, dynamic>? venta;
