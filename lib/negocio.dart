@@ -1255,7 +1255,51 @@ Future<List<Map<String, dynamic>>> pagosDeConCola(
   };
   final out = [...espejo];
   for (final op in await LocalDb.instance.pendingOpsLectura()) {
-    if ('${op['tipo']}' != 'pago_mensual') continue;
+    final tipoOp = '${op['tipo']}';
+    // F1A-19 (1.48): también la mensualidad transportada por
+    // inscribir / inscripcion_venta_suplemento (antes la fusión solo
+    // admitía pago_mensual y el estado de cuenta de una inscripción
+    // offline enseñaba vigencia activa con la sección Pagos vacía).
+    if (tipoOp == 'inscribir' ||
+        tipoOp == 'inscripcion_venta_suplemento') {
+      if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
+      try {
+        final payload =
+            jsonDecode(op['payload'] as String) as Map<String, dynamic>;
+        final cli = payload['cliente'];
+        final cliMap = cli is Map<String, dynamic> ? cli : null;
+        final cidOp = LocalDb.normalizarTelegramId(
+            payload['cliente_id'] ?? cliMap?['id'] ?? cliMap?['cliente_id']);
+        if (cidOp != clienteId) continue;
+        final fechaOp = '${payload['fecha'] ?? ''}'.length >= 10
+            ? '${payload['fecha']}'
+            : '${op['creada_ts'] ?? ''}';
+        out.add({
+          'cliente_id': clienteId,
+          'fecha': fechaOp.length >= 10
+              ? fechaOp.substring(0, 10)
+              : fechaOp,
+          'periodo': '${cliMap?['periodo'] ?? payload['periodo'] ?? 'mensual'}',
+          'meses': (cliMap?['meses'] as num?)?.toInt() ??
+              (payload['meses'] as num?)?.toInt() ??
+              1,
+          if ((cliMap?['dias'] as num?) != null ||
+              (payload['dias'] as num?) != null)
+            'dias': (cliMap?['dias'] as num?)?.toInt() ??
+                (payload['dias'] as num?)?.toInt(),
+          'monto': (cliMap?['monto'] as num?)?.toDouble() ??
+              (payload['monto'] as num?)?.toDouble() ??
+              0,
+          'metodo': '${payload['metodo_pago'] ?? payload['metodo'] ?? cliMap?['metodo'] ?? 'efectivo'}',
+          if (payload['base'] != null) 'base': payload['base'],
+          'op_uuid': op['op_uuid'],
+          'es_optimista': true,
+          'es_inscripcion': true,
+        });
+      } catch (_) {}
+      continue;
+    }
+    if (tipoOp != 'pago_mensual') continue;
     if (uuidsEspejo.contains('${op['op_uuid']}')) continue;
     try {
       final payload =
