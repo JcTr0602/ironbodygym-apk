@@ -100,6 +100,24 @@ const int kMaxSeriesPorEjercicioRutina = 20;
 /// [kMaxSeriesPorEjercicioRutina] series por ejercicio.
 /// Hasta aquí, lo imposible viajaba sin validación local
 /// (reps 0 por campo vaciado, máx < mín, peso negativo).
+/// F3B-20 (1.48): el ÍNDICE del primer ejercicio que
+/// [errorValidacionSeriesRutina] señalaría, con su misma
+/// regla — la barra de publicar lo usa para DESPLEGAR ese
+/// ejercicio en el acordeón al tocarla con un error.
+/// PURO; -1 si todo es publicable.
+int indicePrimerEjercicioConError(List<EjercicioGymAdmin> ejercicios) {
+  for (var i = 0; i < ejercicios.length; i++) {
+    final ej = ejercicios[i];
+    if (ej.series.length > kMaxSeriesPorEjercicioRutina) return i;
+    for (final s in ej.series) {
+      if (s.repsMin < 1) return i;
+      if (s.repsMax != null && s.repsMax! < s.repsMin) return i;
+      if (s.pesoKg != null && s.pesoKg! < 0) return i;
+    }
+  }
+  return -1;
+}
+
 String? errorValidacionSeriesRutina(List<EjercicioGymAdmin> ejercicios,
     {required String Function(String fichaId) tituloDe}) {
   for (final ej in ejercicios) {
@@ -856,11 +874,9 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
     }
     return Scaffold(
       appBar: appBarIron(context, 'Rutinas del gym'),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _abrirFormulario(),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Nueva rutina'),
-      ),
+      // F3B-20 (1.48): sin FAB sobre la lista — «Nueva
+      // rutina» vive en la barra inferior fija de la
+      // pantalla (ver bottomNavigationBar).
       body: _cargando
           // 1.25 T114: esqueleto con la forma de la lista.
           ? const Padding(
@@ -882,14 +898,7 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
                           'clientes la adopten desde su app.',
                     )
                   : ListView.separated(
-                      // F2C-08 (1.48): inset inferior para
-                      // que el FAB «Nueva rutina» no tape
-                      // el final de la lista.
-                      padding: const EdgeInsets.fromLTRB(
-                          AppEspacio.lg,
-                          AppEspacio.lg,
-                          AppEspacio.lg,
-                          96),
+                      padding: const EdgeInsets.all(AppEspacio.lg),
                       itemCount: _rutinas.length,
                       separatorBuilder: (_, __) =>
                           const SizedBox(height: AppEspacio.sm),
@@ -925,6 +934,18 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
                         );
                       },
                     ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+              AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
+          child: BotonPrimario(
+            texto: 'Nueva rutina',
+            icono: Icons.add_rounded,
+            onPressed: () => _abrirFormulario(),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1066,6 +1087,9 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
   bool _guardando = false;
   // F2C-08 (1.48): retirar en curso (etiqueta honesta).
   bool _retirando = false;
+  // F3B-20 (1.48): acordeón de composición — la CLAVE del
+  // único ejercicio desplegado (null = el primero).
+  String? _claveExpandida;
 
   @override
   void initState() {
@@ -1264,6 +1288,14 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       final errorSeries = errorValidacionSeriesRutina(_ejercicios,
           tituloDe: _tituloDe);
       if (errorSeries != null) {
+        // F3B-20 (1.48): la barra de publicar LLEVA al
+        // primer error: el acordeón despliega ese
+        // ejercicio y el aviso lo nombra.
+        final idx = indicePrimerEjercicioConError(_ejercicios);
+        if (idx >= 0) {
+          setState(() =>
+              _claveExpandida = _ejercicios[idx].clave);
+        }
         mostrarSnack(context, errorSeries,
             significado: SignificadoChip.alerta);
         return;
@@ -1608,6 +1640,17 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                             datos: _ejercicios[i],
                             bloqueado: _guardando,
                             reordenable: _ejercicios.length > 1,
+                            // F3B-20 (1.48): un solo
+                            // ejercicio desplegado (el
+                            // primero, salvo elección).
+                            expandido: (_claveExpandida ??
+                                    (_ejercicios.isNotEmpty
+                                        ? _ejercicios.first.clave
+                                        : '')) ==
+                                _ejercicios[i].clave,
+                            onAlternar: () => setState(() =>
+                                _claveExpandida =
+                                    _ejercicios[i].clave),
                             onCambio: (nuevo) => setState(() {
                               // La huella (getter) detecta el
                               // cambio; ya no hay flag que poner.
@@ -1640,9 +1683,13 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                         ? 'Retirando…'
                         : _guardando
                             ? 'Publicando…'
+                            // F3B-20 (1.48): la barra fija
+                            // de publicar lleva el CONTEO.
                             : (esEdicion
-                                ? 'Guardar cambios'
-                                : 'Publicar rutina')),
+                                ? 'Guardar cambios · '
+                                    '${_ejercicios.length} ejercicios'
+                                : 'Publicar rutina · '
+                                    '${_ejercicios.length} ejercicios')),
                   ),
                   if (esEdicion) ...[
                     // F2C-08 (1.48): «Retirar» vive en su
@@ -1985,6 +2032,9 @@ class _TarjetaEjercicioEditor extends StatefulWidget {
   final EjercicioGymAdmin datos;
   final bool bloqueado;
   final bool reordenable;
+  // F3B-20 (1.48): acordeón — desplegada o solo cabecera.
+  final bool expandido;
+  final VoidCallback? onAlternar;
   final void Function(EjercicioGymAdmin) onCambio;
   final VoidCallback onQuitar;
 
@@ -1994,6 +2044,8 @@ class _TarjetaEjercicioEditor extends StatefulWidget {
     required this.datos,
     required this.bloqueado,
     required this.reordenable,
+    this.expandido = true,
+    this.onAlternar,
     required this.onCambio,
     required this.onQuitar,
   });
@@ -2232,6 +2284,42 @@ class _TarjetaEjercicioEditorState
   Widget build(BuildContext context) {
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final ficha = widget.ficha;
+    // F3B-20 (1.48): acordeón — plegada, la tarjeta es
+    // solo su cabecera (número, título y conteo de
+    // series, ≥48 dp de blanco); tocarla la despliega y
+    // pliega la que estuviera abierta.
+    if (!widget.expandido) {
+      return Tarjeta(
+        onTap: widget.bloqueado ? null : widget.onAlternar,
+        child: Row(
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: AppColores.superficieElevada(context),
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Text('${widget.indice + 1}',
+                  style: AppTexto.etiqueta.copyWith(
+                      color: AppColores.textoSecundario(context))),
+            ),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Text(
+                '$_titulo · ${_series.length} '
+                '${_series.length == 1 ? 'serie' : 'series'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTexto.subtitulo,
+              ),
+            ),
+            const Icon(Icons.expand_more_rounded),
+          ],
+        ),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: AppColores.superficie(context),
@@ -2318,6 +2406,15 @@ class _TarjetaEjercicioEditorState
                     icon: const Icon(Icons.close_rounded),
                     tooltip: 'Quitar ejercicio',
                     onPressed: widget.bloqueado ? null : widget.onQuitar,
+                  ),
+                  // F3B-20 (1.48): plegar esta tarjeta del
+                  // acordeón (despliega la siguiente que
+                  // se toque; ninguna queda forzada).
+                  IconButton(
+                    icon: const Icon(Icons.expand_less_rounded),
+                    tooltip: 'Plegar ejercicio',
+                    onPressed:
+                        widget.bloqueado ? null : widget.onAlternar,
                   ),
                 ],
               ),
