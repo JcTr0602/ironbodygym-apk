@@ -1778,14 +1778,23 @@ int? extraerIdDeResultado(dynamic res, String clave) {
 /// sin conflicto; con local+canonico = conflicto a reconciliar.
 ({bool ok, String? local, String? canonico}) analizarConflictoTurno(
     dynamic res) {
+  // 1.48 (F1C-01): triestado REAL (estándar de la casa: null ≠
+  // fallo). Antes las cuatro salidas devolvían ok:true y un
+  // resultado presente pero malformado sellaba en el llamador el
+  // flag irreversible turno_id_reconciliado=1 sin evidencia.
   final src = nucleoResultado(res);
-  if (src == null) return (ok: true, local: null, canonico: null);
+  if (src == null) return (ok: false, local: null, canonico: null);
   if (src['conflicto'] != true) {
     return (ok: true, local: null, canonico: null);
   }
   final canonico = '${src['turno_id_canonico'] ?? ''}';
   final local = '${src['turno_id'] ?? ''}';
-  if (canonico.isEmpty || local.isEmpty || canonico == local) {
+  if (canonico.isEmpty || local.isEmpty) {
+    // Conflicto declarado sin ids: resultado malformado, no una
+    // lectura válida sin conflicto.
+    return (ok: false, local: null, canonico: null);
+  }
+  if (canonico == local) {
     return (ok: true, local: null, canonico: null);
   }
   // Validar que ambos sean UUID antes de devolverlos.
@@ -1793,7 +1802,7 @@ int? extraerIdDeResultado(dynamic res, String clave) {
     Uuid.parse(canonico);
     Uuid.parse(local);
   } catch (_) {
-    return (ok: true, local: null, canonico: null);
+    return (ok: false, local: null, canonico: null);
   }
   return (ok: true, local: local, canonico: canonico);
 }
