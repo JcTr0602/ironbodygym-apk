@@ -238,6 +238,23 @@ Future<void> _pumpReal(WidgetTester tester, {int vueltas = 10}) async {
   });
 }
 
+/// FIX-TIMERS (1.48): drenaje FUERTE para la recarga que
+/// SeccionCobrosScreen lanza tras cada acción (la de
+/// initState se drena con _pumpReal, pero la recarga tras un
+/// toque encadena las ~15 lecturas de cargarCajaDia contra
+/// la BD ffi y 10 vueltas no bastan: el temporizador de
+/// candado de sqflite quedaba pendiente al cerrar). Se
+/// alternan ventanas runAsync y pumps FUERA de runAsync
+/// (el patrón de _drenar de argon_m2_01), 40 vueltas.
+Future<void> _drenarCargaCaja(WidgetTester tester) async {
+  for (var i = 0; i < 40; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 Future<void> _esperarTexto(WidgetTester tester, String texto) async {
   for (var i = 0; i < 25 && find.text(texto).evaluate().isEmpty; i++) {
     await _pumpReal(tester, vueltas: 4);
@@ -538,7 +555,7 @@ void main() {
       await tester.tap(find.text('Registrar recogida…'));
       // El toque relanza la carga (refresco de la puerta
       // general): drenarla también antes de cerrar.
-      await _pumpReal(tester);
+      await _drenarCargaCaja(tester);
       await tester.pumpAndSettle();
       expect(llamados, 1);
     });
@@ -587,7 +604,20 @@ void main() {
       ));
       await _pumpReal(tester); // FIX-TIMERS: drenar cargarCajaDia
       await tester.pumpAndSettle();
+      // FIX-TIMERS / contrato P-GES-17 (1.48, commit
+      // 813e0f6e): con recogido sin aplicar, el titular de
+      // éxito «Nada pendiente. Todo cuadrado.» NO se pinta —
+      // lo adjudicado es el panel de aviso «Hay recogido sin
+      // aplicar: no está todo cuadrado.». La expectativa
+      // vieja (P3-A1) fijaba el titular de éxito junto al
+      // monto y quedó stale al integrar P-GES-17; se alinea
+      // al contrato adjudicado sin tocar la aserción del
+      // monto, que es el objeto de P3-A1.
       expect(find.text('Nada pendiente. Todo cuadrado.'),
+          findsNothing);
+      expect(
+          find.text('Hay recogido sin aplicar: no está '
+              'todo cuadrado.'),
           findsOneWidget);
       expect(find.text('Gabriel'), findsWidgets);
       expect(
@@ -624,7 +654,7 @@ void main() {
       compuerta.complete();
       // FIX-TIMERS: al completar, la pantalla relanza la
       // carga real; drenarla antes de cerrar el test.
-      await _pumpReal(tester);
+      await _drenarCargaCaja(tester);
       await tester.pumpAndSettle();
       expect(llamados, 1);
     });

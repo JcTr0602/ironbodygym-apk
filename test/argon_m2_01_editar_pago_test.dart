@@ -71,22 +71,36 @@ Future<void> _drenar(WidgetTester tester,
 // periódico de 60 s de SyncEngine._conLock (sync.dart:5039),
 // creado por el push que dispara la edición. No es un
 // defecto de producción: el latido vive lo que vive su
-// ciclo y _conLock lo cancela en su finally; el ciclo está
-// acotado (el pull del push lleva el CorteManifiesto de
-// 4 min de M4A-05). Es un artefacto de test: con el árbol
-// integrado, el ciclo de la SEGUNDA variante (BD más sucia:
-// la op de la primera sigue en cola) ya no terminaba
-// dentro de las 10 vueltas de quema. La quema sube a 40
-// vueltas: 40 × 10 s de tiempo falso = 400 s, por encima
-// del propio techo del ciclo (240 s del corte + reintentos),
-// así el ciclo siempre alcanza su finally y cancela el
-// latido antes del cierre. Aserciones intactas.
+// ciclo y _conLock lo cancela en su finally, y el ciclo
+// está acotado (el pull del push lleva el CorteManifiesto
+// de 4 min de M4A-05). Es un artefacto de test: una dosis
+// FIJA de quema no sirve — al liberar el candado, un push
+// rebotado se re-dispara a 200 ms como corrida nueva
+// (_consumirPushPendienteTrasLock), así que «quemar N
+// vueltas» puede cerrar justo con otra corrida en vuelo
+// (pasó con 10 y con 40 vueltas en la segunda variante,
+// cuya BD hereda la op de la primera). La quema pasa a ser
+// por CONDICIÓN: se quema hasta que el candado persistente
+// de sync (meta 'sync_lock') se ve libre en 3 sondeos
+// seguidos, cada uno tras un pump de 10 s que daría tiempo
+// a cualquier re-disparo a re-ocuparlo; techo 60 vueltas.
+// Aserciones intactas.
+Future<bool> _syncLibre() async {
+  final db = await LocalDb.instance.db;
+  final rows =
+      await db.query('meta', where: 'k = ?', whereArgs: ['sync_lock']);
+  return rows.isEmpty;
+}
+
 Future<void> _quemarTimers(WidgetTester tester) async {
-  for (var i = 0; i < 40; i++) {
+  var libresSeguidos = 0;
+  for (var i = 0; i < 60 && libresSeguidos < 3; i++) {
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     });
     await tester.pump(const Duration(seconds: 10));
+    final libre = await tester.runAsync(_syncLibre) ?? false;
+    libresSeguidos = libre ? libresSeguidos + 1 : 0;
   }
 }
 
