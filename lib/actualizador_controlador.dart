@@ -280,11 +280,22 @@ class ActualizadorControlador {
   /// bajo los pies de la pasada viva.
   Future<EstadoDescarga?> refrescar() async {
     final oferta = await fuente.ofertaVigente();
+    if (oferta == null) {
+      _oferta = oferta;
+      return null;
+    }
+    if (operacionActiva) {
+      // F1F-04: con una operación activa de OTRA (o la
+      // misma) release, _oferta NO se sustituye: el
+      // sondeo lee la carpeta de la oferta en curso, no
+      // la de la recién publicada, y las notas no se
+      // guardan bajo la versión equivocada.
+      final almacen = await _almacenDe(_oferta ?? oferta);
+      return almacen.leerEstado();
+    }
     _oferta = oferta;
-    if (oferta == null) return null;
     final almacen = await _almacenDe(oferta);
     var estado = await almacen.leerEstado();
-    if (operacionActiva) return estado;
     if (estado != null && !estado.coincideCon(oferta)) {
       await almacen.descartar();
       estado = null;
@@ -1531,6 +1542,12 @@ class ActualizadorControlador {
   Future<void> descartar() async {
     final oferta = _oferta ?? await fuente.ofertaVigente();
     if (oferta == null) return;
+    // F1F-04: el descarte detiene TAMBIÉN el motor Dart
+    // y una aplicación de parche en curso, no solo la
+    // vía nativa — borrar bajo una pasada Dart viva
+    // resucitaba la carpeta igual que con el servicio.
+    cancelarDescarga();
+    await cancelarAplicacion();
     unawaited(
         ActualizadorNativo.instancia.descargaNativaCancelar());
     if (!await _hibrido.esperarParadaNativa()) return;
@@ -1563,6 +1580,12 @@ class GestorSesionActualizacion {
   FuenteActualizacionSimple? _simple;
   ActualizadorControlador? _controlador;
 
+  /// F1F-04: vuelo único de creación — dos llamadas
+  /// concurrentes comparten el MISMO futuro en vez de
+  /// crear dos controladores (check-and-set tras awaits
+  /// no era atómico).
+  Future<ActualizadorControlador>? _creando;
+
   /// 1.45 (ACT-GEST-APERTURA): la última oferta que el
   /// contenedor conoce, sin pedir nada a la red — la
   /// que las puertas sin oferta propia pasan al abrir
@@ -1576,11 +1599,26 @@ class GestorSesionActualizacion {
   /// del manifiesto staff conocido).
   Future<ActualizadorControlador> obtener({
     required OfertaActualizacion? oferta,
-  }) async {
+  }) {
+    final existente = _controlador;
+    if (existente != null) {
+      final simple = _simple ??= FuenteActualizacionSimple(oferta);
+      simple.oferta = oferta;
+      return Future.value(existente);
+    }
+    final enVuelo = _creando;
+    if (enVuelo != null) return enVuelo;
+    final futuro = _crear(oferta);
+    _creando = futuro;
+    return futuro.whenComplete(() {
+      if (identical(_creando, futuro)) _creando = null;
+    });
+  }
+
+  Future<ActualizadorControlador> _crear(
+      OfertaActualizacion? oferta) async {
     final simple = _simple ??= FuenteActualizacionSimple(oferta);
     simple.oferta = oferta;
-    final existente = _controlador;
-    if (existente != null) return existente;
     final raiz = await ActualizacionesRaiz.raiz();
     final instalacionId = await PushNativa.instalacionId();
     final telemetria = TelemetriaActualizacion(
@@ -1603,5 +1641,6 @@ class GestorSesionActualizacion {
   void reiniciarParaTest() {
     _controlador = null;
     _simple = null;
+    _creando = null;
   }
 }
