@@ -1819,8 +1819,12 @@ class _DialogoConfirmarLiquidacionState
                     widget.parcial
                         ? '${fmtMonto(widget.esperado - widget.entregado)} ${widget.moneda}'
                         : 'Sin diferencia',
+                    // F2C-15 (1.48): el estado parcial se
+                    // señaliza UNA vez y con UN color — el
+                    // ámbar de la barra, no rojo aquí y
+                    // ámbar allí.
                     color: widget.parcial
-                        ? AppColores.error
+                        ? AppColores.alerta
                         : AppColores.exito,
                   ),
                 ],
@@ -1838,24 +1842,18 @@ class _DialogoConfirmarLiquidacionState
                     ? (widget.entregado / widget.esperado).clamp(0.0, 1.0)
                     : 0,
                 minHeight: 8,
-                backgroundColor:
-                    AppColores.borde(context).withValues(alpha: 0.3),
+                // F2C-15 (1.48): el rastro de la barra se
+                // ve (antes un borde al 30 % era casi
+                // invisible).
+                backgroundColor: AppColores.borde(context),
                 valueColor: AlwaysStoppedAnimation<Color>(
                     widget.parcial ? AppColores.alerta : AppColores.exito),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              widget.parcial
-                  ? 'Faltan ${fmtMonto(widget.esperado - widget.entregado)} '
-                      '${widget.moneda} · quedan como saldo de arrastre.'
-                  : 'Cuadra exacto.',
-              style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: widget.parcial
-                      ? AppColores.error
-                      : AppColores.exito),
-            ),
+            // F2C-15 (1.48): la diferencia se dice UNA
+            // vez — en la fila del recibo de arriba, con el
+            // formato monetario de la tarjeta; el texto
+            // redundante bajo la barra desaparece.
             const SizedBox(height: 8),
             Text(
                 widget.totalIds == 1
@@ -1877,8 +1875,12 @@ class _DialogoConfirmarLiquidacionState
                     'Abrir expediente por esta diferencia',
                     style: AppTexto.cuerpo),
                 subtitle: const Text(
-                    'Solo si NO es el arrastre normal: queda '
-                    'registrada con causa y resolución.',
+                    // F2C-15 (1.48): la condición va en
+                    // positivo: para diferencias que no son
+                    // el arrastre normal.
+                    'Para una diferencia que no es el '
+                    'arrastre normal: queda registrada con '
+                    'causa y resolución.',
                     style: AppTexto.metadato),
               ),
               if (_abrirExp)
