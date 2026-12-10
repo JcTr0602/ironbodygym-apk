@@ -14927,6 +14927,16 @@ class SyncEngine {
           // local ni en mirror; el watermark avanza como con una
           // fila aplicada (no es un conflicto).
           if (m['visibilidad'] == 'privada' && !_auth.isAdmin) {
+            // 1.48 (F1C-31): la rama privada también EVACÚA la
+            // copia ya materializada — antes hacía continue sin
+            // borrar y, al estar el id en vistosServidor, la
+            // purga de fantasmas la protegía: una incidencia
+            // pasada a privada seguía legible en el teléfono
+            // del entrenador (la UI lee incidencias_local).
+            await txn.delete('incidencias_mirror',
+                where: 'id = ?', whereArgs: [m['id']]);
+            await txn.delete('incidencias_local',
+                where: 'id = ?', whereArgs: [m['id']]);
             if (!huboConflictoCorrida && seq > maxSeq) maxSeq = seq;
             continue;
           }
@@ -15194,9 +15204,17 @@ class SyncEngine {
         // servidor ya no enseñe es un fantasma: se borra,
         // protegiendo las filas con trabajo local pendiente
         // (su op manda, no el espejo).
-        await _purgarFantasmasIncidencias(vistosServidor);
-        await _db.setMeta(
-            'forzar_redescarga_incidencias_mirror', '');
+        // 1.48 (F1C-32): la bandera solo se consume si la
+        // purga corrió bien — antes _purgarFantasmasIncidencias
+        // tragaba su propio fallo («nunca lanza») y el llamador
+        // limpiaba la bandera igual: los fantasmas quedaban y
+        // ninguna pasada completa futura los purgaba.
+        final purgaOk =
+            await _purgarFantasmasIncidencias(vistosServidor);
+        if (purgaOk) {
+          await _db.setMeta(
+              'forzar_redescarga_incidencias_mirror', '');
+        }
       }
       return total;
     } catch (e) {
@@ -15241,13 +15259,15 @@ class SyncEngine {
   /// SQLite anterior a 3.32 (límite de 999 variables) hacía
   /// fallar la purga en CADA pasada completa y los
   /// fantasmas nunca se limpiaban en ese aparato.
-  Future<void> _purgarFantasmasIncidencias(
+  /// 1.48 (F1C-32): devuelve true si la purga corrió sin
+  /// fallos — el llamador solo consume la bandera de
+  /// re-descarga con la purga hecha.
+  Future<bool> _purgarFantasmasIncidencias(
       Set<Object?> vistosServidor) async {
     try {
       final d = await _db.db;
       final espejo =
           await d.query('incidencias_mirror', columns: ['id']);
-      if (espejo.isEmpty) return;
       final pendientes = await d.query('incidencias_local',
           columns: ['id'], where: "sync_estado = 'pending'");
       final sobrantes = fantasmasIncidencias(
@@ -15255,15 +15275,46 @@ class SyncEngine {
         vistosServidor: vistosServidor,
         idsPendientesLocales: pendientes.map((f) => f['id']),
       );
-      for (var i = 0; i < sobrantes.length; i += 500) {
-        final lote = sobrantes.sublist(i,
-            i + 500 > sobrantes.length ? sobrantes.length : i + 500);
+      // 1.48 (F1C-31): la purga también limpia incidencias_local
+      // — la UI lee ESA tabla, no el espejo: un fantasma solo
+      // borrado del espejo seguía visible en la lista para
+      // siempre, con sus hijos satisfaciendo los chequeos de
+      // padre de los pulls hijos. Solo filas 'synced' (las
+      // 'pending' están protegidas: su op manda).
+      final localesSynced = await d.query('incidencias_local',
+          columns: ['id'], where: "sync_estado = 'synced'");
+      final idsPendientes =
+          pendientes.map((f) => '${f['id']}').toSet();
+      final sobrantesLocal = <Object?>[
+        for (final f in localesSynced)
+          if (!vistosServidor.contains(f['id']) &&
+              !idsPendientes.contains('${f['id']}'))
+            f['id'],
+      ];
+      final aBorrar = <Object?>{
+        ...sobrantes,
+        ...sobrantesLocal,
+      }.toList();
+      for (var i = 0; i < aBorrar.length; i += 500) {
+        final lote = aBorrar.sublist(i,
+            i + 500 > aBorrar.length ? aBorrar.length : i + 500);
         final marcas = List.filled(lote.length, '?').join(',');
         await d.delete('incidencias_mirror',
             where: 'id IN ($marcas)', whereArgs: lote);
+        await d.delete('incidencias_local',
+            where: "id IN ($marcas) AND sync_estado = 'synced'",
+            whereArgs: lote);
+        // Hijos del fantasma: sin padre, no deben seguir
+        // satisfaciendo los chequeos de los pulls hijos.
+        await d.delete('incidencias_comentarios',
+            where: 'incidencia_id IN ($marcas)', whereArgs: lote);
+        await d.delete('incidencias_fotos',
+            where: 'incidencia_id IN ($marcas)', whereArgs: lote);
       }
+      return true;
     } catch (e) {
       AppLog.error('sync', 'purga_fantasmas_incidencias', d: '$e');
+      return false;
     }
   }
 
