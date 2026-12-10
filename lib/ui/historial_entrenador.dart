@@ -116,6 +116,8 @@ class _HistorialEntrenadorScreenState
   // dato). Mismo patrón que SL-11 en Mi Turno y el
   // calendario.
   bool _falloCarga = false;
+  // F2G-06 (120-09): guarda anti-doble-toque de la tarjeta.
+  bool _abriendoDetalle = false;
   // Hy4 G#36: generación de carga — una carga vieja que
   // termina después que la del mes nuevo NO publica
   // (enseñaba las cifras del mes anterior bajo el título
@@ -267,6 +269,9 @@ class _HistorialEntrenadorScreenState
     };
     final datos = claves.map((clave) {
       return {
+        // F2G-06 (120-01): la clave de la agregación (tid:/nom:)
+        // viaja con la fila; la navegación NO re-resuelve por nombre.
+        'clave': clave,
         'nombre': nombrePorClave[clave] ?? clave,
         'cobrado': cobrado[clave] ?? 0.0,
         'pagos': numPagos[clave] ?? 0,
@@ -356,6 +361,38 @@ class _HistorialEntrenadorScreenState
               ],
             ),
           ),
+          // F2G-06 (120-07): el «Resumen» SUMA el mes.
+          if (_datos.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
+              child: Tarjeta(
+                padding: const EdgeInsets.all(AppEspacio.md),
+                child: Row(
+                  children: [
+                    Expanded(
+                        child: _metrica(
+                            'Cobrado',
+                            '${fmtMonto(_datos.fold<double>(0, (a, d) => a + (d['cobrado'] as double)))} CUP',
+                            destacada: true)),
+                    Expanded(
+                        child: _metrica('Pagos',
+                            '${_datos.fold<int>(0, (a, d) => a + (d['pagos'] as int))}')),
+                    Expanded(
+                        child: _metrica('Inscritos',
+                            '${_datos.fold<int>(0, (a, d) => a + (d['inscripciones'] as int))}')),
+                    if (_esMesActual &&
+                        _datos.fold<double>(
+                                0, (a, d) => a + (d['pendiente'] as double)) >
+                            0)
+                      Expanded(
+                          child: _metrica(
+                              'Pendiente',
+                              '${fmtMonto(_datos.fold<double>(0, (a, d) => a + (d['pendiente'] as double)))} CUP')),
+                  ],
+                ),
+              ),
+            ),
           if (!_esMesActual)
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -406,10 +443,14 @@ class _HistorialEntrenadorScreenState
                                   ? 1
                                   : 0),
                           itemBuilder: (ctx, i) {
-                            if (i == _datos.length) {
+                            // F2G-06 (120-13): el aviso va ARRIBA,
+                            // antes de las tarjetas, no al final.
+                            final hayNota = _sinIdentificarPagos > 0 ||
+                                _sinIdentificarInsc > 0;
+                            if (hayNota && i == 0) {
                               return _notaSinIdentificar(context);
                             }
-                            final d = _datos[i];
+                            final d = _datos[hayNota ? i - 1 : i];
                             return Padding(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: AppEspacio.md, vertical: 6),
@@ -417,11 +458,21 @@ class _HistorialEntrenadorScreenState
                                 padding:
                                     const EdgeInsets.all(AppEspacio.md),
                                 onTap: () async {
-                                  // (1.36 H-B4 136-870) el
-                                  // telegram id viaja al detalle.
-                                  final tid =
-                                      await telegramIdDeEntrenador(
+                                  // F2G-06 (120-09): guarda
+                                  // anti-doble-toque.
+                                  if (_abriendoDetalle) return;
+                                  _abriendoDetalle = true;
+                                  // F2G-06 (120-01): el id sale de
+                                  // la CLAVE de la agregación
+                                  // (tid:…), nunca re-resuelto por
+                                  // nombre (dos tocayos, un detalle).
+                                  final clave = '${d['clave'] ?? ''}';
+                                  final tid = clave.startsWith('tid:')
+                                      ? int.tryParse(
+                                          clave.substring(4))
+                                      : await telegramIdDeEntrenador(
                                           '${d['nombre']}');
+                                  _abriendoDetalle = false;
                                   if (!context.mounted) return;
                                   Navigator.of(context).push(
                                     RutaIron(
@@ -441,20 +492,32 @@ class _HistorialEntrenadorScreenState
                                       style: AppTexto.titulo,
                                     ),
                                     const SizedBox(height: 8),
+                                    // F2G-06 (120-03/04): columnas
+                                    // FIJAS comparables entre tarjetas
+                                    // y «Cobrado» como cifra que manda.
                                     Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        _metrica('Cobrado',
-                                            '${fmtMonto(d['cobrado'] as double)} CUP'),
-                                        _metrica('Pagos',
-                                            '${d['pagos']}'),
-                                        _metrica('Inscritos',
-                                            '${d['inscripciones']}'),
+                                        Expanded(
+                                            child: _metrica('Cobrado',
+                                                '${fmtMonto(d['cobrado'] as double)} CUP',
+                                                destacada: true)),
+                                        Expanded(
+                                            child: _metrica('Pagos',
+                                                '${d['pagos']}')),
+                                        Expanded(
+                                            child: _metrica('Inscritos',
+                                                '${d['inscripciones']}')),
                                       ],
                                     ),
                                     const SizedBox(height: 4),
-                                    if (_esMesActual)
+                                    // F2G-06 (120-05/06): el pendiente
+                                    // solo se pinta si es > 0 (un cero
+                                    // no se celebra en verde) y con
+                                    // peso de cifra accionable.
+                                    if (_esMesActual &&
+                                        (d['pendiente'] as double) > 0)
                                     Row(
                                       children: [
                                         Text('Pendiente por entregar: ',
@@ -465,11 +528,7 @@ class _HistorialEntrenadorScreenState
                                                             context))),
                                         Text(
                                           '${fmtMonto(d['pendiente'] as double)} CUP',
-                                          style: AppTexto.metadato.copyWith(color: (d['pendiente']
-                                                          as double) >
-                                                      0
-                                                  ? AppColores.error
-                                                  : AppColores.exito, fontWeight: FontWeight.bold),
+                                          style: AppTexto.subtitulo.copyWith(color: AppColores.errorTexto(context), fontWeight: FontWeight.bold),
                                         ),
                                       ],
                                     ),
@@ -504,13 +563,14 @@ class _HistorialEntrenadorScreenState
         color: AppColores.alerta.withValues(alpha: 0.10),
         child: Row(
           children: [
-            const Icon(Icons.help_outline_rounded,
+            const Icon(Icons.warning_amber_rounded,
                 color: AppColores.alertaOscuro),
             const SizedBox(width: AppEspacio.sm),
             Expanded(
               child: Text(
-                'Sin entrenador identificado: ${partes.join(' · ')}. '
-                'Son registros sin «registrado por», no de una persona.',
+                'Hay registros sin entrenador identificado: '
+                '${partes.join(' · ')}. No pertenecen a ninguna '
+                'persona: se cobraron sin anotar quién los hizo.',
                 style: AppTexto.secundario,
               ),
             ),
@@ -520,7 +580,8 @@ class _HistorialEntrenadorScreenState
     );
   }
 
-  Widget _metrica(String etiqueta, String valor) {
+  Widget _metrica(String etiqueta, String valor,
+      {bool destacada = false}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -529,7 +590,8 @@ class _HistorialEntrenadorScreenState
                 color:
                     AppColores.textoSecundario(context))),
         Text(valor,
-            style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.bold)),
+            style: (destacada ? AppTexto.subtitulo : AppTexto.cuerpo)
+                .copyWith(fontWeight: FontWeight.bold)),
       ],
     );
   }
