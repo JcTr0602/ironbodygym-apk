@@ -547,6 +547,18 @@ class _DialogoAprobarAdelantoState
 
   bool get _completo => _metodo != null && _destinoEfectivo != null;
 
+  // INTEGRACIÓN 1.48: método con nombre para el onChanged del
+  // RadioGroup (la lambda en ternario infería un tipo no
+  // asignable a ValueChanged<String?> en este SDK).
+  void _alCambiarDestino(String? v) {
+    // En transferencia el destino va forzado a Nómina por
+    // _destinoEfectivo: el cambio se ignora (antes el
+    // RadioGroup recibía onChanged null, pero este SDK lo
+    // exige no nulo).
+    if (_metodo == 'transferencia') return;
+    setState(() => _destino = v);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.solicitud;
@@ -607,9 +619,7 @@ class _DialogoAprobarAdelantoState
                 style: AppTexto.subtitulo),
             RadioGroup<String>(
               groupValue: _destinoEfectivo,
-              onChanged: _metodo == 'transferencia'
-                  ? null
-                  : (String? v) => setState(() => _destino = v),
+              onChanged: _alCambiarDestino,
               child: Column(
                 children: [
                   const RadioListTile<String>(
