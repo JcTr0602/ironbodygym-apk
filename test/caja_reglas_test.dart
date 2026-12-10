@@ -109,4 +109,31 @@ void main() {
     expect(r, contains('sin nómina'));
     expect(r, contains('2 excluidos'));
   });
+
+  group('P-GES-25 motivoNoCobrableFila', () {
+    test('cobrable: sin motivo', () {
+      expect(
+          motivoNoCobrableFila(
+              tieneId: true, protegido: false, esCasa: false, enPausa: false),
+          isNull);
+    });
+    test('cada bloqueo dice su porqué', () {
+      expect(
+          motivoNoCobrableFila(
+              tieneId: false, protegido: false, esCasa: false, enPausa: false),
+          contains('Sin ficha'));
+      expect(
+          motivoNoCobrableFila(
+              tieneId: true, protegido: true, esCasa: false, enPausa: false),
+          contains('protegido'));
+      expect(
+          motivoNoCobrableFila(
+              tieneId: true, protegido: false, esCasa: true, enPausa: false),
+          contains('Casa'));
+      expect(
+          motivoNoCobrableFila(
+              tieneId: true, protegido: false, esCasa: false, enPausa: true),
+          contains('pausa'));
+    });
+  });
 }

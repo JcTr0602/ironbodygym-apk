@@ -60,6 +60,21 @@ String? textoAvisoCierreParcial(Map<String, dynamic> prep) {
       'la cifra es parcial';
 }
 
+/// P-GES-23 (1.48): nombre del turno OBJETIVO de un cierre
+/// por la vía sin-resolver — fecha y franja en palabras, para
+/// que el diálogo de confirmación diga QUÉ turno se va a
+/// cerrar (no es el de hoy: es uno que quedó sin resolver).
+/// PURO.
+String etiquetaTurnoObjetivo(Map<String, dynamic> turno) {
+  final fecha = fmtFecha('${turno['fecha_turno'] ?? ''}');
+  final franja = switch ('${turno['turno'] ?? ''}'.trim()) {
+    'manana' => 'franja de la mañana',
+    'tarde' => 'franja de la tarde',
+    _ => '',
+  };
+  return franja.isEmpty ? fecha : '$fecha · $franja';
+}
+
 /// Ejecuta el cierre del turno abierto del usuario:
 /// prepararCierre + confirmarCierre. [forzado] manda si
 /// viene dado; si no, se deriva de la limpieza que

@@ -13,6 +13,8 @@ import 'package:flutter/services.dart';
 import '../auth.dart';
 import '../app_log.dart';
 import '../bloque2_resto.dart';
+import '../caja_dia.dart';
+import '../carga_honesta.dart';
 import '../version_app.dart';
 import '../copia_seguridad.dart';
 import '../errores_sync.dart';
@@ -172,6 +174,36 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
   // doble toque mientras el primer await corre.
   bool _operandoCobros = false;
 
+  // P-GES-25 (1.48): la foto de movimientos del día sale del
+  // cargador ÚNICO (caja_dia.dart), bajo guardia de
+  // generación; el alcance (Del gym/Tuya) filtra la foto en
+  // memoria, sin recargar.
+  final _guardiaCaja = GuardiaGeneracion();
+  FotoCajaDia? _fotoCaja;
+  bool _cargandoCaja = true;
+  AlcanceCajaDia _alcanceCaja = AlcanceCajaDia.gym;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarMovimientos();
+  }
+
+  Future<void> _cargarMovimientos() async {
+    final gen = _guardiaCaja.nueva();
+    if (mounted) setState(() => _cargandoCaja = true);
+    final r = await cargarCajaDia();
+    if (!mounted || !_guardiaCaja.vigente(gen)) return;
+    setState(() {
+      _cargandoCaja = false;
+      // Triestado: ok=false (ninguna fuente legible) NO
+      // sustituye la foto buena — se conserva y la sección
+      // lo dice; con ok=true la foto nueva manda, con sus
+      // fallos por sección nombrados en la propia sección.
+      if (r.ok) _fotoCaja = r.data;
+    });
+  }
+
   Future<void> _confirmarYActualizar(
       {int? trainerId, required String nombre}) async {
     if (_operandoCobros) return;
@@ -180,6 +212,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       await widget.onConfirmarEntrega(
           trainerId: trainerId, nombre: nombre);
       if (mounted) setState(() {});
+      unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
     }
@@ -195,6 +228,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       await widget.onRegistrarRecogida(
           trainerId: trainerId, nombre: nombre, pendiente: pendiente);
       if (mounted) setState(() {});
+      unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
     }
@@ -212,6 +246,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
     try {
       await widget.onRegistrarRecogidaGeneral!();
       if (mounted) setState(() {});
+      unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
     }
@@ -285,6 +320,104 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
               filaAdmin(context, Icons.account_balance_wallet_rounded,
                   'Neto', '${fmtMonto(neto)} CUP',
                   negrita: true),
+            ],
+          ]),
+          // P-GES-25 (1.48): los movimientos del día desde el
+          // cargador ÚNICO (espejo + cola + ventas, tipados y
+          // deduplicados), con alcance Del gym/Tuya y totales
+          // por método CONTADOS sobre la foto.
+          seccionAdmin(context, Icons.receipt_rounded, 'Movimientos de hoy', [
+            SegmentedButton<AlcanceCajaDia>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                    value: AlcanceCajaDia.gym, label: Text('Del gym')),
+                ButtonSegment(
+                    value: AlcanceCajaDia.tuya, label: Text('Tuya')),
+              ],
+              selected: {_alcanceCaja},
+              onSelectionChanged: (s) =>
+                  setState(() => _alcanceCaja = s.first),
+            ),
+            const SizedBox(height: AppEspacio.sm),
+            if (_fotoCaja == null)
+              if (_cargandoCaja)
+                Text(
+                  'Cargando movimientos…',
+                  style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context)),
+                )
+              else
+                EstadoVacio(
+                  icono: Icons.cloud_off_rounded,
+                  titulo: 'No se pudo leer la caja del día.',
+                  textoAccion: 'Reintentar',
+                  onAccion: _cargarMovimientos,
+                  sinMarco: true,
+                )
+            else ...[
+              Builder(builder: (ctx) {
+                final foto = _fotoCaja!;
+                final miTid = AuthService().telegramId;
+                final movs = filtrarAlcanceCajaDia(
+                    foto.movimientos, _alcanceCaja, miTid);
+                final t = totalesCajaDia(movs);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (t.efectivoCup != 0)
+                      filaAdmin(ctx, Icons.payments_rounded, 'Efectivo',
+                          '${fmtMonto(t.efectivoCup)} CUP'),
+                    if (t.transferenciaCup != 0)
+                      filaAdmin(ctx, Icons.smartphone_rounded,
+                          'Transferencia', '${fmtMonto(t.transferenciaCup)} CUP'),
+                    if (t.efectivoUsd != 0)
+                      filaAdmin(ctx, Icons.payments_rounded, 'Efectivo USD',
+                          '${fmtMonto(t.efectivoUsd)} USD'),
+                    if (t.transferenciaUsd != 0)
+                      filaAdmin(ctx, Icons.smartphone_rounded,
+                          'Transferencia USD', '${fmtMonto(t.transferenciaUsd)} USD'),
+                    if (movs.isEmpty)
+                      Text(
+                        'Sin movimientos en este alcance hoy.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(ctx)),
+                      ),
+                    // Fallos POR SECCIÓN (P-GES-08): la foto
+                    // parcial se dice parcial, con la fuente
+                    // que falló nombrada.
+                    if (!foto.completa)
+                      Text(
+                        'Foto incompleta: no se pudo leer '
+                        '${foto.seccionesEnFallo.join(', ')}; '
+                        'los totales son parciales.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
+                    if (foto.opsNoValoradas > 0)
+                      Text(
+                        '${foto.opsNoValoradas} operación(es) en cola '
+                        'sin valorar (payload ilegible).',
+                        style: AppTexto.metadato.copyWith(color: AppColores.error),
+                      ),
+                    for (final m in movs.take(30))
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(m.descripcion),
+                        subtitle: Text(
+                            '${m.metodo == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
+                            '${m.origen == OrigenMovimientoCajaDia.cola ? ' · en cola' : ''}'),
+                        trailing: Text(
+                          '${fmtMonto(m.monto)} ${m.moneda}',
+                          style: AppTexto.cifraFila,
+                        ),
+                      ),
+                    if (movs.length > 30)
+                      Text(
+                        '… y ${movs.length - 30} movimientos más.',
+                        style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(ctx)),
+                      ),
+                  ],
+                );
+              }),
             ],
           ]),
           seccionAdmin(

@@ -14,11 +14,13 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
 import '../app_log.dart';
 import '../errores_sync.dart';
+import '../localdb.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
@@ -50,6 +52,11 @@ void mostrarAvisoLiquidacionConDeshacer(
   required String mensaje,
   required String liqId,
   required Future<void> Function() alDeshacer,
+  // P-GES-25 (1.48): el objetivo NOMBRADO de la reversión
+  // («la liquidación de Duany (7.500 CUP)»). Si el llamador
+  // no lo pasa, se compone desde la foto que
+  // deshacerLiquidacion guardó de la propia op.
+  String? objetivo,
 }) {
   mostrarSnackControladoEnMessenger(
     messenger,
@@ -60,8 +67,34 @@ void mostrarAvisoLiquidacionConDeshacer(
     alAccion: () async {
       final ok = await deshacerLiquidacion(liqId);
       if (ok) {
-        mostrarSnackEnMessenger(messenger, 'Liquidación deshecha');
         await alDeshacer();
+        // P-GES-25 (1.48): el aviso de la reversión NOMBRA
+        // el objetivo y ofrece RECUPERARLO: deshacer guardó
+        // la foto de la op (negocio.dart) y recuperarla la
+        // devuelve a la cola tal cual — la reversión es
+        // recuperable, no un borrado sin rastro.
+        final nombre = objetivo ?? await _objetivoFotoOpDeshecha();
+        mostrarSnackControladoEnMessenger(
+          messenger,
+          'Deshecha $nombre.',
+          significado: SignificadoChip.exito,
+          duracion: kDuracionVisualDeshacer,
+          accion: 'Recuperar',
+          alAccion: () async {
+            final r = await restaurarUltimaOpDeshecha();
+            if (r.ok) {
+              mostrarSnackEnMessenger(
+                  messenger, 'Recuperada ${r.objetivo}: vuelve a la cola.');
+              await alDeshacer();
+            } else {
+              mostrarSnackEnMessenger(
+                messenger,
+                'No se pudo recuperar ${r.objetivo.isEmpty ? 'la liquidación' : r.objetivo}.',
+                significado: SignificadoChip.error,
+              );
+            }
+          },
+        );
       } else {
         mostrarSnackEnMessenger(
           messenger,
@@ -71,6 +104,22 @@ void mostrarAvisoLiquidacionConDeshacer(
       }
     },
   );
+}
+
+/// El objetivo nombrado de la foto de op deshecha, si la
+/// hay (para nombrar la reversión cuando el llamador no lo
+/// trae). Vacío → el nombre genérico de siempre.
+Future<String> _objetivoFotoOpDeshecha() async {
+  try {
+    final crudo =
+        await LocalDb.instance.getMeta(kMetaUltimaOpDeshecha);
+    if (crudo == null || crudo.isEmpty) return 'la liquidación';
+    final snap = jsonDecode(crudo) as Map<String, dynamic>;
+    final o = '${snap['objetivo'] ?? ''}'.trim();
+    return o.isEmpty ? 'la liquidación' : o;
+  } catch (_) {
+    return 'la liquidación';
+  }
 }
 
 class HojaLiquidar extends StatefulWidget {

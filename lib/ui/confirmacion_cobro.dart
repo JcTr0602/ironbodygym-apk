@@ -37,7 +37,8 @@ import 'package:flutter/material.dart';
 
 import '../app_log.dart';
 import '../localdb.dart';
-import '../negocio.dart' show fmtMonto;
+import '../negocio.dart'
+    show fmtMonto, guardarFotoOpDeshecha, restaurarUltimaOpDeshecha;
 import 'componentes.dart';
 import 'diseno.dart';
 import 'tarjeta_imagen.dart';
@@ -289,6 +290,41 @@ class _ConfirmacionOperacionScreenState
     }
   }
 
+  /// P-GES-25 (1.48): el objetivo NOMBRADO del deshacer —
+  /// la operación, su importe y su cliente/producto, desde
+  /// el propio ticket. La reversión se confirma y se
+  /// anuncia con este nombre, no con un «Deshacer» a secas.
+  String get _objetivoDeshacer {
+    var detalle = '';
+    for (final d in widget.detalles) {
+      if (d.etiqueta == 'Cliente' ||
+          d.etiqueta == 'Producto' ||
+          d.etiqueta == 'Comprador') {
+        detalle = d.valor;
+        break;
+      }
+    }
+    final esVenta = widget.titulo.toLowerCase().contains('venta');
+    return '${esVenta ? 'esta venta' : 'este cobro'} de ${widget.monto}'
+        '${detalle.isNotEmpty ? ' ($detalle)' : ''}';
+  }
+
+  /// P-GES-25 (1.48): recuperar la op deshecha desde su
+  /// foto — vuelve a la cola tal cual y la pantalla sale
+  /// con 'recuperado' (el llamador lo trata como guardado:
+  /// el cobro/venta queda en pie otra vez).
+  Future<void> _recuperar() async {
+    final r = await restaurarUltimaOpDeshecha();
+    if (!mounted) return;
+    if (r.ok) {
+      Navigator.of(context).pop('recuperado');
+    } else {
+      mostrarSnack(context,
+          'No se pudo recuperar ${r.objetivo.isEmpty ? 'la operación' : r.objetivo}.',
+          significado: SignificadoChip.error);
+    }
+  }
+
   Future<void> _deshacer() async {
     if (_deshaciendo || _deshecho) return;
     _deshaciendo = true;
@@ -329,6 +365,10 @@ class _ConfirmacionOperacionScreenState
           significado: SignificadoChip.alerta);
       return;
     }
+    // P-GES-25 (1.48): la FOTO de la op antes de borrarla —
+    // la reversión es recuperable desde esta misma pantalla
+    // (rama «deshecho» de abajo), no un borrado sin rastro.
+    await guardarFotoOpDeshecha(uuid, _objetivoDeshacer);
     // SA-03: si el borrado no tocó la fila, un push forzado la
     // subió entre la comprobación y aquí: no se anuncia deshecho.
     final borradas = await LocalDb.instance.deleteOp(uuid);
@@ -346,8 +386,13 @@ class _ConfirmacionOperacionScreenState
           significado: SignificadoChip.alerta);
       return;
     }
-    _deshecho = true;
-    Navigator.of(context).pop('deshecho');
+    // P-GES-25 (1.48): la pantalla NO sale aún: enseña el
+    // objetivo deshecho con su «Recuperar» — «Entendido»
+    // cierra con 'deshecho', como siempre.
+    setState(() {
+      _deshecho = true;
+      _puedeDeshacer = false;
+    });
   }
 
   @override
@@ -596,17 +641,55 @@ class _ConfirmacionOperacionScreenState
                     duration:
                         AppMovimiento.resuelta(context, AppMovimiento.media),
                     child: KeyedSubtree(
-                      key: ValueKey(_puedeDeshacer
-                          ? 'deshacer'
-                          : (_yaSubio
-                              ? 'subio'
-                              : (_sinComprobar
-                                  ? 'sincomprobar'
-                                  : (_vencida ? 'vencida' : 'nada')))),
+                      key: ValueKey(_deshecho
+                          ? 'deshecho'
+                          : (_puedeDeshacer
+                              ? 'deshacer'
+                              : (_yaSubio
+                                  ? 'subio'
+                                  : (_sinComprobar
+                                      ? 'sincomprobar'
+                                      : (_vencida
+                                          ? 'vencida'
+                                          : 'nada'))))),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (_puedeDeshacer) ...[
+                                    if (_deshecho) ...[
+                            // P-GES-25 (1.48): la reversión hecha se
+                            // NOMBRA y se puede RECUPERAR aquí mismo.
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                'Deshecho: $_objetivoDeshacer.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.secundario,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.sm),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 48),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.restore_rounded, size: 18),
+                                  label: const Text('Recuperar'),
+                                  onPressed: _recuperar,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.sm),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 48),
+                              child: Text(
+                                'Recuperar lo devuelve a la cola tal cual '
+                                'estaba: la operación queda en pie otra vez.',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.metadato,
+                              ),
+                            ),
+                            const SizedBox(height: AppEspacio.lg),
+                          ] else if (_puedeDeshacer) ...[
                             Padding(
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 48),
@@ -652,11 +735,15 @@ class _ConfirmacionOperacionScreenState
                               ),
                             ),
                             const SizedBox(height: AppEspacio.sm),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 48),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 48),
                               child: Text(
-                                'Si deshaces, el cobro se borra del teléfono '
-                                'porque aún no subió.',
+                                // P-GES-25 (1.48): la leyenda nombra el
+                                // objetivo que se borraría.
+                                'Si deshaces, se borra $_objetivoDeshacer '
+                                'porque aún no subió. Podrás recuperarlo '
+                                'aquí mismo.',
                                 textAlign: TextAlign.center,
                                 style: AppTexto.metadato,
                               ),
@@ -707,7 +794,10 @@ class _ConfirmacionOperacionScreenState
                   padding: const EdgeInsets.symmetric(horizontal: 48),
                   child: BotonPrimario(
                     texto: 'Entendido',
-                    onPressed: () => Navigator.of(context).pop(),
+                    // P-GES-25 (1.48): si se deshizo, la
+                    // salida lleva el resultado de siempre.
+                    onPressed: () => Navigator.of(context)
+                        .pop(_deshecho ? 'deshecho' : null),
                   ),
                 ),
                 const SizedBox(height: AppEspacio.xl),

@@ -155,6 +155,26 @@ List<Map<String, dynamic>> dedupeMovimientosCaja(
   return salida;
 }
 
+/// P-GES-25: por qué una fila de la pantalla de cobrar NO
+/// se puede cobrar desde la fila (null = se puede cobrar).
+/// La fila lo DICE con este motivo en vez de limitarse a
+/// esconder el botón: Casa (no cobra mensualidad), pausa
+/// (no se cobra mientras dura) y protegido (su cobro va
+/// desde la ficha, no desde la vista general). El orden es
+/// el de la propia fila: sin ficha no hay nada que juzgar.
+String? motivoNoCobrableFila({
+  required bool tieneId,
+  required bool protegido,
+  required bool esCasa,
+  required bool enPausa,
+}) {
+  if (!tieneId) return 'Sin ficha válida: no se puede cobrar desde esta fila.';
+  if (protegido) return 'Cliente protegido: el cobro va desde su ficha.';
+  if (esCasa) return 'Cuenta a la Casa: no cobra mensualidad.';
+  if (enPausa) return 'En pausa: no se cobra mientras dura la pausa.';
+  return null;
+}
+
 /// P-GES-30: resumen previo a compartir la exportación — nombra
 /// hojas, totales y lo excluido ANTES de compartir nada.
 String resumenExportacion({
