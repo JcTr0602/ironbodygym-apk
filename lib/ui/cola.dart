@@ -5945,9 +5945,13 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
           margin: const EdgeInsets.only(bottom: AppEspacio.sm),
           child: ListTile(
             leading: const Icon(Icons.download_rounded, color: AppColores.info),
-            title: Text(kEtiquetasTablaSync[e.key] ?? e.key),
+            // F2F-19 (111-04): nombre amigable siempre, como en la
+            // variante de diario — nunca la clave cruda de la tabla.
+            title: Text(kEtiquetasTablaSync[e.key] ??
+                SyncEngine.nombreAmigableTabla(e.key)),
+            // F2F-19 (111-05): la cifra lleva su etiqueta («recibidas»).
             trailing: Text(
-              '${e.value}',
+              '${e.value} ${e.value == 1 ? 'recibida' : 'recibidas'}',
               style: AppTexto.subtitulo.copyWith(color: AppColores.info),
             ),
           ),
@@ -5987,6 +5991,10 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
         return Card(
           margin: const EdgeInsets.only(bottom: AppEspacio.sm),
           child: ListTile(
+            // F2F-19 (111-15): icono de dirección (subida), como el
+            // de bajada en la otra pestaña.
+            leading:
+                const Icon(Icons.upload_rounded, color: AppColores.info),
             title: Text(op.resumen ?? describirTipoOp(op.tipo)),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -6002,7 +6010,10 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
                     child: Text(
                       op.motivo!,
                       style: AppTexto.minuscula.copyWith(
-                          color: op.resultado == 'rechazada'
+                          // F2F-19 (111-08): rechazada y error van en
+                          // color de error; la revisión, en alerta.
+                          color: (op.resultado == 'rechazada' ||
+                                  op.resultado == 'error')
                               ? AppColores.error
                               : AppColores.alerta),
                     ),
@@ -6052,10 +6063,12 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
             // se cuentan (recibidas sin cambio).
             subtitle: (t.recibidas > 0 || t.tumbas > 0)
                 ? Text([
+                    // F2F-19 (111-06): con sujeto — recibidas del
+                    // servidor y eliminadas en el servidor.
                     if (t.recibidas > 0)
-                      '${t.recibidas} ${t.recibidas == 1 ? 'vista' : 'vistas'}',
+                      '${t.recibidas} ${t.recibidas == 1 ? 'recibida' : 'recibidas'}',
                     if (t.tumbas > 0)
-                      '${t.tumbas} ${t.tumbas == 1 ? 'eliminada' : 'eliminadas'}',
+                      '${t.tumbas} ${t.tumbas == 1 ? 'eliminada en el servidor' : 'eliminadas en el servidor'}',
                   ].join(' · '))
                 : null,
             // P-GES-15: sin aplicadas ni eliminadas, la
@@ -6067,7 +6080,8 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
                     style: AppTexto.minuscula.copyWith(color: AppColores.info),
                   )
                 : Text(
-                    '${t.aplicadas}',
+                    // F2F-19 (111-05): la cifra se lee sola: «N aplicadas».
+                    '${t.aplicadas} ${t.aplicadas == 1 ? 'aplicada' : 'aplicadas'}',
                     style: AppTexto.subtitulo.copyWith(color: AppColores.info),
                   ),
           ),
@@ -6100,7 +6114,9 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
           : _falloCarga
               ? EstadoError(
                   titulo: 'No se pudo cargar el detalle',
-                  detalle: 'La lectura del diario falló en este '
+                  // F2F-19 (111-13): el error nombra el detalle,
+                  // no «diario» también para las variantes sin diario.
+                  detalle: 'La lectura del detalle falló en este '
                       'teléfono. Reinténtalo.',
                   onReintentar: _recargar,
                 )
