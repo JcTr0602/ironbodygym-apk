@@ -289,7 +289,24 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
     final nombrePorTid = NominaCalc.tidsConComisionServicio(
         ventasServ, usuariosApk);
     tidsPorClave = {};
+    // F1D-21: atribuir por telegramId contra la foto de personas
+    // (usuariosApk): el tid de cada persona sale de SU fila, no
+    // del substring de su nombre en las ventas. El nombre solo
+    // queda como etiqueta de la clave de persona.
+    for (final u in usuariosApk) {
+      final tidU = LocalDb.normalizarTelegramId(u['telegram_id']);
+      if (tidU == null || !nombrePorTid.containsKey(tidU)) continue;
+      final clave = NominaCalc.claveEntrenador('${u['username'] ?? ''}') ??
+          NominaCalc.claveEntrenador('${u['nombre'] ?? ''}');
+      if (clave != null) {
+        tidsPorClave.putIfAbsent(clave, () => []).add(tidU);
+      }
+    }
+    // Respaldo: tids con comision sin fila en usuariosApk se
+    // agrupan por su nombre (etiqueta), como antes.
     for (final e in nombrePorTid.entries) {
+      final ya = tidsPorClave.values.any((l) => l.contains(e.key));
+      if (ya) continue;
       final clave = NominaCalc.claveEntrenador(e.value);
       if (clave != null) {
         tidsPorClave.putIfAbsent(clave, () => []).add(e.key);
