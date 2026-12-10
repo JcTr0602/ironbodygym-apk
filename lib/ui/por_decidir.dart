@@ -43,6 +43,7 @@ import 'incidencias/lista_incidencias.dart';
 import 'panel_comunidad.dart';
 import 'panel_premios.dart';
 import 'panel_premios_hub.dart';
+import 'reportes_plus.dart';
 import 'suplementos.dart';
 
 /// Conteos remotos de la bandeja: null en un campo = esa
@@ -167,6 +168,17 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
     // Hay locales en 0 pero alguna remota no verificó: el
     // titular NO puede afirmar el cero.
     return (titular: 'Por decidir', todoAlDia: false);
+  }
+  // F2G-27: con alguna fuente sin verificar, el positivo se
+  // cualifica — «al menos N» — porque el total real puede
+  // ser mayor; la cifra exacta solo se afirma verificada.
+  if (!remotasVerificadasAhora) {
+    return (
+      titular: total == 1
+          ? 'Al menos 1 decisión pendiente'
+          : 'Al menos $total decisiones pendientes',
+      todoAlDia: false,
+    );
   }
   return (
     titular: total == 1 ? '1 decisión pendiente' : '$total decisiones pendientes',
@@ -724,7 +736,10 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
               'Arqueos: no se pudo leer el pendiente de arqueo.',
               style: AppTexto.metadato,
             ),
-          for (final e in _arqueos.take(2))
+          // F2G-27: TODOS los arqueos se pintan — el titular
+          // cuenta _arqueos.length y un «+N más» sin destino
+          // contaría decisiones inalcanzables.
+          for (final e in _arqueos)
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -753,6 +768,11 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTexto.cuerpo),
+              // F2G-27: la fila entera es tocable (misma
+              // acción que su botón, con su misma guarda).
+              onTap: _liquidandoArqueo
+                  ? null
+                  : () => _liquidarRapido(e),
               subtitle: Text(
                 // P-GES-90 (A-16): parseo defensivo — fuera
                 // los casts `as num` sobre el mapa sin tipar
@@ -825,15 +845,19 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
               'Incidencias: no se pudo leer el espejo local.',
               style: AppTexto.metadato,
             ),
-          // 1.42 (INV-INICIO · C6, resolución de la
-          // auditoría de diseño §2): el renglón «Reportes
-          // App Plus por confirmar» SALE de Por Decidir —
-          // el aviso de reportes vive en UN solo sitio de
-          // la portada: la tarjeta «Invitados · App Plus»
-          // de Inicio, que es la casa del Plus. El CONTEO
-          // no se pierde: vPlus sigue sumando al titular
-          // de la bandeja y al «N cosas te esperan» del
-          // bloque Acción, como decidió la adjudicación.
+          // F2G-27 (revisita C6 de la 1.42): el Plus SUMA al
+          // titular (sumaVerificada/totalPd) — y lo que suma
+          // tiene fila tocable o no suma. La fila vuelve,
+          // apuntando a su pantalla; la tarjeta de Inicio
+          // sigue existiendo como acceso de portada.
+          fila(
+            icono: Icons.smartphone_rounded,
+            titulo: 'Reportes App Plus por confirmar',
+            valor: vPlus.valor,
+            deFoto: vPlus.deFoto,
+            localOk: false,
+            onTap: () => widget.onIr(const ReportesPlusScreen()),
+          ),
           fila(
             icono: Icons.ac_unit_rounded,
             titulo: 'Congelaciones por decidir',
