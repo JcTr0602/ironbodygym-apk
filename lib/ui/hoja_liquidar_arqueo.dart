@@ -39,6 +39,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../bloque2_resto.dart';
+import '../caja_reglas.dart';
 import '../errores_sync.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
@@ -485,10 +486,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
           significado: SignificadoChip.alerta);
       return;
     }
-    if (entregado - esperado > 0.01) {
-      mostrarSnack(context,
-          'Lo entregado no puede superar lo esperado '
-          '(${fmtMonto(esperado)} $_moneda).',
+    // P-GES-19 + titular nº 12 (1.48): entregado CERO con
+    // pendiente positivo es IMPOSIBLE — se bloquea aquí, antes
+    // de encolar (la regla vive en caja_reglas.dart).
+    final motivoInvalido = motivoEntregadoInvalido(
+        entregado: entregado, esperado: esperado);
+    if (motivoInvalido != null) {
+      mostrarSnack(context, motivoInvalido,
           significado: SignificadoChip.error);
       return;
     }
