@@ -10550,7 +10550,18 @@ class SyncEngine {
         }
       }
       return toco ? jsonEncode(fusion) : dataJsonServidor;
-    } catch (_) {
+    } catch (e) {
+      // 1.48 (F1C-24): la política fail-open se respeta (la
+      // guarda nunca rompe la bajada), pero ya no es SILENCIOSA:
+      // un fallo persistente (JSON corrupto de esa fila) pisaba
+      // el reflejo optimista de un cobro vivo en cada pull sin
+      // que nadie pudiera ver por qué. Log + meta de rastro.
+      AppLog.error('sync', 'fusion_f18_fallo',
+          d: 'tabla=$tabla id=$idInt e=$e');
+      try {
+        await _db.setMeta('fusion_f18_ultimo_fallo',
+            '${isoHabana(ahoraHabana())}|$tabla|$idInt|$e');
+      } catch (_) {}
       return dataJsonServidor;
     }
   }
