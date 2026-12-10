@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/carga_honesta.dart';
 import 'package:ironbody_gym/clientes_cli.dart';
@@ -35,6 +37,46 @@ void main() {
     test('secciones tipadas, no por texto', () {
       expect(SeccionFicha.values, contains(SeccionFicha.tarifaEspecial));
       expect(SeccionFicha.values.length, 9);
+    });
+    // Adopción en la ficha (P-GES-34): la guardia construida
+    // arriba quedó adoptada DENTRO de cada acción sensible;
+    // las banderas por acción que sustituía están retiradas.
+    group('adopción en lib/ui/ficha.dart (fuente)', () {
+      final src = File('lib/ui/ficha.dart').readAsStringSync();
+      test('la ficha instancia la guardia única una sola vez', () {
+        expect('GuardiaAccionSensible('.allMatches(src).length, 1);
+        expect(src, contains('GuardiaAccionSensible _guardiaAcciones'));
+        expect(src, contains('_guardiaAcciones.ejecutar'));
+        // El desenlace de fallo se nombra con el texto de la
+        // guardia, no con un literal suelto de la ficha.
+        expect(src, contains('textoDesenlaceAccion('));
+      });
+      test('cada acción sensible pasa por la guardia única', () {
+        for (final entrada in [
+          '_pagar() => _conGuardaFicha(_pagarFlujo)',
+          '_renovar() => _conGuardaFicha(_renovarFlujo)',
+          '_venderDesdeFicha()',
+          '_regalarMes() => _conGuardaFicha(_regalarMesFlujo)',
+          '_regalarMesCortesia()',
+          '_conGuardaFicha(() => _corregirPagoFlujo(p))',
+          '_congelar() => _conGuardaFicha(_congelarFlujo)',
+        ]) {
+          expect(src, contains(entrada), reason: entrada);
+        }
+      });
+      test('banderas por acción retiradas (sin doble mecanismo)', () {
+        for (final bandera in [
+          'bool _actuandoFicha',
+          'bool _cobroDialogoEnCurso',
+          'bool _regaloEnCurso',
+          'bool _cortesiaEnCurso',
+        ]) {
+          expect(src, isNot(contains(bandera)), reason: bandera);
+        }
+        // La foto NO es acción sensible de la pieza y su
+        // bandera pinta el botón deshabilitado: se queda.
+        expect(src, contains('bool _fotoDialogoEnCurso'));
+      });
     });
   });
 

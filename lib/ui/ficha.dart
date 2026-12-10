@@ -1054,23 +1054,42 @@ class _FichaScreenState extends State<FichaScreen> {
   /// respuesta tardía no pisa una recarga más nueva).
   int _cargaGen = 0;
   bool _verificando = false;
-  // 1.44 (GES-09): UNA bandera para las cuatro acciones
-  // de estado de la ficha (congelar, papelera, Cuenta a
-  // la Casa, protegido): ninguna llevaba guarda y un
-  // doble toque encolaba DOS ops gemelas del mismo
-  // cambio. La bandera se pone antes del diálogo de cada
-  // una (vía los envoltorios de abajo) y se libera en
-  // finally.
-  bool _actuandoFicha = false;
+  // P-GES-34 (1.48): la guardia ÚNICA de acciones sensibles
+  // de la ficha es GuardiaAccionSensible (clientes_cli.dart)
+  // y TODAS las acciones sensibles pasan por ESTA instancia:
+  // vender, cobrar/renovar, corregir pago, regalar, cortesía,
+  // congelar — y las demás acciones de estado que ya
+  // compartían guarda desde GES-09 (papelera, Cuenta a la
+  // Casa, protegido). Una segunda pulsación mientras
+  // cualquier acción sensible corre se ignora, y la bandera
+  // se libera siempre en finally (dentro de la guardia).
+  // Sustituye a las banderas por acción que vivían aquí
+  // (_actuandoFicha de GES-09, _cobroDialogoEnCurso,
+  // _regaloEnCurso, _cortesiaEnCurso), retiradas con esta
+  // adopción: no quedan dos mecanismos vivos para lo mismo.
+  // (La foto conserva su _fotoDialogoEnCurso: no es una
+  // acción sensible de la pieza y la bandera también pinta
+  // su botón deshabilitado, papel que la guardia no tiene.)
+  final GuardiaAccionSensible _guardiaAcciones =
+      GuardiaAccionSensible();
 
-  /// Envoltorio de vuelo único compartido (GES-09).
+  /// Envoltorio de vuelo único compartido: adapta los flujos
+  /// `void` de la ficha a la guardia única de P-GES-34.
+  /// Completar el flujo = desenlace confirmado; una
+  /// excepción la convierte la guardia en fallo y aquí se
+  /// NOMBRA con textoDesenlaceAccion (antes la excepción
+  /// quedaba muda tras liberar la bandera por acción). La
+  /// pulsación rechazada por reentrada devuelve null y no
+  /// hace nada, como hacían las banderas retiradas.
   Future<void> _conGuardaFicha(Future<void> Function() flujo) async {
-    if (_actuandoFicha) return;
-    _actuandoFicha = true;
-    try {
+    final desenlace = await _guardiaAcciones.ejecutar(() async {
       await flujo();
-    } finally {
-      _actuandoFicha = false;
+      return DesenlaceAccion.confirmado;
+    });
+    if (desenlace == DesenlaceAccion.fallo && mounted) {
+      mostrarSnack(
+          context, textoDesenlaceAccion(DesenlaceAccion.fallo),
+          significado: SignificadoChip.error);
     }
   }
   // 1.25 T18: la primera carga local ya terminó. Sin esto,
@@ -2179,19 +2198,18 @@ class _FichaScreenState extends State<FichaScreen> {
     return null;
   }
 
-  /// 1.28 (M4-A5/R2M4-H7): guarda COMPARTIDA de los dos
-  /// caminos que abren un diálogo de cobro (_pagar y
-  /// _renovar). La guarda vieja (_cobroEnCurso) vivía DENTRO
-  /// de cobrarConPreviewYRecibo: el diálogo de _pagar y los
-  /// awaits previos de _renovar quedaban FUERA, y dos toques
-  /// apilaban dos diálogos de cobro. Patrón de _regaloEnCurso:
-  /// bandera síncrona antes del primer await, try/finally.
-  bool _cobroDialogoEnCurso = false;
+  /// 1.28 (M4-A5/R2M4-H7): los dos caminos que abren un
+  /// diálogo de cobro (_pagar y _renovar) comparten guarda
+  /// desde antes del primer await — dos toques apilaban dos
+  /// diálogos de cobro. P-GES-34 (1.48): esa guarda ya no es
+  /// la bandera propia _cobroDialogoEnCurso (retirada) sino
+  /// la guardia única de la ficha (_conGuardaFicha).
 
   /// 1.34 (G-1, campo de Jc 2026-11-13): guarda de
-  /// reentrada del flujo de foto de la ficha, espejo de
-  /// [_cobroDialogoEnCurso] (bandera síncrona antes del
-  /// primer await, try/finally). Sin ella, la espera sin
+  /// reentrada del flujo de foto de la ficha (bandera
+  /// síncrona antes del primer await, try/finally; la foto
+  /// no es acción sensible de P-GES-34 y su bandera además
+  /// pinta el botón deshabilitado: se queda). Sin ella, la espera sin
   /// señal de `_tieneFoto()` —lectura de BD que tras la
   /// primera subida tarda por la contención con la cola
   /// de fotos y la sync— invitaba a tocar de nuevo el
@@ -2203,15 +2221,7 @@ class _FichaScreenState extends State<FichaScreen> {
   /// que el toque entró).
   bool _fotoDialogoEnCurso = false;
 
-  Future<void> _pagar() async {
-    if (_cobroDialogoEnCurso) return;
-    _cobroDialogoEnCurso = true;
-    try {
-      await _pagarFlujo();
-    } finally {
-      _cobroDialogoEnCurso = false;
-    }
-  }
+  Future<void> _pagar() => _conGuardaFicha(_pagarFlujo);
 
   Future<void> _pagarFlujo() async {
     final c = _c;
@@ -2269,7 +2279,12 @@ class _FichaScreenState extends State<FichaScreen> {
   /// preseleccionado). Se vende con los pomos y permisos
   /// de siempre — esto solo ahorra salir, re-buscar al
   /// cliente y el riesgo de venderle a otro por prisa.
-  Future<void> _venderDesdeFicha() async {
+  /// P-GES-34 (1.48): vender entra en la guardia única de
+  /// acciones sensibles (antes no llevaba guarda propia).
+  Future<void> _venderDesdeFicha() =>
+      _conGuardaFicha(_venderDesdeFichaFlujo);
+
+  Future<void> _venderDesdeFichaFlujo() async {
     final c = _c;
     if (c == null) return;
     // Yunque B (YB-SER-01): las CUATRO opciones de esta hoja
@@ -2392,18 +2407,10 @@ class _FichaScreenState extends State<FichaScreen> {
   /// síncrono del regalo de cumpleaños — dos toques rápidos
   /// apilaban dos confirmaciones y podían encolar dos ops
   /// regalar_mes_cumpleanos (el candado anual se escribe tras
-  /// encolar). La bandera se pone antes del primer await.
-  bool _regaloEnCurso = false;
-
-  Future<void> _regalarMes() async {
-    if (_regaloEnCurso) return;
-    _regaloEnCurso = true;
-    try {
-      await _regalarMesFlujo();
-    } finally {
-      _regaloEnCurso = false;
-    }
-  }
+  /// encolar). P-GES-34 (1.48): la bandera propia
+  /// _regaloEnCurso se retira; la guarda es la única de la
+  /// ficha, puesta antes del primer await del flujo.
+  Future<void> _regalarMes() => _conGuardaFicha(_regalarMesFlujo);
 
   Future<void> _regalarMesFlujo() async {
     final c = _c;
@@ -2512,20 +2519,12 @@ class _FichaScreenState extends State<FichaScreen> {
   /// 2026-11-18) y NO hay diálogo de WhatsApp — no es una
   /// felicitación, es un acto del mostrador; la ficha
   /// recargada enseña el resultado.
-  /// Anti-doble-toque síncrono, como el del cumpleaños: la
-  /// bandera se pone antes del primer await (dos cortesías
-  /// apiladas por un doble toque serían dos meses reales).
-  bool _cortesiaEnCurso = false;
-
-  Future<void> _regalarMesCortesia() async {
-    if (_cortesiaEnCurso) return;
-    _cortesiaEnCurso = true;
-    try {
-      await _regalarMesCortesiaFlujo();
-    } finally {
-      _cortesiaEnCurso = false;
-    }
-  }
+  /// Anti-doble-toque síncrono, como el del cumpleaños (dos
+  /// cortesías apiladas por un doble toque serían dos meses
+  /// reales). P-GES-34 (1.48): la bandera propia
+  /// _cortesiaEnCurso se retira; la guarda es la única.
+  Future<void> _regalarMesCortesia() =>
+      _conGuardaFicha(_regalarMesCortesiaFlujo);
 
   Future<void> _regalarMesCortesiaFlujo() async {
     final c = _c;
@@ -2638,7 +2637,7 @@ class _FichaScreenState extends State<FichaScreen> {
     if (!mounted) return;
     // ARGON-RESTO-B (B7): el diálogo devuelve la ELECCIÓN
     // y el compartir se espera AQUÍ, dentro del flujo del
-    // regalo: el candado _regaloEnCurso sigue puesto
+    // regalo: la guardia única sigue puesta
     // durante todo el compartir. Antes el botón cerraba
     // el diálogo primero y compartía después: el await
     // del showDialog se resolvía al cerrar, el flujo
@@ -3530,18 +3529,11 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Renovación rápida: 1 mes en efectivo (punto 30). Panel 1.9:
   /// pasa por preview + recibo con deshacer como todo cobro, y
   /// bloquea Cuenta a la Casa igual que _pagar.
-  Future<void> _renovar() async {
-    // 1.28 (M4-A5/R2M4-H7): misma guarda compartida que
-    // _pagar — renovar también termina en un diálogo de
-    // cobro y sus awaits previos quedaban desprotegidos.
-    if (_cobroDialogoEnCurso) return;
-    _cobroDialogoEnCurso = true;
-    try {
-      await _renovarFlujo();
-    } finally {
-      _cobroDialogoEnCurso = false;
-    }
-  }
+  // 1.28 (M4-A5/R2M4-H7): misma guarda compartida que
+  // _pagar — renovar también termina en un diálogo de
+  // cobro y sus awaits previos quedaban desprotegidos.
+  // P-GES-34 (1.48): la guarda compartida es la única.
+  Future<void> _renovar() => _conGuardaFicha(_renovarFlujo);
 
   Future<void> _renovarFlujo() async {
     final c = _c;
@@ -3770,7 +3762,12 @@ class _FichaScreenState extends State<FichaScreen> {
   /// Ventas cerradas y adelantos aplicados NO tienen edición inline
   /// en la ficha (nunca la tuvieron): van por sus flujos de reverso.
   /// Encola 'editar_pago' / 'anular_pago'.
-  Future<void> _corregirPago(Map<String, dynamic> p) async {
+  /// P-GES-34 (1.48): corregir pago no llevaba guarda de
+  /// reentrada; ahora pasa por la guardia única de la ficha.
+  Future<void> _corregirPago(Map<String, dynamic> p) =>
+      _conGuardaFicha(() => _corregirPagoFlujo(p));
+
+  Future<void> _corregirPagoFlujo(Map<String, dynamic> p) async {
     final pagoId = p['id'] as int?;
     if (pagoId == null) return;
     // 1.24 Bloque 3: editar/anular pagos cuelga de
