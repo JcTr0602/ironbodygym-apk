@@ -254,7 +254,11 @@ class _GuiaScreenState extends State<GuiaScreen> {
   Widget _miniaturaFicha(Map<String, dynamic> p) {
     final tieneImagen =
         p['tiene_imagen'] == true || p['tiene_imagen'] == 1;
-    final colorPunto = p['esencial'] == true
+    // F2C-11 (1.48): la marca de esencial usa la MISMA
+    // regla que el conteo y el filtro (`1` y `true`): una
+    // ficha esencial con flag numérico ya no pierde su
+    // marca en la fila.
+    final colorPunto = _esEsencial(p['esencial'])
         ? AppColores.naranja
         : AppColores.textoSecundario(context);
     if (!tieneImagen) {
