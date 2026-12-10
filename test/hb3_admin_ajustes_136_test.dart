@@ -1,11 +1,10 @@
-// H-B3 (136-834/835/839/841) — contrato: el índice de
+// H-B3 (136-834/835/839) — contrato: el índice de
 // Ajustes aplica el rol por fila y trae «Novedades de mi
-// versión»; los montos inválidos se nombran campo a campo;
-// el error de la tarifa especial se ancla a su campo.
-import 'package:flutter/material.dart';
+// versión»; el error de la tarifa especial se ancla a su
+// campo. (136-841 salió con P-GES-94: sus funciones eran
+// código muerto sin llamador vivo.)
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ironbody_gym/ui/ajustes.dart';
-import 'package:ironbody_gym/ui/config_precios_bancarios.dart';
 import 'package:ironbody_gym/ui/tarifas_especiales.dart';
 
 void main() {
@@ -73,49 +72,9 @@ void main() {
     });
   });
 
-  group('136-841 · parsearCambiosMontosConErrores', () {
-    Map<String, TextEditingController> ctrls(
-            Map<String, String> textos) =>
-        {
-          for (final e in textos.entries)
-            e.key: TextEditingController(text: e.value)
-        };
-
-    test('vacío = sin cambio, no error', () {
-      final r = parsearCambiosMontosConErrores(
-          ctrls({'transferencia': '', 'pago_diario': '  '}));
-      expect(r.cambios, isEmpty);
-      expect(r.errores, isEmpty);
-    });
-
-    test('válido entra en cambios', () {
-      final r = parsearCambiosMontosConErrores(
-          ctrls({'transferencia': '2500'}));
-      expect(r.cambios, {'transferencia': 2500.0});
-      expect(r.errores, isEmpty);
-    });
-
-    test('no parseable y no positivo se nombran por campo', () {
-      final r = parsearCambiosMontosConErrores(ctrls({
-        'transferencia': 'abc',
-        'pago_diario': '0',
-        'tasa_usd': '-5',
-        'mensualidad_menores': '100',
-      }));
-      expect(r.cambios, {'mensualidad_menores': 100.0});
-      expect(r.errores.keys,
-          containsAll(['transferencia', 'pago_diario', 'tasa_usd']));
-      expect(r.errores['transferencia'], 'Escribe un importe válido');
-      expect(r.errores['pago_diario'], 'Debe ser mayor que 0');
-    });
-
-    test('parsearCambiosMontos clásico sigue intacto', () {
-      expect(
-          parsearCambiosMontos(
-              ctrls({'transferencia': '10', 'pago_diario': 'x'})),
-          {'transferencia': 10.0});
-    });
-  });
+  // P-GES-94: el grupo «136-841 · parsearCambiosMontosConErrores»
+  // se retiró con las funciones (código muerto sin llamador
+  // vivo; la vía real es el Centro de Precios).
 
   group('136-839 · campoErrorTarifaEspecial', () {
     String? campo({

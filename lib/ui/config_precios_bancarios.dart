@@ -4,9 +4,10 @@
 ///
 /// - Las claves y etiquetas viven aquí como ÚNICA definición
 ///   (la pantalla de ajustes las recibe de esta lista).
-/// - El parseo/validación son funciones PURAS sobre los
-///   controladores y el mapa de ajustes vigente: se prueban
-///   sin widgets y sin BD.
+/// - La validación bancaria es una función PURA sobre los
+///   controladores y el mapa de ajustes vigente: se prueba
+///   sin widgets y sin BD. (El parseo de montos vive en el
+///   Centro de Precios, no aquí: ver la nota de P-GES-94.)
 /// - La aplicación persiste como antes: ops `ajuste` encoladas
 ///   + espejo local de ajustes, en UNA transacción para los
 ///   montos (auditoría 1.22 D2-01: nunca un subconjunto de
@@ -17,7 +18,6 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../localdb.dart';
-import '../negocio.dart' show parsearMontoTeclado;
 import '../tipos_pago.dart';
 
 /// Claves de ajustes que son MONTOS (con su etiqueta visible).
@@ -55,50 +55,14 @@ const clavesBancariasConfig = <String>[
   'titular',
 ];
 
-/// Parsea los controladores de montos: solo entran valores
-/// numéricos finitos y > 0 (autoauditoría 1.22 #2, clase N-2:
-/// Infinity SÍ es > 0 y se colaba como precio del gym).
-Map<String, double> parsearCambiosMontos(
-    Map<String, TextEditingController> montos) {
-  final cambios = <String, double>{};
-  for (final (clave, _) in clavesMontoConfig) {
-    // 1.42 INV-BANDEJA (X5): parseo de dinero tecleado de la
-    // casa — «1,000» vale mil, no 1 (antes el replaceAll de
-    // coma a punto fijaba el precio del Plus en 1 CUP en
-    // silencio). La finitud la garantiza el propio parser.
-    final v = parsearMontoTeclado(montos[clave]?.text ?? '');
-    if (v != null && v > 0) cambios[clave] = v;
-  }
-  return cambios;
-}
-
-/// 1.36 H-B3 (136-841): la misma pasada pero devolviendo
-/// los errores POR CLAVE — antes lo inválido o no positivo
-/// se descartaba en silencio y el dueño creía haber
-/// corregido el precio. El campo VACÍO no es error:
-/// conserva el valor actual (y la pantalla lo dice).
-({Map<String, double> cambios, Map<String, String> errores})
-    parsearCambiosMontosConErrores(
-        Map<String, TextEditingController> montos) {
-  final cambios = <String, double>{};
-  final errores = <String, String>{};
-  for (final (clave, _) in clavesMontoConfig) {
-    final texto = (montos[clave]?.text ?? '').trim();
-    if (texto.isEmpty) continue;
-    // 1.42 INV-BANDEJA (X5): el mismo parser de dinero
-    // tecleado que la bandeja (F3) — «1,000» = mil.
-    final v = parsearMontoTeclado(texto);
-    if (v == null) {
-      errores[clave] = 'Escribe un importe válido';
-    } else if (v <= 0) {
-      errores[clave] = 'Debe ser mayor que 0';
-    } else {
-      cambios[clave] = v;
-    }
-  }
-  return (cambios: cambios, errores: errores);
-}
-
+/// P-GES-94 (B13-P20): `parsearCambiosMontos` y
+/// `parsearCambiosMontosConErrores` se RETIRARON: no tenían
+/// llamador vivo (la vía real de precios es el Centro de
+/// Precios, `aplicarCambiosMontos` en bloque2_resto.dart) y
+/// la variante clásica descartaba lo inválido en silencio.
+/// Ningún llamador futuro debe resucitarlas creyendo que
+/// guardó lo que en realidad se descartaba.
+///
 /// Valida los datos bancarios contra los ajustes vigentes
 /// (v1.2.4, Hark): solo se envía lo que CAMBIÓ y no está vacío
 /// (vaciar un dato lo decide el servidor; la app no lo manda).
