@@ -14,6 +14,7 @@ import 'vista_plan_cliente.dart';
 import '../app_log.dart';
 import '../auth.dart';
 import '../permisos_entrenador.dart';
+import '../planes_procedencia.dart';
 import '../planes_solicitudes.dart';
 
 /// Plan del invitado — contenido desde el `detalle` (jsonb) de
@@ -404,6 +405,13 @@ class _EditorPlanNutricionalState
   bool _modoBorrador = false;
   bool _avisoWaBorrador = false;
 
+  // P-GES-70: las tres líneas de procedencia del borrador
+  // (texto / macros / objetivo) calculadas al activarlo, y
+  // la marca de que el texto ya viene de la plantilla
+  // personal (apaga la etiqueta «Borrador hecho por IA»).
+  List<String> _procBorrador = const [];
+  bool _textoDePlantilla = false;
+
   // 1.46 · G146-02 (S-06): el objetivo pintado vino de
   // la SOLICITUD (manda sobre el guardado): la nota
   // visual lo declara para que no pase por un cambio
@@ -702,8 +710,27 @@ class _EditorPlanNutricionalState
     final listo = b;
     setState(() {
       _modoBorrador = true;
+      _textoDePlantilla = false;
       _avisoWaBorrador = listo.avisoWa;
-      _ctrl.text = listo.contenido!;
+      // P-GES-70: procedencia en tres líneas, calculada del
+      // propio borrador (macros como DATO, nunca del texto).
+      _procBorrador = lineasProcedenciaBorrador(
+        traeTexto: true,
+        traeMacros: listo.traeMacros,
+        kcal: listo.kcal,
+        proteinaG: listo.proteinaG,
+        carbosG: listo.carbosG,
+        grasasG: listo.grasasG,
+        objetivo: (widget.objetivoSolicitud?.trim().isNotEmpty ?? false)
+            ? widget.objetivoSolicitud!
+            : _ctrlObjetivo.text,
+      );
+      // P-GES-70: la relectura del borrador NO pisa lo que
+      // ya se tecleó en esta sesión (solo sustituye si el
+      // campo sigue tal como cargó).
+      if (_ctrl.text == _contenidoCargado || _ctrl.text.trim().isEmpty) {
+        _ctrl.text = listo.contenido!;
+      }
       // 1.46 · G146-01: los macros del borrador se
       // pintan COMO DATO cuando el servidor los trae:
       // lo que se ve ES la propuesta que el Guardar
@@ -1007,7 +1034,12 @@ class _EditorPlanNutricionalState
       );
       if (ok != true) return;
     }
-    setState(() => _ctrl.text = plantilla);
+    // P-GES-70: el texto pasa a ser de la plantilla — la
+    // etiqueta «Borrador hecho por IA» se apaga.
+    setState(() {
+      _ctrl.text = plantilla;
+      _textoDePlantilla = true;
+    });
   }
 
   Future<void> _guardarComoPlantilla() async {
@@ -1137,7 +1169,41 @@ class _EditorPlanNutricionalState
             IconButton(
               icon: const Icon(Icons.visibility_rounded),
               tooltip: 'Vista del cliente',
-              onPressed: () {
+              onPressed: () async {
+                // P-GES-70: la vista previa caza los huecos
+                // (objetivo vacío, macros que faltan por
+                // nombre) ANTES de enseñarla como si fuera
+                // lo que se guardaría.
+                final mPrev = _macrosTecleados() ?? _macrosCargados;
+                final huecos = huecosDelPlan(
+                  objetivo: _ctrlObjetivo.text,
+                  kcal: mPrev.kcal,
+                  proteinaG: mPrev.proteinaG,
+                  carbosG: mPrev.carbosG,
+                  grasasG: mPrev.grasasG,
+                );
+                if (huecos.isNotEmpty && mounted) {
+                  final ver = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Falta por completar'),
+                      content: Text(
+                          'La vista previa enseña lo que se '
+                          'guardaría, y hoy falta:\n\n'
+                          '${huecos.map((h) => '• $h').join('\n')}'),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(c, false),
+                            child: const Text('Seguir editando')),
+                        FilledButton(
+                            onPressed: () => Navigator.pop(c, true),
+                            child: const Text('Ver igualmente')),
+                      ],
+                    ),
+                  );
+                  if (ver != true || !mounted) return;
+                }
+                if (!mounted) return;
                 Navigator.of(context).push(
                   RutaIron(
                     builder: (_) => VistaPlanCliente(
@@ -1207,28 +1273,46 @@ class _EditorPlanNutricionalState
                                 size: 18,
                                 color: AppColores.naranja),
                             const SizedBox(width: 6),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'Borrador hecho por IA — '
-                                'revísalo antes de guardar',
-                                style: TextStyle(
+                                // P-GES-70: usar la plantilla
+                                // apaga la etiqueta de IA.
+                                _textoDePlantilla
+                                    ? 'Texto desde tu plantilla — '
+                                        'revísalo antes de guardar'
+                                    : 'Borrador hecho por IA — '
+                                        'revísalo antes de guardar',
+                                style: const TextStyle(
                                     fontWeight: FontWeight.w700),
                               ),
                             ),
                             TextButton(
-                              onPressed: _descartarBorrador,
+                              // P-GES-70: durante el guardado
+                              // el descarte queda bloqueado.
+                              onPressed: _guardando
+                                  ? null
+                                  : _descartarBorrador,
                               child:
                                   const Text('Descartar borrador'),
                             ),
                           ],
                         ),
+                        // P-GES-70: procedencia en 3 líneas.
+                        if (!_textoDePlantilla)
+                          for (final linea in _procBorrador)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.only(top: 2),
+                              child: Text(linea,
+                                  style: AppTexto.secundario),
+                            ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           dense: true,
                           title: const Text(
                               'Avisar por WhatsApp al guardar'),
                           value: _avisoWaBorrador,
-                          onChanged: puedeEditar
+                          onChanged: (puedeEditar && !_guardando)
                               ? (v) => setState(
                                   () => _avisoWaBorrador = v)
                               : null,
@@ -1349,8 +1433,11 @@ class _EditorPlanNutricionalState
                             label: const Text(
                                 'Usar mi plantilla',
                                 style: AppTexto.metadato),
-                            onPressed:
-                                _usarPlantillaPersonal,
+                            // P-GES-70: plantillas bloqueadas
+                            // durante el guardado.
+                            onPressed: _guardando
+                                ? null
+                                : _usarPlantillaPersonal,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1362,8 +1449,9 @@ class _EditorPlanNutricionalState
                             label: const Text(
                                 'Guardar como plantilla',
                                 style: AppTexto.metadato),
-                            onPressed:
-                                _guardarComoPlantilla,
+                            onPressed: _guardando
+                                ? null
+                                : _guardarComoPlantilla,
                           ),
                         ),
                       ],
@@ -1380,7 +1468,8 @@ class _EditorPlanNutricionalState
                         horizontal: AppEspacio.lg),
                     child: TextField(
                       controller: _ctrlObjetivo,
-                      readOnly: !puedeEditar,
+                      // P-GES-70: campos bloqueados al guardar.
+                      readOnly: !puedeEditar || _guardando,
                       decoration: InputDecoration(
                         labelText: 'Objetivo del plan',
                         hintText: 'Ej.: bajar de peso, ganar masa…',
@@ -1422,20 +1511,20 @@ class _EditorPlanNutricionalState
                     children: [
                       Expanded(
                           child: _campoMacro(_ctrlKcal, 'Kcal',
-                              puedeEditar)),
+                              (puedeEditar && !_guardando)),
                       const SizedBox(width: 8),
                       Expanded(
                           child: _campoMacro(
                               _ctrlProteina, 'Proteína (g)',
-                              puedeEditar)),
+                              (puedeEditar && !_guardando)),
                       const SizedBox(width: 8),
                       Expanded(
                           child: _campoMacro(
-                              _ctrlCarbos, 'Carbos (g)', puedeEditar)),
+                              _ctrlCarbos, 'Carbos (g)', (puedeEditar && !_guardando)),
                       const SizedBox(width: 8),
                       Expanded(
                           child: _campoMacro(
-                              _ctrlGrasas, 'Grasas (g)', puedeEditar)),
+                              _ctrlGrasas, 'Grasas (g)', (puedeEditar && !_guardando)),
                     ],
                   ),
                 ),
@@ -1448,7 +1537,8 @@ class _EditorPlanNutricionalState
                       controller: _ctrl,
                       maxLines: null,
                       expands: true,
-                      readOnly: !puedeEditar,
+                      // P-GES-70: bloqueado durante el guardado.
+                      readOnly: !puedeEditar || _guardando,
                       textAlignVertical:
                           TextAlignVertical.top,
                       decoration: InputDecoration(
