@@ -327,7 +327,12 @@ class _CategoriasSuplementoScreenState
                         },
                       )
                     : _items.isEmpty
-                    ? ListView(
+                    ? RefrescoIron(
+                        // F2B-10: el vacío también se puede
+                        // refrescar tirando (el entrenador no
+                        // quedaba atrapado en el vacío).
+                        onRefresh: _cargar,
+                        child: ListView(
                         children: [
                           EstadoVacio(
                             icono: Icons.category_rounded,
@@ -352,6 +357,7 @@ class _CategoriasSuplementoScreenState
                               child: _tarjetaCubeta(context),
                             ),
                         ],
+                        ),
                       )
                     : RefrescoIron(
                         onRefresh: _cargar,
