@@ -5841,6 +5841,34 @@ class LocalDb {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// P-GES-69: guardado de equipo TRANSACCIONAL por intención
+  /// — la op de la cola y el espejo local se escriben en la
+  /// MISMA transacción: o quedan las dos o ninguna (antes eran
+  /// dos escrituras sueltas y un fallo a mitad dejaba la op
+  /// encolada sin espejo, o el espejo sin op).
+  Future<void> guiaGuardarEquipoTransaccional(Map<String, dynamic> e,
+      {required String opUuid,
+      required Map<String, dynamic> payload}) async {
+    final d = await db;
+    final id = '${e['equipoId'] ?? e['id'] ?? ''}';
+    if (id.isEmpty) return;
+    final data = Map<String, dynamic>.from(e);
+    data['equipoId'] = id;
+    await d.transaction((txn) async {
+      await queueOpEn(txn,
+          opUuid: opUuid, tipo: 'guia_equipo_upsert', payload: payload);
+      await txn.insert(
+          'guia_equipos',
+          {
+            'id': id,
+            'data': jsonEncode(data),
+            ...columnasGuiaEquipos(data),
+            'sync_seq': (e['sync_seq'] as num?)?.toInt() ?? 0,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
   Future<Directory> _dirImagenesBorradorGuia() async {
     final base = await getDatabasesPath();
     final dir = Directory(p.join(base, 'guia_borrador_img'));

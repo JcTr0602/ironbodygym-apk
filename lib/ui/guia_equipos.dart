@@ -87,9 +87,10 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
   /// try/finally sin catch de crear/renombrar/mover).
   Future<bool> _guardarEquipo(Map<String, dynamic> e) async {
     try {
-      await _db.queueOp(
+      // P-GES-69: op + espejo en UNA transacción (intención).
+      await _db.guiaGuardarEquipoTransaccional(
+        e,
         opUuid: const Uuid().v4(),
-        tipo: 'guia_equipo_upsert',
         payload: {
           'equipoId': e['equipoId'],
           'equipoNombre': e['equipoNombre'],
@@ -97,7 +98,6 @@ class _GuiaEquiposScreenState extends State<GuiaEquiposScreen> {
           'activo': e['activo'],
         },
       );
-      await _db.guiaGuardarEquipo(e);
       return true;
     } catch (err) {
       AppLog.error('ui', 'guia_equipo_guardar_fallo', d: '$err');
