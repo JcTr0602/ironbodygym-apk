@@ -22,16 +22,14 @@ import '../../app_log.dart';
 /// v1.3.0
 class DetalleIncidenciaScreen extends StatefulWidget {
   final String incidenciaId;
-  const DetalleIncidenciaScreen(
-      {super.key, required this.incidenciaId});
+  const DetalleIncidenciaScreen({super.key, required this.incidenciaId});
 
   @override
   State<DetalleIncidenciaScreen> createState() =>
       _DetalleIncidenciaScreenState();
 }
 
-class _DetalleIncidenciaScreenState
-    extends State<DetalleIncidenciaScreen> {
+class _DetalleIncidenciaScreenState extends State<DetalleIncidenciaScreen> {
   Incidencia? _inc;
   TipoIncidencia? _tipo;
   // 22/25: creada_por del espejo (nombre real del servidor), solo
@@ -62,6 +60,14 @@ class _DetalleIncidenciaScreenState
   /// veces el mismo gesto.
   bool _mutando = false;
 
+  /// P-GES-16 (1.48, B12-P23): recarga en curso — mientras
+  /// la foto del detalle no es la vigente, las mutaciones
+  /// (estado, comentario, foto, edición) quedan PROTEGIDAS:
+  /// actuar sobre datos viejos encolaba la decisión contra
+  /// una versión que ya no era la de pantalla.
+  bool _recargando = false;
+  bool get _ocupado => _mutando || _recargando;
+
   @override
   void initState() {
     super.initState();
@@ -75,6 +81,11 @@ class _DetalleIncidenciaScreenState
   }
 
   Future<void> _cargar() async {
+    // P-GES-16: toda recarga (no la primera, que ya pinta
+    // el spinner) marca _recargando hasta terminar.
+    if (_inc != null && mounted) {
+      setState(() => _recargando = true);
+    }
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
@@ -96,6 +107,9 @@ class _DetalleIncidenciaScreenState
       if (mounted && _cargando) {
         setState(() => _cargando = false);
       }
+      if (mounted && _recargando) {
+        setState(() => _recargando = false);
+      }
     }
   }
 
@@ -106,8 +120,7 @@ class _DetalleIncidenciaScreenState
         where: 'id = ?', whereArgs: [widget.incidenciaId]);
     rows = rows.isEmpty
         ? await d.query('incidencias_mirror',
-            where: 'id = ?',
-            whereArgs: [widget.incidenciaId])
+            where: 'id = ?', whereArgs: [widget.incidenciaId])
         : rows;
     if (rows.isEmpty) {
       if (mounted) setState(() => _cargando = false);
@@ -123,7 +136,8 @@ class _DetalleIncidenciaScreenState
     if (!autorIncidenciaFiable(inc.creadaPor)) {
       final mr = await d.query('incidencias_mirror',
           columns: ['creada_por'],
-          where: 'id = ?', whereArgs: [widget.incidenciaId]);
+          where: 'id = ?',
+          whereArgs: [widget.incidenciaId]);
       if (mr.isNotEmpty) {
         creadaPorEspejo = mr.first['creada_por'] as String?;
       }
@@ -132,8 +146,8 @@ class _DetalleIncidenciaScreenState
     // Tipo
     TipoIncidencia? tipo;
     if (inc.tipoId != null) {
-      final tr = await d.query('incidencias_tipos',
-          where: 'id = ?', whereArgs: [inc.tipoId]);
+      final tr = await d
+          .query('incidencias_tipos', where: 'id = ?', whereArgs: [inc.tipoId]);
       if (tr.isNotEmpty) {
         tipo = TipoIncidencia.fromMap(tr.first);
       }
@@ -155,15 +169,13 @@ class _DetalleIncidenciaScreenState
 
     // C-12: existencia local y descargas remotas se resuelven
     // AQUÍ (fuera del build), una sola vez por carga.
-    final fotosLista =
-        fr.map((m) => IncidenciaFoto.fromMap(m)).toList();
+    final fotosLista = fr.map((m) => IncidenciaFoto.fromMap(m)).toList();
     final locales = <String, bool>{};
     for (final f in fotosLista) {
       locales[f.id] = await File(f.localPath).exists();
       final sp = f.storagePath;
       if (locales[f.id] == false && sp != null && sp.isNotEmpty) {
-        _futurasRemotas.putIfAbsent(
-            sp, () => FotoCache.instance.obtener(sp));
+        _futurasRemotas.putIfAbsent(sp, () => FotoCache.instance.obtener(sp));
       }
     }
 
@@ -172,16 +184,10 @@ class _DetalleIncidenciaScreenState
         _inc = inc;
         _tipo = tipo;
         _creadaPorEspejo = creadaPorEspejo;
-        _comentarios = cr
-            .map((m) =>
-                IncidenciaComentario.fromMap(m))
-            .toList();
+        _comentarios = cr.map((m) => IncidenciaComentario.fromMap(m)).toList();
         _fotos = fotosLista;
         _fotosLocales = locales;
-        _historial = hr
-            .map((m) =>
-                IncidenciaHistorial.fromMap(m))
-            .toList();
+        _historial = hr.map((m) => IncidenciaHistorial.fromMap(m)).toList();
         _cargando = false;
       });
     }
@@ -199,53 +205,52 @@ class _DetalleIncidenciaScreenState
             IconButton(
               icon: const Icon(Icons.edit_rounded),
               tooltip: 'Editar',
-              onPressed: () async {
-                await Navigator.push(
-                  context,
-                  RutaIron(
-                    builder: (_) =>
-                        EditarIncidenciaScreen(
-                            existente: inc),
-                  ),
-                );
-                _cargar();
-              },
+              // P-GES-16: sin editar sobre datos en recarga.
+              onPressed: _ocupado
+                  ? null
+                  : () async {
+                      await Navigator.push(
+                        context,
+                        RutaIron(
+                          builder: (_) =>
+                              EditarIncidenciaScreen(existente: inc),
+                        ),
+                      );
+                      _cargar();
+                    },
             ),
-          if (inc != null &&
-              (!inc.estaResuelta ||
-                  AuthService().isOwner))
+          if (inc != null && (!inc.estaResuelta || AuthService().isOwner))
             PopupMenuButton<String>(
               popUpAnimationStyle: estiloAparicionMenuDe(context),
               icon: const Icon(Icons.more_vert_rounded),
+              // P-GES-16: el menú de estados también espera
+              // a que la recarga termine.
+              enabled: !_ocupado,
               onSelected: _cambiarEstado,
               itemBuilder: (ctx) {
                 final items = <PopupMenuItem<String>>[];
-                if (inc.puedeTransicionarAConRol(
-                    'pendiente',
+                if (inc.puedeTransicionarAConRol('pendiente',
                     esDueno: AuthService().isOwner)) {
                   items.add(const PopupMenuItem(
                     value: 'pendiente',
                     child: Text('Pendiente'),
                   ));
                 }
-                if (inc.puedeTransicionarAConRol(
-                    'en_proceso',
+                if (inc.puedeTransicionarAConRol('en_proceso',
                     esDueno: AuthService().isOwner)) {
                   items.add(const PopupMenuItem(
                     value: 'en_proceso',
                     child: Text('En proceso'),
                   ));
                 }
-                if (inc.puedeTransicionarAConRol(
-                    'bloqueada',
+                if (inc.puedeTransicionarAConRol('bloqueada',
                     esDueno: AuthService().isOwner)) {
                   items.add(const PopupMenuItem(
                     value: 'bloqueada',
                     child: Text('Bloqueada'),
                   ));
                 }
-                if (inc.puedeTransicionarAConRol(
-                    'resuelta',
+                if (inc.puedeTransicionarAConRol('resuelta',
                     esDueno: AuthService().isOwner)) {
                   items.add(const PopupMenuItem(
                     value: 'resuelta',
@@ -258,8 +263,7 @@ class _DetalleIncidenciaScreenState
         ],
       ),
       body: _cargando
-          ? const Center(
-              child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator())
           : _errorCarga != null
               ? EstadoError(
                   titulo: 'No se pudo cargar la incidencia',
@@ -267,30 +271,28 @@ class _DetalleIncidenciaScreenState
                   onReintentar: _cargar,
                 )
               : inc == null
-              // 1.36 H-C3 (136-1009, GF-043): vacío de la
-              // casa con acción Volver (antes un Text
-              // centrado sin salida).
-              ? EstadoVacio(
-                  icono: Icons.search_off_rounded,
-                  titulo: 'No encontrada',
-                  subtitulo:
-                      'La incidencia ya no está en este teléfono.',
-                  textoAccion: 'Volver',
-                  onAccion: () => Navigator.of(context).pop(),
-                )
-              : ListView(
-                  padding:
-                      const EdgeInsets.all(AppEspacio.lg),
-                  children: [
-                    _seccionInfo(inc),
-                    const SizedBox(height: 16),
-                    _seccionFotos(),
-                    const SizedBox(height: 16),
-                    _seccionComentarios(),
-                    const SizedBox(height: 16),
-                    _seccionHistorial(),
-                  ],
-                ),
+                  // 1.36 H-C3 (136-1009, GF-043): vacío de la
+                  // casa con acción Volver (antes un Text
+                  // centrado sin salida).
+                  ? EstadoVacio(
+                      icono: Icons.search_off_rounded,
+                      titulo: 'No encontrada',
+                      subtitulo: 'La incidencia ya no está en este teléfono.',
+                      textoAccion: 'Volver',
+                      onAccion: () => Navigator.of(context).pop(),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.all(AppEspacio.lg),
+                      children: [
+                        _seccionInfo(inc),
+                        const SizedBox(height: 16),
+                        _seccionFotos(),
+                        const SizedBox(height: 16),
+                        _seccionComentarios(),
+                        const SizedBox(height: 16),
+                        _seccionHistorial(),
+                      ],
+                    ),
     );
   }
 
@@ -299,19 +301,15 @@ class _DetalleIncidenciaScreenState
       child: Padding(
         padding: const EdgeInsets.all(AppEspacio.lg),
         child: Column(
-          crossAxisAlignment:
-              CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_tipo != null)
               Chip(
-                avatar: Icon(_tipo!.iconoData,
-                    size: 16),
-                label:
-                    Text(_tipo!.nombre),
+                avatar: Icon(_tipo!.iconoData, size: 16),
+                label: Text(_tipo!.nombre),
               ),
             const SizedBox(height: 8),
-            Text(inc.descripcion,
-                style: AppTexto.titulo),
+            Text(inc.descripcion, style: AppTexto.titulo),
             if (inc.detalle != null) ...[
               const SizedBox(height: 8),
               Text(inc.detalle!),
@@ -320,37 +318,39 @@ class _DetalleIncidenciaScreenState
             _filaInfo('Creada por', _creadaPorMostrada),
             // SL-10 G13-3: los mismos humanizadores de
             // la lista, no las claves crudas.
-            _filaInfo('Estado',
-                etiquetaEstadoIncidencia(inc.estado)),
-            _filaInfo('Prioridad',
-                etiquetaPrioridadIncidencia(inc.prioridad)),
-            if (inc.ubicacion != null)
-              _filaInfo(
-                  'Ubicación', inc.ubicacion!),
+            _filaInfo('Estado', etiquetaEstadoIncidencia(inc.estado)),
+            _filaInfo('Prioridad', etiquetaPrioridadIncidencia(inc.prioridad)),
+            // P-GES-16 (B12-P24): el estado de SINCRONIZACIÓN
+            // se ve en el detalle — antes solo vivía en la
+            // base y el dueño no sabía si su decisión ya
+            // había subido.
+            _filaInfo(
+                'Sincronización',
+                switch (inc.syncEstado) {
+                  'synced' => 'Sincronizada',
+                  'pending' => 'Pendiente de subir',
+                  'error' => 'Con error al subir',
+                  _ => inc.syncEstado,
+                }),
+            if (inc.ubicacion != null) _filaInfo('Ubicación', inc.ubicacion!),
             // v1.3.3: responsable (tocable si es cliente).
-            if (_nombreResponsable(inc) !=
-                null)
-              _filaResponsable(inc),
+            if (_nombreResponsable(inc) != null) _filaResponsable(inc),
             if (inc.fechaLimite != null)
               // (1.36 H-B4 136-1011) la fecha límite CON año.
               _filaInfo('Límite',
                   '${inc.fechaLimite!.day}/${inc.fechaLimite!.month}/${inc.fechaLimite!.year}'),
             // (1.36 H-B4 136-1011) sin fecha de creación
             // fiable no se inventa un «0 días»: «Sin fecha».
-            _filaInfo(
-                'Abierta hace',
-                inc.creadaEn == null
-                    ? 'Sin fecha'
-                    : '${inc.diasAbierta} días'),
+            _filaInfo('Abierta hace',
+                inc.creadaEn == null ? 'Sin fecha' : '${inc.diasAbierta} días'),
             if (inc.estaResuelta) ...[
-              _filaInfo('Resuelta por',
+              _filaInfo(
+                  'Resuelta por',
                   inc.resueltaPor == null
                       ? '-'
                       : _nombreAutor(inc.resueltaPor)),
-              if (inc.notaResolucion !=
-                  null)
-                _filaInfo('Nota',
-                    inc.notaResolucion!),
+              if (inc.notaResolucion != null)
+                _filaInfo('Nota', inc.notaResolucion!),
             ],
           ],
         ),
@@ -360,14 +360,14 @@ class _DetalleIncidenciaScreenState
 
   Widget _filaInfo(String label, String valor) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-          vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           SizedBox(
             width: 110,
             child: Text(label,
-                style: AppTexto.secundario.copyWith(color: AppColores.textoSecundario(context))),
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.textoSecundario(context))),
           ),
           Expanded(child: Text(valor)),
         ],
@@ -390,21 +390,20 @@ class _DetalleIncidenciaScreenState
     final a = inc.asignadoA ?? '';
     final nombre = _nombreResponsable(inc) ?? '-';
     final esCliente = a.startsWith('cliente:');
-    final clienteId = esCliente
-        ? int.tryParse(a.split(':').elementAtOrNull(1) ?? '')
-        : null;
+    final clienteId =
+        esCliente ? int.tryParse(a.split(':').elementAtOrNull(1) ?? '') : null;
     // 1.36 H-C3 (136-1013, GF-047): cuando lleva a la
     // ficha, TODA la fila es tocable (48 dp) con su
     // Semantics — antes solo el texto subrayado.
     final fila = Padding(
-      padding: const EdgeInsets.symmetric(
-          vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           SizedBox(
             width: 110,
             child: Text('Responsable',
-                style: AppTexto.secundario.copyWith(color: AppColores.textoSecundario(context))),
+                style: AppTexto.secundario
+                    .copyWith(color: AppColores.textoSecundario(context))),
           ),
           Expanded(
             child: esCliente && clienteId != null
@@ -413,8 +412,7 @@ class _DetalleIncidenciaScreenState
                       Navigator.push(
                         context,
                         RutaIron(
-                          builder: (_) => FichaScreen(
-                              clienteId: clienteId),
+                          builder: (_) => FichaScreen(clienteId: clienteId),
                         ),
                       );
                     },
@@ -427,8 +425,7 @@ class _DetalleIncidenciaScreenState
                       // «esto se toca».
                       style: TextStyle(
                         color: AppColores.textoNaranja(context),
-                        decoration:
-                            TextDecoration.underline,
+                        decoration: TextDecoration.underline,
                       ),
                     ),
                   )
@@ -446,14 +443,12 @@ class _DetalleIncidenciaScreenState
             Navigator.push(
               context,
               RutaIron(
-                builder: (_) =>
-                    FichaScreen(clienteId: clienteId),
+                builder: (_) => FichaScreen(clienteId: clienteId),
               ),
             );
           },
           child: ConstrainedBox(
-            constraints:
-                const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minHeight: 48),
             child: fila,
           ),
         ),
@@ -464,19 +459,14 @@ class _DetalleIncidenciaScreenState
 
   Widget _seccionFotos() {
     return Column(
-      crossAxisAlignment:
-          CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Text('Fotos',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold)),
+            const Text('Fotos', style: TextStyle(fontWeight: FontWeight.bold)),
             const Spacer(),
             TextButton.icon(
-              icon: const Icon(
-                  Icons.add_a_photo_rounded,
-                  size: 18),
+              icon: const Icon(Icons.add_a_photo_rounded, size: 18),
               label: const Text('Agregar'),
               onPressed: _agregarFoto,
             ),
@@ -485,8 +475,7 @@ class _DetalleIncidenciaScreenState
         const SizedBox(height: 8),
         if (_fotos.isEmpty)
           Text('Sin fotos',
-              style: TextStyle(
-                  color: AppColores.textoSecundario(context)))
+              style: TextStyle(color: AppColores.textoSecundario(context)))
         else
           Wrap(
             spacing: 8,
@@ -508,16 +497,13 @@ class _DetalleIncidenciaScreenState
                       errorBuilder: (ctx, e, st) => Container(
                         width: 100,
                         height: 100,
-                        color: Theme.of(ctx)
-                            .colorScheme
-                            .surfaceContainerHighest,
-                        child: const Icon(
-                            Icons.broken_image_rounded),
+                        color:
+                            Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                        child: const Icon(Icons.broken_image_rounded),
                       ),
                       // 1.34 Campo 2 (P-1): acotada a su
                       // hueco de 100 dp.
-                      cacheWidth: (100 *
-                              MediaQuery.devicePixelRatioOf(context))
+                      cacheWidth: (100 * MediaQuery.devicePixelRatioOf(context))
                           .round(),
                     )
                   : (f.storagePath != null && f.storagePath!.isNotEmpty)
@@ -530,10 +516,9 @@ class _DetalleIncidenciaScreenState
                                 width: 100,
                                 height: 100,
                                 fit: BoxFit.cover,
-                                cacheWidth: (100 *
-                                        MediaQuery.devicePixelRatioOf(
-                                            ctx))
-                                    .round(),
+                                cacheWidth:
+                                    (100 * MediaQuery.devicePixelRatioOf(ctx))
+                                        .round(),
                               );
                             }
                             if (snap.connectionState ==
@@ -545,8 +530,7 @@ class _DetalleIncidenciaScreenState
                                     .colorScheme
                                     .surfaceContainerHighest,
                                 child: const Center(
-                                    child:
-                                        CircularProgressIndicator()),
+                                    child: CircularProgressIndicator()),
                               );
                             }
                             // 1.36 H-C3 (136-1012, GF-046):
@@ -560,19 +544,15 @@ class _DetalleIncidenciaScreenState
                                   .colorScheme
                                   .surfaceContainerHighest,
                               child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.center,
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  const Icon(Icons
-                                      .broken_image_rounded),
+                                  const Icon(Icons.broken_image_rounded),
                                   TextButton(
                                     onPressed: () {
-                                      _futurasRemotas.remove(
-                                          f.storagePath);
+                                      _futurasRemotas.remove(f.storagePath);
                                       _cargar();
                                     },
-                                    child:
-                                        const Text('Reintentar'),
+                                    child: const Text('Reintentar'),
                                   ),
                                 ],
                               ),
@@ -585,13 +565,37 @@ class _DetalleIncidenciaScreenState
                           color: Theme.of(context)
                               .colorScheme
                               .surfaceContainerHighest,
-                          child: const Icon(
-                              Icons.broken_image_rounded),
+                          child: const Icon(Icons.broken_image_rounded),
                         );
-              return ClipRRect(
-                borderRadius:
-                    BorderRadius.circular(AppRadio.sm),
-                child: imagen,
+              // P-GES-16 (B12-P23/P24): cada foto dice SU
+              // estado (en este teléfono / en el servidor /
+              // sin copia) y se AMPLÍA al tocarla — antes la
+              // miniatura era todo lo que se podía ver.
+              final tieneLocal = _fotosLocales[f.id] ?? false;
+              final estadoFoto = tieneLocal
+                  ? 'En este teléfono'
+                  : (f.storagePath != null && f.storagePath!.isNotEmpty)
+                      ? 'En el servidor'
+                      : 'Sin copia';
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GestureDetector(
+                    onTap: () => _ampliarFoto(f),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(AppRadio.sm),
+                      child: imagen,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  SizedBox(
+                    width: 100,
+                    child: Text(estadoFoto,
+                        textAlign: TextAlign.center,
+                        style: AppTexto.minuscula.copyWith(
+                            color: AppColores.textoSecundario(context))),
+                  ),
+                ],
               );
             }).toList(),
           ),
@@ -599,8 +603,34 @@ class _DetalleIncidenciaScreenState
     );
   }
 
+  /// P-GES-16: foto a pantalla completa (con zoom).
+  Future<void> _ampliarFoto(IncidenciaFoto f) async {
+    File? archivo;
+    if (_fotosLocales[f.id] ?? false) {
+      archivo = File(f.localPath);
+    } else if (f.storagePath != null && f.storagePath!.isNotEmpty) {
+      archivo = await _futurasRemotas[f.storagePath];
+    }
+    if (!mounted) return;
+    if (archivo == null) {
+      mostrarSnack(context, 'La foto aún no está disponible',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: InteractiveViewer(
+          child: Image.file(archivo!),
+        ),
+      ),
+    );
+  }
+
   /// Agrega una foto a la incidencia (Argón A4).
   Future<void> _agregarFoto() async {
+    // P-GES-16: no agregar sobre datos en recarga.
+    if (_ocupado) return;
     try {
       // Cierre §17 (×10): por la vía segura de la casa
       // (foto_elegir.dart): suma la recuperación con
@@ -617,8 +647,7 @@ class _DetalleIncidenciaScreenState
       final db = LocalDb.instance;
       final d = await db.db;
       final id = const Uuid().v4();
-      final ahora =
-          isoHabana(ahoraHabana());
+      final ahora = isoHabana(ahoraHabana());
       // Auditoría Definitiva (B-14): la ruta del selector es
       // caché temporal que Android purga; se copia a documentos
       // gestionados ANTES de crear la fila. Si la copia falla,
@@ -644,30 +673,29 @@ class _DetalleIncidenciaScreenState
       // tras subir el archivo a Storage (con storage_path).
       await _cargar();
       if (mounted) {
-        mostrarSnack(context, 'Foto agregada', significado: SignificadoChip.exito);
+        mostrarSnack(context, 'Foto agregada',
+            significado: SignificadoChip.exito);
       }
     } catch (e) {
       if (mounted) {
         AppLog.error('detalle_incidencia', 'agregar_foto_fallo', d: '$e');
-        mostrarSnack(context, 'Error: ${mensajeErrorAmable(e)}', significado: SignificadoChip.error);
+        mostrarSnack(context, 'Error: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
       }
     }
   }
 
   Widget _seccionComentarios() {
     return Column(
-      crossAxisAlignment:
-          CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('Comentarios',
-            style: TextStyle(
-                fontWeight: FontWeight.bold)),
+            style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         // 1.36 H-C3 (136-1009, GF-043): vacío nombrado.
         if (_comentarios.isEmpty)
           Text('Sin comentarios',
-              style: TextStyle(
-                  color: AppColores.textoSecundario(context))),
+              style: TextStyle(color: AppColores.textoSecundario(context))),
         for (final c in _comentarios)
           ListTile(
             dense: true,
@@ -680,12 +708,9 @@ class _DetalleIncidenciaScreenState
             Expanded(
               child: TextField(
                 controller: _ctrlComentario,
-                decoration:
-                    const InputDecoration(
-                  hintText:
-                      'Agregar comentario...',
-                  border:
-                      OutlineInputBorder(),
+                decoration: const InputDecoration(
+                  hintText: 'Agregar comentario...',
+                  border: OutlineInputBorder(),
                 ),
               ),
             ),
@@ -693,7 +718,7 @@ class _DetalleIncidenciaScreenState
               icon: const Icon(Icons.send_rounded),
               // 1.36 H-C3 (136-1008, GF-042): deshabilitado
               // mientras la mutación está en vuelo.
-              onPressed: _mutando ? null : _enviarComentario,
+              onPressed: _ocupado ? null : _enviarComentario,
             ),
           ],
         ),
@@ -703,24 +728,18 @@ class _DetalleIncidenciaScreenState
 
   Widget _seccionHistorial() {
     return Column(
-      crossAxisAlignment:
-          CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Historial',
-            style: TextStyle(
-                fontWeight: FontWeight.bold)),
+        const Text('Historial', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         // 1.36 H-C3 (136-1009, GF-043): vacío nombrado.
         if (_historial.isEmpty)
           Text('Sin cambios',
-              style: TextStyle(
-                  color: AppColores.textoSecundario(context))),
+              style: TextStyle(color: AppColores.textoSecundario(context))),
         for (final h in _historial)
           ListTile(
             dense: true,
-            leading: const Icon(
-                Icons.history_rounded,
-                size: 18),
+            leading: const Icon(Icons.history_rounded, size: 18),
             title: Text(
                 // SL-10 G13-3: campo y valores traducidos,
                 // como la lista humaniza estado/prioridad.
@@ -785,7 +804,8 @@ class _DetalleIncidenciaScreenState
       AppLog.error('incidencias', 'comentario_fallo', d: '$e');
       if (mounted) {
         mostrarSnack(
-            context, 'No se pudo enviar el comentario: '
+            context,
+            'No se pudo enviar el comentario: '
             '${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
@@ -796,8 +816,7 @@ class _DetalleIncidenciaScreenState
 
   Future<void> _enviarComentarioDatos(String texto) async {
     final comId = const Uuid().v4();
-    final ahora =
-        isoHabana(ahoraHabana());
+    final ahora = isoHabana(ahoraHabana());
     // v1.3.2 (Argón #8): asegurar la incidencia en local antes del hijo.
     await LocalDb.instance.asegurarIncidenciaLocal(widget.incidenciaId);
     // Fix #9 (Sol): insert + encolado en una transacción.
@@ -830,7 +849,8 @@ class _DetalleIncidenciaScreenState
   Future<void> _cambiarEstado(String nuevo) async {
     // 1.36 H-C3 (136-1008, GF-042): un cambio en vuelo
     // bloquea el siguiente (doble toque en el menú).
-    if (_mutando) return;
+    // P-GES-16: y también una recarga en curso.
+    if (_ocupado) return;
     setState(() => _mutando = true);
     // Yunque de App 1.31 (familia B-15, rama escritura): la
     // mutación no puede fallar en silencio — bitácora + snack.
@@ -847,10 +867,10 @@ class _DetalleIncidenciaScreenState
         mostrarSnack(context, 'Estado actualizado');
       }
     } catch (e) {
-      AppLog.error('incidencias', 'cambiar_estado_fallo',
-          d: '$e');
+      AppLog.error('incidencias', 'cambiar_estado_fallo', d: '$e');
       if (mounted) {
-        mostrarSnack(context,
+        mostrarSnack(
+            context,
             'No se pudo cambiar el estado: '
             '${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
@@ -863,21 +883,17 @@ class _DetalleIncidenciaScreenState
   /// Devuelve true SOLO si el estado cambió (G11-05).
   Future<bool> _cambiarEstadoDatos(String nuevo) async {
     final d = await LocalDb.instance.db;
-    final ahora =
-        isoHabana(ahoraHabana());
+    final ahora = isoHabana(ahoraHabana());
     final anterior = _inc!.estado;
     // v1.3.2 (Argón #8): puede venir de otro móvil (solo mirror).
     await LocalDb.instance.asegurarIncidenciaLocal(_inc!.id);
 
     if (nuevo == 'resuelta') {
-      final res =
-          await mostrarDialogoResolver(
-              context, _inc!);
+      final res = await mostrarDialogoResolver(context, _inc!);
       if (res == null || !mounted) return false;
 
       final nota = res['nota'] as String;
-      final fotoPath =
-          res['foto'] as String?;
+      final fotoPath = res['foto'] as String?;
 
       // Auditoría Definitiva (B-14): la foto de resolución
       // viene de la caché temporal del selector; se copia a
@@ -896,11 +912,11 @@ class _DetalleIncidenciaScreenState
             rutaOrigen: fotoPath,
           );
         } catch (e) {
-          AppLog.error('detalle_incidencia',
-              'resolver_foto_copia_fallo',
+          AppLog.error('detalle_incidencia', 'resolver_foto_copia_fallo',
               d: '$e');
           if (mounted) {
-            mostrarSnack(context,
+            mostrarSnack(
+                context,
                 'No se pudo guardar la foto de resolución. '
                 'Inténtalo de nuevo.',
                 significado: SignificadoChip.error);
@@ -935,8 +951,7 @@ class _DetalleIncidenciaScreenState
         // 2. Si tomó foto, registrarla (con la copia
         // gestionada de B-14, no la ruta temporal).
         if (fotoRutaGestionada != null) {
-          await txn.insert(
-              'incidencias_fotos', {
+          await txn.insert('incidencias_fotos', {
             'id': fotoIdResolucion,
             'incidencia_id': _inc!.id,
             'local_path': fotoRutaGestionada,
@@ -947,8 +962,7 @@ class _DetalleIncidenciaScreenState
         }
 
         // 3. Registrar en historial
-        await txn.insert(
-            'incidencias_historial', {
+        await txn.insert('incidencias_historial', {
           'id': const Uuid().v4(),
           'incidencia_id': _inc!.id,
           'campo': 'estado',
@@ -1005,8 +1019,7 @@ class _DetalleIncidenciaScreenState
         whereArgs: [_inc!.id],
       );
 
-      await txn.insert(
-          'incidencias_historial', {
+      await txn.insert('incidencias_historial', {
         'id': const Uuid().v4(),
         'incidencia_id': _inc!.id,
         'campo': 'estado',

@@ -85,11 +85,14 @@ class TarjetaIncidencia extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dias = incidencia.diasAbierta;
+    // P-GES-16 (1.48, B14-P3): la vencida lleva la PALABRA
+    // «Vencida» en la tarjeta — antes solo se leía por el
+    // color del contexto, invisible para quien no distingue
+    // el rojo o mira la captura en gris.
     final slaTexto = incidencia.estaResuelta
         ? 'Resuelta en $dias día${dias == 1 ? '' : 's'}'
-        : dias == 0
-            ? 'Hoy'
-            : 'Lleva $dias día${dias == 1 ? '' : 's'}';
+        : (dias == 0 ? 'Hoy' : 'Lleva $dias día${dias == 1 ? '' : 's'}') +
+            (incidencia.vencida ? ' · Vencida' : '');
 
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -102,8 +105,7 @@ class TarjetaIncidencia extends StatelessWidget {
         subtitulo: (tipo != null || incidencia.ubicacion != null)
             ? [
                 if (tipo != null) tipo!.nombre,
-                if (incidencia.ubicacion != null)
-                  '📍 ${incidencia.ubicacion}',
+                if (incidencia.ubicacion != null) '📍 ${incidencia.ubicacion}',
               ].join(' · ')
             : null,
         chipEstado: ChipEstado.semantico(
@@ -114,9 +116,8 @@ class TarjetaIncidencia extends StatelessWidget {
         iconoContexto: Icons.schedule_rounded,
         colorContexto: incidencia.vencida ? AppColores.error : null,
         contextoDestacado: incidencia.vencida,
-        contextoSecundario: _nombreResponsable != null
-            ? '👤 $_nombreResponsable'
-            : null,
+        contextoSecundario:
+            _nombreResponsable != null ? '👤 $_nombreResponsable' : null,
         iconoContextoSecundario: Icons.person_rounded,
         prioridadTexto: _etiquetaPrioridad(incidencia.prioridad),
         colorPrioridad: _colorPrioridad(context),

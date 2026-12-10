@@ -58,16 +58,13 @@ DateTime fechaInicialSelectorIncidencia({
 
 class EditarIncidenciaScreen extends StatefulWidget {
   final Incidencia? existente;
-  const EditarIncidenciaScreen(
-      {super.key, this.existente});
+  const EditarIncidenciaScreen({super.key, this.existente});
 
   @override
-  State<EditarIncidenciaScreen> createState() =>
-      _EditarIncidenciaScreenState();
+  State<EditarIncidenciaScreen> createState() => _EditarIncidenciaScreenState();
 }
 
-class _EditarIncidenciaScreenState
-    extends State<EditarIncidenciaScreen> {
+class _EditarIncidenciaScreenState extends State<EditarIncidenciaScreen> {
   final _formKey = GlobalKey<FormState>();
   final _ctrlDesc = TextEditingController();
   final _ctrlDetalle = TextEditingController();
@@ -101,6 +98,13 @@ class _EditarIncidenciaScreenState
   /// «no hay meta»): se dice en pantalla.
   bool _entrenadoresNoLeidos = false;
 
+  /// P-GES-16 (1.48): el entrenador asignado NO está en la
+  /// lista viva (salió del equipo o la meta está vieja):
+  /// se NOMBRA y se BLOQUEA el guardado — antes se
+  /// sustituía en silencio por el primero de la lista y
+  /// la incidencia cambiaba de responsable sin decirlo.
+  bool _entrenadorAusente = false;
+
   Future<void> _cargarEntrenadores() async {
     final lista = <Map<String, String>>[];
     var falloLectura = false;
@@ -110,8 +114,7 @@ class _EditarIncidenciaScreenState
         for (final u in jsonDecode(raw) as List) {
           final m = Map<String, dynamic>.from(u as Map);
           final username = '${m['username'] ?? ''}'.toLowerCase();
-          final nombre =
-              '${m['nombre'] ?? m['username'] ?? ''}'.trim();
+          final nombre = '${m['nombre'] ?? m['username'] ?? ''}'.trim();
           if (username.isNotEmpty && nombre.isNotEmpty) {
             lista.add({'username': username, 'nombre': nombre});
           }
@@ -122,8 +125,7 @@ class _EditarIncidenciaScreenState
       // y se DICE (bandera de pantalla), no se cae a la
       // lista fija en silencio.
       falloLectura = true;
-      AppLog.error('incidencias', 'cargar_entrenadores_fallo',
-          d: '$e');
+      AppLog.error('incidencias', 'cargar_entrenadores_fallo', d: '$e');
     }
     // Respaldo solo si el meta falta: hoy solo existen Duany y
     // Gabriel en campo; sin meta no se puede inventar la lista.
@@ -137,15 +139,15 @@ class _EditarIncidenciaScreenState
     setState(() {
       _entrenadoresNoLeidos = falloLectura;
       _entrenadores = lista;
-      // Validar el responsable restaurado contra la lista viva.
-      if (_tipoResponsable == 'entrenador' &&
+      // Validar el responsable restaurado contra la lista
+      // viva. P-GES-16: SIN sustitución silenciosa — el
+      // ausente se nombra y bloquea (ver _entrenadorAusente).
+      _entrenadorAusente = _tipoResponsable == 'entrenador' &&
           _entrenadorUsername != null &&
-          !lista.any((e) => e['username'] == _entrenadorUsername)) {
-        _entrenadorUsername = lista.first['username'];
-        _actualizarResponsable();
-      }
+          !lista.any((e) => e['username'] == _entrenadorUsername);
     });
   }
+
   int? _clienteId;
   String? _clienteNombre;
   final _ctrlBuscarCliente = TextEditingController();
@@ -251,10 +253,10 @@ class _EditarIncidenciaScreenState
     try {
       await _cargarTiposDatos();
     } catch (e) {
-      AppLog.error('incidencias', 'cargar_tipos_fallo',
-          d: '$e');
+      AppLog.error('incidencias', 'cargar_tipos_fallo', d: '$e');
       if (mounted) {
-        mostrarSnack(context,
+        mostrarSnack(
+            context,
             'No se pudieron cargar los tipos de incidencia: '
             '${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
@@ -272,28 +274,22 @@ class _EditarIncidenciaScreenState
     // sustituía en silencio por el primer activo y guardar
     // reasignaba la incidencia sin decirlo.
     final guardadoId = widget.existente?.tipoId;
-    if (guardadoId != null &&
-        !rows.any((r) => '${r['id']}' == guardadoId)) {
+    if (guardadoId != null && !rows.any((r) => '${r['id']}' == guardadoId)) {
       final extra = await d.query('incidencias_tipos',
           where: 'id = ?', whereArgs: [guardadoId], limit: 1);
       rows.addAll(extra);
     }
     if (mounted) {
       setState(() {
-        _tipos = rows
-            .map((m) =>
-                TipoIncidencia.fromMap(m))
-            .toList();
+        _tipos = rows.map((m) => TipoIncidencia.fromMap(m)).toList();
         // Argón: no crashear si el tipo está inactivo.
         if (_tipos.isNotEmpty &&
-            (_tipoId == null ||
-                !_tipos.any((t) => t.id == _tipoId))) {
+            (_tipoId == null || !_tipos.any((t) => t.id == _tipoId))) {
           _tipoId = _tipos.first.id;
           // v1.3.2 (Argón #14): al abrir "Nueva", aplicar la plantilla
           // del tipo seleccionado por defecto.
           if (widget.existente == null) {
-            _ctrlDesc.text =
-                _tipos.first.plantillaDescripcion ?? '';
+            _ctrlDesc.text = _tipos.first.plantillaDescripcion ?? '';
           }
         }
       });
@@ -337,26 +333,21 @@ class _EditarIncidenciaScreenState
                   (t) => t.id == v,
                   orElse: () => _tipos.first,
                 );
-                final textoActual =
-                    _ctrlDesc.text.trim();
+                final textoActual = _ctrlDesc.text.trim();
                 final plantillaAnterior = _tipos
-                    .where((t) => t.id == _tipoId)
-                    .map((t) =>
-                        (t.plantillaDescripcion ?? '')
-                            .trim())
-                    .firstOrNull ??
+                        .where((t) => t.id == _tipoId)
+                        .map((t) => (t.plantillaDescripcion ?? '').trim())
+                        .firstOrNull ??
                     '';
                 final plantillaNueva =
-                    (nuevoTipo.plantillaDescripcion ?? '')
-                        .trim();
+                    (nuevoTipo.plantillaDescripcion ?? '').trim();
                 setState(() {
                   // v1.3.2 (Argón): reemplaza si está vacío o si sigue
                   // siendo la plantilla del tipo anterior (incluso si el
                   // nuevo tipo no tiene plantilla: limpia el texto viejo).
                   if (textoActual.isEmpty ||
                       (plantillaAnterior.isNotEmpty &&
-                          textoActual ==
-                              plantillaAnterior)) {
+                          textoActual == plantillaAnterior)) {
                     _ctrlDesc.text = plantillaNueva;
                   }
                   _tipoId = v;
@@ -367,25 +358,20 @@ class _EditarIncidenciaScreenState
             // Descripción
             TextFormField(
               controller: _ctrlDesc,
-              decoration:
-                  const InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Descripción *',
-                hintText:
-                    'Ej: Polea de la dorsal floja',
+                hintText: 'Ej: Polea de la dorsal floja',
                 border: OutlineInputBorder(),
               ),
               validator: (v) =>
-                  (v == null || v.trim().isEmpty)
-                      ? 'Requerido'
-                      : null,
+                  (v == null || v.trim().isEmpty) ? 'Requerido' : null,
             ),
             const SizedBox(height: 12),
             // Detalle
             TextFormField(
               controller: _ctrlDetalle,
               maxLines: 3,
-              decoration:
-                  const InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Detalle',
                 border: OutlineInputBorder(),
               ),
@@ -394,22 +380,17 @@ class _EditarIncidenciaScreenState
             // Ubicación
             TextFormField(
               controller: _ctrlUbicacion,
-              decoration:
-                  const InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Ubicación en el gym',
-                hintText:
-                    'Ej: Sala de máquinas, pasillo',
-                prefixIcon:
-                    Icon(Icons.place_rounded),
+                hintText: 'Ej: Sala de máquinas, pasillo',
+                prefixIcon: Icon(Icons.place_rounded),
                 border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
             // v1.3.3: Responsable de la incidencia
             const Text('Responsable',
-                style: TextStyle(
-                    fontWeight:
-                        FontWeight.w600)),
+                style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
             // Auditoría Definitiva (C-7): si el valor restaurado
             // no tiene segmento visible (no-dueño con asignación
@@ -420,38 +401,34 @@ class _EditarIncidenciaScreenState
             // debug y renderiza sin selección en release. En ese
             // caso manda el bloque de solo lectura de abajo.
             if (_esDueno || _tipoResponsable != 'entrenador')
-            SegmentedButton<String>(
-              segments: [
-                const ButtonSegment(
-                    value: 'ninguno',
-                    label: Text('Sin asignar')),
-                // Solo el dueño puede asignar a entrenadores.
-                if (_esDueno)
+              SegmentedButton<String>(
+                segments: [
                   const ButtonSegment(
-                      value: 'entrenador',
-                      label: Text('Entrenador')),
-                const ButtonSegment(
-                    value: 'cliente',
-                    label: Text('Cliente')),
-              ],
-              selected: {_tipoResponsable},
-              onSelectionChanged: (s) => setState(() {
-                _tipoResponsable = s.first;
-                // v1.3.3 (Argón): al elegir 'entrenador', inicializar
-                // con el primero de la lista viva para que Guardar
-                // directo no deje null.
-                _entrenadorUsername = _tipoResponsable == 'entrenador'
-                    ? (_entrenadores.isNotEmpty
-                        ? _entrenadores.first['username']
-                        : null)
-                    : null;
-                _clienteId = null;
-                _clienteNombre = null;
-                _ctrlBuscarCliente.clear();
-                _sugerenciasCliente = [];
-                _actualizarResponsable();
-              }),
-            ),
+                      value: 'ninguno', label: Text('Sin asignar')),
+                  // Solo el dueño puede asignar a entrenadores.
+                  if (_esDueno)
+                    const ButtonSegment(
+                        value: 'entrenador', label: Text('Entrenador')),
+                  const ButtonSegment(value: 'cliente', label: Text('Cliente')),
+                ],
+                selected: {_tipoResponsable},
+                onSelectionChanged: (s) => setState(() {
+                  _tipoResponsable = s.first;
+                  // v1.3.3 (Argón): al elegir 'entrenador', inicializar
+                  // con el primero de la lista viva para que Guardar
+                  // directo no deje null.
+                  _entrenadorUsername = _tipoResponsable == 'entrenador'
+                      ? (_entrenadores.isNotEmpty
+                          ? _entrenadores.first['username']
+                          : null)
+                      : null;
+                  _clienteId = null;
+                  _clienteNombre = null;
+                  _ctrlBuscarCliente.clear();
+                  _sugerenciasCliente = [];
+                  _actualizarResponsable();
+                }),
+              ),
             // Si no es dueño y la incidencia ya trae entrenador asignado
             // (lo puso Jc), se muestra como solo lectura.
             if (!_esDueno && _tipoResponsable == 'entrenador') ...[
@@ -487,26 +464,46 @@ class _EditarIncidenciaScreenState
                       'No se pudo leer la lista de entrenadores; '
                       'se muestran los de siempre. Sincroniza y '
                       'reintenta si falta alguien.',
-                      style: AppTexto.secundario.copyWith(
-                          color: AppColores.alerta)),
+                      style: AppTexto.secundario
+                          .copyWith(color: AppColores.alerta)),
+                ),
+              // P-GES-16: con el asignado ausente, el
+              // desplegable lo muestra A ÉL (con su nombre)
+              // en vez de saltar al primero de la lista.
+              if (_entrenadorAusente)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                      'El entrenador asignado '
+                      '(${_nombreEntrenador(_entrenadorUsername)}) '
+                      'ya no está en la lista del equipo. Elige '
+                      'otro responsable o quita la asignación: '
+                      'no se guardará con un sustituto.',
+                      style: AppTexto.secundario
+                          .copyWith(color: AppColores.error)),
                 ),
               SelectorIronForm<String>(
-                valorInicial: _entrenadores.any((e) =>
-                        e['username'] == _entrenadorUsername)
+                valorInicial: _entrenadores
+                        .any((e) => e['username'] == _entrenadorUsername)
                     ? _entrenadorUsername
-                    : (_entrenadores.isNotEmpty
-                        ? _entrenadores.first['username']
-                        : null),
+                    : (_entrenadorAusente
+                        ? _entrenadorUsername
+                        : (_entrenadores.isNotEmpty
+                            ? _entrenadores.first['username']
+                            : null)),
                 etiqueta: 'Entrenador',
                 opciones: [
+                  if (_entrenadorAusente && _entrenadorUsername != null)
+                    OpcionSelector(_entrenadorUsername!,
+                        '${_nombreEntrenador(_entrenadorUsername)} (ya no está en el equipo)'),
                   for (final e in _entrenadores)
                     // La lista solo admite filas con username
                     // no vacío (ver _cargarEntrenadores).
-                    OpcionSelector(
-                        e['username']!, e['nombre'] ?? ''),
+                    OpcionSelector(e['username']!, e['nombre'] ?? ''),
                 ],
                 alCambiar: (v) => setState(() {
                   _entrenadorUsername = v;
+                  _entrenadorAusente = false;
                   _actualizarResponsable();
                 }),
               ),
@@ -517,47 +514,34 @@ class _EditarIncidenciaScreenState
                 controller: _ctrlBuscarCliente,
                 decoration: const InputDecoration(
                   labelText: 'Buscar cliente',
-                  hintText:
-                      'Escribe al menos 2 letras',
-                  prefixIcon:
-                      Icon(Icons.person_search_rounded),
+                  hintText: 'Escribe al menos 2 letras',
+                  prefixIcon: Icon(Icons.person_search_rounded),
                   border: OutlineInputBorder(),
                 ),
                 onChanged: _buscarClientes,
               ),
               if (_sugerenciasCliente.isNotEmpty)
                 Container(
-                  margin:
-                      const EdgeInsets.only(top: AppEspacio.xs),
+                  margin: const EdgeInsets.only(top: AppEspacio.xs),
                   decoration: BoxDecoration(
-                    border: Border.all(
-                        color: Colors.grey[700]!),
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.sm),
+                    border: Border.all(color: Colors.grey[700]!),
+                    borderRadius: BorderRadius.circular(AppRadio.sm),
                   ),
                   child: Column(
-                    children:
-                        _sugerenciasCliente.map((c) {
-                      final sel = _clienteId ==
-                          (c['id'] as int);
+                    children: _sugerenciasCliente.map((c) {
+                      final sel = _clienteId == (c['id'] as int);
                       return ListTile(
                         dense: true,
-                        title: Text(
-                            '${c['nombre']}'),
+                        title: Text('${c['nombre']}'),
                         trailing: sel
-                            ? const Icon(
-                                Icons.check_rounded,
+                            ? const Icon(Icons.check_rounded,
                                 color: Colors.green)
                             : null,
                         onTap: () => setState(() {
-                          _clienteId =
-                              c['id'] as int;
-                          _clienteNombre =
-                              '${c['nombre']}';
-                          _ctrlBuscarCliente.text =
-                              _clienteNombre!;
-                          _sugerenciasCliente =
-                              [];
+                          _clienteId = c['id'] as int;
+                          _clienteNombre = '${c['nombre']}';
+                          _ctrlBuscarCliente.text = _clienteNombre!;
+                          _sugerenciasCliente = [];
                           _actualizarResponsable();
                         }),
                       );
@@ -566,16 +550,11 @@ class _EditarIncidenciaScreenState
                 ),
               if (_clienteNombre != null)
                 Padding(
-                  padding:
-                      const EdgeInsets.only(
-                          top: AppEspacio.xs),
+                  padding: const EdgeInsets.only(top: AppEspacio.xs),
                   child: Chip(
-                    avatar: const Icon(
-                        Icons.person_rounded,
-                        size: 16),
+                    avatar: const Icon(Icons.person_rounded, size: 16),
                     label: Text(_clienteNombre!),
-                    onDeleted: () =>
-                        setState(() {
+                    onDeleted: () => setState(() {
                       _clienteId = null;
                       _clienteNombre = null;
                       _ctrlBuscarCliente.clear();
@@ -587,63 +566,39 @@ class _EditarIncidenciaScreenState
             const SizedBox(height: 12),
             // Prioridad
             const Text('Prioridad',
-                style: TextStyle(
-                    fontWeight:
-                        FontWeight.w600)),
+                style: TextStyle(fontWeight: FontWeight.w600)),
             SegmentedButton<String>(
               segments: const [
-                ButtonSegment(
-                    value: 'baja',
-                    label: Text('Baja')),
-                ButtonSegment(
-                    value: 'media',
-                    label: Text('Media')),
-                ButtonSegment(
-                    value: 'alta',
-                    label: Text('Alta')),
+                ButtonSegment(value: 'baja', label: Text('Baja')),
+                ButtonSegment(value: 'media', label: Text('Media')),
+                ButtonSegment(value: 'alta', label: Text('Alta')),
               ],
               selected: {_prioridad},
-              onSelectionChanged: (s) =>
-                  setState(() =>
-                      _prioridad = s.first),
+              onSelectionChanged: (s) => setState(() => _prioridad = s.first),
             ),
             const SizedBox(height: 12),
             // Fecha límite
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
-                  Icons.calendar_today_rounded),
-              title: Text(_fechaLimite ==
-                      null
+              leading: const Icon(Icons.calendar_today_rounded),
+              title: Text(_fechaLimite == null
                   ? 'Sin fecha límite'
                   : 'Límite: ${_fechaLimite!.day}/${_fechaLimite!.month}/${_fechaLimite!.year}'),
-              trailing: _fechaLimite ==
-                      null
+              trailing: _fechaLimite == null
                   ? TextButton(
-                      onPressed:
-                          _elegirFecha,
-                      child: const Text(
-                          'Elegir'))
+                      onPressed: _elegirFecha, child: const Text('Elegir'))
                   : IconButton(
-                      icon: const Icon(
-                          Icons.clear_rounded),
-                      onPressed: () =>
-                          setState(() =>
-                              _fechaLimite =
-                                  null),
+                      icon: const Icon(Icons.clear_rounded),
+                      onPressed: () => setState(() => _fechaLimite = null),
                     ),
               onTap: _elegirFecha,
             ),
             const SizedBox(height: 24),
             ElevatedButton(
-              onPressed: _guardando
-                  ? null
-                  : _guardar,
+              onPressed: _guardando ? null : _guardar,
               child: Text(_guardando
                   ? 'Guardando...'
-                  : (editando
-                      ? 'Guardar cambios'
-                      : 'Crear incidencia')),
+                  : (editando ? 'Guardar cambios' : 'Crear incidencia')),
             ),
           ],
         ),
@@ -678,36 +633,38 @@ class _EditarIncidenciaScreenState
   }
 
   Future<void> _guardar() async {
-    if (!_formKey.currentState!
-        .validate()) return;
+    // P-GES-16: guardado BLOQUEADO con el asignado ausente
+    // sin resolver — ni sustituto silencioso ni guardado
+    // con el nombre capitalizado de un username huérfano.
+    if (_entrenadorAusente) {
+      mostrarSnack(
+          context,
+          'El entrenador asignado ya no está en el equipo: '
+          'elige otro responsable antes de guardar',
+          significado: SignificadoChip.error);
+      return;
+    }
+    if (!_formKey.currentState!.validate()) return;
     setState(() => _guardando = true);
     try {
       // P2#17: timestamps persistidos en hora Habana, no del
       // dispositivo (el picker de fecha límite es solo UI y se deja).
       final ahora = isoHabana(ahoraHabana());
-      final id = widget.existente?.id ??
-          const Uuid().v4();
+      final id = widget.existente?.id ?? const Uuid().v4();
       // Fix #10: version base para precondición OCC en el backend.
       final versionBase = widget.existente?.version ?? 0;
       final datos = {
         'id': id,
         'tipo': 'sync', // legacy (compatible con CHECK de Supabase)
         'tipo_id': _tipoId,
-        'descripcion':
-            _ctrlDesc.text.trim(),
-        'detalle': _ctrlDetalle.text
-                .trim()
-                .isEmpty
-            ? null
-            : _ctrlDetalle.text.trim(),
-        'ubicacion': _ctrlUbicacion.text
-                .trim()
-                .isEmpty
+        'descripcion': _ctrlDesc.text.trim(),
+        'detalle':
+            _ctrlDetalle.text.trim().isEmpty ? null : _ctrlDetalle.text.trim(),
+        'ubicacion': _ctrlUbicacion.text.trim().isEmpty
             ? null
             : _ctrlUbicacion.text.trim(),
         'prioridad': _prioridad,
-        'fecha_limite': _fechaLimite
-            ?.toIso8601String(),
+        'fecha_limite': _fechaLimite?.toIso8601String(),
         // v1.3.3: responsable (entrenador:<username>:<Nombre> |
         // cliente:<id>:<Nombre> | null). La regla vive en
         // asignadoAAlGuardar (B-22): el no-dueño NUNCA sustituye
@@ -719,18 +676,13 @@ class _EditarIncidenciaScreenState
           tipoResponsable: _tipoResponsable,
           asignadoExistente: widget.existente?.asignadoA,
         ),
-        'estado':
-            widget.existente?.estado ??
-                'pendiente',
+        'estado': widget.existente?.estado ?? 'pendiente',
         'creada_por': widget.existente?.creadaPor ??
             autorIncidenciaActual(
               displayName: AuthService().displayName,
               telegramId: AuthService().telegramId,
             ),
-        'creada_en': widget
-                .existente?.creadaEn
-                ?.toIso8601String() ??
-            ahora,
+        'creada_en': widget.existente?.creadaEn?.toIso8601String() ?? ahora,
         'actualizado_en': ahora,
         'sync_estado': 'pending',
         // Fix #10 (Sol): preservar version para OCC, no resetear a 1.
@@ -744,8 +696,7 @@ class _EditarIncidenciaScreenState
       final opUuid = const Uuid().v4();
       if (widget.existente != null) {
         // v1.3.2 (Argón #8): puede venir de otro móvil (solo mirror).
-        await LocalDb.instance
-            .asegurarIncidenciaLocal(widget.existente!.id);
+        await LocalDb.instance.asegurarIncidenciaLocal(widget.existente!.id);
         await LocalDb.instance.mutarYEncolar(
           tabla: 'incidencias_local',
           datos: datos,
@@ -774,8 +725,7 @@ class _EditarIncidenciaScreenState
       // pantalla NO se cierra: puede reintentar).
       AppLog.error('incidencias', 'guardar_fallo', d: '$e', stack: st);
       if (mounted) {
-        mostrarSnack(
-            context, 'Error: ${mensajeErrorAmable(e)}',
+        mostrarSnack(context, 'Error: ${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
       }
     } finally {

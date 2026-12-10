@@ -22,12 +22,10 @@ class ListaIncidenciasScreen extends StatefulWidget {
   const ListaIncidenciasScreen({super.key});
 
   @override
-  State<ListaIncidenciasScreen> createState() =>
-      _ListaIncidenciasScreenState();
+  State<ListaIncidenciasScreen> createState() => _ListaIncidenciasScreenState();
 }
 
-class _ListaIncidenciasScreenState
-    extends State<ListaIncidenciasScreen> {
+class _ListaIncidenciasScreenState extends State<ListaIncidenciasScreen> {
   List<Incidencia> _todas = [];
   List<TipoIncidencia> _tipos = [];
   bool _cargando = true;
@@ -94,14 +92,12 @@ class _ListaIncidenciasScreenState
     // Sol #8: sin UNION ALL (esquemas difieren entre tablas).
     // Se consultan por separado y se mezclan en Dart.
     final localRows = await d.query('incidencias_local');
-    final localIds =
-        localRows.map((r) => '${r['id']}').toSet();
+    final localIds = localRows.map((r) => '${r['id']}').toSet();
     final List<Map<String, dynamic>> mirrorRows;
     if (localIds.isEmpty) {
       mirrorRows = await d.query('incidencias_mirror');
     } else {
-      final ph =
-          List.filled(localIds.length, '?').join(',');
+      final ph = List.filled(localIds.length, '?').join(',');
       mirrorRows = await d.query(
         'incidencias_mirror',
         where: 'id NOT IN ($ph)',
@@ -142,18 +138,13 @@ class _ListaIncidenciasScreenState
           .compareTo(ordenPrioridad('${b['prioridad']}'));
       if (c2 != 0) return c2;
       return (b['creada_en'] as String? ?? '')
-          .compareTo(
-              a['creada_en'] as String? ?? '');
+          .compareTo(a['creada_en'] as String? ?? '');
     });
 
     if (mounted) {
       setState(() {
-        _tipos = tiposRows
-            .map((m) => TipoIncidencia.fromMap(m))
-            .toList();
-        _todas = incRows
-            .map((m) => Incidencia.fromMap(m))
-            .toList();
+        _tipos = tiposRows.map((m) => TipoIncidencia.fromMap(m)).toList();
+        _todas = incRows.map((m) => Incidencia.fromMap(m)).toList();
         _cargando = false;
       });
     }
@@ -165,33 +156,20 @@ class _ListaIncidenciasScreenState
     final usernameActual = AuthService().username;
     return _todas.where((inc) {
       if (_soloMias &&
-          !(inc.asignadoA
-                  ?.startsWith(
-                      'entrenador:$usernameActual:') ??
+          !(inc.asignadoA?.startsWith('entrenador:$usernameActual:') ??
               false)) {
         return false;
       }
-      if (_filtroEstado != null &&
-          inc.estado != _filtroEstado) return false;
-      if (_filtroTipoId != null &&
-          inc.tipoId != _filtroTipoId) return false;
-      if (_filtroPrioridad != null &&
-          inc.prioridad != _filtroPrioridad) {
+      if (_filtroEstado != null && inc.estado != _filtroEstado) return false;
+      if (_filtroTipoId != null && inc.tipoId != _filtroTipoId) return false;
+      if (_filtroPrioridad != null && inc.prioridad != _filtroPrioridad) {
         return false;
       }
       if (_busqueda.isNotEmpty) {
         final q = _busqueda.toLowerCase();
-        if (!inc.descripcion
-                .toLowerCase()
-                .contains(q) &&
-            !(inc.detalle
-                    ?.toLowerCase()
-                    .contains(q) ??
-                false) &&
-            !(inc.ubicacion
-                    ?.toLowerCase()
-                    .contains(q) ??
-                false)) {
+        if (!inc.descripcion.toLowerCase().contains(q) &&
+            !(inc.detalle?.toLowerCase().contains(q) ?? false) &&
+            !(inc.ubicacion?.toLowerCase().contains(q) ?? false)) {
           return false;
         }
       }
@@ -225,191 +203,169 @@ class _ListaIncidenciasScreenState
         }
       },
       child: Scaffold(
-      appBar: appBarIron(
-        context,
-        _modoSeleccion ? '${_seleccionadas.length} seleccionadas' : 'Incidencias',
-        acciones: [
-          if (AuthService().isOwner)
-            IconButton(
-              icon: const Icon(
-                  Icons.category_rounded),
-              tooltip: 'Tipos',
-              onPressed: () async {
-                await Navigator.push(
-                  context,
-                  RutaIron(
-                    builder: (_) =>
-                        const TiposIncidenciaScreen(),
-                  ),
-                );
-                _cargar();
-              },
-            ),
-          IconButton(
-            icon: const Icon(IconosCasa.filtros),
-            tooltip: 'Filtros',
-            onPressed: _mostrarFiltros,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Buscador — 1.30 D5 (UI130-19): el campo crudo
-          // adopta el CampoTexto del kit (D3), como el resto
-          // de buscadores de la casa.
-          Padding(
-            padding: const EdgeInsets.all(AppEspacio.md),
-            child: CampoTexto(
-              hint: 'Buscar incidencia...',
-              icono: Icons.search_rounded,
-              onChanged: (v) => setState(() => _busqueda = v),
-            ),
-          ),
-          // 1.40 (ADJ-SISG-03): fuera la fila permanente
-          // de chips de estado — el filtro vive tras dos
-          // botones con su estado resumido («Estado: …» y
-          // «Filtros · N activos»), cada uno con su
-          // HojaAccion. Lo ocasional va plegado.
-          Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppEspacio.md),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(
-                        Icons.filter_list_rounded, size: 18),
-                    label: Text(
-                        'Estado: ${_etiquetaFiltroEstado()}'),
-                    onPressed: _mostrarFiltroEstado,
-                  ),
-                ),
-                const SizedBox(width: AppEspacio.sm),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(IconosCasa.filtros,
-                        size: 18),
-                    label: Text(_etiquetaFiltros()),
-                    onPressed: _mostrarFiltros,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          // Lista — 1.30 D5 (UI130-19): cargando con el
-          // esqueleto de filas de la casa y vacío con
-          // EstadoVacio (antes, spinner y texto pelados).
-          Expanded(
-            child: _cargando
-                ? const SingleChildScrollView(
-                    padding: EdgeInsets.all(AppEspacio.md),
-                    child: SkeletonLista(items: 4),
-                  )
-                : _errorCarga != null
-                    ? EstadoError(
-                        titulo:
-                            'No se pudieron cargar las incidencias',
-                        detalle: _errorCarga,
-                        onReintentar: _cargar,
-                      )
-                    : filtradas.isEmpty
-                    ? EstadoVacio(
-                        icono: Icons.report_off_rounded,
-                        titulo: 'Sin incidencias',
-                        subtitulo: hayFiltros
-                            ? 'Ninguna incidencia coincide con la '
-                                'búsqueda o los filtros.'
-                            : 'No hay incidencias registradas.',
-                      )
-                    : ListView.builder(
-                        padding:
-                            const EdgeInsets.only(
-                                bottom: 96),
-                        itemCount:
-                            filtradas.length,
-                        itemBuilder: (ctx, i) {
-                          final inc =
-                              filtradas[i];
-                          final tipo =
-                              _tiposMap[
-                                  inc.tipoId];
-                          final sel = _seleccionadas
-                              .contains(inc.id);
-                          return TarjetaIncidencia(
-                            incidencia: inc,
-                            tipo: tipo,
-                            seleccionada: sel,
-                            onTap: () {
-                              if (_modoSeleccion) {
-                                setState(() {
-                                  sel
-                                      ? _seleccionadas
-                                          .remove(inc.id)
-                                      : _seleccionadas
-                                          .add(inc.id);
-                                });
-                              } else {
-                                _irDetalle(inc);
-                              }
-                            },
-                            onLongPress: () {
-                              setState(() => _seleccionadas
-                                  .add(inc.id));
-                            },
-                          );
-                        },
-                      ),
-          ),
-        ],
-      ),
-      // v1.3.2: barra de acciones en lote (solo en modo selección).
-      // v1.3.2 (Argón #22): SingleChildScrollView horizontal para que no
-      // haya overflow en pantallas angostas.
-      bottomNavigationBar: _modoSeleccion
-          ? BottomAppBar(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded),
-                      tooltip: 'Limpiar selección',
-                      onPressed: () => setState(
-                          () => _seleccionadas.clear()),
+        appBar: appBarIron(
+          context,
+          _modoSeleccion
+              ? '${_seleccionadas.length} seleccionadas'
+              : 'Incidencias',
+          acciones: [
+            if (AuthService().isOwner)
+              IconButton(
+                icon: const Icon(Icons.category_rounded),
+                tooltip: 'Tipos',
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    RutaIron(
+                      builder: (_) => const TiposIncidenciaScreen(),
                     ),
-                    TextButton(
-                      onPressed: () =>
-                          _accionLote('en_proceso'),
-                      child:
-                          const Text('En proceso'),
-                    ),
-                    TextButton(
-                      onPressed: () =>
-                          _accionLote('bloqueada'),
-                      child:
-                          const Text('Bloquear'),
-                    ),
-                    // v1.3.2 (Argón #13): resolver en lote solo el dueño.
-                    if (AuthService().isOwner)
-                      TextButton(
-                        onPressed: () =>
-                            _accionLote('resuelta'),
-                        child:
-                            const Text('Resolver'),
-                      ),
-                  ],
-                ),
+                  );
+                  _cargar();
+                },
               ),
-            )
-          : null,
-      floatingActionButton: _modoSeleccion
-          ? null
-          : FloatingActionButton.extended(
-        onPressed: _crearNueva,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Nueva'),
-      ),
+            IconButton(
+              icon: const Icon(IconosCasa.filtros),
+              tooltip: 'Filtros',
+              onPressed: _mostrarFiltros,
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            // Buscador — 1.30 D5 (UI130-19): el campo crudo
+            // adopta el CampoTexto del kit (D3), como el resto
+            // de buscadores de la casa.
+            Padding(
+              padding: const EdgeInsets.all(AppEspacio.md),
+              child: CampoTexto(
+                hint: 'Buscar incidencia...',
+                icono: Icons.search_rounded,
+                onChanged: (v) => setState(() => _busqueda = v),
+              ),
+            ),
+            // 1.40 (ADJ-SISG-03): fuera la fila permanente
+            // de chips de estado — el filtro vive tras dos
+            // botones con su estado resumido («Estado: …» y
+            // «Filtros · N activos»), cada uno con su
+            // HojaAccion. Lo ocasional va plegado.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppEspacio.md),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.filter_list_rounded, size: 18),
+                      label: Text('Estado: ${_etiquetaFiltroEstado()}'),
+                      onPressed: _mostrarFiltroEstado,
+                    ),
+                  ),
+                  const SizedBox(width: AppEspacio.sm),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(IconosCasa.filtros, size: 18),
+                      label: Text(_etiquetaFiltros()),
+                      onPressed: _mostrarFiltros,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Lista — 1.30 D5 (UI130-19): cargando con el
+            // esqueleto de filas de la casa y vacío con
+            // EstadoVacio (antes, spinner y texto pelados).
+            Expanded(
+              child: _cargando
+                  ? const SingleChildScrollView(
+                      padding: EdgeInsets.all(AppEspacio.md),
+                      child: SkeletonLista(items: 4),
+                    )
+                  : _errorCarga != null
+                      ? EstadoError(
+                          titulo: 'No se pudieron cargar las incidencias',
+                          detalle: _errorCarga,
+                          onReintentar: _cargar,
+                        )
+                      : filtradas.isEmpty
+                          ? EstadoVacio(
+                              icono: Icons.report_off_rounded,
+                              titulo: 'Sin incidencias',
+                              subtitulo: hayFiltros
+                                  ? 'Ninguna incidencia coincide con la '
+                                      'búsqueda o los filtros.'
+                                  : 'No hay incidencias registradas.',
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.only(bottom: 96),
+                              itemCount: filtradas.length,
+                              itemBuilder: (ctx, i) {
+                                final inc = filtradas[i];
+                                final tipo = _tiposMap[inc.tipoId];
+                                final sel = _seleccionadas.contains(inc.id);
+                                return TarjetaIncidencia(
+                                  incidencia: inc,
+                                  tipo: tipo,
+                                  seleccionada: sel,
+                                  onTap: () {
+                                    if (_modoSeleccion) {
+                                      setState(() {
+                                        sel
+                                            ? _seleccionadas.remove(inc.id)
+                                            : _seleccionadas.add(inc.id);
+                                      });
+                                    } else {
+                                      _irDetalle(inc);
+                                    }
+                                  },
+                                  onLongPress: () {
+                                    setState(() => _seleccionadas.add(inc.id));
+                                  },
+                                );
+                              },
+                            ),
+            ),
+          ],
+        ),
+        // v1.3.2: barra de acciones en lote (solo en modo selección).
+        // v1.3.2 (Argón #22): SingleChildScrollView horizontal para que no
+        // haya overflow en pantallas angostas.
+        bottomNavigationBar: _modoSeleccion
+            ? BottomAppBar(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded),
+                        tooltip: 'Limpiar selección',
+                        onPressed: () => setState(() => _seleccionadas.clear()),
+                      ),
+                      TextButton(
+                        onPressed: () => _accionLote('en_proceso'),
+                        child: const Text('En proceso'),
+                      ),
+                      TextButton(
+                        onPressed: () => _accionLote('bloqueada'),
+                        child: const Text('Bloquear'),
+                      ),
+                      // v1.3.2 (Argón #13): resolver en lote solo el dueño.
+                      if (AuthService().isOwner)
+                        TextButton(
+                          onPressed: () => _accionLote('resuelta'),
+                          child: const Text('Resolver'),
+                        ),
+                    ],
+                  ),
+                ),
+              )
+            : null,
+        floatingActionButton: _modoSeleccion
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: _crearNueva,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Nueva'),
+              ),
       ),
     );
   }
@@ -451,14 +407,10 @@ class _ListaIncidenciasScreenState
   void _mostrarFiltroEstado() {
     final conteos = <String?, int>{
       null: _todas.length,
-      'pendiente':
-          _todas.where((i) => i.estado == 'pendiente').length,
-      'en_proceso':
-          _todas.where((i) => i.estado == 'en_proceso').length,
-      'bloqueada':
-          _todas.where((i) => i.estado == 'bloqueada').length,
-      'resuelta':
-          _todas.where((i) => i.estado == 'resuelta').length,
+      'pendiente': _todas.where((i) => i.estado == 'pendiente').length,
+      'en_proceso': _todas.where((i) => i.estado == 'en_proceso').length,
+      'bloqueada': _todas.where((i) => i.estado == 'bloqueada').length,
+      'resuelta': _todas.where((i) => i.estado == 'resuelta').length,
     };
     const etiquetas = <String?, String>{
       null: 'Todas',
@@ -483,13 +435,11 @@ class _ListaIncidenciasScreenState
                   _filtroEstado == e.key
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_off_rounded,
-                  color: _filtroEstado == e.key
-                      ? AppColores.naranja
-                      : null,
+                  color: _filtroEstado == e.key ? AppColores.naranja : null,
                 ),
                 title: Text(e.value),
-                trailing: Text('${conteos[e.key] ?? 0}',
-                    style: AppTexto.secundario),
+                trailing:
+                    Text('${conteos[e.key] ?? 0}', style: AppTexto.secundario),
                 onTap: () {
                   setState(() => _filtroEstado = e.key);
                   Navigator.pop(ctxHoja);
@@ -516,8 +466,7 @@ class _ListaIncidenciasScreenState
           titulo: 'Filtros',
           icono: IconosCasa.filtros,
           cuerpo: Column(
-            crossAxisAlignment:
-                CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Tipo:'),
               SelectorIron<String?>(
@@ -550,39 +499,36 @@ class _ListaIncidenciasScreenState
                 alCambiar: (v) => setB(() => _filtroPrioridad = v),
               ),
               SwitchListTile(
-                title:
-                    const Text('Solo mías'),
+                title: const Text('Solo mías'),
                 value: _soloMias,
-                onChanged: (v) =>
-                    setB(() => _soloMias = v),
+                onChanged: (v) => setB(() => _soloMias = v),
               ),
             ],
           ),
           pie: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        setState(() {
-                          _filtroTipoId = null;
-                          _filtroPrioridad = null;
-                          _soloMias = false;
-                        });
-                        Navigator.pop(ctx);
-                      },
-                      child: const Text(
-                          'Limpiar filtros'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Listo'),
-                    ),
-                  ),
-                ],
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () {
+                    setState(() {
+                      _filtroTipoId = null;
+                      _filtroPrioridad = null;
+                      _soloMias = false;
+                    });
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Limpiar filtros'),
+                ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Listo'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -595,9 +541,7 @@ class _ListaIncidenciasScreenState
     Navigator.push(
       context,
       RutaIron(
-        builder: (_) =>
-            DetalleIncidenciaScreen(
-                incidenciaId: inc.id),
+        builder: (_) => DetalleIncidenciaScreen(incidenciaId: inc.id),
       ),
     ).then((_) => _cargar());
   }
@@ -606,8 +550,7 @@ class _ListaIncidenciasScreenState
     Navigator.push(
       context,
       RutaIron(
-        builder: (_) =>
-            const EditarIncidenciaScreen(),
+        builder: (_) => const EditarIncidenciaScreen(),
       ),
     ).then((_) => _cargar());
   }
@@ -627,8 +570,7 @@ class _ListaIncidenciasScreenState
           autofocus: true,
           onChanged: (v) => nota = v,
           decoration: const InputDecoration(
-            hintText:
-                'Se aplicará a todas las incidencias del lote',
+            hintText: 'Se aplicará a todas las incidencias del lote',
             border: OutlineInputBorder(),
           ),
         ),
@@ -656,6 +598,29 @@ class _ListaIncidenciasScreenState
   Future<void> _accionLote(String destino) async {
     final ids = _seleccionadas.toList();
     if (ids.isEmpty) return;
+    // P-GES-16 (1.48, B10-P7): el lote se PARTE por
+    // elegibilidad ANTES de confirmar — cada seleccionada
+    // se juzga con la política del detalle; las inelegibles
+    // se nombran con su motivo y NO entran al cambio.
+    final porId = {for (final i in _todas) i.id: i};
+    final particion = partirLoteIncidencias(
+      [
+        for (final id in ids)
+          if (porId[id] != null) porId[id]!
+      ],
+      destino,
+      esDueno: AuthService().isOwner,
+    );
+    if (particion.elegibles.isEmpty) {
+      final primera = particion.inelegibles.first;
+      mostrarSnack(
+          context,
+          'Ninguna puede pasar a "$destino": '
+          '«${primera.inc.descripcion}» — ${primera.motivo}',
+          significado: SignificadoChip.error);
+      return;
+    }
+    final idsAplicar = [for (final i in particion.elegibles) i.id];
     // Auditoría Definitiva (B-16): la misma política por rol
     // del detalle (puedeTransicionarAConRol) guarda también la
     // ACCIÓN, no solo el botón: resolver en lote es solo del
@@ -669,18 +634,18 @@ class _ListaIncidenciasScreenState
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Cambiar ${ids.length} a "$destino"?'),
-        content: const Text(
-            'Se aplicará en este teléfono al instante y se '
-            'sincronizará cuando haya conexión.'),
+        title: Text('Cambiar ${idsAplicar.length} a "$destino"?'),
+        content: Text('Se aplicará en este teléfono al instante y se '
+            'sincronizará cuando haya conexión.'
+            '${particion.inelegibles.isEmpty ? '' : '\n\n'
+                '${particion.inelegibles.length} no entran en el lote:\n'
+                '${particion.inelegibles.map((x) => '· «${x.inc.descripcion}» — ${x.motivo}').join('\n')}'}'),
         actions: [
           TextButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, false),
+              onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar')),
           FilledButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, true),
+              onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Aplicar')),
         ],
       ),
@@ -698,9 +663,8 @@ class _ListaIncidenciasScreenState
     // selección queda puesta para reintentar.
     final int cambiadas;
     try {
-      cambiadas = await LocalDb.instance
-          .cambiarEstadoIncidenciasLote(
-        ids: ids,
+      cambiadas = await LocalDb.instance.cambiarEstadoIncidenciasLote(
+        ids: idsAplicar,
         nuevoEstado: destino,
         notaResolucion: nota,
         autor: autorIncidenciaActual(
@@ -716,7 +680,8 @@ class _ListaIncidenciasScreenState
     } catch (e) {
       AppLog.error('incidencias', 'lote_fallo', d: '$e');
       if (mounted) {
-        mostrarSnack(context,
+        mostrarSnack(
+            context,
             'No se pudo aplicar el cambio en lote: '
             '${mensajeErrorAmable(e)}',
             significado: SignificadoChip.error);
@@ -726,8 +691,31 @@ class _ListaIncidenciasScreenState
     // v1.3.2: un solo disparo de sync al terminar el lote.
     unawaited(SyncEngine.instance.push());
     if (!mounted) return;
-    setState(() => _seleccionadas.clear());
-    _cargar();
-    mostrarSnack(context, '$cambiadas de ${ids.length} pasaron a "$destino"', significado: SignificadoChip.exito);
+    // P-GES-16 (B10-P7): resultado POR ID — tras recargar,
+    // las elegibles que NO quedaron en el destino y todas
+    // las inelegibles CONSERVAN su selección (antes el lote
+    // limpiaba la selección entera y el fallo parcial se
+    // perdía de vista).
+    await _cargar();
+    if (!mounted) return;
+    final estadoPorId = {for (final i in _todas) i.id: i.estado};
+    final noAplicadas = [
+      for (final id in idsAplicar)
+        if (estadoPorId[id] != destino) id,
+    ];
+    setState(() {
+      _seleccionadas
+        ..clear()
+        ..addAll(noAplicadas)
+        ..addAll([for (final x in particion.inelegibles) x.inc.id]);
+    });
+    mostrarSnack(
+        context,
+        '$cambiadas de ${idsAplicar.length} pasaron a "$destino"'
+        '${noAplicadas.isEmpty ? '' : '; ${noAplicadas.length} no se aplicaron y siguen seleccionadas'}'
+        '${particion.inelegibles.isEmpty ? '' : '; ${particion.inelegibles.length} no eran elegibles'}',
+        significado: noAplicadas.isEmpty
+            ? SignificadoChip.exito
+            : SignificadoChip.alerta);
   }
 }
