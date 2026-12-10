@@ -41,20 +41,31 @@ import 'diseno.dart';
 String textoEstadoFilaActualizacion({
   required OfertaActualizacion? oferta,
   required EstadoDescarga? estado,
+  bool comprobada = false,
 }) {
   final fase = estado?.fase;
+  // F2E-01: una fase de error o una release retirada
+  // NUNCA se traduce como disponibilidad ni como «al
+  // día»: la fila dice el desenlace real de la fase.
+  if (fase == FaseDescarga.error) return 'No se pudo comprobar';
+  if (fase == FaseDescarga.revocada) return 'Versión retirada';
   if (fase == FaseDescarga.lista) return 'Lista para instalar';
   if (fase == FaseDescarga.aplicando ||
       fase == FaseDescarga.verificando) {
     return 'Preparando…';
   }
   if (fase == FaseDescarga.descargando) return 'Descargando…';
+  if (fase == FaseDescarga.pausada) return 'Descarga en pausa';
   if (oferta != null) {
     final v = oferta.version ?? '${oferta.versionCode}';
     return 'Disponible: la $v';
   }
   if (estado != null) return 'Disponible';
-  return 'Al día';
+  // F2E-01 (cara de diseño de F1F-11): sin oferta y sin
+  // estado solo se afirma «Al día» cuando la última
+  // comprobación RESPONDIÓ; si nadie ha comprobado o la
+  // comprobación falló, la fila lo dice, no lo inventa.
+  return comprobada ? 'Al día' : 'Sin comprobar todavía';
 }
 
 /// La banda delta de Inicio: la misma franja del VER

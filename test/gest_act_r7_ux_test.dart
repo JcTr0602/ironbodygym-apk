@@ -210,10 +210,38 @@ void main() {
   });
 
   group('P3 · subtítulo de estado de la fila de Ajustes', () {
-    test('sin oferta ni estado: Al día', () {
+    test('sin oferta ni estado y sin comprobar: no afirma «Al día»', () {
+      // F2E-01: null/null ya no es «al día» por defecto.
       expect(
           textoEstadoFilaActualizacion(oferta: null, estado: null),
+          'Sin comprobar todavía');
+    });
+
+    test('sin oferta ni estado, comprobado: Al día', () {
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: null, estado: null, comprobada: true),
           'Al día');
+    });
+
+    test('fase de error o retirada: nunca «Disponible»', () {
+      // F2E-01: el error se dice error y la retirada,
+      // retirada, aunque haya estado sin oferta.
+      final o = oferta();
+      EstadoDescarga en(FaseDescarga fase) =>
+          EstadoDescarga.deOferta(o).copyWith(fase: fase);
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: null, estado: en(FaseDescarga.error)),
+          'No se pudo comprobar');
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: null, estado: en(FaseDescarga.revocada)),
+          'Versión retirada');
+      expect(
+          textoEstadoFilaActualizacion(
+              oferta: o, estado: en(FaseDescarga.pausada)),
+          'Descarga en pausa');
     });
 
     test('con oferta: Disponible con su versión', () {

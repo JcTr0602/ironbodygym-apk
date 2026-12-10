@@ -16,7 +16,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../acceso_bloqueo.dart';
 import '../actualizacion_app.dart';
+import '../actualizador_controlador.dart';
 import '../actualizador_estado.dart';
+import '../actualizador_fuente.dart';
 import '../auth.dart';
 import '../app_log.dart';
 import '../comprobantes.dart';
@@ -196,9 +198,16 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // PORTE 1.43 (P3): la foto del actualizador para el
   // subtítulo de la fila «Actualización» — la oferta y
   // el estado que el GestorSesionActualizacion conoce
-  // al abrir Ajustes (null/null = al día).
+  // al abrir Ajustes. (F2E-01: null/null ya NO es
+  // «al día» por defecto; manda `_actualizacionComprobada`.)
   OfertaActualizacion? _ofertaActualizacion;
   EstadoDescarga? _estadoActualizacion;
+  // F2E-01: la última comprobación de actualización
+  // RESPONDIÓ (desenlace de `descubrir()`, F1F-11). Sin
+  // esta marca la fila no puede afirmar «Al día»: un
+  // fallo declarado o la ausencia de comprobación se
+  // pintan como «Sin comprobar todavía».
+  bool _actualizacionComprobada = false;
   // 1.41 (G41, A1): la tarifa de nómina (solo dueño) —
   // el campo y su guardado viven aquí desde que la
   // tarjeta «Tarifa por cliente» salió de Nómina.
@@ -272,16 +281,31 @@ class _AjustesScreenState extends State<AjustesScreen> {
   /// fila queda en su subtítulo neutro.
   Future<void> _refrescarActualizacion() async {
     try {
-      final sesion = await sesionActualizacionVigente();
-      final estado = await sesion.controlador.refrescar();
+      // F2E-01: el descubrimiento se pide con su
+      // desenlace distinguido (`descubrir()`, F1F-11)
+      // para que la fila solo afirme «Al día» cuando el
+      // servidor respondió de verdad; el controlador
+      // sigue siendo el del gestor único por proceso.
+      final descubrimiento =
+          await FuenteActualizacionRemota().descubrir();
+      final controlador =
+          await GestorSesionActualizacion.instancia
+              .obtener(oferta: descubrimiento.oferta);
+      final estado = await controlador.refrescar();
       if (!mounted) return;
       setState(() {
-        _ofertaActualizacion = sesion.oferta;
+        _actualizacionComprobada = descubrimiento.respondio;
+        _ofertaActualizacion =
+            descubrimiento.oferta ?? controlador.oferta;
         _estadoActualizacion = estado;
       });
     } catch (_) {
-      // Sin foto no se afirma nada: la fila conserva lo
-      // que tuviera (al abrir, «Al día»).
+      // Sin foto no se afirma nada: la fila queda en
+      // «Sin comprobar todavía», nunca en un «Al día»
+      // heredado de un valor por defecto.
+      if (mounted) {
+        setState(() => _actualizacionComprobada = false);
+      }
     }
   }
 
@@ -2571,6 +2595,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     subtitulo: textoEstadoFilaActualizacion(
                       oferta: _ofertaActualizacion,
                       estado: _estadoActualizacion,
+                      comprobada: _actualizacionComprobada,
                     ),
                     onTap: () async {
                       await abrirActualizarApp(context,
