@@ -1319,17 +1319,26 @@ class _BuscadorPersonaCandadoState
                             ),
                           ),
                         if (visibles.isEmpty)
-                          const EstadoVacio(
+                          EstadoVacio(
                             icono: Icons.person_off_rounded,
-                            titulo: 'Nadie con ese criterio',
-                            subtitulo:
-                                'Prueba con otro nombre o usa la vía '
-                                'manual del id.',
+                            // F2E-30: el vacío distingue
+                            // «falló la carga» de «nadie
+                            // coincide».
+                            titulo: _clientes.isEmpty
+                                ? 'No se pudo cargar la lista'
+                                : 'Nadie con ese criterio',
+                            subtitulo: _clientes.isEmpty
+                                ? 'La lista de clientes no se '
+                                    'pudo leer en este teléfono: '
+                                    'cierra y vuelve a abrir el '
+                                    'buscador, o usa la vía manual '
+                                    'del id.'
+                                : 'Prueba con otro nombre o usa '
+                                    'la vía manual del id.',
                           )
                         else
                           for (final p in visibles)
                             ListTile(
-                              dense: true,
                               leading: Icon(p.esInvitado
                                   ? Icons.person_outline_rounded
                                   : Icons.person_rounded),
