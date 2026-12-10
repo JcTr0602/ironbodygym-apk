@@ -255,8 +255,40 @@ class AccesoBloqueoService {
         }
       }
     }
-    if (maxTs == null) return;
-    if (_anclaServer != null && !maxTs.isAfter(_anclaServer!)) return;
+    if (maxTs == null) {
+      // F1D-03: un pull sin marcas nuevas igualmente corrobora
+      // la hora: avanzar el ancla a la estimación actual y
+      // persistirla, para que la caducidad no dependa solo de
+      // marcas del espejo.
+      if (_anclaServer != null) {
+        final estimada = ahoraServidorEstimada();
+        if (estimada.isAfter(_anclaServer!)) {
+          _anclaServer = estimada;
+          _anclaPared = DateTime.now();
+          _reloj = Stopwatch()..start();
+          final db2 = LocalDb.instance;
+          unawaited(db2.setMeta(
+              _kAnclaServer, estimada.toUtc().toIso8601String()));
+          unawaited(db2.setMeta(_kAnclaPared,
+              _anclaPared!.toUtc().toIso8601String()));
+        }
+      }
+      return;
+    }
+    if (_anclaServer != null && !maxTs.isAfter(_anclaServer!)) {
+      final estimada = ahoraServidorEstimada();
+      if (estimada.isAfter(_anclaServer!)) {
+        _anclaServer = estimada;
+        _anclaPared = DateTime.now();
+        _reloj = Stopwatch()..start();
+        final db2 = LocalDb.instance;
+        unawaited(db2.setMeta(
+            _kAnclaServer, estimada.toUtc().toIso8601String()));
+        unawaited(db2.setMeta(
+            _kAnclaPared, _anclaPared!.toUtc().toIso8601String()));
+      }
+      return;
+    }
     _anclaServer = maxTs;
     _anclaPared = DateTime.now();
     _reloj = Stopwatch()..start();
@@ -293,6 +325,15 @@ class AccesoBloqueoService {
           ahoraPared: DateTime.now(),
         );
         _anclaPared = DateTime.now();
+        // F1D-03: persistir la pareja corregida: sin esto cada
+        // reinicio re-estimaba desde la ancla vieja y una pausa
+        // vencida re-bloqueaba tras >24 h fuera.
+        try {
+          await db.setMeta(_kAnclaServer,
+              _anclaServer!.toUtc().toIso8601String());
+          await db.setMeta(
+              _kAnclaPared, _anclaPared!.toUtc().toIso8601String());
+        } catch (_) {}
       }
       _reloj = Stopwatch()..start();
     } catch (_) {
