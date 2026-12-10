@@ -290,6 +290,14 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
   /// de siempre; la mecánica no se toca.
   Widget _tarjetaEstado(BuildContext context) {
     final pausado = _activos.isNotEmpty;
+    // F2E-29: si TODO lo activo aún viaja (encolado, sin
+    // confirmar por el espejo), la tarjeta no dice
+    // «Pausado» a secas: dice que está en camino, con las
+    // mismas palabras que la fila y el aviso.
+    final enCamino = pausado &&
+        _activos.every((f) => f['_pendienteSync'] == true);
+    final algunoEnCamino =
+        _activos.any((f) => f['_pendienteSync'] == true);
     return Tarjeta(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -304,7 +312,11 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  pausado ? 'Acceso pausado' : 'Acceso abierto',
+                  pausado
+                      ? enCamino
+                          ? 'Candado en camino'
+                          : 'Acceso pausado'
+                      : 'Acceso abierto',
                   style: AppTexto.titulo,
                 ),
                 const SizedBox(height: AppEspacio.xs),
@@ -320,14 +332,33 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                   style: AppTexto.secundario.copyWith(
                       color: AppColores.textoSecundario(context)),
                 ),
+                // F2E-29: la verdad temporal también en el
+                // detalle de la tarjeta, con las mismas
+                // palabras que la fila y el aviso.
+                if (pausado && algunoEnCamino) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  Text(
+                    'Aplicado en este teléfono · llegando a '
+                    'los demás al sincronizar.',
+                    style: AppTexto.secundario.copyWith(
+                        color:
+                            AppColores.textoSecundario(context)),
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: AppEspacio.sm),
           ChipEstado.semantico(
-            texto: pausado ? 'Pausado' : 'Abierto',
+            texto: pausado
+                ? enCamino
+                    ? 'Por sincronizar'
+                    : 'Pausado'
+                : 'Abierto',
             significado: pausado
-                ? SignificadoChip.alerta
+                ? enCamino
+                    ? SignificadoChip.info
+                    : SignificadoChip.alerta
                 : SignificadoChip.exito,
           ),
         ],
@@ -360,7 +391,10 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                 // aún no sincronizada se rotula como tal.
                 if (f['_pendienteSync'] == true)
                   const ChipEstado.semantico(
-                    texto: 'Por sincronizar',
+                    // F2E-29: la fila dice su verdad
+                    // temporal — aplicado AQUÍ, llegando
+                    // a los demás; no un «Activo» a secas.
+                    texto: 'Llegando a los demás',
                     significado: SignificadoChip.info,
                   )
                 else
@@ -662,7 +696,13 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       _aplicadosPendientes
           .removeWhere((f) => '${f['id']}' == idFila);
       if (!mounted) return;
-      mostrarSnack(context, 'Candado retirado.');
+      // F2E-29: la fila se oculta, pero el aviso dice la
+      // verdad temporal — la retirada se LEVANTA en cada
+      // teléfono al sincronizar; aún no es un hecho en
+      // los demás.
+      mostrarSnack(context,
+          'Retirada pedida: se levanta en cada teléfono '
+          'al sincronizar.');
       await _cargar();
     } finally {
       _quitandoIds.remove(idFila);
