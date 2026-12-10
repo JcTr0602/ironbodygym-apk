@@ -184,8 +184,15 @@ class PuertaTodasSecciones extends StatelessWidget {
     // nombraba en el subtítulo ahora se ve. Los conteos
     // salen de las listas (nunca un literal): si un grupo
     // gana o pierde una sección, el mapa se corrige solo.
-    final total = gruposIndiceSecciones.fold<int>(
-        0, (suma, g) => suma + g.ids.length);
+    // F2G-17 (124-07): la puerta cuenta lo RESUELTO, igual
+    // que el índice pinta — la misma derivación en los dos
+    // sitios, no ids en crudo contra ids resueltos.
+    final resueltos = gruposResueltosIndice();
+    final conteoPorTitulo = {
+      for (final g in resueltos) g.titulo: g.funciones.length
+    };
+    final total = resueltos.fold<int>(
+        0, (suma, g) => suma + g.funciones.length);
     return Tarjeta(
       onTap: onTap,
       child: Column(
@@ -227,7 +234,7 @@ class PuertaTodasSecciones extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
-                  Text('${g.ids.length}',
+                  Text('${conteoPorTitulo[g.titulo] ?? 0}',
                       style: AppTexto.secundario.copyWith(
                         fontWeight: FontWeight.w700,
                       )),
@@ -348,7 +355,10 @@ class _IndiceSeccionesScreenState
   /// El detalle que pinta una fila: la puerta del Plus
   /// enseña su estado vivo cuando ya se leyó.
   String? _detalleDe(FuncionPanel f) =>
-      (f.id == 'venta_plus' && _estadoVentaPlus != null)
+      // F2G-17 (124-06): mientras el estado vivo no ha llegado
+      // la fila no pinta el detalle fijo como si fuera el
+      // estado — no pinta detalle hasta tener el vivo.
+      f.id == 'venta_plus'
           ? _estadoVentaPlus
           : f.detalle;
 

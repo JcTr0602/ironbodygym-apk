@@ -71,7 +71,9 @@ IconData iconoLogroPremio(String logroId) {
     case 'manual':
       return Icons.card_giftcard_rounded;
     default:
-      return Icons.emoji_events_rounded;
+      // F2G-17 (124-16): lo desconocido NO hereda el trofeo
+      // del Club 100: medalla neutra de logro.
+      return Icons.military_tech_rounded;
   }
 }
 
