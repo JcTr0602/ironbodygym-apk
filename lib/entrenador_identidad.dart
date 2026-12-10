@@ -147,9 +147,24 @@ Future<Map<int, int>> indicesEntrenadores() async {
 /// nombre sí resuelve a un usuario APK).
 Future<Map<String, int>> tidPorNombreEntrenador() async {
   final canon = await nombresCanonEntrenadores();
-  return {
-    for (final e in canon.entries) e.value.trim().toLowerCase(): e.key,
-  };
+  // F1E-01: un nombre visible compartido por DOS
+  // entrenadores es ambiguo: NO entra en el mapa (antes
+  // colapsaba al último y las filas viejas sin
+  // telegram_user_id se acreditaban al superviviente).
+  // Sin entrada, claveIdentidadEntrenador cae a la clave
+  // 'nom:' y la fila no se atribuye a ningún tid.
+  final vistos = <String, int>{};
+  final ambiguos = <String>{};
+  for (final e in canon.entries) {
+    final clave = e.value.trim().toLowerCase();
+    if (vistos.containsKey(clave)) {
+      ambiguos.add(clave);
+    } else {
+      vistos[clave] = e.key;
+    }
+  }
+  vistos.removeWhere((k, _) => ambiguos.contains(k));
+  return vistos;
 }
 
 /// El telegram_id de un entrenador por su nombre

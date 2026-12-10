@@ -2060,7 +2060,11 @@ bool esPagoCasa(Map<String, dynamic> p, Set<int> casas) =>
 /// esto, un pago anulado seguía contando en ingresos, caja y
 /// nómina hasta que el pull retiraba la fila del espejo.
 bool esPagoAnulado(Map<String, dynamic> p, Set<int> anuladosEnCola) {
-  if (p['anulado'] == 1 || p['anulado'] == true) return true;
+  // F1E-01: la réplica de auditoría y esta función comparten
+  // contrato: el flag también vale como texto '1'.
+  if (p['anulado'] == 1 || p['anulado'] == true || p['anulado'] == '1') {
+    return true;
+  }
   final id = p['id'];
   if (id is num) return anuladosEnCola.contains(id.toInt());
   if (id is String) {

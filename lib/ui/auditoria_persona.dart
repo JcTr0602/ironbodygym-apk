@@ -334,6 +334,8 @@ class _AuditoriaPersonaScreenState extends State<AuditoriaPersonaScreen> {
         ventasServicios: ventasServ,
         cierres: cierres,
         anuladosEnCola: _anuladosColaBase,
+        // F1E-01: CAMPO-15 en la réplica de auditoría.
+        esDueno: AuthService.esDelDueno(persona.telegramId),
       );
       // Bloque 3: el río de ops de ESTE teléfono (el de la
       // ventana cubierta, completo), filtrado EN MEMORIA
