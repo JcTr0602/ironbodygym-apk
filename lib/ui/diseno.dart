@@ -289,9 +289,14 @@ class AppColores {
   /// Texto que se lee SOBRE la esmeralda llena en
   /// oscuro (1.47, G147-02: el botón Pausar
   /// protagonista de Actualizaciones): verde casi
-  /// negro; en Modo Sol sobre el verde bosque va
-  /// blanco, sin token.
+  /// negro. Su par de Modo Sol es [sobreVerdeBosque].
   static const sobreEsmeralda = Color(0xFF06231B);
+
+  /// Texto que se lee SOBRE el verde bosque lleno en
+  /// Modo Sol (1.48, P-GES-93 · B08-P16: el texto sobre
+  /// menta sale de token, no de un `Colors.white`
+  /// suelto en la pantalla del actualizador).
+  static const sobreVerdeBosque = Color(0xFFFFFFFF);
 
   /// Éxito / Al día (Modo Sol).
   static const verdeBosque = Color(0xFF047857);

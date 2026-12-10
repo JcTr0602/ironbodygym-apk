@@ -750,11 +750,11 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
 
   /// 1.47 (G147-02): la velocidad como VALOR de la fila
   /// de datos del héroe, leída de la FOTO de progreso
-  /// (única fuente de la pintura): cifra solo si la
-  /// foto trae velocidad viva; con la red estancada la
-  /// foto la anula y aquí sale «—» (la línea de
-  /// estancamiento lo dice en llano, como mandaba
-  /// RF-07).
+  /// (única fuente de la pintura). 1.48 (P-GES-93): el
+  /// llamador SOLO la invoca con velocidad viva en la
+  /// foto — sin ella la fila entera no se pinta; el
+  /// «—» queda como guarda interna inalcanzada desde
+  /// la pantalla.
   String _textoVelocidad(FotoProgresoActualizacion? foto) {
     final v = foto?.bytesPorSegundo;
     if (v == null || v <= 0) return '—';
@@ -803,10 +803,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
 
   /// El texto que se lee SOBRE el menta lleno (el botón
   /// Pausar protagonista de la variante A).
+  /// 1.48 (P-GES-93 · B08-P16): SIEMPRE desde token de
+  /// la casa — fuera el `Colors.white` suelto.
   Color _sobreMenta(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
           ? AppColores.sobreEsmeralda
-          : Colors.white;
+          : AppColores.sobreVerdeBosque;
 
   static String _versionCorta(String? v) {
     if (v == null || v.trim().isEmpty) return '…';
@@ -1049,13 +1051,18 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
               pieAnillo: 'en pausa',
               atenuado: true,
               mostrarAhorro: estado?.via == ViaDescarga.parche,
+              // 1.48 (P-GES-93 · B08-P16): datos SOLO
+              // cuando existen — en pausa no hay
+              // velocidad ni ETA vivas: sus filas no se
+              // pintan (fuera los «—»), y «Descargado»
+              // solo con un total real (fuera el
+              // «0 B de 0 B»).
               datos: [
-                (
-                  'Descargado',
-                  _textoBajadosDe(foto?.bajados ?? 0, foto?.total ?? 0)
-                ),
-                ('Velocidad', '—'),
-                ('Queda', '—'),
+                if ((foto?.total ?? 0) > 0)
+                  (
+                    'Descargado',
+                    _textoBajadosDe(foto?.bajados ?? 0, foto?.total ?? 0)
+                  ),
               ],
             ),
             const SizedBox(height: AppEspacio.md),
@@ -1147,14 +1154,22 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                     : 'Descargando la actualización',
             pieAnillo: 'descargado',
             mostrarAhorro: esParche,
+            // 1.48 (P-GES-93 · B08-P16): cada dato entra
+            // SOLO si la foto lo trae — sin velocidad
+            // viva no hay fila «Velocidad —», sin ETA no
+            // hay «Queda —», y sin total no hay
+            // «0 B de 0 B».
             datos: [
-              (
-                'Descargado',
-                _textoBajadosDe(foto?.bajados ?? bajados,
-                    foto?.total ?? totalVia)
-              ),
-              ('Velocidad', _textoVelocidad(foto)),
-              ('Queda', _textoQueda(foto)),
+              if ((foto?.total ?? totalVia) > 0)
+                (
+                  'Descargado',
+                  _textoBajadosDe(foto?.bajados ?? bajados,
+                      foto?.total ?? totalVia)
+                ),
+              if (foto?.bytesPorSegundo != null &&
+                  foto!.bytesPorSegundo! > 0)
+                ('Velocidad', _textoVelocidad(foto)),
+              if (foto?.eta != null) ('Queda', _textoQueda(foto)),
             ],
             lineaEstado: foto?.redEstancada == true
                 ? 'Esperando respuesta de la red…'

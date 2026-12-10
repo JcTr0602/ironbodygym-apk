@@ -105,10 +105,54 @@ class TarjetaDescargaHeroe extends StatelessWidget {
   final DatosTarjetaDescarga datos;
   final TemaTarjetaDescarga tema;
 
+  /// 1.48 (P-GES-93 · B12-P15): los datos que de verdad
+  /// existen — una cadena vacía o el comodín «—» cuentan
+  /// como AUSENTES y su fila no se pinta (nada de filas
+  /// «—» ni «0 B de 0 B» en el héroe).
+  List<(String, String)> get _datosVisibles => [
+        for (final d in datos.datos)
+          if (d.$2.trim().isNotEmpty && d.$2.trim() != '—') d,
+      ];
+
+  String? get _rutaVisible =>
+      (datos.ruta ?? '').trim().isEmpty ? null : datos.ruta;
+
+  String? get _lineaVisible =>
+      (datos.lineaEstado ?? '').trim().isEmpty
+          ? null
+          : datos.lineaEstado;
+
+  /// 1.48 (P-GES-93 · B12-P15): la lectura semántica
+  /// ÚNICA del estado — titular, ruta, cifra y datos en
+  /// una sola frase; el subárbol visual va excluido para
+  /// que el lector no la oiga dos veces.
+  String get _lecturaSemantica {
+    final partes = <String>[datos.titular];
+    final ruta = _rutaVisible;
+    if (ruta != null) partes.add(ruta);
+    final pct = datos.porcentajeEntero;
+    partes.add(pct == null
+        ? datos.pieAnillo
+        : '${pct.clamp(0, 100)} % ${datos.pieAnillo}');
+    for (final d in _datosVisibles) {
+      partes.add('${d.$1}: ${d.$2}');
+    }
+    final linea = _lineaVisible;
+    if (linea != null) partes.add(linea);
+    return partes.join('. ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final textoTema = Theme.of(context).textTheme;
-    return Container(
+    final datosVisibles = _datosVisibles;
+    final ruta = _rutaVisible;
+    final linea = _lineaVisible;
+    return Semantics(
+      container: true,
+      label: _lecturaSemantica,
+      child: ExcludeSemantics(
+        child: Container(
       decoration: BoxDecoration(
         color: tema.superficie,
         borderRadius: BorderRadius.circular(tema.radioBorde),
@@ -126,10 +170,10 @@ class TarjetaDescargaHeroe extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           ),
-          if (datos.ruta != null) ...[
+          if (ruta != null) ...[
             const SizedBox(height: 4),
             Text(
-              datos.ruta!,
+              ruta,
               textAlign: TextAlign.center,
               style: textoTema.bodyMedium?.copyWith(
                 color: tema.ruta,
@@ -148,7 +192,7 @@ class TarjetaDescargaHeroe extends StatelessWidget {
               atenuado: datos.atenuado,
             ),
           ),
-          if (datos.datos.isNotEmpty) ...[
+          if (datosVisibles.isNotEmpty) ...[
             const SizedBox(height: 20),
             Divider(height: 1, color: tema.textoSecundario
                 .withValues(alpha: 0.25)),
@@ -156,7 +200,7 @@ class TarjetaDescargaHeroe extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final d in datos.datos)
+                for (final d in datosVisibles)
                   Expanded(
                     child: Column(
                       children: [
@@ -168,18 +212,19 @@ class TarjetaDescargaHeroe extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            d.$2,
-                            textAlign: TextAlign.center,
-                            style: textoTema.titleSmall?.copyWith(
-                              color: tema.texto,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ],
-                            ),
+                        // 1.48 (P-GES-93 · B12-P15): el valor
+                        // SIN FittedBox — la fila no encoge la
+                        // cifra para caber; si no cabe, parte
+                        // en dos líneas centradas.
+                        Text(
+                          d.$2,
+                          textAlign: TextAlign.center,
+                          style: textoTema.titleSmall?.copyWith(
+                            color: tema.texto,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures()
+                            ],
                           ),
                         ),
                       ],
@@ -188,16 +233,18 @@ class TarjetaDescargaHeroe extends StatelessWidget {
               ],
             ),
           ],
-          if (datos.lineaEstado != null) ...[
+          if (linea != null) ...[
             const SizedBox(height: 14),
             Text(
-              datos.lineaEstado!,
+              linea,
               textAlign: TextAlign.center,
               style: textoTema.bodyMedium
                   ?.copyWith(color: tema.textoSecundario),
             ),
           ],
         ],
+      ),
+        ),
       ),
     );
   }
@@ -238,6 +285,27 @@ class _AnilloProgresoActualizacionState
     with SingleTickerProviderStateMixin {
   late final AnimationController _giro;
 
+  /// 1.48 (P-GES-93 · B12-P15): «reducir movimiento» del
+  /// sistema — con él activo el anillo indeterminado NO
+  /// gira (arco fijo), como manda la accesibilidad.
+  bool _reducirMovimiento = false;
+
+  /// 1.48 (P-GES-93 · B12-P15): el anillo gira SOLO en
+  /// indeterminado vivo — atenuado (pausa) no gira nunca,
+  /// y con «reducir movimiento» tampoco.
+  bool get _debeGirar =>
+      widget.porcentajeEntero == null &&
+      !widget.atenuado &&
+      !_reducirMovimiento;
+
+  void _sincronizarGiro() {
+    if (_debeGirar && !_giro.isAnimating) {
+      _giro.repeat();
+    } else if (!_debeGirar && _giro.isAnimating) {
+      _giro.stop();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -249,17 +317,20 @@ class _AnilloProgresoActualizacionState
       // movimiento de la casa anfitriona).
       duration: const Duration(milliseconds: 1400),
     );
-    if (widget.porcentajeEntero == null) _giro.repeat();
+    _sincronizarGiro();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reducirMovimiento = MediaQuery.disableAnimationsOf(context);
+    _sincronizarGiro();
   }
 
   @override
   void didUpdateWidget(AnilloProgresoActualizacion vieja) {
     super.didUpdateWidget(vieja);
-    if (widget.porcentajeEntero == null && !_giro.isAnimating) {
-      _giro.repeat();
-    } else if (widget.porcentajeEntero != null && _giro.isAnimating) {
-      _giro.stop();
-    }
+    _sincronizarGiro();
   }
 
   @override
@@ -270,7 +341,10 @@ class _AnilloProgresoActualizacionState
 
   @override
   Widget build(BuildContext context) {
-    final pct = widget.porcentajeEntero;
+    // 1.48 (P-GES-93 · B12-P15): el % se ACOTA antes de
+    // pintar — ni la cifra ni el arco ni la lectura
+    // pueden decir 140 % ni −5 %.
+    final pct = widget.porcentajeEntero?.clamp(0, 100);
     final textoTema = Theme.of(context).textTheme;
     final colorArco =
         widget.atenuado ? widget.color.withValues(alpha: 0.55) : widget.color;
