@@ -266,6 +266,16 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
             .where((c) => (c['estado'] as String?) == 'activo')
             .toList()
           ..sort(compararPorNombre);
+        // P-GES-54: el cliente PRESELECCIONADO se valida
+        // contra la lista cargada — si ya no está activo (o
+        // no existe en este teléfono), la selección se retira
+        // en vez de vender a nombre de una foto vieja.
+        if (_clienteId != null &&
+            !_clientes
+                .any((c) => (c['id'] as num?)?.toInt() == _clienteId)) {
+          _clienteId = null;
+          _clienteNombre = '';
+        }
         _cargandoDatos = false;
         _errorCargaDatos = null;
       });
@@ -567,10 +577,21 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
                     // venta_suplemento.dart: candado + aviso, sin
                     // seleccionar.
                     final protegido = esVistaProtegida(c);
+                    // P-GES-54: mismo patrón de fila que la
+                    // venta completa — avatar, nombre,
+                    // teléfono y «Protegido» en palabra.
+                    final telRapida =
+                        '${c['telefono'] ?? ''}'.trim();
                     return ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
+                      leading: AvatarCliente(
+                          nombre: '${c['nombre'] ?? ''}',
+                          tamano: TamanoAvatar.s),
                       title: Text('${c['nombre'] ?? ''}'),
+                      subtitle: Text(
+                          '${telRapida.isEmpty ? 'Sin teléfono' : telRapida}'
+                          '${protegido ? ' · Protegido' : ''}'),
                       trailing: Icon(
                           protegido
                               ? Icons.lock_rounded
