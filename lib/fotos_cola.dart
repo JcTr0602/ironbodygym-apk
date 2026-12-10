@@ -1078,9 +1078,25 @@ class FotosColaService {
               if (restantes < 0) restantes = 0;
             }
           }
-          if (!originalInmediataPermitida(
-              tamanoBytes: restantes,
-              opsPendientesNoFoto: opsPendientes)) {
+          // F1E-20: escape por antigüedad — una 'original'
+          // legada diferida con más de
+          // kAntiguedadEscapeOriginalDias se reclama en
+          // este ciclo aunque la puerta QoS no se haya
+          // abierto ni la vía inmediata aplique.
+          final escapeAntiguedad = originalEscapePorAntiguedad(
+            creadoEn: DateTime.tryParse('${f['creado_en'] ?? ''}'),
+            ahora: ahoraUtcReal(),
+          );
+          if (escapeAntiguedad) {
+            AppLog.aviso('fotos', 'original_escape_antiguedad',
+                d: 'id=${f['id']}: original legada con más de '
+                    '$kAntiguedadEscapeOriginalDias días '
+                    'diferida; se reclama sin puerta QoS');
+          }
+          if (!escapeAntiguedad &&
+              !originalInmediataPermitida(
+                  tamanoBytes: restantes,
+                  opsPendientesNoFoto: opsPendientes)) {
             originalesDiferidasEsteCiclo.add(f['id'] as int);
             AppLog.aviso('fotos', 'original_diferida_qos',
                 d: 'id=${f['id']} bytes=$restantes: ni puerta QoS '

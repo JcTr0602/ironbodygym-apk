@@ -141,3 +141,24 @@ bool originalInmediataPermitida({
       tamanoBytes <= kTamanoMaxOriginalInmediato &&
       opsPendientesNoFoto == 0;
 }
+
+/// F1E-20: antigüedad de escape de la puerta QoS para las
+/// 'original' legadas diferidas: 7 días.
+const kAntiguedadEscapeOriginalDias = 7;
+
+/// F1E-20: escape por antigüedad de la puerta QoS. Las
+/// 'original' legadas (desde FOTO-IMPL-1 no nacen nuevas)
+/// no cuentan como reclamables para despertar el FGS y,
+/// si la holgura nunca se abría en los ciclos de primer
+/// plano, podían esperar indefinidamente. Una diferida
+/// que supera [kAntiguedadEscapeOriginalDias] desde su
+/// creado_en se reclama en el próximo ciclo aunque la
+/// puerta no se haya abierto. PURO.
+bool originalEscapePorAntiguedad({
+  required DateTime? creadoEn,
+  required DateTime ahora,
+}) {
+  if (creadoEn == null) return false;
+  return ahora.difference(creadoEn) >
+      const Duration(days: kAntiguedadEscapeOriginalDias);
+}
