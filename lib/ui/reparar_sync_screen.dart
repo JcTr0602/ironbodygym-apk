@@ -180,8 +180,13 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
     if (!AuthService().isOwner) {
       return Scaffold(
           appBar: appBarIron(context, 'Reparar sincronización'),
-          body: const Center(
-              child: Text('La reparación del sync es solo el dueño.')));
+          body: const EstadoVacio(
+            icono: Icons.build_rounded,
+            titulo: 'Solo el dueño',
+            subtitulo: 'La reparación de la sincronización '
+                'comprueba y redescarga el espejo interno: '
+                'solo la ve el dueño.',
+          ));
     }
     return Scaffold(
       appBar: appBarIron(context, 'Reparar sincronización'),
@@ -296,15 +301,31 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
       // no sale— comprobar y reparar igual. Sin esto, la
       // pantalla prometía dos acciones que no ofrecía.
       if (errSync != null || avisoPersistido != null) ...[
-        FilledButton.icon(
-          onPressed: _sincronizandoAhora ? null : _sincronizarAhora,
-          icon: const Icon(Icons.sync_rounded),
-          label: Text(
-              _sincronizandoAhora ? 'Sincronizando…' : 'Sincronizar ahora'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
+        // F2E-20: una sola acción primaria por vista — si
+        // hay hallazgos auto-reparables, la primaria es
+        // «Reparar» y «Sincronizar ahora» baja a secundaria.
+        if (auto.isNotEmpty)
+          OutlinedButton.icon(
+            onPressed: _sincronizandoAhora ? null : _sincronizarAhora,
+            icon: const Icon(Icons.sync_rounded),
+            label: Text(_sincronizandoAhora
+                ? 'Sincronizando…'
+                : 'Sincronizar ahora'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+          )
+        else
+          FilledButton.icon(
+            onPressed: _sincronizandoAhora ? null : _sincronizarAhora,
+            icon: const Icon(Icons.sync_rounded),
+            label: Text(_sincronizandoAhora
+                ? 'Sincronizando…'
+                : 'Sincronizar ahora'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
           ),
-        ),
         if (auto.isEmpty) ...[
           const SizedBox(height: AppEspacio.sm),
           OutlinedButton.icon(
@@ -365,6 +386,17 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
           tipo: TipoAviso.exito,
           texto: 'Todo está en orden: no hay nada atascado.',
         ),
+      if (hallazgos.isEmpty &&
+          (errSync != null || avisoPersistido != null || !foto.fotoCompleta))
+        // F2E-20: la intro no promete un contenido que no
+        // llega: sin hallazgos, la vista cierra con su
+        // estado (el fallo es de la sincronización, arriba).
+        const AvisoEstado(
+          tipo: TipoAviso.alerta,
+          texto: 'La revisión no encontró nada que reparar '
+              'en este teléfono: el problema está en la '
+              'sincronización (el aviso de arriba).',
+        ),
       _tarjetaHallazgos('Se repara solo', Icons.build_circle_rounded, auto),
       _tarjetaHallazgos('Lo decide el dueño', Icons.person_rounded, dueno,
           esDueno: true),
@@ -419,6 +451,8 @@ class _RepararSyncScreenState extends State<RepararSyncScreen> {
           onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Icons.arrow_back_rounded),
           label: const Text('Volver'),
+          style: TextButton.styleFrom(
+              minimumSize: const Size(0, 48)),
         ),
       ),
     ];
