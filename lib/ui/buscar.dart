@@ -1075,11 +1075,15 @@ class _BuscarScreenState extends State<BuscarScreen>
       // conserva foco y texto) y el RefreshIndicator, que
       // antes solo envolvía la lista, ahora cubre la vista
       // entera, también en vacío.
-      body: RefrescoIron(
-        onRefresh: _actualizar,
-        child: CustomScrollView(
-          controller: _scroll,
-          slivers: [
+      // 1.48 (F2A-01): buscador, franja, filtros, cartel de
+      // frescura, avanzada y barra de selección viven FUERA
+      // del scroll, en una cabecera fija sobre la lista — no
+      // se pierden al bajar (revierte la decisión 1.32 por
+      // mandato de la adjudicación F2-A1; el veredicto visual
+      // final es de Jc en banco). El RefreshIndicator sigue
+      // envolviendo la lista.
+      body: Column(
+        children: [
             // 1.24.2 (cabecera compacta): banner en su variante
             // estrecha y buscador con las acciones en la misma fila
             // (embudo = búsqueda avanzada, orden, densidad y
@@ -1091,11 +1095,10 @@ class _BuscarScreenState extends State<BuscarScreen>
             // cabecera del marco) la banda se queda: es su
             // única voz de sync.
             if (!widget.embebida)
-              const SliverToBoxAdapter(
-                child: SyncBanner(compact: true),
-              ),
-            SliverToBoxAdapter(
-              child:           Padding(
+              const 
+                SyncBanner(compact: true),
+            
+              Padding(
             // 1.38 (G14): la fila del buscador pierde el
             // aire vertical que no aportaba (el campo manda
             // en el alto; los iconos van en densidad
@@ -1192,22 +1195,28 @@ class _BuscarScreenState extends State<BuscarScreen>
               ],
             ),
           ),
-            ),
-            SliverToBoxAdapter(
-              child:           // 1.30 (Oleada D6, UI130-20): fuera el héroe
+            
+              // 1.30 (Oleada D6, UI130-20): fuera el héroe
           // carbón de la 1.25 T51 — en su lugar, la franja
           // de resumen de UNA línea (total + frescura);
           // los conteos por estado viven en el botón
           // «Filtros» y su hoja (1.38 G14: la fila de
           // chips se plegó).
           FranjaResumenLista(
-            principal: '${_conteos['todos'] ?? 0} clientes',
+            // 1.48 (F2A-01): con filtro, búsqueda o rango de
+            // edad activos la franja cuenta lo FILTRADO sobre
+            // el total, no el total a pelo sobre una lista
+            // filtrada (013-02).
+            principal: (_filtro != 'todos' ||
+                    _rangoEdad != 'todas' ||
+                    _q.text.trim().isNotEmpty)
+                ? '${_res.length} de ${_conteos['todos'] ?? 0} clientes'
+                : '${_conteos['todos'] ?? 0} clientes',
             // DES-BU-01: con lista vieja manda el cartel.
             secundario: listaVieja ? null : _frescura,
           ),
-            ),
-            SliverToBoxAdapter(
-              child:           Padding(
+            
+              Padding(
             // 1.38 (G14): los filtros de estado van
             // PLEGADOS (regla de Jc del 2026-11-13: lo
             // ocasional no ocupa fila permanente). Fuera la
@@ -1271,15 +1280,14 @@ class _BuscarScreenState extends State<BuscarScreen>
               ),
             ),
           ),
-            ),
             // Bloque 1: cartel de lista vieja a las 24 h sin bajar
             // cambios (12 h alertaría cada mañana; 24 h no).
             // DES-BU-01: la condición es [listaVieja], calculada
             // al inicio del build (la misma que silencia la
             // frescura de la franja).
             if (listaVieja)
-              SliverToBoxAdapter(
-                child:             Padding(
+              
+                Padding(
               // 1.39 (GC-02): eje de la casa (lg), como el
               // buscador y las tarjetas de esta pantalla.
               padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
@@ -1311,14 +1319,13 @@ class _BuscarScreenState extends State<BuscarScreen>
                 ),
               ),
             ),
-              ),
             // v1.0.15: búsqueda avanzada (notas + rango de edad).
             // 1.24.2: vive tras el botón de embudo de la cabecera
             // (antes un ExpansionTile siempre visible que comía
             // alto de lista aunque no se usara).
             if (_mostrarAvanzada)
-              SliverToBoxAdapter(
-                child:             SwitchListTile(
+              
+                SwitchListTile(
               dense: true,
               visualDensity: VisualDensity.compact,
               title: const Text('Buscar también en notas',
@@ -1329,10 +1336,9 @@ class _BuscarScreenState extends State<BuscarScreen>
                 _buscar();
               },
             ),
-              ),
             if (_mostrarAvanzada)
-              SliverToBoxAdapter(
-                child:             Padding(
+              
+                Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1342,6 +1348,9 @@ class _BuscarScreenState extends State<BuscarScreen>
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
+                    // 1.48 (F2A-01): aire vertical entre filas
+                    // de chips de edad (013-19).
+                    runSpacing: 6,
                     children: [
                       _chipEdad('todas', 'Todas'),
                       _chipEdad('menores', '<18 · Menores'),
@@ -1354,11 +1363,10 @@ class _BuscarScreenState extends State<BuscarScreen>
                 ],
               ),
             ),
-              ),
             // 1.24.2: barra de selección múltiple para avisar.
             if (_modoSeleccion)
-              SliverToBoxAdapter(
-                child:             Container(
+              
+                Container(
               color: AppColores.naranja.withValues(alpha: 0.12),
               padding: const EdgeInsets.symmetric(
                   horizontal: AppEspacio.md, vertical: AppEspacio.xs),
@@ -1375,7 +1383,10 @@ class _BuscarScreenState extends State<BuscarScreen>
                         overflow: TextOverflow.ellipsis),
                   ),
                   const Spacer(),
-                  TextButton.icon(
+                  // 1.48 (F2A-01): la acción principal de la
+                  // barra de selección es un botón LLENO, no un
+                  // fantasma (013-14).
+                  FilledButton.icon(
                     icon: const Icon(Icons.chat_rounded, size: 18),
                     label: const Text('Avisar por WhatsApp'),
                     onPressed: _seleccionados.isEmpty
@@ -1393,13 +1404,17 @@ class _BuscarScreenState extends State<BuscarScreen>
                 ],
               ),
             ),
-              ),
             // 1.23 (W1): si el espejo de clientes está vacío
             // habiendo tenido clientes, la tarjeta de diagnóstico
             // va sobre la lista (se auto-oculta si está sano).
-            const SliverToBoxAdapter(
-              child: TarjetaDiagnosticoEspejo(),
-            ),
+            const 
+              TarjetaDiagnosticoEspejo(),
+          Expanded(
+            child: RefrescoIron(
+              onRefresh: _actualizar,
+              child: CustomScrollView(
+                controller: _scroll,
+                slivers: [
             // 1.35 (UI-06): «Recientes» — los últimos
             // clientes abiertos, solo con el campo vacío y
             // fuera del modo selección; al teclear manda el
@@ -1479,7 +1494,18 @@ class _BuscarScreenState extends State<BuscarScreen>
                           ),
                           child: FilaCliente(
                             cliente: c,
-                            compacta: true,
+                            // 1.48 (F2A-01): Recientes usa la
+                            // MISMA fila que el resultado — misma
+                            // densidad elegida y su acción
+                            // principal (cobro por fila) — no una
+                            // fila compacta sin cobro (013-03).
+                            compacta: _compacta,
+                            diasRestantesPre:
+                                diasRestantes(c['pagado_hasta'] as String?),
+                            accionPrincipal: _accionFilaBuscar(c,
+                                dias: diasRestantes(
+                                    c['pagado_hasta'] as String?),
+                                protegido: esVistaProtegida(c)),
                             desambiguar: !esVistaProtegida(c),
                             // ARGON-RESTO-A (D4): la fila
                             // del panel recibe la MISMA
@@ -1593,6 +1619,9 @@ class _BuscarScreenState extends State<BuscarScreen>
             ],
           ],
         ),
+      ),
+          ),
+        ],
       ),
     );
   }
