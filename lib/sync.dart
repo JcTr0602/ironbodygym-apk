@@ -5926,6 +5926,14 @@ class SyncEngine {
         () async {
           _avisosViaLigera = true;
           try {
+            // 1.48 (F1C-11): la vía ligera horaria también honra
+            // el cierre forzado del dueño — antes solo corría en
+            // pull() y un entrenador expulsado seguía recibiendo
+            // pagos/clientes frescos mientras no abriera la app.
+            // Si el cierre se ejecutó, la sesión ya no vive y la
+            // bajada no corre.
+            await _verificarCierreForzado();
+            if (!AuthService().loggedIn) return;
             final r = await _download(
                 tablasFiltro: tablasVigiladasAvisos);
             _diarioVeredicto(
