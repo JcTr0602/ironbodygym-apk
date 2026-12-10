@@ -270,8 +270,12 @@ Future<DateTime?> ahoraServidorUltimoSync() async {
   final recibido = recTxt == null || recTxt.isEmpty
       ? null
       : DateTime.tryParse(recTxt)?.toUtc();
-  if (recibido == null) return marca;
+  // F1F-33: sin testigo de recepción válido (o con
+  // transcurrido negativo) NO hay hora del servidor que
+  // afirmar: devolver la marca congelada dejaba teléfonos
+  // «al día» para siempre. Null = sinVerificar aguas arriba.
+  if (recibido == null) return null;
   final transcurrido = ahoraUtcReal().difference(recibido);
-  if (transcurrido.isNegative) return marca;
+  if (transcurrido.isNegative) return null;
   return marca.add(transcurrido);
 }
