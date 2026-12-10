@@ -2630,7 +2630,9 @@ const clavesInfoPublica = <({String clave, String etiqueta, String ayuda})>[
   (
     clave: 'precio_mensualidad',
     etiqueta: 'Precio: mensualidad',
-    ayuda: 'Texto libre que ve el invitado (ej. 2000 CUP)',
+    // F1E-08: el ejemplo cita la tarifa vigente desde
+    // 2026-12-01 (4000 CUP en efectivo), no la retirada.
+    ayuda: 'Texto libre que ve el invitado (ej. 4000 CUP)',
   ),
   (
     clave: 'precio_diario',
@@ -2702,6 +2704,16 @@ String? validarValorInfoPublica(String clave, String valor) {
             host.endsWith('.whatsapp.com') ||
             host == 'wa.me')) {
       return 'debe ser un enlace válido de WhatsApp '
+          '(https://chat.whatsapp.com/…)';
+    }
+    // F1E-08: el enlace del grupo exige el código de
+    // invitación tras el dominio: 'https://chat.whatsapp.com/'
+    // desnudo pasaba y se publicaba un enlace sin grupo.
+    if (host == 'chat.whatsapp.com' &&
+        uri.pathSegments
+            .where((s) => s.trim().isNotEmpty)
+            .isEmpty) {
+      return 'debe incluir el código de invitación del grupo '
           '(https://chat.whatsapp.com/…)';
     }
     return null;
