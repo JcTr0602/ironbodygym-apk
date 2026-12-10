@@ -84,6 +84,22 @@ class FotoRemotaPorDecidir {
   const FotoRemotaPorDecidir(this.conteos, this.hora);
 }
 
+/// P-GES-90 (A-16): parseo DEFENSIVO de un importe de la
+/// ruta de dinero — la fila de arqueo llega como
+/// `Map<String, dynamic>` sin tipar y un valor en texto o
+/// ausente NO puede reventar el build ni fingirse cero
+/// verificado: num pasa, texto numérico se parsea, y
+/// cualquier otra cosa vale 0 SOLO para pintar (la acción
+/// de liquidar relee en su hoja, no usa esta cifra).
+double montoArqueoPorDecidir(dynamic v) {
+  if (v is num) return v.isFinite ? v.toDouble() : 0;
+  if (v is String) {
+    final n = double.tryParse(v.trim().replaceAll(',', '.'));
+    return (n != null && n.isFinite) ? n : 0;
+  }
+  return 0;
+}
+
 const _kFotoPorDecidir = 'pordecidir_foto_remota_v1';
 
 Future<FotoRemotaPorDecidir?> leerFotoPorDecidir() async {
@@ -132,9 +148,19 @@ Future<void> guardarFotoPorDecidir(ConteosRemotosPorDecidir c) async {
   // decisiones pendientes y suman al total.
   bool localesOk = true,
   int arqueos = 0,
+  // P-GES-90 (A-02): las INCIDENCIAS también son una fuente:
+  // «Todo al día» exige que Home las haya verificado en su
+  // última carga — antes el titular no las escuchaba y podía
+  // afirmar el cero con las incidencias sin verificar y el
+  // resto en 0 (patrón P-GES-08: «al día» solo con TODAS las
+  // fuentes verificadas).
+  bool incidenciasVerificadas = true,
 }) {
   final total = locales + arqueos + remotasEfectivas.sumaVerificada;
-  if (remotasVerificadasAhora && localesOk && total == 0) {
+  if (remotasVerificadasAhora &&
+      localesOk &&
+      incidenciasVerificadas &&
+      total == 0) {
     return (titular: 'Todo al día · 0 decisiones pendientes', todoAlDia: true);
   }
   if (total == 0) {
@@ -332,6 +358,18 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
   // traga dejando la lista anterior (o el vacío) como si
   // fuera la foto de ahora.
   bool _arqueosOk = true;
+  // P-GES-90 (A-03): las fuentes locales nacen SIN VERIFICAR
+  // (cargando), no «ok con conteo 0»: hasta que la primera
+  // carga local termina, el titular no puede afirmar
+  // «Todo al día» aunque todo sume 0.
+  bool _localesCargando = true;
+  // P-GES-90 (A-14): generación de la carga local — las tres
+  // lecturas corren en paralelo y publican UNA sola vez; una
+  // carga superada no publica nada.
+  int _genLocales = 0;
+  // P-GES-90 (A-05): una sola hoja de liquidación a la vez,
+  // con el botón ocupado mientras tanto.
+  bool _liquidandoArqueo = false;
   // Campo 1.35: último «hay contenido» reportado al
   // contenedor (alCambiarContenido), para avisar solo
   // en los cambios.
@@ -377,9 +415,23 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
   Future<void> _refrescarRemotas() async {
     final gen = ++_gen;
     if (mounted) setState(() => _verificandoRemotas = true);
-    final r = await (widget.cargarRemotas ?? cargarRemotasPorDecidir)();
+    // P-GES-90 (A-13): try/finally — si el cargador lanza o
+    // una fuente no vuelve, la bandera de «verificando» baja
+    // igual (antes podía quedarse pegada para siempre y la
+    // bandeja fingía estar verificando eternamente). La
+    // generación blinda también el finally: una carga
+    // superada no baja la bandera de la viva.
+    late final ConteosRemotosPorDecidir r;
+    try {
+      r = await (widget.cargarRemotas ?? cargarRemotasPorDecidir)();
+    } catch (_) {
+      return;
+    } finally {
+      if (mounted && gen == _gen) {
+        setState(() => _verificandoRemotas = false);
+      }
+    }
     if (!mounted || gen != _gen) return;
-    setState(() => _verificandoRemotas = false);
     setState(() => _remotasAhora = r);
     // Fusión POR FUENTE (fusionarFotoPorDecidir): un éxito
     // parcial actualiza solo su fuente y conserva el último
@@ -396,54 +448,78 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
   }
 
   Future<void> _cargarLocalesExtra() async {
-    try {
-      final r = await (widget.cargarCongelaciones ??
-          () async {
-            final e = await CongelacionesService.instance.leerEspejo();
-            return (
-              ok: e.ok,
-              pendientes: e.datos.where((c) => c.esPendiente).length,
-            );
-          })();
-      if (mounted) {
-        setState(() {
-          _congelacionesOk = r.ok;
-          _congelaciones = r.pendientes;
-        });
+    // P-GES-90 (A-14): las tres lecturas locales corren EN
+    // PARALELO y publican UNA sola vez al final, bajo
+    // guarda de generación (antes: en secuencia, publicando
+    // cada sección por separado — el dinero esperaba tras
+    // las congelaciones y una carga vieja podía publicar
+    // sobre una nueva).
+    final gen = ++_genLocales;
+    Future<({bool ok, int pendientes})> leerCongelaciones() async {
+      try {
+        return await (widget.cargarCongelaciones ??
+            () async {
+              final e =
+                  await CongelacionesService.instance.leerEspejo();
+              return (
+                ok: e.ok,
+                pendientes: e.datos.where((c) => c.esPendiente).length,
+              );
+            })();
+      } catch (_) {
+        return (ok: false, pendientes: 0);
       }
-    } catch (_) {
-      if (mounted) setState(() => _congelacionesOk = false);
     }
-    try {
-      final a = await (widget.cargarArqueos ?? entrenadoresConPendiente)();
-      if (mounted) {
-        setState(() {
-          _arqueos = a;
-          _arqueosOk = true;
-        });
+
+    Future<({bool ok, List<Map<String, dynamic>> filas})>
+        leerArqueos() async {
+      try {
+        final a =
+            await (widget.cargarArqueos ?? entrenadoresConPendiente)();
+        return (ok: true, filas: a);
+      } catch (_) {
+        return (ok: false, filas: const <Map<String, dynamic>>[]);
       }
-    } catch (_) {
-      if (mounted) setState(() => _arqueosOk = false);
     }
+
     // 1.32 (Fase 3 — Momento 4, 5º): las alertas de
     // catálogo salen del espejo LOCAL de suplementos
     // (sin red, como todo lo local de esta bandeja).
     // Si la lectura falla, la fila no se finge vacía:
     // se marca no-ok y la bandeja lo dice, como con
     // las congelaciones (error ≠ vacío).
-    try {
-      final n = await (widget.cargarCatalogo ??
-          () async => conteoAlertasCatalogo(
-              await LocalDb.instance.allMirror('suplementos')))();
-      if (mounted) {
-        setState(() {
-          _catalogoOk = true;
-          _alertasCatalogo = n;
-        });
+    Future<({bool ok, int n})> leerCatalogo() async {
+      try {
+        final n = await (widget.cargarCatalogo ??
+            () async => conteoAlertasCatalogo(
+                await LocalDb.instance.allMirror('suplementos')))();
+        return (ok: true, n: n);
+      } catch (_) {
+        return (ok: false, n: 0);
       }
-    } catch (_) {
-      if (mounted) setState(() => _catalogoOk = false);
     }
+
+    final fCong = leerCongelaciones();
+    final fArq = leerArqueos();
+    final fCat = leerCatalogo();
+    final cong = await fCong;
+    final arq = await fArq;
+    final cat = await fCat;
+    if (!mounted || gen != _genLocales) return;
+    setState(() {
+      _congelacionesOk = cong.ok;
+      if (cong.ok) _congelaciones = cong.pendientes;
+      _arqueosOk = arq.ok;
+      // P-GES-90 (A-04): si la recarga de arqueos FALLA, las
+      // filas viejas se RETIRAN de la acción — jamás se
+      // liquida dinero sobre una foto que no se pudo
+      // refrescar (antes la fila seguía liquidable junto al
+      // aviso de error).
+      _arqueos = arq.ok ? arq.filas : const [];
+      _catalogoOk = cat.ok;
+      if (cat.ok) _alertasCatalogo = cat.n;
+      _localesCargando = false;
+    });
   }
 
   /// El valor EFECTIVO de una remota: el de ahora si
@@ -481,7 +557,14 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
       remotasVerificadasAhora: verificadasAhora,
       // 1.39 (Argón M1-03e): los fallos locales y los
       // arqueos también hablan en el titular.
-      localesOk: _congelacionesOk && _catalogoOk && _arqueosOk,
+      // P-GES-90 (A-02/A-03): y las incidencias verificadas
+      // y la PRIMERA carga local ya terminada — «Todo al
+      // día» solo con TODAS las fuentes verificadas.
+      localesOk: _congelacionesOk &&
+          _catalogoOk &&
+          _arqueosOk &&
+          !_localesCargando,
+      incidenciasVerificadas: !widget.incidenciasSinVerificar,
       arqueos: _arqueos.length,
     );
     // 1.35 (M-3): cuántas remotas quedaron sin verificar
@@ -671,11 +754,14 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                   overflow: TextOverflow.ellipsis,
                   style: AppTexto.cuerpo),
               subtitle: Text(
+                // P-GES-90 (A-16): parseo defensivo — fuera
+                // los casts `as num` sobre el mapa sin tipar
+                // en la ruta de dinero durante el build.
                 [
-                  if (((e['cup'] as num?)?.toDouble() ?? 0) > 0)
-                    '${fmtMonto((e['cup'] as num).toDouble())} CUP',
-                  if (((e['usd'] as num?)?.toDouble() ?? 0) > 0)
-                    '${fmtMonto((e['usd'] as num).toDouble())} USD',
+                  if (montoArqueoPorDecidir(e['cup']) > 0)
+                    '${fmtMonto(montoArqueoPorDecidir(e['cup']))} CUP',
+                  if (montoArqueoPorDecidir(e['usd']) > 0)
+                    '${fmtMonto(montoArqueoPorDecidir(e['usd']))} USD',
                 ].join(' · '),
                 style: AppTexto.conTabulares(AppTexto.secundario),
               ),
@@ -705,7 +791,11 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
                     minimumSize: const Size(64, 48),
                   ),
                 ),
-                onPressed: () => _liquidarRapido(e),
+                // P-GES-90 (A-05): mientras una hoja de
+                // liquidación está abierta, TODOS los
+                // botones de liquidar se deshabilitan.
+                onPressed:
+                    _liquidandoArqueo ? null : () => _liquidarRapido(e),
                 child: const Text('Liquidar Arqueo'),
               ),
             ),
@@ -900,7 +990,14 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
   }
 
   Future<void> _liquidarRapido(Map<String, dynamic> e) async {
-    final tid = (e['telegram_id'] as num?)?.toInt();
+    // P-GES-90 (A-05): UNA sola hoja de liquidación a la vez.
+    if (_liquidandoArqueo) return;
+    // P-GES-90 (A-16): el id también se lee con parseo
+    // defensivo (num o texto), sin cast sobre el mapa crudo.
+    final tidCrudo = e['telegram_id'];
+    final tid = tidCrudo is num
+        ? tidCrudo.toInt()
+        : int.tryParse('${tidCrudo ?? ''}');
     // (1.36 H-B4 136-886) sin Telegram no se liquida: se
     // DICE, no se vuelve en silencio. (La recarga al cerrar
     // la hoja ya es una sola: el final de esta función; la
@@ -913,8 +1010,14 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
     }
     final nombre = '${e['nombre'] ?? ''}';
     final messenger = ScaffoldMessenger.of(context);
-    final r = await mostrarHojaLiquidarArqueo(context,
-        telegramId: tid, nombre: nombre);
+    setState(() => _liquidandoArqueo = true);
+    ResultadoHojaArqueo? r;
+    try {
+      r = await mostrarHojaLiquidarArqueo(context,
+          telegramId: tid, nombre: nombre);
+    } finally {
+      if (mounted) setState(() => _liquidandoArqueo = false);
+    }
     if (r == null) return;
     if (r.modo == ModoHojaArqueo.entregaC1) {
       mostrarSnackEnMessenger(
@@ -928,6 +1031,15 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
         // «9300» pelado.
         'Entrega anticipada registrada para $nombre '
         '(${fmtMonto(r.entregado)} ${r.moneda}).',
+        significado: SignificadoChip.exito,
+      );
+    } else if (r.liquidacion == null) {
+      // P-GES-90 (A-16): un resultado de cierre SIN
+      // liquidación no puede reventar con `!` antes del
+      // aviso y de la recarga: se avisa en llano y se sigue.
+      mostrarSnackEnMessenger(
+        messenger,
+        'Liquidación registrada para $nombre.',
         significado: SignificadoChip.exito,
       );
     } else {
