@@ -101,6 +101,15 @@ class FotoAtencion {
   final int valesPorAprobar;
   final bool valesSinCargar;
 
+  /// P-GES-51 (1.48): estado OBLIGATORIO por fuente — una
+  /// lista vacía solo afirma «sin casos» si su fuente cargó.
+  /// Quien arma la foto declara si la fuente de reservas /
+  /// de incidencias quedó SIN CARGAR; con la bandera, la
+  /// bandeja pinta su fila «sin cargar» (gravedad 0) en vez
+  /// de un silencio que parece «no hay nada».
+  final bool reservasSinCargar;
+  final bool incidenciasSinCargar;
+
   const FotoAtencion({
     required this.reportes,
     required this.reservasSolicitadas,
@@ -114,6 +123,8 @@ class FotoAtencion {
     this.vencenHoyNombres = const [],
     this.valesPorAprobar = 0,
     this.valesSinCargar = false,
+    this.reservasSinCargar = false,
+    this.incidenciasSinCargar = false,
   });
 }
 
@@ -126,12 +137,18 @@ class FotoAtencion {
 List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
   final pendientes = <PendienteAtencionDato>[];
 
-  // Reservas por confirmar (bandeja FIFO; la primera manda el detalle).
+  // Solicitudes de reserva de suplementos (bandeja FIFO; la
+  // primera manda el detalle). P-GES-51 (1.48): se nombran
+  // como lo que son — una SOLICITUD simple de 24 h que se
+  // paga al recoger; fuera el «por confirmar» (nadie del
+  // equipo «confirma» la reserva: el invitado la paga al
+  // recogerla o vence a las 24 h).
   if (f.reservasSolicitadas.isNotEmpty) {
     final n = f.reservasSolicitadas.length;
     final r = f.reservasSolicitadas.first;
     final nombreSupl = f.nombreSupl['${r['suplemento_id']}'] ?? 'Suplemento';
-    var detalle = '$nombreSupl ×${(r['cantidad'] as num?)?.toInt() ?? 1}';
+    var detalle = '$nombreSupl ×${(r['cantidad'] as num?)?.toInt() ?? 1}'
+        ' · Solicitud de 24 h · se paga al recoger';
     final exp = r['expira_en'] as String?;
     if (exp != null && exp.isNotEmpty) {
       detalle += ' · vence ${fmtFecha(exp)}';
@@ -140,12 +157,30 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
       destino: DestinoAtencion.reservas,
       icono: Icons.inventory_2_rounded,
       tinte: AppColores.naranja,
-      titulo: n == 1 ? '1 reserva por confirmar' : '$n reservas por confirmar',
+      titulo: n == 1
+          ? '1 solicitud de reserva'
+          : '$n solicitudes de reserva',
       detalle: detalle,
       boton: 'Revisar',
       // Botón lleno solo si es la primera fila que lo merece
       // (la normalización del final conserva un solo primario).
       primario: true,
+    ));
+  }
+
+  // P-GES-51: la fuente de reservas no cargó — se declara,
+  // jamás se finge un «sin reservas» sobre un vacío no
+  // verificado.
+  if (f.reservasSinCargar) {
+    pendientes.add(const PendienteAtencionDato(
+      destino: DestinoAtencion.reservas,
+      icono: Icons.cloud_off_rounded,
+      tinte: AppColores.error,
+      titulo: 'Solicitudes de reserva sin cargar',
+      detalle: 'No se pudo consultar la bandeja de reservas',
+      boton: 'Revisar',
+      primario: false,
+      gravedad: 0,
     ));
   }
 
@@ -156,8 +191,13 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
   if (f.reportes.datos.isNotEmpty) {
     final n = f.reportes.datos.length;
     final r = f.reportes.datos.first;
+    // P-GES-51: el total en juego de la bandeja, visible en
+    // la fila (no solo el monto del primer reporte).
+    final totalReportes =
+        f.reportes.datos.fold<double>(0, (s, x) => s + x.monto);
     var detalle = '${r.nombre} · ${fmtMonto(r.monto)} CUP · '
-        'ref. ${r.referencia}';
+        'ref. ${r.referencia} · Total en juego: '
+        '${fmtMonto(totalReportes)} CUP';
     if (f.reportes.notaSinRed.isNotEmpty) {
       detalle += ' · ${f.reportes.notaSinRed}';
     }
@@ -275,7 +315,12 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
     final detalle = [
           for (final t in conPendiente.take(2)) lineaPendiente(t),
         ].join(' · ') +
-        (conPendiente.length > 2 ? ' · …' : '');
+        (conPendiente.length > 2 ? ' · …' : '') +
+        // P-GES-51: CAMPO-15 escrito en el contrato de la
+        // fila — el efectivo que cobró el propio dueño NO
+        // entra en «pendiente a entregar»: no se liquida a
+        // sí mismo.
+        ' · El dueño no se liquida a sí mismo (CAMPO-15)';
     pendientes.add(PendienteAtencionDato(
       destino: DestinoAtencion.arqueo,
       icono: Icons.payments_rounded,
@@ -342,6 +387,21 @@ List<PendienteAtencionDato> pendientesAtencion(FotoAtencion f) {
           ? '1 incidencia de sync por revisar'
           : '${f.incidenciasPend} incidencias de sync por revisar',
       detalle: 'Operaciones rechazadas o en revisión',
+      boton: 'Revisar',
+      primario: false,
+      gravedad: 0,
+    ));
+  }
+
+  // P-GES-51: la fuente de incidencias no cargó — un 0 no
+  // verificado no se pinta como «sin incidencias».
+  if (f.incidenciasSinCargar) {
+    pendientes.add(const PendienteAtencionDato(
+      destino: DestinoAtencion.incidencias,
+      icono: Icons.cloud_off_rounded,
+      tinte: AppColores.error,
+      titulo: 'Incidencias de sync sin cargar',
+      detalle: 'No se pudo consultar el espejo de incidencias',
       boton: 'Revisar',
       primario: false,
       gravedad: 0,

@@ -1202,6 +1202,9 @@ class _AdminScreenState extends State<AdminScreen> {
         for (final r in _swrReportes.datos)
           (nombre: r.nombre, monto: r.monto, referencia: r.referencia),
       ],
+      // P-GES-51: si la bandeja SWR sirve caché tras un
+      // fallo, sus filas llevan la marca de foto.
+      reportesDeFoto: _swrReportes.error && _swrReportes.conCache,
       vales: _valesFoto,
       sinReporteHoy: conAsignado(_sinReporteHoy, fechaHoy),
       sinReporteAyer: conAsignado(_sinReporteAyer, fechaAyer),
@@ -1262,6 +1265,9 @@ class _AdminScreenState extends State<AdminScreen> {
         clientesActivos: _clientesActivos,
         stockCritico: _stockCritico.length,
         pendientesSubir: _pendientesSubir,
+        // P-GES-51: sin la primera carga completa del Panel
+        // no hay «al día» que afirmar en los módulos.
+        datosVerificados: !_cargando,
       );
 
   /// Oleada 2 (Fase 1, desviación 1): liquidar ya no abre

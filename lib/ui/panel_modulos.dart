@@ -68,6 +68,12 @@ List<DatoModuloPanel> modulosPanel({
   required int clientesActivos,
   required int stockCritico,
   required int pendientesSubir,
+  // P-GES-51 (1.48): el «al día» de un módulo solo se
+  // afirma CON DATO verificado. Sin verificación (la foto
+  // del Panel aún no completó su primera carga), las
+  // líneas de «al día» se pintan «Sin verificar»: un vacío
+  // no verificado no finge que no hay nada.
+  bool datosVerificados = true,
 }) {
   int n(ModuloPanel m) => items[m]?.length ?? 0;
   int nDestino(ModuloPanel m, DestinoPorRevisar d) =>
@@ -107,7 +113,9 @@ List<DatoModuloPanel> modulosPanel({
       estado: cajaHoyTotal > 0 || pendCaja > 0
           ? 'Hoy \$${fmtMonto(cajaHoyTotal)} cobrado'
               '${pendCaja > 0 ? ' · \$${fmtMonto(pendCajaTotal)} por liquidar' : ''}'
-          : 'Sin cobros registrados hoy',
+          : (datosVerificados
+              ? 'Sin cobros registrados hoy'
+              : 'Caja de hoy sin verificar'),
       badge: pendCaja > 0 ? pendCaja : null,
     ),
     DatoModuloPanel(
@@ -125,7 +133,9 @@ List<DatoModuloPanel> modulosPanel({
       estado: sinReporte > 0
           ? _conteo(sinReporte, 'cierre sin reporte',
               'cierres sin reporte')
-          : 'Cierres de turno al día',
+          : (datosVerificados
+              ? 'Cierres de turno al día'
+              : 'Cierres de turno sin verificar'),
       badge: sinReporte > 0 ? sinReporte : null,
     ),
     DatoModuloPanel(
@@ -133,13 +143,17 @@ List<DatoModuloPanel> modulosPanel({
       tinte: AppColores.moduloSuplementos,
       titulo: 'Suplementos y contenido',
       estado: [
+        // P-GES-51: la reserva se nombra como solicitud de
+        // 24 h que se paga al recoger (sin «por confirmar»).
         if (reservas > 0)
-          _conteo(reservas, 'reserva por confirmar',
-              'reservas por confirmar'),
+          _conteo(reservas, 'solicitud de reserva (24 h, se paga al recoger)',
+              'solicitudes de reserva (24 h, se paga al recoger)'),
         if (stockCritico > 0)
           _conteo(stockCritico, 'producto en stock crítico',
               'productos en stock crítico'),
-      ].join(' · ').ifEmpty('Reservas y stock al día'),
+      ].join(' · ').ifEmpty(datosVerificados
+          ? 'Reservas y stock al día'
+          : 'Reservas y stock sin verificar'),
       // 136-855: el distintivo suma el mismo conjunto
       // que el texto enseña (reservas + stock crítico).
       badge: (reservas + stockCritico) > 0
@@ -157,7 +171,9 @@ List<DatoModuloPanel> modulosPanel({
       estado: preciosSinFijar > 0
           ? _conteo(preciosSinFijar, 'precio sin fijar',
               'precios sin fijar')
-          : 'Precios y ajustes al día',
+          : (datosVerificados
+              ? 'Precios y ajustes al día'
+              : 'Precios y ajustes sin verificar'),
       badge: preciosSinFijar > 0 ? preciosSinFijar : null,
     ),
     DatoModuloPanel(
@@ -173,7 +189,7 @@ List<DatoModuloPanel> modulosPanel({
       estado: incidencias > 0
           ? _conteo(incidencias, 'incidencia por revisar',
               'incidencias por revisar')
-          : 'Sistema al día',
+          : (datosVerificados ? 'Sistema al día' : 'Sistema sin verificar'),
       badge: badgeControl > 0 ? badgeControl : null,
     ),
   ];
