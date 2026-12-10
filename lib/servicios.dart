@@ -1419,6 +1419,29 @@ Future<List<String>> repetirUltimaVentaServicio(
   ];
 }
 
+/// P-GES-23 (1.48): importe que costaría HOY repetir la venta
+/// del descriptor de «Otra igual», con los precios VIGENTES
+/// por método ([precioServicioMetodo] sobre los ajustes). Es
+/// la cifra que la confirmación de Mi Turno nombra ANTES de
+/// guardar la repetición: producto e importe a la vista, no
+/// un snack después. Casa (consumo del dueño) = 0, como en
+/// el registro. PURO.
+double importeRepeticionOtraIgual(
+    Map<String, dynamic> ultima, Map<String, dynamic> ajustes) {
+  if (ultima['casa'] == true) return 0;
+  final metodo = '${ultima['metodo'] ?? 'efectivo'}';
+  if ('${ultima['forma'] ?? 'simple'}' == 'multiple') {
+    final n = (ultima['dosis_n'] as num?)?.toInt() ?? 0;
+    final m = (ultima['pomos_m'] as num?)?.toInt() ?? 0;
+    return (n - m) *
+            precioServicioMetodo(ajustes, 'dosis_sin_agua', metodo) +
+        m * precioServicioMetodo(ajustes, 'dosis_con_agua', metodo);
+  }
+  final tipo = '${ultima['tipo'] ?? 'dosis_sin_agua'}';
+  final cant = (ultima['cantidad'] as num?)?.toInt() ?? 1;
+  return cant * precioServicioMetodo(ajustes, tipo, metodo);
+}
+
 Future<List<Map<String, dynamic>>> _opsServicioPendientes(
     {DatabaseExecutor? txn}) async {
   // 1.28 (M3-A2): lectura de DINERO (pendingOpsLectura:

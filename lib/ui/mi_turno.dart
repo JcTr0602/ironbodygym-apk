@@ -563,6 +563,31 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
       return;
     }
     if (!mounted) return;
+    // P-GES-23 (1.48): la repetición se CONFIRMA nombrando
+    // producto e importe (a precios vigentes) ANTES de
+    // guardar — repetir es vender, y el dinero se confirma
+    // como en el resto de la casa (P-GES-07).
+    final ajustes = await LocalDb.instance.getAjustes();
+    if (!mounted) return;
+    final importe = svc.importeRepeticionOtraIgual(u, ajustes);
+    final confirma = await showDialog<bool>(
+      context: context,
+      builder: (c2) => AlertDialog(
+        title: const Text('¿Repetir esta venta?'),
+        content: Text(
+            'Se registrará otra venta igual: '
+            '${_etiquetaUltimaVenta()} · ${fmtMonto(importe)} CUP.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c2, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c2, true),
+              child: const Text('Repetir venta')),
+        ],
+      ),
+    );
+    if (confirma != true || !mounted) return;
     setState(() => _repitiendo = true);
     try {
       final agua = await svc.stockAguaLocal();
@@ -1078,6 +1103,38 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                       .turnosSinResolver();
                   if (sinResolver.isNotEmpty) {
                     final objetivo = sinResolver.first;
+                    // P-GES-23 (1.48): la vía sin-resolver
+                    // también NOMBRA el turno objetivo
+                    // (fecha/franja) antes de cerrarlo, y
+                    // se cierra DE UNO EN UNO: este diálogo
+                    // confirma solo el primero; los demás
+                    // quedan para su propia confirmación.
+                    if (ctx.mounted) {
+                      final confirmaObjetivo =
+                          await showDialog<bool>(
+                        context: ctx,
+                        builder: (c2) => AlertDialog(
+                          title: const Text('Turno sin resolver'),
+                          content: Text(
+                              'Hoy no tienes turno abierto, pero '
+                              'quedó uno sin resolver: '
+                              '${etiquetaTurnoObjetivo(objetivo)}. '
+                              'Se cierra ESE turno'
+                              '${sinResolver.length > 1 ? ' (quedan ${sinResolver.length - 1} más, cada uno con su confirmación)' : ''}.'),
+                          actions: [
+                            TextButton(
+                                onPressed: () =>
+                                    Navigator.pop(c2, false),
+                                child: const Text('Volver')),
+                            FilledButton(
+                                onPressed: () =>
+                                    Navigator.pop(c2, true),
+                                child: const Text('Cerrar ese turno')),
+                          ],
+                        ),
+                      );
+                      if (confirmaObjetivo != true) return;
+                    }
                     final r = await ejecutarCierreTurnoPorId(
                       '${objetivo['turno_id']}',
                       forzado: pendientes.isNotEmpty ||
