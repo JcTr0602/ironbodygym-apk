@@ -5267,6 +5267,9 @@ void mostrarSnack(
   Duration? duracion,
   OrigenAviso origen = OrigenAviso.usuario,
   ScaffoldMessengerState? messengerState,
+  // 1.48 (F3S-01): detalle del aviso — ver [_mostrarSnackEn].
+  String? detalle,
+  VoidCallback? alAbrirDetalle,
 }) {
   _mostrarSnackEn(
     messengerState ?? ScaffoldMessenger.of(context),
@@ -5276,6 +5279,8 @@ void mostrarSnack(
     alAccion: alAccion,
     duracion: duracion,
     origen: origen,
+    detalle: detalle,
+    alAbrirDetalle: alAbrirDetalle,
   );
 }
 
@@ -5291,6 +5296,9 @@ void mostrarSnackEnMessenger(
   VoidCallback? alAccion,
   Duration? duracion,
   OrigenAviso origen = OrigenAviso.usuario,
+  // 1.48 (F3S-01): detalle del aviso — ver [_mostrarSnackEn].
+  String? detalle,
+  VoidCallback? alAbrirDetalle,
 }) {
   _mostrarSnackEn(
     messenger,
@@ -5300,6 +5308,8 @@ void mostrarSnackEnMessenger(
     alAccion: alAccion,
     duracion: duracion,
     origen: origen,
+    detalle: detalle,
+    alAbrirDetalle: alAbrirDetalle,
   );
 }
 
@@ -5323,6 +5333,9 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   // aquí (antes solo vivía en la variante hermana); la
   // adopción en cada pantalla es de su carril de área.
   bool cuentaAtras = false,
+  // 1.48 (F3S-01): detalle del aviso — ver [_mostrarSnackEn].
+  String? detalle,
+  VoidCallback? alAbrirDetalle,
 }) {
   return _mostrarSnackEn(
     messenger,
@@ -5333,6 +5346,8 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     duracion: duracion,
     origen: origen,
     cuentaAtras: cuentaAtras,
+    detalle: detalle,
+    alAbrirDetalle: alAbrirDetalle,
   );
 }
 
@@ -5373,6 +5388,11 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   VoidCallback? alAccion,
   required Duration duracion,
   OrigenAviso origen = OrigenAviso.usuario,
+  // 1.48 (F3S-01): detalle del aviso — ver [_mostrarSnackEn].
+  // La acción de la clase (Deshacer) no se toca: el toque
+  // en el cuerpo abre el detalle y la acción sigue suya.
+  String? detalle,
+  VoidCallback? alAbrirDetalle,
 }) {
   return _mostrarSnackEn(
     messenger,
@@ -5383,6 +5403,8 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     duracion: duracion,
     origen: origen,
     cuentaAtras: true,
+    detalle: detalle,
+    alAbrirDetalle: alAbrirDetalle,
   );
 }
 
@@ -5431,6 +5453,41 @@ class _TextoSnackCuentaAtrasState
   }
 }
 
+/// 1.48 (F3S-01): la ventana de detalle del aviso flotante
+/// — la [DialogoApp] de la casa con el texto COMPLETO del
+/// aviso, sin reescribirlo. La abre el toque en el cuerpo
+/// de la barra cuando el flujo llamante aporta detalle
+/// ([_mostrarSnackEn] con `detalle` o `alAbrirDetalle`) o
+/// cuando el aviso es un error clasificado (su texto
+/// canónico ES el detalle). Donde el flujo no aporta
+/// detalle, el cuerpo no es tocable y no se inventa una
+/// ventana vacía.
+void _abrirDetalleAviso(
+  ScaffoldMessengerState messenger, {
+  required String texto,
+  required IconData icono,
+  required Color colorIcono,
+}) {
+  final ctx = messenger.context;
+  if (!ctx.mounted) return;
+  showDialog<void>(
+    context: ctx,
+    builder: (dctx) => DialogoApp(
+      titulo: 'Detalle del aviso',
+      iconoTitulo: icono,
+      colorIconoTitulo: colorIcono,
+      contenido: Text(texto, style: AppTexto.cuerpo),
+      acciones: [
+        BotonSecundario(
+          texto: 'Cerrar',
+          expandido: false,
+          onPressed: () => Navigator.pop(dctx),
+        ),
+      ],
+    ),
+  );
+}
+
 ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     _mostrarSnackEn(
   ScaffoldMessengerState messenger,
@@ -5441,6 +5498,14 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   Duration? duracion,
   required OrigenAviso origen,
   bool cuentaAtras = false,
+  // 1.48 (F3S-01): el cuerpo de la barra es tocable SOLO
+  // si el flujo aporta su detalle: [alAbrirDetalle] (la
+  // ventana de detalle que ya existe en ese flujo) manda;
+  // si no, [detalle] abre la ventana de detalle de la casa
+  // con ese texto íntegro. Sin ninguno de los dos, la
+  // acción de la clase sigue siendo la única salida.
+  String? detalle,
+  VoidCallback? alAbrirDetalle,
 }) {
   // 1.48 (F2S-15): el vocabulario se distingue entero —
   // «agotado» tiene su icono (inventario) y su color de
@@ -5500,6 +5565,23 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     ventana: ventana,
   );
   _avisosActivos[messenger] = registro;
+  // 1.48 (F3S-01): el cuerpo tocable se compone AQUÍ, en
+  // el ayudante único (el SnackBar de Material no ofrece
+  // toque en el cuerpo). El toque abre el detalle y cierra
+  // la barra; la acción de la clase (Deshacer, Reintentar…)
+  // es un botón aparte y no se roba ni se duplica.
+  final cuerpo = Row(
+    children: [
+      Icon(icono, color: color, size: 20),
+      const SizedBox(width: AppEspacio.sm),
+      Expanded(
+          child: cuentaAtras
+              ? _TextoSnackCuentaAtras(
+                  mensaje: mensaje, duracion: ventana)
+              : Text(mensaje)),
+    ],
+  );
+  final conDetalle = alAbrirDetalle != null || detalle != null;
   final ctrl = messenger.showSnackBar(
     SnackBar(
       // En este SDK, un SnackBar CON acción nace persistente
@@ -5509,17 +5591,25 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
       // sistema es persistente.
       persist: false,
       duration: ventana,
-      content: Row(
-        children: [
-          Icon(icono, color: color, size: 20),
-          const SizedBox(width: AppEspacio.sm),
-          Expanded(
-              child: cuentaAtras
-                  ? _TextoSnackCuentaAtras(
-                      mensaje: mensaje, duracion: ventana)
-                  : Text(mensaje)),
-        ],
-      ),
+      content: conDetalle
+          ? InkWell(
+              key: const ValueKey('aviso-cuerpo-tocable'),
+              onTap: () {
+                messenger.hideCurrentSnackBar();
+                if (alAbrirDetalle != null) {
+                  alAbrirDetalle();
+                } else {
+                  _abrirDetalleAviso(
+                    messenger,
+                    texto: detalle!,
+                    icono: icono,
+                    colorIcono: color,
+                  );
+                }
+              },
+              child: cuerpo,
+            )
+          : cuerpo,
       action: conAccion
           ? SnackBarAction(label: accion, onPressed: alAccion)
           : null,
@@ -5674,6 +5764,10 @@ void mostrarErrorClasificado(
     alAccion: alAccion,
     origen: origen,
     messengerState: messengerState,
+    // 1.48 (F3S-01): el clasificado SIEMPRE tiene detalle —
+    // su propio texto íntegro (el canónico de la clase
+    // cuando lo hay), sin reescribir textos de error.
+    detalle: texto,
   );
 }
 
