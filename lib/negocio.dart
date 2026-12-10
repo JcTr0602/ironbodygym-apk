@@ -1361,7 +1361,10 @@ String? cadenaPagadoHastaLocal(List<Map<String, dynamic>> pagos) {
 /// el pull posterior lo confirma o lo corrige. Devuelve
 /// el nuevo pagado_hasta (null = sin pagos vivos).
 Future<String?> recomputarPagadoHastaLocal(int clienteId) async {
-  final pagos = await pagosDe(clienteId, limit: 100000);
+  // F1A-01 (1.48): recomputar sobre espejo + cola (pagosDeConCola):
+  // con pagosDe (solo espejo), anular/editar un pago pisaba la
+  // extensión optimista de un pago_mensual aún sin sincronizar.
+  final pagos = await pagosDeConCola(clienteId);
   final hasta = cadenaPagadoHastaLocal(pagos);
   if (hasta == null) {
     await LocalDb.instance
