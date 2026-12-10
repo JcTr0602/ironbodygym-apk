@@ -9348,15 +9348,23 @@ class SyncEngine {
   /// sobreviven si ese pull cae a mitad: el siguiente ciclo
   /// reintenta la re-descarga.
   Future<void> _marcarRestauracionSuplemento() async {
-    for (final t in const [
-      'suplementos',
-      'servicio_pomos',
-      'servicio_botes',
-      'servicio_lotes',
-      'reservas',
-    ]) {
-      await _db.setMeta('forzar_redescarga_$t', '1');
-    }
+    // 1.48 (F1C-22): las cinco banderas se escriben en UNA
+    // transacción — antes eran cinco setMeta secuenciales y
+    // una muerte a mitad dejaba un subconjunto marcado: las
+    // tablas no marcadas no vuelven por delta (su sync_seq no
+    // avanzó) y el suplemento reaparecía incompleto.
+    final d = await _db.db;
+    await d.transaction((txn) async {
+      for (final t in const [
+        'suplementos',
+        'servicio_pomos',
+        'servicio_botes',
+        'servicio_lotes',
+        'reservas',
+      ]) {
+        await _db.setMeta('forzar_redescarga_$t', '1', executor: txn);
+      }
+    });
     _pullProtegidoPendiente = true;
   }
 
@@ -9441,14 +9449,33 @@ class SyncEngine {
   Future<void> _restaurarEntregaSiAnulacion(
       Map<String, dynamic> op) async {
     if ('${op['tipo']}' != 'anular_entrega_efectivo') return;
+    // 1.48 (F1C-22): si la restauración no puede hacerse (el
+    // payload no trae entrega_op_uuid o la restauración lanza),
+    // queda el remedio PERSISTENTE de sus vecinas: forzar la
+    // re-descarga de las entregas y pedir el pull protegido —
+    // antes el catch vacío la dejaba en su forma anulada
+    // optimista en ese teléfono, sin log ni reintento.
+    var restaurada = false;
     try {
       final p = jsonDecode(op['payload'] as String)
           as Map<String, dynamic>;
       final entregaUuid = '${p['entrega_op_uuid'] ?? ''}';
       if (entregaUuid.isNotEmpty) {
         await _db.restaurarEntregaEfectivoDesdeEspejo(entregaUuid);
+        restaurada = true;
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLog.error('sync', 'restaurar_entrega_fallo', d: '$e');
+    }
+    if (!restaurada) {
+      try {
+        await _db.setMeta(
+            'forzar_redescarga_espejo_entregas_efectivo', '1');
+        await _db.setMeta(
+            'forzar_redescarga_espejo_entregas_efectivo_usd', '1');
+      } catch (_) {}
+      _pullProtegidoPendiente = true;
+    }
   }
 
   /// Limpia la entrada optimista temporal de una op aplicada (el
