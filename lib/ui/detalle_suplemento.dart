@@ -1419,6 +1419,24 @@ class _DetalleSuplementoScreenState
               child: FutureBuilder(
                 future: FotoCache.instance.obtener(foto),
                 builder: (ctx, snap) {
+                  // F2B-05: cargando ≠ sin foto ≠ error — tres
+                  // estados, tres pinturas (antes colapsaban en
+                  // el mismo placeholder de 220 dp).
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const SizedBox(
+                      height: 220,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(),
+                            SizedBox(height: AppEspacio.sm),
+                            Text('Cargando foto…'),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
                   final f = snap.data;
                   if (f == null) {
                     // 1.35 (UI-14): placeholder compartido.
@@ -1777,7 +1795,9 @@ class _DialogoAjustarStock extends StatefulWidget {
 class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
   late final TextEditingController _ctrl;
   final _notaCtrl = TextEditingController();
-  String _motivo = 'merma';
+  // F2B-05: el motivo NO nace en «merma»: un ajuste por conteo
+  // no debe quedar registrado como merma por defecto.
+  String _motivo = 'error_conteo';
 
   @override
   void initState() {
@@ -1837,13 +1857,22 @@ class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
               for (final m in kMotivosAjusteStock)
                 OpcionSelector(m, etiquetaMotivoAjuste(m)),
             ],
-            alCambiar: (v) => setState(() => _motivo = v ?? 'merma'),
+            alCambiar: (v) => setState(() => _motivo = v ?? 'error_conteo'),
           ),
           const SizedBox(height: AppEspacio.md),
           CampoTexto(
             controller: _notaCtrl,
             etiqueta: 'Nota (opcional)',
           ),
+          if (_stockValido && _nuevoStock == widget.stockActual)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(
+                'El stock no cambia: no hay ajuste que registrar.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ),
         ],
       ),
       acciones: [
@@ -1854,9 +1883,11 @@ class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
         // BotonPrimario de la casa y nace deshabilitada si el
         // stock tecleado no es válido.
         BotonPrimario(
+          // F2B-05: sin cambio de stock no hay ajuste que registrar.
           texto: 'Ajustar',
           expandido: false,
-          onPressed: _stockValido
+          onPressed: (_stockValido &&
+                  _nuevoStock != widget.stockActual)
               ? () => Navigator.pop(context, (
                     stockTexto: _ctrl.text,
                     nota: _notaCtrl.text,
@@ -2226,7 +2257,13 @@ Future<void> _eliminarSuplemento(
     mostrarSnack(context, bloqueo, significado: SignificadoChip.alerta);
     return;
   }
-  if (cuentas == null) return;
+  if (cuentas == null) {
+    // F2B-05: nada de retornos silenciosos — se dice y se sale.
+    mostrarSnack(context,
+        'No se pudieron leer las cuentas del suplemento: no se eliminó nada. Inténtalo de nuevo.',
+        significado: SignificadoChip.alerta);
+    return;
+  }
   final nombre = '${s['nombre'] ?? 'suplemento'}';
   final ok = await DialogoApp.confirmar(
     context,
@@ -2246,7 +2283,7 @@ Future<void> _eliminarSuplemento(
     AppLog.info('suplementos', 'eliminar', d: 'id=$id nombre=$nombre');
 
     if (!context.mounted) return;
-    mostrarSnack(context, 'Suplemento eliminado', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Suplemento «$nombre» eliminado', significado: SignificadoChip.exito);
     Navigator.of(context).pop();
     // ARG136-08: por la vía que consume el error a
     // propósito (el finally no captura el fallo asíncrono).
