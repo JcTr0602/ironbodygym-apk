@@ -509,12 +509,17 @@ class _ListasScreenState extends State<ListasScreen>
     }
   }
 
-  Future<void> _persistirVistas() async {
+  /// P-GES-38: devuelve éxito/fracaso para que quien muta
+  /// `_vistas` pueda hacer rollback si no se persistió.
+  Future<bool> _persistirVistas() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(kVistasListasKey,
           [for (final v in _vistas) jsonEncode(v.toJson())]);
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Aplica una vista guardada: pestaña, orden (manual
@@ -561,6 +566,7 @@ class _ListasScreenState extends State<ListasScreen>
           significado: SignificadoChip.alerta);
       return;
     }
+    final vistasAntes = _vistas;
     setState(() {
       _vistas = [
         ..._vistas,
@@ -572,7 +578,14 @@ class _ListasScreenState extends State<ListasScreen>
         ),
       ];
     });
-    await _persistirVistas();
+    // P-GES-38: sin persistencia no hay éxito anunciado: rollback.
+    if (!await _persistirVistas()) {
+      if (!mounted) return;
+      setState(() => _vistas = vistasAntes);
+      mostrarSnack(context, 'No se pudo guardar la vista',
+          significado: SignificadoChip.error);
+      return;
+    }
     if (!mounted) return;
     mostrarSnack(context, 'Vista «${nombre.trim()}» guardada',
         significado: SignificadoChip.exito);
@@ -587,8 +600,12 @@ class _ListasScreenState extends State<ListasScreen>
       aceptar: 'Quitar',
     );
     if (!ok || !mounted) return;
+    final vistasAntes = _vistas;
     setState(() => _vistas = _vistas.where((x) => x != v).toList());
-    await _persistirVistas();
+    // P-GES-38: rollback si la baja no se persistió.
+    if (!await _persistirVistas() && mounted) {
+      setState(() => _vistas = vistasAntes);
+    }
   }
 
   /// La fila de chips de vistas (Panel 12): cada chip dice
@@ -939,6 +956,11 @@ class _ListasScreenState extends State<ListasScreen>
           antes: c['pagado_hasta'] as String?,
           nuevo: payload['pagado_hasta'] as String?,
         );
+        // P-GES-38: se persiste ANTES de animar la salida del
+        // cobro (antes la persistencia llegaba al completar la
+        // animación y un cierre entre medias la perdía).
+        await _persistirCobrados();
+        if (!mounted) return;
         setState(() => _saliendoCobroId = id);
       } else {
         _cargar();

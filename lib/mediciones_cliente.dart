@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'package:uuid/uuid.dart';
 
 import 'auth.dart';
+import 'clientes_cli.dart';
 import 'localdb.dart';
 import 'sync.dart';
 import 'tiempo.dart';
@@ -248,21 +249,26 @@ Map<String, double> deltasUltimaMedicion(
 /// mediciones que la traen y cuya fecha parsea. PURO.
 List<({DateTime fecha, double valor})> serieMedicion(
     List<Map<String, dynamic>> mediciones, String metrica) {
-  final puntos = <({DateTime fecha, double valor})>[];
-  for (final m in mediciones) {
-    final medidas = m['medidas'];
-    if (medidas is! Map) continue;
-    final v = (medidas[metrica] as num?)?.toDouble();
-    // Yunque R5-M9-3: el mismo filtro de validez que
-    // validarMedicion: un 0/NaN legado no es una medición
-    // y no se pinta como caída a cero de la serie.
-    if (v == null || v <= 0 || !v.isFinite) continue;
-    final f = DateTime.tryParse('${m['fecha_medicion'] ?? ''}');
-    if (f == null) continue;
-    puntos.add((fecha: f, valor: v));
-  }
-  puntos.sort((a, b) => a.fecha.compareTo(b.fecha));
-  return puntos;
+  // P-GES-42: delega en la serie ÚNICA de la casa
+  // (construirSerieMetrica en clientes_cli.dart), conservando
+  // el filtro histórico: un 0/NaN legado no es una medición
+  // y no se pinta como caída a cero de la serie.
+  final filas = <Map<String, dynamic>>[
+    for (final m in mediciones)
+      <String, dynamic>{
+        'fecha': m['fecha_medicion'],
+        metrica: (m['medidas'] is Map &&
+                ((m['medidas'] as Map)[metrica] as num?)?.toDouble() !=
+                    null &&
+                ((m['medidas'] as Map)[metrica] as num)!.toDouble() > 0)
+            ? (m['medidas'] as Map)[metrica]
+            : null,
+      },
+  ];
+  return construirSerieMetrica(filas, metrica)
+      .puntos
+      .map((p) => (fecha: p.fecha, valor: p.valor))
+      .toList();
 }
 
 /// 1.25 T57: resumen de la última medida con peso para la

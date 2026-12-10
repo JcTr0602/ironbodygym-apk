@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../clientes_cli.dart';
 import '../negocio.dart' show normalizarTelefonoWaMe, mensajePinAcceso;
 import '../perfil.dart';
 import 'diseno.dart';
@@ -106,7 +107,9 @@ class _ModalPinState extends State<_ModalPin> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Cliente: $nombre',
+          // P-GES-40: el modal nombra al destinatario COMPLETO
+          // (nombre + número normalizado) antes de enviar.
+          Text('Para: ${destinatarioPin(nombre: nombre, telefonoCrudo: telefono)}',
               style: AppTexto.cuerpo),
           const SizedBox(height: AppEspacio.sm),
           Center(

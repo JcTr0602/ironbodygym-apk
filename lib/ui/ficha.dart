@@ -31,6 +31,7 @@ import '../negocio.dart';
 import '../servicios.dart' as servicios_svc;
 import '../sync.dart';
 import '../cliente_protegido.dart';
+import '../clientes_cli.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'hoja_accion.dart';
@@ -2870,7 +2871,8 @@ class _FichaScreenState extends State<FichaScreen> {
     // y RECHAZABA «5358191577», que las demás vías aceptan.
     final telCrudo = datos.telefono.trim();
     final tel =
-        telCrudo.isEmpty ? '' : (sanitizarTelefono(telCrudo) ?? '');
+        // P-GES-35: un solo punto de normalización (telefonoCanonico).
+        telCrudo.isEmpty ? '' : (telefonoCanonico(telCrudo) ?? '');
     final car = datos.carnet.trim();
     if (telCrudo.isNotEmpty && tel.isEmpty) {
       mostrarSnack(context, 'Teléfono inválido: 8 dígitos empezando con 5 o 6', significado: SignificadoChip.alerta);

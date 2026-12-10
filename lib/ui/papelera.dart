@@ -19,6 +19,7 @@ import '../app_log.dart';
 import '../errores_sync.dart';
 import '../auth.dart';
 import '../cliente_protegido.dart';
+import '../clientes_cli.dart';
 import '../localdb.dart';
 import '../negocio.dart';
 import '../sync.dart';
@@ -410,17 +411,24 @@ class _PapeleraScreenState extends State<PapeleraScreen> {
   }
 
   Future<void> _eliminarDefinitivoConfirmado(List<int> ids) async {
-    final nombres = _res
-        .where((c) => ids.contains((c['id'] as int?) ?? 0))
-        .map((c) => c['nombre'] as String)
-        .take(3)
-        .join(', ');
-    final mas = ids.length > 3 ? ' y ${ids.length - 3} más' : '';
+    // P-GES-44: la confirmación nombra a todos (o cuenta con
+    // honestidad) y cuenta los ocultos por el filtro.
+    final visibles = _filtrarInactivos(_res);
+    final idsVisibles = {
+      for (final c in visibles) (c['id'] as int?) ?? 0
+    };
+    final nombres = textoConfirmacionPapelera(
+      nombresVisibles: [
+        for (final c in visibles)
+          if (ids.contains((c['id'] as int?) ?? 0)) '${c['nombre'] ?? ''}',
+      ],
+      ocultosPorFiltro: ids.where((id) => !idsVisibles.contains(id)).length,
+    );
     // Primera confirmación
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Eliminar definitivamente',
-      mensaje: '¿Borrar PARA SIEMPRE a $nombres$mas?\n\n'
+      mensaje: '¿Borrar PARA SIEMPRE? $nombres\n\n'
           'Esta acción no se puede deshacer. Solo el dueño puede hacerlo.',
       aceptar: 'Eliminar para siempre',
       icono: Icons.delete_forever_rounded,

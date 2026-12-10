@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../clientes_cli.dart';
 import '../fotos.dart';
 import '../negocio.dart';
 import '../localdb.dart';
@@ -617,7 +618,10 @@ class _VentaSuplementoInscripcionScreenState
                   'transferencia', 'Transferencia'),
             ],
             alCambiar: (v) {
-              if (v != null) setState(() => _metodo = v);
+              // P-GES-47: método normalizado en UN sitio.
+              if (v != null) {
+                setState(() => _metodo = metodoNormalizadoVenta(v));
+              }
             },
           ),
           const EncabezadoSeccion(
@@ -740,7 +744,9 @@ class _VentaSuplementoInscripcionScreenState
                 BotonPrimario(
                   texto: _guardando
                       ? 'Registrando…'
-                      : 'Confirmar inscripción + venta',
+                      // P-GES-47: el primario nombra acción e
+                      // importe de la venta del suplemento.
+                      : 'Inscribir + ${textoPrimarioVentaInscripcion(importe: _total.round(), moneda: widget.moneda)}',
                   // 1.36 H-B3 (136-718): progreso visible al
                   // registrar (indicador del botón de la casa).
                   cargando: _guardando,

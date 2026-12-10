@@ -19,9 +19,10 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
+import '../clientes_cli.dart';
 import '../localdb.dart';
 import '../negocio.dart'
-    show validarTelefono, sanitizarTelefono, antesEdicionCliente;
+    show validarTelefono, antesEdicionCliente;
 import '../sync.dart';
 import 'componentes.dart';
 
@@ -57,7 +58,8 @@ class _DialogoTelefonoState extends State<_DialogoTelefono> {
   /// diálogo cerraba primero y el aviso caía fuera, en la
   /// pantalla de fondo, con el texto ya descartado).
   void _guardar() {
-    final tel = sanitizarTelefono(_ctrl.text) ?? '';
+    // P-GES-35: un solo punto de normalización (telefonoCanonico).
+    final tel = telefonoCanonico(_ctrl.text) ?? '';
     if (!validarTelefono(tel)) {
       setState(() => _error =
           'Teléfono inválido: 8 dígitos, empieza con 5 o 6.');
@@ -126,7 +128,8 @@ Future<String?> dialogoAgregarTelefono(
     // aplica aquí, al guardar. (Yunque 2.34, D-6: el campo ya
     // no trunca a 8 — truncaba el pegado con prefijo 53 a un
     // número distinto pero válido.)
-    final tel = sanitizarTelefono(crudo) ?? '';
+    // P-GES-35: un solo punto de normalización (telefonoCanonico).
+    final tel = telefonoCanonico(crudo) ?? '';
     if (!validarTelefono(tel)) {
       if (context.mounted) {
         mostrarSnack(context,

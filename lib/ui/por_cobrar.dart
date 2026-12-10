@@ -8,7 +8,10 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../carga_honesta.dart';
+import '../clientes_cli.dart';
 import '../negocio.dart' show fmtMonto, fmtMontoConMoneda;
+import '../tiempo.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'cuentas_cobrar.dart';
@@ -67,9 +70,30 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
 
   @override
   Widget build(BuildContext context) {
-    final combinadoCup =
-        (_totalVencidos ?? 0) + (_fiadosCup ?? 0);
-    final cargando = _totalVencidos == null || _fiadosCup == null;
+    // P-GES-43: el héroe suma SOLO con las dos cubetas
+    // (Vencidos/Fiados) verificadas y sin fallo: una cubeta en
+    // error nunca se funde como cero en el total.
+    final combinadoCup = totalPorCobrarSiCompleto([
+      CubetaPorCobrar(
+          'Vencidos',
+          _vencidosFallo
+              ? EstadoFuente<double>.error('fallo',
+                  ocurridoEn: ahoraHabana())
+              : _totalVencidos == null
+                  ? EstadoFuente<double>.cargando()
+                  : EstadoFuente<double>.datos(_totalVencidos!,
+                      verificadoEn: ahoraHabana())),
+      CubetaPorCobrar(
+          'Fiados',
+          _fiadosFallo
+              ? EstadoFuente<double>.error('fallo',
+                  ocurridoEn: ahoraHabana())
+              : _fiadosCup == null
+                  ? EstadoFuente<double>.cargando()
+                  : EstadoFuente<double>.datos(_fiadosCup!,
+                      verificadoEn: ahoraHabana())),
+    ]);
+    final cargando = combinadoCup == null;
     return Scaffold(
       appBar: appBarIron(
         context,
@@ -98,7 +122,7 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
           // Es el mismo criterio que «Pendiente a recoger»
           // ya aplica a su tarjeta total. Cargando sí se
           // pinta (es el esqueleto de la cifra que viene).
-          if (cargando || combinadoCup > 0 || (_fiadosUsd ?? 0) > 0)
+          if (cargando || combinadoCup! > 0 || (_fiadosUsd ?? 0) > 0)
           Padding(
             padding: const EdgeInsets.all(AppEspacio.md),
             child: Tarjeta(
@@ -116,7 +140,7 @@ class _PorCobrarScreenState extends State<PorCobrarScreen>
                   // MontoAnimado (la pieza de la casa), no
                   // salta de «…» a la cifra en un Text crudo.
                   MontoAnimado(
-                    valor: cargando ? 0 : combinadoCup,
+                    valor: cargando ? 0 : combinadoCup!,
                     // 1.36 (136-309/318): cifra y moneda con
                     // espacio duro (fmtMontoConMoneda).
                     // 1.36 H-C2 (136-678): SOLO el CUP se

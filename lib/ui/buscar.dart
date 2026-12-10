@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
+import '../clientes_cli.dart';
 import '../congelaciones_gestion.dart';
 import '../fotos.dart';
 import '../fotos_cola.dart';
@@ -619,7 +620,8 @@ class _BuscarScreenState extends State<BuscarScreen>
           case '36-50':
             return edad >= 36 && edad <= 50;
           case '50+':
-            return edad > 50;
+            // P-GES-37: «50+» INCLUYE los 50 (antes era > 50).
+            return edadEnBanda(edad, '50+');
           default:
             return true;
         }
