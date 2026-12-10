@@ -6869,6 +6869,41 @@ class LocalDb {
     await updateMirrorPagadoHastaEn(d, clienteId, pagadoHasta);
   }
 
+  /// F1B-06: autoría con respaldo persistido (F-12), COMPARTIDA por
+  /// [queueOpEn] y [mutarYEncolar]. Si la sesión viva no da autoría,
+  /// se lee `ultimo_user_id_activo`/`ultimo_telegram_id_activo` de
+  /// meta por el mismo ejecutor: ninguna op nace con user_id NULL
+  /// habiendo habido sesión.
+  Future<({String? userId, int? telegramId})> autoriaOpConRespaldo(
+      DatabaseExecutor ex,
+      {String? userId,
+      int? telegramId}) async {
+    var u = userId;
+    var t = telegramId;
+    if (u == null) {
+      try {
+        final mu = await ex.query('meta',
+            columns: ['v'],
+            where: 'k = ?',
+            whereArgs: ['ultimo_user_id_activo'],
+            limit: 1);
+        if (mu.isNotEmpty) {
+          final v = mu.first['v'];
+          if (v is String && v.isNotEmpty) u = v;
+        }
+        final mt = await ex.query('meta',
+            columns: ['v'],
+            where: 'k = ?',
+            whereArgs: ['ultimo_telegram_id_activo'],
+            limit: 1);
+        if (mt.isNotEmpty) {
+          t = int.tryParse('${mt.first['v']}');
+        }
+      } catch (_) {}
+    }
+    return (userId: u, telegramId: t);
+  }
+
   /// Ajuste Argón 1.28 (hallazgo #1): núcleo con ejecutor
   /// EXPLÍCITO de [updateMirrorPagadoHasta] (ver [setMetaEn]).
   Future<void> updateMirrorPagadoHastaEn(
@@ -11836,29 +11871,12 @@ class LocalDb {
     // al login: ninguna op nace con user_id NULL habiendo
     // habido sesión — la op NULL la subía DESPUÉS otro
     // usuario con su JWT y quedaba a su nombre en el
-    // servidor. La lectura va por el mismo ejecutor (la op
-    // puede nacer dentro de una transacción).
-    if (userId == null) {
-      try {
-        final mu = await ex.query('meta',
-            columns: ['v'],
-            where: 'k = ?',
-            whereArgs: ['ultimo_user_id_activo'],
-            limit: 1);
-        if (mu.isNotEmpty) {
-          final v = mu.first['v'];
-          if (v is String && v.isNotEmpty) userId = v;
-        }
-        final mt = await ex.query('meta',
-            columns: ['v'],
-            where: 'k = ?',
-            whereArgs: ['ultimo_telegram_id_activo'],
-            limit: 1);
-        if (mt.isNotEmpty) {
-          telegramId = int.tryParse('${mt.first['v']}');
-        }
-      } catch (_) {}
-    }
+    // servidor. F1B-06: la lectura vive en el helper compartido
+    // [autoriaOpConRespaldo], por el mismo ejecutor.
+    final autoria =
+        await autoriaOpConRespaldo(ex, userId: userId, telegramId: telegramId);
+    userId = autoria.userId;
+    telegramId = autoria.telegramId;
     // FIX (Gemini BUG 4): normalizar clave de ajuste antes de encolar.
     var payloadFinal = payload;
     if (tipo == 'ajuste' && payload['clave'] is String) {
@@ -12075,9 +12093,21 @@ class LocalDb {
     bool esInsert = false,
   }) async {
     final d = await db;
-    final auth = AuthService();
+    // F1B-06: acceso defensivo a la sesión (en tests puede fallar) y
+    // autoría con respaldo persistido dentro de la transacción.
+    String? userIdMut;
+    int? telegramIdMut;
+    try {
+      final auth = AuthService();
+      userIdMut = auth.userId;
+      telegramIdMut = auth.telegramId;
+    } catch (_) {}
     final ahora = isoHabana(ahoraHabana()); // v1.3.4 (Argón)
     await d.transaction((txn) async {
+      final autoria = await autoriaOpConRespaldo(txn,
+          userId: userIdMut, telegramId: telegramIdMut);
+      userIdMut = autoria.userId;
+      telegramIdMut = autoria.telegramId;
       // v1.3.2 (Argón #12): persistir op_uuid en la fila local para que
       // marcarSelectivo no la marque como synced prematuramente.
       final datosFinal = Map<String, dynamic>.from(datos);
@@ -12107,8 +12137,8 @@ class LocalDb {
           'estado': 'pendiente',
           'creada_ts': ahora,
           'foto_path': fotoPath,
-          'user_id': auth.userId,
-          'telegram_id': auth.telegramId,
+          'user_id': userIdMut,
+          'telegram_id': telegramIdMut,
         });
       }
     });
