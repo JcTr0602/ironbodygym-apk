@@ -24,6 +24,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../app_log.dart';
 import '../auth.dart';
 import '../negocio.dart' show clientePorId, fmtFecha, tiempoRelativo;
 import '../tiempo.dart' show aHabana;
@@ -39,7 +40,18 @@ import 'diseno.dart';
 Widget _soloDueno(String titulo) => Scaffold(
       // Sin appBarIron: función top-level, no hay BuildContext.
       appBar: AppBar(title: Text(titulo)),
-      body: const Center(child: Text('Solo el dueño ve esta pantalla.')),
+      // F2E-34: la guarda «solo el dueño» es la misma en
+      // las tres pantallas del archivo, con su aire (antes
+      // un Center pelado pegado a los bordes en unas y
+      // EstadoVacio completo en otras).
+      body: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppEspacio.lg),
+          child: Text('Solo el dueño ve esta pantalla.',
+              textAlign: TextAlign.center,
+              style: AppTexto.cuerpo),
+        ),
+      ),
     );
 
 /// Guardia F5 (1.14, M6.26): re-descargar un espejo solo con la
@@ -49,7 +61,7 @@ Widget _soloDueno(String titulo) => Scaffold(
 bool puedeRedescargarEspejo(int pendientes) => pendientes == 0;
 
 Future<bool> _confirmar(BuildContext context, String titulo, String texto,
-    {bool peligro = false}) async {
+    {bool peligro = false, String etiquetaAccion = 'Confirmar'}) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => DialogoApp(
@@ -66,7 +78,9 @@ Future<bool> _confirmar(BuildContext context, String titulo, String texto,
                 ? TextButton.styleFrom(
                     foregroundColor: AppColores.errorTexto(ctx))
                 : null,
-            child: const Text('Confirmar')),
+            // F2E-34: el botón nombra la acción concreta
+            // que confirma, no un «Confirmar» genérico.
+            child: Text(etiquetaAccion)),
       ],
     ),
   );
@@ -118,7 +132,11 @@ class _ErroresSyncPanelScreenState extends State<ErroresSyncPanelScreen> {
           context,
           'Descartar foto huérfana',
           'Solo se borra la fila de la cola. '
-              'No toca al cliente ni a su foto.')) {
+              'No toca al cliente ni a su foto.',
+          // F2E-34: descartar es destructivo y su
+          // confirmación lo señala, como la re-descarga.
+          peligro: true,
+          etiquetaAccion: 'Descartar')) {
         return;
       }
       await descartarFotoHuerfana((f['id'] as num).toInt());
@@ -393,6 +411,10 @@ class MantenimientoScreen extends StatefulWidget {
 
 class _MantenimientoScreenState extends State<MantenimientoScreen> {
   int _pendientes = -1;
+  // F2E-34: la lectura de la cola falló — se distingue
+  // de «comprobando» y de «cero conocido»: la puerta de
+  // la re-descarga no afirma nada sin saberlo.
+  bool _errorCarga = false;
   int _tamano = -1;
   String _tabla = 'clientes';
   // (1.36 H-B4 136-866) acción en curso: deshabilita e indica.
@@ -428,9 +450,16 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
         setState(() {
           _pendientes = p;
           _tamano = t;
+          _errorCarga = false;
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      // F2E-34: fuera el catch tragado que dejaba un
+      // «Comprobando…» eterno: el fallo se pinta con su
+      // reintento y la re-descarga sigue bloqueada.
+      AppLog.error('ui', 'mantenimiento_carga_fallo', d: '$e');
+      if (mounted) setState(() => _errorCarga = true);
+    }
   }
 
   String get _tamanoTexto {
@@ -486,12 +515,16 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                     ChipEstado.semantico(
                       // (1.36 H-B4 136-866) -1 = aún comprobando.
                       texto: _pendientes < 0
-                          ? 'Comprobando…'
+                          ? _errorCarga
+                              ? 'Sin comprobar'
+                              : 'Comprobando…'
                           : _pendientes == 0
                               ? 'Al día'
                               : 'Pendientes',
                       significado: _pendientes < 0
-                          ? SignificadoChip.neutral
+                          ? _errorCarga
+                              ? SignificadoChip.error
+                              : SignificadoChip.neutral
                           : _pendientes == 0
                               ? SignificadoChip.exito
                               : SignificadoChip.alerta,
@@ -558,9 +591,18 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                   title: const Text('Re-descargar tabla espejo',
                       style: AppTexto.cuerpo),
                   subtitle: Text(
-                      _pendientes > 0
-                          ? 'BLOQUEADA: hay $_pendientes ops pendientes de subir. Vacía la cola primero: re-descargar ahora pisaría los cobros sin subir.'
-                          : 'Sin cola pendiente: se puede re-descargar.',
+                      // F2E-34 (ALTA): sin lectura no se
+                      // afirma «sin cola pendiente» — con
+                      // _pendientes = -1 la puerta dice
+                      // «comprobando» (o el fallo), y el
+                      // botón ya nace deshabilitado.
+                      _pendientes < 0
+                          ? _errorCarga
+                              ? 'No se pudo comprobar la cola. Reinténtalo antes de re-descargar.'
+                              : 'Comprobando la cola antes de permitir la re-descarga…'
+                          : _pendientes > 0
+                              ? 'Bloqueada: hay $_pendientes ops pendientes de subir. Vacía la cola primero: re-descargar ahora pisaría los cobros sin subir.'
+                              : 'Sin cola pendiente: se puede re-descargar.',
                       style: AppTexto.secundario),
                 ),
                 SelectorIron<String>(
@@ -570,7 +612,13 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                     for (final t in _kTablasEspejoF5)
                       OpcionSelector(t, _etiquetaTablaF5(t))
                   ],
-                  alCambiar: (v) => setState(() => _tabla = v ?? 'clientes'),
+                  // F2E-34: con la re-descarga bloqueada,
+                  // el selector se presenta bloqueado (sin
+                  // onChanged no acepta cambios), no activo
+                  // bajo un subtítulo que dice lo contrario.
+                  alCambiar: puedeRedescargarEspejo(_pendientes)
+                      ? (v) => setState(() => _tabla = v ?? 'clientes')
+                      : null,
                 ),
                 Align(
                   alignment: Alignment.centerRight,
@@ -581,7 +629,8 @@ class _MantenimientoScreenState extends State<MantenimientoScreen> {
                               if (!await _confirmar(context,
                                   'Re-descargar ${_etiquetaTablaF5(_tabla)}',
                                   'El espejo bajado del servidor reemplazará la tabla local «${_etiquetaTablaF5(_tabla)}». Sin cola pendiente, no hay cobros que perder.',
-                                  peligro: true)) {
+                                  peligro: true,
+                                  etiquetaAccion: 'Re-descargar')) {
                                 return;
                               }
                               await LocalDb.instance.setMeta(
