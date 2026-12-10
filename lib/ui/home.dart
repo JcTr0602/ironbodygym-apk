@@ -27,6 +27,7 @@ import '../perfil.dart';
 import '../permisos_entrenador.dart';
 import '../cierre_automatico.dart';
 import '../conciliacion.dart';
+import '../diagnostico_espejo.dart';
 import 'diagnostico_espejo_card.dart';
 import 'dialogo_pin.dart';
 import 'skeleton.dart';
@@ -373,6 +374,25 @@ class _HomeScreenState extends State<HomeScreen>
   /// cero) y si el último pase pudo leerlas.
   List<SolicitudPlanPendiente>? _planesPendientes;
   bool _planesSinVerificar = false;
+
+  /// 1.48 (F3H-01): el diagnóstico del espejo deja de ser
+  /// tarjeta propia en el scroll: su veredicto vive como
+  /// una entrada más del slot único de salud (la última en
+  /// precedencia). Se evalúa en cada carga, sin bloquearla.
+  bool _espejoProblema = false;
+
+  Future<void> _evaluarEspejoSlot() async {
+    try {
+      final d = await evaluarEspejoVacio();
+      if (!mounted) return;
+      final hay = d != null;
+      if (hay != _espejoProblema) {
+        setState(() => _espejoProblema = hay);
+      }
+    } catch (_) {
+      // El diagnóstico jamás tumba la principal.
+    }
+  }
   // 1.29 (Oleada 5, FB-12): buzón del dueño — reservas,
   // adelantos y rellenos por responder, contados en
   // segundo pase SOLO con datos locales (ver
@@ -1792,6 +1812,7 @@ class _HomeScreenState extends State<HomeScreen>
       // 1.41 (pieza 7): la foto de recogidas del panel
       // «El dinero», en el mismo segundo pase.
       if (_auth.isOwner) unawaited(_cargarRecogidasPanel());
+      unawaited(_evaluarEspejoSlot());
       // v1.19 (bandeja): visibilidad y badge en segundo pase (la
       // lectura del espejo no bloquea el pintado del home).
     } catch (e) {
@@ -1953,43 +1974,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// en el Mostrador — solo existe si alguna consulta del
   /// segundo pase falló (con todo leído no ocupa, regla de
   /// Jc). No afirma conteos: dice qué no se pudo consultar.
-  Widget _bannerAtencionSinVerificar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-      child: Tarjeta(
-        color: AppColores.alerta.withValues(alpha: 0.12),
-        child: Row(
-          children: [
-            const Icon(Icons.cloud_off_rounded, color: AppColores.alerta),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(
-                'Atención sin verificar: no se pudieron consultar '
-                '${[
-                  if (_atencion.textoSinVerificar.isNotEmpty)
-                    _atencion.textoSinVerificar,
-                  if (_planesSinVerificar)
-                    'planes nutricionales pedidos',
-                ].join(' · ')}. Puede haber '
-                'personas esperando que esta pantalla no está '
-                'viendo.',
-                style: AppTexto.secundario,
-              ),
-            ),
-            // 1.39 (Hydrogen H-11, adjudicado): el aviso
-            // ofrece su propio reintento, como el banner
-            // de base — antes informaba sin salida.
-            TextButton(
-              onPressed: () => _cargarAtencionDueno(),
-              child: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// 1.29 (Oleada 5, FB-12): segundo pase del buzón del
   /// dueño. Cuenta SOLO datos locales ya presentes (el
   /// espejo de reservas en 'solicitada', el espejo de
@@ -2157,36 +2141,6 @@ class _HomeScreenState extends State<HomeScreen>
   /// dice qué no se pudo consultar, para que un «al día»
   /// jamás se apoye en una fuente jamás leída en
   /// silencio.
-  Widget _bannerBuzonSinVerificar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
-      child: Tarjeta(
-        color: AppColores.alerta.withValues(alpha: 0.12),
-        child: Row(
-          children: [
-            const Icon(Icons.cloud_off_rounded, color: AppColores.alerta),
-            const SizedBox(width: AppEspacio.sm),
-            Expanded(
-              child: Text(
-                'Buzón sin verificar: no se pudieron consultar '
-                '${_buzon.textoSinVerificar}. Puede haber '
-                'pendientes que esta pantalla no está viendo.',
-                style: AppTexto.secundario,
-              ),
-            ),
-            // 1.39 (Hydrogen H-11, adjudicado): su propio
-            // reintento, como el banner de atención.
-            TextButton(
-              onPressed: () => _cargarBuzonDueno(),
-              child: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// El icono de cada parte del Buzón (la rejilla de la
   /// principal nueva): el mismo vocabulario de iconos
   /// que usan las filas de Por Decidir y las bandejas.
@@ -2893,28 +2847,13 @@ class _HomeScreenState extends State<HomeScreen>
       // Yunque 2.34 (B-3): si la base no abrió, eso va
       // PRIMERO — por encima del banner de sync y de los
       // contadores en cero, que sin este aviso mienten.
-      if (_falloCarga)
-        KeyedSubtree(
-            key: const ValueKey('home-fallo-base'),
-            child: _bannerFalloBase()),
+      // 1.48 (F3H-01): SLOT ÚNICO DE SALUD — los cinco
+      // avisos superiores (base, sync, atención, buzón y
+      // espejo) dejan de apilarse como tarjetas: queda UNA
+      // señal con precedencia pintada y su detalle en
+      // ventana. En un día sano, cero píxeles.
       KeyedSubtree(
-          key: const ValueKey('home-banner'), child: _bannerSync()),
-      // SL-3 (G01-2): la atención del dueño sin verificar se
-      // nombra aquí — no se apaga en un cero silencioso.
-      // 1.42 · PLANES-INICIO: la fuente de planes pedidos se
-      // suma a este mismo aviso cuando su pase falla.
-      if (_atencion.sinVerificar || _planesSinVerificar)
-        KeyedSubtree(
-            key: const ValueKey('home-atencion-sin-verificar'),
-            child: _bannerAtencionSinVerificar()),
-      // 1.39 (Hydrogen H-10, adjudicado): el Buzón sin
-      // verificar también se nombra — una fuente que
-      // falló en el último pase no se apaga en silencio.
-      if (_buzon.sinVerificar)
-        KeyedSubtree(
-            key: const ValueKey('home-buzon-sin-verificar'),
-            child: _bannerBuzonSinVerificar()),
-      const TarjetaDiagnosticoEspejo(key: ValueKey('home-diagnostico')),
+          key: const ValueKey('home-salud'), child: _slotSalud()),
       // 1.35 (UI-23): la línea de contexto abre el
       // contenido, sobre el Pulso: día, fecha y turno en
       // texto secundario, sin tarjeta propia.
@@ -2973,9 +2912,15 @@ class _HomeScreenState extends State<HomeScreen>
                             // N141-03-03: fuera del reparto
                             // flex — su intrínseco junto al
                             // turno, único hijo flex.
-                            _frescuraContexto(
-                                conTurno:
-                                    partesContexto.turno.isNotEmpty),
+                            // 1.48 (F3H-01 · X-2): si la tira
+                            // de salud visible ya es de sync,
+                            // la frescura textual cede — la
+                            // tira es la única frase de sync
+                            // de esta carga.
+                            if (!_saludEsSync)
+                              _frescuraContexto(
+                                  conTurno:
+                                      partesContexto.turno.isNotEmpty),
                           ],
                         ),
                       ],
@@ -2990,7 +2935,7 @@ class _HomeScreenState extends State<HomeScreen>
                 // la guarda de escala extrema se conserva
                 // (N141-03-03 solo la saca del reparto
                 // junto al turno).
-                Flexible(child: _frescuraContexto()),
+                if (!_saludEsSync) Flexible(child: _frescuraContexto()),
               ],
               IconButton(
                 key: const ValueKey('mostrador-personalizar'),
@@ -3489,29 +3434,301 @@ class _HomeScreenState extends State<HomeScreen>
   /// cuando una carga sale bien). Ofrece la salida guiada:
   /// reintentar aquí mismo; si el fallo persiste, importar
   /// el respaldo desde Ajustes.
+  /// 1.48 (F3H-01): los problemas de salud del día, en
+  /// orden de precedencia pintada (sin el fallo de base,
+  /// que tiene su tarjeta fatal propia): fallo de sync >
+  /// sin verificar (atención, buzón) > antigüedad de sync
+  /// > espejo. Cada entrada lleva su texto de tira y su
+  /// fila del detalle.
+  List<({String id, String texto})> get _problemasSalud {
+    final out = <({String id, String texto})>[];
+    if (_falloSync != null) {
+      out.add((
+        id: 'sync-fallo',
+        texto: _falloSync!.isNotEmpty
+            ? _falloSync!
+            : 'La sincronización falló. Revisa tu conexión e inténtalo de nuevo.',
+      ));
+    }
+    if (_atencion.sinVerificar || _planesSinVerificar) {
+      out.add((
+        id: 'atencion',
+        texto: 'Atención sin verificar: puede haber personas '
+            'esperando que esta pantalla no está viendo.',
+      ));
+    }
+    if (_buzon.sinVerificar) {
+      out.add((
+        id: 'buzon',
+        texto: 'Buzón sin verificar: no se pudieron consultar '
+            '${_buzon.textoSinVerificar}.',
+      ));
+    }
+    if (_avisoSync != null) {
+      out.add((id: 'sync-aviso', texto: '$_avisoSync'));
+    }
+    if (_espejoProblema) {
+      out.add((
+        id: 'espejo',
+        texto: 'El espejo de clientes parece vacío: la lista '
+            'puede estar incompleta.',
+      ));
+    }
+    return out;
+  }
+
+  /// ¿La señal de salud visible ya es de sync? Entonces la
+  /// frescura textual de la línea de contexto cede (X-2).
+  bool get _saludEsSync {
+    final p = _problemasSalud;
+    return p.isNotEmpty &&
+        (p.first.id == 'sync-fallo' || p.first.id == 'sync-aviso');
+  }
+
+  /// El slot único de salud (F3H-01): tarjeta fatal solo
+  /// para el fallo de base; para el resto, UNA tira fina
+  /// con el asunto de mayor precedencia (+N si hay más)
+  /// cuyo toque abre el detalle «Salud del día».
+  Widget _slotSalud() {
+    if (_falloCarga) return _bannerFalloBase();
+    final problemas = _problemasSalud;
+    if (problemas.isEmpty) return const SizedBox.shrink();
+    final primero = problemas.first;
+    final esFallo = primero.id == 'sync-fallo';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+      child: _tiraAvisoSync(
+        color: esFallo ? AppColores.error : AppColores.alerta,
+        icono: esFallo
+            ? Icons.sync_problem_rounded
+            : primero.id == 'espejo'
+                ? Icons.find_in_page_rounded
+                : Icons.warning_amber_rounded,
+        texto: problemas.length > 1
+            ? '${primero.texto} · +${problemas.length - 1} más'
+            : primero.texto,
+        onTap: _mostrarDetalleSalud,
+      ),
+    );
+  }
+
+  /// Una fila del detalle de salud: qué pasa, su detalle y
+  /// su acción rotulada por alcance (F2H-04: fuera el
+  /// «Reintentar» sin apellido).
+  Widget _filaDetalleSalud({
+    required IconData icono,
+    required String titulo,
+    required String detalle,
+    required String accion,
+    required VoidCallback alAccion,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspacio.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icono, size: 20, color: AppColores.naranja),
+          const SizedBox(width: AppEspacio.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(titulo,
+                    style: AppTexto.cuerpo
+                        .copyWith(fontWeight: FontWeight.w600)),
+                Text(detalle, style: AppTexto.secundario),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: alAccion,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      alignment: Alignment.centerLeft,
+                    ),
+                    child: Text(accion),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// El detalle del slot de salud: una fila por problema,
+  /// cada una con su acción. El espejo entra por aquí
+  /// (vía callback a su tarjeta de diagnóstico), no como
+  /// tarjeta propia en el scroll.
+  Future<void> _mostrarDetalleSalud() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: 'Salud del día',
+        iconoTitulo: Icons.monitor_heart_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_falloCarga)
+              _filaDetalleSalud(
+                icono: Icons.storage_rounded,
+                titulo: 'La base de datos no se pudo abrir',
+                detalle: 'Los números de esta pantalla pueden '
+                    'salir en cero porque tus datos no se '
+                    'pudieron leer.',
+                accion: 'Reintentar la base',
+                alAccion: () {
+                  Navigator.pop(ctx);
+                  _cargar(forceRefresh: true);
+                },
+              ),
+            for (final p in _problemasSalud)
+              switch (p.id) {
+                'sync-fallo' => _filaDetalleSalud(
+                    icono: Icons.sync_problem_rounded,
+                    titulo: 'La sincronización falló',
+                    detalle: p.texto,
+                    accion: 'Reintentar la sincronización',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      _ir(const ColaScreen());
+                    },
+                  ),
+                'sync-aviso' => _filaDetalleSalud(
+                    icono: Icons.warning_amber_rounded,
+                    titulo: 'Sincronización pendiente',
+                    detalle: p.texto,
+                    accion: 'Sincronizar ahora',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      unawaited(SyncEngine.instance.run(forzar: true));
+                      _ir(const ColaScreen());
+                    },
+                  ),
+                'atencion' => _filaDetalleSalud(
+                    icono: Icons.cloud_off_rounded,
+                    titulo: 'Atención sin verificar',
+                    detalle: 'No se pudieron consultar '
+                        '${[
+                      if (_atencion.textoSinVerificar.isNotEmpty)
+                        _atencion.textoSinVerificar,
+                      if (_planesSinVerificar)
+                        'planes nutricionales pedidos',
+                    ].join(' · ')}. Puede haber personas '
+                        'esperando que esta pantalla no está viendo.',
+                    accion: 'Reintentar la atención',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      _cargarAtencionDueno();
+                    },
+                  ),
+                'buzon' => _filaDetalleSalud(
+                    icono: Icons.cloud_off_rounded,
+                    titulo: 'Buzón sin verificar',
+                    detalle: 'No se pudieron consultar '
+                        '${_buzon.textoSinVerificar}.',
+                    accion: 'Reintentar el buzón',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      _cargarBuzonDueno();
+                    },
+                  ),
+                _ => _filaDetalleSalud(
+                    icono: Icons.find_in_page_rounded,
+                    titulo: 'Espejo de clientes vacío',
+                    detalle: p.texto,
+                    accion: 'Revisar el diagnóstico',
+                    alAccion: () {
+                      Navigator.pop(ctx);
+                      showDialog<void>(
+                        context: context,
+                        builder: (_) => const DialogoApp(
+                          titulo: 'Diagnóstico del espejo',
+                          contenido: TarjetaDiagnosticoEspejo(),
+                        ),
+                      );
+                    },
+                  ),
+              },
+            if (_falloCarga)
+              _filaDetalleSalud(
+                icono: Icons.backup_rounded,
+                titulo: 'Respaldo',
+                detalle: 'Si el fallo sigue, importa tu '
+                    'respaldo desde Ajustes.',
+                accion: 'Ir a Respaldo',
+                alAccion: () {
+                  Navigator.pop(ctx);
+                  _ir(const AjustesScreen());
+                },
+              ),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// La tarjeta FATAL del fallo de base (F3H-01): primera
+  /// frase en cuerpo, el resto en secundario y las dos
+  /// salidas rotuladas — «Reintentar la base» (primario) e
+  /// «Ir a Respaldo» (secundario), por fin la acción que
+  /// su texto promete (F2H-04). Sin X: no se oculta
+  /// mientras las cargas sigan fallando.
   Widget _bannerFalloBase() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
       child: Tarjeta(
         color: AppColores.error.withValues(alpha: 0.12),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.storage_rounded, color: AppColores.error),
-            const SizedBox(width: AppEspacio.sm),
-            const Expanded(
-              child: Text(
-                'La base de datos de este teléfono no se pudo abrir. '
-                'Los números de esta pantalla pueden salir en cero '
-                'porque tus datos no se pudieron leer. Si el fallo '
-                'sigue tras reintentar, importa tu respaldo desde '
-                'Ajustes.',
-                style: AppTexto.secundario,
-              ),
+            Row(
+              children: [
+                const Icon(Icons.storage_rounded,
+                    color: AppColores.error),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: Text(
+                    'La base de datos de este teléfono no se pudo abrir.',
+                    style: AppTexto.cuerpo
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
             ),
-            TextButton(
-              onPressed: () => _cargar(forceRefresh: true),
-              child: const Text('Reintentar'),
+            const SizedBox(height: AppEspacio.sm),
+            const Text(
+              'Los números de esta pantalla pueden salir en cero '
+              'porque tus datos no se pudieron leer. Si el fallo '
+              'sigue tras reintentar, importa tu respaldo desde '
+              'Ajustes.',
+              style: AppTexto.secundario,
+            ),
+            const SizedBox(height: AppEspacio.sm),
+            Row(
+              children: [
+                BotonPrimario(
+                  texto: 'Reintentar la base',
+                  expandido: false,
+                  onPressed: () => _cargar(forceRefresh: true),
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                TextButton(
+                  onPressed: () => _ir(const AjustesScreen()),
+                  child: const Text('Ir a Respaldo'),
+                ),
+              ],
             ),
           ],
         ),
@@ -3569,60 +3786,6 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
   }
-
-  Widget _bannerSync() {
-    if (_falloSync != null) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-            AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-        child: _tiraAvisoSync(
-          color: AppColores.error,
-          icono: Icons.sync_problem_rounded,
-          // 1.36 H-B1 (136-334): el banner dice el
-          // fallo guardado; el genérico es el respaldo.
-          texto: _falloSync!.isNotEmpty
-              ? _falloSync!
-              : 'La sincronización falló. Revisa tu conexión e inténtalo de nuevo.',
-          onTap: () => _ir(const ColaScreen()),
-          onCerrar: () => setState(() {
-            _falloSync = null;
-            // 1.39 (GD-12): el descarte se recuerda
-            // por el sello del aviso vigente — la
-            // siembra del error persistido no lo
-            // resucita en cada recarga.
-            _falloSyncDescartadoTs =
-                SyncEngine.instance.currentStatus.avisoSyncTs;
-          }),
-        ),
-      );
-    }
-    if (_avisoSync != null) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-            AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-        child: _tiraAvisoSync(
-          color: AppColores.alerta,
-          icono: Icons.warning_amber_rounded,
-          // 1.24 Bloque 5 (auditoría de botones #4): la
-          // tira promete «Toca para sincronizar ahora» —
-          // el toque DISPARA la sincronización de verdad
-          // y luego abre la Cola, donde se ve el progreso
-          // (antes solo navegaba y había que tocar por
-          // segunda vez dentro).
-          texto: '$_avisoSync · Toca para sincronizar ahora',
-          onTap: () {
-            unawaited(SyncEngine.instance.run(forzar: true));
-            _ir(const ColaScreen());
-          },
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  }
-
-
-
-
 
   // Yunque 1.36 (C4-01): la línea larga de frescura del
   // espejo se jubila entera — su único llamador era la
