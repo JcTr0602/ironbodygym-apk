@@ -178,8 +178,16 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
   // Lote 1 Argón: lectura estricta del oficial, igual que la pantalla
   // de venta. Antes caía al campo legado `precio` y la venta rápida
   // precargaba un valor distinto al que muestra el detalle.
+  // F2B-01: la venta rápida lee el MISMO precio visible que la
+  // ficha pinta (precioVisibleSuplemento: oficial → legado →
+  // ninguno). Sin precio visible, _precioOficial vale 0 solo
+  // como centinela y la UI dice «Consultar precio»: nunca se
+  // fabrica un «0.00» vendible.
   double get _precioOficial =>
-      (widget.sup['precio_oficial'] as num?)?.toDouble() ?? 0;
+      precioVisibleSuplemento(widget.sup).precio ?? 0;
+
+  bool get _sinPrecioVisible =>
+      precioVisibleSuplemento(widget.sup).precio == null;
 
   /// v1.4.6: la venta rápida se registra en la moneda del
   /// suplemento (antes 'USD' fijo: un suplemento en CUP habría
@@ -243,7 +251,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     super.initState();
     // B3-Invariante: el precio propone SIEMPRE el oficial, jamás
     // ultimo_precio.
-    _precio.text = _precioOficial.toStringAsFixed(2);
+    _precio.text = _sinPrecioVisible ? '' : fmtMontoEditable(_precioOficial);
     // 1.25 T12: si la venta viene de la fila de un cliente
     // (Buscar), ese cliente nace elegido; cambiarlo sigue
     // siendo posible en el selector de siempre.
@@ -501,7 +509,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
               const SizedBox(height: 12),
               Text(
                 '⚠️ Precio distinto al oficial '
-                '(${_precioOficial.toStringAsFixed(2)} $_monedaSup).',
+                '(${fmtPrecioCasa(_precioOficial)} $_monedaSup).',
                 style: AppTexto.cuerpo
                     .copyWith(color: AppColores.errorTexto(context)),
               ),
@@ -534,7 +542,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Precio oficial: ${_precioOficial.toStringAsFixed(2)} $_monedaSup',
+              'Precio oficial: ${fmtPrecioCasa(_precioOficial)} $_monedaSup',
               style: AppTexto.secundario,
             ),
             const SizedBox(height: AppEspacio.md),
@@ -809,7 +817,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
             Expanded(
               child: Text(
                 'Vas a vender a un precio distinto al oficial '
-                '(${_precioOficial.toStringAsFixed(2)} $_monedaSup). '
+                '(${fmtPrecioCasa(_precioOficial)} $_monedaSup). '
                 'Quedarán registrados ambos precios para auditoría.',
                 style: AppTexto.secundario,
               ),
@@ -1615,13 +1623,13 @@ class _DetalleSuplementoScreenState
                                 CrossAxisAlignment.start,
                             children: [
                               Text(
-                                  'Margen: ${margen.toStringAsFixed(2)} USD '
+                                  'Margen: ${fmtMonto(margen)} USD '
                                   '(${pct.toStringAsFixed(0)}% s/ venta)',
                                   style: AppTexto.cuerpo.copyWith(
                                       fontWeight: FontWeight.bold,
                                       color: colorMargen)),
                               Text(
-                                  'Costo: ${costo.toStringAsFixed(2)} USD',
+                                  'Costo: ${fmtMonto(costo)} USD',
                                   style: AppTexto.secundario),
                             ],
                           ),

@@ -1594,7 +1594,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               return Text.rich(
                 TextSpan(children: [
                   TextSpan(
-                      text: precio.toStringAsFixed(2),
+                      text: fmtMontoEditable(precio),
                       style: AppTexto.secundario.copyWith(
                           color: AppColores.textoNaranja(context),
                           fontWeight: FontWeight.bold)),
@@ -1653,7 +1653,7 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
 String textoPrecioVisibleSuplemento(Map<String, dynamic> s) {
   final v = precioVisibleSuplemento(s);
   if (v.precio == null) return 'Consultar precio';
-  return '${v.precio!.toStringAsFixed(2)} ${v.moneda}';
+  return '${fmtMonto(v.precio)} ${v.moneda}';
 }
 
 /// 1.36 H-B3 (136-768): chip «Foto pendiente de
@@ -1879,7 +1879,7 @@ class _TarjetaSuplemento extends StatelessWidget {
     return Text.rich(
       TextSpan(children: [
         TextSpan(
-          text: _precio.toStringAsFixed(2),
+          text: fmtMontoEditable(_precio),
           style: AppTexto.subtitulo.copyWith(
             fontWeight: FontWeight.bold,
             color: AppColores.textoNaranja(context),

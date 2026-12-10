@@ -41,6 +41,7 @@ import 'componentes.dart';
 import 'aviso_duplicado.dart';
 import 'confirmacion_cobro.dart';
 import 'tarjetas_wa.dart';
+import 'suplementos.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
 import 'venta_suplemento_inscripcion.dart';
@@ -195,8 +196,12 @@ class _VentaSuplementoScreenState
     }
   }
 
+  // F2B-01: mismo precio visible que la ficha (oficial → legado).
   double get _precioOficial =>
-      (widget.suplemento['precio_oficial'] as num?)?.toDouble() ?? 0;
+      precioVisibleSuplemento(widget.suplemento).precio ?? 0;
+
+  bool get _sinPrecioVisible =>
+      precioVisibleSuplemento(widget.suplemento).precio == null;
 
   /// v1.4.6: moneda en la que está expresado el precio oficial
   /// del suplemento (fallback 'CUP').
@@ -332,7 +337,7 @@ class _VentaSuplementoScreenState
     _moneda = _monedaSuplemento;
     // v1.3.4 (B3-Invariante): el campo se inicializa SIEMPRE y ÚNICAMENTE
     // con precio_oficial. Jamás se lee ultimo_precio para pre-llenar.
-    _precio.text = _precioOficial.toStringAsFixed(2);
+    _precio.text = _sinPrecioVisible ? '' : fmtMontoEditable(_precioOficial);
     // 1.30 (Oleada 10, FICHA-01): desde la ficha, el
     // comprador ya viene elegido (_tipoComprador nace
     // en 'cliente').
@@ -1129,7 +1134,7 @@ class _VentaSuplementoScreenState
               // Lote 1 Argón: sin conversión, el oficial se muestra en
               // SU moneda (antes se mostraba el crudo etiquetado con
               // la moneda de la venta).
-              'Precio oficial: ${(_oficialEnMoneda ?? _precioOficial).toStringAsFixed(2)} ${_oficialEnMoneda != null ? _moneda : _monedaSuplemento}',
+              'Precio oficial: ${fmtMonto(_oficialEnMoneda ?? _precioOficial)} ${_oficialEnMoneda != null ? _moneda : _monedaSuplemento}',
               style: AppTexto.secundario,
             ),
           ),
@@ -1444,7 +1449,7 @@ class _VentaSuplementoScreenState
                 // crudo se etiqueta con la moneda DEL SUPLEMENTO
                 // (la suya), no con la de la venta.
                 'Vas a vender a un precio distinto al oficial '
-                '(${_oficialEnMoneda != null ? '${_oficialEnMoneda!.toStringAsFixed(2)} $_moneda' : '${_precioOficial.toStringAsFixed(2)} $_monedaSuplemento'}). '
+                '(${_oficialEnMoneda != null ? '${fmtMonto(_oficialEnMoneda)} $_moneda' : '${fmtMonto(_precioOficial)} $_monedaSuplemento'}). '
                 'Quedarán registrados ambos precios para auditoría.',
                 style: AppTexto.secundario,
               ),

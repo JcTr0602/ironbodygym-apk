@@ -154,15 +154,8 @@ class _ServiciosPreciosScreenState
   /// entero; si no, hasta dos decimales recortando ceros —
   /// la base conserva el valor exacto (antes toStringAsFixed(0)
   /// abría precios con decimales como «Cambios sin guardar»).
-  String _textoMonto(double v) {
-    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
-    var t = v.toStringAsFixed(2);
-    while (t.endsWith('0')) {
-      t = t.substring(0, t.length - 1);
-    }
-    if (t.endsWith('.')) t = t.substring(0, t.length - 1);
-    return t;
-  }
+  // F2B-01: un solo formateador de dinero (fmtMonto de la casa).
+  String _textoMonto(double v) => fmtMonto(v);
 
   /// P-GES-88 (A-01): el refresco manual es la ÚNICA vía que
   /// recarga todo; con cambios sin guardar en cualquier grupo
