@@ -632,12 +632,15 @@ class _ListasScreenState extends State<ListasScreen>
   /// deshabilitado en vez de responder solo con un snack.
   Widget _filaVistas() {
     if (_vistas.isEmpty) {
+      // F2G-16 (122-03): «Guardar vista» con la MISMA forma y
+      // el MISMO padding haya vistas o no (ActionChip en ambos).
       return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 16, 0),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         child: Align(
           alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            icon: const Icon(Icons.bookmark_add_rounded, size: 18),
+          child: ActionChip(
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            avatar: const Icon(Icons.bookmark_add_rounded, size: 18),
             label: const Text('Guardar vista'),
             onPressed: _guardarVistaActual,
           ),
@@ -659,7 +662,9 @@ class _ListasScreenState extends State<ListasScreen>
                 label: Tooltip(
                   message: '${v.nombre} · ${v.alcance}',
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
+                    // F2G-16 (122-04): el alcance se lee en el
+                    // propio chip, no solo en un tooltip.
+                    constraints: const BoxConstraints(maxWidth: 320),
                     child: Text('${v.nombre} · ${v.alcance}',
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
@@ -1345,18 +1350,25 @@ class _ListasScreenState extends State<ListasScreen>
                         }),
                   ),
                 ),
-                if (_busqueda.isNotEmpty)
-                  IconButton(
-                    icon: const Icon(Icons.clear_rounded),
-                    tooltip: 'Limpiar búsqueda',
-                    onPressed: () {
-                      _busquedaCtrl.clear();
-                      setState(() {
-                        _busqueda = '';
-                        _recalcularVisibles();
-                      });
-                    },
-                  ),
+                // F2G-16 (122-20): el hueco del botón se reserva
+                // SIEMPRE — el campo no se estrecha bajo el dedo
+                // al teclear el primer carácter.
+                SizedBox(
+                  width: 48,
+                  child: _busqueda.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded),
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            _busquedaCtrl.clear();
+                            setState(() {
+                              _busqueda = '';
+                              _recalcularVisibles();
+                            });
+                          },
+                        )
+                      : null,
+                ),
                 PopupMenuButton<String>(
                   popUpAnimationStyle: estiloAparicionMenuDe(context),
                   tooltip: 'Ordenar la lista',
@@ -1497,7 +1509,7 @@ class _ListasScreenState extends State<ListasScreen>
                     _lista(_visAlDia,
                         pestana: 4, // v1.2.1
                         Icons.check_circle_rounded, 'Nadie al día',
-                        'Todos los activos están vencidos.',
+                        'Ningún cliente de esta lista está al día.',
                         avisadosPre: _avisAlDia),
                     _visAlDia.isEmpty),
               ],
@@ -1826,9 +1838,16 @@ class _ListasScreenState extends State<ListasScreen>
             desplaza +
             rows.length +
             (hayCola ? cola.length + 1 : 0),
-        separatorBuilder: (_, __) => Divider(
+        separatorBuilder: (_, i) => Divider(
             height: 1,
-            indent: 84,
+            // F2G-16 (122-10): la sangría de fila de cliente no
+            // se aplica cuando lo siguiente es una cabecera de
+            // texto completo (cola o aviso de datos viejos).
+            indent: (hayCola &&
+                    i + 1 ==
+                        (_falloCarga ? 1 : 0) + desplaza + rows.length)
+                ? 0
+                : 84,
             color: AppColores.borde(context)),
         itemBuilder: (ctx, i) {
           // 1.36 H-C1 (136-585): con filas en memoria, una
@@ -1964,7 +1983,10 @@ class _ListasScreenState extends State<ListasScreen>
             // 1.36 (136-244): en las pestañas de atrasados
             // toda fila reserva el alto de la barra, la
             // lleve o no (alto único por pestaña).
-            reservarBarra: esColaCobro,
+            // F2G-16 (122-11): en la cola sin fecha la
+            // antigüedad es null por definición: no se reserva
+            // el alto de una barra que nunca se pinta.
+            reservarBarra: esColaCobro && !enCola,
             // 1.25 T46: en las pestañas de atrasados, la
             // barra de antigüedad (los sin fecha no la
             // llevan: sin fecha no hay antigüedad).
@@ -2217,7 +2239,9 @@ class _NumeroAnimadoState extends State<_NumeroAnimado>
     super.initState();
     _ctrl = AnimationController(
         vsync: this, duration: AppMovimiento.larga);
-    _anim = Tween<double>(begin: 0, end: widget.valor)
+    // F2G-16 (123-05): el conteo NO arranca de 0 — durante la
+    // animación se leerían cifras que no son el dato.
+    _anim = Tween<double>(begin: widget.valor, end: widget.valor)
         .animate(CurvedAnimation(
             parent: _ctrl, curve: AppMovimiento.curvaSuave));
     _ctrl.forward();
@@ -2310,7 +2334,14 @@ class _FilaSalidaCobroState extends State<_FilaSalidaCobro>
       // salida se completa tras ESTE frame, sin esperar los
       // 520 ms del sello.
       if (MediaQuery.of(context).disableAnimations) {
-        _completar();
+        // F2G-16 (123-07): con movimiento reducido el sello se
+        // muestra FIJO un instante antes de completar — la fila
+        // no sale sin su confirmación «Cobrado».
+        setState(() => _sello = true);
+        _temporizadorSalida =
+            Timer(const Duration(milliseconds: 520), () {
+          if (mounted) _completar();
+        });
         return;
       }
       setState(() => _sello = true);
@@ -2396,7 +2427,9 @@ class _DialogoNombreVistaState extends State<_DialogoNombreVista> {
       setState(() => _error = 'Ponle un nombre a la vista');
       return;
     }
-    Navigator.pop(context, _ctrl.text);
+    // F2G-16 (123-09): se devuelve el texto RECORTADO que se
+    // validó, no el tecleo crudo.
+    Navigator.pop(context, _ctrl.text.trim());
   }
 
   @override
