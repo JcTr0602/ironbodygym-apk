@@ -579,12 +579,16 @@ class AdelantosService {
       {String? entrenadorId, String? mesNomina}) async {
     var ent = entrenadorId;
     var mes = mesNomina;
+    String? _otraIdentidadF1D;
     if (ent == null || mes == null) {
       for (final a in await _db.allMirror('adelantos')) {
         // (M2-A A4) id tolerante: una fila con el id como texto
         // reventaba el cast duro con un TypeError crudo.
         if (SyncEngine.enteroTolerante(a['id']) == adelantoId) {
           ent ??= '${a['entrenador'] ?? a['entrenador_telegram_id'] ?? ''}';
+          // F1D-10: guardar TAMBIEN la otra identidad de la fila.
+          final otra = '${a['entrenador_telegram_id'] ?? ''}';
+          if (otra.isNotEmpty && otra != ent) _otraIdentidadF1D = otra;
           final m = '${a['mes_nomina'] ?? ''}';
           if (mes == null && m.length == 7) mes = m;
           break;
@@ -594,7 +598,9 @@ class AdelantosService {
     if (ent != null &&
         ent.isNotEmpty &&
         mes != null &&
-        await nominaLiquidada(mes, ent)) {
+        (await nominaLiquidada(mes, ent) ||
+            (_otraIdentidadF1D != null &&
+                await nominaLiquidada(mes, _otraIdentidadF1D!)))) {
       throw StateError(
           'La nómina de $mes ya está liquidada: no se puede anular '
           'este adelanto.');
@@ -616,6 +622,7 @@ class AdelantosService {
       String? mesNomina}) async {
     var ent = entrenadorId;
     var mes = mesNomina;
+    String? _otraIdentidadF1D;
     // (M2-A A4) La fila del espejo se busca SIEMPRE (no solo si
     // faltan entrenador/mes): hace falta su método para la
     // guarda G2 de abajo. Id tolerante como en [anular].
@@ -624,6 +631,8 @@ class AdelantosService {
       if (SyncEngine.enteroTolerante(a['id']) == adelantoId) {
         metodoFila = '${a['metodo'] ?? 'efectivo'}';
         ent ??= '${a['entrenador'] ?? a['entrenador_telegram_id'] ?? ''}';
+        final otra = '${a['entrenador_telegram_id'] ?? ''}';
+        if (otra.isNotEmpty && otra != ent) _otraIdentidadF1D = otra;
         final m = '${a['mes_nomina'] ?? ''}';
         if (mes == null && m.length == 7) mes = m;
         break;
@@ -632,7 +641,9 @@ class AdelantosService {
     if (ent != null &&
         ent.isNotEmpty &&
         mes != null &&
-        await nominaLiquidada(mes, ent)) {
+        (await nominaLiquidada(mes, ent) ||
+            (_otraIdentidadF1D != null &&
+                await nominaLiquidada(mes, _otraIdentidadF1D!)))) {
       throw StateError(
           'La nómina de $mes ya está liquidada: no se puede '
           'corregir el origen de este adelanto.');
