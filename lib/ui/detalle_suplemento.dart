@@ -1064,7 +1064,24 @@ void _verFotoGrande(BuildContext context, File f,
   );
 }
 
-class DetalleSuplementoScreen extends StatelessWidget {
+/// P-GES-53: snapshot NORMALIZADO de la ficha de un
+/// suplemento — copia propia con los tipos saneados (stock y
+/// precios como números tolerantes, nombre como texto): la
+/// ficha pinta desde esta foto y no desde la fila cruda del
+/// espejo, que puede traer textos donde van números. PURO.
+Map<String, dynamic> snapshotSuplemento(Map<String, dynamic> crudo) {
+  final s = Map<String, dynamic>.from(crudo);
+  s['nombre'] = '${crudo['nombre'] ?? 'Sin nombre'}';
+  for (final k in const ['stock', 'precio', 'precio_cup', 'costo']) {
+    final v = crudo[k];
+    if (v is String) {
+      s[k] = num.tryParse(v.replaceAll(',', '.')) ?? v;
+    }
+  }
+  return s;
+}
+
+class DetalleSuplementoScreen extends StatefulWidget {
   final Map<String, dynamic> suplemento;
   final String categoriaNombre;
   final double? tasaUsd;
@@ -1075,6 +1092,43 @@ class DetalleSuplementoScreen extends StatelessWidget {
     required this.categoriaNombre,
     this.tasaUsd,
   });
+
+  @override
+  State<DetalleSuplementoScreen> createState() =>
+      _DetalleSuplementoScreenState();
+}
+
+class _DetalleSuplementoScreenState
+    extends State<DetalleSuplementoScreen> {
+  /// P-GES-53: la ficha es StatefulWidget con su snapshot
+  /// normalizado: si el widget se recicla para OTRO producto
+  /// (o la fila cambia bajo la ficha), la foto se rehace en
+  /// didUpdateWidget en vez de seguir pintando el producto
+  /// anterior.
+  late Map<String, dynamic> _snapshot;
+
+  Map<String, dynamic> get suplemento => _snapshot;
+  String get categoriaNombre => widget.categoriaNombre;
+  double? get tasaUsd => widget.tasaUsd;
+
+  @override
+  void initState() {
+    super.initState();
+    _snapshot = snapshotSuplemento(widget.suplemento);
+  }
+
+  @override
+  void didUpdateWidget(covariant DetalleSuplementoScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.suplemento['id'] != widget.suplemento['id'] ||
+        oldWidget.suplemento['stock'] != widget.suplemento['stock'] ||
+        oldWidget.suplemento['foto_local'] !=
+            widget.suplemento['foto_local'] ||
+        oldWidget.suplemento['foto_storage'] !=
+            widget.suplemento['foto_storage']) {
+      _snapshot = snapshotSuplemento(widget.suplemento);
+    }
+  }
 
   Future<void> _vender(BuildContext context) async {
     // 1.39 (G4-03): la venta completa tampoco abre para un

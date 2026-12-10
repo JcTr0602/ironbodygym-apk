@@ -1218,10 +1218,17 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               child: AnimatedSwitcher(
                 duration: AppMovimiento.corta,
                 child: Text(
-                    _promoActiva
-                        ? 'Promo activa · 1 mes gratis por compra'
-                        : 'Promo inactiva',
-                    key: ValueKey(_promoActiva),
+                    // P-GES-53: sin cargar, la tarjeta no
+                    // afirma estado; activa, el texto incluye
+                    // la excepción del fiado (una venta fiada
+                    // nunca regala el mes de promo).
+                    !_promoCargada
+                        ? 'Promo · cargando…'
+                        : _promoActiva
+                            ? 'Promo activa · 1 mes gratis por compra '
+                                '(no aplica a ventas fiadas)'
+                            : 'Promo inactiva',
+                    key: ValueKey((_promoCargada, _promoActiva)),
                     style: AppTexto.secundario),
               ),
             ),
@@ -1234,7 +1241,10 @@ class _SuplementosScreenState extends State<SuplementosScreen> {
               // interruptor se veía como una pastilla
               // sólida sin botón (campo de Jc, 2026-12-03).
               // v1.2.1: solo el dueño la activa/desactiva.
-              onChanged: _esDueno ? _togglePromo : null,
+              // P-GES-53: y solo con la promo CARGADA — antes
+              // el interruptor era operable sobre el valor por
+              // defecto mientras la foto real aún bajaba.
+              onChanged: _esDueno && _promoCargada ? _togglePromo : null,
             ),
             IconButton(
               icon: const Icon(Icons.expand_less_rounded, size: 20),
@@ -2479,6 +2489,10 @@ class _EditarSuplementoScreenState
   ];
   bool _activo = true;
   bool _guardando = false;
+  // P-GES-53: errores en línea de los campos obligatorios
+  // del editor (nombre y precio oficial).
+  String? _errorNombre;
+  String? _errorPrecio;
   // v1.4.6: moneda del precio oficial ('CUP'|'USD'). _monedaIni
   // conserva la que traía el suplemento al abrir, para avisar si
   // el dueño la cambia al editar.
@@ -2723,17 +2737,28 @@ class _EditarSuplementoScreenState
     // (stockParse): el blando con «?? 0» traducía en
     // silencio un texto no numérico a stock 0.
     if (nombre.isEmpty || precio == null || !precio.isFinite || precio <= 0) {
-      await DialogoApp.confirmar(context,
-          titulo: 'Revisa los datos',
-          mensaje:
-              'El nombre y un precio oficial mayor que 0 son obligatorios.',
-          aceptar: 'Entendido',
-          cancelar: '');
-      // 1.36 H-B3 (136-771): el aviso lleva al campo.
+      // P-GES-53: el error queda ESCRITO junto a cada campo
+      // (ErrorInline) y el foco va al primero culpable; ya no
+      // depende de un diálogo que se cierra.
       if (mounted) {
+        setState(() {
+          _errorNombre =
+              nombre.isEmpty ? 'El nombre es obligatorio.' : null;
+          _errorPrecio = (precio == null ||
+                  !precio.isFinite ||
+                  precio <= 0)
+              ? 'Escribe un precio oficial mayor que 0.'
+              : null;
+        });
         (nombre.isEmpty ? _focoNombre : _focoPrecio).requestFocus();
       }
       return;
+    }
+    if (_errorNombre != null || _errorPrecio != null) {
+      setState(() {
+        _errorNombre = null;
+        _errorPrecio = null;
+      });
     }
     // Autoauditoría 1.22 #2 (D2-07): el stock tecleado viajaba
     // sin validar signo: «-5» se guardaba como stock -5 (y un
@@ -3138,6 +3163,14 @@ class _EditarSuplementoScreenState
                     focusNode: _focoNombre,
                     etiqueta: 'Nombre',
                     hint: 'Ej. Creatina Monohidrato 500g'),
+                // P-GES-53: la validación de los campos
+                // obligatorios vive JUNTO al campo
+                // (ErrorInline), no solo en un diálogo que se
+                // cierra y se olvida.
+                if (_errorNombre != null) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  ErrorInline(_errorNombre!),
+                ],
                 const SizedBox(height: AppEspacio.md),
                 CampoTexto(
                     controller: _desc,
@@ -3287,6 +3320,10 @@ class _EditarSuplementoScreenState
                     ),
                   ],
                 ),
+                if (_errorPrecio != null) ...[
+                  const SizedBox(height: AppEspacio.xs),
+                  ErrorInline(_errorPrecio!),
+                ],
                 // v1.3.7 (Fase B §6.2): costo (solo dueño, sensible).
                 if (AuthService().isOwner) ...[
                   const SizedBox(height: AppEspacio.sm),
