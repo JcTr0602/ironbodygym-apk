@@ -620,6 +620,21 @@ class _PendienteScreenState extends State<PendienteScreen> {
     return t;
   }
 
+  /// DIN-A-05 (1.48): recalcula el ajuste neto CUP contra
+  /// el bruto que queda en pantalla. TODO optimista que
+  /// descuente del total autoritativo debe llamarla tras
+  /// reconstruir la lista: sin ella, la línea explicativa
+  /// «Ajuste neto…» de la cabecera quedaba descuadrada
+  /// hasta el próximo _cargar() (DIN-2-05: lo hacían el
+  /// cobro parcial, «Cobrar todo» y «Liquidar con
+  /// arrastre»; _confirmarPorIds era el único que la
+  /// recalculaba, corrección 1.36 H-A2).
+  void _recalcularAjusteNetoCup() {
+    if (_totalAutoritativoCup == null) return;
+    final ajuste = _totalDueno - _totalAutoritativoCup!;
+    _ajusteNetoCup = ajuste.abs() > 0.01 ? ajuste : 0;
+  }
+
   /// 1.39 (Argón M3B-02): el total USD de la cabecera en
   /// NETO por entrenador (listado + arrastre USD −
   /// cubierto del libro USD), desde los mapas vigentes.
@@ -806,8 +821,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup = (_totalAutoritativoCup! - totalCup)
             .clamp(0.0, double.infinity);
-        final ajuste = _totalDueno - _totalAutoritativoCup!;
-        _ajusteNetoCup = ajuste.abs() > 0.01 ? ajuste : 0;
+        // DIN-A-05 (1.48): vía única del recálculo (antes
+        // esta fórmula vivía solo aquí, en línea).
+        _recalcularAjusteNetoCup();
       }
       _confirmando = true;
     });
@@ -1015,6 +1031,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup =
             (_totalAutoritativoCup! - monto).clamp(0.0, double.infinity);
+        // DIN-A-05 (1.48): el ajuste neto se recalcula
+        // también aquí (DIN-2-05). Revisión de mapas en
+        // el mismo pase: contribución/exceso describen el
+        // libro C1 y los adelantos la gaveta — una
+        // liquidación no altera ninguno de los dos (y la
+        // guarda H11/DIN-A-03 garantiza adelantos en 0 al
+        // llegar aquí), así que los mapas de la carga
+        // siguen siendo la foto correcta de esas patas.
+        _recalcularAjusteNetoCup();
       }
     });
     unawaited(SyncEngine.instance.push());
@@ -1129,6 +1154,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup =
             (_totalAutoritativoCup! - esperado).clamp(0.0, double.infinity);
+        // DIN-A-05 (1.48): ajuste neto recalculado, como
+        // en _confirmarPorIds (DIN-2-05). Mapas: la guarda
+        // H11 de esta vía ya exigió adelantos y resto C1
+        // en cero, y la liquidación no toca el libro ni la
+        // gaveta — contribución/exceso/adelantos de la
+        // carga siguen vigentes.
+        _recalcularAjusteNetoCup();
       }
     });
     unawaited(SyncEngine.instance.push());
@@ -1206,6 +1238,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
           nombresPrevios: _nombresActuales);
       _totalUsd = _totalUsdNeto();
+      // DIN-A-05 (1.48): con liquidación CUP el total
+      // autoritativo bajó arriba y el ajuste neto se
+      // recalcula contra la lista reconstruida (DIN-2-05);
+      // con liquidación USD es un no-op inocuo. Mapas: la
+      // hoja liquida sobre pendienteArqueo, que ya netea
+      // adelantos y libro C1 dentro de su esperado — los
+      // mapas de la carga describen esas patas tal cual
+      // quedan tras retirar los pagos cubiertos.
+      _recalcularAjusteNetoCup();
     });
     mostrarAvisoLiquidacionConDeshacer(
       messenger,
