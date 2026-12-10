@@ -11,6 +11,7 @@
 library;
 
 import 'invitados.dart';
+import 'tiempo.dart';
 
 /// Parsea la respuesta de la RPC. Ante cualquier forma inesperada
 /// devuelve inactivo (fail-closed: sin fila, nunca un dato raro).
@@ -56,22 +57,13 @@ String? textoPlusResidual({
         '${instante.month.toString().padLeft(2, '0')}-'
         '${instante.day.toString().padLeft(2, '0')}';
   }
-  DateTime? fecha;
-  DateTime? hoy;
-  try {
-    fecha = DateTime.utc(
-      int.parse(h.substring(0, 4)),
-      int.parse(h.substring(5, 7)),
-      int.parse(h.substring(8, 10)),
-    );
-    hoy = DateTime.utc(
-      int.parse(hoyIso.substring(0, 4)),
-      int.parse(hoyIso.substring(5, 7)),
-      int.parse(hoyIso.substring(8, 10)),
-    );
-  } catch (_) {
-    return null;
-  }
+  // F1F-20: la fecha pasa por la puerta estricta de la
+  // casa — DateTime.utc(2026,2,31) normalizaba a 3 de
+  // marzo para el conteo mientras el texto pintaba
+  // «31/02/2026»: una fecha imposible ahora no pinta fila.
+  final fecha = fechaIsoEstricta(h);
+  final hoy = fechaIsoEstricta(hoyIso);
+  if (fecha == null || hoy == null) return null;
   final dias = fecha.difference(hoy).inDays;
   if (dias < 0) return null;
   final fechaFmt =

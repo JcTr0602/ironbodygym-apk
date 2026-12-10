@@ -2,7 +2,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gestion/avisos_automaticos.dart';
 import 'package:gestion/localdb.dart';
+import 'package:gestion/plantilla_mensaje.dart';
 import 'package:gestion/plus_reportes.dart';
+import 'package:gestion/plus_residual.dart';
 
 void main() {
   group('F1F-14 triestado del registro de envíos', () {
@@ -47,6 +49,41 @@ void main() {
           encolarDecisionPlus(LocalDb.instance,
               reporte: reporte(1000), confirmar: false, opUuid: 'x2'),
           throwsArgumentError);
+    });
+  });
+
+  group('F1F-20 frescura y fechas del Plus', () {
+    test('avisoFrescura avisa desde las 2 h exactas', () {
+      // `ahora` es hora de PARED de La Habana; el sello es
+      // un instante UTC (12:30 Habana = 17:30 UTC).
+      final ahora = DateTime(2026, 12, 10, 12, 30);
+      final instanteAhora = DateTime.utc(2026, 12, 10, 17, 30);
+      final sello =
+          instanteAhora.subtract(const Duration(hours: 2, minutes: 15));
+      expect(
+          avisoFrescura(
+              ultimoPullIso: sello.toIso8601String(),
+              opsPendientes: 0,
+              ahora: ahora),
+          isNotNull);
+      final fresco =
+          instanteAhora.subtract(const Duration(hours: 1, minutes: 59));
+      expect(
+          avisoFrescura(
+              ultimoPullIso: fresco.toIso8601String(),
+              opsPendientes: 0,
+              ahora: ahora),
+          isNull);
+    });
+    test('textoPlusResidual rechaza una fecha imposible', () {
+      expect(
+          textoPlusResidual(
+              activo: true, hasta: '2026-02-31', hoyIso: '2026-02-01'),
+          isNull);
+      expect(
+          textoPlusResidual(
+              activo: true, hasta: '2026-03-03', hoyIso: '2026-02-01'),
+          contains('03/03/2026'));
     });
   });
 }

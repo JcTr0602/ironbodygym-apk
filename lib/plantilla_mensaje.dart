@@ -113,9 +113,12 @@ String? avisoFrescura({
   // con aHabana(ts.toUtc()) — un sello sin offset se
   // parseaba como hora local del dispositivo y, fuera de
   // La Habana, la resta salía desplazada.
-  final horas = ahora.difference(aHabana(ts.toUtc())).inHours;
-  if (horas > 2) {
-    return '⚠️ Última sync hace $horas h. '
+  // F1F-20: el umbral son las 2 h EXACTAS sobre la
+  // duración, no las horas enteras truncadas (entre
+  // 2 h 00 y 2 h 59 el aviso no salía).
+  final dif = ahora.difference(aHabana(ts.toUtc()));
+  if (dif >= const Duration(hours: 2)) {
+    return '⚠️ Última sync hace ${dif.inHours} h. '
         'Confirma si el cliente ya pagó en el turno antes de enviar';
   }
   return null;
