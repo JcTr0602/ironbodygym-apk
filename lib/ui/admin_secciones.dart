@@ -98,17 +98,18 @@ Widget filaAdmin(BuildContext context, IconData? icono, String etiqueta,
           ),
         ),
         const SizedBox(width: AppEspacio.sm),
-        // SL-9 (G09-8): el VALOR también cede — dentro de su
-        // Flexible, con ellipsis y alineado a la derecha: un
-        // valor largo desbordaba la fila a 360 dp porque solo
-        // cedía la etiqueta.
+        // F2D-26 (081-01/081-02): el VALOR no se recorta —
+        // importes y diagnósticos se leen enteros (envuelve
+        // si hace falta); la etiqueta sigue cediendo. Y la
+        // fila en negrita (el Neto) usa la cifra de fila de
+        // la casa, no solo más peso al mismo tamaño.
         Flexible(
           child: Text(valor,
-              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.right,
-              style: TextStyle(
-                  fontWeight:
-                      negrita ? FontWeight.bold : FontWeight.w600)),
+              style: negrita
+                  ? AppTexto.cifraFila
+                      .copyWith(fontWeight: FontWeight.bold)
+                  : const TextStyle(fontWeight: FontWeight.w600)),
         ),
       ],
     ),
@@ -208,7 +209,9 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
   Future<void> _confirmarYActualizar(
       {int? trainerId, required String nombre}) async {
     if (_operandoCobros) return;
-    _operandoCobros = true;
+    // F2D-26 (081-09): operar se VE — el candado repinta al
+    // abrir y al cerrar, como en Gastos.
+    setState(() => _operandoCobros = true);
     try {
       await widget.onConfirmarEntrega(
           trainerId: trainerId, nombre: nombre);
@@ -216,6 +219,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -224,7 +228,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       required String nombre,
       required double pendiente}) async {
     if (_operandoCobros) return;
-    _operandoCobros = true;
+    setState(() => _operandoCobros = true);
     try {
       await widget.onRegistrarRecogida(
           trainerId: trainerId, nombre: nombre, pendiente: pendiente);
@@ -232,6 +236,7 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
       unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -243,13 +248,14 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
   // veía en «Caja de hoy» hasta salir y volver a entrar.
   Future<void> _registrarGeneralYActualizar() async {
     if (_operandoCobros) return;
-    _operandoCobros = true;
+    setState(() => _operandoCobros = true);
     try {
       await widget.onRegistrarRecogidaGeneral!();
       if (mounted) setState(() {});
       unawaited(_cargarMovimientos());
     } finally {
       _operandoCobros = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -484,6 +490,25 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                       onPressed: _registrarGeneralYActualizar,
                     ),
                   ),
+                // F2D-26 (081-09): mientras una acción de
+                // cobro corre, la pantalla lo dice.
+                if (_operandoCobros)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppEspacio.sm),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColores.naranja),
+                        ),
+                        SizedBox(width: AppEspacio.sm),
+                        Text('Aplicando…'),
+                      ],
+                    ),
+                  ),
                 for (final t in pend) ...[
                   ListTile(
                     dense: true,
@@ -507,11 +532,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                     children: [
                       Expanded(
                         child: BotonSecundario(
-                          // 1.36 H-B3 (136-823): la etiqueta
-                          // dice el MONTO antes de registrar
-                          // la recogida o la entrega.
-                          texto:
-                              'Recogida ${fmtMonto(t['total'])} CUP',
+                          // F2D-26 (081-08/081-10): el monto
+                          // vive UNA vez (el subtítulo de la
+                          // fila); el botón nombra a la PERSONA
+                          // y se distingue de la puerta general
+                          // «Registrar recogida…».
+                          texto: 'Recogida de ${t['nombre']}',
                           icono: Icons.handshake_rounded,
                           onPressed: () => _registrarYActualizar(
                               trainerId: t['id'] as int?,
@@ -522,9 +548,12 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                       ),
                       const SizedBox(width: AppEspacio.sm),
                       Expanded(
-                        child: BotonPrimario(
-                          texto:
-                              'Confirmar ${fmtMonto(t['total'])} CUP',
+                        // F2D-26 (081-06): un solo
+                        // BotonPrimario por pantalla — el de
+                        // «Confirmar todo»; el de cada
+                        // entrenador baja a secundario.
+                        child: BotonSecundario(
+                          texto: 'Confirmar entrega',
                           icono: Icons.done_rounded,
                           onPressed: () => _confirmarYActualizar(
                               trainerId: t['id'] as int?,
@@ -561,6 +590,14 @@ class _SeccionCobrosScreenState extends State<SeccionCobrosScreen> {
                         x.nombre,
                         'Recogido sin aplicar: '
                             '${fmtMonto(x.monto)} CUP'),
+                  // F2D-26 (081-12): «Recogido sin aplicar»
+                  // con TOTAL propio, como el pendiente.
+                  filaAdmin(
+                      context,
+                      Icons.summarize_rounded,
+                      'Total recogido sin aplicar',
+                      '${fmtMonto(sinAplicar.fold<double>(0, (s, x) => s + x.monto))} CUP',
+                      negrita: true),
                 ],
                 // 1.38 (recogida USD): las filas USD, con su
                 // moneda — nunca sumadas a las CUP.
@@ -764,6 +801,12 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
                         color: t.activo
                             ? null
                             : AppColores.textoSecundario(context))),
+                // F2D-26 (081-16/081-17): el trailing ya no
+                // apila interruptor + editar + eliminar
+                // (~148 dp que ahogaban el importe): quedan
+                // el interruptor y un menú donde eliminar se
+                // LEE como acción con consecuencia, no como
+                // un icono rojo junto al de editar.
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -771,22 +814,37 @@ class _SeccionAjustesScreenState extends State<SeccionAjustesScreen> {
                       value: t.activo,
                       onChanged: (v) => _toggleYActualizar(t, v),
                     ),
-                    IconButton(
-                      // 1.36 H-B3 (136-825): tooltip y
-                      // etiqueta accesible en editar/eliminar.
-                      tooltip: 'Editar tipo',
-                      icon: const Icon(Icons.edit_rounded, size: 20),
-                      onPressed: () => _editarYActualizar(t),
+                    PopupMenuButton<String>(
+                      tooltip: 'Acciones del tipo',
+                      icon: const Icon(Icons.more_vert_rounded),
+                      onSelected: (v) {
+                        if (v == 'editar') _editarYActualizar(t);
+                        if (v == 'eliminar') _eliminarYActualizar(t);
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'editar',
+                          child: Text('Editar tipo'),
+                        ),
+                        if (!widget.esTipoFijo(t.id))
+                          const PopupMenuItem(
+                            value: 'eliminar',
+                            child: Text('Eliminar tipo…'),
+                          ),
+                      ],
                     ),
-                    if (!widget.esTipoFijo(t.id))
-                      IconButton(
-                        tooltip: 'Eliminar tipo',
-                        icon: const Icon(Icons.delete_outline_rounded,
-                            size: 20, color: AppColores.error),
-                        onPressed: () => _eliminarYActualizar(t),
-                      ),
                   ],
                 ),
+              ),
+            // F2D-26 (081-19): sin tipos, la sección lo
+            // dice con el vacío del sistema, como Cobros y
+            // Gastos.
+            if (tipos.isEmpty)
+              const EstadoVacio(
+                icono: Icons.payments_rounded,
+                titulo: 'Sin tipos de pago',
+                subtitulo:
+                    'Agrega el primer tipo para poder cobrarlo.',
               ),
             const SizedBox(height: 4),
             BotonSecundario(
