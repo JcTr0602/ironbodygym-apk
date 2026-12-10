@@ -223,9 +223,21 @@ class ColaPrecargaFotos {
   /// fila la pida, la cola puede volver a descargarla.
   void olvidarAterrizaje(String ruta) => _aterrizadaEn.remove(ruta);
 
+  /// F1E-15: generación de limpieza total. Las descargas
+  /// EN CURSO la capturan al salir; si al volver la
+  /// generación cambió, su resultado se descarta SIN
+  /// efectos: ni aterrizaje, ni castigo, ni caída al
+  /// respaldo (antes, una descarga en vuelo que volvía
+  /// null tras la limpieza encolaba el respaldo `original`
+  /// — una descarga NUEVA nacida después de la limpieza —
+  /// y el castigo de 45 s se repoblaba para la sesión
+  /// siguiente: la limpieza dejaba de ser concluyente).
+  int _generacionLimpieza = 0;
+
   /// 1.39 (G12-05): vacía la cola y sus castigos/ventanas —
   /// lo usa la limpieza total de la caché al cerrar sesión.
   void limpiarTodo() {
+    _generacionLimpieza++;
     _cola.clear();
     _falloEn.clear();
     _aterrizadaEn.clear();
@@ -640,19 +652,20 @@ class FotoCache {
     final legadoNombre = _nombreLegado(storagePath);
     if (legadoNombre != null) {
       final legado = File('${d.path}/$legadoNombre');
-      if (await legado.exists()) {
-        if (await legado.length() > 0) {
-          try {
-            await legado.rename(f.path);
-          } catch (_) {}
-          if (await f.exists()) {
-            _recordar(storagePath, f);
-            await _tocar(f);
-            return f;
-          }
-          _recordar(storagePath, legado);
-          return legado;
+      final largoLegado = await _longitudSegura(legado);
+      if (largoLegado > 0) {
+        try {
+          await legado.rename(f.path);
+        } catch (_) {}
+        if (await f.exists()) {
+          _recordar(storagePath, f);
+          await _tocar(f);
+          return f;
         }
+        _recordar(storagePath, legado);
+        return legado;
+      }
+      if (largoLegado == 0) {
         try {
           await legado.delete();
         } catch (_) {}
@@ -717,6 +730,12 @@ class FotoCache {
     // foto VIEJA y se descarta antes de tocar disco/memoria.
     final generacionSalida = _generacionDe(storagePath);
     _fallo401.remove(storagePath);
+    // F1E-15: el temporal vive fuera del try para poder
+    // borrarlo también cuando writeAsBytes/rename fallan
+    // (antes solo se borraba en la rama de generación
+    // cambiada y el resto quedaba huérfano hasta el
+    // barrido de 24 h, sin contar para el LRU).
+    File? tmp;
     try {
       // F-G6: ambas llamadas (la inicial y el reintento tras
       // 401) van por el cliente persistente de la caché; la
@@ -777,22 +796,39 @@ class FotoCache {
       final f = _archivoCache(d, storagePath);
       // Argón #8-6: escritura atómica (tmp + rename) o un corte a
       // mitad dejaba un archivo truncado que enCache devolvía siempre.
-      final tmp = File(
+      tmp = File(
           '${f.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
       await tmp.writeAsBytes(r.bodyBytes, flush: true);
       // G12-02: la foto cambió mientras bajaba — el temporal
       // se tira y NADA aterriza: ni archivo ni índice.
       if (_generacionDe(storagePath) != generacionSalida) {
         try {
-          await tmp.delete();
+          await tmp!.delete();
         } catch (_) {}
         return null;
       }
-      await tmp.rename(f.path);
+      await tmp!.rename(f.path);
+      // F1E-15: la generación se re-comprueba TRAS el
+      // rename — una invalidación durante ese await dejaba
+      // aterrizar y recordar el contenido viejo.
+      if (_generacionDe(storagePath) != generacionSalida) {
+        try {
+          await f.delete();
+        } catch (_) {}
+        return null;
+      }
       _recordar(storagePath, f);
       await _aplicarLRU();
       return f;
     } catch (e) {
+      // F1E-15: el temporal no sobrevive a un fallo de
+      // escritura/rename.
+      final t = tmp;
+      if (t != null) {
+        try {
+          await t.delete();
+        } catch (_) {}
+      }
       // F-G6: un SocketException delata un socket half-open
       // en el pool (cambio de celda, corte de datos): el
       // cliente persistente se descarta UNA vez y la próxima
@@ -835,6 +871,15 @@ class FotoCache {
       final d = await _dir();
       final f = _archivoCache(d, storagePath);
       if (await f.exists()) await f.delete();
+      // F1E-15: el nombre LEGADO también se borra — si
+      // coexistían canónico y legado, la invalidación solo
+      // borraba el canónico y _enCacheDirecto resucitaba la
+      // copia legada en la siguiente solicitud.
+      final legadoNombre = _nombreLegado(storagePath);
+      if (legadoNombre != null) {
+        final legado = File('${d.path}/$legadoNombre');
+        if (await legado.exists()) await legado.delete();
+      }
     } catch (_) {}
   }
 
