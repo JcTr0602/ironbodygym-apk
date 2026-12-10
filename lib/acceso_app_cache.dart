@@ -128,8 +128,12 @@ class AccesoCliente {
       debeCambiarPin: j['debe_cambiar_pin'] == true,
       forzarCambioPin: j['forzar_cambio_pin'] == true,
       bloqueadoManual: j['bloqueado'] == true,
+      // F1D-23: aunque la clave nueva venga, re-juzgar la
+      // caducidad: bloqueado_hasta vencido = ya no vigente.
       bloqueoManualVigente: j['bloqueo_manual_vigente'] != null
-          ? j['bloqueo_manual_vigente'] == true
+          ? (j['bloqueo_manual_vigente'] == true &&
+              (hastaBloqueo == null ||
+                  hastaBloqueo.toUtc().isAfter(ahoraUtcReal())))
           : (j['bloqueado'] == true &&
               (hastaBloqueo == null ||
                   // 1.24 Bloque 2 (auditoría de reloj, hallazgo 2):
@@ -366,6 +370,9 @@ class AccesoAppCache {
   /// frío). Nunca lanza: sin meta o con meta sucia, el caché
   /// queda como estaba.
   Future<void> _restaurarPersistido() async {
+    // F1D-22: generacion al inicio; si limpiar()/mutacion gano
+    // durante la lectura, la foto restaurada se descarta.
+    final genInicioF1D = _genDatos;
     // Corrección A3-X1: si un limpiar() está borrando la
     // foto persistida, se espera a que el borrado aterrice
     // antes de leer: sin esto, una restauración de la
@@ -392,6 +399,7 @@ class AccesoAppCache {
           if (a != null) mapa[a.clienteId] = a;
         } catch (_) {}
       }
+      if (genInicioF1D != _genDatos) return;
       _porCliente = mapa;
       final v = j['verificado_en'];
       _verificadoEn = v is String ? DateTime.tryParse(v) : null;

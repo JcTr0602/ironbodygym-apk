@@ -150,6 +150,10 @@ List<MesLibroAdelantos> libroAdelantos({
 /// ids al confirmar una entrega (idsPendientesEntrega): ambas
 /// deben decidir con el origen EFECTIVO, no con el del espejo
 /// (Argón Dinero #5; Panel final 1.21, Terra por Zen).
+/// F1D-17: flag tolerante unico (1/true/'1' = si).
+bool flagToleranteF1D(Object? v) =>
+    v == 1 || v == true || v == '1' || v == 'true';
+
 ({Map<int, Map<String, dynamic>> correcciones, Set<int> anuladosEnCola})
     overlayAdelantosEnCola(List<Map<String, dynamic>> opsPendientes) {
   final correcciones = <int, Map<String, dynamic>>{};
@@ -163,7 +167,7 @@ List<MesLibroAdelantos> libroAdelantos({
     try {
       final p = jsonDecode(op['payload'] as String)
           as Map<String, dynamic>;
-      final id = (p['adelanto_id'] as num?)?.toInt();
+      final id = SyncEngine.enteroTolerante(p['adelanto_id']);
       if (id == null) continue;
       if (tipo == 'corregir_origen_adelanto') {
         correcciones[id] = p;
@@ -203,8 +207,8 @@ List<({int id, double monto})> adelantosEspejoQueDescuentan({
   final overlay = overlayAdelantosEnCola(opsPendientes);
   final out = <({int id, double monto})>[];
   for (final a in espejo) {
-    if ((a['en_pendiente'] as num?)?.toInt() != 1) continue;
-    final id = (a['id'] as num?)?.toInt();
+    if (!flagToleranteF1D(a['en_pendiente'])) continue;
+    final id = SyncEngine.enteroTolerante(a['id']);
     if (id == null) continue;
     if (overlay.anuladosEnCola.contains(id)) continue;
     final corr = overlay.correcciones[id];
@@ -320,12 +324,12 @@ class AdelantosService {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
         if (op['tipo'] == 'anular_adelanto') {
-          final id = (p['adelanto_id'] as num?)?.toInt();
+          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
           if (id != null) anulacionesPendientes.add(id);
         } else if (op['tipo'] == 'corregir_origen_adelanto') {
           // Argón Dinero #5: la fila muestra el origen EFECTIVO
           // y la marca que bloquea una segunda corrección.
-          final id = (p['adelanto_id'] as num?)?.toInt();
+          final id = SyncEngine.enteroTolerante(p['adelanto_id']);
           if (id != null) correccionesPendientes[id] = p;
         } else if (op['tipo'] == 'registrar_adelanto' &&
             '${p['entrenador']}' == entrenadorId &&
@@ -355,7 +359,7 @@ class AdelantosService {
       } catch (_) {}
     }
     for (final f in filas) {
-      final id = (f['id'] as num?)?.toInt();
+      final id = SyncEngine.enteroTolerante(f['id']);
       if (id != null && anulacionesPendientes.contains(id)) {
         f['anulacion_pendiente'] = 1;
       }
@@ -378,14 +382,14 @@ class AdelantosService {
   /// para el entrenador (Argón Dinero #9; espejo del servidor).
   Future<String> _mesEstimadoAdelanto(
       String mesFecha, String entrenadorId) async {
-    if (!await nominaLiquidada(mesFecha, entrenadorId)) {
-      return mesFecha;
+    // F1D-18: rodar en bucle hasta un mes NO liquidado.
+    var mes = mesFecha;
+    var guard = 0;
+    while (await nominaLiquidada(mes, entrenadorId) && guard < 36) {
+      mes = mesSiguiente(mes);
+      guard++;
     }
-    final y = int.tryParse(mesFecha.substring(0, 4)) ?? 0;
-    final m = int.tryParse(mesFecha.substring(5, 7)) ?? 1;
-    final sig = DateTime(y, m + 1);
-    return '${sig.year.toString().padLeft(4, '0')}-'
-        '${sig.month.toString().padLeft(2, '0')}';
+    return mes;
   }
 
   /// ¿El mes ya está liquidado para el entrenador? (espejo o la
@@ -579,12 +583,16 @@ class AdelantosService {
       {String? entrenadorId, String? mesNomina}) async {
     var ent = entrenadorId;
     var mes = mesNomina;
+    String? _otraIdentidadF1D;
     if (ent == null || mes == null) {
       for (final a in await _db.allMirror('adelantos')) {
         // (M2-A A4) id tolerante: una fila con el id como texto
         // reventaba el cast duro con un TypeError crudo.
         if (SyncEngine.enteroTolerante(a['id']) == adelantoId) {
           ent ??= '${a['entrenador'] ?? a['entrenador_telegram_id'] ?? ''}';
+          // F1D-10: guardar TAMBIEN la otra identidad de la fila.
+          final otra = '${a['entrenador_telegram_id'] ?? ''}';
+          if (otra.isNotEmpty && otra != ent) _otraIdentidadF1D = otra;
           final m = '${a['mes_nomina'] ?? ''}';
           if (mes == null && m.length == 7) mes = m;
           break;
@@ -594,7 +602,9 @@ class AdelantosService {
     if (ent != null &&
         ent.isNotEmpty &&
         mes != null &&
-        await nominaLiquidada(mes, ent)) {
+        (await nominaLiquidada(mes, ent) ||
+            (_otraIdentidadF1D != null &&
+                await nominaLiquidada(mes, _otraIdentidadF1D!)))) {
       throw StateError(
           'La nómina de $mes ya está liquidada: no se puede anular '
           'este adelanto.');
@@ -616,6 +626,7 @@ class AdelantosService {
       String? mesNomina}) async {
     var ent = entrenadorId;
     var mes = mesNomina;
+    String? _otraIdentidadF1D;
     // (M2-A A4) La fila del espejo se busca SIEMPRE (no solo si
     // faltan entrenador/mes): hace falta su método para la
     // guarda G2 de abajo. Id tolerante como en [anular].
@@ -624,6 +635,8 @@ class AdelantosService {
       if (SyncEngine.enteroTolerante(a['id']) == adelantoId) {
         metodoFila = '${a['metodo'] ?? 'efectivo'}';
         ent ??= '${a['entrenador'] ?? a['entrenador_telegram_id'] ?? ''}';
+        final otra = '${a['entrenador_telegram_id'] ?? ''}';
+        if (otra.isNotEmpty && otra != ent) _otraIdentidadF1D = otra;
         final m = '${a['mes_nomina'] ?? ''}';
         if (mes == null && m.length == 7) mes = m;
         break;
@@ -632,7 +645,9 @@ class AdelantosService {
     if (ent != null &&
         ent.isNotEmpty &&
         mes != null &&
-        await nominaLiquidada(mes, ent)) {
+        (await nominaLiquidada(mes, ent) ||
+            (_otraIdentidadF1D != null &&
+                await nominaLiquidada(mes, _otraIdentidadF1D!)))) {
       throw StateError(
           'La nómina de $mes ya está liquidada: no se puede '
           'corregir el origen de este adelanto.');
@@ -677,8 +692,20 @@ class AdelantosService {
     double? comisiones,
     double? adelantos,
     double? deudaEntrante,
-  }) =>
-      _queueYEmpujar('liquidar_nomina', {
+  }) async {
+      // F1D-18: validacion en el sumidero, como registrar.
+      if (entrenadorId.trim().isEmpty) {
+        throw StateError('Falta el identificador del entrenador.');
+      }
+      if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) {
+        throw StateError('Mes de nomina no valido: $mes');
+      }
+      for (final v in [tarifaPorCliente, neto, base, bonos, comisiones, adelantos, deudaEntrante]) {
+        if (v != null && (!v.isFinite || v < 0)) {
+          throw StateError('Importe de liquidacion no valido.');
+        }
+      }
+      return _queueYEmpujar('liquidar_nomina', {
         'mes': mes,
         'entrenador': entrenadorId,
         'entrenador_nombre': entrenadorNombre,
@@ -697,6 +724,7 @@ class AdelantosService {
         if (adelantos != null) 'adelantos': adelantos,
         if (deudaEntrante != null) 'deuda_entrante': deudaEntrante,
       });
+  }
 
   /// T22 (1.20): coincidencia de una fila de nómina (espejo u
   /// op) con un entrenador, por id APK o por telegram_id.
@@ -731,7 +759,7 @@ class AdelantosService {
         return s;
       }
     }
-    for (final op in await _db.opsDeTipo('liquidar_nomina')) {
+    for (final op in await _db.opsDeTipo('liquidar_nomina', estados: const ['pendiente','enviada','aplicada','error'])) {
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
@@ -847,7 +875,7 @@ class AdelantosService {
       }
     }
     for (final op
-        in await _db.opsDeTipo('nomina_confirmar_recepcion')) {
+        in await _db.opsDeTipo('nomina_confirmar_recepcion', estados: const ['pendiente','enviada','aplicada','error'])) {
       try {
         final p = jsonDecode(op['payload'] as String)
             as Map<String, dynamic>;
@@ -867,14 +895,21 @@ class AdelantosService {
     required String entrenadorId,
     required String entrenadorNombre,
     int? entrenadorTelegramId,
-  }) =>
-      _queueYEmpujar('nomina_confirmar_recepcion', {
+  }) async {
+      if (entrenadorId.trim().isEmpty) {
+        throw StateError('Falta el identificador del entrenador.');
+      }
+      if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(mes)) {
+        throw StateError('Mes de nomina no valido: $mes');
+      }
+      return _queueYEmpujar('nomina_confirmar_recepcion', {
         'mes': mes,
         'entrenador': entrenadorId,
         'entrenador_nombre': entrenadorNombre,
         if (entrenadorTelegramId != null)
           'entrenador_telegram_id': entrenadorTelegramId,
       });
+  }
 
   /// El mes en curso ('YYYY-MM') en hora de La Habana.
   static String mesActual() {

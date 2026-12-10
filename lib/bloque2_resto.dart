@@ -495,6 +495,9 @@ Future<String> _registrarEntregaEfectivoImpl({
   // que se valida el monto (pendienteDeltaC1) ya lo excluye;
   // marcarlo aquí dejaría la entrega cubriendo un fantasma.
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
+  // F1D-01: los pagos Casa se excluyen de candidatos: el pendiente
+  // contra el que se valida (pendienteDeltaC1) ya los excluye.
+  final casaIdsF1D = await LocalDb.instance.idsCuentasCasa();
   final candidatos = <({String tabla, int id, double monto, String fecha})>[];
   // 1.38: en una recogida USD solo entran ventas de
   // suplementos USD (el servidor rechaza cualquier otro id
@@ -507,7 +510,8 @@ Future<String> _registrarEntregaEfectivoImpl({
     if (id == null ||
         cubiertosLibro.contains('pagos:$id') ||
         liquidados.contains('pagos:$id') ||
-        esPagoAnulado(p, anuladosCola)) {
+        esPagoAnulado(p, anuladosCola) ||
+        esPagoCasa(p, casaIdsF1D)) {
       continue;
     }
     if ((p['metodo'] as String?) == 'efectivo' &&
@@ -1246,7 +1250,11 @@ List<Map<String, dynamic>>? blobTiposTrasCambiosPrecios(
 /// `actualizar_config_gym` para que el cambio baje a los teléfonos de
 /// los entrenadores. Solo el dueño. [cambios] se fusiona con lo
 /// guardado (no se borran claves que no vienen).
-Future<void> guardarConfigGym(Map<String, dynamic> cambios) async {
+Future<void> guardarConfigGym(Map<String, dynamic> cambios) =>
+    // F1D-06: serializar leer-mezclar-escribir con la cadena unica.
+    _enSerieLiquidacion(() => _guardarConfigGymImpl(cambios));
+
+Future<void> _guardarConfigGymImpl(Map<String, dynamic> cambios) async {
   if (!AuthService().isOwner) {
     throw Exception('Solo el dueño puede cambiar la configuración');
   }

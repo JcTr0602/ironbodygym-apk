@@ -63,7 +63,8 @@ double diferenciaDeLiquidacion(Map<String, dynamic> liq) {
   final esp = (liq['monto_esperado'] as num?)?.toDouble() ?? 0;
   final ent = (liq['monto_entregado'] as num?)?.toDouble() ?? 0;
   final arr = (liq['saldo_arrastre'] as num?)?.toDouble() ?? 0;
-  final d = esp - ent - arr;
+  // F1D-19: comparar redondeado a 2 decimales (centimos).
+  final d = ((esp - ent - arr) * 100).roundToDouble() / 100;
   // Auditoría 1.21 B-06: la tolerancia vive DENTRO de la función
   // (antes el doc la prometía y cada llamador debía acordarse):
   // un residuo binario de restar montos «iguales» no es diferencia.
@@ -75,6 +76,15 @@ class DiferenciasCajaService {
   static final DiferenciasCajaService instance =
       DiferenciasCajaService._();
   final LocalDb _db = LocalDb.instance;
+  // F1D-19: cadena que serializa check+queue de abrir/resolver
+  // (equivalente local a la transaccion de conciliacion.marcar).
+  static Future<void> _cadenaDif = Future.value();
+  static Future<T> _enSerieDif<T>(Future<T> Function() f) {
+    final anterior = _cadenaDif;
+    final c = Completer<void>();
+    _cadenaDif = c.future;
+    return anterior.then((_) => f()).whenComplete(c.complete);
+  }
 
   /// Todos los expedientes del espejo: abiertas primero,
   /// después por fecha (la de la liquidación), recientes
@@ -158,9 +168,12 @@ class DiferenciasCajaService {
   /// El expediente de una liquidación, si existe.
   Future<Map<String, dynamic>?> deLiquidacion(
       String liquidacionId) async {
-    final rows = await _db.mirrorPorCampo(
-        'diferencias_caja', 'liquidacion_id', liquidacionId);
-    return rows.isEmpty ? null : rows.first;
+    // F1D-19: con el overlay de todas() (aperturas en cola).
+    final rows = await todas();
+    for (final r in rows) {
+      if ('${r['liquidacion_id'] ?? ''}' == liquidacionId) return r;
+    }
+    return null;
   }
 
   /// Mapa liquidacion_id -> expediente, para pintar el
@@ -217,6 +230,13 @@ class DiferenciasCajaService {
   Future<void> abrir({
     required String liquidacionId,
     String? explicacion,
+  }) =>
+      _enSerieDif(() => _abrirImpl(
+          liquidacionId: liquidacionId, explicacion: explicacion));
+
+  Future<void> _abrirImpl({
+    required String liquidacionId,
+    String? explicacion,
   }) async {
     // Yunque R4-M7-1: anti-duplicado, simétrico al de
     // resolver() — una segunda apertura para la misma
@@ -258,7 +278,22 @@ class DiferenciasCajaService {
     required String expedienteId,
     required String resolucion,
     String? nota,
+  }) =>
+      _enSerieDif(() => _resolverImpl(
+          expedienteId: expedienteId, resolucion: resolucion, nota: nota));
+
+  Future<void> _resolverImpl({
+    required String expedienteId,
+    required String resolucion,
+    String? nota,
   }) async {
+    // F1D-19: clasificacion cerrada y nota obligatoria en 'otro'.
+    if (!kResolucionesDiferencia.contains(resolucion)) {
+      throw ArgumentError('Resolucion no valida: $resolucion');
+    }
+    if (resolucion == 'otro' && (nota == null || nota.trim().isEmpty)) {
+      throw ArgumentError('La resolucion «otro» exige una nota.');
+    }
     // Argón Dinero #14: no encolar una SEGUNDA resolución del
     // mismo expediente mientras la primera sigue en la cola
     // (el servidor la rechazaría por CAS, pero la op quedaría

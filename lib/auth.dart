@@ -91,7 +91,9 @@ Future<bool> sesionPersistidaCaducadaParaFondo() async {
     final mapa = jsonDecode(jsonStr);
     if (mapa is! Map) return false;
     final exp = mapa['expires_at'];
-    if (exp is! num) return false;
+    // F1D-25: expires_at ilegible = fail-closed (tratar como
+    // caducada a efectos de inicializar el isolate de fondo).
+    if (exp is! num) return true;
     // 1.35 (campo 1.34 nº 7, H3): la caducidad se juzga
     // contra la hora EFECTIVA — la mayor entre el reloj
     // del teléfono y la hora del servidor estimada desde
@@ -107,7 +109,11 @@ Future<bool> sesionPersistidaCaducadaParaFondo() async {
     return sesionExpiradaSegun(exp.toInt(), ahoraEpoch,
         margenSeg: 120);
   } catch (_) {
-    return false;
+    // F1D-25: error de lectura con sesion posiblemente presente:
+    // fail-closed (el fondo no inicializa sobre lo ilegible).
+    // Sin sesion, el getString habria devuelto null arriba y
+    // esta funcion ya habria devuelto false.
+    return true;
   }
 }
 
@@ -270,6 +276,8 @@ class AuthService {
   /// costura es este gancho, como ganchoSincronizarAvisos
   /// en recordatorios.dart.
   static Future<void> Function()? alCerrarSesion;
+  // F1D-05: ultimo rechazo definitivo visto al adoptar.
+  bool _adopcionRechazada = false;
 
   /// Acceso a Supabase Storage (v1.0.14: fotos de usuarios).
   SupabaseStorageClient get storage => _c.storage;
@@ -378,6 +386,16 @@ class AuthService {
   /// DELIBERADO del usuario sigue yendo por [signOut] con
   /// su purga, como siempre.
   Future<void> retirarSesionLocal() async {
+    // F1D-11: el vencimiento tambien invoca el gancho de cierre
+    // (cancelar avisos programados), igual que el cierre deliberado.
+    final ganchoSalida = alCerrarSesion;
+    if (ganchoSalida != null) {
+      try { await ganchoSalida(); } catch (_) {}
+    }
+    // F1D-14 (parte): retirar sesion limpia metas de respaldo.
+    try {
+      await LocalDb.instance.setMeta('ultimo_telegram_id_activo', '');
+    } catch (_) {}
     AccesoAppCache.instance.limpiar();
     // 1.39 (Yunque Y-01): el vencimiento también purga las
     // cachés de fotos, con la misma regla del cierre
@@ -425,7 +443,9 @@ class AuthService {
       }
       final res = await _c.auth.recoverSession(jsonStr);
       return res.session != null;
-    } catch (_) {
+    } catch (e) {
+      // F1D-05: un rechazo 400/401/403 al adoptar es definitivo.
+      if (esRechazoDeAuth(e)) _adopcionRechazada = true;
       return false;
     }
   }
@@ -604,10 +624,20 @@ class AuthService {
           // la pasada pegada (el recoverSession subyacente
           // puede completar después y adoptar entonces; la
           // decisión se re-evalúa en el siguiente paso).
+          // F1D-05: registro de presentados tambien en adopcion.
+          final rtPersistidoF1D = persistida.rt;
+          if (rtPersistidoF1D != null &&
+              !presentados.add(rtPersistidoF1D)) {
+            return ResultadoRefresco.transporte;
+          }
+          _adopcionRechazada = false;
           try {
             final rtAntes = ses?.refreshToken;
             final ok =
                 await releerSesionPersistida().timeout(timeout);
+            if (!ok && _adopcionRechazada) {
+              return ResultadoRefresco.rechazada;
+            }
             final rtDespues = session?.refreshToken;
             if (ok &&
                 (rtDespues == persistida.rt ||
@@ -707,13 +737,13 @@ class AuthService {
   static int? telegramIdDesdeMetadatos(
       Map<String, dynamic>? appMetadata,
       Map<String, dynamic>? userMetadata) {
-    for (final meta in [appMetadata, userMetadata]) {
-      final v = meta?['telegram_id'];
-      if (v is int) return v;
-      final n = int.tryParse('$v');
-      if (n != null) return n;
-    }
-    return null;
+    // F1D-13: solo app_metadata (no editable por el usuario).
+    // El fallback a userMetadata se retira: era suplantable via
+    // updateUser. userMetadata se conserva en la firma por
+    // compatibilidad de llamadores/tests.
+    final v = appMetadata?['telegram_id'];
+    if (v is int) return v;
+    return int.tryParse('$v');
   }
 
   Map<String, String> get authHeaders => {
@@ -755,6 +785,11 @@ class AuthService {
       if (tg != null) {
         await LocalDb.instance
             .setMeta('ultimo_telegram_id_activo', '$tg');
+      } else {
+        // F1D-14: sin telegram propio, limpiar el heredado para
+        // que el respaldo nunca mezcle uid y telegram ajenos.
+        await LocalDb.instance
+            .setMeta('ultimo_telegram_id_activo', '');
       }
     } catch (_) {}
   }
@@ -974,6 +1009,19 @@ class AuthService {
             .timeout(const Duration(seconds: 12));
       } catch (e2) {
         AppLog.error('auth', 'signout_local_fallo', d: '$e2');
+        // F1D-24: respaldo manual: borrar la clave persistida
+        // sb-...-auth-token para que la sesion no resucite.
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final ref =
+              Uri.parse(AppConfig.supabaseUrl).host.split('.').first;
+          await prefs.remove('sb-$ref-auth-token');
+          AppLog.error('auth', 'signout_borrado_manual_clave',
+              d: 'clave persistida borrada a mano tras fallo local');
+        } catch (e3) {
+          AppLog.error('auth', 'signout_borrado_manual_fallo',
+              d: '$e3');
+        }
       }
     }
   }

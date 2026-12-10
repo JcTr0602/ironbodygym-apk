@@ -644,7 +644,9 @@ class NominaCalc {
       if (tid != null &&
           nombres.containsKey(tid) &&
           nombres[tid]!.isEmpty) {
-        final nombre = '${u['nombre'] ?? u['username'] ?? ''}';
+        // F1D-21: nombre vacio NO bloquea el fallback al username.
+        var nombre = '${u['nombre'] ?? ''}';
+        if (nombre.isEmpty) nombre = '${u['username'] ?? ''}';
         if (nombre.isNotEmpty) nombres[tid] = nombre;
       }
     }

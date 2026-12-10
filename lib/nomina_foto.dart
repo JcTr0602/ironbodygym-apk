@@ -184,13 +184,13 @@ Future<String> _huellaInsumosFoto() async {
   }
   try {
     final ops = await db.pendingOpsLectura();
-    partes.add('ops:${ops.length}');
+    partes.add('ops:${ops.length}:${ops.map((o) => '${o['op_uuid']}:${o['estado']}:${o['payload']}').join(',')}');
   } catch (_) {
     partes.add('ops:?');
   }
   try {
     final u = await db.getMeta('usuarios_apk');
-    partes.add('usuarios:${u?.length ?? -1}');
+    partes.add('usuarios:${u ?? ''}');
   } catch (_) {
     partes.add('usuarios:?');
   }
@@ -216,6 +216,12 @@ Future<FotoNominaMes> fotoNominaMes(String pref) async {
   final despues = await _huellaInsumosFoto();
   if (antes != despues) {
     foto = await _armarFotoNominaMes(pref);
+    // F1D-20: revalidar tras el segundo ensamblaje; si sigue
+    // cambiando, un tercer ensamblaje es la foto que se sirve.
+    final tercera = await _huellaInsumosFoto();
+    if (tercera != despues) {
+      foto = await _armarFotoNominaMes(pref);
+    }
   }
   return foto;
 }
@@ -283,7 +289,24 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
     final nombrePorTid = NominaCalc.tidsConComisionServicio(
         ventasServ, usuariosApk);
     tidsPorClave = {};
+    // F1D-21: atribuir por telegramId contra la foto de personas
+    // (usuariosApk): el tid de cada persona sale de SU fila, no
+    // del substring de su nombre en las ventas. El nombre solo
+    // queda como etiqueta de la clave de persona.
+    for (final u in usuariosApk) {
+      final tidU = LocalDb.normalizarTelegramId(u['telegram_id']);
+      if (tidU == null || !nombrePorTid.containsKey(tidU)) continue;
+      final clave = NominaCalc.claveEntrenador('${u['username'] ?? ''}') ??
+          NominaCalc.claveEntrenador('${u['nombre'] ?? ''}');
+      if (clave != null) {
+        tidsPorClave.putIfAbsent(clave, () => []).add(tidU);
+      }
+    }
+    // Respaldo: tids con comision sin fila en usuariosApk se
+    // agrupan por su nombre (etiqueta), como antes.
     for (final e in nombrePorTid.entries) {
+      final ya = tidsPorClave.values.any((l) => l.contains(e.key));
+      if (ya) continue;
       final clave = NominaCalc.claveEntrenador(e.value);
       if (clave != null) {
         tidsPorClave.putIfAbsent(clave, () => []).add(e.key);
@@ -390,11 +413,15 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
         final seguro = await NominaCalc.clientesQuePagaronElMesSeguro(
             mes,
             cuentasCasaPre: cuentasCasaPre);
-        if (seguro != null) conteoCache[mes] = seguro;
+        // F1D-07: conteo seguro null = fallo de lectura: abortar
+        // la foto en vez de caer al conteo plano (base 0 fantasma).
+        if (seguro == null) {
+          throw StateError(
+              'No se pudo leer el conteo de clientes del mes $mes.');
+        }
+        conteoCache[mes] = seguro;
       }
-      final conteoMes = conteoCache[mes] ??
-          await NominaCalc.clientesQuePagaronElMes(mes,
-              cuentasCasaPre: cuentasCasaPre);
+      final conteoMes = conteoCache[mes]!;
       brutoPorMes[mes] = conteoMes * tarifa.toDouble();
       mes = mesSiguiente(mes);
     }
