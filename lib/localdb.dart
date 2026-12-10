@@ -14455,6 +14455,23 @@ class LocalDb {
   Future<int> purgarReservasLocalesViejas() async {
     final d = await db;
     try {
+      // F1B-10: rebobinado de wm_reservas + borrado de ilegibles +
+      // poda de terminales en UNA transacción. Antes eran awaits
+      // separados: un pull concurrente que ya hubiera leído el
+      // watermark podía reescribirlo después y el rebobinado se
+      // perdía (la fila ilegible borrada no volvía a bajar hasta
+      // un resync por huella).
+      return await d.transaction((txn) async {
+        return await _purgarReservasLocalesViejasEn(txn);
+      });
+    } catch (e) {
+      debugPrint('[poda_reservas] fallo (no fatal): $e');
+      return -1;
+    }
+  }
+
+  Future<int> _purgarReservasLocalesViejasEn(DatabaseExecutor d) async {
+    try {
       final corte = ahoraHabana().subtract(const Duration(days: 90));
       final corteTxt = '${corte.year.toString().padLeft(4, '0')}-'
           '${corte.month.toString().padLeft(2, '0')}-'
@@ -14483,10 +14500,15 @@ class LocalDb {
               'WHERE sync_seq > 0 AND NOT json_valid(data)');
       final minSeqIleg = (minIleg.first['m'] as num?)?.toInt();
       if (minSeqIleg != null) {
-        final wmRes = await getWatermarkTabla('reservas');
+        // F1B-10: lectura/escritura del watermark por el ejecutor
+        // de la transacción (getWatermarkTabla no acepta ejecutor).
+        final wmFilas = await d.query('meta',
+            columns: ['v'], where: 'k = ?', whereArgs: ['wm_reservas'], limit: 1);
+        final wmRes =
+            wmFilas.isEmpty ? 0 : (int.tryParse('${wmFilas.first['v']}') ?? 0);
         final destinoRes = minSeqIleg - 1;
         if (destinoRes < wmRes) {
-          await setWatermarkTabla('reservas', destinoRes);
+          await setWatermarkTablaEn(d, 'reservas', destinoRes);
         }
       }
       final ilegibles = await d.rawDelete(
@@ -14507,8 +14529,11 @@ class LocalDb {
           '(ilegibles=$ilegibles) corte=$corteTxt');
       return total;
     } catch (e) {
+      // F1B-10: dentro de la transacción el fallo RELANZA para que
+      // la envoltura revierta todo y traduzca a -1 (un -1 devuelto
+      // aquí comitearía una poda a medias).
       debugPrint('[poda_reservas] fallo (no fatal): $e');
-      return -1;
+      rethrow;
     }
   }
 
