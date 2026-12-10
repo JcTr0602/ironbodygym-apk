@@ -351,7 +351,18 @@ class TarjetaAccionesCliente extends StatelessWidget {
             ),
           if (onCongelar != null && onPapelera != null)
             const Divider(height: 1),
-          if (onPapelera != null)
+          // F3B-08 (1.48): «A papelera» baja a su zona
+          // propia, SEPARADA y ROTULADA al final de la
+          // tarjeta, con su explicación — nunca compacta
+          // junto a los botones seguros.
+          if (onPapelera != null) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Text(
+              'Zona de peligro',
+              style: AppTexto.metadato.copyWith(
+                  color: AppColores.error,
+                  fontWeight: FontWeight.w700),
+            ),
             _fila(
               icono: Icons.delete_outline_rounded,
               color: AppColores.error,
@@ -359,6 +370,15 @@ class TarjetaAccionesCliente extends StatelessWidget {
               onTap: onPapelera!,
               peligro: true,
             ),
+            const Padding(
+              padding: EdgeInsets.only(left: 46),
+              child: Text(
+                'El cliente sale de las listas; se puede '
+                'recuperar desde la Papelera del Panel.',
+                style: AppTexto.metadato,
+              ),
+            ),
+          ],
         ],
       ),
     );

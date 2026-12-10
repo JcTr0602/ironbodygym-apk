@@ -36,6 +36,7 @@ import 'aviso_duplicado.dart';
 import 'permisos_ui.dart';
 import 'confirmacion_cobro.dart';
 import 'tarjetas_wa.dart';
+import 'transferencia.dart';
 import 'dialogo_telefono.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
@@ -82,6 +83,17 @@ class PreviewCobroScreen extends StatefulWidget {
   final String? fotoStorage;
   final String? fotoLocal;
 
+  /// F3B-05 (1.48): los datos para transferir del gym
+  /// (claves bandec/bpa/movil/titular) y el teléfono wa.me
+  /// del cliente. Con método Transferencia, el ticket de
+  /// la revisión lleva dentro la tarjeta de datos para
+  /// transferir. Viajan al flujo como claves de exhibición
+  /// del payload ('_datos_transferencia' / '_telefono_wa')
+  /// y NUNCA en la op (se retiran al armarla, como
+  /// '_escalon').
+  final Map<String, String>? datosTransferencia;
+  final String? telefonoClienteWa;
+
   const PreviewCobroScreen({
     super.key,
     required this.nombreCliente,
@@ -99,6 +111,8 @@ class PreviewCobroScreen extends StatefulWidget {
     this.permiteCambiar = false,
     this.fotoStorage,
     this.fotoLocal,
+    this.datosTransferencia,
+    this.telefonoClienteWa,
   });
 
   @override
@@ -118,127 +132,67 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(AppEspacio.lg),
-                child: Tarjeta(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 1.25 T65: cabecera del ticket —
-                      // el cliente con su inicial en
-                      // círculo (el mismo avatar de las
-                      // listas) y, T66, el sello del
-                      // precio que rigió, siempre visible.
-                      Row(
-                        children: [
-                          if (widget.fotoStorage != null ||
-                              widget.fotoLocal != null)
-                            AvatarClienteConFoto(
-                                nombre: widget.nombreCliente,
-                                fotoStorage: widget.fotoStorage,
-                                fotoLocal: widget.fotoLocal,
-                                tamano: TamanoAvatar.m)
-                          else
-                            AvatarCliente(
-                                nombre: widget.nombreCliente,
-                                tamano: TamanoAvatar.m),
-                          const SizedBox(width: AppEspacio.md),
-                          Expanded(
-                            child: Text(widget.nombreCliente,
-                                style: AppTexto.cuerpo.copyWith(
-                                    fontWeight: FontWeight.w700)),
-                          ),
-                          if (widget.selloTexto != null)
-                            // 1.48 (F2A-18): el sello del precio
-                            // es un dato NEUTRO — no usa el
-                            // color de alerta (032).
-                            ChipEstado.libre(
-                              texto: widget.selloTexto!,
-                              color: AppColores.info,
-                            ),
-                        ],
-                      ),
-                      const Divider(),
-                      _fila(context, 'Fecha del pago',
-                          widget.fechaTexto),
-                      const Divider(),
-                      _filaMonto(context),
-                      // 1.25 T65: el corte del ticket,
-                      // como en el Recibo.
-                      const Padding(
-                        padding:
-                            EdgeInsets.symmetric(vertical: 2),
-                        child: LineaPunteadaTicket(),
-                      ),
-                      _filaMetodo(context),
-                      if (widget.conComprobante) ...[
-                        const Divider(),
-                        // 1.48 (F2A-18): en la REVISIÓN el
-                        // comprobante aún no está en cola —
-                        // no se certifica «Adjunto ✓» antes
-                        // de tiempo; la fila dice lo que
-                        // pasará al confirmar (032).
-                        _fila(context, 'Comprobante',
-                            'Se adjunta al confirmar'),
-                      ],
-                      const Divider(),
-                      _fila(context, 'Período', widget.periodoTexto),
-                      if (widget.baseTexto != null) ...[
-                        const Divider(),
-                        _fila(context, 'Base del período',
-                            widget.baseTexto!),
-                      ],
-                      const Divider(),
-                      _fila(context, 'Nuevo vencimiento',
-                          widget.nuevoVencimientoTexto),
-                      if (widget.avisos.isNotEmpty) ...[
-                        const SizedBox(height: AppEspacio.md),
-                        // 1.25 T66: los avisos del cálculo
-                        // en una franja ámbar suave, no
-                        // como filas sueltas.
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(
-                              AppEspacio.md),
-                          decoration: BoxDecoration(
-                            color: AppColores.alerta
-                                .withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(
-                                AppRadio.md),
-                          ),
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              for (final aviso in widget.avisos)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                      bottom: AppEspacio.xs),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Icon(Icons.info_rounded,
-                                          size: 18,
-                                          color:
-                                              AppColores.alerta),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        // 1.48 (F2A-18): los
-                                        // avisos que mueven el
-                                        // precio no se degradan
-                                        // a texto secundario
-                                        // sobre el tinte (032).
-                                        child: Text(aviso,
-                                            style: AppTexto.cuerpo),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
+                // F3B-05 (1.48): la revisión pinta el
+                // MISMO esqueleto de ticket que el éxito
+                // (TicketCobro): importe héroe ARRIBA,
+                // corte, y debajo solo las filas que
+                // existen — el ojo no salta de sitio entre
+                // revisar y confirmar.
+                child: TicketCobro(
+                  cabecera: Padding(
+                    padding:
+                        const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Row(
+                      children: [
+                        if (widget.fotoStorage != null ||
+                            widget.fotoLocal != null)
+                          AvatarClienteConFoto(
+                              nombre: widget.nombreCliente,
+                              fotoStorage: widget.fotoStorage,
+                              fotoLocal: widget.fotoLocal,
+                              tamano: TamanoAvatar.m)
+                        else
+                          AvatarCliente(
+                              nombre: widget.nombreCliente,
+                              tamano: TamanoAvatar.m),
+                        const SizedBox(width: AppEspacio.md),
+                        Expanded(
+                          child: Text(widget.nombreCliente,
+                              style: AppTexto.cuerpo.copyWith(
+                                  fontWeight: FontWeight.w700)),
                         ),
+                        if (widget.selloTexto != null)
+                          // 1.48 (F2A-18): el sello del precio
+                          // es un dato NEUTRO — no usa el
+                          // color de alerta (032).
+                          ChipEstado.libre(
+                            texto: widget.selloTexto!,
+                            color: AppColores.info,
+                          ),
                       ],
-                    ],
+                    ),
                   ),
+                  heroe: _heroeMonto(context),
+                  filas: [
+                    _fila(context, 'Fecha del pago',
+                        widget.fechaTexto),
+                    _filaMetodo(context),
+                    // 1.48 (F2A-18): en la REVISIÓN el
+                    // comprobante aún no está en cola —
+                    // no se certifica «Adjunto ✓» antes
+                    // de tiempo; la fila dice lo que
+                    // pasará al confirmar (032).
+                    if (widget.conComprobante)
+                      _fila(context, 'Comprobante',
+                          'Se adjunta al confirmar'),
+                    _fila(context, 'Período', widget.periodoTexto),
+                    if (widget.baseTexto != null)
+                      _fila(context, 'Base del período',
+                          widget.baseTexto!),
+                    _fila(context, 'Nuevo vencimiento',
+                        widget.nuevoVencimientoTexto),
+                  ],
+                  extra: _extraTicket(context),
                 ),
               ),
             ),
@@ -318,33 +272,103 @@ class _PreviewCobroScreenState extends State<PreviewCobroScreen> {
     );
   }
 
-  /// V21: el monto es el ancla visual del preview — el ojo debe
-  /// encontrar el dinero antes que cualquier otro dato.
-  Widget _filaMonto(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text('Monto', style: AppTexto.secundario),
-          const SizedBox(width: 16),
-          Flexible(
-            child: widget.montoValor != null
-                ? MontoAnimado(
-                    valor: widget.montoValor!,
-                    // 1.36 H-C2 (136-613): el formato usa el
-                    // valor ANIMADO (antes devolvía el texto
-                    // final fijo y el contador no contaba).
-                    // El único llamador compone montoTexto
-                    // como fmtMonto(monto) CUP.
-                    formato: (v) => '${fmtMonto(v)} CUP')
-                : Text(widget.montoTexto,
-                    textAlign: TextAlign.end,
-                    style: AppTexto.metrica.copyWith(fontFeatures:
-                        const [FontFeature.tabularFigures()])),
+  /// F3B-05 (1.48): el monto es el HÉROE del ticket — va
+  /// arriba del corte, centrado, como en el recibo del
+  /// éxito (antes era una fila más en el medio: el ojo
+  /// saltaba de sitio entre revisar y confirmar). V21 se
+  /// conserva: el dinero se encuentra antes que ningún
+  /// otro dato.
+  Widget _heroeMonto(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Monto', style: AppTexto.secundario),
+        const SizedBox(height: 2),
+        widget.montoValor != null
+            ? MontoAnimado(
+                valor: widget.montoValor!,
+                // 1.36 H-C2 (136-613): el formato usa el
+                // valor ANIMADO (antes devolvía el texto
+                // final fijo y el contador no contaba).
+                formato: (v) => '${fmtMonto(v)} CUP',
+                style: AppTexto.displayPequeno,
+              )
+            : Text(widget.montoTexto,
+                textAlign: TextAlign.center,
+                style: AppTexto.displayPequeno.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()])),
+      ],
+    );
+  }
+
+  /// F3B-05 (1.48): el slot extra del ticket de la
+  /// revisión — los avisos del cálculo (1.25 T66) y, si el
+  /// método es transferencia y el gym tiene datos
+  /// configurados, la tarjeta de datos para transferir
+  /// DENTRO del ticket: móvil de confirmación grande y
+  /// «Copiar [tarjeta]» / «Enviar» nombrando acción y
+  /// destino (la tarjeta de la casa, TarjetaDatosTransferir).
+  /// Sin avisos ni tarjeta, el slot no nace.
+  Widget? _extraTicket(BuildContext context) {
+    final datos = widget.datosTransferencia;
+    final conTarjeta = widget.metodoTexto == 'Transferencia' &&
+        datos != null &&
+        hayDatosTransferencia(
+            datos['bandec'] ?? '', datos['bpa'] ?? '');
+    if (widget.avisos.isEmpty && !conTarjeta) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.avisos.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppEspacio.md),
+            decoration: BoxDecoration(
+              color: AppColores.alerta.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final aviso in widget.avisos)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.xs),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_rounded,
+                            size: 18, color: AppColores.alerta),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          // 1.48 (F2A-18): los avisos que
+                          // mueven el precio no se degradan
+                          // a texto secundario sobre el
+                          // tinte (032).
+                          child: Text(aviso, style: AppTexto.cuerpo),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (conTarjeta) ...[
+          if (widget.avisos.isNotEmpty)
+            const SizedBox(height: AppEspacio.md),
+          TarjetaDatosTransferir(
+            bandec: datos['bandec'] ?? '',
+            bpa: datos['bpa'] ?? '',
+            movil: datos['movil'] ?? '',
+            titular: datos['titular'] ?? '',
+            telefonoClienteWa: widget.telefonoClienteWa ?? '',
+            montoTxt: widget.montoValor != null
+                ? fmtMonto(widget.montoValor!)
+                : '',
           ),
         ],
-      ),
+      ],
     );
   }
 
@@ -816,6 +840,13 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
             monto: monto.toDouble(),
             montoEstandar:
                 (payload['_monto_estandar'] as num?)?.toDouble()),
+        // F3B-05 (1.48): la tarjeta de datos para
+        // transferir dentro del ticket de la revisión.
+        datosTransferencia: payload['_datos_transferencia'] is Map
+            ? (payload['_datos_transferencia'] as Map)
+                .map((k, v) => MapEntry('$k', '$v'))
+            : null,
+        telefonoClienteWa: payload['_telefono_wa'] as String?,
         avisos: (payload['_avisos'] as List?)
                 ?.map((e) => '$e')
                 .toList() ??
@@ -892,6 +923,10 @@ Future<ResultadoCobro> _cobrarConPreviewYReciboFlujo({
     ..remove('_tipo_nombre')
     ..remove('_monto_estandar')
     ..remove('_avisos')
+    // F3B-05: las claves de la tarjeta de transferencia
+    // del ticket tampoco viajan en la op.
+    ..remove('_datos_transferencia')
+    ..remove('_telefono_wa')
     ..['pagado_hasta_anterior'] = pagadoHastaAnterior;
   if (rutaComprobante != null &&
       '${payload['metodo'] ?? ''}' == 'transferencia') {

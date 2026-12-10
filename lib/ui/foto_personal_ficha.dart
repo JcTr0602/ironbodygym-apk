@@ -302,8 +302,12 @@ class _SeccionFotoPersonalState extends State<SeccionFotoPersonal> {
                         )),
               ),
             ),
+            // F3B-06 (1.48): el cierre del visor va en la
+            // zona de pulgar (abajo a la derecha, 48 dp),
+            // como en el visor de la nube — mismo
+            // tratamiento visible para las dos fotos.
             Positioned(
-              top: AppEspacio.xs,
+              bottom: AppEspacio.xs,
               right: AppEspacio.xs,
               child: IconButton.filled(
                 tooltip: 'Cerrar',

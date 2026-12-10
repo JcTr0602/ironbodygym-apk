@@ -1041,12 +1041,14 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
       _ => entradas,
     };
     // 1.25 T117 (F1-37): la deuda de fiado NO es un evento
-    // más del historial: va FIJADA arriba con cualquier
-    // filtro (antes se hundía al final por no tener fecha
-    // y desaparecía al filtrar por pagos o ventas). OJO: los
-    // fiados salen de `entradas`, NO de `todas` — extraerlos
-    // tras el filtro los volvía a esconder con «pagos» o
-    // «ventas» activos (lo cazó el test de T117).
+    // más del historial. F3B-04 (1.48) la recoloca: cierra
+    // la línea de tiempo en su propio subgrupo con subtotal
+    // (antes iba FIJADA arriba), sin fecha inventada — su
+    // entrada nace sin fecha. OJO: los fiados salen de
+    // `entradas`, NO de `todas` — extraerlos tras el filtro
+    // los volvía a esconder con «pagos» o «ventas» activos
+    // (lo cazó el test de T117); el subgrupo se pinta con
+    // cualquier filtro, como mandaba T117.
     final fiados = entradas.where((e) => e['tipo'] == 'fiado').toList();
     final resto =
         todas.where((e) => e['tipo'] != 'fiado').toList();
@@ -1091,6 +1093,10 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
       _mesesAbiertos = {grupos.first.clave};
     }
     final visibles = fiados;
+    // F3B-04 (1.48): el héroe del mes en curso. Con
+    // búsqueda activa no hay héroe (la lista va en plano).
+    final grupoMes =
+        buscando ? null : grupoMesEnCursoFicha(grupos, ahoraHabana());
     Widget chipFiltro(String valor, String texto) {
       final activo = filtro == valor;
       return ChoiceChip(
@@ -1125,6 +1131,53 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
               ),
             ],
           ),
+          // F3B-04 (1.48): el mes manda — la tarjeta abre
+          // con «Cobrado en [mes]» como héroe sobre grafito
+          // (la cifra exacta de la casa; la capa compacta
+          // «20,1 mil» llega con el MoneyHero de F3B-01,
+          // diferida en E-F3B-TRANS). Sin cobros este mes
+          // no hay héroe: nada de tarjetas en cero.
+          if (grupoMes != null && grupoMes.sumaPagos > 0) ...[
+            const SizedBox(height: AppEspacio.sm),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppEspacio.md),
+              decoration: BoxDecoration(
+                color: AppColores.grafitoTactico,
+                borderRadius: BorderRadius.circular(AppRadio.md),
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    'Cobrado en ${grupoMes.titulo}',
+                    textAlign: TextAlign.center,
+                    style: AppTexto.secundario.copyWith(
+                        color: AppColores.textoSobreOscuroSuave),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${fmtMonto(grupoMes.sumaPagos)} CUP',
+                    textAlign: TextAlign.center,
+                    style: AppTexto.metrica.copyWith(
+                        color: AppColores.textoSobreOscuro),
+                  ),
+                  Text(
+                    textoResumenMesFicha(
+                      nPagos: grupoMes.nPagos,
+                      sumaPagos: grupoMes.sumaPagos,
+                      nVentas: grupoMes.nVentas,
+                      sumaVentasCup: grupoMes.sumaVentasCup,
+                      sumaVentasUsd: grupoMes.sumaVentasUsd,
+                      nMovimientos: grupoMes.entradas.length,
+                    ),
+                    textAlign: TextAlign.center,
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.textoSobreOscuroSuave),
+                  ),
+                ],
+              ),
+            ),
+          ],
           // 1.41 (G41-FICHA): los agregados de por vida,
           // discretos bajo el título y con el alcance
           // declarado en la propia línea (la antigua
@@ -1210,16 +1263,9 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                   ? 'Cuando haya pagos o ventas, salen aquí.'
                   : 'Prueba con otro filtro.',
             ),
-          for (var i = 0; !buscando && i < visibles.length; i++)
-            FilaTimelineFicha(
-                e: visibles[i],
-                esUltima: false,
-                esAdmin: widget.esAdmin,
-                esOwner: widget.esOwner,
-                onReenviarRecibo: widget.onReenviarRecibo,
-                onVerComprobante: widget.onVerComprobante,
-                onCorregirPago: widget.onCorregirPago,
-                onConciliar: widget.onConciliar),
+          // F3B-04 (1.48): los fiados ya NO van fijados
+          // aquí arriba — cierran la línea de tiempo en su
+          // subgrupo propio, tras el último mes (abajo).
           // 1.30 (Oleada 10, FICHA-09): los resultados de
           // la búsqueda, en plano y con su conteo.
           if (buscando) ...[
@@ -1331,7 +1377,11 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                             i++)
                           FilaTimelineFicha(
                               e: grupos[g].entradas[i],
-                              esUltima: g == grupos.length - 1 &&
+                              // F3B-04: si hay fiados, la
+                              // línea no termina en el mes:
+                              // sigue hasta el subgrupo.
+                              esUltima: visibles.isEmpty &&
+                                  g == grupos.length - 1 &&
                                   i ==
                                       grupos[g].entradas.length -
                                           1,
@@ -1347,6 +1397,47 @@ class _TarjetaHistorialFichaState extends State<TarjetaHistorialFicha> {
                     )
                   : const SizedBox(width: double.infinity),
             ),
+          ],
+          // F3B-04 (1.48): el subgrupo de fiados cierra la
+          // línea de tiempo: cabecera propia con su
+          // SUBTOTAL (la deuda agregada que trae la propia
+          // entrada) y la fila debajo — un fiado no se
+          // disfraza de un cobro más de ningún mes y no
+          // lleva fecha inventada. Se pinta con cualquier
+          // filtro (T117) pero nunca en la búsqueda plana,
+          // donde el fiado ya sale como coincidencia.
+          if (!buscando && visibles.isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.md),
+            const Divider(height: 1),
+            const SizedBox(height: AppEspacio.sm),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('Fiados por pagar',
+                      style: AppTexto.subtitulo),
+                ),
+                Text(
+                  visibles
+                      .map((e) => '${e['trailing'] ?? ''}')
+                      .where((t) => t.isNotEmpty)
+                      .join(' + '),
+                  style: AppTexto.cuerpo.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: AppColores.error),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppEspacio.xs),
+            for (var i = 0; i < visibles.length; i++)
+              FilaTimelineFicha(
+                  e: visibles[i],
+                  esUltima: i == visibles.length - 1,
+                  esAdmin: widget.esAdmin,
+                  esOwner: widget.esOwner,
+                  onReenviarRecibo: widget.onReenviarRecibo,
+                  onVerComprobante: widget.onVerComprobante,
+                  onCorregirPago: widget.onCorregirPago,
+                  onConciliar: widget.onConciliar),
           ],
           // 1.29 (FB-03): el pie de la muestra — la tarjeta
           // declara que enseña una muestra y ofrece la
@@ -1782,6 +1873,43 @@ List<
   }
   cup += servicios_svc.resumenServiciosDeCliente(serviciosHist).importe;
   return (cup: cup, usd: usd);
+}
+
+/// F3B-04 (1.48, PURO): el grupo del mes EN CURSO dentro
+/// de los grupos del historial (null si ese mes no tiene
+/// movimientos): es el que manda como héroe «Cobrado en
+/// [mes]» al abrir «Movimientos». La clave se deriva de
+/// [ahora] (hora de La Habana en el llamador), nunca de un
+/// DateTime.now() crudo.
+({
+  String clave,
+  String titulo,
+  List<Map<String, dynamic>> entradas,
+  int nPagos,
+  double sumaPagos,
+  int nVentas,
+  double sumaVentasCup,
+  double sumaVentasUsd
+})? grupoMesEnCursoFicha(
+    List<
+            ({
+              String clave,
+              String titulo,
+              List<Map<String, dynamic>> entradas,
+              int nPagos,
+              double sumaPagos,
+              int nVentas,
+              double sumaVentasCup,
+              double sumaVentasUsd
+            })>
+        grupos,
+    DateTime ahora) {
+  final clave =
+      '${ahora.year.toString().padLeft(4, '0')}-${ahora.month.toString().padLeft(2, '0')}';
+  for (final g in grupos) {
+    if (g.clave == clave) return g;
+  }
+  return null;
 }
 
 /// Texto de la cabecera de un mes del historial (1.25 T56

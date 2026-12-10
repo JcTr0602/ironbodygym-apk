@@ -675,6 +675,16 @@ Future<Map<String, dynamic>?> pagoDialogo(
     if (s.nombreTipo != null) '_tipo_nombre': s.nombreTipo,
     if (s.montoEstandar != null) '_monto_estandar': s.montoEstandar,
     if (s.avisos.isNotEmpty) '_avisos': s.avisos,
+    // F3B-05 (1.48): los datos para transferir y el
+    // teléfono wa.me del cliente viajan al Preview como
+    // claves de exhibición (la confirmación las retira
+    // antes de encolar, como '_escalon'): el ticket de la
+    // revisión por transferencia lleva la tarjeta de
+    // datos dentro, sin volver a abrir el Paso 1.
+    if (paso1.metodo == 'transferencia')
+      '_datos_transferencia': datosTransferencia,
+    if (paso1.metodo == 'transferencia')
+      '_telefono_wa': telefonoEfectivoWa(cliente),
     'siguio_viniendo': paso1.basePago != null,
     'fecha': isoFechaHabana(paso1.fechaPago),
     // 1.23 (Delta Argón 5ª#1): el dueño no se debe a sí mismo —
