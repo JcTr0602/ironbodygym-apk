@@ -2020,11 +2020,18 @@ class AppTema {
           disabledForegroundColor: deshabilitadoTexto,
           minimumSize: minimo,
           shape: forma,
+          // 1.48 (F2S-04): el primario fija su textStyle
+          // como el resto de la familia — sin él heredaba
+          // labelLarge (etiqueta, 12) y el botón principal
+          // llevaba el rótulo MENOR que el secundario.
+          textStyle:
+              AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: texto,
+          disabledForegroundColor: deshabilitadoTexto,
           side: BorderSide(color: borde, width: 1.5),
           minimumSize: minimo,
           shape: forma,
@@ -2038,7 +2045,11 @@ class AppTema {
           // por brillo — en claro manda el rol de texto.
           foregroundColor:
               oscuro ? AppColores.naranja : AppColores.naranjaTexto,
+          disabledForegroundColor: deshabilitadoTexto,
           minimumSize: const Size(48, 44),
+          // 1.48 (F2S-04): forma cerrada también en el
+          // TextButton (solo el Filled la fijaba).
+          shape: forma,
           textStyle:
               AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w600),
         ),
@@ -2081,6 +2092,19 @@ class AppTema {
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadio.circular)),
         labelStyle: AppTexto.etiqueta.copyWith(color: texto),
+        // 1.48 (F2S-04): la selección del chip se señala
+        // también en el TEXTO y la marca (antes solo
+        // cambiaba el fondo al 20 %): la etiqueta elegida
+        // va en el rol de texto de marca por brillo y la
+        // marca de verificación también.
+        secondaryLabelStyle: AppTexto.etiqueta.copyWith(
+            color: oscuro
+                ? AppColores.naranjaTextoOscuro
+                : AppColores.naranjaTexto,
+            fontWeight: FontWeight.w700),
+        checkmarkColor: oscuro
+            ? AppColores.naranjaTextoOscuro
+            : AppColores.naranjaTexto,
         // 1.33 (diseño): el icono-avatar de un chip sin
         // color propio caía al primario del esquema —
         // cobalto en los temas tácticos (así salían azules
@@ -2095,6 +2119,10 @@ class AppTema {
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: SegmentedButton.styleFrom(
+          // 1.48 (F2S-04): textStyle fijo, como el resto
+          // de la familia de botones (heredaba etiqueta 12).
+          textStyle:
+              AppTexto.subtitulo.copyWith(fontWeight: FontWeight.w600),
           selectedBackgroundColor:
               AppColores.naranja.withValues(alpha: AppOpacidad.seleccion),
           selectedForegroundColor: texto,
@@ -2167,7 +2195,16 @@ class AppTema {
                       ? AppOpacidad.bordeTinte
                       : AppOpacidad.tinteFuerte),
             )
-          : const NavigationBarThemeData(),
+          // 1.48 (F2S-04): la rama no táctica ya no es una
+          // constante vacía — mismo indicador de marca si
+          // un NavigationBar aparece fuera del táctico.
+          : NavigationBarThemeData(
+              backgroundColor: superficie,
+              indicatorColor: AppColores.naranja.withValues(
+                  alpha: oscuro
+                      ? AppOpacidad.bordeTinte
+                      : AppOpacidad.tinteFuerte),
+            ),
       // 1.36 (136-280): TextTheme COMPLETO (15 ranuras de
       // Material, todas desde AppTexto) y bodyMedium vuelve
       // al cuerpo (14), no al secundario (13). El solape
