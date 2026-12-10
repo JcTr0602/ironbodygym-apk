@@ -4066,7 +4066,9 @@ class _FichaScreenState extends State<FichaScreen> {
                         : AppColores.exito;
     // 1.28 (M4-A17/R3M4-H10): una fila sin nombre se pinta
     // «Sin nombre», nunca el literal «null».
-    final nombre = c == null ? '…' : nombreVisibleCliente(c);
+    // 1.48 (F2A-04): en carga/error el AppBar no titula
+    // «…»: titula la pantalla (017-11).
+    final nombre = c == null ? 'Ficha del cliente' : nombreVisibleCliente(c);
     // Cliente protegido (2026-10-26, diseño Argón): el entrenador
     // solo ve foto y nombre. Sin datos, sin botones, sin panel y
     // sin botón Cobrar abajo. Ver la foto en grande sí está
@@ -4256,10 +4258,25 @@ class _FichaScreenState extends State<FichaScreen> {
                           border:
                               Border.all(color: AppColores.alerta),
                         ),
-                        child: const Text(
-                          'Cuenta a la Casa — no cobra mensualidad',
-                          textAlign: TextAlign.center,
-                          style: AppTexto.subtitulo,
+                        // 1.48 (F2A-04): el sustituto de
+                        // «Cobrar» para la Casa se lee como
+                        // AVISO (icono de casa + texto), no
+                        // como un botón muerto en el hueco del
+                        // botón (017-13).
+                        child: const Row(
+                          mainAxisAlignment:
+                              MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.home_rounded, size: 20),
+                            SizedBox(width: AppEspacio.sm),
+                            Flexible(
+                              child: Text(
+                                'Cuenta a la Casa — no cobra mensualidad',
+                                textAlign: TextAlign.center,
+                                style: AppTexto.subtitulo,
+                              ),
+                            ),
+                          ],
                         ),
                       )
                     : Column(
@@ -4404,7 +4421,8 @@ class _FichaScreenState extends State<FichaScreen> {
           // cliente es lo primero; la banda vive bajo la
           // cabecera (ver el Column interior), como una
           // sola voz de sync fuera de la zona de identidad.
-          const SizedBox.shrink(),
+          // 1.48 (F2A-04): fuera el SizedBox.shrink() huérfano
+          // que quedaba en el árbol (017-17).
           Expanded(
             child: _errorCargaFicha
                 // 1.39 (Argón M2-08): la carga falló — ni
@@ -5361,13 +5379,15 @@ class _FichaScreenState extends State<FichaScreen> {
                             // y autor desde que se otorgó.
                             if (esCasa && _textoDetalleCasa(c) != null)
                               FilaInfoFicha(icono: Icons.home_rounded, etiqueta: 'Casa', valor: _textoDetalleCasa(c)!),
-                            FilaInfoFicha(icono: Icons.payments_rounded, etiqueta: 'Último pago', valor: _ultimoPagoReal == null
-                                    ? '—'
-                                    : fmtFecha(_ultimoPagoReal!['fecha']
-                                        as String?)),
-                            FilaInfoFicha(icono: Icons.repeat_rounded, etiqueta: 'Tipo', valor: _ultimoPagoReal == null
-                                    ? '—'
-                                    : etiquetaPeriodo(_ultimoPagoReal!)),
+                            // 1.48 (F2A-04): sin pago no hay
+                            // filas «Último pago»/«Tipo» con
+                            // guion — se suprimen como las
+                            // vecinas sin dato (017-03).
+                            if (_ultimoPagoReal != null) ...[
+                              FilaInfoFicha(icono: Icons.payments_rounded, etiqueta: 'Último pago', valor: fmtFecha(_ultimoPagoReal!['fecha']
+                                          as String?)),
+                              FilaInfoFicha(icono: Icons.repeat_rounded, etiqueta: 'Tipo', valor: etiquetaPeriodo(_ultimoPagoReal!)),
+                            ],
                             // v1.10.0 (Bloque 2, D6): la entidad
                             // manda. Legacy solo si NO existe ningún
                             // registro en tarifa_especial (ajuste 3:
@@ -5385,9 +5405,15 @@ class _FichaScreenState extends State<FichaScreen> {
                             if (AuthService().isOwner)
                               FilaPlusResidualFicha(
                                   clienteId: widget.clienteId),
-                            FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', valor: fmtFecha(c[
-                                        'fecha_inscripcion']
-                                    as String?)),
+                            // 1.48 (F2A-04): sin fecha de
+                            // inscripción no se pinta la fila
+                            // con guion (017-03).
+                            if ('${c['fecha_inscripcion'] ?? ''}'
+                                .trim()
+                                .isNotEmpty)
+                              FilaInfoFicha(icono: Icons.date_range_rounded, etiqueta: 'Inscripción', valor: fmtFecha(c[
+                                          'fecha_inscripcion']
+                                      as String?)),
                             // (c) La persona: carnet, edad,
                             // cumpleaños, sexo, inscrito por.
                             // 1.41 (G41-FICHA): la fila
@@ -5396,7 +5422,10 @@ class _FichaScreenState extends State<FichaScreen> {
                             // el ancla tocable de la cabecera
                             // (antes: tira no tocable +
                             // esta fila tocable, FC-11).
-                            FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet'] ?? '—'}'),
+                            // 1.48 (F2A-04): sin carnet, sin
+                            // fila con guion (017-03).
+                            if ('${c['carnet'] ?? ''}'.trim().isNotEmpty)
+                              FilaInfoFicha(icono: Icons.badge_rounded, etiqueta: 'Carnet', valor: '${c['carnet']}'),
                             if (edadDeCarnet(
                                     '${c['carnet'] ?? ''}') !=
                                 null)
@@ -5408,7 +5437,10 @@ class _FichaScreenState extends State<FichaScreen> {
                             // exacto por el banner).
                             if (_textoCumple(c) != null)
                               FilaInfoFicha(icono: Icons.celebration_rounded, etiqueta: 'Cumpleaños', valor: _textoCumple(c)!),
-                            FilaInfoFicha(icono: Icons.person_rounded, etiqueta: 'Sexo', valor: etiquetaSexoFicha(c['sexo'])),
+                            // 1.48 (F2A-04): sexo sin dato no
+                            // pinta su fila con guion (017-03).
+                            if ('${c['sexo'] ?? ''}'.trim().isNotEmpty)
+                              FilaInfoFicha(icono: Icons.person_rounded, etiqueta: 'Sexo', valor: etiquetaSexoFicha(c['sexo'])),
                             FilaInfoFicha(
                                 icono: Icons.person_add_rounded,
                                 etiqueta: 'Inscrito por',
@@ -5431,7 +5463,14 @@ class _FichaScreenState extends State<FichaScreen> {
                                 borderRadius:
                                     BorderRadius.circular(
                                         AppRadio.sm),
-                                child: Padding(
+                                // 1.48 (F2A-04): la fila de
+                                // notas garantiza el suelo
+                                // táctil de 48 dp y se lee
+                                // editable (017-09, 017-10).
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                      minHeight: 48),
+                                  child: Padding(
                                   padding:
                                       const EdgeInsets.symmetric(
                                           vertical:
@@ -5465,6 +5504,7 @@ class _FichaScreenState extends State<FichaScreen> {
                                       ),
                                     ],
                                   ),
+                                ),
                                 ),
                               ),
                           ],
@@ -5509,11 +5549,11 @@ class _FichaScreenState extends State<FichaScreen> {
                             // número el botón no aparece). La
                             // Casa no vence y el congelado no
                             // corre vencimiento: fuera.
-                            if (!esCasa &&
-                                !pausado &&
-                                (vencido ||
-                                    (dias != null && dias <= 3)) &&
-                                _telefonoEfectivoWa(c).isNotEmpty)
+                            // 1.48 (F2A-04): la condición de
+                            // «Avisar» se escribe UNA vez (la
+                            // del spread exterior); la copia
+                            // literal interior desaparece
+                            // (017-17).
                               Padding(
                                 padding: const EdgeInsets.only(
                                     top: AppEspacio.sm),
