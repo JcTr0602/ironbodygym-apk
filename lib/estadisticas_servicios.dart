@@ -320,7 +320,10 @@ String textoResumenSemanal({
   }
 
   int? boteDe(Map<String, dynamic> r) {
-    final pomoId = (r['pomo_id'] as num?)?.toInt();
+    // F1E-11: ids tolerantes a texto, como el resto del
+    // archivo (_tidToleranteEst): un pomo_id como cadena
+    // tumbaba TODO el bloque 1B en vez de degradar la fila.
+    final pomoId = _tidToleranteEst(r['pomo_id']);
     if (pomoId != null) {
       final sup = suplementoDePomo?[pomoId];
       if (sup != null) {
@@ -334,7 +337,7 @@ String textoResumenSemanal({
       final porPomo = boteDePomo?[pomoId];
       if (porPomo != null) return porPomo;
     }
-    return boteDeLote[(r['lote_id'] as num?)?.toInt()];
+    return boteDeLote[_tidToleranteEst(r['lote_id'])];
   }
 
   final costoDosisPorBote = <int, double>{};
@@ -506,8 +509,13 @@ int diasDesdePrimeraVenta(
   // Terra stats MEDIO: difference() mide periodos de 24 h, no días
   // calendario (una primera venta a las 23:00 contaba un día menos).
   // Se truncan ambas fechas a día calendario antes de restar.
-  final inicio = DateTime(primera.year, primera.month, primera.day);
-  final fin = DateTime(hoy.year, hoy.month, hoy.day);
+  // F1E-11: la resta va en UTC, como rangoPeriodoAnterior —
+  // con DateTime locales, el día del salto de primavera de
+  // America/Havana (47 h entre medianoche y medianoche)
+  // perdía un día y el ritmo dosis/día se inflaba.
+  final inicio =
+      DateTime.utc(primera.year, primera.month, primera.day);
+  final fin = DateTime.utc(hoy.year, hoy.month, hoy.day);
   final dias = fin.difference(inicio).inDays + 1;
   return dias > 0 ? dias : 1;
 }
@@ -663,11 +671,16 @@ String csvEstadisticas(
   String esc(String s) {
     var v = s;
     final esNumero = patronNumero.hasMatch(v.trim());
+    // F1E-11: el carácter peligroso se detecta sobre el
+    // valor RECORTADO — " =…" o "\t=…" escapaban la
+    // neutralización porque startsWith miraba el crudo y
+    // las hojas de cálculo sí recortan al interpretar.
+    final recortado = v.trim();
     if (!esNumero &&
-        (v.startsWith('=') ||
-            v.startsWith('+') ||
-            v.startsWith('-') ||
-            v.startsWith('@'))) {
+        (recortado.startsWith('=') ||
+            recortado.startsWith('+') ||
+            recortado.startsWith('-') ||
+            recortado.startsWith('@'))) {
       v = "'$v";
     }
     if (v.contains(',') ||
