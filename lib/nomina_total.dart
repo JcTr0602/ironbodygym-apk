@@ -68,7 +68,11 @@ double totalNetoNomina({
 Future<double?> totalNetoNominaMes(String pref) async {
   try {
     final foto = await fotoNominaMes(pref);
-    final pagaron = await NominaPrecalc.instance.asegurar(pref);
+    final pagaronSeguro =
+        await NominaPrecalc.instance.asegurarSeguro(pref);
+    // F1D-08: conteo no fiable -> null (Home conserva el bueno).
+    if (pagaronSeguro == null) return null;
+    final pagaron = pagaronSeguro;
     final bonos = await leerBonosMesConMigracion(pref);
     return netoTotalDueno(foto, clientesPagados: pagaron, bonos: bonos);
   } catch (_) {
