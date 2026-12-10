@@ -2238,20 +2238,43 @@ class InvitadosService {
   /// del panel: el precio del App Plus guardado sin conexión).
   /// NUNCA lanza: el guardado local del ajuste no depende de
   /// la red.
+  /// F1E-07: motivo del último guardado de info pública que
+  /// NO quedó marcado como pendiente (la marca es la única
+  /// garantía de reintento: sin ella el valor se pierde en
+  /// silencio). null si el último guardado marcó bien.
+  String? errorUltimoGuardadoInfoPublica;
+
   Future<void> guardarInfoPublicaConReintento(
       String clave, String valor) async {
+    // F1E-07: marcar y republicar son pasos DISTINTOS. Antes
+    // iban en un único try y, si lo que fallaba era la MARCA,
+    // el catch afirmaba «la marca ya quedó escrita» y
+    // devolvía normalidad: sin marca ni reintento, el valor
+    // público quedaba viejo en silencio. Ahora el fallo de
+    // la marca se registra y se hace visible en
+    // [errorUltimoGuardadoInfoPublica] (la vía en bloque,
+    // guardarInfoPublicaEnBloque, ya distinguía marcadas de
+    // no marcadas: este es el mismo patrón).
     try {
-      // En serie (delta del panel): marcar y republicar forman
-      // una sola sección crítica con el resto de operaciones
-      // sobre las marcas; un guardado concurrente espera su
-      // turno en vez de competir con una republicación en
-      // vuelo. La marca se sigue escribiendo ANTES de intentar
-      // publicar, y un fallo de red no se propaga.
       await _enSerieInfoPublica(() async {
         await LocalDb.instance
             .marcarInfoPublicaPendiente(clave, valor);
-        await _republicarInfoPublicaPendienteEnSerie();
       });
+      errorUltimoGuardadoInfoPublica = null;
+    } catch (e) {
+      errorUltimoGuardadoInfoPublica =
+          'No se pudo marcar «$clave» como pendiente de '
+          'publicar: el cambio no quedó guardado para '
+          'reintento ($e).';
+      return;
+    }
+    try {
+      // En serie (delta del panel): la republicación espera
+      // su turno en la misma cadena que el resto de
+      // operaciones sobre las marcas. Un fallo de red no se
+      // propaga: la marca queda y el fin de sync reintenta.
+      await _enSerieInfoPublica(
+          _republicarInfoPublicaPendienteEnSerie);
     } catch (_) {
       // La marca ya quedó escrita antes del intento; el próximo
       // fin de sync reintenta. Nada que propagar.
@@ -2290,6 +2313,10 @@ class InvitadosService {
     for (final e in pendientes.entries) {
       if (quedan.containsKey(e.key)) continue;
       await db.limpiarInfoPublicaPendiente(e.key, e.value);
+      // F1E-07: el valor publicado queda en el registro
+      // durable, verdad de referencia de la reconciliación
+      // para las claves sin ajuste local.
+      await _registrarPublicadaInfoPublica(e.key, e.value);
     }
   }
 
@@ -2325,9 +2352,58 @@ class InvitadosService {
 
   /// Núcleo de la reconciliación; quien llama ya va dentro de
   /// la cadena. Sin ajustes locales gestionados no toca la red.
+  /// F1E-07: registro durable (meta) del último valor
+  /// PUBLICADO con éxito por la vía durable, por clave. Es
+  /// la verdad de referencia de las claves SIN ajuste local
+  /// (grupo, Instagram, teléfonos, textos): sin él, una RPC
+  /// lenta de otro isolate que completaba tras el guardado
+  /// nuevo dejaba el servidor en el valor viejo sin marca
+  /// ni detector. Con el registro, la reconciliación
+  /// detecta la inversión y re-marca el valor bueno.
+  static const _metaRegistroInfoPublica =
+      'info_publica_registro_v1';
+
+  Future<Map<String, String>> _registroInfoPublica() async {
+    try {
+      final raw = await LocalDb.instance
+          .getMeta(_metaRegistroInfoPublica);
+      if (raw == null || raw.isEmpty) return {};
+      final j = jsonDecode(raw);
+      if (j is! Map) return {};
+      return {
+        for (final e in j.entries) '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _registrarPublicadaInfoPublica(
+      String clave, String valor) async {
+    try {
+      final reg = await _registroInfoPublica();
+      if (reg[clave] == valor) return;
+      reg[clave] = valor;
+      await LocalDb.instance.setMeta(
+          _metaRegistroInfoPublica, jsonEncode(reg));
+    } catch (_) {}
+  }
+
   Future<void> _reconciliarInfoPublicaEnSerie() async {
+    // F1E-07: el gancho de fin de sync solo reconcilia con
+    // rol admin — un teléfono que hereda los ajustes del
+    // dueño sin serlo no debe imponer sus valores a lo
+    // público.
+    if (!AuthService().isAdmin) return;
     final locales = ajustesComoInfoPublica(
         await LocalDb.instance.getAjustes());
+    // F1E-07: las claves sin ajuste local entran por el
+    // registro de publicadas (ver _registroInfoPublica);
+    // el ajuste local, cuando existe, manda sobre él.
+    final registro = await _registroInfoPublica();
+    for (final e in registro.entries) {
+      locales.putIfAbsent(e.key, () => e.value);
+    }
     if (locales.isEmpty) return;
     final Map<String, String> publicos;
     try {
@@ -2341,11 +2417,17 @@ class InvitadosService {
     // marcas pendientes durables: una marca vieja que ya no
     // refleja el ajuste local se sobrescribe en este pase,
     // antes de la republicación, en vez de salir una vez.
-    var pendientes = const <String, String>{};
+    final Map<String, String> pendientes;
     try {
       pendientes = await LocalDb.instance.infoPublicaPendientes();
     } catch (_) {
-      // Sin lectura de marcas, la deriva clásica sigue.
+      // F1E-07: una lectura de pendientes FALLIDA nunca vale
+      // «sin pendientes»: con el conjunto vacío la deriva no
+      // vería la marca vieja que debía sobrescribir y la
+      // republicación inmediata publicaría el valor viejo.
+      // Se aborta la reconciliación de esta pasada; la
+      // siguiente sync reintenta.
+      return;
     }
     final deriva = derivaInfoPublica(
         locales: locales, publicos: publicos, pendientes: pendientes);
