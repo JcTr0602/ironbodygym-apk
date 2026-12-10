@@ -6294,11 +6294,11 @@ String? motivoBloqueoEdicion(Map<String, dynamic> fila, int clienteId,
 Future<List<Map<String, dynamic>>> diariosDeHoy(
     {int? soloTelegramId}) async {
   final hoy = _hoyIso();
-  // v1.3.6 (Argón): filtro SQL cuando no es el dueño.
-  final todos = soloTelegramId == null
-      ? await LocalDb.instance.allMirror('pagos_diarios')
-      : await LocalDb.instance.mirrorFiltrado(
-          'pagos_diarios', {'registrado_por': soloTelegramId});
+  // F1A-22 (1.48): SIN precorte SQL por registrado_por crudo — el
+  // SQL comparaba el JSON crudo y un registrado_por en texto no
+  // casaba con el entero; se lee el día completo y se filtra en
+  // Dart con normalizarTelegramId (verificación de abajo).
+  final todos = await LocalDb.instance.allMirror('pagos_diarios');
   final res = todos.where((d) {
     if ((d['fecha'] as String?) != hoy) return false;
     // v1.3.6 (Argón): verificación de normalización post-SQL.
@@ -6319,11 +6319,9 @@ Future<List<Map<String, dynamic>>> diariosDeHoy(
 /// v1.0.15: pagos diarios de una fecha específica (para reporte).
 Future<List<Map<String, dynamic>>> diariosDeFecha(
     String fechaIso, {int? soloTelegramId}) async {
-  // v1.3.6 (Argón): filtro SQL cuando no es el dueño.
-  final todos = soloTelegramId == null
-      ? await LocalDb.instance.allMirror('pagos_diarios')
-      : await LocalDb.instance.mirrorFiltrado(
-          'pagos_diarios', {'registrado_por': soloTelegramId});
+  // F1A-22 (1.48): sin precorte SQL por registrado_por crudo;
+  // día completo y filtro Dart normalizado (verificación de abajo).
+  final todos = await LocalDb.instance.allMirror('pagos_diarios');
   final res = todos.where((d) {
     if ((d['fecha'] as String?) != fechaIso) return false;
     if (soloTelegramId != null &&
@@ -6361,12 +6359,10 @@ int compararDiarios(Map<String, dynamic> a, Map<String, dynamic> b) {
 /// Retorna {porTurno, porEntrenador, porDia, total}.
 Future<Map<String, dynamic>> resumenMensualDiarios(
     int year, int month, {int? soloTelegramId}) async {
-  // v1.3.6 (Argón): si soloTelegramId != null, filtrar en SQL por
-  // registrado_por (normalizado). El dueño pasa null y ve todo.
-  final todos = soloTelegramId == null
-      ? await LocalDb.instance.allMirror('pagos_diarios')
-      : await LocalDb.instance.mirrorFiltrado(
-          'pagos_diarios', {'registrado_por': soloTelegramId});
+  // F1A-22 (1.48): sin precorte SQL por registrado_por crudo;
+  // lectura completa y filtro Dart normalizado (verificación
+  // posterior de esta misma función). El dueño pasa null y ve todo.
+  final todos = await LocalDb.instance.allMirror('pagos_diarios');
   // 1.36 H-C3 (136-1066, GF-105): el resumen mensual aplica
   // el MISMO overlay de diarios pendientes que diariosDeHoy
   // (antes leía solo el espejo y un diario offline no salía
