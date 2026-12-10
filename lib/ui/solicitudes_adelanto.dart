@@ -1,12 +1,15 @@
 /// Solicitudes de adelanto (v1.12.0, Bloque 3 F3 — SOLO dueño).
 /// Lista del espejo `solicitudes_adelanto`: pendientes primero.
-/// Al aprobar, el dueño ELIGE el destino ANTES de confirmar
-/// (contrato a7556fd): «Nómina» (por defecto: solo descuenta de
-/// la nómina del mes) o «Pendiente a entregar» (descuenta del
-/// pendiente a entregar de la gaveta del entrenador y ADEMÁS
-/// aparece en su libro de nómina). Al rechazar, el motivo es
-/// obligatorio. Todo viaja por sync_ops (la decisión sube cuando
-/// haya red).
+/// Al aprobar, el dueño ELIGE método y destino ANTES de
+/// confirmar (contrato a7556fd) — P-GES-87: SIN preselección,
+/// «Aprobar» deshabilitado hasta elegir, y lo elegido queda
+/// REGISTRADO (la fila resuelta y la decisión encolada enseñan
+/// método+destino): «Nómina» (solo descuenta de la nómina del
+/// mes) o «Pendiente a entregar» (descuenta del pendiente a
+/// entregar de la gaveta del entrenador y ADEMÁS aparece en su
+/// libro de nómina). Al rechazar, el motivo es obligatorio y
+/// la solicitud se enseña delante. Todo viaja por sync_ops
+/// (la decisión sube cuando haya red).
 /// 1.39 (Argón M6-02): el espejo NO se toca al decidir — la
 /// decisión vive en la cola y se pinta como overlay sobre la
 /// fila (encolada / error / rechazada por el servidor). Si el
@@ -38,8 +41,17 @@ class _SolicitudesAdelantoScreenState
   bool _cargando = true;
   // (136-802) triestado de carga con EstadoError y reintento.
   String? _errorCarga;
-  bool _actuando = false;
+  // P-GES-87 (B-10): la fila que se está resolviendo; TODAS
+  // las acciones de decisión se deshabilitan mientras hay una
+  // en curso, pero solo ESA fila muestra el progreso.
+  String? _solicitudActuandoId;
+  bool get _actuando => _solicitudActuandoId != null;
   List<SolicitudAdelanto> _lista = [];
+
+  // P-GES-87 (A-07): secuencia de cargas — una respuesta vieja
+  // (pull-to-refresh o recarga tras decidir) nunca sobrescribe
+  // a una más nueva que terminó antes.
+  int _cargaSeq = 0;
 
   @override
   void initState() {
@@ -47,40 +59,52 @@ class _SolicitudesAdelantoScreenState
     _cargar();
   }
 
-  Future<void> _cargar() async {
+  /// P-GES-87 (A-06/A-07 + B-01): UNA sola vía de carga. La
+  /// completa (inicio/reintento) enseña el estado de carga; la
+  /// SILENCIOSA (pull-to-refresh y recarga tras decidir)
+  /// conserva la lista pintada y solo la sustituye al llegar
+  /// el dato nuevo — nunca vuelve al spinner con datos ya en
+  /// pantalla. Cada llamada lleva su secuencia: si otra carga
+  /// más nueva ya terminó, esta respuesta se descarta entera.
+  Future<void> _cargar({bool silencioso = false}) async {
+    final seq = ++_cargaSeq;
+    final completa = !silencioso || _lista.isEmpty;
+    if (completa && mounted) {
+      setState(() {
+        _cargando = true;
+        _errorCarga = null;
+      });
+    }
     // (Yunque R2-X1) red de seguridad: la bandera baja
     // SIEMPRE (y el fallo queda en bitácora), también si una lectura local lanza a mitad
     // (spinner eterno: la clase de la ficha 2026-11-02).
     try {
-      await _cargarDatos();
+      final lista =
+          await SolicitudesAdelantoService.instance.todasParaDueno();
+      lista.sort((a, b) {
+        final pa = a.pendiente ? 0 : 1;
+        final pb = b.pendiente ? 0 : 1;
+        if (pa != pb) return pa - pb;
+        return (b.creadoEn ?? '').compareTo(a.creadoEn ?? '');
+      });
+      if (!mounted || seq != _cargaSeq) return;
+      setState(() {
+        _lista = lista;
+        _errorCarga = null;
+        _cargando = false;
+      });
     } catch (e) {
       // El error NO se traga: queda en bitácora
-      // (la clase nació de fallos mudos).
+      // (la clase nació de fallos mudos). En silencioso con
+      // lista pintada, el error no borra el contenido: se
+      // anota y la lista buena se queda.
       AppLog.error('ui', 'carga_fallo', d: '$e');
-      if (mounted) setState(() => _errorCarga = mensajeErrorAmable(e));
-    } finally {
-      if (mounted && _cargando) {
-        setState(() => _cargando = false);
-      }
+      if (!mounted || seq != _cargaSeq) return;
+      setState(() {
+        _cargando = false;
+        if (completa) _errorCarga = mensajeErrorAmable(e);
+      });
     }
-  }
-
-  Future<void> _cargarDatos() async {
-    setState(() => _cargando = true);
-    final lista =
-        await SolicitudesAdelantoService.instance.todasParaDueno();
-    lista.sort((a, b) {
-      final pa = a.pendiente ? 0 : 1;
-      final pb = b.pendiente ? 0 : 1;
-      if (pa != pb) return pa - pb;
-      return (b.creadoEn ?? '').compareTo(a.creadoEn ?? '');
-    });
-    if (!mounted) return;
-    setState(() {
-      _lista = lista;
-      _errorCarga = null;
-      _cargando = false;
-    });
   }
 
   void _snack(String texto) {
@@ -116,7 +140,7 @@ class _SolicitudesAdelantoScreenState
     // B1: el destino efectivo (forzado) es el que se muestra.
     final destinoFinal =
         destinoEfectivoF3(metodo: metodo, destino: destino);
-    setState(() => _actuando = true);
+    setState(() => _solicitudActuandoId = s.id);
     try {
       await SolicitudesAdelantoService.instance.resolver(
           solicitud: s,
@@ -128,15 +152,21 @@ class _SolicitudesAdelantoScreenState
       // «Decisión en cola»): el snack dice el estado real,
       // como el «Adelanto registrado (se sincronizará)» de
       // Nómina — aprobado aquí no es aprobado en el servidor.
-      _snack('Adelanto aprobado '
-          '(${destinoFinal == 'nomina' ? 'Nómina' : 'Pendiente a entregar'}) '
+      // P-GES-87: el acuse nombra persona, importe, MÉTODO y
+      // destino: el método queda registrado en la op y en la
+      // fila, no solo en el aire.
+      _snack('Adelanto aprobado para '
+          '${s.entrenadorNombre ?? s.entrenador ?? 'Entrenador'}: '
+          '${fmtMonto(s.monto)} CUP en '
+          '${metodo == 'efectivo' ? 'efectivo' : 'transferencia'} → '
+          '${destinoFinal == 'nomina' ? 'Nómina' : 'Pendiente a entregar'} '
           '(se sincronizará).');
-      await _cargar();
+      await _cargar(silencioso: true);
     } catch (e) {
       AppLog.error('solicitudes_adelanto', 'aprobar_fallo', d: '$e');
       _snack('No se pudo aprobar: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _actuando = false);
+      if (mounted) setState(() => _solicitudActuandoId = null);
     }
   }
 
@@ -148,23 +178,28 @@ class _SolicitudesAdelantoScreenState
     }
     // F2-12: diálogo propio (posee y dispone su controlador;
     // antes quedaba sin disponer).
+    // P-GES-87 (B-09): el diálogo de rechazo recibe la
+    // solicitud y la enseña DELANTE (nombre, importe y lo que
+    // pidió) mientras se escribe el motivo.
     final motivo = await showDialog<String>(
       context: context,
-      builder: (ctx) => const _DialogoRechazarAdelanto(),
+      builder: (ctx) => _DialogoRechazarAdelanto(solicitud: s),
     );
     if (motivo == null || motivo.isEmpty || !mounted) return;
-    setState(() => _actuando = true);
+    setState(() => _solicitudActuandoId = s.id);
     try {
       await SolicitudesAdelantoService.instance
           .resolver(solicitud: s, aprobar: false, motivo: motivo);
       // 1.39 (G-A-27): solo encolada — «(se sincronizará)».
-      _snack('Solicitud rechazada (se sincronizará).');
-      await _cargar();
+      _snack('Solicitud de '
+          '${s.entrenadorNombre ?? s.entrenador ?? 'Entrenador'} '
+          '(${fmtMonto(s.monto)} CUP) rechazada (se sincronizará).');
+      await _cargar(silencioso: true);
     } catch (e) {
       AppLog.error('solicitudes_adelanto', 'rechazar_fallo', d: '$e');
       _snack('No se pudo rechazar: ${mensajeErrorAmable(e)}');
     } finally {
-      if (mounted) setState(() => _actuando = false);
+      if (mounted) setState(() => _solicitudActuandoId = null);
     }
   }
 
@@ -282,7 +317,14 @@ class _SolicitudesAdelantoScreenState
             ),
           Expanded(
             child: RefrescoIron(
-        onRefresh: _cargar,
+        // P-GES-87: refresco SILENCIOSO (la lista no vuelve
+        // al spinner) y bloqueado mientras una decisión está
+        // en curso (antes se podía refrescar a mitad de
+        // aprobar/rechazar y pisar el desenlace).
+        onRefresh: () async {
+          if (_actuando) return;
+          await _cargar(silencioso: true);
+        },
         child: ListView.builder(
           padding: const EdgeInsets.all(AppEspacio.lg),
           itemCount: _lista.length,
@@ -328,7 +370,11 @@ class _SolicitudesAdelantoScreenState
                       Text(
                         'Decisión de '
                         '${s.decisionOpResolucion == 'aprobado' ? 'aprobar' : 'rechazar'} '
-                        'encolada: se aplicará al sincronizar.',
+                        'encolada: se aplicará al sincronizar.'
+                        // P-GES-87: la decisión encolada enseña
+                        // su método y su destino registrados.
+                        '${s.decisionOpResolucion == 'aprobado' && s.metodoOpEtiqueta != null ? ' Método: ${s.metodoOpEtiqueta}.' : ''}'
+                        '${s.decisionOpResolucion == 'aprobado' && s.destinoOpEtiqueta != null ? ' Destino: ${s.destinoOpEtiqueta}.' : ''}',
                         style: AppTexto.secundario,
                       ),
                     if (overlay == 'error')
@@ -351,6 +397,11 @@ class _SolicitudesAdelantoScreenState
                     if (s.destinoEtiqueta != null)
                       Text('Destino: ${s.destinoEtiqueta}',
                           style: AppTexto.secundario),
+                    // P-GES-87: la fila RESUELTA muestra el
+                    // método registrado junto al destino.
+                    if (s.metodoEtiqueta != null)
+                      Text('Método: ${s.metodoEtiqueta}',
+                          style: AppTexto.secundario),
                     if (s.estado == 'rechazado' &&
                         (s.motivoResolucion ?? '').isNotEmpty)
                       Text('Motivo: «${s.motivoResolucion}»',
@@ -365,21 +416,47 @@ class _SolicitudesAdelantoScreenState
                       const SizedBox(height: AppEspacio.md),
                       Wrap(
                         spacing: AppEspacio.sm,
+                        runSpacing: AppEspacio.sm,
                         children: [
-                          FilledButton.icon(
-                            icon: const Icon(Icons.check_rounded,
-                                size: 18),
-                            label: const Text('Aprobar'),
-                            onPressed:
-                                _actuando ? null : () => _aprobar(s),
-                          ),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.block_rounded,
-                                size: 18),
-                            label: const Text('Rechazar'),
-                            onPressed:
-                                _actuando ? null : () => _rechazar(s),
-                          ),
+                          // P-GES-87 (B-10): con una decisión en
+                          // curso TODAS las acciones se
+                          // deshabilitan, pero solo la fila
+                          // afectada enseña el progreso.
+                          if (_solicitudActuandoId == s.id)
+                            const Padding(
+                              padding:
+                                  EdgeInsets.symmetric(vertical: 10),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  ),
+                                  SizedBox(width: AppEspacio.sm),
+                                  Text('Guardando decisión…',
+                                      style: AppTexto.secundario),
+                                ],
+                              ),
+                            )
+                          else ...[
+                            FilledButton.icon(
+                              icon: const Icon(Icons.check_rounded,
+                                  size: 18),
+                              label: const Text('Aprobar'),
+                              onPressed:
+                                  _actuando ? null : () => _aprobar(s),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.block_rounded,
+                                  size: 18),
+                              label: const Text('Rechazar'),
+                              onPressed:
+                                  _actuando ? null : () => _rechazar(s),
+                            ),
+                          ],
                         ],
                       ),
                     ],
@@ -450,8 +527,24 @@ class _DialogoAprobarAdelanto extends StatefulWidget {
 
 class _DialogoAprobarAdelantoState
     extends State<_DialogoAprobarAdelanto> {
-  String _metodo = 'efectivo';
-  String _destino = 'nomina';
+  // P-GES-87 (A-01): SIN preselección — método y destino
+  // nacen en null y «Aprobar» queda deshabilitado hasta que
+  // el dueño elige de verdad (antes nacían efectivo/nómina
+  // marcados y un toque descuidado aprobaba con el método
+  // que no era, que además quedaba registrado).
+  String? _metodo;
+  String? _destino;
+
+  /// Destino que viajará: el elegido, o el forzado por B1
+  /// (transferencia → Nómina) cuando el método es
+  /// transferencia. Null mientras falte elegir el método.
+  String? get _destinoEfectivo {
+    if (_metodo == null) return null;
+    if (_metodo == 'transferencia') return 'nomina';
+    return _destino;
+  }
+
+  bool get _completo => _metodo != null && _destinoEfectivo != null;
 
   @override
   Widget build(BuildContext context) {
@@ -463,22 +556,28 @@ class _DialogoAprobarAdelantoState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // P-GES-87 (B-08): resumen por líneas — nombre,
+            // importe SOLO en su línea y lo que pidió.
             Text(
-              '${s.entrenadorNombre ?? s.entrenador ?? 'Entrenador'}'
-              ' · ${fmtMonto(s.monto)} CUP'
-              '${s.motivo.isNotEmpty ? ' · «${s.motivo}»' : ''}',
-              style: AppTexto.cuerpo,
+              s.entrenadorNombre ?? s.entrenador ?? 'Entrenador',
+              style: AppTexto.subtitulo,
             ),
-            const SizedBox(height: AppEspacio.md),
+            const SizedBox(height: AppEspacio.xs),
+            Text('${fmtMonto(s.monto)} CUP', style: AppTexto.cuerpo),
+            if (s.motivo.isNotEmpty) ...[
+              const SizedBox(height: AppEspacio.xs),
+              Text('Pidió: «${s.motivo}»', style: AppTexto.cuerpo),
+            ],
+            const SizedBox(height: AppEspacio.lg),
             const Text('¿Cómo se paga?',
                 style: AppTexto.subtitulo),
             RadioGroup<String>(
               groupValue: _metodo,
               onChanged: (v) => setState(() {
-                _metodo = v ?? 'efectivo';
+                _metodo = v;
                 // B1: por transferencia no hay gaveta de donde
-                // descontar: el destino vuelve a Nómina solo.
-                if (_metodo == 'transferencia') _destino = 'nomina';
+                // descontar: el destino queda forzado a Nómina.
+                if (_metodo == 'transferencia') _destino = null;
               }),
               child: const Column(
                 children: [
@@ -506,9 +605,10 @@ class _DialogoAprobarAdelantoState
             const Text('¿De dónde sale el dinero?',
                 style: AppTexto.subtitulo),
             RadioGroup<String>(
-              groupValue: _destino,
-              onChanged: (v) =>
-                  setState(() => _destino = v ?? 'nomina'),
+              groupValue: _destinoEfectivo,
+              onChanged: _metodo == 'transferencia'
+                  ? null
+                  : (v) => setState(() => _destino = v),
               child: Column(
                 children: [
                   const RadioListTile<String>(
@@ -539,6 +639,16 @@ class _DialogoAprobarAdelantoState
                 'pendiente a entregar es efectivo en mano.',
                 style: AppTexto.secundario,
               ),
+            if (!_completo)
+              const Padding(
+                padding: EdgeInsets.only(top: AppEspacio.sm),
+                child: Text(
+                  'Elige el método (y el destino en efectivo) '
+                  'para poder aprobar: lo elegido queda '
+                  'registrado en la solicitud.',
+                  style: AppTexto.secundario,
+                ),
+              ),
           ],
         ),
       acciones: [
@@ -547,8 +657,14 @@ class _DialogoAprobarAdelantoState
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context)
-              .pop((metodo: _metodo, destino: _destino)),
+          // P-GES-87: deshabilitado hasta elegir método y
+          // destino — nada de aprobar con valores de fábrica.
+          onPressed: _completo
+              ? () => Navigator.of(context).pop((
+                    metodo: _metodo!,
+                    destino: _destinoEfectivo!,
+                  ))
+              : null,
           child: const Text('Aprobar'),
         ),
       ],
@@ -561,7 +677,10 @@ class _DialogoAprobarAdelantoState
 /// disponer). Devuelve el motivo (puede ir vacío: el llamador
 /// exige que no lo sea) o null si se cancela.
 class _DialogoRechazarAdelanto extends StatefulWidget {
-  const _DialogoRechazarAdelanto();
+  // P-GES-87 (B-09): el diálogo recibe la solicitud para
+  // enseñarla delante mientras se decide el rechazo.
+  final SolicitudAdelanto solicitud;
+  const _DialogoRechazarAdelanto({required this.solicitud});
 
   @override
   State<_DialogoRechazarAdelanto> createState() =>
@@ -581,24 +700,44 @@ class _DialogoRechazarAdelantoState
 
   @override
   Widget build(BuildContext context) {
+    final s = widget.solicitud;
     return DialogoApp(
       titulo: 'Rechazar solicitud',
       iconoTitulo: Icons.block_rounded,
-      contenido: TextField(
-        controller: _motivoCtrl,
-        autofocus: true,
-        decoration: InputDecoration(
-          labelText: 'Motivo del rechazo',
-          border: const OutlineInputBorder(),
-          // 1.36 H-B1 (136-321): el motivo es
-          // obligatorio y su falta se dice DENTRO (antes
-          // el llamador descartaba el vacío en silencio).
-          errorText: _error,
-        ),
-        maxLength: 120,
-        onChanged: (_) {
-          if (_error != null) setState(() => _error = null);
-        },
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // P-GES-87 (B-09): el mismo resumen del diálogo de
+          // aprobación — la solicitud DELANTE al rechazar.
+          Text(
+            s.entrenadorNombre ?? s.entrenador ?? 'Entrenador',
+            style: AppTexto.subtitulo,
+          ),
+          const SizedBox(height: AppEspacio.xs),
+          Text('${fmtMonto(s.monto)} CUP', style: AppTexto.cuerpo),
+          if (s.motivo.isNotEmpty) ...[
+            const SizedBox(height: AppEspacio.xs),
+            Text('Pidió: «${s.motivo}»', style: AppTexto.cuerpo),
+          ],
+          const SizedBox(height: AppEspacio.lg),
+          TextField(
+            controller: _motivoCtrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Motivo del rechazo',
+              border: const OutlineInputBorder(),
+              // 1.36 H-B1 (136-321): el motivo es
+              // obligatorio y su falta se dice DENTRO (antes
+              // el llamador descartaba el vacío en silencio).
+              errorText: _error,
+            ),
+            maxLength: 120,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+          ),
+        ],
       ),
       acciones: [
         TextButton(
