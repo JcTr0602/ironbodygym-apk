@@ -1,11 +1,13 @@
-/// SL-X2 · G01-10 — la sombra de la cabecera del marco crece
-/// con el scroll.
+/// SL-X2 · G01-10 — la cabecera del marco reacciona al
+/// scroll que la Home ya rastrea (conScroll).
 ///
 /// CabeceraMarco pintaba Material(elevation: 1) CONSTANTE,
-/// hubiera o no desplazamiento. Corregido: acepta el estado
-/// de scroll que la Home ya rastrea (conScroll) y su sombra
-/// crece cuando hay scroll; sin scroll, la elevación de hoy.
-/// home.dart le pasa ese estado (solo ese cableado).
+/// hubiera o no desplazamiento. SL-X2 hizo crecer la SOMBRA
+/// con el scroll; 1.48 (F3S-02, ADJ_F3_DIS §3) DEROGA ese
+/// mecanismo: la elevación queda fija en 1 y la separación
+/// pasa al borde de tarjeta que se intensifica un escalón
+/// (su test vive en f3s02_cabecera_borde_test.dart). Aquí
+/// queda el cableado de home.dart y la elevación fija.
 library;
 
 import 'dart:io';
@@ -55,11 +57,12 @@ void main() {
     expect(await _elevacion(t, conScroll: false), 1);
   });
 
-  testWidgets('G01-10 con scroll: la elevación crece', (t) async {
+  testWidgets('G01-10 con scroll: la elevación ya NO crece (F3S-02)',
+      (t) async {
     final e = await _elevacion(t, conScroll: true);
-    expect(e, greaterThan(1),
-        reason: 'G01-10: bajando, la cabecera se despega del '
-            'contenido con más sombra');
+    expect(e, 1,
+        reason: 'F3S-02: con scroll manda el borde de tarjeta '
+            'intensificado, no un salto de sombra');
   });
 
   test('G01-10 home.dart pasa su estado de scroll a la cabecera',

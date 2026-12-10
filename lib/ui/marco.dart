@@ -400,11 +400,32 @@ class CabeceraMarco extends StatelessWidget {
     // píldora a lo ancho; sin esas dos piezas, cabe — y
     // el nombre se recorta con elipsis y se recoge al
     // bajar (plegada) antes de apretar a los iconos.
+    // 1.48 (F3S-02): la separación cabecera/contenido ya NO
+    // es un salto de sombra (SL-X2 pintaba elevation 1→4
+    // con el scroll, una sombra dura ajena al lenguaje de
+    // tarjetas de la casa): es el BORDE de tarjeta
+    // (bordeTarjeta) en el borde inferior, que se intensifica
+    // UN escalón al hacer scroll (en oscuro, la opacidad del
+    // borde sube al peldaño bordeTinte de AppOpacidad; en
+    // claro, el color opaco se acerca un tinte al texto).
+    // La elevación queda fija en su mínimo (1) y ningún
+    // otro elemento del marco gana sombra por este cambio.
+    final bordeBase = AppColores.bordeTarjeta(context);
+    final bordeCabecera = conScroll
+        ? (bordeBase.a < 1
+            ? bordeBase.withValues(alpha: AppOpacidad.bordeTinte)
+            : Color.lerp(
+                bordeBase, AppColores.texto(context), AppOpacidad.tinte)!)
+        : bordeBase;
     return Material(
       color: Theme.of(context).colorScheme.surface,
-      // SL-X2 (G01-10): la sombra crece con el scroll.
-      elevation: conScroll ? 4 : 1,
-      child: Padding(
+      elevation: 1,
+      child: DecoratedBox(
+        key: const ValueKey('cabecera-borde'),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: bordeCabecera, width: 1)),
+        ),
+        child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppEspacio.md, vertical: AppEspacio.xs),
         // 1.48 (F2S-18): orden de sacrificio de la
@@ -462,6 +483,7 @@ class CabeceraMarco extends StatelessWidget {
           ],
             );
           },
+        ),
         ),
       ),
     );
