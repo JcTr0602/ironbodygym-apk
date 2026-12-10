@@ -122,12 +122,18 @@ class ConteoBuzon {
   /// Qué fuentes no se pudieron consultar en el último
   /// pase, en palabras; '' si todas leyeron.
   String get textoSinVerificar {
+    // F2F-13 (107-11/107-12): las fuentes sin verificar se
+    // nombran IGUAL que en la rejilla y el texto completo
+    // (mismo nombre y mismo verbo por pendiente): antes el
+    // banner decía «reservas por responder» donde la
+    // rejilla decía «Reservas de suplementos», y «Pomos»
+    // salía sin explicar.
     final partes = <String>[
-      if (reservasSinVerificar) 'reservas por responder',
-      if (adelantosSinVerificar) 'solicitudes de adelanto',
-      if (rellenosSinVerificar) 'solicitudes de relleno',
+      if (reservasSinVerificar) 'Reservas por responder',
+      if (adelantosSinVerificar) 'Adelantos por responder',
+      if (rellenosSinVerificar) 'Solicitudes de relleno de pomos',
       if (conciliacionesSinVerificar)
-        'transferencias por comprobar',
+        'Transferencias por comprobar',
     ];
     return partes.join(' · ');
   }
@@ -149,7 +155,9 @@ class ConteoBuzon {
             texto: reservas == 1
                 ? '1 reserva por responder'
                 : '$reservas reservas por responder',
-            etiqueta: 'Reservas de suplementos',
+            // F2F-13 (107-11): un nombre por pendiente en
+            // las tres superficies (rejilla, texto y banner).
+            etiqueta: 'Reservas por responder',
           ),
         if (adelantos > 0)
           ParteBuzon(
@@ -167,7 +175,9 @@ class ConteoBuzon {
             texto: rellenos == 1
                 ? '1 solicitud de relleno'
                 : '$rellenos solicitudes de relleno',
-            etiqueta: 'Pomos por rellenar',
+            // F2F-13 (107-11): «Pomos» explicado: son los
+            // pomos de dosis de los entrenadores.
+            etiqueta: 'Solicitudes de relleno de pomos',
           ),
         // 1.30 (D2, UI130-33): la cuarta parte va AL
         // FINAL, tras rellenos, con la gramática de la
