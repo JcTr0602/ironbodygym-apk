@@ -167,6 +167,7 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
   String? _falloCarga;
   List<Map<String, dynamic>> _porComprobar = [];
   List<Map<String, dynamic>> _resueltas = [];
+  int _resueltasTotal = 0;
   Map<int, String> _nombres = {};
   // (M2-BC B4) conciliación en lote: modo selección sobre
   // las «por comprobar» y el conjunto de ids elegidos.
@@ -288,12 +289,15 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
               .where((r) => conciliacionAccionable(
                   r['_conciliacion'] as String))
               .toList();
-          _resueltas = filas
+          final resueltasTodas = filas
               .where((r) =>
                   r['_conciliacion'] == 'comprobada' ||
                   r['_conciliacion'] == 'rechazada')
-              .take(20)
               .toList();
+          // F2F-23 (113-27): el corte a 20 se cuenta y se avisa
+          // en la cabecera de la sección, no es silencioso.
+          _resueltasTotal = resueltasTodas.length;
+          _resueltas = resueltasTodas.take(20).toList();
           // 1.36 H-C2 (136-665): la selección se poda a los
           // ids que siguen por comprobar (antes el contador
           // contaba filas ya fuera de la lista).
@@ -323,8 +327,10 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
 
   String _nombreDe(Map<String, dynamic> p) {
     final id = p['cliente_id'];
-    if (id is num) return _nombres[id.toInt()] ?? 'Cliente';
-    return 'Cliente';
+    // F2F-23 (113-19): el desconocido no se disfraza de un
+    // «Cliente» genérico igual para todos.
+    if (id is num) return _nombres[id.toInt()] ?? 'Cliente sin identificar';
+    return 'Sin cliente';
   }
 
   Widget _fila(Map<String, dynamic> p) {
@@ -342,7 +348,6 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
     final estadoOp = p['_conciliacionEstadoOp'] as String?;
     final destinoEnCola =
         p['_conciliacionDestinoEnCola'] as String?;
-    final errorOp = '${p['_conciliacionErrorOp'] ?? ''}'.trim();
     final enCola = p['_conciliacionEnCola'] == true;
     final textoChip = switch (estadoOp) {
       'error' => 'Error al sincronizar',
@@ -383,6 +388,10 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                   ),
                 Expanded(
                   child: Text(_nombreDe(p),
+                      // F2F-23 (113-19): el nombre no empuja al chip
+                      // fuera de la fila a 360 dp.
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTexto.subtitulo),
                 ),
                 // 136-669: el chip cruza al cambiar el
@@ -400,8 +409,11 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
             const SizedBox(height: AppEspacio.xs),
             Text(
               '${fmtMonto(p['monto'])} CUP · '
-              '${fmtFecha('${p['fecha'] ?? ''}')}',
-              style: AppTexto.secundario,
+              '${fmtFecha('${p['fecha'] ?? ''}')}', 
+              // F2F-23 (113-17): importe y fecha son la clave
+              // bancaria de la fila — van con peso de dinero, no
+              // en el secundario más débil.
+              style: AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w700),
             ),
             if (cobradoPor.isNotEmpty)
               Text('Cobrado por $cobradoPor',
@@ -445,8 +457,7 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                       child: Text(
                         'La marca '
                         '«${etiquetaConciliacion(destinoEnCola ?? '')}» '
-                        'no pudo subirse'
-                        '${errorOp.isNotEmpty ? ': $errorOp' : ''}.',
+                        'no pudo subirse.',
                         style: AppTexto.metadato.copyWith(
                             color: AppColores.errorTexto(context)),
                       ),
@@ -467,8 +478,7 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                 padding: const EdgeInsets.only(top: AppEspacio.xs),
                 child: Text(
                   'El servidor rechazó la marca '
-                  '«${etiquetaConciliacion(destinoEnCola ?? '')}»'
-                  '${errorOp.isNotEmpty ? ': $errorOp' : ''}. '
+                  '«${etiquetaConciliacion(destinoEnCola ?? '')}». '
                   'Puedes volver a conciliar.',
                   style: AppTexto.metadato.copyWith(
                       color: AppColores.errorTexto(context)),
@@ -614,8 +624,12 @@ class _ConciliacionScreenState extends State<ConciliacionScreen> {
                         else
                           for (final p in _porComprobar) _fila(p),
                         if (_resueltas.isNotEmpty) ...[
-                          const EncabezadoSeccion(
-                              titulo: 'Resueltas recientes'),
+                          EncabezadoSeccion(
+                              titulo: _resueltasTotal > _resueltas.length
+                                  ? 'Resueltas recientes '
+                                      '(${_resueltas.length} de '
+                                      '$_resueltasTotal)'
+                                  : 'Resueltas recientes'),
                           for (final p in _resueltas) _fila(p),
                         ],
                       ],
@@ -856,7 +870,9 @@ class _DialogoConciliarState extends State<_DialogoConciliar> {
                         }
                       }
                     },
-              child: const Text('Guardar'),
+              // F2F-23 (113-25): el primario nombra la acción
+              // del flujo («Conciliar»), no un «Guardar» genérico.
+              child: const Text('Conciliar'),
             ),
           ],
         );
