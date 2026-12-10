@@ -380,8 +380,9 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       if (!mounted) return;
       setState(() {
         _errorAccion = 'La descarga no se pudo completar. '
-            'Revisa la conexión y toca «Reintentar»: sigue '
-            'desde donde iba.';
+            'Revisa la conexión y toca el botón de descarga '
+            'de esta pantalla («Descargar actualización» o '
+            '«Seguir descargando»): sigue desde donde iba.';
         _detalleAccion = e.toString();
       });
     } finally {
@@ -417,7 +418,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       if (!mounted) return;
       setState(() {
         _errorAccion = 'La preparación no se pudo '
-            'completar. Toca «Preparar la actualización» '
+            'completar. Toca «Seguir preparando» '
             'para intentarlo de nuevo.';
         _detalleAccion = e.toString();
       });
@@ -498,7 +499,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                 onPressed: () => Navigator.of(ctx).pop(),
                 child: const Text('Luego'),
               ),
-              TextButton(
+              FilledButton(
                 onPressed: () {
                   Navigator.of(ctx).pop();
                   unawaited(_c.abrirAjustesInstalacion());
@@ -1057,6 +1058,15 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                   .copyWith(color: AppColores.texto(context)),
             ),
             const SizedBox(height: AppEspacio.md),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Descargar solo con Wi-Fi'),
+              value: _wifiOnly,
+              onChanged: _trabajando
+                  ? null
+                  : (v) => setState(() => _wifiOnly = v),
+            ),
+            const SizedBox(height: AppEspacio.sm),
             FilledButton.icon(
               onPressed: _trabajando
                   ? null
@@ -1068,15 +1078,19 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                       unawaited(_descargar(forzarCompleta: true));
                     },
               icon: const Icon(Icons.download_rounded),
-              label: const Text('Descargar ahora'),
+              label: Text('Descargar ahora '
+                  '(${textoTamanoActualizacion(total)})'),
             ),
             const SizedBox(height: AppEspacio.sm),
             OutlinedButton(
               onPressed: _trabajando
                   ? null
                   : () {
+                      // F2E-02: «Esperar al Wi-Fi» ESPERA:
+                      // activa la guarda y no descarga nada.
                       setState(() => _wifiOnly = true);
-                      unawaited(_descargar(forzarCompleta: true));
+                      _snack('Queda esperando al Wi-Fi: '
+                          'la descarga seguirá solo con Wi-Fi.');
                     },
               child: const Text('Esperar al Wi-Fi'),
             ),
@@ -1173,6 +1187,19 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
                   ? 'Seguir descargando'
                   : 'Descargar actualización'),
             ),
+          if (fase == FaseDescarga.pausada) ...[
+            const SizedBox(height: AppEspacio.sm),
+            OutlinedButton.icon(
+              onPressed: _trabajando
+                  ? null
+                  : () {
+                      _c.cancelarDescarga();
+                      unawaited(_refrescar());
+                    },
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Descartar lo descargado'),
+            ),
+          ],
         ]);
       case FaseDescarga.descargando:
         final esParche = estado?.via == ViaDescarga.parche;
@@ -1229,11 +1256,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           ),
           const SizedBox(height: AppEspacio.md),
           FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: _menta(context),
-              foregroundColor: _sobreMenta(context),
-            ),
-            onPressed: () => _c.pausar(),
+            onPressed: _cancelando ? null : () => _c.pausar(),
             icon: const Icon(Icons.pause_rounded),
             label: const Text('Pausar'),
           ),
