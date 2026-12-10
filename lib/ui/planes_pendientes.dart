@@ -14,6 +14,7 @@ import '../invitados.dart';
 import '../permisos_entrenador.dart';
 import '../planes_solicitudes.dart';
 import '../tiempo.dart';
+import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'editor_plan_nutricional.dart';
@@ -120,14 +121,26 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Planes pedidos')),
+      // F2C-06 (1.48): el AppBar de la casa, como el resto
+      // de pantallas de esta zona.
+      appBar: appBarIron(context, 'Planes pedidos'),
       body: _cuerpo(),
     );
   }
 
   Widget _cuerpo() {
     if (_cargando) {
-      return const Center(child: CircularProgressIndicator());
+      // F2C-06 (1.48): carga con texto, no un spinner desnudo.
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: AppEspacio.md),
+            Text('Cargando solicitudes…', style: AppTexto.secundario),
+          ],
+        ),
+      );
     }
     if (_error) {
       return Center(
@@ -263,9 +276,10 @@ class _PlanesPendientesScreenState extends State<PlanesPendientesScreen> {
                       if (objetivo.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
+                          // F2C-06 (1.48): el objetivo se
+                          // lee ENTERO en la fila, sin corte
+                          // a dos líneas.
                           objetivo,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                           style: AppTexto.secundario,
                         ),
                       ],

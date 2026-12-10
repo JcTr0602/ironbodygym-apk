@@ -882,7 +882,14 @@ class _EditorRutinasGymScreenState extends State<EditorRutinasGymScreen> {
                           'clientes la adopten desde su app.',
                     )
                   : ListView.separated(
-                      padding: const EdgeInsets.all(AppEspacio.lg),
+                      // F2C-08 (1.48): inset inferior para
+                      // que el FAB «Nueva rutina» no tape
+                      // el final de la lista.
+                      padding: const EdgeInsets.fromLTRB(
+                          AppEspacio.lg,
+                          AppEspacio.lg,
+                          AppEspacio.lg,
+                          96),
                       itemCount: _rutinas.length,
                       separatorBuilder: (_, __) =>
                           const SizedBox(height: AppEspacio.sm),
@@ -1057,6 +1064,8 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
   /// disfrazado (error ≠ vacío).
   bool _errorCatalogo = false;
   bool _guardando = false;
+  // F2C-08 (1.48): retirar en curso (etiqueta honesta).
+  bool _retirando = false;
 
   @override
   void initState() {
@@ -1322,7 +1331,10 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
             significado: SignificadoChip.exito);
         Navigator.pop(context, true);
       case ResultadoGuardadoRutina.noGuardada:
-        setState(() => _guardando = false);
+        setState(() {
+          _guardando = false;
+          _retirando = false;
+        });
         mostrarSnack(context,
             'No se pudo publicar la rutina. Revisa la '
             'conexión e inténtalo de nuevo.',
@@ -1381,7 +1393,13 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
       peligro: true,
     );
     if (ok != true || !mounted) return;
-    setState(() => _guardando = true);
+    // F2C-08 (1.48): retirar tiene su propia marca: el
+    // botón principal no dice «Publicando…» mientras se
+    // retira.
+    setState(() {
+      _guardando = true;
+      _retirando = true;
+    });
     // 1.30 (Oleada 3, GEN-08): retiro VERIFICADO con el
     // MISMO motor que estrenan los avisos
     // (ejecutarRetiroVerificado, en
@@ -1616,29 +1634,28 @@ class _FormularioRutinaScreenState extends State<FormularioRutinaScreen> {
                         : 'Añadir o quitar fichas'),
                   ),
                   const SizedBox(height: AppEspacio.sm),
-                  Text(
-                    'El cliente la ve en «Del gym»: puede '
-                    'entrenarla directo con tus series o '
-                    'adoptarla como copia suya editable.',
-                    style: AppTexto.metadato.copyWith(
-                        color: AppColores.textoSecundario(context)),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: AppEspacio.sm),
                   ElevatedButton(
                     onPressed: _guardando ? null : _guardar,
-                    child: Text(_guardando
-                        ? 'Publicando…'
-                        : (esEdicion
-                            ? 'Guardar cambios'
-                            : 'Publicar rutina')),
+                    child: Text(_retirando
+                        ? 'Retirando…'
+                        : _guardando
+                            ? 'Publicando…'
+                            : (esEdicion
+                                ? 'Guardar cambios'
+                                : 'Publicar rutina')),
                   ),
-                  if (esEdicion)
+                  if (esEdicion) ...[
+                    // F2C-08 (1.48): «Retirar» vive en su
+                    // propia zona, separada del botón
+                    // principal, no pegada bajo él.
+                    const SizedBox(height: AppEspacio.md),
+                    const Divider(height: 1),
                     TextButton(
                       onPressed: _guardando ? null : _retirar,
                       child: const Text('Retirar rutina',
                           style: TextStyle(color: AppColores.error)),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -1669,7 +1686,8 @@ class _PastillaTipoSerie extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadio.circular),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
+          // F2C-08 (1.48): suelo táctil de la casa, 48 dp.
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: AppEspacio.sm),
           decoration: BoxDecoration(
             color: colores.fondo,
@@ -2535,8 +2553,10 @@ class _TarjetaEjercicioEditorState
               icon: const Icon(Icons.close_rounded, size: 18),
               tooltip: 'Quitar serie',
               padding: EdgeInsets.zero,
+              // F2C-08 (1.48): «Quitar serie» con el suelo
+              // táctil de 48 dp (era 32).
               constraints: const BoxConstraints(
-                  minWidth: 32, minHeight: 32),
+                  minWidth: 48, minHeight: 48),
               onPressed: widget.bloqueado || _series.length <= 1
                   ? null
                   : () => setState(() {

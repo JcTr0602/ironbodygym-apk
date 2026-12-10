@@ -250,13 +250,26 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
               style: AppTexto.cabeceraPanel
                   .copyWith(color: AppColores.textoSobreOscuroSuave)),
           const SizedBox(height: AppEspacio.xs),
-          Text('${fmtMonto(cupTotal)} CUP',
-              style: AppTexto.display
-                  .copyWith(color: AppColores.naranja)),
-          if (usdTotal > 0)
-            Text('${fmtMonto(usdTotal)} USD',
-                style: AppTexto.displayPequeno
+          // F2C-01 (1.48): el héroe es la moneda CON saldo.
+          // Solo USD -> el USD manda en `display` y no nace
+          // la línea «0 CUP»; sin saldo en ninguna moneda se
+          // dice en palabras, no con un cero protagonista.
+          if (cupTotal > 0) ...[
+            Text('${fmtMonto(cupTotal)} CUP',
+                style: AppTexto.display
                     .copyWith(color: AppColores.naranja)),
+            if (usdTotal > 0)
+              Text('${fmtMonto(usdTotal)} USD',
+                  style: AppTexto.displayPequeno
+                      .copyWith(color: AppColores.naranja)),
+          ] else if (usdTotal > 0)
+            Text('${fmtMonto(usdTotal)} USD',
+                style: AppTexto.display
+                    .copyWith(color: AppColores.naranja))
+          else
+            Text('Sin pendiente por liquidar',
+                style: AppTexto.displayPequeno
+                    .copyWith(color: AppColores.textoSobreOscuro)),
         ],
       ),
     );
@@ -445,10 +458,19 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                                 child: _bandaPendienteTotal(),
                               );
                             }
-                            if (i == _entrenadores.length + 1) {
-                              return _bloqueSinAplicar();
+                            // F2C-02 (1.48): «Recogido sin
+                            // aplicar» va JUNTO a los
+                            // pendientes, tras la banda, no
+                            // enterrado al final de la lista.
+                            if (i == 1 && _sinAplicar.isNotEmpty) {
+                              return Padding(
+                                padding: const EdgeInsets.only(
+                                    bottom: AppEspacio.lg),
+                                child: _bloqueSinAplicar(),
+                              );
                             }
-                            final e = _entrenadores[i - 1];
+                            final e = _entrenadores[
+                                i - (_sinAplicar.isNotEmpty ? 2 : 1)];
                             final cup = (e['cup'] as num).toDouble();
                             final usd = (e['usd'] as num).toDouble();
                             // (M2-BC C3) porción del total a
@@ -688,7 +710,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(_refrescarEnCola());
+      // F2C-02 (1.48): al volver a primer plano se recalcula
+      // el detalle ENTERO (_cup/_usd/_historial), no solo el
+      // sello en-cola: la sync pudo confirmar en segundo
+      // plano y las cifras viejas quedaban pintadas.
+      unawaited(_cargar());
     }
   }
 
@@ -846,6 +872,23 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
     if (_deshaciendo) return;
     final uuid = _uuidEnCola;
     if (uuid == null) return;
+    // F2C-03 (1.48, ALTA): deshacer una liquidación pide
+    // confirmación con recibo — importe/moneda del resumen
+    // en cola y la consecuencia — con el mismo peso de
+    // peligro que liquidar; ya no es un toque suelto entre
+    // las acciones seguras.
+    final okDeshacer = await DialogoApp.confirmar(
+      context,
+      titulo: '¿Deshacer esta liquidación?',
+      mensaje: 'Se deshace la liquidación en cola en '
+          '$_moneda${_resumenReciente != null ? ':\n\n$_resumenReciente' : ''}'
+          '\n\nEl pendiente del entrenador volverá a '
+          'subir y la liquidación dejará de estar en cola.',
+      aceptar: 'Deshacer liquidación',
+      icono: Icons.undo_rounded,
+      peligro: true,
+    );
+    if (!okDeshacer || !mounted) return;
     setState(() => _deshaciendo = true);
     try {
       await _deshacerEnColaReal(uuid);
@@ -1374,8 +1417,12 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
                               child: Text(
                                 'Este mes: ${delMes.length} '
                                 'liquidaci${delMes.length == 1 ? 'ón' : 'ones'} · '
-                                '${fmtMonto(entregadoCup)} CUP entregados'
-                                '${entregadoUsd > 0 ? ' + ${fmtMonto(entregadoUsd)} USD' : ''}'
+                                '${[
+                                    if (entregadoCup > 0)
+                                      '${fmtMonto(entregadoCup)} CUP entregados',
+                                    if (entregadoUsd > 0)
+                                      '${fmtMonto(entregadoUsd)} USD entregados',
+                                  ].join(' + ')}'
                                 '${hayDiferencias ? ' · diferencias: ${[
                                     if (diferenciasCup > 0.01)
                                       '${fmtMonto(diferenciasCup)} CUP',
@@ -1772,8 +1819,12 @@ class _DialogoConfirmarLiquidacionState
                     widget.parcial
                         ? '${fmtMonto(widget.esperado - widget.entregado)} ${widget.moneda}'
                         : 'Sin diferencia',
+                    // F2C-15 (1.48): el estado parcial se
+                    // señaliza UNA vez y con UN color — el
+                    // ámbar de la barra, no rojo aquí y
+                    // ámbar allí.
                     color: widget.parcial
-                        ? AppColores.error
+                        ? AppColores.alerta
                         : AppColores.exito,
                   ),
                 ],
@@ -1791,24 +1842,18 @@ class _DialogoConfirmarLiquidacionState
                     ? (widget.entregado / widget.esperado).clamp(0.0, 1.0)
                     : 0,
                 minHeight: 8,
-                backgroundColor:
-                    AppColores.borde(context).withValues(alpha: 0.3),
+                // F2C-15 (1.48): el rastro de la barra se
+                // ve (antes un borde al 30 % era casi
+                // invisible).
+                backgroundColor: AppColores.borde(context),
                 valueColor: AlwaysStoppedAnimation<Color>(
                     widget.parcial ? AppColores.alerta : AppColores.exito),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              widget.parcial
-                  ? 'Faltan ${fmtMonto(widget.esperado - widget.entregado)} '
-                      '${widget.moneda} · quedan como saldo de arrastre.'
-                  : 'Cuadra exacto.',
-              style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: widget.parcial
-                      ? AppColores.error
-                      : AppColores.exito),
-            ),
+            // F2C-15 (1.48): la diferencia se dice UNA
+            // vez — en la fila del recibo de arriba, con el
+            // formato monetario de la tarjeta; el texto
+            // redundante bajo la barra desaparece.
             const SizedBox(height: 8),
             Text(
                 widget.totalIds == 1
@@ -1830,8 +1875,12 @@ class _DialogoConfirmarLiquidacionState
                     'Abrir expediente por esta diferencia',
                     style: AppTexto.cuerpo),
                 subtitle: const Text(
-                    'Solo si NO es el arrastre normal: queda '
-                    'registrada con causa y resolución.',
+                    // F2C-15 (1.48): la condición va en
+                    // positivo: para diferencias que no son
+                    // el arrastre normal.
+                    'Para una diferencia que no es el '
+                    'arrastre normal: queda registrada con '
+                    'causa y resolución.',
                     style: AppTexto.metadato),
               ),
               if (_abrirExp)

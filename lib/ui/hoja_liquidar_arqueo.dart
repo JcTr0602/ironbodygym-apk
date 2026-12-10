@@ -284,6 +284,8 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
   String _moneda = 'CUP';
   String _monedaC1 = 'CUP';
   String _contado = '';
+  // F2C-04 (1.48): lo contado se conserva por moneda.
+  final Map<String, String> _contadoPorMoneda = {};
 
   /// El esperado del MODO activo: en cierre manda la
   /// moneda elegida (CUP/USD del arqueo); en C1 manda el
@@ -737,9 +739,13 @@ class _HojaLiquidarArqueoState extends State<HojaLiquidarArqueo> {
                       selected: {_monedaC1},
                       onSelectionChanged: (s) {
                         setState(() {
+                          // F2C-04 (1.48): lo contado se
+                          // conserva por moneda, como en la
+                          // hoja de Pendiente.
+                          _contadoPorMoneda[_monedaC1] = _contado;
                           _monedaC1 = s.first;
-                          _contado =
-                              _esperado > 0 ? _fmt(_esperado) : '';
+                          _contado = _contadoPorMoneda[_monedaC1] ??
+                              (_esperado > 0 ? _fmt(_esperado) : '');
                         });
                       },
                     ),

@@ -841,6 +841,11 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
       padding: const EdgeInsets.only(bottom: AppEspacio.md),
       child: TextField(
         controller: c,
+        // F2C-10 (1.48): el título de la AppBar se
+        // refresca al escribir el título de la ficha.
+        onChanged: identical(c, _titulo)
+            ? (_) => setState(() {})
+            : null,
         maxLines: maxLines,
         keyboardType: tipo,
         decoration: InputDecoration(
@@ -980,7 +985,8 @@ class _GuiaEditorScreenState extends State<GuiaEditorScreen> {
               controller: _slug,
               readOnly: slugBloqueado,
               decoration: InputDecoration(
-                labelText: 'Identificador (slug)',
+                // F2C-10 (1.48): sin anglicismo técnico.
+                labelText: 'Identificador',
                 helperText: slugBloqueado
                     ? 'Bloqueado: es la identidad de esta ficha (no se puede cambiar).'
                     : 'Se genera desde el título: minúsculas y guiones.',

@@ -1345,8 +1345,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
     // CUP; el USD deja de viajar pegado en esta cadena y
     // se pinta en su propia línea bajo el total, como
     // métrica secundaria y sin animar.
-    String formatoTotal(double v) =>
-        v > 0 ? '${fmtMonto(v)} CUP' : '0 CUP';
+    // F2C-05 (1.48): el héroe nunca pinta «0 CUP» como
+    // protagonista: con solo USD manda el USD; sin nada,
+    // se dice en palabras.
+    String formatoTotal(double v) => v > 0
+        ? '${fmtMonto(v)} CUP'
+        : (_totalUsd > 0
+            ? '${fmtMonto(_totalUsd)} USD'
+            : 'Sin pendiente');
 
     return Padding(
       padding: const EdgeInsets.all(AppEspacio.md),
@@ -1388,7 +1394,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
             // casa (fmtMonto), no con dos decimales fijos
             // en crudo («80.00» contra el «80» de todas
             // las demás cifras de la app).
-            if (_totalUsd > 0)
+            if (_totalUsd > 0 && total > 0)
               Padding(
                 padding: const EdgeInsets.only(top: AppEspacio.xs),
                 child: Text(
@@ -2579,12 +2585,20 @@ class _PliegueAccionesState extends State<_PliegueAcciones> {
       children: [
         InkWell(
           onTap: () => setState(() => _abierto = !_abierto),
-          child: Padding(
+          child: ConstrainedBox(
+            // F2C-05 (1.48): el control del pliegue garantiza
+            // 48 dp de alto y su conteo se calcula de las
+            // acciones reales (sin espaciadores), no un
+            // número fijo que miente según el estado.
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
             padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
             child: Row(
               children: [
                 Expanded(
-                  child: Text(widget.titulo,
+                  child: Text(
+                      '${widget.titulo.replaceAll(RegExp(r'\s*\(\d+\)$'), '')} '
+                      '(${widget.children.where((w) => w is! SizedBox).length})',
                       style: AppTexto.secundario),
                 ),
                 Icon(
@@ -2595,6 +2609,7 @@ class _PliegueAccionesState extends State<_PliegueAcciones> {
                   color: AppColores.textoSecundario(context),
                 ),
               ],
+            ),
             ),
           ),
         ),

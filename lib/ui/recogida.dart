@@ -33,6 +33,7 @@ import '../negocio.dart'
         arrastreVivoCup,
         arrastreVivoUsd,
         contribucionLibroC1,
+        fmtFecha,
         fmtMonto,
         pagosPendientesDetalle,
         pendienteEntregaUsd;
@@ -587,6 +588,28 @@ class DialogoSelectorRecogida extends StatelessWidget {
       this.pendienteUsdPorTid = const {},
       this.sinAplicarUsdPorTid = const {}});
 
+  // F2C-07 (1.48): orden del selector por estado — con
+  // pendiente primero, luego con recogido sin aplicar o
+  // pendiente USD, y al final sin pendiente.
+  List<({int telegramId, String nombre, double pendiente})>
+      get _ordenadas {
+    final lista = [...opciones]..sort((a, b) {
+        int rango(
+                ({int telegramId, String nombre, double pendiente})
+                    o) =>
+            o.pendiente > 0.01
+                ? 0
+                : ((sinAplicarPorTid[o.telegramId] ?? 0) > 0.01 ||
+                        (pendienteUsdPorTid[o.telegramId] ?? 0) >
+                            0.01)
+                    ? 1
+                    : 2;
+        final r = rango(a).compareTo(rango(b));
+        return r != 0 ? r : a.nombre.compareTo(b.nombre);
+      });
+    return lista;
+  }
+
   String _subtitulo(
       ({int telegramId, String nombre, double pendiente}) o) {
     final cup = subtituloOpcionRecogida(
@@ -613,7 +636,16 @@ class DialogoSelectorRecogida extends StatelessWidget {
             style: AppTexto.metadato,
           ),
           const SizedBox(height: 8),
-          for (final o in opciones)
+          // F2C-07 (1.48): lista desplazable con altura
+          // máxima (antes un Column sin scroll con todo
+          // el roster).
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 336),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+          for (final o in _ordenadas)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
@@ -632,6 +664,10 @@ class DialogoSelectorRecogida extends StatelessWidget {
               subtitle: Text(_subtitulo(o)),
               onTap: () => Navigator.pop(context, o),
             ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
       acciones: [
@@ -776,8 +812,10 @@ class DialogoAnularRecogida extends StatelessWidget {
         children: [
           Text('Entrenador: $nombre', style: AppTexto.cuerpo),
           Text(
+            // F2C-07 (1.48): la fecha de la recogida va
+            // etiquetada y con el formato de la casa.
             'Recogida: ${fmtMonto(monto)} $moneda'
-            '${fecha.isNotEmpty ? ' · $fecha' : ''}',
+            '${fecha.isNotEmpty ? ' · Fecha: ${fmtFecha(fecha)}' : ''}',
             style: AppTexto.cuerpo,
           ),
           const SizedBox(height: 8),
