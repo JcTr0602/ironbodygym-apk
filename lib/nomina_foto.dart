@@ -253,6 +253,15 @@ Future<FotoNominaMes> _armarFotoNominaMes(String pref) async {
   }
   final tarifa =
       await PerfilService.instance.getPagoEntrenador();
+  // F1F-16: tarifa 0 = «sin confirmar» (ni ajustes
+  // sincronizados ni edición local): la foto se BLOQUEA
+  // con error visible en vez de liquidar con el 150
+  // sembrado que devolvía la lectura antes de 1.48.
+  if (tarifa <= 0) {
+    throw StateError(
+        'Tarifa de nómina sin confirmar: sincroniza los '
+        'ajustes antes de calcular la nómina.');
+  }
   // v1.8.0: comisión por dosis del mes (espejo de ventas de
   // servicios; función pura de NominaCalc). La clave sale del
   // nombre registrado del vendedor.

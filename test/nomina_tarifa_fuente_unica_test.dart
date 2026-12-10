@@ -111,21 +111,22 @@ void main() {
       expect(pago, 300);
     });
 
-    test('sin ajustes ni config, el respaldo histórico es 150',
-        () async {
-      // BD recién nacida: si la semilla existe vale 150 y si no,
-      // la caché vacía cae al default — en ambos caminos, 150.
+    test('F1F-16: sin ajustes ni config NO hay tarifa (0), '
+        'jamás el 150 sembrado', () async {
+      // BD recién nacida: la semilla de onCreate (150, sin
+      // autoría) NO es una tarifa confirmada — 1.48 F1F-16
+      // deroga el respaldo histórico de 150.
       final pago = await PerfilService.instance.getPagoEntrenador();
 
-      expect(pago, 150);
+      expect(pago, 0);
     });
 
     // Panel Neon 1.42 (P3-H11): el test de arriba no aísla
     // el camino «sin fila» — la BD recién nacida trae la
     // semilla de onCreate en 150 y el test leía la semilla,
     // no el default. Aquí la fila se BORRA de verdad.
-    test('P3-H11: sin la fila en config_negocio (borrada), '
-        'el respaldo es el 150 histórico, no la semilla',
+    test('P3-H11/F1F-16: sin la fila en config_negocio '
+        '(borrada), no hay tarifa confirmada (0)',
         () async {
       final db = await LocalDb.instance.db;
       await db.delete('config_negocio',
@@ -140,9 +141,9 @@ void main() {
 
       final pago = await PerfilService.instance.getPagoEntrenador();
 
-      expect(pago, 150,
-          reason: 'sin ajustes, sin config y sin caché: el '
-              'default histórico de la casa');
+      expect(pago, 0,
+          reason: 'sin ajustes, sin config y sin caché '
+              'confirmada: tarifa sin confirmar (F1F-16)');
     });
 
     // Panel Neon 1.42 (P3-H11): un ajuste inválido (0,
@@ -156,10 +157,10 @@ void main() {
 
         final pago = await PerfilService.instance.getPagoEntrenador();
 
-        expect(pago, 150,
-            reason: 'con el ajuste en «$invalido» manda el '
-                'respaldo (la semilla de config), nunca el '
-                'inválido');
+        expect(pago, 0,
+            reason: 'con el ajuste en «$invalido» no manda '
+                'la semilla de config (sin autoría): tarifa '
+                'sin confirmar (F1F-16), nunca el inválido');
         expect(
             await LocalDb.instance
                 .getConfigNegocio('pago_entrenador_por_cliente'),

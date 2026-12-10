@@ -779,6 +779,7 @@ class PerfilService {
           }
         } catch (_) {}
         (await _p).setInt('pago_entrenador', n);
+        (await _p).setBool('pago_entrenador_confirmado', true);
         // Write-through: la config local se alinea con el
         // servidor (solo si difiere, para no mover su sello en
         // cada lectura).
@@ -796,23 +797,45 @@ class PerfilService {
         return n;
       }
     } catch (_) {}
-    // 2. Respaldo: la tabla local (edición en este teléfono que
-    // aún no viajó, o teléfono que aún no sincronizó ajustes).
+    // 2. Respaldo: la tabla local SOLO si la fila es una
+    // escritura real (edición local o eco del servidor):
+    // la SEMILLA de creación (sin autoría, '150' de
+    // onCreate) NO es una tarifa confirmada.
+    // F1F-16 (1.48): antes esta rama y el «?? 150» final
+    // devolvían el 150 sembrado en un teléfono que nunca
+    // sincronizó ajustes tras el cambio de tarifa a 250,
+    // y la nómina se liquidaba con la tarifa vieja.
     try {
-      final v = await LocalDb.instance
-          .getConfigNegocio('pago_entrenador_por_cliente');
-      if (v != null) {
-        final n = int.tryParse(v);
+      final fila = await LocalDb.instance
+          .getConfigNegocioFila('pago_entrenador_por_cliente');
+      if (fila != null && fila.actualizadoPor != null) {
+        final n = int.tryParse(fila.valor);
         if (n != null && n > 0) {
-          // Actualizar caché.
-          (await _p).setInt('pago_entrenador', n);
+          final p = await _p;
+          await p.setInt('pago_entrenador', n);
+          await p.setBool('pago_entrenador_confirmado', true);
           return n;
         }
       }
     } catch (_) {}
-    // 3. Fallback a caché local.
-    return (await _p).getInt('pago_entrenador') ?? 150;
+    // 3. Caché SOLO si alguna lectura confirmada la sembró.
+    final p = await _p;
+    if ((p.getBool('pago_entrenador_confirmado') ?? false)) {
+      final c = p.getInt('pago_entrenador');
+      if (c != null && c > 0) return c;
+    }
+    // Sin tarifa confirmada: 0 = «tarifa sin confirmar»
+    // (los consumidores de nómina bloquean/marcan con 0;
+    // jamás se liquida con el 150 sembrado).
+    return 0;
   }
+
+  /// F1F-16: ¿hay tarifa de nómina CONFIRMADA (sincronizada
+  /// o edición local)? Enlaza con E-F1D: la foto de nómina
+  /// consume esta señal para bloquearse en vez de liquidar
+  /// con una tarifa inventada.
+  Future<bool> tarifaNominaConfirmada() async =>
+      (await getPagoEntrenador()) > 0;
 
   Future<void> setPagoEntrenador(int monto) async {
     // Guardar en ambos: tabla (para sync) y prefs (caché).
@@ -824,6 +847,7 @@ class PerfilService {
       );
     } catch (_) {}
     await (await _p).setInt('pago_entrenador', monto);
+    await (await _p).setBool('pago_entrenador_confirmado', true);
     // 1.15 (Panel A4): que VIAJE al servidor para que los
     // entrenadores lo reciban por ajustes (antes solo quedaba local
     // y seguían con 150). El servidor lo acepta en _CONFIG_PRECIOS
