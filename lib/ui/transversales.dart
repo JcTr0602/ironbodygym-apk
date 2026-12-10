@@ -154,3 +154,84 @@ class ConBarraAccionFija extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// F3B-07 · Vista previa viva en los editores
+// ---------------------------------------------------------------------------
+
+/// Marco de vista previa viva: mientras se escribe en un
+/// editor, enseña el resultado TAL COMO SALDRÁ (aviso del
+/// cliente, tarjeta de catálogo, anuncio). Dos formas con la
+/// misma API: bloque dentro del scroll del formulario, o
+/// tira fija expandible ([fija]=true) que no desplaza el
+/// formulario ni hace perder el campo: la tira se ancla y se
+/// expande sobre su propio alto acotado.
+class VistaPreviaViva extends StatefulWidget {
+  /// El contenido ya renderizado tal como lo verá el
+  /// destinatario; el editor lo reconstruye al teclear.
+  final Widget hijo;
+
+  /// Rótulo de la previa; por defecto «Así se verá».
+  final String rotulo;
+
+  /// True = tira fija expandible (editores largos); false =
+  /// bloque normal dentro del scroll.
+  final bool fija;
+
+  const VistaPreviaViva({
+    super.key,
+    required this.hijo,
+    this.rotulo = 'Así se verá',
+    this.fija = false,
+  });
+
+  @override
+  State<VistaPreviaViva> createState() => _VistaPreviaVivaState();
+}
+
+class _VistaPreviaVivaState extends State<VistaPreviaViva> {
+  bool _expandida = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cabecera = Row(
+      children: [
+        Icon(Icons.visibility_outlined,
+            size: 18, color: AppColores.textoNaranja(context)),
+        const SizedBox(width: AppEspacio.sm),
+        Expanded(
+          child: Text(widget.rotulo, style: AppTexto.etiqueta),
+        ),
+        if (widget.fija)
+          IconButton(
+            icon: Icon(_expandida
+                ? Icons.expand_less_rounded
+                : Icons.expand_more_rounded),
+            tooltip: _expandida ? 'Contraer previa' : 'Ampliar previa',
+            onPressed: () => setState(() => _expandida = !_expandida),
+          ),
+      ],
+    );
+    final cuerpo = widget.fija && !_expandida
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 120),
+            child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: widget.hijo,
+            ),
+          )
+        : widget.hijo;
+    return Tarjeta(
+      padding: const EdgeInsets.all(AppEspacio.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          cabecera,
+          const SizedBox(height: AppEspacio.sm),
+          cuerpo,
+        ],
+      ),
+    );
+  }
+}
