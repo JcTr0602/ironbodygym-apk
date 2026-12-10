@@ -126,11 +126,13 @@ class FotosProgresoCache {
   Future<bool> guardarSiVigente(int clienteId, String fotoId,
       Uint8List bytes, int generacionSalida) async {
     if (generacionDe(clienteId) != generacionSalida) return false;
+    File? tmpPendiente;
     try {
       final d = await _dirCliente(clienteId);
       final f = File('${d.path}/${_nombreArchivo(fotoId)}');
       final tmp = File(
           '${f.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+      tmpPendiente = tmp;
       tmp.writeAsBytesSync(bytes, flush: true);
       if (generacionDe(clienteId) != generacionSalida) {
         try {
@@ -139,9 +141,19 @@ class FotosProgresoCache {
         return false;
       }
       tmp.renameSync(f.path);
+      tmpPendiente = null;
       _aplicarLRU();
       return true;
     } catch (_) {
+      // F1F-15: un fallo de escritura/rename no deja el
+      // .tmp huérfano en disco (el LRU los excluye de su
+      // cómputo y solo la purga por lista los recogía).
+      final t = tmpPendiente;
+      if (t != null) {
+        try {
+          if (t.existsSync()) t.deleteSync();
+        } catch (_) {}
+      }
       return false;
     }
   }

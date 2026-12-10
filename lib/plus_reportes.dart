@@ -650,6 +650,12 @@ class PlusReportesService {
       };
       final res = await _rpcLectura(kRpcListarReportesPlus, params);
       final pagina = parsearReportesPlus(res);
+      // F1F-19: el fin de página se decide por la página
+      // CRUDA del servidor, no por la parseada — una fila
+      // descartada por el parser en una página llena
+      // cerraba la paginación y el resto no cargaba.
+      final cruda = res is Map ? (res['reportes'] ?? res['pendientes']) : res;
+      final nCruda = cruda is List ? cruda.length : pagina.length;
       var nuevos = 0;
       for (final r in pagina) {
         if (vistos.add(r.id)) {
@@ -657,7 +663,7 @@ class PlusReportesService {
           nuevos++;
         }
       }
-      if (pagina.length < kLimiteReportesPlus) break;
+      if (nCruda < kLimiteReportesPlus) break;
       if (nuevos == 0) break;
       if (desde ~/ kLimiteReportesPlus >= 50) break;
       desde += kLimiteReportesPlus;
@@ -746,6 +752,19 @@ Future<String> encolarDecisionPlus(
   if (!idReportePlusValido(reporte.id)) {
     throw ArgumentError.value(
         reporte.id, 'reporte.id', 'identificador de reporte dañado');
+  }
+  // F1F-19: la defensa vive también en la capa de datos,
+  // no solo en el diálogo — monto de confirmación válido
+  // (incluido el monto por defecto del reporte) y motivo
+  // obligatorio al rechazar.
+  if (confirmar &&
+      !montoConfirmacionPlusValido(montoCup ?? reporte.monto)) {
+    throw ArgumentError.value(montoCup ?? reporte.monto, 'montoCup',
+        'monto de confirmación Plus inválido');
+  }
+  if (!confirmar && (motivo == null || motivo.trim().isEmpty)) {
+    throw ArgumentError.value(
+        motivo, 'motivo', 'rechazar un reporte Plus exige motivo');
   }
   if (confirmar) {
     await db.queueOp(

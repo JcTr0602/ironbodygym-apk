@@ -159,6 +159,13 @@ class HuellaSync {
   final TransporteHuella transporte;
   final LocalDb _db;
 
+  /// F1F-15: cadena de serialización de emisiones — dos
+  /// cierres solapados no se pisan el pendiente ni el
+  /// «último confirmado» (antes registrarCierre corría
+  /// sin await desde el motor y el cierre viejo podía
+  /// confirmar después que el nuevo).
+  static Future<void> _cadenaEmision = Future<void>.value();
+
   /// Tope duro de la emisión (encargo: 12 s). Envuelve al
   /// transporte inyectado: aunque el transporte no lo respete,
   /// la espera queda acotada aquí.
@@ -194,6 +201,43 @@ class HuellaSync {
     required String versionApp,
     required int ahoraEpoch,
     Future<Map<String, int?>> Function()? obtenerConteos,
+  }) {
+    // F1F-15: serializar — cada emisión espera a la anterior.
+    final resultado = _cadenaEmision.then((_) => _registrarCierreInterno(
+          userId: userId,
+          deviceTag: deviceTag,
+          corridaId: corridaId,
+          tipo: tipo,
+          origen: origen,
+          estado: estado,
+          subidos: subidos,
+          bajados: bajados,
+          serverSeq: serverSeq,
+          watermarkMin: watermarkMin,
+          rol: rol,
+          versionApp: versionApp,
+          ahoraEpoch: ahoraEpoch,
+          obtenerConteos: obtenerConteos,
+        ));
+    _cadenaEmision = resultado.then((_) {}, onError: (_) {});
+    return resultado;
+  }
+
+  Future<bool> _registrarCierreInterno({
+    required String? userId,
+    required String deviceTag,
+    required String corridaId,
+    required String tipo,
+    required String origen,
+    required String estado,
+    required int subidos,
+    required int bajados,
+    required int? serverSeq,
+    required int? watermarkMin,
+    required String rol,
+    required String versionApp,
+    required int ahoraEpoch,
+    Future<Map<String, int?>> Function()? obtenerConteos,
   }) async {
     try {
       // Sin sesión no hay fila propia que escribir (RLS manda
@@ -207,9 +251,22 @@ class HuellaSync {
         await _registrarError('device_tag vacío: emisión omitida');
         return false;
       }
-      final ultimoResultado = await _db.getMeta(metaHuellaUltimoResultado);
-      final ultimoOk =
-          int.tryParse(await _db.getMeta(metaHuellaUltimoOkEpoch) ?? '');
+      // F1F-15: el freno es POR USUARIO — las metas globales
+      // solo mandan si su dueño registrado es este usuario
+      // (o si aún no tienen dueño: estado legado previo a
+      // esta pieza, que se adopta y se firma al confirmar).
+      final duenoFreno = await _db.getMeta('huella_freno_dueno');
+      final frenoEsMio = duenoFreno == null || duenoFreno == userId;
+      final ultimoResultado = frenoEsMio
+          ? await _db.getMeta('${metaHuellaUltimoResultado}_$userId') ??
+              await _db.getMeta(metaHuellaUltimoResultado)
+          : null;
+      final ultimoOk = frenoEsMio
+          ? int.tryParse(
+              await _db.getMeta('${metaHuellaUltimoOkEpoch}_$userId') ??
+                  await _db.getMeta(metaHuellaUltimoOkEpoch) ??
+                  '')
+          : null;
       final procede = frenoEmisionHuella(
         tipo: tipo,
         origen: origen,
@@ -274,10 +331,36 @@ class HuellaSync {
         jsonEncode(aEnviar),
       ).timeout(timeoutEmision);
       if (codigo >= 200 && codigo < 300) {
-        await _db.borrarMeta(metaReportePendiente);
-        await _db.setMeta(metaHuellaUltimoOkEpoch, '$ahoraEpoch');
-        await _db.setMeta(
-            metaHuellaUltimoResultado, '${aEnviar['resultado']}');
+        // F1F-15: guarda de identidad — solo se borra el
+        // pendiente que ESTA emisión envió y solo se sella
+        // «último confirmado» si ningún pendiente más nuevo
+        // apareció durante el vuelo.
+        final pendAhora = await _db.getMeta(metaReportePendiente);
+        var esElEnviado = pendAhora == null;
+        if (pendAhora != null) {
+          try {
+            final m =
+                Map<String, dynamic>.from(jsonDecode(pendAhora) as Map);
+            esElEnviado = m['corrida_id'] == aEnviar['corrida_id'] &&
+                m['user_id'] == aEnviar['user_id'];
+          } catch (_) {
+            esElEnviado = false;
+          }
+        }
+        if (esElEnviado) {
+          await _db.borrarMeta(metaReportePendiente);
+          await _db.setMeta(metaHuellaUltimoOkEpoch, '$ahoraEpoch');
+          await _db.setMeta(
+              metaHuellaUltimoResultado, '${aEnviar['resultado']}');
+          // Freno por usuario (F1F-15): copia firmada.
+          await _db.setMeta(
+              '${metaHuellaUltimoOkEpoch}_${aEnviar['user_id']}',
+              '$ahoraEpoch');
+          await _db.setMeta(
+              '${metaHuellaUltimoResultado}_${aEnviar['user_id']}',
+              '${aEnviar['resultado']}');
+          await _db.setMeta('huella_freno_dueno', '${aEnviar['user_id']}');
+        }
         await _db.borrarMeta(metaHuellaUltimoError);
         return true;
       }

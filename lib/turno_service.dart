@@ -182,6 +182,28 @@ class TurnoService {
     return _db.turnoAbiertoDelDia(fecha, tid);
   }
 
+  /// F1F-30: (fecha_turno, turno) de la op de apertura de
+  /// un turno_id, leídos de la cola — la evidencia de qué
+  /// turno era un id que ya no está en la tabla.
+  Future<(String, String)?> _datosAperturaDeTurno(String turnoId) async {
+    try {
+      final d = await _db.db;
+      final filas = await d.query('ops_queue',
+          columns: ['payload'],
+          where: "tipo = 'apertura_turno'",
+          orderBy: 'creada_ts DESC');
+      for (final f in filas) {
+        try {
+          final p = jsonDecode('${f['payload']}') as Map<String, dynamic>;
+          if ('${p['turno_id']}' == turnoId) {
+            return ('${p['fecha_turno']}', '${p['turno']}');
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Último turno de hoy (cualquier estado: abierto, cerrado,
   /// cerrado, no_cerrado). Para que el Home muestre el estado
   /// real y no vuelva a ofrecer "Abrir turno" tras cerrar
@@ -259,10 +281,15 @@ class TurnoService {
       // re-encolar — SALVO que venga una marca de suplente
       // nueva: la apertura se re-encola con ella y el
       // servidor actualiza solo ese dato.
+      // F1F-31: sobre un turno CERRADO no se re-encola
+      // ninguna apertura (el servidor podía reabrirlo).
       if (cubreA != null) {
         try {
           final fila =
               await _db.ultimoTurno(fechaTurno, turno, tid);
+          if (!'${fila?['estado'] ?? ''}'.startsWith('abierto')) {
+            return canonico;
+          }
           await SyncEngine.instance.registrarAperturaTurno(
             turnoId: canonico,
             fechaTurno: fechaTurno,
@@ -292,17 +319,30 @@ class TurnoService {
   Future<void> actualizarCubreA(String turnoId, String? cubreA) async {
     final fila = await _db.getTurno(turnoId);
     if (fila == null) return;
+    // F1F-30: solo el dueño del turno (sesión) lo muta.
+    final tidSesion = _auth.telegramId;
+    if (tidSesion != null &&
+        LocalDb.normalizarTelegramId(fila['telegram_id']) != tidSesion) {
+      return;
+    }
     if (!'${fila['estado']}'.startsWith('abierto')) return;
+    // F1F-31: escritura local y encolado en UNA transacción
+    // (morir entre ambos dejaba la marca solo en local, sin
+    // reenvío posible); quitar la marca también viaja
+    // (registrarAperturaTurno emite el marcador de limpieza).
     final d = await _db.db;
-    await d.update('turnos', {'cubre_a': cubreA},
-        where: 'turno_id = ?', whereArgs: [turnoId]);
-    await SyncEngine.instance.registrarAperturaTurno(
-      turnoId: turnoId,
-      fechaTurno: '${fila['fecha_turno']}',
-      turno: '${fila['turno']}',
-      horaApertura: '${fila['hora_apertura']}',
-      cubreA: cubreA,
-    );
+    await d.transaction((txn) async {
+      await txn.update('turnos', {'cubre_a': cubreA},
+          where: 'turno_id = ?', whereArgs: [turnoId]);
+      await SyncEngine.instance.registrarAperturaTurno(
+        turnoId: turnoId,
+        fechaTurno: '${fila['fecha_turno']}',
+        turno: '${fila['turno']}',
+        horaApertura: '${fila['hora_apertura']}',
+        cubreA: cubreA,
+        txn: txn,
+      );
+    });
   }
 
   /// Reconciliación al iniciar / al cargar el Home (auditoría #2/#3):
@@ -760,18 +800,23 @@ class TurnoService {
             await _db.estadoOpTurno('cierre_turno', localId);
         if (estCierre == 'aplicada') {
           try {
-            final snap = jsonDecode('${t['cierre_snapshot'] ?? '{}'}')
+            // F1F-31: la correctiva se construye desde la
+            // fila RELEÍDA tras los await (la leída al inicio
+            // del bucle pudo cambiar entre tanto: snapshot
+            // vacío = correctiva con totales vacíos).
+            final fresca = await _db.getTurno(canonico) ?? t;
+            final snap = jsonDecode('${fresca['cierre_snapshot'] ?? '{}'}')
                 as Map<String, dynamic>;
             final nuevoUuid = const Uuid().v4();
             await SyncEngine.instance.registrarCierreTurno(
               opUuid: nuevoUuid,
-              fecha: '${t['fecha_turno']}',
-              turno: '${t['turno']}',
+              fecha: '${fresca['fecha_turno']}',
+              turno: '${fresca['turno']}',
               totalCobrado: (snap['total_cobrado'] as num?)?.toDouble(),
               pagosCount: (snap['pagos_count'] as num?)?.toInt() ?? 0,
               turnoId: canonico,
-              horaApertura: t['hora_apertura'] as String?,
-              horaCierre: t['hora_cierre'] as String?,
+              horaApertura: fresca['hora_apertura'] as String?,
+              horaCierre: fresca['hora_cierre'] as String?,
               pendientesCount:
                   (snap['pendientes_count'] as num?)?.toInt(),
               pendientesCup:
@@ -969,11 +1014,30 @@ class TurnoService {
     var actual = await _db.getTurno(turnoId);
     var idEfectivo = turnoId;
     if (actual == null) {
-      actual = await turnoVisible();
-      if (actual == null) {
+      // F1F-30: el fallback SOLO vale si la fila visible es
+      // el MISMO turno (mismo día y franja) que el id
+      // buscado — la evidencia sale de su op de apertura en
+      // la cola/historial. Sin evidencia o sin coincidencia
+      // NO se cierra nada: antes, un id de ayer olvidado
+      // cerraba el turno abierto de hoy.
+      final evidencia = await _datosAperturaDeTurno(turnoId);
+      final visible = await turnoVisible();
+      if (visible == null || evidencia == null) {
         return {'ok': false, 'error': 'turno_no_existe'};
       }
+      if ('${visible['fecha_turno']}' != evidencia.$1 ||
+          '${visible['turno']}' != evidencia.$2) {
+        return {'ok': false, 'error': 'turno_no_existe'};
+      }
+      actual = visible;
       idEfectivo = '${actual['turno_id']}';
+    }
+    // F1F-30: el turno debe pertenecer al entrenador en
+    // sesión (teléfono compartido: un id ajeno en vuelo no
+    // se cierra con los totales de otro).
+    if (tid != null &&
+        LocalDb.normalizarTelegramId(actual['telegram_id']) != tid) {
+      return {'ok': false, 'error': 'turno_de_otro_entrenador'};
     }
     // Doble cierre del mismo turno: no hace nada.
     final est = '${actual['estado'] ?? ''}';

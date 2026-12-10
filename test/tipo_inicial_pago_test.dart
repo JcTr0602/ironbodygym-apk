@@ -31,22 +31,22 @@ void main() {
     test('1.24: menor con oferta más barata SIGUE en menores', () {
       final r = tipoInicialPago([menores, semanal, ofertaBarata],
           menor: true);
-      expect(r.id, 'menores');
+      expect(r?.id, 'menores');
     });
 
     test('menor con oferta más cara sigue en menores', () {
       final r = tipoInicialPago([menores, ofertaCara], menor: true);
-      expect(r.id, 'menores');
+      expect(r?.id, 'menores');
     });
 
     test('menor sin oferta sigue en menores', () {
       final r = tipoInicialPago([menores, semanal], menor: true);
-      expect(r.id, 'menores');
+      expect(r?.id, 'menores');
     });
 
     test('oferta semanal barata no compite con la mensualidad', () {
       final r = tipoInicialPago([menores, ofertaSemanal], menor: true);
-      expect(r.id, 'menores');
+      expect(r?.id, 'menores');
     });
 
     test('menores gana sin importar el orden de la lista', () {
@@ -57,32 +57,31 @@ void main() {
           dias: 30);
       final r =
           tipoInicialPago([ofertaIgual, menores], menor: true);
-      expect(r.id, 'menores');
+      expect(r?.id, 'menores');
     });
 
-    test('menor sin tipo menores en la lista cae al primer tipo', () {
+    test('F1F-29: menor sin tipo menores NO preselecciona ninguno', () {
       final r = tipoInicialPago([ofertaBarata, semanal], menor: true);
-      expect(r.id, 'oferta50');
+      expect(r, isNull);
     });
 
-    test('lista vacía lanza ArgumentError claro', () {
-      expect(() => tipoInicialPago([], menor: true),
-          throwsArgumentError);
-      expect(() => tipoInicialPago([], menor: false),
-          throwsArgumentError);
+    test('F1F-29: lista vacía devuelve null (sin preselección)', () {
+      expect(tipoInicialPago([], menor: true), isNull);
+      expect(tipoInicialPago([], menor: false), isNull);
     });
 
     test('adulto sigue en mensual aunque la oferta sea más barata',
         () {
       final r = tipoInicialPago([mensual, ofertaBarata],
           menor: false);
-      expect(r.id, 'mensual');
+      expect(r?.id, 'mensual');
     });
 
-    test('adulto sin mensual cae al primer tipo', () {
+    test('F1F-29: adulto sin mensual NO preselecciona ninguno '
+        '(la Oferta 50 % jamás se auto-asigna)', () {
       final r = tipoInicialPago([semanal, ofertaBarata],
           menor: false);
-      expect(r.id, 'semanal');
+      expect(r, isNull);
     });
   });
 }

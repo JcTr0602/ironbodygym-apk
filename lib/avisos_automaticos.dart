@@ -178,9 +178,18 @@ RegistroEnviosHoy? parsearRegistroEnviosHoy(Object? respuesta) {
 /// Puerto de lectura del registro (inyectable en tests).
 typedef PuertoRegistroEnvios = Future<Object?> Function();
 
+/// F1F-14 (1.48): triestado de la lectura del registro —
+/// ok=true con registro (puede ser un día sin envíos) u
+/// ok=false sin registro («no se pudo leer»: sin rol,
+/// timeout, respuesta malformada o excepción). Antes todo
+/// fallo caía en el mismo null que «sin registro» y la
+/// bandeja pintaba como pendientes manuales envíos que el
+/// sistema ya había hecho a las 07:00/21:00.
+typedef LecturaRegistroEnvios = ({bool ok, RegistroEnviosHoy? registro});
+
 /// La fuente de producción: la RPC por el cliente de
 /// Supabase con la sesión staff vigente. Jamás lanza.
-Future<RegistroEnviosHoy?> leerRegistroEnviosHoy({
+Future<LecturaRegistroEnvios> leerRegistroEnviosHoyTriestado({
   PuertoRegistroEnvios? puerto,
 }) async {
   try {
@@ -190,8 +199,20 @@ Future<RegistroEnviosHoy?> leerRegistroEnviosHoy({
             .rpc('envios_automaticos_listar',
                 params: const {'p_solo_problemas': false})
             .timeout(const Duration(seconds: 20));
-    return parsearRegistroEnviosHoy(crudo);
+    final registro = parsearRegistroEnviosHoy(crudo);
+    if (registro == null) return (ok: false, registro: null);
+    return (ok: true, registro: registro);
   } catch (_) {
-    return null;
+    return (ok: false, registro: null);
   }
+}
+
+/// Compatibilidad: la forma vieja (null ante cualquier
+/// fallo). Los consumidores que distinguen el fallo usan
+/// [leerRegistroEnviosHoyTriestado].
+Future<RegistroEnviosHoy?> leerRegistroEnviosHoy({
+  PuertoRegistroEnvios? puerto,
+}) async {
+  final lectura = await leerRegistroEnviosHoyTriestado(puerto: puerto);
+  return lectura.ok ? lectura.registro : null;
 }

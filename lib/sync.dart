@@ -13776,6 +13776,12 @@ class SyncEngine {
         'turno': turno,
         'hora_apertura': horaApertura,
         if (cubreA != null) 'cubre_a': cubreA,
+        // F1F-31: quitar la marca de suplente VIAJA — antes
+        // el null se omitía y el servidor conservaba la
+        // marca para siempre. Marcador explícito de
+        // limpieza para que el puente la borre.
+        if (cubreA == null) 'cubre_a': null,
+        if (cubreA == null) 'cubre_a_limpiado': true,
         'telegram_id': _auth.telegramId,
       },
       txn: txn,

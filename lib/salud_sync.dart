@@ -509,9 +509,15 @@ Future<SaludSyncDatos> cargarSaludSync() async {
   // señales) en vez de tumbar TODA la salud y dejar la
   // pantalla en «cargando» eterno.
   var serverSeq = 0;
+  // F1F-25: si la meta server_seq NO se puede leer, eso no
+  // es «serverSeq = 0» (sin comparar): las tablas que se
+  // comparan contra él componen sinLeer, nunca verde.
+  var serverSeqLeido = true;
   try {
     serverSeq = int.tryParse(await db.getMeta('server_seq') ?? '0') ?? 0;
-  } catch (_) {}
+  } catch (_) {
+    serverSeqLeido = false;
+  }
 
   final tablas = <EstadoTablaSalud>[];
   var divergentes = 0;
@@ -589,6 +595,11 @@ Future<SaludSyncDatos> cargarSaludSync() async {
     // la juzgan su wm_err_, el manifiesto y las corruptas.
     final serverSeqTabla =
         SyncEngine.tablasConSecuenciaPropia.contains(t) ? 0 : serverSeq;
+    // F1F-25: sin server_seq legible, toda tabla comparada
+    // contra él queda sinLeer (su comparación no existe).
+    final sinLeerTabla = sinLeer ||
+        (!serverSeqLeido &&
+            !SyncEngine.tablasConSecuenciaPropia.contains(t));
     final s = semaforoTabla(
       hayError: hayError,
       corruptas: corruptas,
@@ -601,7 +612,7 @@ Future<SaludSyncDatos> cargarSaludSync() async {
       filas: filas,
       atascadaSinVerificar: atascada,
       caidaPersistente: caidaPersistente,
-      sinLeer: sinLeer,
+      sinLeer: sinLeerTabla,
     );
     tablas.add(EstadoTablaSalud(
       tablaLocal: t,
@@ -613,7 +624,7 @@ Future<SaludSyncDatos> cargarSaludSync() async {
       errorBajada: errorBajada,
       atascadaSinVerificar: atascada,
       caidaPersistente: caidaPersistente,
-      sinLeer: sinLeer,
+      sinLeer: sinLeerTabla,
       nota: _notaTabla(
         s: s,
         hayError: hayError,

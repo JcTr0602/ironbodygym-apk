@@ -431,7 +431,10 @@ List<Map<String, dynamic>> entradasHistorialServicios({
 /// en salidas, el motivo. Sin mayúsculas.
 bool coincideBusquedaHistorialServicio(
     Map<String, dynamic> e, String texto, String nombreVendedor) {
-  final q = texto.trim().toLowerCase();
+  // F1F-24: la búsqueda normaliza SIN TILDES en consulta y
+  // campos (el contrato de textoBusquedaServicios: «pena»
+  // encuentra «Peña»); antes solo bajaba a minúsculas.
+  final q = textoBusquedaServicios(texto.trim());
   if (q.isEmpty) return true;
   // 1.31 (Mejoras · nombres únicos): se busca por el nombre
   // nuevo («dosis», «dosis con agua», «agua») y TAMBIÉN por
@@ -452,7 +455,7 @@ bool coincideBusquedaHistorialServicio(
           '${e['registradoPor']}',
         ]
       : ['${e['motivo']}', tipoTxt, '${e['tipo']}'];
-  return campos.join(' ').toLowerCase().contains(q);
+  return textoBusquedaServicios(campos.join(' ')).contains(q);
 }
 
 /// Hora de una venta de servicio para su ficha (PURO): la columna
@@ -607,6 +610,15 @@ int saldoLoteDesde({
     for (final v in ventasEspejo)
       if ((v['id'] as num?) != null) (v['id'] as num).toInt(): v,
   };
+  // F1F-22: un reverso por venta_id entre espejados y
+  // pendientes (dos reversos pendientes de la misma venta
+  // — p. ej. el creado en otro teléfono — restauraban dos
+  // veces el stock).
+  final reversosYa = <int>{
+    for (final v in ventasEspejo)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuidsEspejo.contains(uuid)) continue;
@@ -621,10 +633,13 @@ int saldoLoteDesde({
           saldo -= (p['dosis'] as num?)?.toInt() ?? 0;
         }
       case 'revertir_venta_servicio':
-        final orig = ventaPorId[(p['venta_id'] as num?)?.toInt()];
-        if (orig != null &&
-            (orig['lote_id'] as num?)?.toInt() == loteId) {
-          saldo += (orig['cantidad'] as num?)?.toInt() ?? 0;
+        final ventaId = (p['venta_id'] as num?)?.toInt();
+        if (ventaId != null && reversosYa.add(ventaId)) {
+          final orig = ventaPorId[ventaId];
+          if (orig != null &&
+              (orig['lote_id'] as num?)?.toInt() == loteId) {
+            saldo += (orig['cantidad'] as num?)?.toInt() ?? 0;
+          }
         }
     }
   }
@@ -680,6 +695,13 @@ int saldoLoteDesde({
     for (final v in ventasFiltradas)
       if ((v['id'] as num?) != null) (v['id'] as num).toInt(): v,
   };
+  // F1F-22: dedup de reversos por venta_id (espejados +
+  // pendientes), como en saldoLoteDesde.
+  final reversosYa = <int>{
+    for (final v in ventasFiltradas)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
   final esPrincipal = (pomo['es_principal'] as num?)?.toInt() == 1;
   for (final op in opsPendientes) {
     final uuid = '${op['op_uuid'] ?? ''}';
@@ -695,9 +717,12 @@ int saldoLoteDesde({
           salidas += (p['dosis'] as num?)?.toInt() ?? 0;
         }
       case 'revertir_venta_servicio':
-        final orig = ventaPorId[(p['venta_id'] as num?)?.toInt()];
-        if (orig != null) {
-          ventas -= (orig['cantidad'] as num?)?.toInt() ?? 0;
+        final ventaId = (p['venta_id'] as num?)?.toInt();
+        if (ventaId != null && reversosYa.add(ventaId)) {
+          final orig = ventaPorId[ventaId];
+          if (orig != null) {
+            ventas -= (orig['cantidad'] as num?)?.toInt() ?? 0;
+          }
         }
       case 'reponer_pomo':
         final dosis = (p['dosis'] as num?)?.toInt() ?? 0;
@@ -783,6 +808,12 @@ int saldoPomoDesde({
   final uuidsEspejo = <String>{
     for (final m in movimientosEspejo) '${m['op_uuid'] ?? ''}',
   };
+  // F1F-22: reversos ya espejados (reverso_de en ventas).
+  final reversosAguaYa = <int>{
+    for (final v in ventasEspejo)
+      if ((v['reverso_de'] as num?) != null)
+        (v['reverso_de'] as num).toInt(),
+  };
   final movs = [...movimientosEspejo]
     ..sort((a, b) => ((a['id'] as num?)?.toInt() ?? 0)
         .compareTo((b['id'] as num?)?.toInt() ?? 0));
@@ -833,8 +864,12 @@ int saldoPomoDesde({
         // el pomo que la venta original consumió (mismo patrón
         // que saldoPomoDesde/saldoLoteDesde). Sin esto, el stock
         // local de agua no se recuperaba hasta el pull.
-        final orig = _ventaPorIdAgua(ventasEspejo,
-            (p['venta_id'] as num?)?.toInt());
+        // F1F-22: una sola vez por venta_id.
+        final ventaIdAgua = (p['venta_id'] as num?)?.toInt();
+        final orig = (ventaIdAgua != null &&
+                reversosAguaYa.add(ventaIdAgua))
+            ? _ventaPorIdAgua(ventasEspejo, ventaIdAgua)
+            : null;
         if (orig != null) {
           final subtipo = '${orig['tipo'] ?? ''}';
           if (subtipo == 'dosis_con_agua' ||
@@ -1148,8 +1183,13 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
     final uuid = '${op['op_uuid'] ?? ''}';
     if (uuid.isNotEmpty && uuidsEspejo.contains(uuid)) continue;
     final p = _payloadDeOp(op);
-    final fechaP = fechaNegocioHabana(p['fecha']);
-    if (fechaP.isNotEmpty && fechaP != fechaIso) continue;
+    // F1F-21: fecha ausente o '' cae a creada_ts de la op
+    // (antes '' se trataba como «hoy» y la venta contaba
+    // en el día equivocado cada día que siguiera en cola).
+    var fechaP = fechaNegocioHabana(p['fecha']);
+    if (fechaP.isEmpty) fechaP = fechaNegocioHabana(op['creada_ts']);
+    if (fechaP.isEmpty) fechaP = hoyHabanaIso();
+    if (fechaP != fechaIso) continue;
     final autor =
         LocalDb.normalizarTelegramId(op['telegram_id']) ?? tidSesion;
     final clienteId = (p['cliente_id'] as num?)?.toInt();
@@ -1174,7 +1214,7 @@ List<Map<String, dynamic>> ventasHoyDesdeCola({
           (p['responsable_efectivo_id'] as num?)?.toInt(),
       'comision_unitaria':
           (p['comision_unitaria'] as num?)?.toDouble() ?? 0,
-      'fecha': fechaP.isEmpty ? fechaIso : fechaP,
+      'fecha': fechaP,
       'hora': p['hora'],
       'reverso_de': null,
     });
@@ -1260,7 +1300,11 @@ List<Map<String, dynamic>> filasNominaDesdeCola({
           (orig['precio_unitario'] as num?)?.toDouble() ?? 0,
       'metodo': orig['metodo'],
       'casa': orig['casa'],
-      'cliente_id': (orig['cliente_id'] as num?)?.toInt(),
+      // F1F-23: el espejo puede traer cliente_id como TEXTO:
+      // el cast a num lanzaba TypeError y tumbaba la foto
+      // de nómina entera mientras el reverso siguiera
+      // pendiente. Se parsea con el lector tolerante único.
+      'cliente_id': parseIdClienteServicio(orig['cliente_id']),
       'vendedor_id': (orig['vendedor_id'] as num?)?.toInt(),
       'registrado_por': orig['registrado_por'],
       'comision_entrenador_id': orig['comision_entrenador_id'],
@@ -1313,7 +1357,11 @@ List<Map<String, dynamic>> filasNominaDesdeCola({
       // payload no la trae — una fecha vacía dejaba la venta
       // FUERA del mes en la atribución de nómina hasta que
       // bajaba el espejo.
-      'fecha': '${p['fecha'] ?? op['creada_ts'] ?? ''}',
+      // F1F-21: '' tampoco es fecha — el ?? no caía a
+      // creada_ts con el string vacío presente.
+      'fecha': (p['fecha'] != null && '${p['fecha']}'.isNotEmpty)
+          ? '${p['fecha']}'
+          : '${op['creada_ts'] ?? ''}',
       'reverso_de': null,
     });
   }
@@ -1829,8 +1877,13 @@ Future<Map<String, dynamic>> _cuadreServiciosDia(
     if ('${op['tipo']}' != 'venta_servicio') continue;
     if (uuidsEspejo.contains('${op['op_uuid'] ?? ''}')) continue;
     final p = _payloadDeOp(op);
-    final fechaP = fechaNegocioHabana(p['fecha']);
-    if (fechaP.isNotEmpty && fechaP != fechaIso) {
+    // F1F-21: misma regla que ventasHoyDesdeCola — fecha
+    // ausente o '' se resuelve desde creada_ts; solo si
+    // tampoco hay creada_ts manda «hoy».
+    var fechaP = fechaNegocioHabana(p['fecha']);
+    if (fechaP.isEmpty) fechaP = fechaNegocioHabana(op['creada_ts']);
+    if (fechaP.isEmpty) fechaP = hoyHabanaIso();
+    if (fechaP != fechaIso) {
       continue;
     }
     // 1.23 S-4 (Argón H-03): las filas locales de ops_queue no
@@ -2277,18 +2330,25 @@ Future<({Map<String, dynamic> payload, String? retener})>
         'Comisión inválida: debe estar entre 0 y el precio de '
         'la venta (${precio.toStringAsFixed(0)} CUP)');
   }
+  // F1F-24: UN solo instante para retener/hora/fecha —
+  // antes eran tres llamadas y cruzando la medianoche el
+  // payload podía llevar fecha del día siguiente con hora
+  // 23:59 (la venta se imputaba a otro día de caja).
+  final ahora = ahoraHabana();
   // v1.13.0 (E3): la venta de dosis nace retenida 15 s exactos para
   // la ventana de Deshacer; el agua suelta sube de inmediato (sin
   // Deshacer especificado para ella).
   final retener = tipo == 'agua_suelta'
       ? null
-      : isoHabana(ahoraHabana().add(const Duration(seconds: 15)));
+      : isoHabana(ahora.add(const Duration(seconds: 15)));
   // v1.13.0 (Estadísticas C): la hora Habana de la venta viaja en el
   // payload para la agrupación por franja (las ventas viejas no la
   // traen y caen en «Sin hora registrada»).
-  final ahora = ahoraHabana();
   final horaTxt =
       '${ahora.hour.toString().padLeft(2, '0')}:${ahora.minute.toString().padLeft(2, '0')}';
+  final fechaTxt = '${ahora.year.toString().padLeft(4, '0')}-'
+      '${ahora.month.toString().padLeft(2, '0')}-'
+      '${ahora.day.toString().padLeft(2, '0')}';
   return (
     payload: {
       if (tipo != 'agua_suelta') 'pomo_id': pomoId,
@@ -2304,7 +2364,7 @@ Future<({Map<String, dynamic> payload, String? retener})>
       if (responsableEfectivoId != null)
         'responsable_efectivo_id': responsableEfectivoId,
       if (ventaGrupoId != null) 'venta_grupo_id': ventaGrupoId,
-      'fecha': hoyHabanaIso(),
+      'fecha': fechaTxt,
       'hora': horaTxt,
     },
     retener: retener,
@@ -2637,6 +2697,24 @@ Future<List<String>> revertirVentaServicio({
     }
     if (yaEspejado) {
       throw ServicioError('validacion', 'Esta venta ya fue revertida');
+    }
+    if (polvoPerdido) {
+      // F1F-24: el pomo/cantidad de la merma se contrastan
+      // contra la venta ORIGINAL del espejo dentro de la
+      // transacción (antes se fiaban de lo que trajera el
+      // llamador sin comprobar).
+      final originales = await LocalDb.instance
+          .mirrorPorIds('servicio_ventas', [ventaId], txn: txn);
+      if (originales.isEmpty) {
+        throw ServicioError(
+            'validacion', 'La venta original no está en el espejo');
+      }
+      final orig = originales.first;
+      if ((orig['pomo_id'] as num?)?.toInt() != pomoId ||
+          (orig['cantidad'] as num?)?.toInt() != cantidad) {
+        throw ServicioError('validacion',
+            'El pomo o la cantidad no coinciden con la venta original');
+      }
     }
     await LocalDb.instance.queueOp(
       opUuid: uuidReverso,

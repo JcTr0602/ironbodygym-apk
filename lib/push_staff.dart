@@ -268,6 +268,12 @@ class PushRegistroStaff {
   /// y el cierre pagaba el timeout de 4 s entero,
   /// dejando la cuenta vinculada en el servidor).
   Future<bool> desvincularSesion() async {
+    // F1F-20: la desvinculación limpia las marcas de
+    // registro de ESTE proceso — si no, el reintento de
+    // primer plano podía dar por registrada una
+    // instalación ya desvinculada.
+    _registradoInstalacion = null;
+    _registradoToken = null;
     try {
       final instalacion = await _instalacion();
       if (instalacion == null || instalacion.isEmpty) {

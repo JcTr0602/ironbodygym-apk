@@ -518,6 +518,14 @@ class DiarioSync {
     if (acum.isEmpty) return;
     final d = await _db.db;
     await d.transaction((txn) async {
+      // F1F-15: solo se vuelca sobre una corrida que sigue
+      // en_curso (como anotarProgreso/cerrarCorrida): una
+      // corrida ya cortada como huérfana no se reescribe.
+      final viva = await txn.query('sync_corridas',
+          columns: ['id'],
+          where: 'id = ? AND estado = ?',
+          whereArgs: [corridaId, EstadoCorrida.enCurso]);
+      if (viva.isEmpty) return;
       for (final e in acum.entries) {
         final a = e.value;
         await txn.rawInsert(
@@ -569,6 +577,12 @@ class DiarioSync {
     if (ops.isEmpty) return;
     final d = await _db.db;
     await d.transaction((txn) async {
+      // F1F-15: misma guarda que volcarTablas.
+      final viva = await txn.query('sync_corridas',
+          columns: ['id'],
+          where: 'id = ? AND estado = ?',
+          whereArgs: [corridaId, EstadoCorrida.enCurso]);
+      if (viva.isEmpty) return;
       for (final op in ops) {
         await txn.insert(
           'sync_corrida_ops',

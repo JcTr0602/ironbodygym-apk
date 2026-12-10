@@ -394,10 +394,16 @@ Future<
     AppLog.error('sync', 'reparar_manifiesto_fallo', d: '$e');
   }
   SyncResultado? resSync;
+  // F1F-26: si run() LANZA, el resumen lo distingue de
+  // «no corrió»: el error de la excepción viaja en
+  // syncError (antes quedaba null y ambas cosas se
+  // pintaban igual).
+  String? errorLanzado;
   try {
     resSync = await SyncEngine.instance.run(forzar: true);
   } catch (e) {
     AppLog.error('sync', 'reparar_sync_fallo', d: '$e');
+    errorLanzado = '$e';
   }
   final despues = await capturarAtascos();
   // Yunque R4-M3-6: la bitácora dice también QUIÉN disparó
@@ -422,6 +428,6 @@ Future<
     despues: despues,
     divergentesManifiesto: divergentes,
     syncCorrio: resSync?.corrio ?? false,
-    syncError: resSync?.error,
+    syncError: errorLanzado ?? resSync?.error,
   );
 }
