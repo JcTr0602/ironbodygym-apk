@@ -11698,6 +11698,7 @@ class SyncEngine {
               vivasPagosF18 = await _db.pagosOpsVivasPorTipo();
             } catch (_) {}
           }
+          var aplicadasPagina = 0;
           for (final p in prepsPagina) {
             final verif = verifs[p['id'] as Object];
             if (verif == null) {
@@ -11746,9 +11747,13 @@ class SyncEngine {
                 'esTexto': p['esTexto'],
                 'oldFoto': verif['oldFoto'],
               });
-              aplicadas++;
-              // v1.3.5 (detalle Bajados): conteo por tabla.
-              contarEnDetallePull(porTabla, tabla);
+              // 1.48 (F1C-28): el conteo va a la página y solo
+              // se vuelca a aplicadas/detalle TRAS el commit de
+              // la transacción de página — antes se contaba en
+              // el bucle de fusión y una transacción fallida
+              // dejaba filas «bajadas» que nunca entraron (y se
+              // contaban otra vez al ciclo siguiente).
+              aplicadasPagina++;
             } else {
               sinCambios++;
               // 1.39 (fluidez F-G4): la fila equivalente
@@ -11885,6 +11890,13 @@ class SyncEngine {
             // NULL por fallo de extracción, el contador se
             // vuelca a app_log (antes el fallo era invisible).
             await _db.registrarAnomaliasExtraccionBatch();
+          }
+          // 1.48 (F1C-28): commit hecho — ahora sí cuentan.
+          if (aplicadasPagina > 0) {
+            aplicadas += aplicadasPagina;
+            for (var iC = 0; iC < aplicadasPagina; iC++) {
+              contarEnDetallePull(porTabla, tabla);
+            }
           }
           // 1.32 (O2F2S, M1): progreso en vivo del diario —
           // la página ya comiteó (tabla/página en curso).
