@@ -223,9 +223,11 @@ void main() {
         await tester.pumpWidget(
             const MaterialApp(home: UsuariosScreen()));
         expect(
-            await _esperarHasta(tester, find.text('Crear')), isTrue,
-            reason: 'la pantalla de usuarios no cargó el FAB');
-        await tester.tap(find.text('Crear'));
+            await _esperarHasta(tester, find.text('Crear usuario')),
+            isTrue,
+            reason: 'la pantalla de usuarios no cargó la barra '
+                'inferior «Crear usuario» (F3B-25)');
+        await tester.tap(find.text('Crear usuario'));
         expect(
             await _esperarHasta(tester, find.text('Crear usuario APK')),
             isTrue);

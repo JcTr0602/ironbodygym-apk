@@ -1042,6 +1042,26 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 1.48 F3B-25: persona primero — tras el nombre,
+            // lo URGENTE (estado y «PIN sin cambiar») va
+            // ANTES de los metadatos, no enterrado al final
+            // de su línea.
+            Wrap(
+              spacing: AppEspacio.xs,
+              runSpacing: AppEspacio.xs,
+              children: [
+                ChipEstado.semantico(
+                  texto: chipTexto,
+                  significado: chipSignificado,
+                ),
+                if (a.pinPendiente)
+                  ChipEstado.semantico(
+                    texto: 'PIN sin cambiar',
+                    significado: SignificadoChip.alerta,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
             Text(
               // F2D-33 (084-10): sin teléfono la línea no
               // empieza por « · » — las partes se unen solo
@@ -1049,13 +1069,7 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
               [
                 if (a.telefono.isNotEmpty) a.telefono,
                 ultimo,
-                if (a.pinPendiente) 'PIN sin cambiar',
               ].join(' · '),
-            ),
-            const SizedBox(height: 4),
-            ChipEstado.semantico(
-              texto: chipTexto,
-              significado: chipSignificado,
             ),
           ],
         ),
@@ -1065,12 +1079,13 @@ class _AccesosClientesTabState extends State<AccesosClientesTab> {
             if (a.estado == 'bloqueado')
               IconButton(
                 icon: const Icon(Icons.lock_open_rounded, size: 20),
-                tooltip: 'Desbloquear',
+                // F3B-25: la acción nombra a la persona.
+                tooltip: 'Desbloquear a ${a.nombre}',
                 onPressed: () => _desbloqueoRapido(a),
               ),
             IconButton(
               icon: const Icon(Icons.more_vert_rounded, size: 20),
-              tooltip: 'Opciones rápidas',
+              tooltip: 'Opciones de ${a.nombre}',
               onPressed: () => _menuAcciones(a),
             ),
           ],

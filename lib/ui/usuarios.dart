@@ -652,10 +652,20 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _crear,
-        icon: const Icon(Icons.person_add_rounded),
-        label: const Text('Crear'),
+      // 1.48 F3B-25: «Crear usuario» deja el FAB y vive en
+      // barra inferior PROPIA de la pantalla (a todo ancho,
+      // zona de pulgar), como manda el orden persona-primero
+      // de las superficies de acceso.
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+              AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
+          child: BotonPrimario(
+            texto: 'Crear usuario',
+            icono: Icons.person_add_rounded,
+            onPressed: _crear,
+          ),
+        ),
       ),
       // 1.23 T7: cruce por tipo de estado (el vacío ya era el
       // compartido EstadoVacio).
@@ -733,9 +743,11 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
               : RefrescoIron(
                   onRefresh: _cargar,
                   child: ListView.separated(
-                    // F2D-40: la última fila no queda bajo el
-                    // FAB «Crear usuario APK».
-                    padding: const EdgeInsets.only(bottom: 96),
+                    // F2D-40 → F3B-25: la barra «Crear usuario»
+                    // es barra inferior del Scaffold (fuera de
+                    // la lista): basta el aire normal al final.
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.lg),
                     itemCount: _visibles.length,
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (ctx, i) {
@@ -782,21 +794,15 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // 1.48 F3B-25: tras la identidad,
+                            // lo URGENTE primero (bloqueo y
+                            // pendiente de sincronizar abren la
+                            // fila de chips); la identidad de
+                            // rol va después.
                             Wrap(
                               spacing: AppEspacio.xs,
                               runSpacing: AppEspacio.xs,
                               children: [
-                                if (esDueno)
-                                  ChipEstado.semantico(
-                                    texto: 'Dueño',
-                                    significado: SignificadoChip.info,
-                                  )
-                                else if (esAdmin)
-                                  ChipEstado.semantico(
-                                    texto: 'Admin',
-                                    significado:
-                                        SignificadoChip.neutral,
-                                  ),
                                 // F3-22: el chip se pinta
                                 // también en la fila del dueño.
                                 if (bloqueado)
@@ -810,50 +816,56 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                                     significado:
                                         SignificadoChip.alerta,
                                   ),
+                                if (esDueno)
+                                  ChipEstado.semantico(
+                                    texto: 'Dueño',
+                                    significado: SignificadoChip.info,
+                                  )
+                                else if (esAdmin)
+                                  ChipEstado.semantico(
+                                    texto: 'Admin',
+                                    significado:
+                                        SignificadoChip.neutral,
+                                  ),
                               ],
                             ),
                             const SizedBox(height: AppEspacio.xs),
+                            // 1.48 F3B-25: los metadatos en
+                            // UNA línea, solo con el dato que
+                            // existe (F2D-40: sin último
+                            // acceso, ese tramo no se pinta).
                             // P-GES-73: el rol SIEMPRE con su
                             // palabra completa (también
                             // entrenador, solo lectura y sin
                             // clasificar, no solo admin/dueño).
                             Text(
-                              'Rol: ${etiquetaRolUsuario(rol)}',
-                              style: AppTexto.metadato,
+                              [
+                                'Rol: ${etiquetaRolUsuario(rol)}',
+                                if ('${u['ultimo_acceso'] ?? ''}'
+                                    .isNotEmpty)
+                                  'Último acceso: $ultimoRel',
+                                if (dispositivo.isNotEmpty)
+                                  dispositivo,
+                                // v1.3.3: versión de la app.
+                                if (appVersion.isNotEmpty)
+                                  'App: v$appVersion',
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTexto.metadato.copyWith(
+                                  color: AppColores.textoSecundario(
+                                      context)),
                             ),
-                            // F2D-40: sin último acceso, la
-                            // fila no se pinta.
-                            if ('${u['ultimo_acceso'] ?? ''}'
-                                .isNotEmpty)
-                              Text(
-                                'Último acceso: $ultimoRel',
-                                style: AppTexto.metadato,
-                              ),
-                            if (dispositivo.isNotEmpty)
-                              Text(
-                                dispositivo,
-                                // 1.36 H-B3 (136-852):
-                                // subtítulos acotados.
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(
-                                        context)),
-                              ),
-                            // v1.3.3: versión de la app del usuario.
-                            if (appVersion.isNotEmpty)
-                              Text(
-                                'App: v$appVersion',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(
-                                        context)),
-                              ),
                           ],
                         ),
                         onTap: () => _verHistorial(u),
                         trailing: esDueno
                             ? null
                             : PopupMenuButton<String>(
+                                // 1.48 F3B-25: la acción de la
+                                // fila NOMBRA a la persona (48 dp
+                                // del botón de menú de siempre).
+                                tooltip: 'Acciones de $username',
                                 popUpAnimationStyle: estiloAparicionMenuDe(context),
                                 onSelected: (v) {
                                   if (v == 'cambiar_rol') {
