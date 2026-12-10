@@ -514,6 +514,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         unawaited(_refrescar());
       case ResultadoInstalacion.noLista:
         _snack('Primero descarga la actualización.');
+        unawaited(_refrescar());
       case ResultadoInstalacion.error:
         _snack('No se pudo abrir el instalador. Inténtalo de nuevo.');
     }
@@ -546,7 +547,7 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
       case 'verificacion_sha':
       case 'sha':
         return 'El archivo que llegó no coincide con lo que se '
-            'publicó, así que NO se instala. Puedes '
+            'publicó, así que no se instala. Puedes '
             'intentarlo de nuevo.';
       case 'urlCaducada':
         return 'El enlace de descarga caducó. Toca «Reintentar» '
@@ -635,10 +636,12 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: AppEspacio.sm),
-          Text(
-            'Comprobando si hay una versión nueva…',
-            style: AppTexto.cuerpo
-                .copyWith(color: AppColores.textoSecundario(context)),
+          Expanded(
+            child: Text(
+              'Comprobando si hay una versión nueva…',
+              style: AppTexto.cuerpo
+                  .copyWith(color: AppColores.textoSecundario(context)),
+            ),
           ),
         ],
       );
@@ -744,8 +747,6 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
           label: Text(
               _comprobando ? 'Buscando…' : 'Buscar actualizaciones'),
         ),
-        const SizedBox(height: AppEspacio.lg),
-        _notaRespaldo(),
       ],
     );
   }
@@ -1460,11 +1461,14 @@ class _ActualizarAppScreenState extends State<ActualizarAppScreen> {
         'Último error: ${estado.ultimoError}',
       if (_detalleAccion != null) 'Detalle: $_detalleAccion',
       'Release: ${estado.releaseId} · versión ${estado.versionCode}',
-      'Descargado: ${estado.downloadedBytes} de '
-          '${estado.sizeBytes} bytes'
-          '${estado.via == ViaDescarga.parche ? ' · parche: ${estado.parcheDownloadedBytes} de ${estado.parcheSizeBytes} bytes' : ''}',
+      'Descargado: ${textoTamanoActualizacion(estado.downloadedBytes)} de '
+          '${textoTamanoActualizacion(estado.sizeBytes)}'
+          '${estado.via == ViaDescarga.parche ? ' · parche: ${textoTamanoActualizacion(estado.parcheDownloadedBytes)} de ${textoTamanoActualizacion(estado.parcheSizeBytes)}' : ''}',
       if (estado.actualizadoEn != null)
-        'Estado guardado: ${estado.actualizadoEn!.toLocal()}',
+        'Estado guardado: ${estado.actualizadoEn!.day}/'
+            '${estado.actualizadoEn!.month}/${estado.actualizadoEn!.year} '
+            '${estado.actualizadoEn!.hour.toString().padLeft(2, '0')}:'
+            '${estado.actualizadoEn!.minute.toString().padLeft(2, '0')}',
     ];
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
