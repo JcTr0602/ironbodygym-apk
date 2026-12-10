@@ -326,31 +326,6 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   style: AppTexto.secundario,
                 ),
                 const SizedBox(height: 12),
-                Tarjeta(
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.tune_rounded,
-                        color: AppColores.textoSecundario(context)),
-                    title: const Text('Precios por método',
-                        style: AppTexto.cuerpo),
-                    trailing:
-                        const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: () => _ir(context, const PreciosMetodoScreen()),
-                  ),
-                ),
-                Tarjeta(
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.local_offer_rounded,
-                        color: AppColores.textoSecundario(context)),
-                    title: const Text('Tarifas especiales',
-                        style: AppTexto.cuerpo),
-                    trailing:
-                        const Icon(Icons.chevron_right_rounded, size: 18),
-                    onTap: () => _ir(context, const TarifasScreen()),
-                  ),
-                ),
-                const SizedBox(height: 12),
                 // 1.25 T106: métodos como INTERRUPTORES
                 // (los dos únicos que la app reconoce) y
                 // textos base como FILAS etiquetadas.
@@ -362,8 +337,9 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   subtitle: const Text(
                       'El cobro en mano, el de siempre.'),
                   value: _metEfectivo,
-                  onChanged: (v) =>
-                      setState(() => _metEfectivo = v),
+                  onChanged: _guardando
+                      ? null
+                      : (v) => setState(() => _metEfectivo = v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -372,14 +348,15 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                       'A la tarjeta del gym (precio de '
                       'transferencia).'),
                   value: _metTransferencia,
-                  onChanged: (v) =>
-                      setState(() => _metTransferencia = v),
+                  onChanged: _guardando
+                      ? null
+                      : (v) =>
+                          setState(() => _metTransferencia = v),
                 ),
                 if (!_metEfectivo && !_metTransferencia)
                   Text(
-                    'Debe quedar al menos un método encendido: '
-                    'sin ninguno, la app ofrecería los dos por '
-                    'defecto.',
+                    'Debe quedar al menos un método encendido '
+                    'para poder guardar.',
                     // P-GES-95: rol *Texto resuelto por tema,
                     // no el color de relleno crudo.
                     style: AppTexto.cuerpo.copyWith(
@@ -425,10 +402,28 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                               IconButton(
                                 icon: const Icon(Icons.close_rounded),
                                 tooltip: 'Quitar este texto',
-                                onPressed: () => setState(() {
-                                  _filasTextos[i].dispose();
-                                  _filasTextos.removeAt(i);
-                                }),
+                                onPressed: () async {
+                                  // F2E-19: quitar pide
+                                  // confirmación, como la ✕
+                                  // gemela de Incidencias.
+                                  final ok =
+                                      await DialogoApp.confirmar(
+                                    context,
+                                    titulo: '¿Quitar este texto?',
+                                    mensaje: 'El texto base se '
+                                        'quitará de la lista al '
+                                        'guardar los ajustes.',
+                                    aceptar: 'Quitar',
+                                    peligro: true,
+                                    icono: Icons.delete_outline_rounded,
+                                  );
+                                  if (ok && mounted) {
+                                    setState(() {
+                                      _filasTextos[i].dispose();
+                                      _filasTextos.removeAt(i);
+                                    });
+                                  }
+                                },
                               ),
                             ],
                           ),
@@ -458,6 +453,36 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // F2E-19: los enlaces de navegación van tras
+                // los controles editables, agrupados como
+                // «Ir a…» declarado — no mandan sobre ellos.
+                const Text('Ir a…', style: AppTexto.titulo),
+                const SizedBox(height: 8),
+                Tarjeta(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.tune_rounded,
+                        color: AppColores.textoSecundario(context)),
+                    title: const Text('Precios por método',
+                        style: AppTexto.cuerpo),
+                    trailing:
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () => _ir(context, const PreciosMetodoScreen()),
+                  ),
+                ),
+                Tarjeta(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.local_offer_rounded,
+                        color: AppColores.textoSecundario(context)),
+                    title: const Text('Tarifas especiales',
+                        style: AppTexto.cuerpo),
+                    trailing:
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () => _ir(context, const TarifasScreen()),
+                  ),
+                ),
+                                const SizedBox(height: 12),
                 // La vista previa: así queda lo que se va
                 // a guardar, en lenguaje común.
                 Tarjeta(
@@ -473,11 +498,12 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                           if (_metEfectivo) 'Efectivo',
                           if (_metTransferencia) 'Transferencia',
                         ].join(' y ')}'
-                        '${!_metEfectivo && !_metTransferencia ? '— (sin métodos: la app ofrecerá los dos por defecto)' : ''}',
+                        '${!_metEfectivo && !_metTransferencia ? '— (ninguno)' : ''}',
                         style: AppTexto.cuerpo,
                       ),
                       for (final f in _filasTextos)
-                        if (f.claveCtrl.text.trim().isNotEmpty)
+                        if (f.claveCtrl.text.trim().isNotEmpty &&
+                            f.textoCtrl.text.trim().isNotEmpty)
                           Text(
                             'Texto «${f.claveCtrl.text.trim()}»: '
                             '${f.textoCtrl.text}',
@@ -500,14 +526,6 @@ class _AjustesGymScreenState extends State<AjustesGymScreen> {
                   cargando: _guardando,
                   expandido: false,
                 ),
-                if (!_metEfectivo && !_metTransferencia)
-                  const Padding(
-                    padding: EdgeInsets.only(top: AppEspacio.xs),
-                    child: Text(
-                      'Activa al menos un método de pago para guardar.',
-                      style: AppTexto.secundario,
-                    ),
-                  ),
                 const SizedBox(height: 8),
                 const Text(
                   'Los cambios rigen hacia adelante: ningún cobro ya '
