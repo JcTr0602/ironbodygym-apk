@@ -534,7 +534,13 @@ class _HistorialVentasScreenState
           // cuerpo ya lo dice con su EstadoVacio — enseñar
           // «0 CUP · 0 USD · 0 ventas» encima era un
           // reporte en cero ocupando espacio permanente.
-          if (!_cargando && _ventasFiltradas.isNotEmpty)
+          // F2G-09 (121-06): si TODO lo filtrado está anulado no
+          // hay totales que pintar (nada de «0 CUP · 0 USD · 0»).
+          if (!_cargando &&
+              _ventasFiltradas.any((v) =>
+                  !esVentaAnulada(v) &&
+                  !_anuladasPendientes
+                      .contains((v['id'] as num?)?.toInt())))
             _totales(),
           Expanded(child: _cuerpo()),
         ],
@@ -788,7 +794,7 @@ class _HistorialVentasScreenState
   Widget _fila(Map<String, dynamic> v) {    final prodId = (v['suplemento_id'] as num?)?.toInt();
     final prod = prodId != null ? _productos[prodId] : null;
     final nombreProd =
-        '${prod?['nombre'] ?? 'Producto $prodId'}';
+        '${prod?['nombre'] ?? 'Producto sin nombre'}';
     final precio = (v['precio'] as num?)?.toDouble() ?? 0;
     final oficial =
         (prod?['precio_oficial'] as num?)?.toDouble();
@@ -830,6 +836,10 @@ class _HistorialVentasScreenState
         ' = ${textoTotalVenta(total, moneda, tasa)}';
 
     final idVenta = (v['id'] as num?)?.toInt() ?? 0;
+    // F2G-09 (121-01): la anulación YA APLICADA también se pinta
+    // en la fila (antes solo la pendiente de sincronizar tenía
+    // chip y la aplicada se veía normal sin sumar en totales).
+    final anuladaAplicada = esVentaAnulada(v);
     final llave = _llaves.putIfAbsent(idVenta, () => GlobalKey());
     return Padding(
       key: llave,
@@ -865,6 +875,7 @@ class _HistorialVentasScreenState
                 // v1.2.1: anular es acción del dueño. Con la
                 // anulación ya en cola el botón sobra.
                 if (AuthService().isOwner &&
+                    !anuladaAplicada &&
                     !_anuladasPendientes.contains(idVenta))
                   IconButton(
                     icon: const Icon(Icons.undo_rounded,
@@ -917,6 +928,13 @@ class _HistorialVentasScreenState
                   texto: 'Anulada · pendiente de sincronizar',
                   significado: SignificadoChip.error),
             ],
+            if (anuladaAplicada &&
+                !_anuladasPendientes.contains(idVenta)) ...[
+              const SizedBox(height: 4),
+              const ChipEstado.semantico(
+                  texto: 'Anulada',
+                  significado: SignificadoChip.error),
+            ],
             const SizedBox(height: 4),
             // Cliente protegido (2026-10-26, Protegido 2 residual
             // #9): la tarjeta no muestra fecha ni total de la venta
@@ -925,8 +943,16 @@ class _HistorialVentasScreenState
               Text(
                 lineaTotal,
                 // UI136-06: cifras tabulares (tnum).
-                style: AppTexto.conTabulares(AppTexto.cuerpo
-                    .copyWith(fontWeight: FontWeight.w600)),
+                // F2G-09: en la anulada el total se atenúa y se
+                // tacha — no manda como el de una venta viva.
+                style: AppTexto.conTabulares(AppTexto.cuerpo.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: anuladaAplicada
+                        ? AppColores.textoSecundario(context)
+                        : null,
+                    decoration: anuladaAplicada
+                        ? TextDecoration.lineThrough
+                        : null)),
               ),
             if (nota.isNotEmpty && !ventaProtegida)
               Padding(
