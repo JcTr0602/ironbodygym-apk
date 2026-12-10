@@ -1735,16 +1735,22 @@ class _NominaScreenState extends State<NominaScreen> {
                     _cargar();
                   },
                 )
-              : RefrescoIron(
+              : Column(
+              children: [
+                // F2B-18 (053-01): la cabecera del mes vive
+                // FUERA del scroll (fija arriba), no desaparece
+                // al desplazar ni en carga/error.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                      AppEspacio.lg, AppEspacio.lg, 0),
+                  child: _cabeceraMes(context),
+                ),
+                Expanded(
+                  child: RefrescoIron(
               onRefresh: _actualizarNomina,
               child: ListView(
               padding: const EdgeInsets.all(AppEspacio.lg),
               children: [
-                // 1.41 (G41): cabecera unificada — selector
-                // de mes + foto conjunta + refresco, igual
-                // en embebida y en suelta (FR-08/FR-15).
-                _cabeceraMes(context),
-                const SizedBox(height: AppEspacio.sm),
                 if (verBanda) ...[
                   _bandaNomina(context, base, proyeccion),
                   const SizedBox(height: 16),
@@ -1764,6 +1770,9 @@ class _NominaScreenState extends State<NominaScreen> {
                 if (esDueno) _puertaCierre(context),
               ],
               ),
+                  ),
+                ),
+              ],
             ),
     );
   }
@@ -2082,7 +2091,16 @@ class _NominaScreenState extends State<NominaScreen> {
       }
       final ventasSinSubir = conteoSinSubir;
       if (!context.mounted) return;
+      // F2B-18 (053-21): el aviso de ventas sin subir va
+      // ANTES del neto, no enterrado tras él.
       final mensajeLiq = StringBuffer()
+        ..write(ventasSinSubir > 0
+            ? 'Ojo: en ESTE teléfono quedan $ventasSinSubir '
+                'venta${ventasSinSubir == 1 ? '' : 's'} '
+                'de ${persona.nombre} sin subir. Su '
+                'comisión entrará cuando se sincronicen; '
+                'este neto aún no la trae.\n\n'
+            : '')
         ..write('Neto a pagar: '
             '${fmtMonto(netoLiq)} CUP.')
         ..write('\n\nEl mes quedará marcado como '
@@ -2100,15 +2118,6 @@ class _NominaScreenState extends State<NominaScreen> {
         mensajeLiq.write('\n\nEstás liquidando antes del '
             'último día del mes: estas cifras son la '
             'proyección de hoy, no el cierre del mes.');
-      }
-      if (ventasSinSubir > 0) {
-        mensajeLiq.write('\n\nOjo: en ESTE teléfono '
-            'quedan $ventasSinSubir '
-            'venta${ventasSinSubir == 1 ? '' : 's'} '
-            'de ${persona.nombre} sin subir. Su '
-            'comisión entrará cuando se '
-            'sincronicen; este neto aún no la '
-            'trae.');
       }
       // 1.41 (G41, FR-04): la confirmación de la
       // liquidación es el DESLIZADOR de la casa
@@ -2236,15 +2245,19 @@ class _NominaScreenState extends State<NominaScreen> {
                     '$pagaronF × '
                     '${fmtMonto(fotoF.tarifa.toDouble())} CUP'),
                 Text('Base: ${fmtMonto(baseF)} CUP'),
-                if (bonoF > 0)
+                // F2B-18 (054-01 ALTA): el desglose pinta
+                // TAMBIÉN los negativos — un bono negativo
+                // entra en la liquidación y la suma visible
+                // debe explicar el neto que se confirma.
+                if (bonoF != 0)
                   Text('Bono: ${fmtMonto(bonoF)} CUP'),
-                if (comisionF > 0)
+                if (comisionF != 0)
                   Text('Comisión por dosis: '
                       '${fmtMonto(comisionF)} CUP'),
-                if (adelantosF > 0)
+                if (adelantosF != 0)
                   Text('Adelantos: '
                       '−${fmtMonto(adelantosF)} CUP'),
-                if (deudaF > 0)
+                if (deudaF != 0)
                   Text('Deuda del mes anterior: '
                       '−${fmtMonto(deudaF)} CUP'),
                 const Divider(),
