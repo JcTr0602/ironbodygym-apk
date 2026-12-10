@@ -2419,13 +2419,21 @@ class _HomeScreenState extends State<HomeScreen>
             // franja de cuenta de prueba va fija sobre
             // el contenido, en cualquier pilar y rol.
             if (_auth.esSesionBanco) const FranjaCuentaPrueba(),
-            // VER-5: la banda del aviso de versión, fija
-            // sobre el pilar principal mientras el
-            // veredicto pida aviso (sin veredicto, ni un
-            // píxel — cero espacios muertos).
+            // VER-5 + F3B-26 (1.48): la banda del aviso de
+            // versión, fija sobre el pilar principal SOLO
+            // si la actualización es obligatoria (política
+            // única en banda_actualizacion.dart). La
+            // opcional no ocupa la entrada: espera en la
+            // fila «Actualización» de Ajustes, con el mismo
+            // veredicto y su fecha. Sin veredicto, ni un
+            // píxel — cero espacios muertos.
             if (_pilarActivo == 0 &&
                 _veredictoVersion != null &&
-                _veredictoVersion!.requiereAviso)
+                bandaActualizacionVisible(
+                  requiereAviso: _veredictoVersion!.requiereAviso,
+                  veredicto: _veredictoVersion,
+                  oferta: _ofertaActualizacion,
+                ))
               // PORTE 1.43 (P2): con oferta descargable
               // del gestor, la banda es la delta (texto
               // con el tamaño ligero y «Actualizar» que

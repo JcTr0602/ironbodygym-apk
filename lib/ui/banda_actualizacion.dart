@@ -29,16 +29,65 @@ import 'package:url_launcher/url_launcher.dart';
 import '../actualizacion_app.dart';
 import '../actualizacion_textos.dart';
 import '../actualizador_estado.dart';
+import '../tiempo.dart';
 import '../version_aviso.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+
+/// F3B-26 (1.48): ¿la actualización pendiente es
+/// OBLIGATORIA? Dos fuentes reales, una sola política:
+/// el veredicto VER la dice «mínima» (la instalada quedó
+/// bajo el suelo) y la oferta del gestor la trae marcada
+/// «obligatoria»/«mínima» por el servidor. Cualquiera de
+/// las dos basta; ninguna = opcional. Pura.
+bool actualizacionEsObligatoria({
+  VeredictoVersionGestion? veredicto,
+  OfertaActualizacion? oferta,
+}) =>
+    (veredicto?.esMinima ?? false) || (oferta?.esObligatoria ?? false);
+
+/// F3B-26 (1.48): la banda de Inicio SOLO aparece si la
+/// actualización es obligatoria. Obligatoria = banda
+/// visible al entrar; opcional = sin banda (espera en la
+/// fila de Ajustes, con el mismo veredicto y su fecha);
+/// al día = el veredicto ni siquiera pide aviso y no hay
+/// banda permanente. Política única de presencia: vive
+/// aquí, en la fuente común del §6, y Home la consume —
+/// el motor y la lógica de sync no se tocan. Pura.
+bool bandaActualizacionVisible({
+  required bool requiereAviso,
+  VeredictoVersionGestion? veredicto,
+  OfertaActualizacion? oferta,
+}) =>
+    requiereAviso &&
+    actualizacionEsObligatoria(veredicto: veredicto, oferta: oferta);
 
 /// El subtítulo de estado de la fila «Actualización»
 /// de Ajustes (P3): la foto real del controlador en el
 /// vocabulario fijado — al día / disponible /
 /// descargando / preparando / lista. Pura: las puertas
 /// le pasan la oferta y el estado que el gestor conoce.
+///
+/// F3B-26: cuando la comprobación respondió, el
+/// subtítulo lleva también SU FECHA — con la banda
+/// reservada a lo obligatorio, esta fila es la única
+/// superficie de la actualización opcional y dice el
+/// veredicto entero: qué hay y cuándo se comprobó.
 String textoEstadoFilaActualizacion({
+  required OfertaActualizacion? oferta,
+  required EstadoDescarga? estado,
+  bool comprobada = false,
+  DateTime? comprobadaEn,
+}) {
+  final base = _textoEstadoFilaActualizacion(
+      oferta: oferta, estado: estado, comprobada: comprobada);
+  if (comprobada && comprobadaEn != null) {
+    return '$base · Comprobado el ${fmtFechaHabana(comprobadaEn)}';
+  }
+  return base;
+}
+
+String _textoEstadoFilaActualizacion({
   required OfertaActualizacion? oferta,
   required EstadoDescarga? estado,
   bool comprobada = false,

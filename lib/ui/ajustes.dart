@@ -207,6 +207,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // fallo declarado o la ausencia de comprobación se
   // pintan como «Sin comprobar todavía».
   bool _actualizacionComprobada = false;
+  // F3B-26: cuándo respondió esa comprobación — la fila
+  // dice el veredicto CON su fecha (con la banda
+  // reservada a lo obligatorio, esta fila es la única
+  // superficie de la actualización opcional).
+  DateTime? _actualizacionComprobadaEn;
   // 1.41 (G41, A1): la tarifa de nómina (solo dueño) —
   // el campo y su guardado viven aquí desde que la
   // tarjeta «Tarifa por cliente» salió de Nómina.
@@ -296,6 +301,8 @@ class _AjustesScreenState extends State<AjustesScreen> {
       if (!mounted) return;
       setState(() {
         _actualizacionComprobada = descubrimiento.respondio;
+        _actualizacionComprobadaEn =
+            descubrimiento.respondio ? ahoraHabana() : null;
         _ofertaActualizacion =
             descubrimiento.oferta ?? controlador.oferta;
         _estadoActualizacion = estado;
@@ -305,7 +312,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       // «Sin comprobar todavía», nunca en un «Al día»
       // heredado de un valor por defecto.
       if (mounted) {
-        setState(() => _actualizacionComprobada = false);
+        setState(() {
+          _actualizacionComprobada = false;
+          _actualizacionComprobadaEn = null;
+        });
       }
     }
   }
@@ -2787,6 +2797,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
                       oferta: _ofertaActualizacion,
                       estado: _estadoActualizacion,
                       comprobada: _actualizacionComprobada,
+                      comprobadaEn: _actualizacionComprobadaEn,
                     ),
                     onTap: () async {
                       await abrirActualizarApp(context,
