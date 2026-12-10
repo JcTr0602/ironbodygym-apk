@@ -92,6 +92,10 @@ class BotonPrimario extends StatefulWidget {
   /// Tiene prioridad sobre [onPressed].
   final Future<void> Function()? accion;
 
+  /// 1.48 (F2S-09): rótulo durante la carga; sin él, la
+  /// carga conserva el verbo del botón.
+  final String? textoCargando;
+
   const BotonPrimario({
     super.key,
     required this.texto,
@@ -100,6 +104,7 @@ class BotonPrimario extends StatefulWidget {
     this.expandido = true,
     this.cargando = false,
     this.accion,
+    this.textoCargando,
   });
 
   @override
@@ -153,6 +158,10 @@ class _BotonPrimarioState extends State<BotonPrimario> {
         onPressed: cargando ? null : onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: activo ? Colors.transparent : null,
+          // 1.48 (F2S-09): el frente sobre la marca se
+          // fija en la primitiva (sobreMarca, D-01) — no
+          // se hereda del tema.
+          foregroundColor: AppColores.sobreMarca,
           shadowColor: Colors.transparent,
           elevation: 0,
           padding: const EdgeInsets.symmetric(
@@ -160,8 +169,11 @@ class _BotonPrimarioState extends State<BotonPrimario> {
           minimumSize: const Size(64, 48), // 1.36 (136-266): la geometría del tema, no otra (era 52)
           shape: RoundedRectangleBorder(borderRadius: radio),
         ),
-        child:
-            _ContenidoBoton(texto: texto, icono: icono, cargando: cargando),
+        child: _ContenidoBoton(
+            texto: texto,
+            icono: icono,
+            cargando: cargando,
+            textoCargando: widget.textoCargando),
       ),
     );
     if (!expandido) return boton;
@@ -173,8 +185,18 @@ class _ContenidoBoton extends StatelessWidget {
   final String texto;
   final IconData? icono;
   final bool cargando;
+
+  /// 1.48 (F2S-09): el rótulo DURANTE la carga. Si el
+  /// llamador no lo da, la carga CONSERVA el verbo del
+  /// botón — antes todo botón cargando decía
+  /// «Procesando…» y el usuario perdía qué estaba
+  /// pasando.
+  final String? textoCargando;
   const _ContenidoBoton(
-      {required this.texto, this.icono, this.cargando = false});
+      {required this.texto,
+      this.icono,
+      this.cargando = false,
+      this.textoCargando});
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +218,7 @@ class _ContenidoBoton extends StatelessWidget {
           const SizedBox(width: AppEspacio.sm),
         ],
         Flexible(
-          child: Text(cargando ? 'Procesando…' : texto,
+          child: Text(cargando ? (textoCargando ?? texto) : texto,
               overflow: TextOverflow.ellipsis, maxLines: 1),
         ),
       ],
@@ -471,6 +493,15 @@ class BotonSecundario extends StatefulWidget {
   /// es dueño de su vuelo mientras la acción corre.
   final Future<void> Function()? accion;
 
+  /// 1.48 (F2S-09): el secundario gana el mismo
+  /// [expandido] de sus hermanos (defecto true: a lo
+  /// ancho, como siempre).
+  final bool expandido;
+
+  /// 1.48 (F2S-09): rótulo durante la carga; sin él, la
+  /// carga conserva el verbo del botón.
+  final String? textoCargando;
+
   const BotonSecundario({
     super.key,
     required this.texto,
@@ -478,6 +509,8 @@ class BotonSecundario extends StatefulWidget {
     this.icono,
     this.cargando = false,
     this.accion,
+    this.expandido = true,
+    this.textoCargando,
   });
 
   @override
@@ -503,19 +536,21 @@ class _BotonSecundarioState extends State<BotonSecundario> {
     final onPressed = widget.accion != null
         ? (cargando ? null : _lanzar)
         : widget.onPressed;
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: cargando ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(
-              vertical: AppEspacio.md, horizontal: AppEspacio.xl),
-          minimumSize: const Size(64, 48),
-        ),
-        child: _ContenidoBoton(
-            texto: widget.texto, icono: widget.icono, cargando: cargando),
+    final boton = OutlinedButton(
+      onPressed: cargando ? null : onPressed,
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.md, horizontal: AppEspacio.xl),
+        minimumSize: const Size(64, 48),
       ),
+      child: _ContenidoBoton(
+          texto: widget.texto,
+          icono: widget.icono,
+          cargando: cargando,
+          textoCargando: widget.textoCargando),
     );
+    if (!widget.expandido) return boton;
+    return SizedBox(width: double.infinity, child: boton);
   }
 }
 
@@ -535,31 +570,40 @@ class BotonCobroRapidoFila extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-09): deshabilitado, el botón de cobro
+    // pierde el degradado y la sombra (parecía activo) y
+    // su tooltip lo dice.
+    final activo = onPressed != null;
     return Tooltip(
-      message: 'Cobrar',
+      message: activo ? 'Cobrar' : 'Cobro no disponible',
       child: Container(
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          gradient: AppColores.gradienteNaranja,
+          gradient: activo ? AppColores.gradienteNaranja : null,
+          color: activo ? null : AppColores.superficieHundida(context),
           shape: BoxShape.circle,
           // 1.29 D-18: valor exacto de la sombra del botón
           // primario, escrito en el sitio.
-          boxShadow: [
-            BoxShadow(
-              color: AppColores.naranja.withValues(alpha: 0.35),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          boxShadow: activo
+              ? [
+                  BoxShadow(
+                    color: AppColores.naranja.withValues(alpha: 0.35),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
         ),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onPressed,
-          child: const Icon(Icons.payments_rounded,
+          child: Icon(Icons.payments_rounded,
               // Norma 2 (Argón): sobre la marca manda
               // sobreMarca (6,32:1); el blanco daba 2,75:1.
-              color: AppColores.sobreMarca,
+              color: activo
+                  ? AppColores.sobreMarca
+                  : AppColores.textoSecundario(context),
               size: 22),
         ),
       ),
@@ -578,6 +622,14 @@ class BotonPeligro extends StatefulWidget {
   /// 1.44 (R-1): como en [BotonPrimario.accion].
   final Future<void> Function()? accion;
 
+  /// 1.48 (F2S-09): el de peligro gana el mismo
+  /// [expandido] de sus hermanos (defecto true).
+  final bool expandido;
+
+  /// 1.48 (F2S-09): rótulo durante la carga; sin él, la
+  /// carga conserva el verbo del botón.
+  final String? textoCargando;
+
   const BotonPeligro({
     super.key,
     required this.texto,
@@ -585,6 +637,8 @@ class BotonPeligro extends StatefulWidget {
     this.icono = Icons.delete_outline_rounded,
     this.cargando = false,
     this.accion,
+    this.expandido = true,
+    this.textoCargando,
   });
 
   @override
@@ -610,21 +664,23 @@ class _BotonPeligroState extends State<BotonPeligro> {
     final onPressed = widget.accion != null
         ? (cargando ? null : _lanzar)
         : widget.onPressed;
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: cargando ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColores.error,
-          side: const BorderSide(color: AppColores.error, width: 1.5),
-          padding: const EdgeInsets.symmetric(
-              vertical: AppEspacio.md, horizontal: AppEspacio.xl),
-          minimumSize: const Size(64, 48),
-        ),
-        child: _ContenidoBoton(
-            texto: widget.texto, icono: widget.icono, cargando: cargando),
+    final boton = OutlinedButton(
+      onPressed: cargando ? null : onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColores.error,
+        side: const BorderSide(color: AppColores.error, width: 1.5),
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.md, horizontal: AppEspacio.xl),
+        minimumSize: const Size(64, 48),
       ),
+      child: _ContenidoBoton(
+          texto: widget.texto,
+          icono: widget.icono,
+          cargando: cargando,
+          textoCargando: widget.textoCargando),
     );
+    if (!widget.expandido) return boton;
+    return SizedBox(width: double.infinity, child: boton);
   }
 }
 
@@ -1232,6 +1288,11 @@ class BadgeEstado extends StatelessWidget {
 class DialogoApp extends StatelessWidget {
   final String titulo;
   final IconData? iconoTitulo;
+
+  /// 1.48 (F2S-09): el color SEMÁNTICO del icono del
+  /// título (error en un diálogo de peligro, alerta en
+  /// uno de aviso); sin él, el gris histórico.
+  final Color? colorIconoTitulo;
   final Widget contenido;
   final List<Widget> acciones;
 
@@ -1250,6 +1311,7 @@ class DialogoApp extends StatelessWidget {
     super.key,
     required this.titulo,
     this.iconoTitulo,
+    this.colorIconoTitulo,
     required this.contenido,
     this.acciones = const [],
     this.contenidoSinScroll = false,
@@ -1264,7 +1326,9 @@ class DialogoApp extends StatelessWidget {
       title: Row(
         children: [
           if (iconoTitulo != null) ...[
-            Icon(iconoTitulo, color: AppColores.textoSecundario(context)),
+            Icon(iconoTitulo,
+                color: colorIconoTitulo ??
+                    AppColores.textoSecundario(context)),
             const SizedBox(width: AppEspacio.sm),
           ],
           Expanded(child: Text(titulo, style: AppTexto.titulo)),
@@ -1303,34 +1367,33 @@ class DialogoApp extends StatelessWidget {
       builder: (ctx) => DialogoApp(
         titulo: titulo,
         iconoTitulo: icono,
+        // 1.48 (F2S-09): el icono del título lleva su
+        // color semántico en el diálogo de peligro.
+        colorIconoTitulo: peligro ? AppColores.error : null,
         contenido: Text(mensaje, style: AppTexto.cuerpo),
+        // 1.48 (F2S-09): las acciones del diálogo de
+        // confirmación son los BOTONES DE LA CASA, no un
+        // ElevatedButton suelto con su propia receta.
         acciones: [
           if (cancelar != null && cancelar.isNotEmpty)
-            TextButton(
+            BotonSecundario(
+              texto: cancelar,
+              expandido: false,
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text(cancelar),
             ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: peligro
-                  ? AppColores.error
-                  : AppColores.naranja,
-              // 1.29 (ajuste de Argón al código, H-05): sobre
-              // el naranja manda sobreMarca (D-01: grafito,
-              // 6,32 de contraste; el blanco da 2,75 y no
-              // pasa). El blanco queda solo para el peligro,
-              // sobre el rojo de error.
-              foregroundColor: peligro
-                  ? Colors.white
-                  : AppColores.sobreMarca,
-              shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(AppRadio.md),
-              ),
+          if (peligro)
+            BotonPeligro(
+              texto: aceptar,
+              icono: null,
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true),
+            )
+          else
+            BotonPrimario(
+              texto: aceptar,
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true),
             ),
-            child: Text(aceptar),
-          ),
         ],
       ),
     );
@@ -4735,6 +4798,9 @@ class FilaAccionesVenta extends StatelessWidget {
                 : Colors.white;
     // Deshabilitado, el degradado se DESATURA (alpha
     // bajo): a pleno color parecía activo (136-723).
+    // 1.48 (F2S-09): la atenuación vale para CUALQUIER
+    // degradado — el lineal se reconstruye por colores y
+    // el no lineal se atenúa con Opacity al pintar.
     final degradadoVisible = a.degradado == null
         ? null
         : a.habilitado
@@ -4750,6 +4816,8 @@ class FilaAccionesVenta extends StatelessWidget {
                     end: (a.degradado as LinearGradient).end,
                   )
                 : a.degradado;
+    final atenuarOpacidad =
+        !a.habilitado && a.degradado != null && a.degradado is! LinearGradient;
     final estiloBoton = FilledButton.styleFrom(
       backgroundColor: a.degradado != null
           ? Colors.transparent
@@ -4813,10 +4881,13 @@ class FilaAccionesVenta extends StatelessWidget {
             // recorte se deformaba en cuanto el botón
             // superaba 60 dp de alto (etiqueta + subtexto).
             borderRadius: BorderRadius.circular(AppRadio.circular),
-            child: Container(
-              decoration:
-                  BoxDecoration(gradient: degradadoVisible),
-              child: boton,
+            child: Opacity(
+              opacity: atenuarOpacidad ? 0.35 : 1,
+              child: Container(
+                decoration:
+                    BoxDecoration(gradient: degradadoVisible),
+                child: boton,
+              ),
             ),
           )
         else
