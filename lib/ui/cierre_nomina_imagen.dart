@@ -266,7 +266,7 @@ class ImagenCierreNomina extends StatelessWidget {
                         '${fmtMonto(total)} CUP',
                         style: const TextStyle(
                           color: _naranja,
-                          fontSize: 21,
+                          fontSize: 22,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -446,8 +446,11 @@ class ImagenCierreNomina extends StatelessWidget {
               ),
               Text(
                 '${fmtMonto(f.neto)} CUP',
+                // F2B-14: el neto se pinta IGUAL en la foto
+                // individual y en la conjunta (naranja de
+                // cierre), no blanco en una y naranja en otra.
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: _naranja,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
