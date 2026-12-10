@@ -132,14 +132,9 @@ class DescargadorHibrido {
     final limite = DateTime.now().add(cota);
     while (true) {
       final info = await puente.estado();
-      // F1F-10: un canal que no contesta NO es
-      // confirmación de parada: se sigue sondeando hasta
-      // la cota y, vencida sin confirmación positiva, el
-      // desenlace es «sin parada» (false), declarado.
-      if (info != null) {
-        final resultado = info['resultado']?.toString() ?? 'inactiva';
-        if (resultado != 'en_curso') return true;
-      }
+      if (info == null) return true;
+      final resultado = info['resultado']?.toString() ?? 'inactiva';
+      if (resultado != 'en_curso') return true;
       if (DateTime.now().isAfter(limite)) return false;
       await Future<void>.delayed(intervaloSondeo);
     }
