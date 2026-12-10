@@ -60,6 +60,12 @@ void initForegroundFotos() {
 bool _arrancandoFgs = false;
 DateTime? _ultimoIntentoArranqueFgs;
 
+/// F1E-19: un disparo de arranque que llega con otro en
+/// vuelo (o con la app en pausa) no se consume en
+/// silencio: deja un REINTENTO pendiente que el finally
+/// del intento en curso dispara al liberarse.
+bool _reintentoArranquePendiente = false;
+
 /// Arranca el servicio si hay trabajo reclamable (ops por
 /// subir o fotos reclamables). Sellos:
 /// - Bandera SÍNCRONA: dos push() en ráfaga no duplican el
@@ -69,7 +75,12 @@ DateTime? _ultimoIntentoArranqueFgs;
 ///   arrancar un FGS desde fondo; en los isolates de fondo el
 ///   lifecycle es null y el arranque se salta solo.
 Future<void> iniciarSubidaFotosForeground() async {
-  if (_arrancandoFgs) return;
+  if (_arrancandoFgs) {
+    // F1E-19: el disparo no se pierde: queda reintento
+    // pendiente para cuando el intento en vuelo termine.
+    _reintentoArranquePendiente = true;
+    return;
+  }
   _arrancandoFgs = true;
   try {
     final ahora = DateTime.now();
@@ -79,11 +90,17 @@ Future<void> iniciarSubidaFotosForeground() async {
             const Duration(milliseconds: 400)) {
       return;
     }
-    _ultimoIntentoArranqueFgs = ahora;
     if (WidgetsBinding.instance.lifecycleState !=
         AppLifecycleState.resumed) {
+      // F1E-19: una llamada en pausa NO consume el intento
+      // (antes fijaba _ultimoIntentoArranqueFgs y la
+      // primera útil al reanudar dentro de 400 ms rebotaba
+      // en el debounce): el sello solo se pone al intentar
+      // el arranque de verdad, y queda reintento pendiente.
+      _reintentoArranquePendiente = true;
       return;
     }
+    _ultimoIntentoArranqueFgs = ahora;
     if (await FlutterForegroundTask.isRunningService) return;
     // Argón #8-7 (vigente): contar solo RECLAMABLES o el
     // servicio arrancaba para detenerse al primer tick cuando
@@ -128,18 +145,35 @@ Future<void> iniciarSubidaFotosForeground() async {
     // fabricante), la sync normal de la app sigue intacta.
   } finally {
     _arrancandoFgs = false;
+    // F1E-19: el reintento pendiente se dispara una vez,
+    // pasado el debounce, sin bloquear a este llamador.
+    if (_reintentoArranquePendiente) {
+      _reintentoArranquePendiente = false;
+      Future<void>.delayed(
+        const Duration(milliseconds: 450),
+        () => iniciarSubidaFotosForeground(),
+      );
+    }
   }
 }
 
 /// Detiene el servicio si corre (lo usa la importación de
 /// respaldo: el FGS tiene la MISMA base abierta en su isolate
 /// y no puede quedar vivo mientras el archivo se reemplaza).
-Future<void> detenerSubidaFotosForeground() async {
+/// F1E-19: devuelve si PARÓ (true también si no corría) o
+/// si FALLÓ al parar (false): antes tragaba cualquier
+/// fallo y devolvía void — la API no distinguía «parado»
+/// de «falló al parar» en una operación que reemplaza la
+/// base entera, y la importación lo exige o lo dice.
+Future<bool> detenerSubidaFotosForeground() async {
   try {
     if (await FlutterForegroundTask.isRunningService) {
       await FlutterForegroundTask.stopService();
     }
-  } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Estado REAL de la exención de batería del paquete (la
@@ -437,7 +471,17 @@ class _SyncTaskHandler extends TaskHandler {
           // pendientes PROPIOS reclamables — nace el aviso. El
           // FGS no tiene canal de notificaciones: deja la marca
           // y la UI la muestra al volver a primer plano.
-          final propios = (res?.porSubir ?? 0) + (res?.conError ?? 0);
+          // F1E-19: la marca nace con TODO lo que queda por
+          // subir, no solo las ops — si push() lanzó (res ==
+          // null) o solo quedan fotos/comprobantes/fotos de
+          // incidencia, el aviso también nace: los
+          // comprobantes son evidencia de pagos y creerlos
+          // subidos sin estarlo es el daño.
+          final propios = (res?.porSubir ?? 0) +
+              (res?.conError ?? 0) +
+              reclamablesDespues +
+              comprobantesDespues +
+              fotosIncDespues;
           if (propios > 0) {
             String? uidAviso;
             try {
@@ -454,6 +498,39 @@ class _SyncTaskHandler extends TaskHandler {
       }
     } catch (e) {
       debugPrint('[Foreground] error: $e');
+      // F1E-19: las excepciones del tick FUERA de push()
+      // (chequeo de mantenimiento, conteos previos y
+      // posteriores, decisión) también alimentan el
+      // cortacircuitos: antes caían solo a este debugPrint
+      // y un error persistente de BD repetía el fallo cada
+      // 5 s con WakeLock hasta que Android matara el
+      // servicio. Al límite, se deja la marca de aviso con
+      // lo que se pueda contar y el servicio se detiene.
+      _ticksSinProgreso++;
+      if (_ticksSinProgreso >= _maxTicksSinProgreso) {
+        try {
+          String? uid;
+          try {
+            uid = AuthService().userId;
+          } catch (_) {}
+          final conteo =
+              await LocalDb.instance.conteoPendientesSync(uid);
+          final quedan = conteo.porSubir +
+              conteo.conError +
+              await FotosColaService.instance
+                  .contarPendientesReclamables() +
+              await LocalDb.instance.contarComprobantesSinSubir() +
+              await LocalDb.instance
+                  .contarFotosIncidenciasPendientes();
+          if (quedan > 0) {
+            await AvisoPendientesSync.dejarMarca(quedan,
+                userId: uid);
+          }
+        } catch (_) {}
+        try {
+          await FlutterForegroundTask.stopService();
+        } catch (_) {}
+      }
     } finally {
       _procesando = false;
     }

@@ -1418,7 +1418,18 @@ class _AjustesScreenState extends State<AjustesScreen> {
       final latidoMantenimiento = Timer.periodic(
           const Duration(minutes: 5), (_) => renovarMantenimiento());
       try {
-        await detenerSubidaFotosForeground();
+        // F1E-19: la parada del FGS es VERIFICABLE — si no
+        // se pudo detener, la importación NO sigue: el
+        // servicio tiene la misma base abierta en su
+        // isolate y reemplazar el archivo bajo él es la
+        // ventana que esta parada existe para cerrar.
+        final fgsParado = await detenerSubidaFotosForeground();
+        if (!fgsParado) {
+          _msg('No se pudo detener la subida en segundo '
+              'plano. Espera unos segundos y vuelve a '
+              'importar.');
+          return;
+        }
         String? candado;
         for (var i = 0; i < 25 && candado == null; i++) {
           candado = await LocalDb.instance.adquirirSyncLock();
