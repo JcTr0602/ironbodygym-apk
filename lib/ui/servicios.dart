@@ -1129,13 +1129,23 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       Tacto.confirmacion();
       final cobradoEn = ahoraHabana();
       await _cargar();
-      // v1.13.0 (E3): Deshacer 15 s exactos desde el cobro (solo
-      // dosis; el agua suelta sube de inmediato y no tiene Deshacer).
-      if (tipo != 'agua_suelta') {
-        _mostrarDeshacer(opUuidsVenta, cobradoEn);
-      } else {
-        _aviso('Venta registrada');
-      }
+      // F3B-09 (1.48): la venta rápida cierra con su HOJA DE
+      // CIERRE — el recibo de lo registrado y «Listo»
+      // primario. El Deshacer de la dosis (v1.13.0 E3, 15 s
+      // exactos desde el cobro) vive DENTRO de la hoja, con
+      // la misma ventana de negocio; la venta múltiple
+      // conserva su barra de siempre (_mostrarDeshacer).
+      if (!mounted) return;
+      await _hojaCierreVenta(
+        tipo: tipo,
+        cantidad: cantidad,
+        clienteNombre: (cliente?['nombre'] as String?),
+        paraDuenoCasa: paraDuenoCasa,
+        metodo: metodo,
+        precioUnit: precioServicioMetodo(_ajustes, tipo, metodo),
+        opUuids: opUuidsVenta,
+        cobradoEn: cobradoEn,
+      );
     } catch (e) {
       _aviso(_limpio(e), error: true);
     }
@@ -1175,22 +1185,125 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
       duracion: kDuracionVisualDeshacer,
       accion: 'Deshacer',
       alAccion: () async {
-        final ok = await deshacerVentaServicio(opUuids, cobradoEn);
-        // H-01 mitad 2 (Argón B6): el feedback post-await va
-        // sobre el messenger CAPTURADO al mostrar la barra,
-        // sin gate mounted — si el usuario salió de
-        // Servicios, el resultado de su toque no se traga
-        // en silencio. Solo el refresco de ESTA pantalla
-        // depende de mounted.
-        if (ok) {
-          mostrarSnackEnMessenger(messenger, 'Venta deshecha');
-          if (mounted) await _cargar();
-        } else {
-          mostrarSnackEnMessenger(messenger,
-              'Ya no se puede deshacer: solo cabe Reversión',
-              significado: SignificadoChip.error);
-        }
+        await _deshacerVentaRegistrada(opUuids, cobradoEn, messenger);
       },
+    );
+  }
+
+  /// El Deshacer efectivo de una venta registrada (E3):
+  /// feedback sobre el messenger CAPTURADO, sin gate
+  /// mounted (H-01 mitad 2, Argón B6) — si el usuario salió
+  /// de Servicios, el resultado de su toque no se traga en
+  /// silencio. Solo el refresco de ESTA pantalla depende
+  /// de mounted. Lo comparten la barra de la venta múltiple
+  /// y la hoja de cierre de la venta rápida (F3B-09).
+  Future<void> _deshacerVentaRegistrada(List<String> opUuids,
+      DateTime cobradoEn, ScaffoldMessengerState messenger) async {
+    final ok = await deshacerVentaServicio(opUuids, cobradoEn);
+    if (ok) {
+      mostrarSnackEnMessenger(messenger, 'Venta deshecha');
+      if (mounted) await _cargar();
+    } else {
+      mostrarSnackEnMessenger(messenger,
+          'Ya no se puede deshacer: solo cabe Reversión',
+          significado: SignificadoChip.error);
+    }
+  }
+
+  /// F3B-09 (1.48): hoja de cierre de la venta rápida — la
+  /// misma anatomía de recibo de la revisión del diálogo
+  /// (filaReciboVenta), con «Listo» como acción primaria y,
+  /// para la dosis, el Deshacer dentro de su ventana de
+  /// 15 s. El agua suelta no tiene Deshacer (sube de
+  /// inmediato, como siempre).
+  Future<void> _hojaCierreVenta({
+    required String tipo,
+    required int cantidad,
+    required String? clienteNombre,
+    required bool paraDuenoCasa,
+    required String metodo,
+    required double precioUnit,
+    required List<String> opUuids,
+    required DateTime cobradoEn,
+  }) async {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final esDosis = tipo != 'agua_suelta';
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 0,
+              AppEspacio.lg, AppEspacio.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.check_circle_rounded,
+                      color: AppColores.exito),
+                  const SizedBox(width: AppEspacio.sm),
+                  Text('Venta registrada',
+                      style: AppTexto.subtitulo),
+                ],
+              ),
+              const SizedBox(height: AppEspacio.sm),
+              filaReciboVenta(
+                  'Producto', etiquetaTipoServicio(tipo)),
+              filaReciboVenta(
+                'Cliente',
+                paraDuenoCasa
+                    ? 'Consumo del dueño (Casa)'
+                    : (clienteNombre ?? 'Sin identificar'),
+              ),
+              filaReciboVenta(
+                tipo == 'agua_suelta' ? 'Pomos' : 'Dosis',
+                '× $cantidad',
+              ),
+              if (!paraDuenoCasa)
+                filaReciboVenta(
+                  'Método',
+                  metodo == 'efectivo'
+                      ? 'Efectivo'
+                      : 'Transferencia',
+                ),
+              const Divider(height: 20),
+              filaReciboVenta(
+                'Total',
+                paraDuenoCasa
+                    ? 'Sin cobro'
+                    : '${fmtMonto(precioUnit * cantidad)} CUP',
+                heroe: true,
+              ),
+              const SizedBox(height: AppEspacio.md),
+              if (esDosis) ...[
+                Text(
+                  'Puedes deshacer en '
+                  '${segundosRestantesDeshacer(cobradoEn, ahoraHabana())} s',
+                  style: AppTexto.secundario,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: AppEspacio.sm),
+                OutlinedButton(
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await _deshacerVentaRegistrada(
+                        opUuids, cobradoEn, messenger);
+                  },
+                  child: const Text('Deshacer'),
+                ),
+                const SizedBox(height: AppEspacio.sm),
+              ],
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Listo'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -2689,8 +2802,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         // 1.36 H-B3 (136-723): «sin precio» para
         // CUALQUIER tipo con precio <= 0 (antes solo el
         // agua; una dosis a 0 se leía como precio válido).
-        subtexto:
-            precio <= 0 ? 'sin precio' : '${fmtMonto(precio)} CUP',
+        // F3B-10 (1.48): el precio se ve ANTES de tocar —
+        // y se dice por unidad (por dosis / por pomo), no
+        // como una cifra suelta.
+        subtexto: precio <= 0
+            ? 'sin precio'
+            : tipo == 'agua_suelta'
+                ? '${fmtMonto(precio)} CUP por pomo'
+                : '${fmtMonto(precio)} CUP por dosis',
         icono: icono,
         iconoWidget: iconoWidget,
         color: color,
@@ -2844,6 +2963,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final casaN = (c['casa'] as num?)?.toInt() ?? 0;
     final dosis = dosisSin + dosisCon;
     final comision = (c['comision'] as double?) ?? 0;
+    // F3B-10: las partes visibles del conteo, una sola vez.
+    final partes = partesVisiblesCuadre(
+        dosis: dosis, agua: aguaSuelta, casa: casaN);
     final tarjeta = Tarjeta(
       padding: const EdgeInsets.all(AppEspacio.md),
       child: Column(
@@ -2879,6 +3001,17 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          // F3B-10 (1.48): el cuadre de la vista visible
+          // manda como MINI-HÉROE — su total (efectivo +
+          // transferencia de ESTA vista) antes del desglose
+          // por método, que baja un escalón.
+          Text('Total de hoy', style: AppTexto.secundario),
+          Text('${fmtMonto(totalHeroeCuadre(c))} CUP',
+              style: AppTexto.metrica.copyWith(
+                  fontFeatures: const [
+                    FontFeature.tabularFigures()
+                  ])),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -2890,7 +3023,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                             esDueno: _esDueno, vistaGym: esGym),
                         style: AppTexto.secundario),
                     Text('${fmtMonto(c['efectivo'])} CUP',
-                        style: AppTexto.metrica),
+                        style: AppTexto.titulo),
                   ],
                 ),
               ),
@@ -2901,15 +3034,21 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     const Text('Transferencia',
                         style: AppTexto.secundario),
                     Text('${fmtMonto(c['transferencia'])} CUP',
-                        style: AppTexto.metrica),
+                        style: AppTexto.titulo),
                   ],
                 ),
               ),
             ],
           ),
+          // F3B-10: las partes del conteo (Servicios/Agua/
+          // Casa) solo se pintan si son > 0 — la fila entera
+          // desaparece si ninguna aporta (sustituye a la
+          // regla UI136-09 de «Dosis hoy siempre»).
+          if (partes.servicios || partes.agua || partes.casa) ...[
           const Divider(height: 24),
           Row(
             children: [
+              if (partes.servicios)
               Expanded(
                 child: Column(
                   children: [
@@ -2929,10 +3068,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   ],
                 ),
               ),
-              // UI136-09: la columna en cero no aparece
-              // (regla de Jc); «Dosis hoy» es la principal
-              // y se queda siempre.
-              if (aguaSuelta > 0)
+              if (partes.agua)
                 Expanded(
                   child: Column(
                     children: [
@@ -2944,7 +3080,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     ],
                   ),
                 ),
-              if (casaN > 0)
+              if (partes.casa)
                 Expanded(
                   child: Column(
                     children: [
@@ -2958,6 +3094,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 ),
             ],
           ),
+          ],
           // UI136-02: fuera el sello «incluye N por
           // sincronizar» del cuadre — el estado de sync se
           // dice una sola vez, en el marco (Regla 6). Las
@@ -3481,6 +3618,55 @@ typedef _ResultadoVentaServicio = ({
 /// devuelve las elecciones al cobrar; cancelar devuelve
 /// null. EXCLUIDOS de esta oleada (MEDIA-03): «Salida sin
 /// venta» y «Revertir venta» — serán HojaAccion en D3.
+/// F3B-10 (1.48), PURO: las partes del conteo del cuadre
+/// que se pintan — Servicios (dosis), Agua y Casa SOLO si
+/// son > 0 (la regla de ceros de la casa llevada a las
+/// columnas del cuadre; sin ampliar visibilidad por rol:
+/// el cuadre que se reparte es el de la vista visible).
+({bool servicios, bool agua, bool casa}) partesVisiblesCuadre({
+  required int dosis,
+  required int agua,
+  required int casa,
+}) =>
+    (servicios: dosis > 0, agua: agua > 0, casa: casa > 0);
+
+/// F3B-10 (1.48), PURO: el total héroe del cuadre de la
+/// vista visible — efectivo + transferencia de ESA vista
+/// (la personal o la del gym, nunca mezcladas). Es la
+/// suma de las dos cifras que la propia tarjeta desglosa:
+/// ninguna fórmula de dinero nueva.
+double totalHeroeCuadre(Map<String, dynamic> c) =>
+    ((c['efectivo'] as num?)?.toDouble() ?? 0) +
+    ((c['transferencia'] as num?)?.toDouble() ?? 0);
+
+/// F3B-09 (1.48): UNA fila de la anatomía de recibo de la
+/// venta rápida — la comparten la revisión del diálogo y
+/// la hoja de cierre, para que la venta se lea igual antes
+/// y después de confirmar (cifras tabulares, como manda la
+/// casa para el dinero).
+Widget filaReciboVenta(String concepto, String valor,
+    {bool heroe = false}) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(concepto,
+              style:
+                  heroe ? AppTexto.subtitulo : AppTexto.secundario),
+        ),
+        Text(
+          valor,
+          style: (heroe ? AppTexto.titulo : AppTexto.cuerpo)
+              .copyWith(fontFeatures: const [
+            FontFeature.tabularFigures(),
+          ]),
+        ),
+      ],
+    ),
+  );
+}
+
 class _DialogoVentaServicio extends StatefulWidget {
   final String tipo;
   final int topeCantidad;
@@ -3538,6 +3724,12 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
   // al default y uno inválido contaminaba el payload).
   var errorComision = '';
 
+  /// F3B-09 (1.48): fase del diálogo — false = formulario
+  /// en el orden de decisión (producto → cliente →
+  /// cantidad con su total); true = revisión-recibo única
+  /// en la misma hoja, antes de confirmar.
+  var _enRevision = false;
+
   @override
   void initState() {
     super.initState();
@@ -3564,6 +3756,103 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
     super.dispose();
   }
 
+  /// F3B-09: una fila de la anatomía de recibo compartida
+  /// por la revisión del diálogo y la hoja de cierre.
+  Widget _filaRecibo(String concepto, String valor,
+          {bool heroe = false}) =>
+      filaReciboVenta(concepto, valor, heroe: heroe);
+
+  /// F3B-09: validación de la comisión tecleada (la misma
+  /// de siempre, 1.23 S-3): true si el formulario puede
+  /// pasar a revisión / confirmarse.
+  bool _comisionValida(double precioUnit, bool esCasa) {
+    if (_esDueno &&
+        tipo != 'agua_suelta' &&
+        vendedorSel != _miTid &&
+        !esCasa) {
+      final c = double.tryParse(
+          comisionCtrl.text.trim().replaceAll(',', '.'));
+      if (c == null || !c.isFinite || c < 0 || c > precioUnit) {
+        setState(() => errorComision =
+            'Comisión inválida: escribe un monto '
+            'entre 0 y ${fmtMonto(precioUnit)} CUP');
+        return false;
+      }
+    }
+    if (errorComision.isNotEmpty) {
+      setState(() => errorComision = '');
+    }
+    return true;
+  }
+
+  void _confirmarVenta() {
+    Navigator.pop(context, (
+      cliente: cliente,
+      paraDuenoCasa: paraDuenoCasa,
+      metodo: metodo,
+      cantidad: cantidad,
+      vendedorSel: vendedorSel,
+      responsableSel: responsableSel,
+      comisionTexto: comisionCtrl.text,
+    ));
+  }
+
+  /// F3B-09: la revisión-recibo ÚNICA antes de confirmar:
+  /// la misma anatomía que la hoja de cierre (producto,
+  /// cliente, cantidad, precio, método, roles y total
+  /// héroe), sin un segundo formato de confirmación.
+  Widget _contenidoRevision(bool esCasa, double precioUnit) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _filaRecibo('Producto', etiquetaTipoServicio(tipo)),
+        _filaRecibo(
+          'Cliente',
+          esCasa
+              ? 'Consumo del dueño (Casa)'
+              : (cliente?['nombre'] as String?) ?? 'Sin identificar',
+        ),
+        _filaRecibo(
+          tipo == 'agua_suelta' ? 'Pomos' : 'Dosis',
+          '× $cantidad',
+        ),
+        if (!esCasa) ...[
+          _filaRecibo(
+            tipo == 'agua_suelta' ? 'Precio por pomo' : 'Precio por dosis',
+            '${fmtMonto(precioUnit)} CUP',
+          ),
+          _filaRecibo(
+            'Método',
+            metodo == 'efectivo' ? 'Efectivo' : 'Transferencia',
+          ),
+          if (_esDueno && vendedorSel != null)
+            _filaRecibo(
+              'A nombre de',
+              vendedorSel == _miTid
+                  ? 'Yo (dueño)'
+                  : (_personas[vendedorSel] ?? 'Entrenador'),
+            ),
+          if (_esDueno &&
+              tipo != 'agua_suelta' &&
+              vendedorSel != _miTid)
+            _filaRecibo(
+              'Comisión',
+              '${comisionCtrl.text.trim().isEmpty ? '0' : comisionCtrl.text.trim()} CUP',
+            ),
+        ],
+        const Divider(height: 20),
+        _filaRecibo(
+          'Total',
+          esCasa
+              ? 'Sin cobro'
+              : '${fmtMonto(precioUnit * cantidad)} CUP',
+          heroe: true,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // 1.39 (Argón M3A-06): tolerante vía LocalDb.cuentaCasaDe.
@@ -3588,6 +3877,33 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
     ];
     final precioUnit =
         precioServicioMetodo(_ajustes, tipo, metodo);
+    // F3B-09: fase de revisión — la misma hoja, con la
+    // anatomía de recibo; «Cobrar» confirma desde aquí.
+    if (_enRevision) {
+      return DialogoApp(
+        titulo: 'Revisar la venta',
+        iconoTitulo: Icons.receipt_long_rounded,
+        contenido: _contenidoRevision(esCasa, precioUnit),
+        acciones: [
+          TextButton(
+            onPressed: () => setState(() => _enRevision = false),
+            child: const Text('Volver'),
+          ),
+          FilledButton(
+            onPressed: (esCasa || metodosActivos.isNotEmpty)
+                ? () {
+                    if (!_comisionValida(precioUnit, esCasa)) {
+                      setState(() => _enRevision = false);
+                      return;
+                    }
+                    _confirmarVenta();
+                  }
+                : null,
+            child: Text(esCasa ? 'Registrar' : 'Cobrar'),
+          ),
+        ],
+      );
+    }
     return DialogoApp(
       // 1.31 (Mejoras · nombres únicos): el título del
       // diálogo es el nombre único del producto.
@@ -3600,15 +3916,14 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // F3B-09: el precio POR UNIDAD se lee antes de
+          // decidir; el total vive junto al stepper de
+          // cantidad (abajo), no en una cabecera separada.
           Text(
             esCasa
                 ? 'Consumo del dueño · sin cobro'
-                : cantidad > 1
-                    ? '${fmtMonto(precioUnit)} CUP × '
-                        '$cantidad = '
-                        '${fmtMonto(precioUnit * cantidad)} CUP'
-                    : '${fmtMonto(precioUnit)} CUP'
-                        '${tipo == 'agua_suelta' ? ' por pomo' : ''}',
+                : '${fmtMonto(precioUnit)} CUP'
+                    '${tipo == 'agua_suelta' ? ' por pomo' : ' por dosis'}',
             style: AppTexto.titulo,
           ),
           // v1.8.1 (pedido de Jc 2026-10-23): el diálogo de agua
@@ -3624,6 +3939,7 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
             ),
           ],
           const SizedBox(height: 12),
+          // F3B-09: orden de decisión — primero el CLIENTE…
           // v1.8.1 (pedido de Jc 2026-10-23): el cliente se elige
           // en un campo completo y evidente, como en la venta de
           // suplementos — el botón «Elegir» pequeño no se
@@ -3692,6 +4008,49 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
               onChanged: (v) =>
                   setState(() => paraDuenoCasa = v ?? false),
             ),
+          // F3B-09: …después la CANTIDAD, con el TOTAL pegado
+          // al stepper (antes el stepper cerraba el diálogo
+          // y el total vivía en la cabecera).
+          // 1.25 T34: el selector de cantidad ya no es
+          // solo del agua: vender 3 dosis al mismo
+          // cliente dejaba de exigir 3 diálogos. El
+          // tope del agua es su inventario (visible);
+          // el de la dosis, el saldo del pomo SIN
+          // enseñarlo (topeCantidad).
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(tipo == 'agua_suelta' ? 'Pomos:' : 'Dosis:'),
+              IconButton(
+                onPressed: cantidad > 1
+                    ? () => setState(() => cantidad--)
+                    : null,
+                icon: const Icon(Icons.remove_circle_outline_rounded),
+              ),
+              Text('$cantidad',
+                  style: AppTexto.titulo),
+              IconButton(
+                onPressed: cantidad <
+                        (tipo == 'agua_suelta'
+                            ? _aguaSaldo
+                            : topeCantidad)
+                    ? () => setState(() => cantidad++)
+                    : null,
+                icon: const Icon(Icons.add_circle_outline_rounded),
+              ),
+              const Spacer(),
+              Text(
+                esCasa
+                    ? 'Sin cobro'
+                    : '= ${fmtMonto(precioUnit * cantidad)} CUP',
+                style: AppTexto.subtitulo.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontFeatures: const [
+                      FontFeature.tabularFigures()
+                    ]),
+              ),
+            ],
+          ),
           if (!esCasa) ...[
             const SizedBox(height: 8),
             // Ítem 7: solo se ofrecen los métodos HABILITADOS
@@ -3807,35 +4166,10 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
                 ),
             ],
           ],
-          // 1.25 T34: el selector de cantidad ya no es
-          // solo del agua: vender 3 dosis al mismo
-          // cliente dejaba de exigir 3 diálogos. El
-          // tope del agua es su inventario (visible);
-          // el de la dosis, el saldo del pomo SIN
-          // enseñarlo (topeCantidad).
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Text(tipo == 'agua_suelta' ? 'Pomos:' : 'Dosis:'),
-              IconButton(
-                onPressed: cantidad > 1
-                    ? () => setState(() => cantidad--)
-                    : null,
-                icon: const Icon(Icons.remove_circle_outline_rounded),
-              ),
-              Text('$cantidad',
-                  style: AppTexto.titulo),
-              IconButton(
-                onPressed: cantidad <
-                        (tipo == 'agua_suelta'
-                            ? _aguaSaldo
-                            : topeCantidad)
-                    ? () => setState(() => cantidad++)
-                    : null,
-                icon: const Icon(Icons.add_circle_outline_rounded),
-              ),
-            ],
-          ),
+          // F3B-09: notas y motivo de precio distinto no
+          // existen en este formulario — no aplican y no
+          // se pintan (la revisión los sumaría aquí si
+          // nacieran, nunca como campos vacíos fijos).
           ],
         ),
       acciones: [
@@ -3847,44 +4181,17 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
           onPressed: (esCasa || metodosActivos.isNotEmpty)
               ? () {
                   // 1.23 S-3: la comisión tecleada se
-                  // valida ANTES de cerrar el diálogo:
+                  // valida ANTES de pasar a la revisión:
                   // vacía, no numérica, negativa o mayor
                   // que el precio → error visible aquí,
                   // sin encolar nada.
-                  // 1.39 (Argón M3A-01): el agua no valida
-                  // comisión (no tiene: es 0 por regla A5).
-                  if (_esDueno &&
-                      tipo != 'agua_suelta' &&
-                      vendedorSel != _miTid &&
-                      !esCasa) {
-                    final c = double.tryParse(comisionCtrl.text
-                        .trim()
-                        .replaceAll(',', '.'));
-                    if (c == null ||
-                        !c.isFinite ||
-                        c < 0 ||
-                        c > precioUnit) {
-                      setState(() => errorComision =
-                          'Comisión inválida: escribe un monto '
-                          'entre 0 y ${fmtMonto(precioUnit)} CUP');
-                      return;
-                    }
-                  }
-                  Navigator.pop(context, (
-                          cliente: cliente,
-                          paraDuenoCasa: paraDuenoCasa,
-                          metodo: metodo,
-                          cantidad: cantidad,
-                          vendedorSel: vendedorSel,
-                          responsableSel: responsableSel,
-                          comisionTexto: comisionCtrl.text,
-                        ));
+                  if (!_comisionValida(precioUnit, esCasa)) return;
+                  setState(() => _enRevision = true);
                 }
               : null,
-          child: Text(esCasa ? 'Registrar' : 'Cobrar'),
+          child: const Text('Revisar'),
         ),
       ],
     );
   }
 }
-

@@ -211,15 +211,32 @@ void main() {
     addTearDown(tester.view.reset);
     await _sesionEntrenador(tester);
     await tester.pumpWidget(const MaterialApp(home: HubTurnosScreen()));
+    // F3B-16 (CONTRATO MOVIDO): la semana del hub ahora
+    // son 7 filas de día con ranuras ≥56 dp — mucho más
+    // alta que el mapa de calor anterior — y la tarjeta de
+    // la contingencia nace fuera del alcance de la lista
+    // perezosa: se llega a ella HACIENDO SCROLL (como el
+    // usuario), no esperando frames sin mover la lista.
+    // Primero, que el hub termine de cargar (la sección
+    // «Semana» montada es la señal: sin ella aún no hay
+    // lista que arrastrar).
     expect(
         await _esperar(
             tester,
-            () => find
-                .textContaining('¿Un cierre no baja?')
-                .evaluate()
-                .isNotEmpty),
+            () => find.text('Semana').evaluate().isNotEmpty),
         isTrue);
     final titulo = find.textContaining('¿Un cierre no baja?');
+    // scrollUntilVisible exige que el buscado ya exista
+    // en el árbol: primero se arrastra la lista hasta
+    // que la tarjeta entra en su alcance de construcción.
+    for (var i = 0; i < 12 && titulo.evaluate().isEmpty; i++) {
+      await tester.drag(
+          find.byType(Scrollable).first, const Offset(0, -300));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(titulo, findsOneWidget,
+        reason: 'la tarjeta de la contingencia existe en '
+            'el hub del entrenador');
     await tester.scrollUntilVisible(titulo, 200,
         scrollable: find.byType(Scrollable).first);
     await tester.pump(const Duration(milliseconds: 300));
@@ -286,8 +303,8 @@ void main() {
             '(alcanza el control, no una capa que lo tapa)');
   });
 
-  testWidgets('G12-9: la leyenda del mapa semanal no '
-      'desborda a 360 dp', (tester) async {
+  testWidgets('G12-9: la semana por filas y su leyenda '
+      'no desbordan a 360 dp', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -298,14 +315,24 @@ void main() {
             tester,
             () => find.text('Semana').evaluate().isNotEmpty),
         isTrue);
-    await tester.scrollUntilVisible(find.text('Semana'), 200,
+    // F3B-16 (CONTRATO MOVIDO): el mapa de calor y su
+    // leyenda fija («Lo que pasó» / «Lo programado»
+    // siempre) ya no existen: la semana son 7 filas de
+    // día con nombre completo y la leyenda SOLO nombra
+    // los términos presentes esa semana. Sin patrón
+    // sembrado, la semana es «Sin asignar» y ese es el
+    // término que la leyenda debe enseñar — sin
+    // desbordar a 360 dp.
+    await tester.scrollUntilVisible(
+        find.textContaining('Domingo'), 200,
         scrollable: find.byType(Scrollable).first);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Lo que pasó'), findsOneWidget);
-    expect(find.text('Lo programado'), findsOneWidget);
+    expect(find.text('Sin asignar'), findsWidgets,
+        reason: 'las ranuras sin patrón se dicen «Sin '
+            'asignar» y la leyenda recoge el término');
     expect(tester.takeException(), isNull,
-        reason: 'G12-9: a 360 dp la leyenda no puede '
-            'desbordar (RenderFlex overflow)');
+        reason: 'G12-9: a 360 dp las filas y la leyenda '
+            'no pueden desbordar (RenderFlex overflow)');
   });
 }

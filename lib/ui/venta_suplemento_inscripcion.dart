@@ -148,6 +148,16 @@ class _VentaSuplementoInscripcionScreenState
   double? get _mensualidadActual =>
       _metodo == 'efectivo' ? _mensualEfectivo : _mensualTransferencia;
   bool _guardando = false;
+  // F3B-13 (1.48): el paso «Revisar» vive EN la pantalla
+  // (sin modal): _revisando pinta el recibo en vez del
+  // formulario, con los datos ya validados capturados y
+  // los posibles duplicados entre el resumen y los
+  // botones.
+  bool _revisando = false;
+  List<Map<String, dynamic>> _dupsRevision = const [];
+  String _revNombre = '';
+  String _revTel = '';
+  String _revCarnet = '';
   // Yunque Exhaustivo 1.37 (X3-01): identidad del intento de
   // guardado, patrón de Inscribir (_opUuidIntento): la op
   // compuesta se encola con ESTE uuid; si el flujo falla tras
@@ -294,42 +304,11 @@ class _VentaSuplementoInscripcionScreenState
           cancelar: null);
       return;
     }
-    if (dups.isNotEmpty) {
-      final seguir = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => DialogoApp(
-          titulo: 'Posible duplicado',
-          iconoTitulo: Icons.person_search_rounded,
-          contenido: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(dups.length == 1
-                  ? 'Ya existe un cliente parecido:'
-                  : 'Ya existen clientes parecidos:'),
-              const SizedBox(height: 8),
-              for (final d in dups)
-                Text('• ${d['nombre']} (${d['_motivo']}'
-                    '${coletillaEstadoDuplicado(d)})'),
-              const SizedBox(height: 8),
-              const Text('¿Seguro que es un cliente nuevo?'),
-            ],
-          ),
-          acciones: [
-            // F2B-13 (046-07): el peso visual va en la opción
-            // PRUDENTE (revisar), no en la arriesgada.
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Sí, es nuevo')),
-            BotonPrimario(
-                texto: 'Revisar los parecidos',
-                expandido: false,
-                onPressed: () => Navigator.pop(ctx, false)),
-          ],
-        ),
-      );
-      if (seguir != true) return;
-    }
+    // F3B-13: el posible duplicado ya NO abre un modal:
+    // viaja a la revisión en pantalla, entre el resumen y
+    // los botones, con la acción prudente primero. El
+    // carnet duplicado (arriba) sigue bloqueando aquí:
+    // eso no es un aviso, es una imposibilidad.
 
     // Lote 3 (BLOQUEANTE, espejo del bloqueo USD de la venta simple):
     // sin tasa válida no se puede confirmar una venta en USD.
@@ -386,26 +365,38 @@ class _VentaSuplementoInscripcionScreenState
       }
     }
 
-    final totalTxt = textoTotalVenta(_total, widget.moneda, widget.usdTasa);
-    final ok = await DialogoApp.confirmar(
-      context,
-      titulo: 'Confirmar inscripción + venta',
-      icono: Icons.person_add_rounded,
-      mensaje: 'Cliente: $nombre\n'
-          'Método de la inscripción: '
-          '${_metodo == 'efectivo' ? 'Efectivo' : 'Transferencia'}\n'
-          'Venta: ${widget.suplemento['nombre']} x${widget.cantidad}'
-          ' = $totalTxt\n'
-          // F2B-13: la mensualidad, con su importe y su método
-          // (dicho una vez), antes de confirmar.
-          '${_mensualidadActual != null ? 'Mensualidad inicial: ${fmtMonto(_mensualidadActual)} CUP (${_metodo == 'efectivo' ? 'efectivo' : 'transferencia'})\n' : ''}'
-          '${_mensualidadActual != null && widget.moneda == 'CUP' ? 'Total a cobrar ahora: ${fmtMonto(_mensualidadActual! + _total)} CUP\n' : ''}'
-          'El suplemento se cobra aparte, en efectivo.'
-          '${_promoActiva ? '\n\nSe le asignará 1 mes de mensualidad gratis (promo activa).' : ''}',
-      aceptar: 'Confirmar',
-    );
-    if (!ok) return;
+    // F3B-13 (1.48): la confirmación ya no es un modal —
+    // la revisión se pinta en ESTA pantalla (recibo con
+    // mensualidad y suplemento con sus importes, total
+    // héroe y método una sola vez; el posible duplicado
+    // entre el resumen y los botones). El registro solo
+    // ocurre desde el «Confirmar…» de esa vista.
+    if (!mounted) return;
+    setState(() {
+      _revNombre = nombre;
+      _revTel = tel;
+      _revCarnet = carnet;
+      _dupsRevision = dups;
+      _revisando = true;
+    });
+  }
 
+  /// F3B-13: el registro efectivo de la inscripción +
+  /// venta, disparado SOLO desde el «Confirmar…» de la
+  /// revisión en pantalla, con su guarda de reentrada
+  /// propia (la de _confirmar ya se liberó al entrar en
+  /// la revisión).
+  Future<void> _registrarRevision() async {
+    if (_guardando) return;
+    setState(() => _guardando = true);
+    try {
+      await _registrarRevisionAhora();
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _registrarRevisionAhora() async
     {
       // v1.4.0 (Argón §8): fecha de negocio en hora de La Habana.
       final hoy = hoyHabanaIso();
@@ -416,10 +407,11 @@ class _VentaSuplementoInscripcionScreenState
       // teléfono se sanitiza a sus 8 dígitos y el carnet a
       // dígitos, como en Inscribir y en la ficha.
       // 1.36 H-B3 (136-718): el payload lleva el teléfono YA
-      // validado arriba (`tel`, sanitizado y comprobado),
-      // no una re-sanitización del texto crudo del campo.
-      final telefono = tel;
-      final carnetLimpio = carnet.replaceAll(RegExp(r'[^0-9]'), '');
+      // validado en la fase de formulario (capturado en
+      // _revTel, sanitizado y comprobado), no una
+      // re-sanitización del texto crudo del campo.
+      final telefono = _revTel;
+      final carnetLimpio = _revCarnet.replaceAll(RegExp(r'[^0-9]'), '');
       // Argón #9 (ALTO): verificación de stock + descuento + encolado
       // en UNA sola transacción, igual que registrarVentaSuplemento.
       // Antes eran tres pasos sueltos sin validar stock: una venta
@@ -433,7 +425,7 @@ class _VentaSuplementoInscripcionScreenState
       // (limpiarOptimista sigue limpiando filas optimistas viejas.)
       try {
       final payload = payloadInscripcionVentaSuplemento(
-        nombre: nombre,
+        nombre: _revNombre,
         telefono: telefono,
         sexo: _sexo,
         carnet: carnetLimpio,
@@ -522,13 +514,17 @@ class _VentaSuplementoInscripcionScreenState
       unawaited(SyncEngine.instance.push());
       if (mounted) Navigator.pop(context, true);
     }
-  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(context, 'Nuevo cliente y venta de suplemento'),
-      body: ListView(
+      // F3B-13: en revisión, el cuerpo es el recibo en la
+      // misma pantalla; el formulario vuelve con «Volver
+      // y revisar» de la barra inferior.
+      body: _revisando
+          ? _vistaRevision()
+          : ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
         children: [
           const SyncBanner(compact: true),
@@ -732,7 +728,33 @@ class _VentaSuplementoInscripcionScreenState
         child: Padding(
           padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
               AppEspacio.sm, AppEspacio.lg, AppEspacio.sm),
-          child: Builder(builder: (context) {
+          child: _revisando
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // F3B-13: la acción PRUDENTE va antes
+                    // que la irreversible — con un posible
+                    // duplicado a la vista, lo primero que
+                    // se alcanza es volver y revisar.
+                    BotonSecundario(
+                      texto: 'Volver y revisar',
+                      icono: Icons.arrow_back_rounded,
+                      onPressed: _guardando
+                          ? null
+                          : () => setState(() => _revisando = false),
+                    ),
+                    const SizedBox(height: AppEspacio.sm),
+                    BotonPrimario(
+                      texto: _guardando
+                          ? 'Registrando…'
+                          : 'Confirmar inscripción + venta',
+                      cargando: _guardando,
+                      onPressed: _guardando ? null : _registrarRevision,
+                    ),
+                  ],
+                )
+              : Builder(builder: (context) {
             final stockSnap =
                 (widget.suplemento['stock'] as num?)?.toInt() ?? 0;
             // 1.36 H-B3 (136-718): el botón deshabilitado por
@@ -761,10 +783,16 @@ class _VentaSuplementoInscripcionScreenState
                 ],
                 BotonPrimario(
                   texto: _guardando
-                      ? 'Registrando…'
-                      // P-GES-47: el primario nombra acción e
-                      // importe de la venta del suplemento.
-                      : 'Inscribir + ${textoPrimarioVentaInscripcion(importe: _total.round(), moneda: widget.moneda)}',
+                      ? 'Revisando…'
+                      // F3B-13 (1.48): el primario del
+                      // formulario ya no confirma: abre el
+                      // paso «Revisar» en la misma pantalla.
+                      // El importe de la venta sigue a la
+                      // vista en la banda del producto y en
+                      // el recibo de la revisión (P-GES-47
+                      // se conserva ahí: el «Confirmar…»
+                      // nombra la acción completa).
+                      : 'Revisar la inscripción + venta',
                   // 1.36 H-B3 (136-718): progreso visible al
                   // registrar (indicador del botón de la casa).
                   cargando: _guardando,
@@ -779,6 +807,137 @@ class _VentaSuplementoInscripcionScreenState
           }),
         ),
       ),
+    );
+  }
+
+  /// F3B-13 (1.48): una fila del recibo de la revisión.
+  Widget _filaRevision(String concepto, String valor,
+      {bool heroe = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(concepto,
+                style: heroe
+                    ? AppTexto.subtitulo
+                    : AppTexto.secundario),
+          ),
+          Flexible(
+            child: Text(
+              valor,
+              textAlign: TextAlign.end,
+              style: (heroe ? AppTexto.titulo : AppTexto.cuerpo)
+                  .copyWith(fontFeatures: const [
+                FontFeature.tabularFigures()
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// F3B-13 (1.48): el paso «Revisar» EN la pantalla —
+  /// el recibo de la inscripción + venta (mensualidad y
+  /// suplemento con sus importes, total héroe y el método
+  /// dicho UNA sola vez) y, si hay posible duplicado, su
+  /// aviso ENTRE el resumen y los botones de la barra
+  /// inferior (donde la acción prudente va primero).
+  Widget _vistaRevision() {
+    final totalTxt =
+        textoTotalVenta(_total, widget.moneda, widget.usdTasa);
+    return ListView(
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      children: [
+        const EncabezadoSeccion(titulo: 'Revisar antes de confirmar'),
+        Tarjeta(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _filaRevision('Cliente', _revNombre),
+              _filaRevision(
+                'Suplemento',
+                '${widget.suplemento['nombre']} × ${widget.cantidad} = $totalTxt',
+              ),
+              if (_mensualidadActual != null)
+                _filaRevision('Mensualidad inicial',
+                    '${fmtMonto(_mensualidadActual)} CUP'),
+              // El método se dice UNA sola vez en el recibo.
+              _filaRevision(
+                'Método',
+                _metodo == 'efectivo' ? 'Efectivo' : 'Transferencia',
+              ),
+              const Divider(height: 20),
+              _filaRevision(
+                'Total a cobrar ahora',
+                _mensualidadActual != null && widget.moneda == 'CUP'
+                    ? '${fmtMonto(_mensualidadActual! + _total)} CUP'
+                    : totalTxt,
+                heroe: true,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'El suplemento se cobra aparte, en efectivo.',
+                style: AppTexto.secundario,
+              ),
+              if (_promoActiva)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppEspacio.xs),
+                  child: Text(
+                    'Se le asignará 1 mes de mensualidad gratis (promo activa).',
+                    style: AppTexto.secundario,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_dupsRevision.isNotEmpty) ...[
+          const SizedBox(height: AppEspacio.md),
+          Container(
+            padding: const EdgeInsets.all(AppEspacio.md),
+            decoration: BoxDecoration(
+              color: AppColores.alerta.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppRadio.md),
+              border: Border.all(
+                  color: AppColores.alerta.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.person_search_rounded,
+                        size: 20,
+                        color: AppColores.alertaTexto(context)),
+                    const SizedBox(width: AppEspacio.sm),
+                    Text(
+                      'Posible duplicado',
+                      style: AppTexto.subtitulo.copyWith(
+                          color: AppColores.alertaTexto(context)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppEspacio.sm),
+                for (final d in _dupsRevision)
+                  Text(
+                    '• ${d['nombre']} (${d['_motivo']}'
+                    '${coletillaEstadoDuplicado(d)})',
+                    style: AppTexto.cuerpo,
+                  ),
+                const SizedBox(height: AppEspacio.sm),
+                Text(
+                  'Si es la misma persona, vuelve y revisa '
+                  'antes de confirmar: inscribirla de nuevo '
+                  'la duplicaría.',
+                  style: AppTexto.secundario,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 
