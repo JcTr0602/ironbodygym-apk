@@ -208,6 +208,34 @@ String? textoQuedanParaDecidirPlus({
   return 'quedan $min min para decidir';
 }
 
+/// 1.48 F3B-23: el resto de ventana MÁS URGENTE de la
+/// bandeja — el menor tiempo hasta el cierre entre los
+/// reportes con ventana legible. La lista llega ordenada
+/// por ventana (D3), pero la función no lo supone: recorre
+/// todos. Sin ninguna ventana legible, null. Función pura.
+Duration? restoVentanaMasUrgentePlus(
+  List<ReportePlus> lista,
+  DateTime ahora,
+) {
+  Duration? menor;
+  for (final r in lista) {
+    final cierre = ventanaCierrePlus(r);
+    if (cierre == null) continue;
+    final resto = cierre.difference(ahora);
+    if (menor == null || resto < menor) menor = resto;
+  }
+  return menor;
+}
+
+/// 1.48 F3B-23: la ventana «aprieta» cuando al reporte más
+/// urgente le quedan ≤ 2 h para decidir — solo entonces la
+/// cabecera fija de la bandeja enseña el tiempo restante;
+/// con más margen, el plazo vive en cada tarjeta y la
+/// cabecera no grita. Ventana ya cerrada (resto ≤ 0) no
+/// aprieta: ese reporte ya se dice vencido en su tarjeta.
+bool ventanaPlusAprieta(Duration? resto) =>
+    resto != null && resto > Duration.zero && resto <= const Duration(hours: 2);
+
 /// 1.42 INV-BANDEJA (HD4): el precio VIGENTE del paquete de
 /// [meses] meses con la base por mes [base] — la fórmula del
 /// servidor (`privado.plus_precio_paquete` viva, 2026-12-01):
