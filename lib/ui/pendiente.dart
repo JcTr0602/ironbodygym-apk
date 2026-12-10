@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -70,6 +71,51 @@ double netoPendienteEntrenador({
       adelantos -
       cubiertoLibroC1(contribucion: contribucion, exceso: exceso);
   return n > 0 ? n : 0;
+}
+
+/// DIN-A-04 (1.48, residuo de DIN-2-04): los uids
+/// ('tipo_id', el formato de [PendientePago.uid]) que ya
+/// viajan en ops `confirmar_entrega` VIVAS en la cola de
+/// ESTE entrenador. Es el espejo de `liquidacionEnCola`
+/// para la confirmación por ids: si un pull sobrescribe
+/// la marca optimista `entregado=1` del espejo antes de
+/// que el servidor aplique la op, los pagos reaparecen
+/// como pendientes y la re-derivación de ids vivos los
+/// volvería a ofrecer — esta consulta a la cola viva es
+/// la red que lo caza antes del diálogo. PURO sobre la
+/// foto de la cola (pendingOpsLectura). Las ops legado
+/// sin trainer_telegram_id no se atribuyen a nadie: no
+/// prueban duplicado de ESTE entrenador.
+Set<String> idsEnConfirmacionesEnCola(
+    List<Map<String, dynamic>> ops, int trainerTelegramId) {
+  const claves = {
+    'pago_ids': 'mensual',
+    'pago_diario_ids': 'diario',
+    'suplemento_ids': 'suplemento',
+    'servicio_ids': 'servicio',
+    'adelanto_ids': 'adelanto',
+  };
+  final out = <String>{};
+  for (final op in ops) {
+    if ('${op['tipo']}' != 'confirmar_entrega') continue;
+    try {
+      final p = jsonDecode('${op['payload'] ?? ''}')
+          as Map<String, dynamic>;
+      if (LocalDb.normalizarTelegramId(p['trainer_telegram_id']) !=
+          trainerTelegramId) {
+        continue;
+      }
+      for (final e in claves.entries) {
+        final ids = p[e.key];
+        if (ids is! List) continue;
+        for (final id in ids) {
+          final n = (id as num?)?.toInt();
+          if (n != null) out.add('${e.value}_$n');
+        }
+      }
+    } catch (_) {}
+  }
+  return out;
 }
 
 class PendienteScreen extends StatefulWidget {
@@ -650,6 +696,24 @@ class _PendienteScreenState extends State<PendienteScreen> {
       }
       if (filtrados.length != dia.pagos.length) {
         dia = PendienteDia(fecha: dia.fecha, pagos: filtrados);
+      }
+    }
+    // DIN-A-04 (1.48, residuo NV de DIN-2-04): la
+    // re-derivación de arriba lee el ESPEJO — si un pull
+    // sobrescribió la marca optimista de una confirmación
+    // aún sin sincronizar, sus ids vuelven a parecer
+    // vivos y nacería una SEGUNDA op confirmar_entrega
+    // sobre los mismos pagos. La cola viva es la fuente
+    // que no miente: si algún id del grupo ya viaja en
+    // una op de este entrenador, no se confirma otra vez.
+    if (tidBloqueo != null) {
+      final enCola = idsEnConfirmacionesEnCola(
+          await LocalDb.instance.pendingOpsLectura(), tidBloqueo);
+      if (dia.pagos.any((p) => enCola.contains(p.uid))) {
+        if (!mounted) return;
+        mostrarSnack(context, 'Parte de este pendiente ya viaja en una confirmación que aún no sincroniza: espera a que se aplique para no confirmarlo dos veces. Recargué la lista.', significado: SignificadoChip.alerta);
+        await _cargar();
+        return;
       }
     }
     // Campo 2026-11-02 (1.22): un día que no es CUP NO se
