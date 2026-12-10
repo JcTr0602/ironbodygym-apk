@@ -1210,18 +1210,30 @@ class BadgeEstado extends StatelessWidget {
                   ],
                 );
               }
-              if (interno >= fijo + 24) {
-                return Row(
+              if (interno >= 20 + anchoFrase) {
+                // 1.48 (F2S-11): al estrechar cede la
+                // FECHA, no la frase — la frase de estado
+                // conserva su mínimo íntegro y la fecha
+                // pasa a una segunda línea bajo ella
+                // (antes la fecha era el segmento fijo y
+                // lo que se elidía era el verbo del
+                // estado: «Hace 14 días… 08/11»).
+                return Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(icono, size: 16, color: frente),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(texto,
-                          overflow: TextOverflow.ellipsis,
-                          style: estilo),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icono, size: 16, color: frente),
+                        const SizedBox(width: 4),
+                        Text(texto, style: estilo),
+                      ],
                     ),
-                    Text(' $fecha', style: estilo),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 20),
+                      child: Text(fecha!, style: estilo),
+                    ),
                   ],
                 );
               }
@@ -1261,9 +1273,13 @@ class BadgeEstado extends StatelessWidget {
   /// Construye el badge desde días restantes (helper común).
   static BadgeEstado desdeDias(int dias, {int umbral = 7}) {
     if (dias < 0) {
+      // 1.48 (F2S-11): singular y plural correctos
+      // («VENCIDO 1 DÍA», no «1 DÍAS»).
       return BadgeEstado(
           estado: EstadoMembresia.vencido,
-          texto: 'VENCIDO ${dias.abs()} DÍAS');
+          texto: dias == -1
+              ? 'VENCIDO 1 DÍA'
+              : 'VENCIDO ${dias.abs()} DÍAS');
     }
     // v1.2.1: "Vence hoy" sin redundancia (antes "VENCE EN 0 DÍAS").
     if (dias == 0) {
@@ -1273,7 +1289,7 @@ class BadgeEstado extends StatelessWidget {
     if (dias <= umbral) {
       return BadgeEstado(
           estado: EstadoMembresia.porVencer,
-          texto: 'VENCE EN $dias DÍAS');
+          texto: dias == 1 ? 'VENCE EN 1 DÍA' : 'VENCE EN $dias DÍAS');
     }
     return const BadgeEstado(
         estado: EstadoMembresia.alDia, texto: 'AL DÍA');
