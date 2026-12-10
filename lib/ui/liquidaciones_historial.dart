@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../app_log.dart';
 import '../auth.dart';
+import '../caja_reglas.dart';
 import '../errores_sync.dart';
 import '../negocio.dart';
 import '../nomina_calc.dart';
@@ -147,17 +148,20 @@ class _LiquidacionesHistorialScreenState
   }
 
   Widget _fila(Map<String, dynamic> h) {
-    // 1.36 H-C2 (136-811): importes con el lector
-    // tolerante de la casa (texto también vale): un
-    // importe serializado como texto pintaba 0.
-    final entregado =
-        NominaCalc.montoTolerante(h['monto_entregado']) ?? 0;
-    final esperado =
-        NominaCalc.montoTolerante(h['monto_esperado']) ?? 0;
-    final arrastre =
-        NominaCalc.montoTolerante(h['saldo_arrastre']) ?? 0;
+    // P-GES-21 (1.48): el dato AUSENTE ya no se convierte en
+    // 0/CUP — se pinta «sin dato»; y el estado pasa por la
+    // etiqueta cerrada de caja_reglas (un estado desconocido
+    // o anulado jamás se pinta «Liquidado»).
+    final entregado = montoHistorial(h['monto_entregado']);
+    final esperado = montoHistorial(h['monto_esperado']);
+    final arrastre = montoHistorial(h['saldo_arrastre']) ?? 0;
     final moneda = '${h['moneda'] ?? 'CUP'}';
-    final parcial = h['estado'] == 'parcial';
+    final etiquetaEstado =
+        etiquetaEstadoLiquidacion('${h['estado'] ?? ''}');
+    final parcial = etiquetaEstado == 'Parcial';
+    final falta = parcial
+        ? faltaLiquidacion(esperado: esperado, entregado: entregado)
+        : null;
     final tid =
         int.tryParse('${h['entrenador_telegram_id'] ?? ''}');
     return Padding(
@@ -188,7 +192,9 @@ class _LiquidacionesHistorialScreenState
                   ),
                 ),
                 Text(
-                  '${fmtMonto(entregado)} $moneda',
+                  entregado == null
+                      ? 'sin dato'
+                      : '${fmtMonto(entregado)} $moneda',
                   // UI136-06: cifras tabulares (tnum).
                   style: AppTexto.conTabulares(
                       const TextStyle(fontWeight: FontWeight.w700)),
@@ -196,17 +202,22 @@ class _LiquidacionesHistorialScreenState
                 const SizedBox(width: AppEspacio.sm),
                 // SL-5 G07-8: chip de estado de la casa
                 // (ChipEstado), no un Container a mano.
+                // P-GES-21: la palabra sale de la etiqueta
+                // cerrada; solo «Liquidado» va en éxito.
                 ChipEstado.semantico(
-                  texto: parcial ? 'Parcial' : 'Liquidado',
-                  significado: parcial
-                      ? SignificadoChip.alerta
-                      : SignificadoChip.exito,
+                  texto: etiquetaEstado,
+                  significado: etiquetaEstado == 'Liquidado'
+                      ? SignificadoChip.exito
+                      : etiquetaEstado == 'Anulado'
+                          ? SignificadoChip.error
+                          : SignificadoChip.alerta,
                 ),
               ],
             ),
             const SizedBox(height: 4),
             Text(
-              'Esperado: ${fmtMonto(esperado)} $moneda'
+              'Esperado: ${esperado == null ? 'sin dato' : '${fmtMonto(esperado)} $moneda'}'
+              '${falta != null ? ' · Falta: ${fmtMonto(falta)} $moneda' : ''}'
               '${arrastre > 0 ? ' · Arrastre: ${fmtMonto(arrastre)} $moneda' : ''}',
               // UI136-06: cifras tabulares (tnum).
               style: AppTexto.conTabulares(AppTexto.metadato
