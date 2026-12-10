@@ -2802,8 +2802,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         // 1.36 H-B3 (136-723): «sin precio» para
         // CUALQUIER tipo con precio <= 0 (antes solo el
         // agua; una dosis a 0 se leía como precio válido).
-        subtexto:
-            precio <= 0 ? 'sin precio' : '${fmtMonto(precio)} CUP',
+        // F3B-10 (1.48): el precio se ve ANTES de tocar —
+        // y se dice por unidad (por dosis / por pomo), no
+        // como una cifra suelta.
+        subtexto: precio <= 0
+            ? 'sin precio'
+            : tipo == 'agua_suelta'
+                ? '${fmtMonto(precio)} CUP por pomo'
+                : '${fmtMonto(precio)} CUP por dosis',
         icono: icono,
         iconoWidget: iconoWidget,
         color: color,
@@ -2957,6 +2963,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final casaN = (c['casa'] as num?)?.toInt() ?? 0;
     final dosis = dosisSin + dosisCon;
     final comision = (c['comision'] as double?) ?? 0;
+    // F3B-10: las partes visibles del conteo, una sola vez.
+    final partes = partesVisiblesCuadre(
+        dosis: dosis, agua: aguaSuelta, casa: casaN);
     final tarjeta = Tarjeta(
       padding: const EdgeInsets.all(AppEspacio.md),
       child: Column(
@@ -2992,6 +3001,17 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          // F3B-10 (1.48): el cuadre de la vista visible
+          // manda como MINI-HÉROE — su total (efectivo +
+          // transferencia de ESTA vista) antes del desglose
+          // por método, que baja un escalón.
+          Text('Total de hoy', style: AppTexto.secundario),
+          Text('${fmtMonto(totalHeroeCuadre(c))} CUP',
+              style: AppTexto.metrica.copyWith(
+                  fontFeatures: const [
+                    FontFeature.tabularFigures()
+                  ])),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -3003,7 +3023,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                             esDueno: _esDueno, vistaGym: esGym),
                         style: AppTexto.secundario),
                     Text('${fmtMonto(c['efectivo'])} CUP',
-                        style: AppTexto.metrica),
+                        style: AppTexto.titulo),
                   ],
                 ),
               ),
@@ -3014,15 +3034,21 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     const Text('Transferencia',
                         style: AppTexto.secundario),
                     Text('${fmtMonto(c['transferencia'])} CUP',
-                        style: AppTexto.metrica),
+                        style: AppTexto.titulo),
                   ],
                 ),
               ),
             ],
           ),
+          // F3B-10: las partes del conteo (Servicios/Agua/
+          // Casa) solo se pintan si son > 0 — la fila entera
+          // desaparece si ninguna aporta (sustituye a la
+          // regla UI136-09 de «Dosis hoy siempre»).
+          if (partes.servicios || partes.agua || partes.casa) ...[
           const Divider(height: 24),
           Row(
             children: [
+              if (partes.servicios)
               Expanded(
                 child: Column(
                   children: [
@@ -3042,10 +3068,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                   ],
                 ),
               ),
-              // UI136-09: la columna en cero no aparece
-              // (regla de Jc); «Dosis hoy» es la principal
-              // y se queda siempre.
-              if (aguaSuelta > 0)
+              if (partes.agua)
                 Expanded(
                   child: Column(
                     children: [
@@ -3057,7 +3080,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     ],
                   ),
                 ),
-              if (casaN > 0)
+              if (partes.casa)
                 Expanded(
                   child: Column(
                     children: [
@@ -3071,6 +3094,7 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                 ),
             ],
           ),
+          ],
           // UI136-02: fuera el sello «incluye N por
           // sincronizar» del cuadre — el estado de sync se
           // dice una sola vez, en el marco (Regla 6). Las
@@ -3594,6 +3618,27 @@ typedef _ResultadoVentaServicio = ({
 /// devuelve las elecciones al cobrar; cancelar devuelve
 /// null. EXCLUIDOS de esta oleada (MEDIA-03): «Salida sin
 /// venta» y «Revertir venta» — serán HojaAccion en D3.
+/// F3B-10 (1.48), PURO: las partes del conteo del cuadre
+/// que se pintan — Servicios (dosis), Agua y Casa SOLO si
+/// son > 0 (la regla de ceros de la casa llevada a las
+/// columnas del cuadre; sin ampliar visibilidad por rol:
+/// el cuadre que se reparte es el de la vista visible).
+({bool servicios, bool agua, bool casa}) partesVisiblesCuadre({
+  required int dosis,
+  required int agua,
+  required int casa,
+}) =>
+    (servicios: dosis > 0, agua: agua > 0, casa: casa > 0);
+
+/// F3B-10 (1.48), PURO: el total héroe del cuadre de la
+/// vista visible — efectivo + transferencia de ESA vista
+/// (la personal o la del gym, nunca mezcladas). Es la
+/// suma de las dos cifras que la propia tarjeta desglosa:
+/// ninguna fórmula de dinero nueva.
+double totalHeroeCuadre(Map<String, dynamic> c) =>
+    ((c['efectivo'] as num?)?.toDouble() ?? 0) +
+    ((c['transferencia'] as num?)?.toDouble() ?? 0);
+
 /// F3B-09 (1.48): UNA fila de la anatomía de recibo de la
 /// venta rápida — la comparten la revisión del diálogo y
 /// la hoja de cierre, para que la venta se lea igual antes
