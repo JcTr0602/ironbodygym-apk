@@ -1134,12 +1134,18 @@ class _ListasScreenState extends State<ListasScreen>
             '(${_pasadaSinTelefono.values.join(', ')})',
       if (pendientes > 0) '$pendientes sin avisar',
     ];
+    // F2G-15 (122-19): una pasada CORTADA no se pinta como
+    // éxito, y el aviso dura lo que su texto tarda en leerse.
+    final textoResumen =
+        '${cortada ? 'Pasada cortada' : 'Pasada terminada'}: '
+        '${partes.join(' · ')}';
     mostrarSnack(
       context,
-      '${cortada ? 'Pasada cortada' : 'Pasada terminada'}: '
-      '${partes.join(' · ')}',
-      significado: SignificadoChip.exito,
-      duracion: const Duration(seconds: 8),
+      textoResumen,
+      significado:
+          cortada ? SignificadoChip.alerta : SignificadoChip.exito,
+      duracion:
+          Duration(seconds: (textoResumen.length / 12).ceil().clamp(4, 15)),
     );
   }
 
@@ -1660,7 +1666,9 @@ class _ListasScreenState extends State<ListasScreen>
       }
       // K5-4: sin confirmación de envío no hay marca ni
       // cadena: el cliente no sale de la pasada de avisos.
-      final nombre = '${c['nombre'] ?? ''}'.split(' ').first;
+      // F2G-15 (122-13): nombre COMPLETO, como lo desambigua
+      // la fila — nada de reducirlo al primer nombre al confirmar.
+      final nombre = '${c['nombre'] ?? ''}'.trim();
       if (!await _confirmarEnvioWhatsApp(nombre)) {
         if (enPasada && mounted) _resumenPasada(cortada: true);
         return;
@@ -1935,14 +1943,9 @@ class _ListasScreenState extends State<ListasScreen>
             child: FadeEntrada(
             indice: i,
             child: Container(
-                decoration: avisado
-                    ? const BoxDecoration(
-                        border: Border(
-                          left: BorderSide(
-                              color: AppColores.exito, width: 4),
-                        ),
-                      )
-                    : null,
+                // F2G-15 (122-12): «avisado» se dice con UNA
+                // señal — el chip con su fecha; fuera el borde
+                // verde redundante.
                 child: FilaCliente(
             cliente: c,
             // 1.36 (136-245): Listas desambigua homónimos
@@ -2088,31 +2091,24 @@ class _ListasScreenState extends State<ListasScreen>
     // 1.25 T50: con la sesión de avisos empezada, el
     // progreso va fijo sobre la lista.
     Widget cuerpo = lista;
-    if (avisadosLista > 0) {
+    // F2G-15 (123-01): el progreso de avisos se dice UNA vez
+    // (la barra, con su lectura en semántica) y DESAPARECE al
+    // completar — nada de «X de X» permanente al 100 %.
+    if (avisadosLista > 0 && avisadosLista < totalLista) {
       cuerpo = Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-            child: Row(
-              children: [
-                const Icon(Icons.check_circle_rounded,
-                    size: 16, color: AppColores.exito),
-                const SizedBox(width: 6),
-                Text('$avisadosLista de $totalLista avisados',
-                    style: AppTexto.secundario
-                        .copyWith(fontWeight: FontWeight.w700)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadio.sm),
-              child: LinearProgressIndicator(
-                value: totalLista > 0 ? avisadosLista / totalLista : 0,
-                minHeight: 5,
-                backgroundColor: AppColores.borde(context),
-                color: AppColores.exito,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            child: Semantics(
+              label: '$avisadosLista de $totalLista avisados',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadio.sm),
+                child: LinearProgressIndicator(
+                  value: totalLista > 0 ? avisadosLista / totalLista : 0,
+                  minHeight: 5,
+                  backgroundColor: AppColores.borde(context),
+                  color: AppColores.exito,
+                ),
               ),
             ),
           ),
@@ -2179,9 +2175,9 @@ class _ListasScreenState extends State<ListasScreen>
                             Icons.notifications_rounded,
                             size: 18),
                         label: Text(sinAvisar == 1
-                            ? 'Avisar al que falta de esta pestaña'
-                            : 'Avisar a los $sinAvisar sin avisar de '
-                                'esta pestaña'),
+                            ? 'Avisar al que falta (uno a uno)'
+                            : 'Avisar a los $sinAvisar sin avisar '
+                                '(uno a uno)'),
                         onPressed: () => _avisarPestana(rows, cola),
                       ),
                     ),
