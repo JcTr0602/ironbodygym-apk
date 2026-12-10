@@ -143,6 +143,44 @@ class ReservaVista {
       : (precioVigente! - precioUnitario) * cantidad;
 }
 
+
+/// F3B-11 (1.48): la fecha ANCLA de la reserva — la de su
+/// creación: la petición nace ese día y ese bloque manda
+/// visualmente sobre la línea «Pedida el…». (El
+/// vencimiento ya vive en su propia línea con reloj.)
+/// Sin fecha parseable, null: la tarjeta no pinta bloque.
+DateTime? fechaAnclaReserva(ReservaVista r) {
+  final creada = DateTime.tryParse(r.creadaTs);
+  if (creada != null) return creada;
+  return r.expiraEn == null ? null : DateTime.tryParse(r.expiraEn!);
+}
+
+const _diasSemanaReserva = [
+  'lunes', 'martes', 'miércoles', 'jueves', 'viernes',
+  'sábado', 'domingo',
+];
+const _mesesCortosReserva = [
+  'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+  'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+];
+
+/// F3B-11: nombre del día de semana de la fecha ancla.
+String nombreDiaSemanaReserva(DateTime f) =>
+    _diasSemanaReserva[f.weekday - 1];
+
+/// F3B-11: nombre corto del mes de la fecha ancla.
+String nombreMesCortoReserva(DateTime f) =>
+    _mesesCortosReserva[f.month - 1];
+
+/// F3B-11: el distintivo de estado solo nace si el estado
+/// NO es el por defecto de la bandeja — la solicitud
+/// recién llegada («solicitada»): repetirlo en cada
+/// tarjeta de su sección era un chip suelto permanente;
+/// el estado distinto (reservada, vencida, historial…)
+/// sí se distingue.
+bool muestraDistintivoEstadoReserva(String estadoEfectivo) =>
+    estadoEfectivo != 'solicitada';
+
 class BandejaReservas {
   final List<ReservaVista> solicitadas;
   final List<ReservaVista> reservadas;
@@ -1854,6 +1892,184 @@ class TarjetaReserva extends StatelessWidget {
     required this.onCobrar,
   });
 
+  /// F3B-11 (1.48): el bloque-ancla de fecha — día grande
+  /// y, debajo, mes y día de semana. Manda sobre la línea
+  /// «Pedida el…» del cuerpo: es la fecha que se lee
+  /// primero al barrer la bandeja.
+  Widget _bloqueAnclaFecha(BuildContext context, DateTime fecha) {
+    return Container(
+      width: 58,
+      padding: const EdgeInsets.symmetric(
+          vertical: AppEspacio.sm, horizontal: AppEspacio.xs),
+      decoration: BoxDecoration(
+        color: AppColores.naranja.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadio.md),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${fecha.day}',
+            style: AppTexto.titulo.copyWith(
+                color: AppColores.textoNaranja(context),
+                fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+          Text(
+            nombreMesCortoReserva(fecha),
+            style: AppTexto.metadato.copyWith(
+                color: AppColores.textoNaranja(context),
+                fontWeight: FontWeight.bold),
+          ),
+          Text(
+            nombreDiaSemanaReserva(fecha),
+            style: AppTexto.minuscula,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// F3B-11 (1.48): la hoja de detalle de la reserva —
+  /// los mismos campos y las mismas acciones de la
+  /// tarjeta, sin salir de la bandeja.
+  Future<void> _abrirDetalle(BuildContext context) async {
+    final r = reserva;
+    final ahora = ahoraUtcReal();
+    final solicitada = r.estado == 'solicitada';
+    final reservada = r.estado == 'reservada';
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppEspacio.lg, 0,
+              AppEspacio.lg, AppEspacio.lg),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(r.clienteNombre, style: AppTexto.subtitulo),
+                const SizedBox(height: AppEspacio.sm),
+                _filaDetalle('Producto',
+                    '${r.cantidad} × ${r.suplementoNombre}'),
+                _filaDetalle('Total',
+                    '${fmtMonto(r.totalFoto)} ${r.moneda}'),
+                if (r.cantidad > 1)
+                  _filaDetalle('Precio al reservar',
+                      '${fmtMonto(r.precioUnitario)} ${r.moneda} c/u'),
+                if (r.creadaTs.isNotEmpty)
+                  _filaDetalle(
+                      'Pedida el', fmtFecha(r.creadaTs)),
+                if ((solicitada || reservada) && r.expiraEn != null)
+                  _filaDetalle('Vence',
+                      '${textoVenceEn(r.expiraEn, ahora)} · '
+                      '${fmtFechaDeInstanteServidor(r.expiraEn)}'),
+                _filaDetalle('Estado',
+                    etiquetaEstadoReserva(r.estadoEfectivo(ahora))),
+                if (r.notaResolucion != null &&
+                    r.notaResolucion!.isNotEmpty)
+                  _filaDetalle('Nota', r.notaResolucion!),
+                if (bloqueada)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppEspacio.sm),
+                    child: ChipEstado.semantico(
+                      texto: 'Acción guardada — sincronizando',
+                      significado: SignificadoChip.info,
+                      icono: Icons.hourglass_top_rounded,
+                    ),
+                  ),
+                const SizedBox(height: AppEspacio.md),
+                if (solicitada &&
+                    !bloqueada &&
+                    !r.solicitudVencida(ahora))
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          onRechazar();
+                        },
+                        icon: const Icon(Icons.close_rounded,
+                            size: 18),
+                        label: const Text('Rechazar'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: r.suplementoEnEspejo
+                            ? () {
+                                Navigator.of(ctx).pop();
+                                onConfirmar();
+                              }
+                            : null,
+                        icon: const Icon(Icons.check_rounded,
+                            size: 18),
+                        label: const Text('Confirmar'),
+                      ),
+                    ],
+                  ),
+                if (reservada &&
+                    !bloqueada &&
+                    !r.apartadoVencido(ahora))
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          onCancelar();
+                        },
+                        icon: const Icon(Icons.undo_rounded,
+                            size: 18),
+                        label: const Text('Cancelar'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: r.suplementoEnEspejo
+                            ? () {
+                                Navigator.of(ctx).pop();
+                                onCobrar();
+                              }
+                            : null,
+                        icon: const Icon(Icons.payments_rounded,
+                            size: 18),
+                        label: const Text('Cobrar'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _filaDetalle(String concepto, String valor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+              child: Text(concepto, style: AppTexto.secundario)),
+          Flexible(
+            child: Text(valor,
+                style: AppTexto.cuerpo.copyWith(
+                    fontFeatures: const [
+                      FontFeature.tabularFigures()
+                    ]),
+                textAlign: TextAlign.end),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _verDetalleError(BuildContext context) async {
     await showDialog<void>(
       context: context,
@@ -1894,300 +2110,322 @@ class TarjetaReserva extends StatelessWidget {
     // vencimientos que la tarjeta juzga (vencida / vence
     // pronto), como el resto de la pantalla.
     final ahora = ahoraUtcReal();
+    // F3B-11: el bloque-ancla de fecha a la izquierda; sin
+    // fecha parseable, la tarjeta conserva su ancho pleno.
+    final ancla = fechaAnclaReserva(r);
     return Tarjeta(
+      // F3B-11: tocar el cuerpo abre la hoja de detalle
+      // (los botones de acción conservan su propio toque).
+      onTap: () => _abrirDetalle(context),
       padding: const EdgeInsets.all(AppEspacio.md),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          if (ancla != null) ...[
+            _bloqueAnclaFecha(context, ancla),
+            const SizedBox(width: AppEspacio.md),
+          ],
+          Expanded(
+            child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // V27/V19: avatar del cliente con el componente
-              // común (foto resuelta sin descargar, o iniciales).
-              _AvatarReservaCliente(
-                nombre: r.clienteNombre,
-                fotoLocal: r.fotoClienteLocal,
-                fotoStorage: r.fotoClienteStorage,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(r.clienteNombre,
-                    // 1.36 H-B3 (136-748): nombre acotado a
-                    // 2 líneas con ellipsis.
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTexto.subtitulo
-                        .copyWith(fontWeight: FontWeight.bold)),
-              ),
-              // V27: chip de estado del sistema V6 (el significado
-              // conserva el reparto de colorEstadoReserva).
-              // P-GES-56: el chip consume el estado EFECTIVO
-              // (vencida manda), no el crudo del espejo.
-              ChipEstado.semantico(
-                texto: etiquetaEstadoReserva(r.estadoEfectivo(ahora)),
-                significado:
-                    significadoEstadoReserva(r.estadoEfectivo(ahora)),
-              ),
-            ],
-          ),
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // R3: miniatura del suplemento reservado.
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AppRadio.sm),
-                    border:
-                        Border.all(color: AppColores.borde(context)),
+              Row(
+                children: [
+                  // V27/V19: avatar del cliente con el componente
+                  // común (foto resuelta sin descargar, o iniciales).
+                  _AvatarReservaCliente(
+                    nombre: r.clienteNombre,
+                    fotoLocal: r.fotoClienteLocal,
+                    fotoStorage: r.fotoClienteStorage,
                   ),
-                  child: ClipRRect(
-                    // 1.36 H-B3 (136-748): radio del token,
-                    // como el borde que lo envuelve.
-                    borderRadius: BorderRadius.circular(AppRadio.sm),
-                    child: _MiniFotoReserva(
-                      fotoLocal: r.fotoSuplementoLocal,
-                      fotoStorage: r.fotoSuplementoStorage,
-                      descargar: true,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(r.clienteNombre,
+                        // 1.36 H-B3 (136-748): nombre acotado a
+                        // 2 líneas con ellipsis.
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTexto.subtitulo
+                            .copyWith(fontWeight: FontWeight.bold)),
+                  ),
+                  // V27: chip de estado del sistema V6 (el significado
+                  // conserva el reparto de colorEstadoReserva).
+                  // P-GES-56: el chip consume el estado EFECTIVO
+                  // (vencida manda), no el crudo del espejo.
+                  // F3B-11 (1.48): el distintivo solo nace si
+                  // el estado no es el por defecto («solicitada»).
+                  if (muestraDistintivoEstadoReserva(
+                      r.estadoEfectivo(ahora)))
+                    ChipEstado.semantico(
+                      texto:
+                          etiquetaEstadoReserva(r.estadoEfectivo(ahora)),
+                      significado: significadoEstadoReserva(
+                          r.estadoEfectivo(ahora)),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${r.cantidad} × ${r.suplementoNombre}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTexto.cuerpo),
-                      // F2B-06: el total manda (peso de cifra);
-                      // el «c/u» solo cuando aporta (cantidad > 1);
-                      // y la fecha de creación (FIFO) se pinta.
-                      Text(
-                          'Total: ${fmtMonto(r.totalFoto)} ${r.moneda}',
-                          style: AppTexto.subtitulo.copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ])),
-                      if (r.cantidad > 1)
-                        Text(
-                            '${fmtMonto(r.precioUnitario)} ${r.moneda} c/u al reservar',
-                            style: AppTexto.secundario),
-                      if (r.creadaTs.isNotEmpty)
-                        Text('Pedida el ${fmtFecha(r.creadaTs)}',
-                            style: AppTexto.secundario),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (r.diferenciaTotal != null && r.diferenciaTotal != 0)
-              Text(
-                  'El precio cambió desde la reserva: hoy '
-                  '${fmtMonto(r.precioVigente)} ${r.moneda} '
-                  '(${r.diferenciaTotal! > 0 ? '+' : ''}${fmtMonto(r.diferenciaTotal)} ${r.moneda}). '
-                  'Se cobra el de la reserva.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.alertaTexto(context))),
-            if (avisoMonedaReserva(r) != null)
-              Text(avisoMonedaReserva(r)!,
-                  // 1.36 H-B3 (136-748): aviso informativo con
-                  // token de alerta, no color de error.
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.alertaTexto(context))),
-            // V27: el vencimiento va siempre en el mismo sitio
-            // (línea con reloj bajo el total): en alerta si vence
-            // en 24 h o ya venció; si no, en secundario.
-            if (solicitada || reservada)
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.xs),
-                child: Row(
-                  children: [
-                    Icon(Icons.schedule_rounded,
-                        size: 14,
-                        color: venceProntoReserva(r, ahora)
-                            ? AppColores.alerta
-                            : AppColores.textoSecundario(context)),
-                    const SizedBox(width: 4),
-                    Text(
-                        // P-GES-56: el vencimiento lleva su
-                        // FECHA ABSOLUTA junto al relativo —
-                        // «vence en 2 d» sin decir qué día es
-                        // obligaba a calcular de cabeza.
-                        '${textoVenceEn(r.expiraEn, ahora)}'
-                        '${r.expiraEn != null && r.expiraEn!.isNotEmpty ? ' · ${fmtFechaDeInstanteServidor(r.expiraEn)}' : ''}',
-                        style: AppTexto.secundario.copyWith(
-                            color: venceProntoReserva(r, ahora)
-                                ? AppColores.alerta
-                                : null)),
-                  ],
-                ),
+                ],
               ),
-            if (r.notaResolucion != null &&
-                r.notaResolucion!.isNotEmpty)
-              Text('Nota: ${r.notaResolucion}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTexto.secundario),
-            if (!r.suplementoEnEspejo && (solicitada || reservada))
-              // VIT-IMPL-7: el producto salió del catálogo:
-              // se dice en la tarjeta y Confirmar/Cobrar
-              // quedan deshabilitados abajo, con este
-              // porqué visible (antes el staff lo descubría
-              // recién cuando la op volvía rechazada).
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.xs),
-                child: Text(
-                  'Producto eliminado del catálogo: no se '
-                  'puede confirmar ni cobrar. Puedes '
-                  'rechazar o cancelar la reserva.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.alertaTexto(context)),
-                ),
-              ),
-            if (solicitada &&
-                motivoConfirmRechazada != null &&
-                errorSync == null &&
-                !bloqueada &&
-                r.suplementoEnEspejo)
-              // VIT-IMPL-6: la confirmación anterior volvió
-              // rechazada del servidor: el motivo queda a
-              // la vista y «Rechazar» precarga la nota.
-              // VIT-NEON-ADJ: si el producto ya no está en
-              // el espejo, el aviso de «Producto eliminado»
-              // de arriba manda y este sobra (la vía de
-              // confirmar está muerta de todos modos).
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.xs),
-                child: Text(
-                  'La confirmación volvió rechazada: '
-                  '$motivoConfirmRechazada.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.alertaTexto(context)),
-                ),
-              ),
-            if (errorSync != null)
-              // 1.36 H-B3 (136-746): la op en ERROR se dice
-              // como error, con salida (detalle + reintento);
-              // no se disfraza de «sincronizando».
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Column(
+                const SizedBox(height: 8),
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const ChipEstado.semantico(
-                      texto: 'Error al sincronizar',
-                      significado: SignificadoChip.error,
-                      icono: Icons.error_outline_rounded,
-                    ),
-                    Row(
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => _verDetalleError(context),
-                          icon: const Icon(Icons.info_rounded,
-                              size: 16),
-                          label: const Text('Ver detalle'),
+                    // R3: miniatura del suplemento reservado.
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadio.sm),
+                        border:
+                            Border.all(color: AppColores.borde(context)),
+                      ),
+                      child: ClipRRect(
+                        // 1.36 H-B3 (136-748): radio del token,
+                        // como el borde que lo envuelve.
+                        borderRadius: BorderRadius.circular(AppRadio.sm),
+                        child: _MiniFotoReserva(
+                          fotoLocal: r.fotoSuplementoLocal,
+                          fotoStorage: r.fotoSuplementoStorage,
+                          descargar: true,
                         ),
-                        TextButton.icon(
-                          onPressed: onReintentar,
-                          icon: const Icon(Icons.refresh_rounded,
-                              size: 16),
-                          label: const Text('Reintentar'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${r.cantidad} × ${r.suplementoNombre}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTexto.cuerpo),
+                          // F2B-06: el total manda (peso de cifra);
+                          // el «c/u» solo cuando aporta (cantidad > 1);
+                          // y la fecha de creación (FIFO) se pinta.
+                          Text(
+                              'Total: ${fmtMonto(r.totalFoto)} ${r.moneda}',
+                              style: AppTexto.subtitulo.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ])),
+                          if (r.cantidad > 1)
+                            Text(
+                                '${fmtMonto(r.precioUnitario)} ${r.moneda} c/u al reservar',
+                                style: AppTexto.secundario),
+                          if (r.creadaTs.isNotEmpty)
+                            Text('Pedida el ${fmtFecha(r.creadaTs)}',
+                                style: AppTexto.secundario),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (r.diferenciaTotal != null && r.diferenciaTotal != 0)
+                  Text(
+                      'El precio cambió desde la reserva: hoy '
+                      '${fmtMonto(r.precioVigente)} ${r.moneda} '
+                      '(${r.diferenciaTotal! > 0 ? '+' : ''}${fmtMonto(r.diferenciaTotal)} ${r.moneda}). '
+                      'Se cobra el de la reserva.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context))),
+                if (avisoMonedaReserva(r) != null)
+                  Text(avisoMonedaReserva(r)!,
+                      // 1.36 H-B3 (136-748): aviso informativo con
+                      // token de alerta, no color de error.
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context))),
+                // V27: el vencimiento va siempre en el mismo sitio
+                // (línea con reloj bajo el total): en alerta si vence
+                // en 24 h o ya venció; si no, en secundario.
+                if (solicitada || reservada)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Row(
+                      children: [
+                        Icon(Icons.schedule_rounded,
+                            size: 14,
+                            color: venceProntoReserva(r, ahora)
+                                ? AppColores.alerta
+                                : AppColores.textoSecundario(context)),
+                        const SizedBox(width: 4),
+                        Text(
+                            // P-GES-56: el vencimiento lleva su
+                            // FECHA ABSOLUTA junto al relativo —
+                            // «vence en 2 d» sin decir qué día es
+                            // obligaba a calcular de cabeza.
+                            '${textoVenceEn(r.expiraEn, ahora)}'
+                            '${r.expiraEn != null && r.expiraEn!.isNotEmpty ? ' · ${fmtFechaDeInstanteServidor(r.expiraEn)}' : ''}',
+                            style: AppTexto.secundario.copyWith(
+                                color: venceProntoReserva(r, ahora)
+                                    ? AppColores.alerta
+                                    : null)),
+                      ],
+                    ),
+                  ),
+                if (r.notaResolucion != null &&
+                    r.notaResolucion!.isNotEmpty)
+                  Text('Nota: ${r.notaResolucion}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTexto.secundario),
+                if (!r.suplementoEnEspejo && (solicitada || reservada))
+                  // VIT-IMPL-7: el producto salió del catálogo:
+                  // se dice en la tarjeta y Confirmar/Cobrar
+                  // quedan deshabilitados abajo, con este
+                  // porqué visible (antes el staff lo descubría
+                  // recién cuando la op volvía rechazada).
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Text(
+                      'Producto eliminado del catálogo: no se '
+                      'puede confirmar ni cobrar. Puedes '
+                      'rechazar o cancelar la reserva.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context)),
+                    ),
+                  ),
+                if (solicitada &&
+                    motivoConfirmRechazada != null &&
+                    errorSync == null &&
+                    !bloqueada &&
+                    r.suplementoEnEspejo)
+                  // VIT-IMPL-6: la confirmación anterior volvió
+                  // rechazada del servidor: el motivo queda a
+                  // la vista y «Rechazar» precarga la nota.
+                  // VIT-NEON-ADJ: si el producto ya no está en
+                  // el espejo, el aviso de «Producto eliminado»
+                  // de arriba manda y este sobra (la vía de
+                  // confirmar está muerta de todos modos).
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.xs),
+                    child: Text(
+                      'La confirmación volvió rechazada: '
+                      '$motivoConfirmRechazada.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context)),
+                    ),
+                  ),
+                if (errorSync != null)
+                  // 1.36 H-B3 (136-746): la op en ERROR se dice
+                  // como error, con salida (detalle + reintento);
+                  // no se disfraza de «sincronizando».
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.sm),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const ChipEstado.semantico(
+                          texto: 'Error al sincronizar',
+                          significado: SignificadoChip.error,
+                          icono: Icons.error_outline_rounded,
+                        ),
+                        Row(
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => _verDetalleError(context),
+                              icon: const Icon(Icons.info_rounded,
+                                  size: 16),
+                              label: const Text('Ver detalle'),
+                            ),
+                            TextButton.icon(
+                              onPressed: onReintentar,
+                              icon: const Icon(Icons.refresh_rounded,
+                                  size: 16),
+                              label: const Text('Reintentar'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              )
-            else if (bloqueada)
-              const Padding(
-                padding: EdgeInsets.only(top: AppEspacio.sm),
-                child: ChipEstado.semantico(
-                  texto: 'Acción guardada — sincronizando',
-                  significado: SignificadoChip.info,
-                  icono: Icons.hourglass_top_rounded,
-                ),
-              ),
-            if (solicitada && !bloqueada && r.solicitudVencida(ahora))
-              // Yunque B (YB-SER-07): solicitud vencida que el
-              // servidor aún no expira en el espejo: SIN
-              // botones (confirmarla encolaría un
-              // confirmar_reserva condenado al rebote), el
-              // mismo tratamiento que el apartado vencido.
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Text(
-                  'Solicitud vencida: el servidor la expira '
-                  'sola; ya no se puede confirmar.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.alertaTexto(context)),
-                ),
-              ),
-            if (solicitada && !bloqueada && !r.solicitudVencida(ahora))
-              // 1.36 H-B3 (136-749): acciones con icono, como
-              // en los diálogos de la casa.
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: onRechazar,
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                    label: const Text('Rechazar'),
+                  )
+                else if (bloqueada)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppEspacio.sm),
+                    child: ChipEstado.semantico(
+                      texto: 'Acción guardada — sincronizando',
+                      significado: SignificadoChip.info,
+                      icono: Icons.hourglass_top_rounded,
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    // VIT-IMPL-7: sin producto en el
-                    // catálogo, confirmar está deshabilitado
-                    // (el porqué va en la línea de arriba).
-                    onPressed:
-                        r.suplementoEnEspejo ? onConfirmar : null,
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: const Text('Confirmar'),
+                if (solicitada && !bloqueada && r.solicitudVencida(ahora))
+                  // Yunque B (YB-SER-07): solicitud vencida que el
+                  // servidor aún no expira en el espejo: SIN
+                  // botones (confirmarla encolaría un
+                  // confirmar_reserva condenado al rebote), el
+                  // mismo tratamiento que el apartado vencido.
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.sm),
+                    child: Text(
+                      'Solicitud vencida: el servidor la expira '
+                      'sola; ya no se puede confirmar.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context)),
+                    ),
                   ),
-                ],
-              ),
-            if (reservada && !bloqueada && r.apartadoVencido(ahora))
-              // 1.29 (Oleada 2, D-B2-03): apartado vencido
-              // que el servidor aún no libera: SIN botones
-              // (cobrarlo encolaría un cobro condenado al
-              // rechazo por expirado; cancelarlo es
-              // innecesario, se libera solo). La línea de
-              // vencimiento de arriba ya dice «Vencida —
-              // se libera sola»; esta lo deja explícito
-              // junto a donde estarían las acciones.
-              Padding(
-                padding: const EdgeInsets.only(top: AppEspacio.sm),
-                child: Text(
-                  'Apartado vencido: se libera solo, no se puede cobrar.',
-                  style: AppTexto.secundario.copyWith(
-                      color: AppColores.alertaTexto(context)),
-                ),
-              ),
-            if (reservada && !bloqueada && !r.apartadoVencido(ahora))
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: onCancelar,
-                    icon: const Icon(Icons.undo_rounded, size: 18),
-                    label: const Text('Cancelar'),
+                if (solicitada && !bloqueada && !r.solicitudVencida(ahora))
+                  // 1.36 H-B3 (136-749): acciones con icono, como
+                  // en los diálogos de la casa.
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: onRechazar,
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        label: const Text('Rechazar'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        // VIT-IMPL-7: sin producto en el
+                        // catálogo, confirmar está deshabilitado
+                        // (el porqué va en la línea de arriba).
+                        onPressed:
+                            r.suplementoEnEspejo ? onConfirmar : null,
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: const Text('Confirmar'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    // VIT-IMPL-7: sin producto en el
-                    // catálogo, cobrar está deshabilitado
-                    // (el porqué va en la línea de arriba).
-                    onPressed: r.suplementoEnEspejo ? onCobrar : null,
-                    icon: const Icon(Icons.payments_rounded,
-                        size: 18),
-                    label: const Text('Cobrar'),
+                if (reservada && !bloqueada && r.apartadoVencido(ahora))
+                  // 1.29 (Oleada 2, D-B2-03): apartado vencido
+                  // que el servidor aún no libera: SIN botones
+                  // (cobrarlo encolaría un cobro condenado al
+                  // rechazo por expirado; cancelarlo es
+                  // innecesario, se libera solo). La línea de
+                  // vencimiento de arriba ya dice «Vencida —
+                  // se libera sola»; esta lo deja explícito
+                  // junto a donde estarían las acciones.
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppEspacio.sm),
+                    child: Text(
+                      'Apartado vencido: se libera solo, no se puede cobrar.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context)),
+                    ),
                   ),
-                ],
-              ),
-          ],
+                if (reservada && !bloqueada && !r.apartadoVencido(ahora))
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: onCancelar,
+                        icon: const Icon(Icons.undo_rounded, size: 18),
+                        label: const Text('Cancelar'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        // VIT-IMPL-7: sin producto en el
+                        // catálogo, cobrar está deshabilitado
+                        // (el porqué va en la línea de arriba).
+                        onPressed: r.suplementoEnEspejo ? onCobrar : null,
+                        icon: const Icon(Icons.payments_rounded,
+                            size: 18),
+                        label: const Text('Cobrar'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
