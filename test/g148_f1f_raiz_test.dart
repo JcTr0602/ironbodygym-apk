@@ -1,14 +1,14 @@
 // Gestión 1.48 · Familia E-F1F-RAIZ (F1F-14…F1F-35).
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gestion/avisos_automaticos.dart';
-import 'package:gestion/localdb.dart';
-import 'package:gestion/plantilla_mensaje.dart';
-import 'package:gestion/plus_reportes.dart';
-import 'package:gestion/plus_residual.dart';
-import 'package:gestion/salud_sync.dart';
-import 'package:gestion/servicios.dart';
-import 'package:gestion/tipos_pago.dart';
-import 'package:gestion/turnos_resolucion.dart';
+import 'package:ironbody_gym/avisos_automaticos.dart';
+import 'package:ironbody_gym/localdb.dart';
+import 'package:ironbody_gym/plantilla_mensaje.dart';
+import 'package:ironbody_gym/plus_reportes.dart';
+import 'package:ironbody_gym/plus_residual.dart';
+import 'package:ironbody_gym/salud_sync.dart';
+import 'package:ironbody_gym/servicios.dart';
+import 'package:ironbody_gym/tipos_pago.dart';
+import 'package:ironbody_gym/turnos_resolucion.dart';
 
 void main() {
   group('F1F-14 triestado del registro de envíos', () {

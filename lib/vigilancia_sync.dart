@@ -129,12 +129,18 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
   // «sin avisos» tras un fallo no puede leerse como
   // «todo bien» (antes los catch no dejaban estado).
   if (saludFallo || diarioFallo) {
+    // F1F-35: el detalle nombra TODAS las causas que
+    // fallaron, no solo la primera del ternario.
+    final causasBase = [
+      if (saludFallo) 'la salud de la sincronización',
+      if (diarioFallo) 'el diario de corridas',
+    ].join(' y ');
     avisos.add(AvisoSync(
       regla: 'SIN_EVALUAR',
       severidad: SeveridadAvisoSync.info,
       titulo: 'La vigilancia no se pudo evaluar completa',
       detalle: 'Una lectura base falló '
-          '(${saludFallo ? 'la salud de la sincronización' : 'el diario de corridas'}): '
+          '($causasBase): '
           'los avisos de abajo pueden estar incompletos. '
           'Revisa la Salud de la sincronización.',
       destino: 'salud',
@@ -196,9 +202,16 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
   // teléfono y su sello de sync OK jamás se escribe: sin
   // esta exclusión eran falsos A2 permanentes.
   var esEntrenador = false;
+  // F1F-35: si el rol no se pudo determinar, queda «sin
+  // comprobar» — no se asume dueño (eso inventaba A2 en
+  // tablas prohibidas al entrenador y viceversa).
+  var rolSinComprobar = false;
   try {
     esEntrenador = !AuthService().isOwner;
-  } catch (_) {}
+  } catch (_) {
+    rolSinComprobar = true;
+    fallosSecundarios.add('la determinación del rol');
+  }
 
   if (salud != null) {
     for (final t in salud.tablas) {
@@ -265,6 +278,7 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
         // teléfono sano) ni las prohibidas para el rol
         // entrenador (nunca bajan en su teléfono).
         if (!a2 &&
+            !rolSinComprobar &&
             !SyncEngine.tablasConSecuenciaPropia
                 .contains(t.tablaLocal) &&
             !SyncEngine.clavesBorrados.contains(t.tablaLocal) &&
@@ -272,12 +286,30 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
                 LocalDb.tablasProhibidasEntrenador
                     .contains(t.tablaLocal)) &&
             serverSeq - t.watermark >= 50) {
-          final okTxt =
-              await _metaSegura(db, 'last_remote_sync_ok_${t.tablaLocal}');
-          final okEn = okTxt == null ? null : DateTime.tryParse(okTxt);
-          if (okEn == null ||
-              ahora.difference(okEn).inHours >= 24) {
-            a2 = true;
+          // F1F-35: el sello se lee con registro de fallo —
+          // si no se pudo leer, la rama queda «sin
+          // comprobar» y NO se convierte en A2-atraso
+          // (antes _metaSegura devolvía null = «nunca hubo
+          // sello» y forzaba el aviso inventado).
+          var selloFallo = false;
+          String? okTxt;
+          try {
+            okTxt =
+                await db.getMeta('last_remote_sync_ok_${t.tablaLocal}');
+          } catch (_) {
+            selloFallo = true;
+          }
+          if (selloFallo) {
+            const causa = 'el sello de última bajada buena';
+            if (!fallosSecundarios.contains(causa)) {
+              fallosSecundarios.add(causa);
+            }
+          } else {
+            final okEn = okTxt == null ? null : DateTime.tryParse(okTxt);
+            if (okEn == null ||
+                ahora.difference(okEn).inHours >= 24) {
+              a2 = true;
+            }
           }
         }
         if (a2) {
@@ -431,16 +463,9 @@ Future<List<AvisoSync>> evaluarVigilanciaSync() async {
   return avisos;
 }
 
-Future<String?> _metaSegura(LocalDb db, String clave) async {
-  try {
-    return await db.getMeta(clave);
-  } catch (_) {
-    return null;
-  }
-}
-
-/// F1F-34: como [_metaSegura] pero el fallo queda
-/// registrado en [fallos] (la causa, una sola vez).
+/// F1F-34: lectura de meta que REGISTRA el fallo en
+/// [fallos] (la causa, una sola vez) en vez de tragarlo
+/// en silencio como hacía la antigua `_metaSegura`.
 Future<String?> _metaSeguraRegistrando(
     LocalDb db, String clave, List<String> fallos) async {
   try {
