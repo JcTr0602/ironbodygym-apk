@@ -41,11 +41,12 @@ MarkdownStyleSheet hojaMarkdownAnuncios(BuildContext context) {
     strong: base.copyWith(fontWeight: AppPesos.bold),
     em: base.copyWith(fontStyle: FontStyle.italic),
     blockquote: base.copyWith(color: AppColores.carbon),
+    // F2G-20 (125-11): la cita NO repite la banda naranja del
+    // anuncio (un color, un significado): fondo y sangría,
+    // sin segunda raya naranja.
     blockquoteDecoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      border: const Border(
-        left: BorderSide(color: AppColores.naranja, width: 4),
-      ),
+      borderRadius: BorderRadius.circular(AppRadio.sm),
     ),
     code: AppTexto.codigo.copyWith(
       backgroundColor:
@@ -71,10 +72,16 @@ Widget imagenMarkdownAnuncio(Uri uri, String? titulo, String? alt) {
       constraints: const BoxConstraints(maxHeight: 220),
       child: Image.network(
         uri.toString(),
+        // F2G-20 (125-12): el alt recibido se usa (semántica).
+        semanticLabel: (alt != null && alt.trim().isNotEmpty)
+            ? alt
+            : titulo,
         fit: BoxFit.contain,
         loadingBuilder: (context, hijo, progreso) {
           if (progreso == null) return hijo;
           return Container(
+            // F2G-20 (125-13): los tres estados reservan la
+            // MISMA altura — el anuncio no salta al leer.
             height: 120,
             alignment: Alignment.center,
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -82,15 +89,22 @@ Widget imagenMarkdownAnuncio(Uri uri, String? titulo, String? alt) {
           );
         },
         errorBuilder: (context, error, stack) => Container(
+          height: 120,
+          alignment: Alignment.center,
           padding:
               const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.image_not_supported_outlined, size: 18),
-              SizedBox(width: 8),
-              Text('Imagen no disponible sin conexión',
+              const Icon(Icons.image_not_supported_outlined, size: 18),
+              const SizedBox(width: 8),
+              // F2G-20 (125-12): no se afirma una causa no
+              // probada (un 404 no es «sin conexión»).
+              Text(
+                  (alt != null && alt.trim().isNotEmpty)
+                      ? 'No se pudo cargar la imagen ($alt)'
+                      : 'No se pudo cargar la imagen',
                   style: AppTexto.secundario),
             ],
           ),
@@ -115,9 +129,17 @@ bool esEnlaceAbribleAnuncio(String? href) {
 Future<void> abrirEnlaceAnuncio(BuildContext context, String? href) async {
   final destino = (href ?? '').trim();
   if (!esEnlaceAbribleAnuncio(destino)) {
-    if (destino.isNotEmpty) {
-      await Clipboard.setData(ClipboardData(text: destino));
+    // F2G-20 (125-15): con destino vacío no se copia nada y no
+    // se dice que se copió; el texto solo afirma lo hecho.
+    if (destino.isEmpty) {
+      if (context.mounted) {
+        mostrarSnack(context,
+            'Ese enlace no lleva a ninguna dirección.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
     }
+    await Clipboard.setData(ClipboardData(text: destino));
     if (context.mounted) {
       mostrarSnack(context,
           'Ese enlace no se puede abrir desde la app: se copió '
@@ -129,8 +151,15 @@ Future<void> abrirEnlaceAnuncio(BuildContext context, String? href) async {
   final ok = await launchUrl(Uri.parse(destino),
       mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) {
-    mostrarSnack(context, 'No se pudo abrir el enlace.',
-        significado: SignificadoChip.error);
+    // F2G-20 (125-15): si abrir falla, la copia es el respaldo
+    // — un solo canal de error y con salida.
+    await Clipboard.setData(ClipboardData(text: destino));
+    if (context.mounted) {
+      mostrarSnack(context,
+          'No se pudo abrir el enlace: se copió para que lo '
+          'revises.',
+          significado: SignificadoChip.error);
+    }
   }
 }
 
@@ -150,6 +179,14 @@ class CuerpoAnuncioGestion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // F2G-20 (125-16): cuerpo vacío no pinta contenedor con
+    // borde y sangría sin contenido.
+    if (cuerpoMd.trim().isEmpty) {
+      if (titulo == null || titulo!.trim().isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return Text(titulo!, style: AppTexto.tituloPagina);
+    }
     return Container(
       decoration: const BoxDecoration(
         border: Border(
@@ -166,7 +203,13 @@ class CuerpoAnuncioGestion extends StatelessWidget {
           ],
           MarkdownBody(
             data: cuerpoMd,
-            styleSheet: hojaMarkdownAnuncios(context),
+            // F2G-20 (125-14): con título propio, el h1 del
+            // cuerpo baja un escalón — dos titulares al mismo
+            // nivel no.
+            styleSheet: (titulo != null && titulo!.trim().isNotEmpty)
+                ? hojaMarkdownAnuncios(context)
+                    .copyWith(h1: AppTexto.titulo)
+                : hojaMarkdownAnuncios(context),
             imageBuilder: imagenMarkdownAnuncio,
             onTapLink: (texto, href, tituloEnlace) =>
                 abrirEnlaceAnuncio(context, href),
