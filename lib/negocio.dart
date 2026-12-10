@@ -5210,6 +5210,10 @@ String textoEstadoCuenta({
   required Map<String, double> fiadoPendiente,
   String? plusResidualTexto,
   required String hoyIso,
+  // F1A-07 (1.48): ids con anulación viva en cola (el llamador los
+  // lee de LocalDb.pagosAnuladosEnCola): un pago anulado no se
+  // lista ni suma en el texto que recibe el cliente.
+  Set<int> anuladosEnCola = const {},
 }) {
   final b = StringBuffer()
     ..writeln('*Iron Body Gym* — Estado de cuenta')
@@ -5284,7 +5288,9 @@ String textoEstadoCuenta({
   // filtraba fuera y el mes gratis no dejaba rastro en el
   // texto que recibe el cliente; su monto es 0 y no altera
   // el total).
-  final pagosOrd = recientes(pagos).toList();
+  final pagosOrd = recientes(pagos)
+      .where((p) => !esPagoAnulado(p, anuladosEnCola))
+      .toList();
   b
     ..writeln()
     ..writeln('*Pagos* (${pagosOrd.length})');
@@ -5298,11 +5304,14 @@ String textoEstadoCuenta({
     for (final p in pagosOrd.take(10)) {
       // Auditoría 1.21 B-08: un pago promo (mes gratis por compra)
       // se etiquetaba «Efectivo · 0 CUP» — un cobro que no existió.
+      // F1A-07: un método ausente o desconocido se rotula «Otros»,
+      // nunca «Efectivo» (como ya hace textoReciboPago).
       final metodo = switch ('${p['metodo'] ?? ''}') {
+        'efectivo' => 'Efectivo',
         'transferencia' => 'Transferencia',
         'promo' => 'Promoción',
         'cortesia' => 'Cortesía',
-        _ => 'Efectivo',
+        _ => 'Otros',
       };
       b.writeln('• ${fmtFecha(p['fecha'] as String?)} · '
           '$metodo · ${fmtMonto(p['monto'])} CUP');

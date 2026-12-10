@@ -91,6 +91,8 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
     // pull — no aparecía en el estado de cuenta que se
     // le manda al cliente.
     final pagos = await pagosDeConCola(widget.clienteId);
+    final anuladosColaCuenta =
+        await LocalDb.instance.pagosAnuladosEnCola();
     final ventas = (await LocalDb.instance
             .allMirror('ventas_suplementos'))
         .where((v) =>
@@ -134,6 +136,7 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
         plusResidualTexto:
             AuthService().session != null ? 'sin verificar' : null,
         hoyIso: hoyHabanaIso(),
+        anuladosEnCola: anuladosColaCuenta,
       );
       _cargando = false;
     });
@@ -185,6 +188,7 @@ class _EstadoCuentaScreenState extends State<EstadoCuentaScreen> {
       fiadoPendiente: fiado,
       plusResidualTexto: plusTxt,
       hoyIso: hoyHabanaIso(),
+        anuladosEnCola: anuladosColaCuenta,
     );
     if (!mounted) return;
     setState(() {
