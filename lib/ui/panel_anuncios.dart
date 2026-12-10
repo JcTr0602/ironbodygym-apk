@@ -200,7 +200,6 @@ class _PanelAnunciosScreenState extends State<PanelAnunciosScreen> {
   // TARJETA (antes un bool único apagaba los botones de
   // TODAS mientras una sola resolvía).
   final Set<int> _resolviendoIds = {};
-  bool get _resolviendoAlguno => _resolviendoIds.isNotEmpty;
   bool _editando = false;
   List<AnuncioAdmin> _anuncios = const [];
   // ANUNCIOS P-16: filtro del panel (Activos / Histórico)
