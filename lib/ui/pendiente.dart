@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -70,6 +71,51 @@ double netoPendienteEntrenador({
       adelantos -
       cubiertoLibroC1(contribucion: contribucion, exceso: exceso);
   return n > 0 ? n : 0;
+}
+
+/// DIN-A-04 (1.48, residuo de DIN-2-04): los uids
+/// ('tipo_id', el formato de [PendientePago.uid]) que ya
+/// viajan en ops `confirmar_entrega` VIVAS en la cola de
+/// ESTE entrenador. Es el espejo de `liquidacionEnCola`
+/// para la confirmación por ids: si un pull sobrescribe
+/// la marca optimista `entregado=1` del espejo antes de
+/// que el servidor aplique la op, los pagos reaparecen
+/// como pendientes y la re-derivación de ids vivos los
+/// volvería a ofrecer — esta consulta a la cola viva es
+/// la red que lo caza antes del diálogo. PURO sobre la
+/// foto de la cola (pendingOpsLectura). Las ops legado
+/// sin trainer_telegram_id no se atribuyen a nadie: no
+/// prueban duplicado de ESTE entrenador.
+Set<String> idsEnConfirmacionesEnCola(
+    List<Map<String, dynamic>> ops, int trainerTelegramId) {
+  const claves = {
+    'pago_ids': 'mensual',
+    'pago_diario_ids': 'diario',
+    'suplemento_ids': 'suplemento',
+    'servicio_ids': 'servicio',
+    'adelanto_ids': 'adelanto',
+  };
+  final out = <String>{};
+  for (final op in ops) {
+    if ('${op['tipo']}' != 'confirmar_entrega') continue;
+    try {
+      final p = jsonDecode('${op['payload'] ?? ''}')
+          as Map<String, dynamic>;
+      if (LocalDb.normalizarTelegramId(p['trainer_telegram_id']) !=
+          trainerTelegramId) {
+        continue;
+      }
+      for (final e in claves.entries) {
+        final ids = p[e.key];
+        if (ids is! List) continue;
+        for (final id in ids) {
+          final n = (id as num?)?.toInt();
+          if (n != null) out.add('${e.value}_$n');
+        }
+      }
+    } catch (_) {}
+  }
+  return out;
 }
 
 class PendienteScreen extends StatefulWidget {
@@ -574,6 +620,21 @@ class _PendienteScreenState extends State<PendienteScreen> {
     return t;
   }
 
+  /// DIN-A-05 (1.48): recalcula el ajuste neto CUP contra
+  /// el bruto que queda en pantalla. TODO optimista que
+  /// descuente del total autoritativo debe llamarla tras
+  /// reconstruir la lista: sin ella, la línea explicativa
+  /// «Ajuste neto…» de la cabecera quedaba descuadrada
+  /// hasta el próximo _cargar() (DIN-2-05: lo hacían el
+  /// cobro parcial, «Cobrar todo» y «Liquidar con
+  /// arrastre»; _confirmarPorIds era el único que la
+  /// recalculaba, corrección 1.36 H-A2).
+  void _recalcularAjusteNetoCup() {
+    if (_totalAutoritativoCup == null) return;
+    final ajuste = _totalDueno - _totalAutoritativoCup!;
+    _ajusteNetoCup = ajuste.abs() > 0.01 ? ajuste : 0;
+  }
+
   /// 1.39 (Argón M3B-02): el total USD de la cabecera en
   /// NETO por entrenador (listado + arrastre USD −
   /// cubierto del libro USD), desde los mapas vigentes.
@@ -650,6 +711,24 @@ class _PendienteScreenState extends State<PendienteScreen> {
       }
       if (filtrados.length != dia.pagos.length) {
         dia = PendienteDia(fecha: dia.fecha, pagos: filtrados);
+      }
+    }
+    // DIN-A-04 (1.48, residuo NV de DIN-2-04): la
+    // re-derivación de arriba lee el ESPEJO — si un pull
+    // sobrescribió la marca optimista de una confirmación
+    // aún sin sincronizar, sus ids vuelven a parecer
+    // vivos y nacería una SEGUNDA op confirmar_entrega
+    // sobre los mismos pagos. La cola viva es la fuente
+    // que no miente: si algún id del grupo ya viaja en
+    // una op de este entrenador, no se confirma otra vez.
+    if (tidBloqueo != null) {
+      final enCola = idsEnConfirmacionesEnCola(
+          await LocalDb.instance.pendingOpsLectura(), tidBloqueo);
+      if (dia.pagos.any((p) => enCola.contains(p.uid))) {
+        if (!mounted) return;
+        mostrarSnack(context, 'Parte de este pendiente ya viaja en una confirmación que aún no sincroniza: espera a que se aplique para no confirmarlo dos veces. Recargué la lista.', significado: SignificadoChip.alerta);
+        await _cargar();
+        return;
       }
     }
     // Campo 2026-11-02 (1.22): un día que no es CUP NO se
@@ -742,8 +821,9 @@ class _PendienteScreenState extends State<PendienteScreen> {
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup = (_totalAutoritativoCup! - totalCup)
             .clamp(0.0, double.infinity);
-        final ajuste = _totalDueno - _totalAutoritativoCup!;
-        _ajusteNetoCup = ajuste.abs() > 0.01 ? ajuste : 0;
+        // DIN-A-05 (1.48): vía única del recálculo (antes
+        // esta fórmula vivía solo aquí, en línea).
+        _recalcularAjusteNetoCup();
       }
       _confirmando = true;
     });
@@ -886,6 +966,24 @@ class _PendienteScreenState extends State<PendienteScreen> {
       _cargar();
       return;
     }
+    // DIN-A-03 (1.48, origen DIN-2-03): la comparación de
+    // foto de arriba caza cambios en filas/total, pero un
+    // ADELANTO o un resto C1 aparecido mientras la hoja
+    // estaba abierta no toca ni filas ni total — y
+    // crearLiquidacion no revalida ni H11 ni el cruce con
+    // el arqueo. Las dos guardas de ANTES de la hoja se
+    // repiten AHORA, contra la foto fresca, antes de
+    // encolar.
+    if (await _redirigirArqueoSiBloqueado(tid)) return;
+    if (!mounted) return;
+    final arqFresco = await pendienteArqueo(tid);
+    if (!mounted) return;
+    if ((arqFresco.cup - fresca.total).abs() > 0.01) {
+      mostrarSnack(context, 'El pendiente de ${ent.nombre} tiene ajustes en curso: liquídalo desde el Arqueo.', significado: SignificadoChip.alerta);
+      Navigator.push(context,
+          RutaIron(builder: (_) => const ArqueoScreen()));
+      return;
+    }
     final comp = componerCobroParcial(
         filasFifo: fresca.filas,
         arrastre: fresca.arrastre,
@@ -933,6 +1031,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup =
             (_totalAutoritativoCup! - monto).clamp(0.0, double.infinity);
+        // DIN-A-05 (1.48): el ajuste neto se recalcula
+        // también aquí (DIN-2-05). Revisión de mapas en
+        // el mismo pase: contribución/exceso describen el
+        // libro C1 y los adelantos la gaveta — una
+        // liquidación no altera ninguno de los dos (y la
+        // guarda H11/DIN-A-03 garantiza adelantos en 0 al
+        // llegar aquí), así que los mapas de la carga
+        // siguen siendo la foto correcta de esas patas.
+        _recalcularAjusteNetoCup();
       }
     });
     unawaited(SyncEngine.instance.push());
@@ -1047,6 +1154,13 @@ class _PendienteScreenState extends State<PendienteScreen> {
       if (_totalAutoritativoCup != null) {
         _totalAutoritativoCup =
             (_totalAutoritativoCup! - esperado).clamp(0.0, double.infinity);
+        // DIN-A-05 (1.48): ajuste neto recalculado, como
+        // en _confirmarPorIds (DIN-2-05). Mapas: la guarda
+        // H11 de esta vía ya exigió adelantos y resto C1
+        // en cero, y la liquidación no toca el libro ni la
+        // gaveta — contribución/exceso/adelantos de la
+        // carga siguen vigentes.
+        _recalcularAjusteNetoCup();
       }
     });
     unawaited(SyncEngine.instance.push());
@@ -1124,6 +1238,15 @@ class _PendienteScreenState extends State<PendienteScreen> {
       _entrenadores = _reconstruirEntrenadores(_crudos, _arrastresCup,
           nombresPrevios: _nombresActuales);
       _totalUsd = _totalUsdNeto();
+      // DIN-A-05 (1.48): con liquidación CUP el total
+      // autoritativo bajó arriba y el ajuste neto se
+      // recalcula contra la lista reconstruida (DIN-2-05);
+      // con liquidación USD es un no-op inocuo. Mapas: la
+      // hoja liquida sobre pendienteArqueo, que ya netea
+      // adelantos y libro C1 dentro de su esperado — los
+      // mapas de la carga describen esas patas tal cual
+      // quedan tras retirar los pagos cubiertos.
+      _recalcularAjusteNetoCup();
     });
     mostrarAvisoLiquidacionConDeshacer(
       messenger,
@@ -1696,7 +1819,7 @@ class _PendienteScreenState extends State<PendienteScreen> {
           'pagos del ${dia.etiquetaFecha.toLowerCase()}.',
           _entrenadores[i].trainerTelegramId,
         ),
-        onConfirmarTodo: () {
+        onConfirmarTodo: () async {
           // 1.38 (ARGON-137 A1): tarjeta solo-historial:
           // la recogida ya se aplicó entera; no queda nada
           // por cobrar de este entrenador.
@@ -1745,8 +1868,14 @@ class _PendienteScreenState extends State<PendienteScreen> {
           final hayOtraMoneda = cup.length != todos.length;
           if (cup.isEmpty) {
             mostrarSnack(context, 'El pendiente de ${_entrenadores[i].nombre} es en USD: se liquida en el Arqueo principal, no en la confirmación de entrega.', significado: SignificadoChip.alerta);
-            Navigator.push(context,
+            // DIN-A-06 (1.48, origen DIN-3-01): se ESPERA
+            // el Arqueo y se recarga al volver, como ya
+            // hace onLiquidar — sin el await, la cifra USD
+            // quedaba vieja tras liquidarla allí y la
+            // pantalla seguía reclamándola de palabra.
+            await Navigator.push(context,
                 RutaIron(builder: (_) => const ArqueoScreen()));
+            if (mounted) _cargar();
             return;
           }
           final pseudo = PendienteDia(
