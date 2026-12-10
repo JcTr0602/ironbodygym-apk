@@ -15,6 +15,7 @@ import '../app_log.dart';
 import '../bloque2_resto.dart';
 import '../caja_dia.dart';
 import '../carga_honesta.dart';
+import '../diagnostico_gravedad.dart';
 import '../version_app.dart';
 import '../copia_seguridad.dart';
 import '../errores_sync.dart';
@@ -1346,6 +1347,9 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
   // Módulo 6 (estado único): filas de sync por teléfono, antes en
   // EstadoSyncScreen (F4). Solo se muestran al dueño.
   List<Map<String, dynamic>> _ultimoSync = [];
+  // 1.48 F3B-39: el grupo «En orden» del Estado nace
+  // PLEGADO a una línea con conteo; esto lo despliega.
+  bool _verEnOrdenDiag = false;
   // 1.23 (W5): quién está en turno hoy y la hora del servidor
   // capturada en la última bajada, para clasificar la
   // antigüedad de cada teléfono sin fiarse del reloj local.
@@ -1420,6 +1424,68 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
         ],
       ),
     );
+  }
+
+  /// 1.48 F3B-39: el Estado por GRAVEDAD — «Requiere
+  /// atención» expandido y ordenado, «Revisar» solo si hay
+  /// elementos y «En orden» PLEGADO a una línea con conteo
+  /// (tocarla lo despliega). La clasificación es la común
+  /// de [agruparPorGravedad].
+  List<Widget> _estadoPorGravedad() {
+    final grupos = agruparPorGravedad(
+      _datosOrdenadosDiag(),
+      (e) => gravedadDeValorDiagnostico(e.value),
+    );
+    Widget cabecera(String texto, Color color) => Padding(
+          padding: const EdgeInsets.only(
+              top: AppEspacio.sm, bottom: AppEspacio.xs),
+          child: Text(texto,
+              style: AppTexto.etiqueta.copyWith(color: color)),
+        );
+    final enOrden = grupos[GravedadAdmin.enOrden]!;
+    return [
+      if (grupos[GravedadAdmin.atencion]!.isNotEmpty) ...[
+        cabecera('Requiere atención', AppColores.error),
+        for (final e in grupos[GravedadAdmin.atencion]!)
+          _filaEstadoDiag(e.key, e.value),
+      ],
+      if (grupos[GravedadAdmin.revisar]!.isNotEmpty) ...[
+        cabecera('Revisar', AppColores.alerta),
+        for (final e in grupos[GravedadAdmin.revisar]!)
+          _filaEstadoDiag(e.key, e.value),
+      ],
+      if (enOrden.isNotEmpty) ...[
+        InkWell(
+          onTap: () =>
+              setState(() => _verEnOrdenDiag = !_verEnOrdenDiag),
+          child: Padding(
+            padding:
+                const EdgeInsets.symmetric(vertical: AppEspacio.xs),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_rounded,
+                    size: 18, color: AppColores.exito),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: Text(
+                      'En orden · ${enOrden.length} '
+                      '${enOrden.length == 1 ? 'comprobación' : 'comprobaciones'}',
+                      style: AppTexto.cuerpo),
+                ),
+                Icon(
+                  _verEnOrdenDiag
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  color: AppColores.textoSecundario(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_verEnOrdenDiag)
+          for (final e in enOrden) _filaEstadoDiag(e.key, e.value),
+      ],
+    ];
   }
 
   /// F2D-28 (081-35): «Teléfonos con sync vieja» lista SOLO
@@ -1878,10 +1944,8 @@ class _SeccionDiagnosticoScreenState extends State<SeccionDiagnosticoScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(AppEspacio.lg),
                 children: [
-                  seccionAdmin(context, Icons.monitor_heart_rounded, 'Estado', [
-                    for (final e in _datosOrdenadosDiag())
-                      _filaEstadoDiag(e.key, e.value),
-                  ]),
+                  seccionAdmin(context, Icons.monitor_heart_rounded, 'Estado',
+                      _estadoPorGravedad()),
                   // Módulo 6 (estado único): sync por teléfono, antes
                   // en EstadoSyncScreen (F4). Solo el dueño ve otros
                   // teléfonos; es dato de todos los usuarios.
@@ -2535,6 +2599,34 @@ class _VerificacionEspejoScreenState
               tooltip: 'Actualizar'),
         ],
       ),
+      // 1.48 F3B-39: «Verificar» FIJO al pie con su
+      // resultado justo encima — no al final del scroll.
+      bottomNavigationBar: (_cargando || _fallo)
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                    AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_resultado != null) ...[
+                      Text(_resultado!, style: AppTexto.cuerpo),
+                      const SizedBox(height: AppEspacio.sm),
+                    ],
+                    BotonPrimario(
+                      texto: _verificando
+                          ? 'Verificando…'
+                          : 'Verificar ahora (sube y baja)',
+                      icono: Icons.fact_check_rounded,
+                      cargando: _verificando,
+                      onPressed: _verificando ? null : _verificar,
+                    ),
+                  ],
+                ),
+              ),
+            ),
       body: _cargando
           ? const EstadoCargando(texto: 'Contando espejos…')
           : _fallo
@@ -2609,7 +2701,14 @@ class _VerificacionEspejoScreenState
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(top: AppEspacio.xs),
                   children: [
-                    for (final t in _tablas)
+                    // 1.48 F3B-39: la misma gravedad que en
+                    // Diagnóstico — las tablas que piden
+                    // revisar (sin espejo, conteo nulo) van
+                    // PRIMERO; el resto, en orden.
+                    for (final t in [
+                      ..._tablas.where((t) => _conteos[t] == null),
+                      ..._tablas.where((t) => _conteos[t] != null),
+                    ])
                       Padding(
                     padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                     child: Tarjeta(
@@ -2661,23 +2760,10 @@ class _VerificacionEspejoScreenState
                       ),
                   ],
                 ),
-                const SizedBox(height: AppEspacio.md),
-                if (_resultado != null) ...[
-                  Tarjeta(
-                    child: Text(_resultado!, style: AppTexto.cuerpo),
-                  ),
-                  const SizedBox(height: AppEspacio.md),
-                ],
-                // F2D-29 (082-05): verificar con la primitiva
-                // principal de la casa.
-                BotonPrimario(
-                  texto: _verificando
-                      ? 'Verificando…'
-                      : 'Verificar ahora (sube y baja)',
-                  icono: Icons.fact_check_rounded,
-                  cargando: _verificando,
-                  onPressed: _verificando ? null : _verificar,
-                ),
+                // F2D-29 (082-05) → F3B-39: el botón
+                // «Verificar» y su resultado viven en la
+                // barra fija del pie (bottomNavigationBar),
+                // con el resultado justo encima del botón.
               ],
             ),
     );
