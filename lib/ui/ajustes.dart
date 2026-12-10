@@ -212,6 +212,8 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // tarjeta «Tarifa por cliente» salió de Nómina.
   final _tarifaNominaCtrl = TextEditingController();
   bool _guardandoTarifaNomina = false;
+  // F2E-09: la tarifa avisa de cambios sin guardar.
+  String _tarifaNominaCargada = '';
   // 1.36 H-B3 (136-844): operación larga de Datos/
   // Diagnóstico en curso (clave de la fila): bloquea el
   // resto y pinta el progreso en su fila.
@@ -437,6 +439,7 @@ class _AjustesScreenState extends State<AjustesScreen> {
         _swipeIzq = swipeIzq;
         if (tarifaNomina != null) {
           _tarifaNominaCtrl.text = '$tarifaNomina';
+          _tarifaNominaCargada = '$tarifaNomina';
         }
       });
     }
@@ -722,8 +725,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
               }),
               const SizedBox(height: AppEspacio.sm),
               Text(
-                'El cambio se ve ya en toda la app, detrás '
-                'de este diálogo.',
+                'Al tocar una opción, el tema se aplica ya '
+                'como vista previa en toda la app, detrás de '
+                'este diálogo: «Usar este tema» lo deja y '
+                '«Volver sin cambiar» lo revierte.',
                 style: AppTexto.minuscula.copyWith(
                     color: AppColores.textoSecundario(ctx)),
               ),
@@ -732,11 +737,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
           acciones: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar'),
+              child: const Text('Volver sin cambiar'),
             ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar'),
+              child: const Text('Usar este tema'),
             ),
           ],
         ),
@@ -769,33 +774,58 @@ class _AjustesScreenState extends State<AjustesScreen> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Mini vista previa del tema (item 9)
+          // Mini vista previa del tema (item 9).
+          // F2E-09: «sistema» se distingue de «claro» —
+          // su miniatura va partida en dos mitades.
           Container(
             width: 44,
             height: 28,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadio.sm),
-              color: oscuro
-                  ? AppColores.carbonProfundo
-                  : AppColores.borde(ctx).withValues(alpha: 0.4),
               border: Border.all(
                   color: AppColores.borde(ctx), width: 0.5),
             ),
-            child: Center(
-              child: Container(
-                width: 28,
-                height: 8,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  color: AppColores.naranja,
-                ),
-              ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadio.sm),
+              child: valor == 'sistema'
+                  ? Row(children: [
+                      Expanded(
+                          child: Container(
+                              color: AppColores.borde(ctx)
+                                  .withValues(alpha: 0.4))),
+                      Expanded(
+                          child: Container(
+                              color: AppColores.carbonProfundo)),
+                    ])
+                  : Container(
+                      color: oscuro
+                          ? AppColores.carbonProfundo
+                          : AppColores.borde(ctx)
+                              .withValues(alpha: 0.4),
+                      child: Center(
+                        child: Container(
+                          width: 28,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            borderRadius:
+                                BorderRadius.circular(4),
+                            color: AppColores.naranja,
+                          ),
+                        ),
+                      ),
+                    ),
             ),
           ),
           const SizedBox(width: 8),
-          if (activo)
-            const Icon(Icons.check_rounded,
-                color: AppColores.naranja),
+          // F2E-09: el hueco del check existe siempre —
+          // la miniatura no se desplaza al aparecer.
+          SizedBox(
+            width: 24,
+            child: activo
+                ? const Icon(Icons.check_rounded,
+                    color: AppColores.naranja)
+                : null,
+          ),
         ],
       ),
       onTap: () => onElegir(valor),
@@ -2658,30 +2688,46 @@ class _AjustesScreenState extends State<AjustesScreen> {
                         style: AppTexto.secundario,
                       ),
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                    // F2E-09: geometría en columna — etiqueta,
+                    // campo a ancho completo y botón debajo:
+                    // no se rompe a 360 dp ni con letra grande,
+                    // y el aviso de cambios sin guardar va
+                    // junto al botón.
+                    Column(
                       crossAxisAlignment:
-                          WrapCrossAlignment.center,
+                          CrossAxisAlignment.start,
                       children: [
                         const Text(
                           'CUP por cada cliente que pagó:',
                           style: AppTexto.cuerpo,
                         ),
-                        SizedBox(
-                          width: 150,
-                          child: CampoMoneda(
-                            controller: _tarifaNominaCtrl,
+                        const SizedBox(height: AppEspacio.sm),
+                        CampoMoneda(
+                          controller: _tarifaNominaCtrl,
+                          onChanged: (_) => setState(() {}),
+                        ),
+                        const SizedBox(height: AppEspacio.sm),
+                        Row(children: [
+                          BotonPrimario(
+                            texto: 'Guardar',
+                            cargando: _guardandoTarifaNomina,
+                            onPressed: _guardandoTarifaNomina
+                                ? null
+                                : _guardarTarifaNomina,
+                            expandido: false,
                           ),
-                        ),
-                        BotonPrimario(
-                          texto: 'Guardar',
-                          cargando: _guardandoTarifaNomina,
-                          onPressed: _guardandoTarifaNomina
-                              ? null
-                              : _guardarTarifaNomina,
-                          expandido: false,
-                        ),
+                          const SizedBox(width: AppEspacio.md),
+                          if (_tarifaNominaCtrl.text.trim() !=
+                              _tarifaNominaCargada)
+                            Expanded(
+                              child: Text(
+                                'Cambios sin guardar',
+                                style: AppTexto.metadato.copyWith(
+                                    color:
+                                        AppColores.alertaOscuro),
+                              ),
+                            ),
+                        ]),
                       ],
                     ),
                     const SizedBox(height: AppEspacio.sm),
@@ -2950,25 +2996,26 @@ class _DialogoEditarCampoAjustesState
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        BotonPrimario(
+            texto: 'Guardar',
+            expandido: false,
             onPressed: () {
               final v = _ctrl.text.trim();
-              if (v.isNotEmpty &&
-                  widget.validar != null &&
+              // F2E-09: el vacío también valida, con su
+              // mensaje visible (antes hacía pop en
+              // silencio o fallaba sin explicación).
+              if (v.isEmpty) {
+                setState(() => _error =
+                    widget.errorMsg ?? 'Escribe un valor');
+                return;
+              }
+              if (widget.validar != null &&
                   !widget.validar!(v)) {
                 setState(() => _error = widget.errorMsg);
                 return;
               }
               Navigator.pop(context, _ctrl.text);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColores.naranja,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-            ),
-            child: const Text('Guardar')),
+            }),
       ],
     );
   }
@@ -3020,12 +3067,22 @@ class _DialogoCambiarClaveState extends State<_DialogoCambiarClave> {
                 controller: _nueva,
                 obscure: true,
                 etiqueta: 'Nueva contraseña',
+                onChanged: (_) {
+                  if (_errorNueva != null) {
+                    setState(() => _errorNueva = null);
+                  }
+                },
                 errorText: _errorNueva),
             const SizedBox(height: 8),
             CampoTexto(
                 controller: _nueva2,
                 obscure: true,
                 etiqueta: 'Repite la nueva',
+                onChanged: (_) {
+                  if (_errorNueva2 != null) {
+                    setState(() => _errorNueva2 = null);
+                  }
+                },
                 errorText: _errorNueva2),
           ],
         ),
