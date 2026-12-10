@@ -2530,8 +2530,12 @@ class _ActividadScreenState extends State<ActividadScreen>
         icono = Icons.receipt_long_rounded;
         break;
       case 'suplementos':
-      case 'entregas':
         icono = Icons.shopping_bag_rounded;
+        break;
+      // F2F-07 (103-08): un icono por concepto: la entrega
+      // no es una compra (antes compartía la bolsa).
+      case 'entregas':
+        icono = Icons.local_shipping_rounded;
         break;
       default:
         icono = _iconoAccion(accion);
@@ -2864,7 +2868,9 @@ class _ActividadScreenState extends State<ActividadScreen>
       case 'rango':
         return 'Rango';
       default:
-        return '500';
+        // F2F-07 (103-20): «500» a secas no dice qué es:
+        // son las últimas 500 acciones.
+        return 'Últ. 500';
     }
   }
 
@@ -2929,29 +2935,43 @@ class _ActividadScreenState extends State<ActividadScreen>
     final kpi = _kpi(filtrados);
     final totalCup = kpi.$2.values.fold(0.0, (s, v) => s + v);
     final totalTxt = montoTxtActividad(totalCup, kpi.$4);
+    // F2F-07 (103-04): el total se lee TOCABLE: diana de
+    // 48 dp y chevron (antes InkWell con 4 dp de padding
+    // vertical, sin mínimo ni señal, menos accionable que
+    // el botón de periodo de al lado).
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadio.md),
       onTap: () => _abrirResumen(filtrados),
-      child: Padding(
-        padding:
-            const EdgeInsets.symmetric(horizontal: AppEspacio.sm, vertical: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Total cobrado',
-                style: AppTexto.metadato
-                    .copyWith(color: AppColores.textoSecundario(context))),
-            // F2F-04 (103-02): cargando o sin cobros en el
-            // filtro, esto no es «0 CUP»: es «sin datos» y se
-            // dice como tal (la cabecera vive fuera del
-            // esqueleto y pintaba un cero falso).
-            Text(
-                totalTxt.isEmpty
-                    ? (_cargando ? 'Cargando…' : 'Sin cobros')
-                    : totalTxt,
-                style: AppTexto.cifraFila.copyWith(color: AppColores.exito)),
-          ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppEspacio.sm, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Total cobrado',
+                      style: AppTexto.metadato.copyWith(
+                          color: AppColores.textoSecundario(context))),
+                  // F2F-04 (103-02): cargando o sin cobros en
+                  // el filtro, esto no es «0 CUP».
+                  Text(
+                      totalTxt.isEmpty
+                          ? (_cargando ? 'Cargando…' : 'Sin cobros')
+                          : totalTxt,
+                      style: AppTexto.cifraFila
+                          .copyWith(color: AppColores.exito)),
+                ],
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded,
+                  size: 18, color: AppColores.textoSecundario(context)),
+            ],
+          ),
         ),
       ),
     );
@@ -3724,7 +3744,9 @@ class _ActividadScreenState extends State<ActividadScreen>
     // ACT-IMPL-2 (H5.4 i): una fila FIADA del servidor no se
     // pinta como cobrada (sin «+», sin verde de cobrado, con
     // su marca): la fila y el total cuentan la misma historia.
-    final esFiadoItem = a['_en_cola'] != true && _esFiado(a);
+    // F2F-07: el fiado LOCAL se pinta fiado igual que el del
+    // servidor (antes la condición lo eximía y salía cobrado).
+    final esFiadoItem = _esFiado(a);
     // (1.36 H-B4 136-995) con las dos monedas, la tarjeta
     // muestra las dos.
     final montoTxt = esFiadoItem
@@ -3799,16 +3821,25 @@ class _ActividadScreenState extends State<ActividadScreen>
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   if (tieneMonto)
-                    Text(
-                      montoTxt,
-                      // ACT-IMPL-6: el importe es protagonista
-                      // (cifraFila: tabular y negrita).
-                      // ACT-IMPL-2: el fiado no va en verde de
-                      // cobrado.
-                      style: AppTexto.cifraFila.copyWith(
-                          color: esFiadoItem
-                              ? AppColores.textoSecundario(context)
-                              : AppColores.exito),
+                    // F2F-07 (103-10): importe con sitio
+                    // garantizado y corte propio: una línea,
+                    // ellipsis, sin empujar el detalle.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150),
+                      child: Text(
+                        montoTxt,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        // ACT-IMPL-6: el importe es protagonista
+                        // (cifraFila: tabular y negrita).
+                        // ACT-IMPL-2: el fiado no va en verde de
+                        // cobrado.
+                        style: AppTexto.cifraFila.copyWith(
+                            color: esFiadoItem
+                                ? AppColores.textoSecundario(context)
+                                : AppColores.exito),
+                      ),
                     ),
                   // ACT-IMPL-6: fuera el check verde y el
                   // chevron, que no informan. Queda solo la
@@ -3959,7 +3990,14 @@ class _ActividadScreenState extends State<ActividadScreen>
       usd += m.$2;
     }
     if (cup <= 0 && usd <= 0) return '';
-    return montoTxtActividad(cup, usd);
+    // F2F-07 (103-15): el subtotal del grupo usa el MISMO
+    // formato multimoneda que la fila («+X CUP + Y USD»),
+    // no el «·» de montoTxtActividad.
+    return (cup > 0 && usd > 0)
+        ? '+${fmtMonto(cup)} CUP + ${fmtMonto(usd)} USD'
+        : usd > 0
+            ? '+${fmtMonto(usd)} USD'
+            : '+${fmtMonto(cup)} CUP';
   }
 
   /// v1.3.3: título legible a partir de la acción
@@ -4052,13 +4090,21 @@ class _EncabezadoFechaSticky extends SliverPersistentHeaderDelegate {
             ),
           ),
           if (total > 0)
-            Text(
-              // ACT-IMPL-6: «3 mov · 6.000 CUP» — conteo y
-              // subtotal cobrado del grupo en la misma línea.
-              subtotal.isEmpty
-                  ? (total == 1 ? '1 mov' : '$total mov')
-                  : '$total mov · $subtotal',
-              style: AppTexto.metadato,
+            // F2F-07 (103-15): el subtotal va con peso de
+            // DINERO (negrita), no perdido en el metadato.
+            Text.rich(
+              TextSpan(
+                style: AppTexto.metadato,
+                children: [
+                  TextSpan(
+                      text: total == 1 ? '1 mov' : '$total mov'),
+                  if (subtotal.isNotEmpty)
+                    TextSpan(
+                      text: ' · $subtotal',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                ],
+              ),
             ),
         ],
       ),
@@ -4815,6 +4861,20 @@ class _AvatarActividadFotoState extends State<_AvatarActividadFoto> {
     return FutureBuilder<File?>(
       future: _futura,
       builder: (ctx, snap) {
+        // F2F-07 (104-17): cargando no es «sin foto»: mientras
+        // el futuro no resuelve sale un círculo neutro, no el
+        // icono final (antes los tres estados —cargando,
+        // fallo y sin foto— pintaban el mismo avatar).
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: widget.color.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+            ),
+          );
+        }
         final f = snap.data;
         if (f != null) {
           return ClipRRect(
