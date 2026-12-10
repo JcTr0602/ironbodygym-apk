@@ -258,7 +258,13 @@ void main() {
       expect(find.text('50 %'), findsOneWidget);
       expect(find.text('en pausa'), findsOneWidget);
       expect(find.text('Descargado'), findsOneWidget);
-      expect(find.text('Velocidad'), findsOneWidget);
+      // 1.48 (P-GES-93 · B08-P16): en pausa no hay
+      // velocidad ni ETA vivas — sus filas YA NO se
+      // pintan con «—» (pin de la 1.47 actualizado con
+      // la cita de la pieza que lo deroga).
+      expect(find.text('Velocidad'), findsNothing);
+      expect(find.text('Queda'), findsNothing);
+      expect(find.text('—'), findsNothing);
       // Cierre limpio: se drena el tiempo falso (los
       // topes de la comprobación de fondo son
       // temporizadores de 20 s en la zona falsa) y se
