@@ -8,6 +8,7 @@ import 'package:gestion/plus_residual.dart';
 import 'package:gestion/salud_sync.dart';
 import 'package:gestion/servicios.dart';
 import 'package:gestion/tipos_pago.dart';
+import 'package:gestion/turnos_resolucion.dart';
 
 void main() {
   group('F1F-14 triestado del registro de envíos', () {
@@ -235,6 +236,39 @@ void main() {
     test('adulto con mensual abre en mensual', () {
       expect(
           tipoInicialPago([oferta, mensual], menor: false)?.id, 'mensual');
+    });
+  });
+
+  group('F1F-32 token único de franja', () {
+    test('ma / mañana / manana son la misma franja; noche no es mañana',
+        () {
+      expect(tokenFranjaTurno('ma'), 'manana');
+      expect(tokenFranjaTurno('mañana'), 'manana');
+      expect(tokenFranjaTurno('tarde'), 'tarde');
+      expect(tokenFranjaTurno('noche'), 'noche');
+    });
+    test('cierre con token corto corresponde a apertura con mañana', () {
+      expect(
+          cierreCorrespondeApertura(
+            {
+              'fecha': '2026-12-10',
+              'turno': 'ma',
+              'entrenador_nombre': 'Gabriel'
+            },
+            {
+              'fecha_turno': '2026-12-10T06:00:00',
+              'turno': 'mañana',
+              'entrenador_nombre': 'Gabriel'
+            },
+          ),
+          isTrue);
+    });
+    test('hayCierreFranja normaliza el día con hora', () {
+      expect(
+          hayCierreFranja([
+            {'fecha': '2026-12-10T13:00:00', 'turno': 'ma'}
+          ], '2026-12-10', 'manana'),
+          isTrue);
     });
   });
 }

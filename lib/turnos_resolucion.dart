@@ -50,6 +50,25 @@ String fechaDiaTurno(dynamic v) {
   return s;
 }
 
+/// F1F-32: token ÚNICO de franja para todo el archivo —
+/// 'manana' | 'tarde' | 'noche' | '' (sin reconocer).
+/// Acepta las épocas legadas de la misma franja
+/// ('mañana', 'manana' y el token corto 'ma'); 'noche' es
+/// su propia franja y jamás se clasifica como mañana.
+String tokenFranjaTurno(dynamic v) {
+  final s = '${v ?? ''}'.trim().toLowerCase();
+  if (s.isEmpty) return '';
+  if (s.contains('tard')) return 'tarde';
+  if (s.contains('noch')) return 'noche';
+  if (s.contains('mañ') ||
+      s.contains('manana') ||
+      s == 'ma' ||
+      RegExp(r'(^|[^a-z])ma([^a-z]|$)').hasMatch(s)) {
+    return 'manana';
+  }
+  return '';
+}
+
 /// Ventanas de franja de UN día derivadas del horario del gym
 /// (1.25 T30): bloque 1 del día = mañana, bloque 2 = tarde;
 /// null = ese bloque no existe ese día.
@@ -142,21 +161,11 @@ bool turnoSinCerrarPasadaSuHora(
   if (estado != 'abierto_local' && estado != 'abierto_sincronizado') {
     return false;
   }
-  final franjaCruda = '${turno['turno'] ?? ''}'.toLowerCase();
-  // 1.39 (Argón M1-09): la franja se reconoce EXPLÍCITA.
-  // Antes, todo lo que no contuviera «tard» caía en
-  // 'manana' y se juzgaba contra el cierre de las 12:00 —
-  // también una franja 'noche' (que _nombreTurno contempla
-  // y cuyas filas viejas existen en campo) o una cadena
-  // vacía. Una franja sin ventana propia no tiene cierre
-  // programado que juzgar por esta vía: false.
-  final String franja;
-  if (franjaCruda.contains('tard')) {
-    franja = 'tarde';
-  } else if (franjaCruda.contains('mañ') ||
-      franjaCruda.contains('manana')) {
-    franja = 'manana';
-  } else {
+  // 1.39 (Argón M1-09) + F1F-32: la franja se reconoce por
+  // el token único (incluido el corto 'ma'); 'noche' y lo
+  // no reconocido no tienen ventana que juzgar: false.
+  final franja = tokenFranjaTurno(turno['turno']);
+  if (franja != 'manana' && franja != 'tarde') {
     return false;
   }
   final fecha = DateTime.tryParse('${turno['fecha_turno'] ?? ''}') ??
@@ -378,8 +387,10 @@ bool cierreCorrespondeApertura(
       fechaDiaTurno(apertura['fecha_turno'])) {
     return false;
   }
-  final turnoCierre = '${cierre['turno'] ?? ''}'.toLowerCase();
-  final turnoApertura = '${apertura['turno'] ?? ''}'.toLowerCase();
+  // F1F-32: la franja casa por TOKEN, no por igualdad
+  // exacta ('ma' y 'mañana' son la misma franja legada).
+  final turnoCierre = tokenFranjaTurno(cierre['turno']);
+  final turnoApertura = tokenFranjaTurno(apertura['turno']);
   if (turnoCierre.isEmpty ||
       turnoApertura.isEmpty ||
       turnoCierre != turnoApertura) {
@@ -417,7 +428,10 @@ List<AperturaTurno> aperturasHoyConViva({
 }) {
   final out = <AperturaTurno>[];
   for (final a in aperturas) {
-    if ('${a['fecha_turno'] ?? ''}' != fechaIso) continue;
+    // F1F-32: el día se compara NORMALIZADO (una fila
+    // legada con hora en la fecha no desaparece del filtro
+    // mientras su cierre sí casa en otro lector).
+    if (fechaDiaTurno(a['fecha_turno']) != fechaIso) continue;
     final nombre = '${a['entrenador_nombre'] ?? ''}'.trim();
     if (nombre.isEmpty) continue;
     // 1.39 (Argón M5-04): pared habanera, no tryParse crudo
@@ -463,6 +477,7 @@ String? marcaRealDiaCalendario({
   final franjasCubiertas = <String>{};
   var huboApertura = false;
   var huboDistinto = false;
+  var huboAmbigua = false;
   for (final a in aperturasDia) {
     final nombre =
         normalizarNombreTurno('${a['entrenador_nombre'] ?? ''}');
@@ -481,8 +496,13 @@ String? marcaRealDiaCalendario({
           .where((e) => e.value == nombre)
           .map((e) => e.key)
           .toList();
-      if (franjas.isNotEmpty) {
-        franjasCubiertas.addAll(franjas);
+      if (franjas.length == 1) {
+        franjasCubiertas.add(franjas.single);
+      } else if (franjas.length > 1) {
+        // F1F-32: apertura legada sin franja y el nombre
+        // programado en VARIAS franjas: no se sabe cuál
+        // cubrió — antes marcaba TODAS como cubiertas.
+        huboAmbigua = true;
       } else {
         huboDistinto = true;
       }
@@ -493,6 +513,7 @@ String? marcaRealDiaCalendario({
   if (franjasCubiertas.length >= progPorFranja.length) {
     return 'abrio';
   }
+  if (huboAmbigua) return 'parcial';
   if (franjasCubiertas.isEmpty) return 'no_abrio';
   return 'parcial';
 }
@@ -533,10 +554,13 @@ List<Map<String, dynamic>> aperturasSinCierre({
 /// hace la auditoría por persona.
 bool hayCierreFranja(
     List<Map<String, dynamic>> cierres, String fechaIso, String franja) {
-  final token = franja == 'manana' ? 'ma' : 'tarde';
+  // F1F-32: día normalizado y franja por token único
+  // (antes el día se comparaba en crudo y la franja por
+  // contención de 'ma', que también casa 'manana' pero no
+  // distinguía épocas con la misma regla que el resto).
   return cierres.any((c) =>
-      '${c['fecha'] ?? ''}' == fechaIso &&
-      '${c['turno'] ?? ''}'.toLowerCase().contains(token));
+      fechaDiaTurno(c['fecha']) == fechaIso &&
+      tokenFranjaTurno(c['turno']) == franja);
 }
 
 /// 24/25, PURO: estado completo de una franja para el hub: quién
@@ -645,8 +669,9 @@ String _hhmmTurno(String? iso) {
 /// espejo ('manana' | 'tarde'): el token viaja como 'manana',
 /// 'mañana', 'ma' o 'tarde' según la época de la fila.
 String _franjaDeFilaTurno(Map<String, dynamic> fila) {
-  final t = '${fila['turno'] ?? ''}'.toLowerCase();
-  return t.contains('tard') ? 'tarde' : 'manana';
+  // F1F-32: token único — 'noche' ya no cuenta como mañana.
+  final token = tokenFranjaTurno(fila['turno']);
+  return token.isEmpty ? 'manana' : token;
 }
 
 /// Una apertura real de un día, para el detalle del hub
