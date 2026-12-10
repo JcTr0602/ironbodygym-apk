@@ -1619,7 +1619,12 @@ class _AjustesScreenState extends State<AjustesScreen> {
     if (bytes < 1024 * 1024) {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    // F2E-12: también GB (antes todo lo grande se quedaba
+    // en MB de tres cifras).
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
 
   Future<int> _tamanoDir(Directory d) async {
@@ -1645,16 +1650,35 @@ class _AjustesScreenState extends State<AjustesScreen> {
           await _tamanoDir(Directory('${docs.path}/fotos'));
       final total = dbBytes + fotosBytes + colaBytes;
       if (!mounted) return;
+      // F2E-12: el resumen de la fila es una frase
+      // construida para eso («Total: X»), no el `.last`
+      // de un texto ajeno; y el detalle omite los
+      // componentes en cero y explica la cola en llano.
       setState(() {
-        _espacioTexto =
-            'Base de datos: ${_fmtTamano(dbBytes)}\nFotos: ${_fmtTamano(fotosBytes)}\nCola de subida: ${_fmtTamano(colaBytes)}\nTotal: ${_fmtTamano(total)}';
+        _espacioTexto = 'Total: ${_fmtTamano(total)}';
       });
       await showDialog(
         context: context,
         builder: (ctx) => DialogoApp(
           titulo: 'Espacio usado',
           iconoTitulo: Icons.storage_rounded,
-          contenido: Text(_espacioTexto!),
+          contenido: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (dbBytes > 0)
+                Text('Base de datos: ${_fmtTamano(dbBytes)}'),
+              if (fotosBytes > 0)
+                Text('Fotos: ${_fmtTamano(fotosBytes)}'),
+              if (colaBytes > 0)
+                Text('Fotos aún por subir: '
+                    '${_fmtTamano(colaBytes)}'),
+              const SizedBox(height: AppEspacio.sm),
+              Text('Total: ${_fmtTamano(total)}',
+                  style: AppTexto.cuerpo.copyWith(
+                      fontWeight: FontWeight.w700)),
+            ],
+          ),
           acciones: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -2478,9 +2502,11 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   _opcion(
                     icono: Icons.storage_rounded,
                     titulo: 'Espacio usado',
-                    subtitulo: _espacioTexto
-                            ?.split('\n')
-                            .last ??
+                    // F2E-12: subtítulo = el total, con su
+                    // frase propia (antes, el último renglón
+                    // de un texto con saltos: frágil y vacío
+                    // si el texto acababa en salto de línea).
+                    subtitulo: _espacioTexto ??
                         'Toca para ver el detalle',
                     onTap: _verEspacio,
                   ),
