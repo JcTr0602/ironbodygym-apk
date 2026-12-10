@@ -4276,7 +4276,10 @@ class _ColaScreenState extends State<ColaScreen> {
                   ? TextButton(
                       onPressed: () =>
                           _cancelar('${op['op_uuid']}', '${op['tipo']}'),
-                      child: const Text('Cancelar'),
+                      // F2F-18 (110-05): «Cancelar» se pinta igual en
+                      // toda fila: texto en color de error.
+                      child: const Text('Cancelar',
+                          style: TextStyle(color: AppColores.error)),
                     )
                   : TextButton(
                       onPressed: () => _reconocerRechazada(op),
@@ -4617,9 +4620,15 @@ class _ColaScreenState extends State<ColaScreen> {
       cifraHeroe = totalError;
       iconoEstado = Icons.warning_amber_rounded;
       titulo = 'Atención requerida';
-      subtitulo = totalError == 1
-          ? '1 elemento falló y necesita tu revisión'
-          : '$totalError elementos fallaron y necesitan tu revisión';
+      // F2F-18 (110-14): el entrenador no resuelve incidencias:
+      // el héroe no le promete «tu revisión».
+      subtitulo = !_esDueno
+          ? (totalError == 1
+              ? '1 elemento falló: lo revisa el dueño'
+              : '$totalError elementos fallaron: los revisa el dueño')
+          : totalError == 1
+              ? '1 elemento falló y necesita tu revisión'
+              : '$totalError elementos fallaron y necesitan tu revisión';
     } else if (enLimbo > 0) {
       estadoSync = 'limbo';
       colorEstado = AppColores.alerta;
@@ -4724,7 +4733,7 @@ class _ColaScreenState extends State<ColaScreen> {
         appBar: appBarIron(context, 'Sincronización'),
         body: EstadoError(
           titulo: 'No se pudo cargar la cola',
-          detalle: 'La lectura local de la cola falló. Reintenta.',
+          detalle: 'No se pudo leer la cola guardada en este teléfono. Reintenta.',
           onReintentar: _cargar,
         ),
       );
@@ -4791,7 +4800,12 @@ class _ColaScreenState extends State<ColaScreen> {
                                 child: Icon(
                                   iconoEstado,
                                   size: 34,
-                                  color: Colors.white,
+                                  // F2F-18 (110-03): el icono va con el
+                                  // color del estado sobre su fondo
+                                  // *Fondo claro — blanco fijo se perdía
+                                  // a pleno sol sobre errorFondo/
+                                  // avisoFondo.
+                                  color: colorEstado,
                                 ),
                               ),
                               if (cifraHeroe != null) ...[
@@ -4944,35 +4958,6 @@ class _ColaScreenState extends State<ColaScreen> {
               const SizedBox(height: 16),
               _bandaErrorCorrida(),
             ],
-            const SizedBox(height: 16),
-            // 1.32 (O2F2S, Pieza 2): puerta al Centro de
-            // Sincronización (historial de corridas, cobertura
-            // por tabla y avisos de vigilancia, desde el
-            // diario M1). La píldora del Mostrador sigue
-            // abriendo ESTA pantalla; el Centro cuelga de aquí.
-            // 1.38 (DES-BU-04): la puerta al Centro pesa lo
-            // que pesa lo que hay que mirar: con avisos de
-            // la vigilancia o un estado que no es «ok» va
-            // como tarjeta-puerta de la casa; en limpio
-            // (todo al día y sin avisos) se degrada a fila
-            // simple sin tarjeta, y la lista de trabajo
-            // sube. El destino y los textos no cambian.
-            if (estadoSync == 'ok' && _avisosCentro == 0)
-              InkWell(
-                onTap: () => Navigator.of(context)
-                    .push(RutaIron(builder: (_) => const CentroSyncScreen())),
-                borderRadius: BorderRadius.circular(AppRadio.lg),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
-                  child: _filaPuertaCentro(context),
-                ),
-              )
-            else
-              Tarjeta(
-                onTap: () => Navigator.of(context)
-                    .push(RutaIron(builder: (_) => const CentroSyncScreen())),
-                child: _filaPuertaCentro(context),
-              ),
             const SizedBox(height: 16),
             // G08-4: la sección de la lista y el pliegue de
             // auxiliares son UN solo hijo del ListView (una
@@ -5516,6 +5501,29 @@ class _ColaScreenState extends State<ColaScreen> {
                 ),
               ],
             ),
+            // 1.32 (O2F2S, Pieza 2): puerta al Centro de
+            // Sincronización (historial de corridas, cobertura
+            // por tabla y avisos de vigilancia, desde el
+            // diario M1). La píldora del Mostrador sigue
+            // abriendo ESTA pantalla; el Centro cuelga de aquí.
+            // 1.38 (DES-BU-04): la puerta al Centro pesa lo
+            // que pesa lo que hay que mirar: con avisos de
+            // la vigilancia o un estado que no es «ok» va
+            // como tarjeta-puerta de la casa; en limpio
+            // (todo al día y sin avisos) se degrada a fila
+            // simple sin tarjeta, y la lista de trabajo
+            // sube. El destino y los textos no cambian.
+            // F2F-18 (110-16): la puerta al Centro vive en UN solo
+            // contenedor (Tarjeta) haya avisos o no, y va DESPUÉS
+            // de la lista de trabajo (110-01): lo accionable
+            // («Qué falló» y recientes) queda junto al héroe y a
+            // los botones, no tras la navegación.
+            Tarjeta(
+              onTap: () => Navigator.of(context)
+                  .push(RutaIron(builder: (_) => const CentroSyncScreen())),
+              child: _filaPuertaCentro(context),
+            ),
+            const SizedBox(height: 16),
           ],
         ),
       ),
@@ -5548,7 +5556,9 @@ const Map<String, String> kEtiquetasTablaSync = {
   'ventas_suplementos': 'Ventas de suplementos',
   'suplementos': 'Inventario de suplementos',
   'categorias_suplemento': 'Categorías de suplementos',
-  'turnos': 'Cierres de turno',
+  // F2F-18 (110-18): 'turnos' y 'turnos_cierre' no comparten
+  // etiqueta: una son los turnos y otra sus cierres.
+  'turnos': 'Turnos',
   'turnos_cierre': 'Cierres de turno',
   'incidencias': 'Incidencias operativas',
   'liquidaciones_caja': 'Liquidaciones de caja',
@@ -5846,10 +5856,9 @@ class _DetalleSyncScreenState extends State<DetalleSyncScreen> {
   Widget _tarjetaOp(Map<String, dynamic> op) {
     final estado = '${op['estado']}';
     final detalles = _detallesPorOp['${op['op_uuid']}'] ?? [];
-    final uuid = '${op['op_uuid']}';
-    final uuidCorto = uuid.length > 8 ? uuid.substring(0, 8) : uuid;
     final textoDetalles =
-        detalles.isEmpty ? 'op $uuidCorto' : detalles.join(' · ');
+        // F2F-18 (110-18): sin detalles se dice en llano, nunca el UUID.
+        detalles.isEmpty ? 'Operación sin detalle' : detalles.join(' · ');
     return Card(
       margin: const EdgeInsets.only(bottom: AppEspacio.sm),
       child: ListTile(
