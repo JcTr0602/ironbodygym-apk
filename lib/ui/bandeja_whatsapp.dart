@@ -1432,12 +1432,21 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
           child: Row(
             children: [
               // v1.3.8 (1A): check con su propia área táctil (no abre la ficha).
-              InkWell(
+              // F2C-13 (1.48): el check garantiza 48 dp de
+              // área táctil y lleva rótulo accesible.
+              Semantics(
+                button: true,
+                label: atendido
+                    ? 'Quitar marca de atendido'
+                    : 'Marcar como atendido',
+                child: InkWell(
                 borderRadius: BorderRadius.circular(20),
                 onTap: () => _setAtendido(a, !atendido),
-                child: Padding(
-                  padding: const EdgeInsets.all(AppEspacio.sm),
-                  child: Icon(
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Center(
+                    child: Icon(
                     atendido
                         ? Icons.check_circle_rounded
                         : Icons.radio_button_unchecked_rounded,
@@ -1445,7 +1454,9 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                     color: atendido
                         ? AppColores.exito
                         : AppColores.textoSecundario(context),
+                    ),
                   ),
+                ),
                 ),
               ),
               // 1.30 (Oleada D6, UI130-28): la bandeja era
@@ -1477,14 +1488,22 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                         Row(
                           children: [
                             Flexible(
-                              child: Text('${a['nombre']}',
+                              child: Text(
+                                  // F2C-13 (1.48): nunca
+                                  // «null» y el nombre cede
+                                  // con elipsis.
+                                  '${a['nombre'] ?? 'Sin nombre'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                       fontWeight: FontWeight.w600)),
                             ),
                           ],
                         ),
                         const SizedBox(height: 2),
-                        Text('${a['detalle']}',
+                        Text('${a['detalle'] ?? ''}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: AppTexto.metadato.copyWith(color: AppColores.textoSecundario(context))),
                         if (atendido)
                           Text('Atendido',
