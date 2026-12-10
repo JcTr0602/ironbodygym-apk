@@ -695,8 +695,26 @@ class _NominaScreenState extends State<NominaScreen> {
     // Ronda 17 M4-H1: agregar bonos es solo del dueño
     // (la UI ya oculta el botón; esto cubre pantalla abierta
     // con cambio de sesión).
-    if (!AuthService().isOwner) return false;
+    if (!AuthService().isOwner) {
+      if (mounted) {
+        mostrarSnack(context, 'Solo el dueño puede agregar bonos.',
+            significado: SignificadoChip.alerta);
+      }
+      return false;
+    }
     if (_operando) return false;
+    // P-GES-32 (GES-203 A-08): la guarda de solo lectura se
+    // REVALIDA aquí, al ejecutar — eliminar bonos ya la
+    // tenía y agregar no: con la hoja abierta sobre un mes
+    // que se cerró, el bono entraba igual.
+    if (_soloLectura) {
+      if (mounted) {
+        mostrarSnack(context,
+            'Este mes está en solo lectura: no se pueden agregar bonos.',
+            significado: SignificadoChip.alerta);
+      }
+      return false;
+    }
     _operando = true;
     // Panel Zen pieza 1 (MEDIO): la guarda se libera en
     // finally: si agregar o la relectura lanzan (BD/encolado),
@@ -708,8 +726,10 @@ class _NominaScreenState extends State<NominaScreen> {
       final pref = _prefVigente;
       // N-6 (1.22): un mes ya liquidado no admite bonos: el bono
       // descuadraría la foto de liquidación y el Dashboard.
+      // P-GES-32: los objetivos salen de la foto de personas,
+      // no de la lista fija de dos nombres.
       final objetivosBono = entrenador == 'ambos'
-          ? const ['duany', 'gabriel']
+          ? _personasAdelantos.keys.toList()
           : [entrenador];
       if (objetivosBono.any((c) => _nominaLiquidadaMes[c] == true)) {
         mostrarSnack(context,
@@ -717,33 +737,51 @@ class _NominaScreenState extends State<NominaScreen> {
             significado: SignificadoChip.alerta);
         return false;
       }
-      await BonosNominaService.instance.agregar(
-        mes: pref,
-        entrenador: entrenador,
-        monto: monto,
-        nota: nota,
-      );
-      final actualizados =
-          await BonosNominaService.instance.leerBonos(pref);
-      if (!mounted) return false;
-      setState(() {
-        _bonos = actualizados;
-      });
-      if (mounted) {
-        mostrarSnack(context, 'Bono agregado', significado: SignificadoChip.exito);
+      // P-GES-32 (GES-203 A-05/B-06): la ESCRITURA va
+      // separada de la RELECTURA — si el bono se guardó y
+      // falla leer la lista, el aviso ya NO dice «no se
+      // pudo agregar» (eso invitaba a reintentar y el bono
+      // se duplicaba): se dice que quedó agregado y que la
+      // lista no se pudo recargar, y la hoja se cierra.
+      try {
+        await BonosNominaService.instance.agregar(
+          mes: pref,
+          entrenador: entrenador,
+          monto: monto,
+          nota: nota,
+        );
+      } catch (e) {
+        // 1.36 H-B3 (136-801): el fallo del servicio se VE
+        // (antes subía sin snack y la hoja se cerraba como
+        // si el bono hubiera quedado).
+        AppLog.error('nomina', 'agregar_bono_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo agregar el bono: ${mensajeErrorAmable(e)}',
+              significado: SignificadoChip.error);
+        }
+        return false;
+      }
+      try {
+        final actualizados =
+            await BonosNominaService.instance.leerBonos(pref);
+        if (!mounted) return true;
+        setState(() {
+          _bonos = actualizados;
+        });
+        mostrarSnack(context, 'Bono agregado',
+            significado: SignificadoChip.exito);
+      } catch (e) {
+        AppLog.error('nomina', 'agregar_bono_relectura_fallo',
+            d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'Bono agregado. No se pudo recargar la lista: '
+              'baja para actualizar y lo verás.',
+              significado: SignificadoChip.alerta);
+        }
       }
       return true;
-    } catch (e) {
-      // 1.36 H-B3 (136-801): el fallo del servicio se VE
-      // (antes subía sin snack y la hoja se cerraba como
-      // si el bono hubiera quedado).
-      AppLog.error('nomina', 'agregar_bono_fallo', d: '$e');
-      if (mounted) {
-        mostrarSnack(context,
-            'No se pudo agregar el bono: ${mensajeErrorAmable(e)}',
-            significado: SignificadoChip.error);
-      }
-      return false;
     } finally {
       _operando = false;
     }
@@ -763,6 +801,13 @@ class _NominaScreenState extends State<NominaScreen> {
       builder: (_) => HojaAgregarBono(
         alGuardar: _agregarBonoDesdeHoja,
         entrenadorInicial: entrenadorInicial,
+        // P-GES-32 (GES-205 A-09): los destinos salen de la
+        // foto de personas del mes, no de dos nombres
+        // escritos a mano en la hoja.
+        destinos: [
+          for (final e in _personasAdelantos.entries)
+            (valor: e.key, etiqueta: e.value.nombre),
+        ],
       ),
     );
   }
@@ -776,46 +821,93 @@ class _NominaScreenState extends State<NominaScreen> {
     // tampoco se eliminan bonos (el botón ya nace
     // deshabilitado; esto cubre cualquier otra vía).
     if (_soloLectura) return;
+    // P-GES-32 (GES-204 A-14): un id nulo o vacío jamás se
+    // envía como la cadena «null» contra el servicio.
+    if (id.trim().isEmpty || id == 'null') return;
     // N-6 (1.22): tampoco se eliminan bonos de un mes ya
     // liquidado (misma foto que no se debe reescribir).
     final fila = _bonos.where((b) => '${b['id']}' == id).firstOrNull;
-    final entBono = '${fila?['entrenador'] ?? 'ambos'}';
-    final objetivosBono =
-        entBono == 'ambos' ? const ['duany', 'gabriel'] : [entBono];
+    // P-GES-32 (GES-203 A-06): si la fila ya no está en la
+    // lista NO se asume destino «ambos» ni se procede: se
+    // dice y se sale (antes se eliminaba a ciegas contra
+    // un destino inventado).
+    if (fila == null) {
+      mostrarSnack(context,
+          'Ese bono ya no está en la lista: recarga la pantalla.',
+          significado: SignificadoChip.alerta);
+      return;
+    }
+    final entBono = '${fila['entrenador'] ?? 'ambos'}';
+    final objetivosBono = entBono == 'ambos'
+        ? _personasAdelantos.keys.toList()
+        : [entBono];
     if (objetivosBono.any((c) => _nominaLiquidadaMes[c] == true)) {
       mostrarSnack(context,
           'La nómina de este mes ya está liquidada: no se pueden eliminar bonos',
           significado: SignificadoChip.alerta);
       return;
     }
+    // P-GES-32 (GES-203 A-06): eliminar un bono se confirma
+    // NOMBRANDO importe y destino (y la nota si la trae):
+    // dinero no se borra con un toque mudo.
+    final montoFila = (fila['monto'] as num?)?.toDouble() ?? 0;
+    final notaFila = '${fila['nota'] ?? ''}';
+    final confirma = await DialogoApp.confirmar(
+      context,
+      titulo: '¿Eliminar este bono?',
+      mensaje: 'Se elimina el bono de '
+          '${fmtMonto(montoFila)} CUP para '
+          '${_nombreDestino(entBono)}'
+          '${notaFila.isNotEmpty ? ' («$notaFila»)' : ''}. '
+          'El neto de su nómina cambia al momento.',
+      aceptar: 'Sí, eliminar',
+      peligro: true,
+    );
+    if (confirma != true || !mounted) return;
     _operando = true;
     // Panel Zen pieza 1 (MEDIO): guarda liberada en finally.
     try {
       // 1.39 (Argón M5-13a): una fila RECHAZADA no tiene
       // espejo que borrar: se descarta su op muerta en vez
       // de encolar un eliminar contra un uuid inexistente.
-      if (fila?['rechazado'] == true) {
-        await BonosNominaService.instance.descartarRechazado(id);
-      } else {
-        // Fase A 2026-10-25 (A4): encola la eliminación; la
-        // lectura fusionada lo oculta al instante.
-        await BonosNominaService.instance.eliminar(id);
+      // P-GES-32: escritura separada de relectura, como al
+      // agregar — si se eliminó y falla la lista, el aviso
+      // no dice «no se pudo eliminar».
+      try {
+        if (fila['rechazado'] == true) {
+          await BonosNominaService.instance.descartarRechazado(id);
+        } else {
+          // Fase A 2026-10-25 (A4): encola la eliminación; la
+          // lectura fusionada lo oculta al instante.
+          await BonosNominaService.instance.eliminar(id);
+        }
+      } catch (e) {
+        // 1.36 H-B3 (136-801): fallo visible, como al agregar.
+        AppLog.error('nomina', 'eliminar_bono_fallo', d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo eliminar el bono: ${mensajeErrorAmable(e)}',
+              significado: SignificadoChip.error);
+        }
+        return;
       }
-      final pref = _prefVigente;
-      final actualizados =
-          await BonosNominaService.instance.leerBonos(pref);
-      if (!mounted) return;
-      setState(() => _bonos = actualizados);
-      if (mounted) {
-        mostrarSnack(context, 'Bono eliminado', significado: SignificadoChip.exito);
-      }
-    } catch (e) {
-      // 1.36 H-B3 (136-801): fallo visible, como al agregar.
-      AppLog.error('nomina', 'eliminar_bono_fallo', d: '$e');
-      if (mounted) {
-        mostrarSnack(context,
-            'No se pudo eliminar el bono: ${mensajeErrorAmable(e)}',
-            significado: SignificadoChip.error);
+      try {
+        final pref = _prefVigente;
+        final actualizados =
+            await BonosNominaService.instance.leerBonos(pref);
+        if (!mounted) return;
+        setState(() => _bonos = actualizados);
+        mostrarSnack(context, 'Bono eliminado',
+            significado: SignificadoChip.exito);
+      } catch (e) {
+        AppLog.error('nomina', 'eliminar_bono_relectura_fallo',
+            d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'Bono eliminado. No se pudo recargar la lista: '
+              'baja para actualizar.',
+              significado: SignificadoChip.alerta);
+        }
       }
     } finally {
       _operando = false;
@@ -1503,10 +1595,13 @@ class _NominaScreenState extends State<NominaScreen> {
   }
 
   /// Nombre legible del destino del bono.
+  /// P-GES-32 (GES-204 A-11): el nombre sale de la foto de
+  /// personas del mes — antes solo se reconocían dos claves
+  /// escritas a mano y cualquier otra caía en «Ambos»,
+  /// mintiendo el destino.
   String _nombreDestino(String d) {
-    if (d == 'duany') return 'Duany';
-    if (d == 'gabriel') return 'Gabriel';
-    return 'Ambos';
+    if (d == 'ambos') return 'Ambos';
+    return _personasAdelantos[d]?.nombre ?? d;
   }
 
   /// Fila de bono con nota y botón eliminar.
@@ -1528,11 +1623,20 @@ class _NominaScreenState extends State<NominaScreen> {
     // nace deshabilitado y el motivo va en el tooltip (no
     // se descubre al tocar).
     final claveDestino = '${b['entrenador'] ?? 'ambos'}';
+    // P-GES-32: los objetivos de «ambos» son las personas
+    // de la foto, no dos claves escritas a mano.
     final objetivosDestino = claveDestino == 'ambos'
-        ? const ['duany', 'gabriel']
+        ? _personasAdelantos.keys.toList()
         : [claveDestino];
     final destinoLiquidado =
         objetivosDestino.any((c) => _nominaLiquidadaMes[c] == true);
+    // P-GES-32 (GES-204 A-14): sin id válido no hay botón
+    // de eliminar — pulsar enviaría la cadena «null»
+    // contra el servicio.
+    final idBono = b['id'];
+    final idBonoValido = idBono != null &&
+        '$idBono'.trim().isNotEmpty &&
+        '$idBono' != 'null';
     return Padding(padding: const EdgeInsets.only(bottom: AppEspacio.sm), child: Tarjeta(padding: EdgeInsets.zero, child: ListTile(
         leading: Icon(
           monto >= 0 ? Icons.add_circle_rounded : Icons.remove_circle_rounded,
@@ -1556,17 +1660,20 @@ class _NominaScreenState extends State<NominaScreen> {
                     ),
                 ],
               ),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline_rounded, color: AppColores.error),
-          tooltip: destinoLiquidado
-              ? 'Mes liquidado: no se puede eliminar'
-              : _soloLectura
-                  ? 'Mes pasado: solo lectura'
-                  : 'Eliminar bono',
-          onPressed: destinoLiquidado || _soloLectura
-              ? null
-              : () => _eliminarBono('${b['id']}'),
-        ),
+        trailing: idBonoValido
+            ? IconButton(
+                icon: const Icon(Icons.delete_outline_rounded,
+                    color: AppColores.error),
+                tooltip: destinoLiquidado
+                    ? 'Mes liquidado: no se puede eliminar'
+                    : _soloLectura
+                        ? 'Mes pasado: solo lectura'
+                        : 'Eliminar bono',
+                onPressed: destinoLiquidado || _soloLectura
+                    ? null
+                    : () => _eliminarBono('${b['id']}'),
+              )
+            : null,
       )));
   }
 
@@ -2301,7 +2408,9 @@ class _NominaScreenState extends State<NominaScreen> {
         e['origen_corregido_pendiente'] == 1;
     final monto = (e['monto'] as num?)?.toDouble() ?? 0;
     final origen = '${e['origen'] ?? ''}' == 'fondo_dueno'
-        ? 'del bolsillo de Jc'
+        // P-GES-32 (GES-204 A-11): sin nombre propio fijo
+        // en el código — es el bolsillo del dueño.
+        ? 'del bolsillo del dueño'
         : 'de la caja del turno';
     final metodo = '${e['metodo'] ?? 'efectivo'}';
     final nota = '${e['nota'] ?? ''}';
@@ -2366,6 +2475,11 @@ class _NominaScreenState extends State<NominaScreen> {
           ),
           if (esDueno &&
               !liquidada &&
+              // P-GES-32 (GES-204 A-09): en un mes pasado
+              // cerrado (solo lectura) la pantalla ya no
+              // ofrece anular/corregir para que el servicio
+              // lo rechace al final del recorrido.
+              !_soloLectura &&
               !esReverso &&
               !estaAnulado &&
               !anulacionPendiente &&
@@ -2428,6 +2542,7 @@ class _NominaScreenState extends State<NominaScreen> {
           // dónde moverlo.
           if (esDueno &&
               !liquidada &&
+              !_soloLectura &&
               !esReverso &&
               !estaAnulado &&
               !anulacionPendiente &&
@@ -2667,11 +2782,32 @@ class _NominaScreenState extends State<NominaScreen> {
       final libroEnt = _libroMes[ent];
       final nominaAcumuladaEnt = NominaCalc.totalVivo(
         base: _clientesPagados * _tarifa,
-        bono: _bonoPara(ent),
+        // P-GES-32 (GES-204 A-08): para la vista 'mi' el
+        // bono es el de «ambos» contado una vez, como en la
+        // liquidación — _bonoPara('mi') no resolvía la
+        // clave y el aviso de exceso comparaba contra otra
+        // cifra.
+        bono: ent == 'mi' ? _bonoSoloAmbos() : _bonoPara(ent),
         comision: _comisionDosis[ent]?.total ?? 0,
         adelantos: libroEnt?.adelantos ?? 0,
         deudaEntrante: libroEnt?.deudaEntrante ?? 0,
       );
+      // P-GES-32 (GES-205 A-05/B-02): el adelanto se fecha
+      // SOLO dentro del mes cargado — es el mes abierto
+      // que esta pantalla está operando; fechar en un mes
+      // ya liquidado dejaba el apunte contra una foto
+      // cerrada y el servicio lo rechazaba al final.
+      final partesPref = _prefVigente.split('-');
+      final anioPref = int.parse(partesPref[0]);
+      final mesPref = int.parse(partesPref[1]);
+      final primerDiaMes = DateTime(anioPref, mesPref, 1);
+      final ultimoDiaMes = DateTime(anioPref, mesPref + 1, 0);
+      final hoyReg = ahoraHabana();
+      final fechaInicialReg = _esMesActual
+          ? hoyReg
+          : DateTime(anioPref, mesPref, ultimoDiaMes.day);
+      final ultimoDiaReg =
+          _esMesActual ? hoyReg : ultimoDiaMes;
       final datos = await showDialog<
           ({
             int monto,
@@ -2687,6 +2823,9 @@ class _NominaScreenState extends State<NominaScreen> {
           gavetaInicial: ent,
           gavetas: gavetas,
           nominaAcumulada: nominaAcumuladaEnt,
+          fechaInicial: fechaInicialReg,
+          primerDia: primerDiaMes,
+          ultimoDia: ultimoDiaReg,
         ),
       );
       if (datos == null) return;
@@ -2704,7 +2843,16 @@ class _NominaScreenState extends State<NominaScreen> {
           nota: datos.nota,
           metodo: datos.metodo,
           origen: datos.origen,
-          descuentaA: gavetaPersona?.telegramId,
+          // P-GES-32 (GES-205 A-06/B-04): la gaveta SOLO
+          // existe con caja del turno + efectivo; con
+          // transferencia o fondo del dueño viaja null por
+          // construcción (antes la gaveta oculta viajaba
+          // igual en el resultado y el registro la pasaba
+          // también con fondo_dueno: GES-204 A-10).
+          descuentaA: datos.origen == 'caja_turno' &&
+                  datos.metodo == 'efectivo'
+              ? gavetaPersona?.telegramId
+              : null,
         );
       } catch (err) {
         if (mounted) {
@@ -2870,11 +3018,23 @@ class _DialogoRegistrarAdelanto extends StatefulWidget {
   /// aviso en vivo de exceso.
   final double nominaAcumulada;
 
+  /// P-GES-32 (GES-205 A-05/B-02): la fecha nace dentro
+  /// del mes abierto que la pantalla opera y el selector
+  /// no sale de [primerDia]..[ultimoDia] — antes el rango
+  /// era un año deslizante y se podía fechar el adelanto
+  /// en un mes ya liquidado.
+  final DateTime fechaInicial;
+  final DateTime primerDia;
+  final DateTime ultimoDia;
+
   const _DialogoRegistrarAdelanto({
     required this.nombreEntrenador,
     required this.gavetaInicial,
     required this.gavetas,
     required this.nominaAcumulada,
+    required this.fechaInicial,
+    required this.primerDia,
+    required this.ultimoDia,
   });
 
   @override
@@ -2886,11 +3046,15 @@ class _DialogoRegistrarAdelantoState
     extends State<_DialogoRegistrarAdelanto> {
   final _montoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
-  late DateTime _fecha = ahoraHabana();
+  late DateTime _fecha = widget.fechaInicial;
   String _metodo = 'efectivo';
   String _origen = 'caja_turno';
   late String _gaveta = widget.gavetaInicial;
   String? _errorMonto;
+  // P-GES-32 (GES-205 B-03): con exceso sobre la nómina
+  // acumulada, la nota es obligatoria (el exceso pasa
+  // como deuda y queda explicado).
+  String? _errorNota;
 
   @override
   void dispose() {
@@ -2905,13 +3069,17 @@ class _DialogoRegistrarAdelantoState
     // calcula en CADA repintado (el pad y el selector
     // de fecha hacen setState al cambiar): es el
     // «calcula en vivo» del plano.
-    final hoyAviso = ahoraHabana();
+    // P-GES-32: la fecha ya no puede salir del mes de las
+    // cifras (el selector está acotado a ese mes), así que
+    // el aviso de exceso compara siempre contra el mes
+    // correcto — antes se apagaba al mirar un mes pasado
+    // abierto porque la comparación era contra el mes del
+    // reloj.
     final avisoExceso = avisoAdelantoQueExcedeNomina(
       nombreEntrenador: widget.nombreEntrenador,
       monto: int.tryParse(_montoCtrl.text.trim()) ?? 0,
       nominaAcumulada: widget.nominaAcumulada,
-      enMesActual: _fecha.year == hoyAviso.year &&
-          _fecha.month == hoyAviso.month,
+      enMesActual: true,
     );
     return DialogoApp(
       titulo: 'Adelanto a ${widget.nombreEntrenador}',
@@ -2920,6 +3088,16 @@ class _DialogoRegistrarAdelantoState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // P-GES-32 (GES-205 B-02): el resumen del mes
+            // elegido va DELANTE: cuánto lleva acumulado
+            // este entrenador antes de teclear el adelanto.
+            Text(
+              'Nómina acumulada del mes: '
+              '${fmtMonto(widget.nominaAcumulada)} CUP '
+              '(base + bono + comisión − adelantos − deuda).',
+              style: AppTexto.secundario,
+            ),
+            const SizedBox(height: 12),
             // 1.32 (O2F2, Pieza 4): el adelanto se teclea con
             // el pad en modo ENTERO («pesos enteros» de
             // siempre); la validación de Registrar queda
@@ -2969,11 +3147,14 @@ class _DialogoRegistrarAdelantoState
                 const Text('Fecha: '),
                 TextButton(
                   onPressed: () async {
+                    // P-GES-32: el selector vive dentro del
+                    // mes abierto (primerDia..ultimoDia de
+                    // la pantalla), no un año deslizante.
                     final f = await showDatePicker(
                       context: context,
                       initialDate: _fecha,
-                      firstDate: DateTime(_fecha.year - 1, 1, 1),
-                      lastDate: ahoraHabana(),
+                      firstDate: widget.primerDia,
+                      lastDate: widget.ultimoDia,
                     );
                     if (f != null) {
                       setState(() => _fecha = f);
@@ -3046,8 +3227,16 @@ class _DialogoRegistrarAdelantoState
             TextField(
               controller: _notaCtrl,
               maxLength: 80,
-              decoration: const InputDecoration(
-                  labelText: 'Nota (opcional)'),
+              decoration: InputDecoration(
+                  labelText: avisoExceso != null
+                      ? 'Nota (obligatoria con exceso)'
+                      : 'Nota (opcional)',
+                  errorText: _errorNota),
+              onChanged: (_) {
+                if (_errorNota != null) {
+                  setState(() => _errorNota = null);
+                }
+              },
             ),
           ],
         ),
@@ -3062,6 +3251,18 @@ class _DialogoRegistrarAdelantoState
             if (monto == null || monto <= 0) {
               setState(() => _errorMonto =
                   'Monto inválido: entero mayor que 0');
+              return;
+            }
+            // P-GES-32 (GES-205 B-03): el exceso sobre la
+            // nómina acumulada se confirma de forma
+            // expresa: sin nota que lo explique no se
+            // registra (el excedente pasa como deuda al
+            // mes siguiente y queda el porqué).
+            if (avisoExceso != null &&
+                _notaCtrl.text.trim().isEmpty) {
+              setState(() => _errorNota =
+                  'Este adelanto supera la nómina acumulada: '
+                  'escribe una nota que explique el exceso.');
               return;
             }
             Navigator.of(context).pop((
@@ -3101,11 +3302,21 @@ class HojaAgregarBono extends StatefulWidget {
   }) alGuardar;
 
   /// 1.41 (G41): destino preseleccionado al abrir la
-  /// hoja ('duany'/'gabriel'/'ambos'); sin él, «Ambos».
+  /// hoja; sin él, «Ambos».
   final String? entrenadorInicial;
 
+  /// P-GES-32 (GES-205 A-09/B-05): los destinos salen de
+  /// la foto de personas del mes (la pantalla los pasa);
+  /// sin lista, la hoja cae a los dos entrenadores de
+  /// siempre. El inicial se valida contra las opciones:
+  /// uno que no está entre ellas no se preselecciona.
+  final List<({String valor, String etiqueta})>? destinos;
+
   const HojaAgregarBono(
-      {super.key, required this.alGuardar, this.entrenadorInicial});
+      {super.key,
+      required this.alGuardar,
+      this.entrenadorInicial,
+      this.destinos});
 
   @override
   State<HojaAgregarBono> createState() => _HojaAgregarBonoState();
@@ -3114,12 +3325,41 @@ class HojaAgregarBono extends StatefulWidget {
 class _HojaAgregarBonoState extends State<HojaAgregarBono> {
   final _montoCtrl = TextEditingController();
   final _notaCtrl = TextEditingController();
-  late String _entrenador =
-      widget.entrenadorInicial ?? 'ambos'; // 'duany', 'gabriel', 'ambos'
+  late final List<({String valor, String etiqueta})> _destinos =
+      widget.destinos ??
+          const [
+            (valor: 'duany', etiqueta: 'Duany'),
+            (valor: 'gabriel', etiqueta: 'Gabriel'),
+          ];
+  late String _entrenador = _destinoValido(widget.entrenadorInicial);
   bool _guardando = false;
+
+  String _destinoValido(String? v) =>
+      (v != null && _destinos.any((d) => d.valor == v)) ? v : 'ambos';
+
+  /// P-GES-32 (GES-205 A-08): un monto negativo no es un
+  /// bono: es un descuento, y la hoja lo titula como tal.
+  bool get _esDescuento =>
+      (NominaCalc.montoTolerante(
+              _montoCtrl.text.trim().replaceAll(',', '.')) ??
+          0) <
+      0;
+
+  @override
+  void initState() {
+    super.initState();
+    // El título y el pie reaccionan al signo mientras se
+    // teclea (bono ↔ descuento).
+    _montoCtrl.addListener(_alTeclearMonto);
+  }
+
+  void _alTeclearMonto() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    _montoCtrl.removeListener(_alTeclearMonto);
     _montoCtrl.dispose();
     _notaCtrl.dispose();
     super.dispose();
@@ -3131,9 +3371,16 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
     // Autoauditoría 1.22 #1: montoTolerante (N-2) en vez
     // del tryParse crudo, la misma regla del formulario
     // en línea que esta hoja sustituye.
-    final monto = NominaCalc.montoTolerante(texto) ?? 0;
+    // P-GES-32 (GES-205 A-07): lo vacío/ilegible y el cero
+    // ya no van por el mismo camino: cada uno dice lo suyo.
+    final monto = NominaCalc.montoTolerante(texto);
+    if (monto == null) {
+      mostrarSnack(context, 'Escribe el monto del bono',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     if (monto == 0) {
-      mostrarSnack(context, 'Ingresa un monto válido',
+      mostrarSnack(context, 'El monto no puede ser cero',
           significado: SignificadoChip.alerta);
       return;
     }
@@ -3141,12 +3388,30 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
     // del primer await (Pasada 2 de Argón, 1.20: con la
     // captura tras el await, un doble toque duplicaba).
     final nota = _notaCtrl.text.trim();
+    // P-GES-32 (GES-205 B-06): un descuento sin motivo no
+    // se guarda: la nota es obligatoria en negativo.
+    if (monto < 0 && nota.isEmpty) {
+      mostrarSnack(context,
+          'Un descuento necesita una nota que explique el motivo',
+          significado: SignificadoChip.alerta);
+      return;
+    }
     final entrenador = _entrenador;
     setState(() => _guardando = true);
     try {
       final ok = await widget.alGuardar(
           entrenador: entrenador, monto: monto, nota: nota);
       if (ok && mounted) Navigator.of(context).pop();
+    } catch (e) {
+      // P-GES-32 (GES-205 A-04): el guardado que LANZA ya
+      // no deja la hoja abierta en silencio: se dice que
+      // no se guardó y por qué.
+      AppLog.error('nomina', 'hoja_bono_guardar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo guardar: ${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
+      }
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
@@ -3154,21 +3419,25 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
 
   @override
   Widget build(BuildContext context) {
+    final esDescuento = _esDescuento;
     return HojaAccion(
-      titulo: 'Agregar bono',
-      icono: Icons.star_rounded,
+      titulo: esDescuento ? 'Registrar descuento' : 'Agregar bono',
+      icono: esDescuento
+          ? Icons.remove_circle_outline_rounded
+          : Icons.star_rounded,
       cuerpo: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Selector de entrenador (el mismo del
-          // formulario en línea).
+          // formulario en línea), con los destinos de la
+          // foto de personas que pasa la pantalla.
           SelectorIronForm<String>(
             valorInicial: _entrenador,
             etiqueta: 'Para',
-            opciones: const [
-              OpcionSelector('ambos', 'Ambos'),
-              OpcionSelector('duany', 'Duany'),
-              OpcionSelector('gabriel', 'Gabriel'),
+            opciones: [
+              const OpcionSelector('ambos', 'Ambos'),
+              for (final d in _destinos)
+                OpcionSelector(d.valor, d.etiqueta),
             ],
             alCambiar: (v) =>
                 setState(() => _entrenador = v ?? 'ambos'),
@@ -3184,7 +3453,9 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
           const SizedBox(height: 8),
           CampoTexto(
             controller: _notaCtrl,
-            hint: 'Nota: por qué se otorga...',
+            hint: esDescuento
+                ? 'Nota: por qué se descuenta (obligatoria)...'
+                : 'Nota: por qué se otorga...',
             icono: Icons.note_rounded,
             maxLineas: 2,
           ),
@@ -3203,7 +3474,7 @@ class _HojaAgregarBonoState extends State<HojaAgregarBono> {
           const SizedBox(width: AppEspacio.md),
           Expanded(
             child: BotonPrimario(
-              texto: 'Guardar bono',
+              texto: esDescuento ? 'Guardar descuento' : 'Guardar bono',
               icono: Icons.add_rounded,
               cargando: _guardando,
               onPressed: _guardando ? null : _guardar,
