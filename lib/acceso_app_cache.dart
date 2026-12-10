@@ -366,6 +366,9 @@ class AccesoAppCache {
   /// frío). Nunca lanza: sin meta o con meta sucia, el caché
   /// queda como estaba.
   Future<void> _restaurarPersistido() async {
+    // F1D-22: generacion al inicio; si limpiar()/mutacion gano
+    // durante la lectura, la foto restaurada se descarta.
+    final genInicioF1D = _genDatos;
     // Corrección A3-X1: si un limpiar() está borrando la
     // foto persistida, se espera a que el borrado aterrice
     // antes de leer: sin esto, una restauración de la
@@ -392,6 +395,7 @@ class AccesoAppCache {
           if (a != null) mapa[a.clienteId] = a;
         } catch (_) {}
       }
+      if (genInicioF1D != _genDatos) return;
       _porCliente = mapa;
       final v = j['verificado_en'];
       _verificadoEn = v is String ? DateTime.tryParse(v) : null;
