@@ -3750,6 +3750,9 @@ class ContadorBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-13): el contador en cero (o negativo) NO
+    // se pinta — un «0» flotante es ruido, no dato.
+    if (numero <= 0) return const SizedBox.shrink();
     final texto = numero > 99 ? '99+' : '$numero';
     return Container(
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -3792,6 +3795,8 @@ class ContadorUrgente extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-13): sin urgencias, sin insignia.
+    if (numero <= 0) return const SizedBox.shrink();
     final texto = numero > 99 ? '99+' : '$numero';
     return Container(
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -4009,6 +4014,16 @@ class AvatarCliente extends StatelessWidget {
     );
     // FOTO-IMPL-4: microindicador de confirmación pendiente
     // (sin texto; rojo solo en error).
+    // 1.48 (F2S-13): el microindicador se distingue por
+    // FORMA y se anuncia — error = cuadrado rojo; en
+    // curso = círculo ámbar; un estado DESCONOCIDO = gris
+    // neutro, jamás ámbar por defecto (el ámbar afirma
+    // «en curso» y un estado que no conocemos no afirma
+    // nada).
+    final esErrorFoto = estadoFoto == 'error';
+    final enCursoFoto = estadoFoto == 'en_cola' ||
+        estadoFoto == 'subiendo' ||
+        estadoFoto == 'confirmando';
     final Widget avatar = estadoFoto == null
         ? conBorde
         : Stack(
@@ -4018,16 +4033,30 @@ class AvatarCliente extends StatelessWidget {
               Positioned(
                 right: 0,
                 bottom: 0,
-                child: Container(
-                  width: d * 0.28,
-                  height: d * 0.28,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: estadoFoto == 'error'
-                        ? AppColores.error
-                        : AppColores.alerta,
-                    border: Border.all(
-                        color: AppColores.fondo(context), width: 1.5),
+                child: Semantics(
+                  label: esErrorFoto
+                      ? 'La foto no se pudo subir'
+                      : enCursoFoto
+                          ? 'Foto subiendo'
+                          : 'Estado de la foto sin confirmar',
+                  child: Container(
+                    width: d * 0.28,
+                    height: d * 0.28,
+                    decoration: BoxDecoration(
+                      shape: esErrorFoto
+                          ? BoxShape.rectangle
+                          : BoxShape.circle,
+                      borderRadius: esErrorFoto
+                          ? BorderRadius.circular(2)
+                          : null,
+                      color: esErrorFoto
+                          ? AppColores.error
+                          : enCursoFoto
+                              ? AppColores.alerta
+                              : AppColores.textoSecundario(context),
+                      border: Border.all(
+                          color: AppColores.fondo(context), width: 1.5),
+                    ),
                   ),
                 ),
               ),
