@@ -671,7 +671,11 @@ class _PagoScreenState extends State<PagoScreen> {
         titulo: 'Deshacer último pago',
         iconoTitulo: Icons.undo_rounded,
         contenido: Text(
-            '¿Anular el cobro de ${u.nombre} por '
+            // 1.48 (F2A-16): un solo nombre para la
+            // operación — «deshacer» aquí y en el botón; la
+            // ANULACIÓN de un pago ya sincronizado es otra
+            // operación y conserva su nombre (030).
+            '¿Deshacer el cobro de ${u.nombre} por '
             '${fmtMonto(u.monto)} CUP (${u.hora})?'),
         acciones: [
           TextButton(
@@ -780,7 +784,6 @@ class _PagoScreenState extends State<PagoScreen> {
   }
 
   Widget _resumenDia() {
-    final ultimo = _ultimoMio;
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -862,39 +865,6 @@ class _PagoScreenState extends State<PagoScreen> {
                 ),
               ],
             ),
-            if (ultimo != null) ...[
-              const SizedBox(height: AppEspacio.sm),
-              // 1.36 H-C2 (136-606): si no se puede deshacer,
-              // el botón nace apagado y el motivo se lee
-              // debajo, sin tener que tocar para descubrirlo.
-              Builder(builder: (_) {
-                final motivo = _motivoNoDeshacer(ultimo);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.undo_rounded, size: 18),
-                      label: Text(_deshaciendo
-                          ? 'Deshaciendo…'
-                          : 'Deshacer último (${fmtMonto(ultimo.monto)} CUP)'),
-                      onPressed: motivo == null && !_deshaciendo
-                          ? _deshacerUltimo
-                          : null,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColores.error,
-                      ),
-                    ),
-                    if (motivo != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(motivo,
-                            style: AppTexto.metadato.copyWith(
-                                color: AppColores.alertaTexto(context))),
-                      ),
-                  ],
-                );
-              }),
-            ],
           ],
         ),
       ),
@@ -923,6 +893,7 @@ class _PagoScreenState extends State<PagoScreen> {
       );
     }
     final items = _cobros.take(10).toList();
+    final ultimo = _ultimoMio;
     final cs = Theme.of(context).colorScheme;
     // 1.36 H-B2 (136-608): sin cobros, el vacío se ve SIN
     // desplegar la tarjeta.
@@ -944,7 +915,10 @@ class _PagoScreenState extends State<PagoScreen> {
           AppEspacio.md, AppEspacio.sm, AppEspacio.md, 0),
       child: Tarjeta(
         padding: EdgeInsets.zero,
-        child: ExpansionTile(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExpansionTile(
           leading: Icon(Icons.schedule_rounded,
               color: AppColores.textoSecundario(context)),
           // 1.25 T117 (F1-85): si hay más cobros que los que
@@ -995,7 +969,12 @@ class _PagoScreenState extends State<PagoScreen> {
                                 ? FontWeight.bold
                                 : FontWeight.normal)),
                     subtitle: Text(
-                        '${c.hora}'
+                        // 1.48 (F2A-16, ALTA): el método se
+                        // dice con icono + PALABRA también en
+                        // la fila — nunca solo con icono y
+                        // color, y en error la palabra sigue
+                        // ahí (030).
+                        '${c.hora} · ${c.metodo == 'efectivo' ? 'Efectivo' : 'Transferencia'}'
                         '${enError ? ' · error al subir: se reintenta al sincronizar' : ''}'
                         '${c.esLocal && !enError && c.estadoOp != 'enviada' ? ' · por subir' : ''}'
                         '${c.esLocal && c.estadoOp == 'enviada' ? ' · subiendo' : ''}',
@@ -1009,6 +988,50 @@ class _PagoScreenState extends State<PagoScreen> {
                             color: AppColores.naranja)),
                   );
                 }).toList(),
+        ),
+            // 1.48 (F2A-16): «Deshacer último» vive JUNTO
+            // a su fila, en la tarjeta de Últimos cobros —
+            // no como botón a todo ancho en el resumen del
+            // día (030).
+            if (ultimo != null) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppEspacio.md, 0, AppEspacio.md, AppEspacio.md),
+                child:
+              // 1.36 H-C2 (136-606): si no se puede deshacer,
+              // el botón nace apagado y el motivo se lee
+              // debajo, sin tener que tocar para descubrirlo.
+              Builder(builder: (_) {
+                final motivo = _motivoNoDeshacer(ultimo);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.undo_rounded, size: 18),
+                      label: Text(_deshaciendo
+                          ? 'Deshaciendo…'
+                          : 'Deshacer último (${fmtMonto(ultimo.monto)} CUP)'),
+                      onPressed: motivo == null && !_deshaciendo
+                          ? _deshacerUltimo
+                          : null,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColores.error,
+                      ),
+                    ),
+                    if (motivo != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(motivo,
+                            style: AppTexto.metadato.copyWith(
+                                color: AppColores.alertaTexto(context))),
+                      ),
+                  ],
+                );
+              }),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -1028,8 +1051,6 @@ class _PagoScreenState extends State<PagoScreen> {
           // cobros ya lo dice, una sola vez (Regla 4: los
           // reportes en cero no aparecen) —; el resumen nace
           // con el primer cobro.
-          if (_cobros.isNotEmpty) _resumenDia(),
-          _ultimosCobros(),
           Padding(
             padding: const EdgeInsets.all(AppEspacio.md),
             child: Row(
@@ -1076,6 +1097,11 @@ class _PagoScreenState extends State<PagoScreen> {
               ],
             ),
           ),
+          // 1.48 (F2A-16, ALTA): la tarea de cobrar (buscador
+          // + lista) ABRE la pantalla; los reportes del día
+          // van DEBAJO de la tarea, no sepultándola (030-01).
+          if (_cobros.isNotEmpty) _resumenDia(),
+          _ultimosCobros(),
           const SizedBox(height: 8),
           Expanded(
             child: _res.isEmpty
