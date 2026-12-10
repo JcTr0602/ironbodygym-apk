@@ -88,7 +88,12 @@ String objetivoTxtCandado({
 }) {
   return switch (alcance) {
     'global' => 'todas las cuentas',
-    'rol' => 'el rol $rol',
+    'rol' => switch (rol) {
+        'entrenador' => 'los entrenadores',
+        'cliente' => 'los clientes',
+        'invitado' => 'los invitados',
+        _ => 'el rol $rol',
+      },
     'app' => switch (appEfectiva) {
         'gestion' => 'la app Gestión',
         'clientes' => 'la app Clientes',
@@ -500,7 +505,18 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
               ? _idManualCtrl.text.trim()
               : _personaElegida?.id);
       if (objetivo == null || objetivo.isEmpty) {
-        mostrarSnack(context, 'Elige la persona del candado.',
+        // F2E-30: la validación nombra el control que
+        // falta, no solo «la persona».
+        mostrarSnack(
+            context,
+            _personaTipo == 'entrenador'
+                ? 'Falta elegir el entrenador en el selector '
+                    '«Entrenador».'
+                : _idManual
+                    ? 'Falta escribir el id en el campo '
+                        '«Id del cliente o invitado».'
+                    : 'Falta elegir la persona en el campo '
+                        '«Cliente o invitado» (toca para buscar).',
             significado: SignificadoChip.alerta);
         return;
       }
@@ -585,7 +601,11 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       context,
       titulo: 'Aplicar candado',
       mensaje: 'Objetivo: $objetivoTxt.\n'
-          'App: $appEfectiva.\n'
+          'App: ${switch (appEfectiva) {
+            'gestion' => 'Gestión',
+            'clientes' => 'Clientes',
+            _ => 'ambas apps',
+          }}.\n'
           '$caducidadTxt\n'
           '${mensajePrevio.isNotEmpty ? 'Mensaje: «$mensajePrevio».\n' : 'Sin mensaje para el usuario.\n'}'
           '\nSe pausará el acceso según ese resumen. '
@@ -809,8 +829,6 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                               crossAxisAlignment:
                                   CrossAxisAlignment.start,
                               children: [
-                                const Text('Nuevo candado',
-                                    style: AppTexto.subtitulo),
                                 Text(
                                   'Elige el alcance: a quién se le '
                                   'pausa el acceso.',
@@ -846,12 +864,13 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
                           key: ValueKey(
                               'app-candado-${appForzada ?? 'libre'}'),
                           valorInicial: appForzada ?? _app,
-                          etiqueta: 'App',
+                          etiqueta: appForzada == null
+                              ? 'App'
+                              : 'App (fijada)',
                           textoAyuda: appForzada == null
                               ? null
-                              : 'Fijada por el tipo de objetivo: '
-                                  'el servidor no acepta otra app '
-                                  'para este candado.',
+                              : 'Fijada por el tipo de objetivo '
+                                  'elegido arriba.',
                           opciones: const [
                             OpcionSelector('ambas', 'Ambas apps'),
                             OpcionSelector('gestion', 'Solo Gestión'),
@@ -1273,6 +1292,8 @@ class _BuscadorPersonaCandadoState
               controller: _filtro,
               autofocus: true,
               decoration: const InputDecoration(
+                // F2E-30: etiqueta visible, no solo hint.
+                labelText: 'Buscar persona',
                 hintText: 'Nombre, teléfono o id',
                 prefixIcon: Icon(Icons.search_rounded),
                 border: OutlineInputBorder(),
