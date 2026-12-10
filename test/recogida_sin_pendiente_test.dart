@@ -474,6 +474,27 @@ void main() {
     });
   });
 
+  // FIX-TIMERS (1.48): los 4 tests de este grupo C cerraban
+  // con «A Timer is still pending» de sqflite. Causa probada
+  // (pila del fallo, corrida aislada 2026-12-10): NO es un
+  // defecto del código — P-GES-25 hizo que
+  // SeccionCobrosScreen lance en initState la carga REAL
+  // cargarCajaDia() → LocalDb.pagosAnuladosEnCola()
+  // (localdb.dart:6383 ← caja_dia.dart:450 ←
+  // admin_secciones.dart:196); esa query es una lectura
+  // simple, esperada y finita, y en producción (zona real)
+  // termina en milisegundos y sqflite cancela su temporizador
+  // interno de candado (txnSynchronized, 10 s). En la zona
+  // FakeAsync de testWidgets, sin ventanas runAsync el
+  // trabajo ffi no avanza y el temporizador del candado
+  // queda pendiente al cerrar el test. Es un artefacto de
+  // test: este grupo montaba la pantalla solo con falsas
+  // síncronas y pumpAndSettle, sin drenar la carga real que
+  // la pantalla trae desde 1.48. Corrección: drenar con
+  // _pumpReal (la ventana runAsync de la casa, ya usada por
+  // los grupos B/D/E de este mismo archivo) tras montar y
+  // tras cada toque que relanza la carga — sin tocar ni una
+  // aserción.
   group('C · Caja de hoy sin pendientes', () {
     Widget pantalla(
         {required List<Map<String, dynamic>> pend,
@@ -507,11 +528,17 @@ void main() {
       var llamados = 0;
       await tester.pumpWidget(pantalla(
           pend: const [], alRegistrarGeneral: () => llamados++));
+      // FIX-TIMERS: drenar la carga real de la pantalla
+      // (cargarCajaDia de initState) antes de asertar.
+      await _pumpReal(tester);
       await tester.pumpAndSettle();
       expect(find.text('Nada pendiente. Todo cuadrado.'),
           findsOneWidget);
       expect(find.text('Registrar recogida…'), findsOneWidget);
       await tester.tap(find.text('Registrar recogida…'));
+      // El toque relanza la carga (refresco de la puerta
+      // general): drenarla también antes de cerrar.
+      await _pumpReal(tester);
       await tester.pumpAndSettle();
       expect(llamados, 1);
     });
@@ -535,6 +562,7 @@ void main() {
         ],
         alRegistrarGeneral: () {},
       ));
+      await _pumpReal(tester); // FIX-TIMERS: drenar cargarCajaDia
       await tester.pumpAndSettle();
       expect(find.text('Recogida 500 CUP'), findsOneWidget,
           reason: 'la fila trae su propia recogida');
@@ -557,6 +585,7 @@ void main() {
           (telegramId: 222, nombre: 'Gabriel', monto: 5000.0),
         ],
       ));
+      await _pumpReal(tester); // FIX-TIMERS: drenar cargarCajaDia
       await tester.pumpAndSettle();
       expect(find.text('Nada pendiente. Todo cuadrado.'),
           findsOneWidget);
@@ -582,6 +611,7 @@ void main() {
           await compuerta.future;
         },
       ));
+      await _pumpReal(tester); // FIX-TIMERS: drenar cargarCajaDia
       await tester.pumpAndSettle();
       await tester.tap(find.text('Registrar recogida…'));
       await tester.pump();
@@ -592,6 +622,9 @@ void main() {
           reason: 'la guarda _operandoCobros de la pantalla '
               'también cubre la puerta general');
       compuerta.complete();
+      // FIX-TIMERS: al completar, la pantalla relanza la
+      // carga real; drenarla antes de cerrar el test.
+      await _pumpReal(tester);
       await tester.pumpAndSettle();
       expect(llamados, 1);
     });
