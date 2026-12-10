@@ -1951,12 +1951,51 @@ class _ActividadScreenState extends State<ActividadScreen>
     if (a['_en_cola'] == true) {
       cup = (a['_monto_cup'] as num?)?.toDouble() ?? 0;
       usd = (a['_monto_usd'] as num?)?.toDouble() ?? 0;
-    } else if (_esCobroServidor(accion)) {
+    } else {
+      // F2F-02 (102-04): el detalle recompone el importe para
+      // TODO tipo (anulación, gasto, entrega, ajuste también
+      // mueven dinero): antes solo los cobros lo enseñaban y
+      // lineaDetalleActividad borraba el resto.
       final m = _montosDe(a);
       cup = m.$1;
       usd = m.$2;
     }
     final montoTxt = montoTxtActividad(cup, usd);
+    // F2F-02 (103-12): «Enviar tarjeta» solo se OFRECE si su
+    // manejador puede cumplir: se precarga aquí el pagado_hasta
+    // que la tarjeta exige (antes el botón salía sin él y el
+    // manejador rechazaba después de tocar).
+    var tarjetaViable = false;
+    if (cliId != null && _esCobroServidor(accion) && montoTxt.isNotEmpty) {
+      try {
+        final cliPrev = await clientePorId(cliId);
+        final pagosPrev = [
+          for (final p in await LocalDb.instance.allMirror('pagos'))
+            if ((p['cliente_id'] as num?)?.toInt() == cliId) p,
+        ];
+        final hastaPrev = pagadoHastaDeAquelCobro(
+          pagosCliente: pagosPrev,
+          fechaCobroIso: '${a['ts'] ?? ''}',
+          pagadoHastaActual: '${cliPrev?['pagado_hasta'] ?? ''}',
+        );
+        tarjetaViable = erroresDatosTarjetaRecibo(
+          cliente: titulo,
+          metodo: _metodoDe(aRes),
+          total: cup > 0 ? cup : usd,
+          fechaIso: '${a['ts'] ?? ''}',
+          pagadoHastaIso: hastaPrev ?? '',
+        ).isEmpty;
+      } catch (_) {
+        tarjetaViable = false;
+      }
+    }
+    // F2F-02 (103-11): un fiado NO se pinta como cobrado
+    // (verde éxito) en su propio detalle: la fila ya lo pinta
+    // secundario a propósito; el detalle lo nombra fiado.
+    final esFiadoDet = esFiadoActividad(a);
+    final montoTxtDet = (montoTxt.isNotEmpty && esFiadoDet)
+        ? '$montoTxt · fiado (sin cobrar)'
+        : montoTxt;
     final telefono = cliId != null ? (_telefonos[cliId] ?? '') : '';
     final waNum = normalizarTelefonoWaMe(telefono);
     final fechaLarga = _fechaHoraLarga('${a['ts'] ?? ''}');
@@ -2016,9 +2055,11 @@ class _ActividadScreenState extends State<ActividadScreen>
                     ..._filasVentaSuplemento(a, nombreCli),
                   if (montoTxt.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    Text(montoTxt,
-                        style:
-                            AppTexto.metrica.copyWith(color: AppColores.exito)),
+                    Text(montoTxtDet,
+                        style: AppTexto.metrica.copyWith(
+                            color: esFiadoDet
+                                ? AppColores.textoSecundario(context)
+                                : AppColores.exito)),
                   ],
                   const SizedBox(height: 8),
                   if (fechaLarga.isNotEmpty)
@@ -2058,9 +2099,14 @@ class _ActividadScreenState extends State<ActividadScreen>
                                     BorderRadius.circular(AppRadio.md),
                               ),
                             ),
-                            onPressed: () {
-                              Navigator.of(ctx).pop();
-                              _compartirRecibo(aRes, titulo, montoTxt, waNum);
+                            onPressed: () async {
+                              // F2F-02 (103-13): la operación
+                              // resuelve ANTES de cerrar la hoja:
+                              // sus avisos conservan el contexto
+                              // de esta pantalla.
+                              await _compartirRecibo(
+                                  aRes, titulo, montoTxt, waNum);
+                              if (ctx.mounted) Navigator.of(ctx).pop();
                             },
                           ),
                         ),
@@ -2074,19 +2120,19 @@ class _ActividadScreenState extends State<ActividadScreen>
                   if (!esProtegido &&
                       tieneCliente &&
                       !pendiente &&
-                      _esCobroServidor(accion) &&
-                      _metodoDe(aRes).isNotEmpty &&
-                      montoTxt.isNotEmpty) ...[
+                      tarjetaViable) ...[
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.image_rounded, size: 18),
                         label: const Text('Enviar tarjeta'),
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          _compartirTarjetaRecibo(
+                        onPressed: () async {
+                          // F2F-02 (103-13): resolver antes de
+                          // cerrar, como el recibo de texto.
+                          await _compartirTarjetaRecibo(
                               aRes, titulo, montoTxt, cup, usd);
+                          if (ctx.mounted) Navigator.of(ctx).pop();
                         },
                       ),
                     ),
