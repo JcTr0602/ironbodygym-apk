@@ -172,6 +172,17 @@ class _BandaActualizacionGestionState
                   color: AppColores.texto(context)),
             ),
           ),
+          // F2E-03: la versión MÍNIMA se distingue de la
+          // opcional en la propia banda, no solo por el
+          // color del icono.
+          if (v.esMinima && !descargable)
+            Padding(
+              padding: const EdgeInsets.only(right: AppEspacio.xs),
+              child: Text('Obligatoria',
+                  style: AppTexto.metadato.copyWith(
+                      color: AppColores.errorTexto(context),
+                      fontWeight: FontWeight.w700)),
+            ),
           if (descargable)
             TextButton(
               onPressed: alTocarActualizar,
@@ -179,11 +190,32 @@ class _BandaActualizacionGestionState
             )
           else
             TextButton(
+              // F2E-03: el botón nombra su destino
+              // (WhatsApp, fuera de la app) y un fallo al
+              // abrirlo se AVISA, no se traga en silencio.
               onPressed: () => unawaited(launchUrl(
                 uriWhatsAppVersionGestion(v),
                 mode: LaunchMode.externalApplication,
-              ).catchError((_) => false)),
-              child: const Text('Pedir'),
+              ).then((ok) {
+                if (!ok && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text(
+                              'No se pudo abrir WhatsApp para pedir '
+                              'la versión. Inténtalo de nuevo.')));
+                }
+                return ok;
+              }).catchError((_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text(
+                              'No se pudo abrir WhatsApp para pedir '
+                              'la versión. Inténtalo de nuevo.')));
+                }
+                return false;
+              })),
+              child: const Text('Pedir por WhatsApp'),
             ),
         ],
       ),
@@ -211,14 +243,21 @@ Future<void> mostrarVentanaActualizacionGestion(
       titulo: tituloVentanaVersionGestion(veredicto),
       iconoTitulo: Icons.system_update_rounded,
       contenido: Text(
-          cuerpoVentanaActualizacion(veredicto, oferta,
-              ligera: ligera)),
+          // F2E-03: la obligación se lee al entrar en la
+          // ventana, no solo en el color de un icono.
+          (veredicto.esMinima
+                  ? 'Esta versión es obligatoria.\n\n'
+                  : '') +
+              cuerpoVentanaActualizacion(veredicto, oferta,
+                  ligera: ligera)),
       acciones: [
+        // F2E-02: «Luego» nunca pesa como la acción
+        // afirmativa: esta va rellena, aquella plana.
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('Luego'),
         ),
-        TextButton(
+        FilledButton(
           onPressed: () {
             Navigator.of(ctx).pop();
             alActualizar();

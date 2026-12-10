@@ -109,7 +109,7 @@ void main() {
       (tester) async {
     await tester.pumpWidget(_envolver(
         const BandaActualizacionGestion(veredicto: _veredicto)));
-    expect(find.text('Pedir'), findsOneWidget);
+    expect(find.text('Pedir por WhatsApp'), findsOneWidget);
     expect(find.text('Actualizar'), findsNothing);
   });
 
@@ -122,7 +122,7 @@ void main() {
       alTocarActualizar: () => toques++,
     )));
     expect(find.text('Actualizar'), findsOneWidget);
-    expect(find.text('Pedir'), findsNothing);
+    expect(find.text('Pedir por WhatsApp'), findsNothing);
     await tester.tap(find.text('Actualizar'));
     expect(toques, 1);
   });
