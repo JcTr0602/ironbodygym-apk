@@ -737,15 +737,24 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           significado: SignificadoChip.alerta);
       return;
     }
+    // F2D-08 (073-16): si había búsqueda, limpiarla al
+    // cambiar de filtro de servidor se AVISA — antes
+    // desaparecía en silencio y la lista «cambiaba sola».
+    final teniaBusqueda = _busqueda.trim().isNotEmpty;
     setState(() {
       _filtro = id;
       _filtroLocal = null;
       _vaciarSeleccion();
-      // La búsqueda no sobrevive en silencio al cambio de
-      // filtro (regla que ya tenía la fila de chips).
+      // La búsqueda no sobrevive al cambio de filtro
+      // (regla que ya tenía la fila de chips).
       _busqueda = '';
       _busquedaCtrl.clear();
     });
+    if (teniaBusqueda) {
+      mostrarSnack(context,
+          'La búsqueda se limpió al cambiar de filtro.',
+          significado: SignificadoChip.info);
+    }
     if (!_offline) _cargar();
   }
 
@@ -1570,7 +1579,22 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// servidor 59f2ffd) que purga las cuentas vencidas; las ya
   /// convertidas se conservan 90 días desde la conversión. La
   /// confirmación previa explica el alcance con el conteo.
+  /// F2D-08 (073-18): la purga espera la lectura fresca
+  /// del total antes del diálogo — ese espera se refleja
+  /// en su disparador.
+  bool _purgando = false;
+
   Future<void> _limpiarCaducados() async {
+    if (_purgando) return;
+    setState(() => _purgando = true);
+    try {
+      await _limpiarCaducadosInterno();
+    } finally {
+      if (mounted) setState(() => _purgando = false);
+    }
+  }
+
+  Future<void> _limpiarCaducadosInterno() async {
     // Lote 1.35 (SL-1 · A-18): la RPC purga TODOS los vencidos
     // del servidor, no la página visible (≤50): confirmar con
     // el conteo de la vista era confirmar 3 y purgar 7. El
@@ -1750,19 +1774,35 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    // 1.44 (V3 §5.2): la banda dice cuántos
-                    // van elegidos con su plural real, y con
-                    // cero lo dice también (el modo existe
-                    // aunque aún no haya elegidos).
-                    _seleccion.isEmpty
-                        ? 'Ningún invitado elegido todavía'
-                        : _seleccion.length == 1
-                            ? '1 invitado elegido'
-                            : '${_seleccion.length} invitados '
-                                'elegidos',
-                    style: AppTexto.secundario
-                        .copyWith(fontWeight: FontWeight.w700),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        // 1.44 (V3 §5.2): la banda dice cuántos
+                        // van elegidos con su plural real, y con
+                        // cero lo dice también (el modo existe
+                        // aunque aún no haya elegidos).
+                        _seleccion.isEmpty
+                            ? 'Ningún invitado elegido todavía'
+                            : _seleccion.length == 1
+                                ? '1 invitado elegido'
+                                : '${_seleccion.length} invitados '
+                                    'elegidos',
+                        style: AppTexto.secundario
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      // F2D-08 (073-15): entrar en selección
+                      // ya no hace desaparecer el contexto —
+                      // el filtro y la búsqueda vigentes se
+                      // siguen viendo en la banda.
+                      Text(
+                        'En «$_etiquetaFiltroActiva»'
+                        '${_busqueda.trim().isNotEmpty ? ' · búsqueda: «${_busqueda.trim()}»' : ''}',
+                        style: AppTexto.metadato,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
                 // 1.39 (campo): el botón va en Flexible con
@@ -2124,12 +2164,18 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                   // SIN número: la purga es GLOBAL en el
                   // servidor y el conteo visible (filtrado)
                   // mentiría el alcance real.
-                  label: const Text('Limpiar cuentas vencidas',
-                      style: TextStyle(color: AppColores.error)),
+                  // F2D-08 (073-18): mientras consulta el
+                  // total fresco, el botón lo dice y se
+                  // deshabilita.
+                  label: Text(
+                      _purgando
+                          ? 'Consultando el total…'
+                          : 'Limpiar cuentas vencidas',
+                      style: const TextStyle(color: AppColores.error)),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColores.error),
                   ),
-                  onPressed: _limpiarCaducados,
+                  onPressed: _purgando ? null : _limpiarCaducados,
                 ),
               ),
             ),
@@ -2980,7 +3026,9 @@ class _DialogoLoteState extends State<_DialogoLote> {
           children: [
             Text(n == 1
                 ? 'Para ${widget.aplicables.first.nombre}.'
-                : 'Para $n invitado(s).'),
+                // F2D-08 (074-11): plural real, fuera el
+                // «invitado(s)» de plantilla.
+                : 'Para $n invitados.'),
             if (widget.accion == 'plus_cortesia') ...[
               const SizedBox(height: AppEspacio.sm),
               Text(
@@ -3020,13 +3068,30 @@ class _DialogoLoteState extends State<_DialogoLote> {
             if (widget.excluidos.isNotEmpty) ...[
               const SizedBox(height: AppEspacio.sm),
               Text(
-                '${widget.excluidos.length} no aplica(n):',
+                // F2D-08 (074-11): plural real.
+                widget.excluidos.length == 1
+                    ? '1 no aplica:'
+                    : '${widget.excluidos.length} no aplican:',
                 style: AppTexto.secundario
                     .copyWith(fontWeight: FontWeight.w600),
               ),
-              for (final (inv, motivo) in widget.excluidos)
-                Text('· ${inv.nombre} — $motivo',
-                    style: AppTexto.secundario),
+              // F2D-08 (074-12): la lista de excluidos va
+              // ACOTADA con su propio scroll — sin cota,
+              // un lote grande empujaba el formulario
+              // fuera de pantalla.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 144),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final (inv, motivo) in widget.excluidos)
+                        Text('· ${inv.nombre} — $motivo',
+                            style: AppTexto.secundario),
+                    ],
+                  ),
+                ),
+              ),
             ],
             if (widget.accion != 'plus_quitar') ...[
               const SizedBox(height: AppEspacio.md),
@@ -3038,8 +3103,17 @@ class _DialogoLoteState extends State<_DialogoLote> {
                   for (final d in _presets)
                     ChoiceChip(
                       label: Text('$d días'),
-                      selected: _dias == d,
-                      onSelected: (_) => setState(() => _dias = d),
+                      // F2D-08 (074-10): la selección se lee
+                      // de los días EFECTIVOS — con un
+                      // personalizado válido, ningún preset
+                      // puede parecer activo a la vez.
+                      selected: _diasEfectivos == d,
+                      onSelected: (_) => setState(() {
+                        _dias = d;
+                        // Elegir un preset retira el
+                        // personalizado: un solo activo.
+                        _diasCtrl.clear();
+                      }),
                     ),
                 ],
               ),
@@ -3074,6 +3148,16 @@ class _DialogoLoteState extends State<_DialogoLote> {
                     ? 'Motivo (obligatorio)'
                     : 'Motivo (opcional)',
                 style: AppTexto.secundario),
+            // F2D-08: el motivo obligatorio se EXPLICA junto
+            // al campo, no solo en el botón deshabilitado.
+            if (_motivoObligatorio && _motivo.isEmpty) ...[
+              const SizedBox(height: AppEspacio.xs),
+              const Text(
+                'Elige un motivo o escribe uno corto: sin '
+                'motivo no se puede aplicar.',
+                style: AppTexto.secundario,
+              ),
+            ],
             const SizedBox(height: AppEspacio.xs),
             Wrap(
               spacing: AppEspacio.sm,
@@ -3168,10 +3252,11 @@ class _DialogoResultadoLote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     String nombreDe(ItemLote it) => nombres[it.id] ?? 'Invitado';
-    return AlertDialog(
-      title: Text('${tituloLote(res.accion)} — resultado'),
-      content: SingleChildScrollView(
-        child: Column(
+    // F2D-08 (074-14): el resultado usa el DialogoApp de
+    // la casa, como el resto de diálogos de la ficha.
+    return DialogoApp(
+      titulo: '${tituloLote(res.accion)} — resultado',
+      contenido: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -3179,11 +3264,15 @@ class _DialogoResultadoLote extends StatelessWidget {
               // 1.44 (V3 fila 24): la primera línea dice el
               // resultado en llano; el detalle por invitado
               // va debajo, como siempre.
-              'Listo: se aplicó a ${res.aplicados} de '
-              '${res.aplicados + res.omitidos + res.fallidos} '
-              'invitados.'
-              '${res.omitidos > 0 ? ' ${res.omitidos} omitido(s).' : ''}'
-              '${res.fallidos > 0 ? ' ${res.fallidos} fallido(s).' : ''}',
+              // F2D-08: sin aplicados NO se dice «Listo», y
+              // los plurales son reales (fuera «(s)»).
+              res.aplicados == 0
+                  ? 'No se aplicó a ningún invitado.'
+                  : 'Listo: se aplicó a ${res.aplicados} de '
+                      '${res.aplicados + res.omitidos + res.fallidos} '
+                      'invitados.'
+                      '${res.omitidos > 0 ? ' ${res.omitidos} ${res.omitidos == 1 ? 'omitido' : 'omitidos'}.' : ''}'
+                      '${res.fallidos > 0 ? ' ${res.fallidos} ${res.fallidos == 1 ? 'fallido' : 'fallidos'}.' : ''}',
               style: AppTexto.secundario
                   .copyWith(fontWeight: FontWeight.w600),
             ),
@@ -3217,11 +3306,11 @@ class _DialogoResultadoLote extends StatelessWidget {
               ),
           ],
         ),
-      ),
-      actions: [
-        FilledButton(
+      acciones: [
+        BotonPrimario(
+          texto: 'Entendido',
+          expandido: false,
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Entendido'),
         ),
       ],
     );
