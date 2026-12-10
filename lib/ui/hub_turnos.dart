@@ -83,6 +83,15 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   // visible (clave: fecha ISO), para que el mapa de calor
   // cuente lo que de verdad pasó CADA día y no solo lo de hoy.
   Map<String, List<AperturaTurno>> _aperturasPorDia = {};
+  // P-GES-59: la cobertura de hoy resuelta UNA sola vez en
+  // _cargar (con el turno local vivo incluido en las
+  // aperturas): la línea de tiempo, las tarjetas de franja,
+  // las suplencias y la hoja de hoy se pintan DESDE esta
+  // lista, sin resolver el día otra vez por cada superficie.
+  CoberturaDiaTurno? _coberturaHoy;
+  // P-GES-59: guarda de la suplencia — una sola operación
+  // en curso; un segundo toque no apila diálogos ni ops.
+  bool _guardandoSuplencia = false;
   Map<String, dynamic>? _miTurnoVisible;
   // Pendientes: (nombre, telegramId, cup, usd).
   List<({String nombre, int tid, double cup, double usd})> _pendientes =
@@ -305,6 +314,20 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
             : aperturasHoyConViva(
                 aperturas: apMirror, cierres: cierres, fechaIso: iso);
       }
+      // P-GES-59: la cobertura de hoy se resuelve AQUÍ, una
+      // sola vez, con las aperturas ya compuestas (espejo +
+      // mi turno local vivo superpuesto arriba).
+      final coberturaHoy = resolverCoberturaDia(
+        fecha: hoy,
+        patron: patron,
+        excepciones: excepciones,
+        aperturas: aperturas,
+        aperturasDia: [
+          for (final a in apMirror)
+            if ('${a['fecha_turno'] ?? ''}' == hoyIso) a,
+        ],
+        cierres: cierres,
+      );
       if (!mounted) return;
       setState(() {
         _hoy = hoy;
@@ -314,6 +337,7 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         _aperturas = aperturas;
         _aperturasEspejo = apMirror;
         _cierres = cierres;
+        _coberturaHoy = coberturaHoy;
         _aperturasPorDia = aperturasPorDia;
         _miTurnoVisible = miVisible;
         _pendientes = pendientes;
@@ -395,8 +419,18 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     return horaCorta(iso);
   }
 
-  Widget _filaFranja(String franja, String titulo) {
-    final est = estadoFranjaCompleto(
+  /// P-GES-59: la franja de hoy desde la cobertura resuelta
+  /// una sola vez en _cargar. El respaldo (resolver aquí)
+  /// solo cubre el primer pintado antes de que la carga
+  /// deje la cobertura en el estado.
+  CoberturaFranjaTurno _franjaCobertura(String franja) {
+    final c = _coberturaHoy;
+    if (c != null) {
+      for (final f in c.franjas) {
+        if (f.franja == franja) return f;
+      }
+    }
+    final e = estadoFranjaCompleto(
       fecha: _hoy,
       franja: franja,
       patron: _patron,
@@ -404,6 +438,18 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
       aperturas: _aperturas,
       cierres: _cierres,
     );
+    return (
+      franja: franja,
+      programado: e.programado,
+      mostrado: e.mostrado,
+      cubriendo: e.cubriendo,
+      estado: e.estado,
+      entradas: const <EntradaDiaTurno>[],
+    );
+  }
+
+  Widget _filaFranja(String franja, String titulo) {
+    final est = _franjaCobertura(franja);
     final esActual = _franjaActual == franja;
     final estadoTexto = switch (est.estado) {
       'abierto' => 'Abierto',
@@ -466,15 +512,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
     final ahoraMin = _hoy.hour * 60 + _hoy.minute;
 
     Widget bloque(({int inicio, int fin}) v, String franja) {
-      final est = estadoFranjaCompleto(
-        fecha: _hoy,
-        franja: franja,
-        patron: _patron,
-        excepciones: _excepciones,
-        aperturas: _aperturas,
-        cierres: _cierres,
-      );
-      final mostrado = est.mostrado;
+      // P-GES-59: la misma cobertura única de _cargar.
+      final mostrado = _franjaCobertura(franja).mostrado;
       final color = mostrado != null
           ? colorChipEntrenador(mostrado)
           : AppColores.error;
@@ -726,26 +765,39 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
 
   /// 1.28 (M3-B5): la hoja del día tocado en el mapa semanal:
   /// por franja, lo programado y lo que DE VERDAD pasó (quién
-  /// abrió, a qué hora, si cerró, a quién cubría), compuesto
-  /// con la función pura detalleDiaTurnos sobre las filas
-  /// crudas del espejo de ESE día. El dueño puede además
-  /// registrar la suplencia o el cambio de programado de ese
-  /// día (la misma excepción que escribe el calendario).
+  /// abrió, a qué hora, si cerró, a quién cubría). P-GES-59:
+  /// compuesta con resolverCoberturaDia — la misma
+  /// resolución única que pinta el resto del hub — sobre las
+  /// filas crudas del espejo de ESE día. El dueño puede
+  /// además registrar la suplencia de ese día (la misma
+  /// excepción que escribe el calendario) si el día aún la
+  /// admite.
   Future<void> _abrirDetalleDia(DateTime dia) async {
     final iso = isoFechaTurno(dia);
     final apsDia = [
       for (final a in _aperturasEspejo)
         if ('${a['fecha_turno'] ?? ''}' == iso) a,
     ];
-    final detalle = detalleDiaTurnos(
-      fecha: dia,
-      patron: _patron,
-      excepciones: _excepciones,
-      aperturasDia: apsDia,
-      cierres: _cierres,
-    );
+    // P-GES-59: la hoja se alimenta de la MISMA resolución
+    // que pinta el hub: para hoy, la cobertura única de
+    // _cargar; para otro día, el mismo resolvedor sobre las
+    // aperturas de ese día. Nada de un segundo camino.
+    final cobertura = (iso == isoFechaTurno(_hoy) && _coberturaHoy != null)
+        ? _coberturaHoy!
+        : resolverCoberturaDia(
+            fecha: dia,
+            patron: _patron,
+            excepciones: _excepciones,
+            aperturas: _aperturasPorDia[iso] ?? const <AperturaTurno>[],
+            aperturasDia: apsDia,
+            cierres: _cierres,
+          );
+    final detalle = cobertura.franjas;
     final esFuturo =
         dia.isAfter(DateTime(_hoy.year, _hoy.month, _hoy.day));
+    // P-GES-59: la suplencia solo se ofrece donde aún se
+    // puede registrar (hoy no empezada o días futuros).
+    final suplenciables = franjasSuplenciables(dia, ahoraHabana());
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
@@ -806,14 +858,14 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                     ),
                   const SizedBox(height: 10),
                 ],
-              if (_soyDueno && dia.weekday != 7) ...[
+              if (_soyDueno && suplenciables.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.swap_horiz_rounded),
                   label: const Text('Marcar suplencia de este día'),
                   onPressed: () async {
                     Navigator.of(ctx).pop();
-                    await _marcarSuplencia(dia);
+                    await _marcarSuplencia(dia, suplenciables);
                   },
                 ),
               ],
@@ -829,61 +881,123 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
   /// el calendario de excepciones: op `ajuste` con la clave
   /// horario_excepciones + escritura local inmediata. La
   /// suplencia queda visible al momento en todo el hub.
-  Future<void> _marcarSuplencia(DateTime dia) async {
-    final nombres = <String>{
-      for (final f in _patron.values) ...f.values.whereType<String>(),
-      for (final p in _pendientes) p.nombre,
-    }.toList()
-      ..sort();
-    if (nombres.isEmpty) {
-      _snack('No hay entrenadores conocidos para asignar.');
-      return;
-    }
-    final r = await showDialog<({String franja, String? nombre})>(
-      context: context,
-      builder: (_) => _DialogoSuplenciaDia(
-        nombres: nombres,
-        conTarde: dia.weekday != 6,
-      ),
-    );
-    if (r == null || !mounted) return;
-    var copia = <String, Map<String, String?>>{
-      for (final e in _excepciones.entries)
-        e.key: Map<String, String?>.from(e.value),
-    };
-    final delDia =
-        Map<String, String?>.from(copia[isoFechaTurno(dia)] ?? {});
-    delDia[r.franja] = r.nombre;
-    copia[isoFechaTurno(dia)] = delDia;
-    // 1.39 (Argón M5-14): podarExcepciones es PURA y
-    // devuelve el mapa podado: el retorno se descartaba y
-    // las excepciones viejas viajaban en cada ajuste.
-    copia = podarExcepciones(copia,
-        hoy: DateTime(_hoy.year, _hoy.month, _hoy.day));
+  ///
+  /// P-GES-59: solo para hoy no empezada o días futuros
+  /// ([franjas] ya viene filtrada por [franjasSuplenciables]);
+  /// los candidatos van por telegram_id (nunca deduplicados
+  /// por nombre); el diálogo no preselecciona ni franja ni
+  /// persona; antes de escribir se confirma el cambio
+  /// anterior→nuevo y «dejar sin cubrir» pide una segunda
+  /// confirmación en peligro; todo en UNA sola operación
+  /// con guarda (un segundo toque no apila nada).
+  Future<void> _marcarSuplencia(DateTime dia, List<String> franjas) async {
+    if (_guardandoSuplencia) return;
+    _guardandoSuplencia = true;
     try {
-      // La misma escritura que el calendario de excepciones:
-      // op ajuste con uuid propio + ajustes completos.
-      final mapa = <String, dynamic>{
-        for (final e in copia.entries)
-          e.key: {
-            for (final f in e.value.entries) f.key: f.value,
-          },
-      };
-      await LocalDb.instance.queueOp(
-        opUuid: const Uuid().v4(),
-        tipo: 'ajuste',
-        payload: {'clave': 'horario_excepciones', 'valor': mapa},
+      final List<SuplenteTurno> candidatos;
+      try {
+        candidatos = await otrosEntrenadores();
+      } catch (e) {
+        _snack('No se pudo cargar la lista de entrenadores: '
+            '${mensajeErrorAmable(e)}');
+        return;
+      }
+      if (!mounted) return;
+      if (candidatos.isEmpty) {
+        _snack('No hay entrenadores conocidos para asignar.');
+        return;
+      }
+      final r = await showDialog<({String franja, SuplenteTurno? suplente})>(
+        context: context,
+        builder: (_) => _DialogoSuplenciaDia(
+          candidatos: candidatos,
+          franjas: franjas,
+        ),
       );
-      final aj = await LocalDb.instance.getAjustes();
-      aj['horario_excepciones'] = mapa;
-      await LocalDb.instance.setAjustes(aj);
-      unawaited(SyncEngine.instance.run());
-      _snack(r.nombre == null
-          ? 'Franja sin nadie ese día.'
-          : 'Suplencia registrada: ${r.nombre} ese día.');
-      await _cargar();
-    } catch (e) {
-      _snack('No se pudo registrar la suplencia.');
+      if (r == null || !mounted) return;
+      // La franja pudo empezar mientras el diálogo estaba
+      // abierto: se revalida contra el reloj antes de
+      // confirmar (la guarda es del instante de escribir).
+      if (!franjasSuplenciables(dia, ahoraHabana()).contains(r.franja)) {
+        _snack('Esa franja ya empezó: ya no admite suplencia.');
+        return;
+      }
+      final anterior = programadoEn(
+        fecha: dia,
+        franja: r.franja,
+        patron: _patron,
+        excepciones: _excepciones,
+      );
+      final etiquetaFranja = r.franja == 'manana' ? 'Mañana' : 'Tarde';
+      final fechaTxt = '${dia.day}/${dia.month}/${dia.year}';
+      final nuevoTxt = r.suplente?.nombre ?? 'sin nadie';
+      final confirma = await DialogoApp.confirmar(
+        context,
+        titulo: 'Confirmar suplencia',
+        mensaje: '$etiquetaFranja del $fechaTxt: '
+            'antes ${anterior ?? 'sin nadie'} → ahora $nuevoTxt.',
+        aceptar: 'Confirmar',
+        icono: Icons.swap_horiz_rounded,
+      );
+      if (!confirma || !mounted) return;
+      if (r.suplente == null) {
+        // Segunda confirmación, en peligro: dejar la franja
+        // sin cubrir deja el gym sin entrenador esa franja.
+        final confirmaSinCubrir = await DialogoApp.confirmar(
+          context,
+          titulo: '¿Dejar la franja sin cubrir?',
+          mensaje: 'La $etiquetaFranja del $fechaTxt quedará '
+              'sin entrenador. La app de clientes lo mostrará '
+              'así.',
+          aceptar: 'Dejar sin cubrir',
+          icono: Icons.warning_amber_rounded,
+          peligro: true,
+        );
+        if (!confirmaSinCubrir || !mounted) return;
+      }
+      var copia = <String, Map<String, String?>>{
+        for (final e in _excepciones.entries)
+          e.key: Map<String, String?>.from(e.value),
+      };
+      final delDia =
+          Map<String, String?>.from(copia[isoFechaTurno(dia)] ?? {});
+      // El modelo de excepciones guarda el NOMBRE; la
+      // identidad del elegido viajó por telegram_id hasta
+      // aquí (P-GES-59).
+      delDia[r.franja] = r.suplente?.nombre;
+      copia[isoFechaTurno(dia)] = delDia;
+      // 1.39 (Argón M5-14): podarExcepciones es PURA y
+      // devuelve el mapa podado: el retorno se descartaba y
+      // las excepciones viejas viajaban en cada ajuste.
+      copia = podarExcepciones(copia,
+          hoy: DateTime(_hoy.year, _hoy.month, _hoy.day));
+      try {
+        // La misma escritura que el calendario de excepciones:
+        // op ajuste con uuid propio + ajustes completos.
+        final mapa = <String, dynamic>{
+          for (final e in copia.entries)
+            e.key: {
+              for (final f in e.value.entries) f.key: f.value,
+            },
+        };
+        await LocalDb.instance.queueOp(
+          opUuid: const Uuid().v4(),
+          tipo: 'ajuste',
+          payload: {'clave': 'horario_excepciones', 'valor': mapa},
+        );
+        final aj = await LocalDb.instance.getAjustes();
+        aj['horario_excepciones'] = mapa;
+        await LocalDb.instance.setAjustes(aj);
+        unawaited(SyncEngine.instance.run());
+        _snack(r.suplente == null
+            ? 'Franja sin nadie ese día.'
+            : 'Suplencia registrada: ${r.suplente!.nombre} ese día.');
+        await _cargar();
+      } catch (e) {
+        _snack('No se pudo registrar la suplencia.');
+      }
+    } finally {
+      _guardandoSuplencia = false;
     }
   }
 
@@ -996,11 +1110,11 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                 ],
                 ],
                 // F9: suplencias de hoy (quién cubre a quién).
+                // P-GES-59: salen de la cobertura única, no
+                // de una pasada aparte sobre las aperturas.
                 Builder(builder: (_) {
-                  final suplen = [
-                    for (final a in _aperturas)
-                      if (a.cubreA != null) a,
-                  ];
+                  final suplen =
+                      _coberturaHoy?.suplencias ?? const [];
                   if (suplen.isEmpty) return const SizedBox.shrink();
                   return Padding(
                     padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -1114,6 +1228,17 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                         const SizedBox(height: 8),
                         Builder(
                           builder: (_) {
+                            // P-GES-59 + contrato de carga
+                            // honesta (P-GES-08): con la carga
+                            // fallida NO se afirma «no tienes
+                            // turno» — el estado no se conoce.
+                            if (_errorCarga) {
+                              return const Text(
+                                'No se pudo cargar tu turno. '
+                                'Actualiza con el botón de arriba.',
+                                style: AppTexto.cuerpo,
+                              );
+                            }
                             final v = _miTurnoVisible;
                             final estado = '${v?['estado'] ?? ''}';
                             if (v == null) {
@@ -1185,13 +1310,21 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                                   style: AppTexto.cuerpo,
                                 ),
                                 TextButton(
-                                  onPressed: () =>
-                                      Navigator.of(context).push(
-                                    RutaIron(
-                                      builder: (_) =>
-                                          const MiTurnoScreen(),
-                                    ),
-                                  ),
+                                  // P-GES-59: refresco al
+                                  // volver — si en Mi Turno
+                                  // se cerró el turno, esta
+                                  // tarjeta no puede seguir
+                                  // pintando el estado viejo.
+                                  onPressed: () async {
+                                    await Navigator.of(context)
+                                        .push(
+                                      RutaIron(
+                                        builder: (_) =>
+                                            const MiTurnoScreen(),
+                                      ),
+                                    );
+                                    if (mounted) await _cargar();
+                                  },
                                   child: const Text(
                                       'Ver y cerrar en Mi Turno'),
                                 ),
@@ -1200,9 +1333,10 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                           },
                         ),
                         const SizedBox(height: 8),
-                        if (_miTurnoVisible == null ||
-                            '${_miTurnoVisible!['estado'] ?? ''}'
-                                .startsWith('abierto'))
+                        if (!_errorCarga &&
+                            (_miTurnoVisible == null ||
+                                '${_miTurnoVisible!['estado'] ?? ''}'
+                                    .startsWith('abierto')))
                           FilledButton(
                             onPressed: _procesando
                                 ? null
@@ -1251,13 +1385,28 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                       padding: const EdgeInsets.only(bottom: AppEspacio.sm),
                       child: Tarjeta(
                         child: InkWell(
-                          onTap: () => Navigator.of(context).push(
-                            RutaIron(
-                              builder: (_) => _soyDueno
-                                  ? const ArqueoScreen()
-                                  : const MiTurnoScreen(),
-                            ),
-                          ),
+                          // NOTA (P-GES-59): el salto del
+                          // dueño al Arqueo con el entrenador
+                          // PRESELECCIONADO vive en P-GES-20
+                          // (familia F-CAJA): ArqueoScreen aún
+                          // no acepta preselección, así que
+                          // aquí se consume la navegación que
+                          // hay y la preselección entra cuando
+                          // F-CAJA la construya. El entrenador
+                          // sí vuelve con refresco (su fila
+                          // lleva a Mi Turno).
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              RutaIron(
+                                builder: (_) => _soyDueno
+                                    ? const ArqueoScreen()
+                                    : const MiTurnoScreen(),
+                              ),
+                            );
+                            if (!_soyDueno && mounted) {
+                              await _cargar();
+                            }
+                          },
                           child: Row(
                             children: [
                               Expanded(
@@ -1416,14 +1565,24 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
 /// el hub (franja + quién la trabaja, o nadie). Sin
 /// controladores de texto: la elección sale de listas, así
 /// que no hay nada que disponer.
+///
+/// P-GES-59: SIN franja ni persona preseleccionadas — el
+/// diálogo abre vacío y Guardar solo se habilita cuando
+/// ambas elecciones son explícitas («Sin nadie» también
+/// es una elección, no el valor por defecto). Los
+/// candidatos se identifican por telegram_id: dos
+/// entrenadores con el mismo nombre son dos opciones.
 class _DialogoSuplenciaDia extends StatefulWidget {
   const _DialogoSuplenciaDia({
-    required this.nombres,
-    required this.conTarde,
+    required this.candidatos,
+    required this.franjas,
   });
 
-  final List<String> nombres;
-  final bool conTarde;
+  final List<SuplenteTurno> candidatos;
+
+  /// Franjas que aún admiten suplencia (hoy no empezadas
+  /// o día futuro), ya filtradas por el llamador.
+  final List<String> franjas;
 
   @override
   State<_DialogoSuplenciaDia> createState() =>
@@ -1431,13 +1590,21 @@ class _DialogoSuplenciaDia extends StatefulWidget {
 }
 
 class _DialogoSuplenciaDiaState extends State<_DialogoSuplenciaDia> {
-  String _franja = 'manana';
-  String? _nombre;
+  // P-GES-59: nada preseleccionado.
+  String? _franja;
 
-  @override
-  void initState() {
-    super.initState();
-    _nombre = widget.nombres.first;
+  /// telegram_id elegido; -1 = «Sin nadie» (elección
+  /// explícita); null = aún sin elegir.
+  int? _elegidoTid;
+
+  bool get _completo => _franja != null && _elegidoTid != null;
+
+  SuplenteTurno? get _suplenteElegido {
+    if (_elegidoTid == null || _elegidoTid == -1) return null;
+    for (final c in widget.candidatos) {
+      if (c.tid == _elegidoTid) return c;
+    }
+    return null;
   }
 
   @override
@@ -1453,32 +1620,27 @@ class _DialogoSuplenciaDiaState extends State<_DialogoSuplenciaDia> {
           Wrap(
             spacing: 8,
             children: [
-              ChoiceChip(
-                label: const Text('Mañana'),
-                selected: _franja == 'manana',
-                onSelected: (_) => setState(() => _franja = 'manana'),
-              ),
-              if (widget.conTarde)
+              for (final f in widget.franjas)
                 ChoiceChip(
-                  label: const Text('Tarde'),
-                  selected: _franja == 'tarde',
-                  onSelected: (_) =>
-                      setState(() => _franja = 'tarde'),
+                  label: Text(f == 'manana' ? 'Mañana' : 'Tarde'),
+                  selected: _franja == f,
+                  onSelected: (_) => setState(() => _franja = f),
                 ),
             ],
           ),
           const SizedBox(height: 14),
           const Text('Quién la trabaja', style: AppTexto.etiqueta),
           const SizedBox(height: 6),
-          SelectorIron<String?>(
-            valor: _nombre,
+          SelectorIron<int?>(
+            valor: _elegidoTid,
+            pista: 'Elige quién la trabaja',
             tituloPanel: 'Quién la trabaja',
             opciones: [
-              const OpcionSelector<String?>(null, 'Sin nadie'),
-              for (final n in widget.nombres)
-                OpcionSelector<String?>(n, n),
+              const OpcionSelector<int?>(-1, 'Sin nadie'),
+              for (final c in widget.candidatos)
+                OpcionSelector<int?>(c.tid, c.nombre),
             ],
-            alCambiar: (v) => setState(() => _nombre = v),
+            alCambiar: (v) => setState(() => _elegidoTid = v),
           ),
         ],
       ),
@@ -1488,8 +1650,12 @@ class _DialogoSuplenciaDiaState extends State<_DialogoSuplenciaDia> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context)
-              .pop((franja: _franja, nombre: _nombre)),
+          onPressed: _completo
+              ? () => Navigator.of(context).pop((
+                    franja: _franja!,
+                    suplente: _suplenteElegido,
+                  ))
+              : null,
           child: const Text('Guardar'),
         ),
       ],

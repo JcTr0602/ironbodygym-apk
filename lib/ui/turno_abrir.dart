@@ -26,11 +26,12 @@ String nombreVisibleSuplente(Map<String, dynamic> m) {
   return '${m['username'] ?? ''}'.trim();
 }
 
-/// 1.36 H-B3 (136-785): la lista de suplentes sale
-/// normalizada (recortada), sin duplicados por nombre
-/// normalizado y ordenada alfabéticamente — antes salía
-/// en orden de lectura, con duplicados si el meta los
-/// traía. PURO.
+/// 1.36 H-B3 (136-785): normalizador genérico de listas
+/// de nombres (recorta, deduplica por nombre normalizado
+/// y ordena). PURO. OJO (P-GES-59): las SUPLENCIAS ya no
+/// pasan por aquí — su identidad es el telegram_id y las
+/// deduplica [normalizarSuplentesPorTelegram]; fusionar
+/// suplentes por nombre juntaba a dos personas distintas.
 List<String> normalizarListaSuplentes(List<String> crudos) {
   final vistos = <String>{};
   final out = <String>[];
@@ -43,11 +44,36 @@ List<String> normalizarListaSuplentes(List<String> crudos) {
   return out;
 }
 
-/// Nombres de los demás entrenadores (meta usuarios_apk),
-/// sin el propio. Vacío si no hay nadie más configurado.
-Future<List<String>> nombresOtrosEntrenadores() async {
+/// Un suplente posible (P-GES-59): la identidad es su
+/// telegram_id; el nombre es solo lo que se pinta (y lo que
+/// el modelo de datos guarda como `cubre_a` / excepción).
+typedef SuplenteTurno = ({int tid, String nombre});
+
+/// P-GES-59, PURO: normaliza la lista de suplentes
+/// deduplicando por TELEGRAM_ID, nunca por nombre: dos
+/// entrenadores que se llaman igual son dos personas y
+/// ambos quedan; el mismo telegram_id repetido en el meta
+/// cuenta una sola vez (gana la primera forma del nombre).
+/// Orden alfabético por nombre para pintar.
+List<SuplenteTurno> normalizarSuplentesPorTelegram(
+    List<SuplenteTurno> crudos) {
+  final vistos = <int>{};
+  final out = <SuplenteTurno>[];
+  for (final s in crudos) {
+    final nombre = s.nombre.trim();
+    if (nombre.isEmpty) continue;
+    if (vistos.add(s.tid)) out.add((tid: s.tid, nombre: nombre));
+  }
+  out.sort((a, b) => a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase()));
+  return out;
+}
+
+/// Los demás entrenadores (meta usuarios_apk), sin el
+/// propio, identificados por telegram_id (P-GES-59).
+/// Vacío si no hay nadie más configurado.
+Future<List<SuplenteTurno>> otrosEntrenadores() async {
   final yo = AuthService().telegramId;
-  final nombres = <String>[];
+  final crudos = <SuplenteTurno>[];
   try {
     final raw = await LocalDb.instance.getMeta('usuarios_apk');
     if (raw != null && raw.isNotEmpty) {
@@ -67,7 +93,7 @@ Future<List<String>> nombresOtrosEntrenadores() async {
         }
         if (m['bloqueado'] == true) continue;
         if (tid != null && nombre.isNotEmpty && tid != yo) {
-          nombres.add(nombre);
+          crudos.add((tid: tid, nombre: nombre));
         }
       }
     }
@@ -83,7 +109,16 @@ Future<List<String>> nombresOtrosEntrenadores() async {
         'No se pudo comprobar a quién podrías cubrir hoy. '
         'El turno no se abrió; inténtalo de nuevo.');
   }
-  return normalizarListaSuplentes(nombres);
+  return normalizarSuplentesPorTelegram(crudos);
+}
+
+/// Nombres de los demás entrenadores, derivados de
+/// [otrosEntrenadores] (P-GES-59: la identidad manda por
+/// telegram_id; si dos entrenadores se llaman igual, el
+/// nombre aparece dos veces — no se fusionan).
+Future<List<String>> nombresOtrosEntrenadores() async {
+  final otros = await otrosEntrenadores();
+  return [for (final s in otros) s.nombre];
 }
 
 /// Selector «¿a quién cubres hoy?». Devuelve (cancelado,
