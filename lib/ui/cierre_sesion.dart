@@ -46,10 +46,14 @@ Future<String?> avisoPerdidaAlCerrarSesion() async {
           ? '1 elemento de incidencias privadas sin subir'
           : '${c.incidencias} elementos de incidencias privadas sin subir');
     }
-    var texto = 'Tienes ${partes.join(' y ')}. Si cierras sesión ahora '
-        'se perderán: la purga de privacidad los borra de este '
-        'teléfono y nunca llegaron al servidor. Si puedes, '
-        'sincroniza antes de salir.';
+    // F2F-21 (112-20): el aviso enumera lo que se pierde, una
+    // línea por tipo, y sin jerga («purga de privacidad»): cerrar
+    // sesión borra estos datos de este teléfono.
+    var texto = 'Si cierras sesión ahora se perderá lo que aún '
+        'no subió:\n• ${partes.join('\n• ')}\n'
+        'El cierre de sesión borra estos datos de este teléfono '
+        'y nunca llegaron al servidor. Si puedes, sincroniza '
+        'antes de salir.';
     if (c.indeterminado) {
       // Hay pérdida confirmada Y una parte que no se pudo
       // verificar: el número puede quedarse corto.
