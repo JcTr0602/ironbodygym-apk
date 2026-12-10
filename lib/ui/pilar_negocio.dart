@@ -656,6 +656,9 @@ class _TabCajaState extends State<_TabCaja> {
         messenger,
         mensaje: 'Liquidación registrada para $nombre.',
         liqId: r.liquidacion!.liqId,
+        // P-GES-25 (1.48): la reversión nombra su objetivo.
+        objetivo: 'la liquidación de $nombre '
+            '(${fmtMonto(r.liquidacion!.entregado)} ${r.liquidacion!.moneda})',
         alDeshacer: () async {
           await _cargar();
         },

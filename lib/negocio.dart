@@ -3620,7 +3620,91 @@ Future<String> crearLiquidacion({
 /// corrección es otra liquidación/expediente, no un borrado).
 /// El expediente de diferencia, si la op lo abría, nace en el
 /// servidor con la MISMA op: borrarla lo borra todo atómico.
+/// P-GES-25 (1.48): meta con la FOTO de la última op
+/// deshecha (su fila entera + el objetivo nombrado + la
+/// hora). Deshacer deja de ser un borrado sin rastro: la
+/// reversión es RECUPERABLE con [restaurarUltimaOpDeshecha]
+/// mientras la op no haya vuelto a la cola por otra vía.
+const kMetaUltimaOpDeshecha = 'ultima_op_deshecha';
+
+/// Guarda la foto de la op [opUuid] antes de deshacerla.
+/// [objetivo] nombra lo que se deshace («la liquidación de
+/// X (7.500 CUP)», «el cobro de 4.000 CUP»): la recuperación
+/// y los avisos lo dicen con ese nombre, no con un uuid.
+Future<bool> guardarFotoOpDeshecha(String opUuid, String objetivo) async {
+  try {
+    final d = await LocalDb.instance.db;
+    final rows = await d.query('ops_queue',
+        where: 'op_uuid = ?', whereArgs: [opUuid], limit: 1);
+    if (rows.isEmpty) return false;
+    await LocalDb.instance.setMeta(
+        kMetaUltimaOpDeshecha,
+        jsonEncode({
+          'fila': rows.first,
+          'objetivo': objetivo,
+          'hora': isoHabana(ahoraHabana()),
+        }));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Devuelve a la cola la última op deshecha, tal cual
+/// estaba (su estado de cola se conserva; otro estado se
+/// normaliza a 'pendiente'). Si la op ya volvió a la cola
+/// por otra vía, NO se duplica: devuelve ok=false con el
+/// objetivo para que la pantalla lo diga.
+Future<({bool ok, String objetivo})> restaurarUltimaOpDeshecha() async {
+  try {
+    final crudo = await LocalDb.instance.getMeta(kMetaUltimaOpDeshecha);
+    if (crudo == null || crudo.isEmpty) return (ok: false, objetivo: '');
+    final snap = jsonDecode(crudo) as Map<String, dynamic>;
+    final fila = Map<String, dynamic>.from(snap['fila'] as Map);
+    final objetivo = '${snap['objetivo'] ?? 'la operación'}';
+    final uuid = '${fila['op_uuid'] ?? ''}';
+    if (uuid.isEmpty) return (ok: false, objetivo: objetivo);
+    final d = await LocalDb.instance.db;
+    final existe = await d.query('ops_queue',
+        columns: ['op_uuid'],
+        where: 'op_uuid = ?',
+        whereArgs: [uuid],
+        limit: 1);
+    if (existe.isNotEmpty) return (ok: false, objetivo: objetivo);
+    if (fila['estado'] != 'pendiente' && fila['estado'] != 'error') {
+      fila['estado'] = 'pendiente';
+    }
+    await d.insert('ops_queue', fila);
+    await LocalDb.instance.setMeta(kMetaUltimaOpDeshecha, '');
+    return (ok: true, objetivo: objetivo);
+  } catch (_) {
+    return (ok: false, objetivo: '');
+  }
+}
+
 Future<bool> deshacerLiquidacion(String opUuid) async {
+  // P-GES-25 (1.48): antes de borrar, la foto de la op —
+  // la liquidación deshecha se puede recuperar.
+  var objetivo = 'la liquidación';
+  try {
+    final filasFoto = await LocalDb.instance.db.then((d) => d.query(
+        'ops_queue',
+        columns: ['payload'],
+        where: 'op_uuid = ?',
+        whereArgs: [opUuid],
+        limit: 1));
+    if (filasFoto.isNotEmpty) {
+      final p = jsonDecode(filasFoto.first['payload'] as String)
+          as Map<String, dynamic>;
+      final nombre = '${p['entrenador_nombre'] ?? ''}'.trim();
+      final monto = (p['monto_entregado'] as num?)?.toDouble();
+      final moneda = '${p['moneda'] ?? 'CUP'}';
+      objetivo = 'la liquidación'
+          '${nombre.isNotEmpty ? ' de $nombre' : ''}'
+          '${monto != null ? ' (${fmtMonto(monto)} $moneda)' : ''}';
+    }
+  } catch (_) {}
+  await guardarFotoOpDeshecha(opUuid, objetivo);
   final raw = await LocalDb.instance.db;
   try {
     return await raw.transaction((txn) async {
