@@ -127,9 +127,9 @@ void main() {
     expect(toques, 1);
   });
 
-  testWidgets('pantalla sin oferta: lo dice y deja el '
-      'respaldo real (la completa en la misma pantalla; '
-      'sin ZIP, sin WhatsApp ni Firebase)',
+  testWidgets('pantalla sin oferta: lo dice y NO pinta '
+      'la nota de respaldo (F2E-04: solo con descarga '
+      'posible; sin ZIP, sin WhatsApp ni Firebase)',
       (tester) async {
     await tester.pumpWidget(_envolver(ActualizarAppScreen(
       controlador: controlador(null),
@@ -154,7 +154,10 @@ void main() {
     expect(find.textContaining('Sin comprobar todavía'),
         findsOneWidget);
     expect(find.textContaining('Estás al día'), findsNothing);
-    expect(find.textContaining('la descarga completa en esta misma pantalla'), findsOneWidget);
+    // F2E-04 (090-18): la nota de respaldo repetida sin
+    // oferta era parte del defecto — sin descarga posible
+    // no se pinta.
+    expect(find.textContaining('la descarga completa en esta misma pantalla'), findsNothing);
     expect(find.textContaining('ZIP'), findsNothing);
     expect(find.textContaining('WhatsApp'), findsNothing);
     expect(find.textContaining('Firebase'), findsNothing);
