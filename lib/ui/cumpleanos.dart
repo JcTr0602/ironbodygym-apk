@@ -45,6 +45,16 @@ Future<bool> regaloAplicadoDesdeLecturas({
   return leerCortesias();
 }
 
+/// F3B-48: el grupo de fecha de un cumpleaños según los
+/// días que faltan desde hoy: 0 = Hoy, 1–7 = Esta semana,
+/// más = Este mes. Sin dato de días no hay grupo (null).
+String? grupoCumpleanos(int? diasPara) {
+  if (diasPara == null) return null;
+  if (diasPara <= 0) return 'Hoy';
+  if (diasPara <= 7) return 'Esta semana';
+  return 'Este mes';
+}
+
 class CumpleanosScreen extends StatefulWidget {
   const CumpleanosScreen({super.key});
   @override
@@ -519,14 +529,50 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
       ok = false;
     }
     if (!ok) {
+      // F3B-48: el fallo de WhatsApp va en DIÁLOGO
+      // PERSISTENTE con reintentar (antes un snack que se
+      // borraba solo y la felicitación se perdía de vista).
       if (mounted) {
-        mostrarSnack(context, 'No se pudo abrir WhatsApp.', significado: SignificadoChip.error);
+        await _dialogoErrorWhatsApp(nombre, () => _felicitar(c));
       }
       return;
     }
     // 1.26 (MEDIA 4): la marca espera la confirmación.
     if (await _confirmarEnvioWhatsApp(nombre)) {
       await _setFelicitado(id, true);
+    }
+  }
+
+  /// F3B-48: diálogo persistente de fallo al abrir
+  /// WhatsApp, con reintento de la misma acción.
+  Future<void> _dialogoErrorWhatsApp(
+      String nombre, Future<void> Function() reintentar) async {
+    final otra = await showDialog<bool>(
+      context: context,
+      // Diálogo de la casa (P-GES-95), persistente hasta
+      // que el dueño cierre o reintente.
+      builder: (c) => DialogoApp(
+        titulo: 'No se pudo abrir WhatsApp',
+        iconoTitulo: Icons.chat_rounded,
+        contenido: Text(
+            'No se pudo abrir WhatsApp para felicitar a $nombre. '
+            'Comprueba que WhatsApp está instalado y vuelve a '
+            'intentarlo.'),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cerrar'),
+          ),
+          BotonPrimario(
+            texto: 'Reintentar',
+            expandido: false,
+            onPressed: () => Navigator.pop(c, true),
+          ),
+        ],
+      ),
+    );
+    if (otra == true && mounted) {
+      await reintentar();
     }
   }
 
@@ -1149,33 +1195,57 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
               .contains(_claveFelicitadoDe(id, '$_anioSel'))
           : _felicitados.contains(_claveFelicitado(id));
     }).length;
+    // F3B-48: grupos por fecha — Hoy / Esta semana / Este
+    // mes — SOLO con datos. En la pestaña de próximos los
+    // grupos salen de _dias_para; en la del mes, el grupo
+    // único es «Este mes» (los días se juzgan contra el mes
+    // mirado, no contra hoy).
+    final hijos = <Widget>[
+      Padding(
+        padding: const EdgeInsets.all(AppEspacio.md),
+        child: Text(
+          // DES-TU-10 (aprobada por Jc 2026-11-21): con cero
+          // felicitados, el dato útil es lo que falta.
+          fel == 0
+              ? '${items.length} por felicitar $conteo'
+              : '$fel de ${items.length} felicitados $conteo',
+          style: AppTexto.secundario.copyWith(
+              color: AppColores.textoSecundario(context)),
+        ),
+      ),
+    ];
+    if (enMes) {
+      hijos.add(_cabeceraGrupoCumple('Este mes'));
+      for (final c in items) {
+        hijos.add(_tarjeta(c, mesEnCurso: mesEnCurso));
+      }
+    } else {
+      for (final g in ['Hoy', 'Esta semana', 'Este mes']) {
+        final delGrupo = items
+            .where((c) =>
+                grupoCumpleanos((c['_dias_para'] as num?)?.toInt()) == g)
+            .toList();
+        if (delGrupo.isEmpty) continue;
+        hijos.add(_cabeceraGrupoCumple(g));
+        for (final c in delGrupo) {
+          hijos.add(_tarjeta(c, mesEnCurso: mesEnCurso));
+        }
+      }
+    }
     return RefrescoIron(
       onRefresh: _cargar,
-      child: ListView.builder(
-        itemCount: items.length + 1,
-        itemBuilder: (ctx, i) {
-          if (i == 0) {
-            return Padding(
-              padding: const EdgeInsets.all(AppEspacio.md),
-              child: Text(
-                // DES-TU-10 (aprobada por Jc 2026-11-21):
-                // con cero felicitados, el dato útil es lo
-                // que falta: «N por felicitar»; el conteo
-                // «0 de N felicitados» solo se dice cuando
-                // ya hay alguien felicitado.
-                fel == 0
-                    ? '${items.length} por felicitar $conteo'
-                    : '$fel de ${items.length} felicitados $conteo',
-                style: AppTexto.secundario.copyWith(
-                    color: AppColores.textoSecundario(context)),
-              ),
-            );
-          }
-          return _tarjeta(items[i - 1], mesEnCurso: mesEnCurso);
-        },
-      ),
+      child: ListView(children: hijos),
     );
   }
+
+  Widget _cabeceraGrupoCumple(String texto) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+            AppEspacio.md, AppEspacio.sm, AppEspacio.md, AppEspacio.xs),
+        child: Text(texto,
+            style: AppTexto.subtitulo.copyWith(
+                color: AppColores.textoNaranja(context),
+                fontWeight: FontWeight.w800)),
+      );
 
   Widget _tarjeta(Map<String, dynamic> c, {bool? mesEnCurso}) {
     final id = (c['id'] as num?)?.toInt() ?? 0;
@@ -1212,7 +1282,10 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                 ),
               )
             : null,
-        child: FilaCliente(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilaCliente(
         cliente: c,
         avisoChip: felicitado ? 'Felicitado' : null,
         onTap: () => Navigator.of(context)
@@ -1288,62 +1361,84 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
                     ),
                   ),
                 ),
-                // Botón Felicitar (wa.me).
-                IconButton(
-                  // 1.26 (BAJA): sin teléfono el botón abre
-                  // «agregar teléfono»; el tooltip lo dice.
-                  tooltip: tieneTelefono
-                      ? 'Felicitar por WhatsApp'
-                      : 'Agregar teléfono',
-                  // F2F-30 (117-17): sin teléfono el icono es el de
-                  // teléfono y a color pleno — el mismo chat en gris
-                  // al 0.4 no distinguía la acción (<3:1).
-                  icon: Icon(
-                      tieneTelefono
-                          ? Icons.chat_rounded
-                          : Icons.phone_rounded,
-                      color: tieneTelefono
-                          ? AppColores.whatsapp
-                          : AppColores.textoSecundario(context)),
-                  onPressed: tieneTelefono
-                      ? () => _felicitar(c)
-                      : () => _agregarTelefono(c),
-                ),
-                // Botón Regalar mes + felicitar (solo dueño).
-                // v1.7.0 (regla firme de Argón): una Cuenta a la
-                // Casa se celebra pero NO recibe «regalo de mes»:
-                // el botón se omite; Felicitar queda igual.
-                // #1 (Argón cumpleaños + regla de Jc): sin teléfono
-                // el regalo SE APLICA IGUAL y se avisa (antes el
-                // botón mandaba a agregar el teléfono y el regalo
-                // no se aplicaba).
-                if (AuthService().isOwner && !esCuentaCasa(c))
-                  IconButton(
-                    tooltip: _falloRegalos
-                        ? 'Regalos sin verificar: no se pudo comprobar'
-                        : regalado
-                            ? 'Mes ya regalado para este cumpleaños'
-                            : 'Regalar mes + felicitar',
-                    icon: Icon(
-                      regalado ? Icons.card_giftcard_rounded : Icons.redeem_rounded,
-                      color: regalado
-                          ? AppColores.alerta
-                          : AppColores.naranja,
-                    ),
-                    // 1.36 H-C1 (136-593): ya regalado, el
-                    // botón se DESHABILITA (antes devolvía
-                    // solo un snack negativo al tocarlo).
-                    // P-GES-86: sin verificar (_falloRegalos)
-                    // también se deshabilita — nunca se regala
-                    // sobre un «no regalado» no comprobado.
-                    onPressed: (regalado || _falloRegalos)
-                        ? null
-                        : () => _regalarYFelicitar(c),
-                  ),
+                // F3B-48: las acciones WhatsApp y Regalo
+                // salen de esta fila de iconos mudos a la
+                // SEGUNDA LÍNEA de la tarjeta, como botones
+                // icono+texto de 48 dp (ver _accionesCumple
+                // bajo la FilaCliente).
               ],
             ),
           ],
         ),
+        ),
+        _accionesCumple(c,
+            tieneTelefono: tieneTelefono, regalado: regalado),
+      ],
+      ),
+    );
+  }
+
+  /// F3B-48: la segunda línea de acciones de la tarjeta:
+  /// botones icono+texto de 48 dp — «WhatsApp» (o «Agregar
+  /// teléfono» sin número) y, solo para el dueño y nunca
+  /// para una Cuenta a la Casa, «Regalo» (o «Regalado»,
+  /// deshabilitado, cuando ya se aplicó: el estado tras
+  /// actuar se lee en el propio botón).
+  Widget _accionesCumple(Map<String, dynamic> c,
+      {required bool tieneTelefono, required bool regalado}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.md, 0, AppEspacio.md, AppEspacio.sm),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton.icon(
+            style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48)),
+            icon: Icon(
+                tieneTelefono
+                    ? Icons.chat_rounded
+                    : Icons.phone_rounded,
+                size: 18,
+                color: tieneTelefono
+                    ? AppColores.whatsapp
+                    : AppColores.textoSecundario(context)),
+            label: Text(tieneTelefono ? 'WhatsApp' : 'Agregar teléfono'),
+            onPressed: tieneTelefono
+                ? () => _felicitar(c)
+                : () => _agregarTelefono(c),
+          ),
+          // v1.7.0 (regla firme de Argón): una Cuenta a la
+          // Casa se celebra pero NO recibe «regalo de mes».
+          // #1: sin teléfono el regalo SE APLICA IGUAL.
+          if (AuthService().isOwner && !esCuentaCasa(c)) ...[
+            const SizedBox(width: AppEspacio.sm),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48)),
+              icon: Icon(
+                regalado
+                    ? Icons.card_giftcard_rounded
+                    : Icons.redeem_rounded,
+                size: 18,
+                color: regalado
+                    ? AppColores.alerta
+                    : AppColores.naranja,
+              ),
+              // 1.36 H-C1: ya regalado se DESHABILITA.
+              // P-GES-86: sin verificar también — nunca se
+              // regala sobre un «no regalado» no comprobado.
+              onPressed: (regalado || _falloRegalos)
+                  ? null
+                  : () => _regalarYFelicitar(c),
+              label: Text(_falloRegalos
+                  ? 'Sin verificar'
+                  : regalado
+                      ? 'Regalado'
+                      : 'Regalo'),
+            ),
+          ],
+        ],
       ),
     );
   }

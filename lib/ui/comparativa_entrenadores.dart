@@ -17,6 +17,39 @@ import 'detalle_entrenador.dart';
 import 'diseno.dart';
 import '../app_log.dart';
 
+/// F3B-45: fracción de la barra de un entrenador respecto
+/// al líder (el de mayor total). Sin líder positivo no hay
+/// barra (0).
+double fraccionDelLider(num total, num lider) {
+  if (lider <= 0) return 0;
+  final f = total / lider;
+  return f.clamp(0, 1).toDouble();
+}
+
+/// F3B-45: texto del delta contra el mes anterior, o null
+/// si no hay base (sin fila anterior o base en cero) o el
+/// cambio es cero: un delta sin base no se inventa.
+String? textoDeltaComparativa(num actual, num? anterior) {
+  if (anterior == null || anterior == 0) return null;
+  final d = actual - anterior;
+  if (d == 0) return null;
+  final signo = d > 0 ? '+' : '−';
+  return '$signo${fmtMonto(d.abs())} CUP vs mes anterior';
+}
+
+/// F3B-45: las fechas explícitas del período comparado
+/// («1 de diciembre – 31 de diciembre de 2026»).
+String rangoPeriodoComparativa(DateTime mes) {
+  const meses = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
+    'diciembre',
+  ];
+  final ultimo = DateTime(mes.year, mes.month + 1, 0).day;
+  return '1 de ${meses[mes.month - 1]} – $ultimo de '
+      '${meses[mes.month - 1]} de ${mes.year}';
+}
+
 class ComparativaEntrenadoresScreen extends StatefulWidget {
   // F2G-07 (120-08): el mes desde el que se llega (Historial);
   // sin él, el mes en curso, como siempre.
@@ -44,6 +77,9 @@ class _ComparativaEntrenadoresScreenState
   // mes nuevo.
   int _genCarga = 0;
   List<Map<String, dynamic>> _filas = [];
+  // F3B-45: totales del mes anterior por nombre, para el
+  // delta (solo se pinta con base anterior y cambio ≠ 0).
+  Map<String, num> _totalesMesAnterior = {};
   // 1.36 H-B3 (136-734): el fallo de carga se VE y se puede
   // reintentar (antes quedaban las filas del mes anterior o
   // un falso «Sin comparativa»).
@@ -104,8 +140,25 @@ class _ComparativaEntrenadoresScreenState
       _errorCarga = false;
     });
     final filas = await comparativaEntrenadores(_prefijo);
+    // F3B-45: la base del delta es el mes anterior; si su
+    // lectura falla, la comparativa vive igual sin deltas.
+    var anteriores = <String, num>{};
+    try {
+      final prev = DateTime(_mes.year, _mes.month - 1);
+      final prefPrev =
+          '${prev.year.toString().padLeft(4, '0')}-'
+          '${prev.month.toString().padLeft(2, '0')}';
+      final filasPrev = await comparativaEntrenadores(prefPrev);
+      anteriores = {
+        for (final f in filasPrev)
+          '${f['nombre']}': (f['total_cup'] as num?) ?? 0,
+      };
+    } catch (_) {
+      anteriores = {};
+    }
     if (!mounted || gen != _genCarga) return;
     setState(() {
+      _totalesMesAnterior = anteriores;
       _filas = filas;
       _elegidos.clear();
       // G-A-29: una carga nueva (otro mes) vuelve a la
@@ -163,6 +216,14 @@ class _ComparativaEntrenadoresScreenState
               ),
             ],
           ),
+          // F3B-45: el período se dice con FECHAS, no solo
+          // con el nombre del mes.
+          Text(
+            rangoPeriodoComparativa(_mes),
+            textAlign: TextAlign.center,
+            style: AppTexto.secundario.copyWith(
+                color: AppColores.textoSecundario(context)),
+          ),
           const SizedBox(height: AppEspacio.md),
           if (_cargando)
             const EstadoCargando()
@@ -182,8 +243,11 @@ class _ComparativaEntrenadoresScreenState
               subtitulo: 'Hacen falta al menos dos entrenadores '
                   'con actividad registrada en el mes.',
             )
-          else
+          else ...[
+            _ranking(),
+            const SizedBox(height: AppEspacio.md),
             _tabla(),
+          ],
           const SizedBox(height: AppEspacio.md),
           const Text(
             'La Casa cuenta como dosis dadas, no como dinero. '
@@ -191,6 +255,96 @@ class _ComparativaEntrenadoresScreenState
             'restan.',
             style: AppTexto.secundario,
           ),
+        ],
+      ),
+    );
+  }
+
+  /// F3B-45: el ranking del período — puesto, avatar,
+  /// nombre, barra proporcional al líder e importe exacto
+  /// a la derecha; delta solo con base anterior y cambio
+  /// distinto de cero. Todo a cero = sin barras (la
+  /// sección no se pinta).
+  Widget _ranking() {
+    final ordenadas = [..._filas]..sort((a, b) => ((b['total_cup'] as num?) ?? 0)
+        .compareTo((a['total_cup'] as num?) ?? 0));
+    final lider =
+        ordenadas.isEmpty ? 0 : ((ordenadas.first['total_cup'] as num?) ?? 0);
+    if (lider <= 0) return const SizedBox.shrink();
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Total movido en el período',
+              style: AppTexto.etiqueta),
+          const SizedBox(height: AppEspacio.sm),
+          for (var i = 0; i < ordenadas.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppEspacio.sm),
+            Row(
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: Text('${i + 1}.',
+                      style: AppTexto.cuerpo
+                          .copyWith(fontWeight: FontWeight.bold)),
+                ),
+                AvatarEntrenador(
+                    nombre: '${ordenadas[i]['nombre']}', tamano: 30),
+                const SizedBox(width: AppEspacio.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${ordenadas[i]['nombre']}',
+                          style: AppTexto.cuerpo,
+                          overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.chip),
+                        child: LinearProgressIndicator(
+                          value: fraccionDelLider(
+                              (ordenadas[i]['total_cup'] as num?) ?? 0,
+                              lider),
+                          minHeight: 8,
+                          color: AppColores.naranja,
+                          backgroundColor:
+                              AppColores.superficieElevada(context),
+                        ),
+                      ),
+                      if (textoDeltaComparativa(
+                              (ordenadas[i]['total_cup'] as num?) ?? 0,
+                              _totalesMesAnterior[
+                                  '${ordenadas[i]['nombre']}']) !=
+                          null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            textoDeltaComparativa(
+                                (ordenadas[i]['total_cup'] as num?) ?? 0,
+                                _totalesMesAnterior[
+                                    '${ordenadas[i]['nombre']}'])!,
+                            style: AppTexto.minuscula.copyWith(
+                                color: AppColores.textoSecundario(
+                                    context)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                Text(
+                  '${fmtMonto(ordenadas[i]['total_cup'])} CUP',
+                  style: AppTexto.cuerpo.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontFeatures: const [
+                      FontFeature.tabularFigures()
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

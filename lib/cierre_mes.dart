@@ -122,6 +122,19 @@ class EstadoCierreMes {
   int get verificados => pasos.where((p) => p.verificado).length;
 }
 
+/// F3B-44: el motivo del bloqueo del cierre, en una frase
+/// para leerla SOBRE el botón deshabilitado: el primer
+/// paso sin verificar y su primer bloqueo (o su detalle si
+/// no trae bloqueos). '' si el mes está listo.
+String motivoBloqueoCierre(EstadoCierreMes e) {
+  for (final p in e.pasos) {
+    if (p.verificado) continue;
+    final porque = p.bloqueos.isNotEmpty ? p.bloqueos.first : p.detalle;
+    return 'Aún no se puede cerrar: falta «${p.titulo}». $porque';
+  }
+  return '';
+}
+
 /// 1.36 H-C2 (136-814): el paso cuya comprobación FALLÓ
 /// al leer sus datos: no verificado y «no verificable»,
 /// con su motivo — la evaluación devuelve el resultado

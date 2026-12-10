@@ -2406,6 +2406,53 @@ class _ColaScreenState extends State<ColaScreen> {
     if (mounted) _mostrarResumen(resultado);
   }
 
+  /// F3B-43: los grupos fijos por desenlace con su
+  /// conteo, en el orden de trabajo de la cola. Cada grupo
+  /// se pinta siempre (también en cero: el panel es fijo),
+  /// con icono+palabra — el estado nunca va solo por color.
+  Widget _panelDesenlacesCola({
+    required int conError,
+    required int esperando,
+    required int enRevision,
+    required int recientes,
+  }) {
+    Widget grupo(IconData icono, String nombre, int conteo, Color color) {
+      return Expanded(
+        child: Column(
+          children: [
+            Icon(icono, size: 20, color: color),
+            const SizedBox(height: 4),
+            Text('$conteo',
+                style: AppTexto.subtitulo.copyWith(
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                )),
+            Text(nombre,
+                textAlign: TextAlign.center,
+                style: AppTexto.minuscula.copyWith(
+                    color: AppColores.textoSecundario(context))),
+          ],
+        ),
+      );
+    }
+
+    return Tarjeta(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          grupo(Icons.warning_amber_rounded, 'Con error', conError,
+              AppColores.error),
+          grupo(Icons.schedule_rounded, 'Esperando conexión', esperando,
+              AppColores.alerta),
+          grupo(Icons.rate_review_rounded, 'En revisión', enRevision,
+              AppColores.alerta),
+          grupo(Icons.history_rounded, 'Recientes', recientes,
+              AppColores.textoSecundario(context)),
+        ],
+      ),
+    );
+  }
+
   /// v1.12.0 (E1): resumen de la cola en palabras claras.
   Widget _tarjetaColaEnSencillo() {
     if (_totalPendientes == 0) {
@@ -4867,6 +4914,20 @@ class _ColaScreenState extends State<ColaScreen> {
                   ),
                 ),
               ),
+            ),
+            const SizedBox(height: 16),
+            // F3B-43: el panel manda POR DESENLACE — los
+            // cuatro grupos fijos con su conteo, en el orden
+            // en que se trabaja la cola (errores primero,
+            // como el héroe; «Qué falló» queda anclado como
+            // primer grupo de la lista, debajo).
+            _panelDesenlacesCola(
+              conError: totalError,
+              esperando: totalPendiente,
+              enRevision: _fallidas
+                  .where((o) => '${o['estado']}' == 'necesita_revision')
+                  .length,
+              recientes: recientes.length,
             ),
             const SizedBox(height: 16),
             // Botón sincronizar

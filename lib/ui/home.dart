@@ -2176,7 +2176,10 @@ class _HomeScreenState extends State<HomeScreen>
   /// misma superficie con filete naranja. La rejilla
   /// en sí no cambia.
   Widget _rejillaBuzon() {
-    final partes = _buzon.partes;
+    // F3B-41: la bandeja se ordena POR SEVERIDAD (ver
+    // ConteoBuzon.partesPorSeveridad), no por el orden de
+    // conteo de las fuentes.
+    final partes = _buzon.partesPorSeveridad;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -26,6 +26,8 @@ import '../tiempo.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'ficha.dart';
+import 'fila_congelacion.dart';
 import 'skeleton.dart';
 
 String _fmtF(DateTime? d) {
@@ -520,20 +522,46 @@ class _CongelacionesScreenState extends State<CongelacionesScreen> {
                   ],
                   if (historial.isNotEmpty) ...[
                     _tituloSeccion('Historial'),
+                    // F3B-47: el historial (sin decisión
+                    // pendiente) usa la plantilla compartida
+                    // FilaCongelacion de 64 dp — la misma de
+                    // Congelados — con el rango en palabras y
+                    // fechas legibles (nunca ISO crudo); el
+                    // toque abre la ficha del cliente, donde
+                    // vive el detalle completo. Las tarjetas
+                    // de decisión (pendientes/aprobadas) no
+                    // cambian: su motivo íntegro manda.
                     for (final c in historial)
-                      _TarjetaCongelacion(
-                        congelacion: c,
-                        hoy: hoy,
-                        phActual: _phDe(c),
-                        actuando: _actuandoIds.contains(c.id),
-                        onAprobar: null,
-                        onRechazar: null,
-                        onCerrar: null,
-                      ),
+                      _filaHistorialCongelacion(context, c, hoy),
                   ],
                 ],
               ),
             ),
+    );
+  }
+
+  /// F3B-47: una fila del historial en la plantilla
+  /// compartida, con el rango anunciado y su conteo de
+  /// días (el anuncio sale del rango EFECTIVO, como en la
+  /// tarjeta de decisión: G9-07).
+  Widget _filaHistorialCongelacion(
+      BuildContext context, CongelacionGestion c, DateTime hoy) {
+    final ini = c.inicioAnunciado;
+    final fin = c.finAnunciado;
+    final dias =
+        (ini != null && fin != null) ? diasRangoCongelacion(ini, fin) : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: FilaCongelacion(
+        nombre: c.clienteNombre ?? 'Cliente ${c.clienteId}',
+        subtitulo: 'Estado: ${c.etiquetaEstado(hoy)}'
+            ' · ${_fmtF(ini)} → ${_fmtF(fin)}'
+            '${dias != null ? ' · $dias días' : ''}',
+        onTap: () => Navigator.push(
+          context,
+          RutaIron(builder: (_) => FichaScreen(clienteId: c.clienteId)),
+        ),
+      ),
     );
   }
 

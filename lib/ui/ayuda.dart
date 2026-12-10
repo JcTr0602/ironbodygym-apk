@@ -700,6 +700,13 @@ const _temasAyuda = <_TemaAyuda>[
       icono: Icons.lock_rounded,
       color: AppColores.info,
     ),
+    ]),
+    // F3B-40: el contacto es su PROPIO grupo y va DESPUÉS de
+    // todos los grupos operativos (antes vivía dentro de
+    // «Si algo falla», mezclado con la operativa): la ayuda
+    // se lee operativa → contacto → «Lo Nuevo» (que el build
+    // añade al final como línea temporal).
+    _TemaAyuda('Contacto', [
     _SeccionAyuda(
       'Contacto',
       '¿Dudas con la app? Escríbele al dueño por '

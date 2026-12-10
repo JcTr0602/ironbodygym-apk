@@ -16,6 +16,7 @@ import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
 import 'ficha.dart';
+import 'fila_congelacion.dart';
 import 'widgets.dart';
 import 'package:uuid/uuid.dart';
 import '../app_log.dart';
@@ -244,64 +245,36 @@ class _CongeladosScreenState extends State<CongeladosScreen> {
                               return Padding(
                                 padding: const EdgeInsets.only(
                                     bottom: AppEspacio.sm),
-                                child: Tarjeta(
-                                  padding: EdgeInsets.zero,
-                                  child: ListTile(
-                                    // F2F-24 (114-06, ALTA): la fila
-                                    // ENTERA abre la ficha — antes solo
-                                    // el avatar (40 dp) y el título eran
-                                    // tocables y el flujo principal de
-                                    // la pantalla dependía de dianas
-                                    // <48 dp. «Descongelar» sigue aparte
-                                    // en el trailing, con su confirmación.
-                                    onTap: () => _abrirFicha(id),
-                                    leading: CircleAvatar(
-                                      backgroundColor: AppColores.info
-                                          .withValues(alpha: 0.15),
-                                      child: const Icon(
-                                        Icons.ac_unit_rounded,
-                                        color: AppColores.info,
-                                      ),
-                                    ),
-                                    title: Text(
-                                      '${c['nombre'] ?? ''}',
-                                      style: AppTexto.subtitulo,
-                                    ),
-                                    subtitle: Text(
-                                      _subtituloPausa(c, id),
-                                      style: AppTexto.secundario
-                                          .copyWith(
-                                        color: AppColores
-                                            .textoSecundario(
-                                                context),
-                                      ),
-                                    ),
-                                    // Yunque 2.34 (D-2): el
-                                    // botón solo se ofrece al
-                                    // dueño (ver _descongelar).
-                                    trailing: AuthService().isOwner
-                                        ? TextButton.icon(
-                                            icon: const Icon(
-                                                Icons
-                                                    .play_arrow_rounded,
-                                                size: 18),
-                                            label: const Text(
-                                                'Descongelar'),
-                                            // (1.39 corr G9-02)
-                                            // fila deshabilitada
-                                            // mientras su
-                                            // descongelar viaja.
-                                            onPressed:
-                                                _descongelandoIds
-                                                        .contains(id)
-                                                    ? null
-                                                    : () =>
-                                                        _descongelar(
-                                                            id,
-                                                            '${c['nombre']}'),
-                                          )
-                                        : null,
-                                  ),
+                                // F3B-47: la fila es la plantilla
+                                // compartida FilaCongelacion (64 dp,
+                                // avatar, nombre, subtítulo) — la
+                                // misma de Congelaciones. F2F-24 se
+                                // conserva: la fila ENTERA abre la
+                                // ficha y «Descongelar» sigue aparte
+                                // en el trailing, con su confirmación.
+                                child: FilaCongelacion(
+                                  nombre: '${c['nombre'] ?? ''}',
+                                  subtitulo: _subtituloPausa(c, id),
+                                  onTap: () => _abrirFicha(id),
+                                  // Yunque 2.34 (D-2): el botón solo
+                                  // se ofrece al dueño.
+                                  trailing: AuthService().isOwner
+                                      ? TextButton.icon(
+                                          icon: const Icon(
+                                              Icons.play_arrow_rounded,
+                                              size: 18),
+                                          label:
+                                              const Text('Descongelar'),
+                                          // (1.39 corr G9-02) fila
+                                          // deshabilitada mientras su
+                                          // descongelar viaja.
+                                          onPressed: _descongelandoIds
+                                                  .contains(id)
+                                              ? null
+                                              : () => _descongelar(
+                                                  id, '${c['nombre']}'),
+                                        )
+                                      : null,
                                 ),
                               );
                             },
