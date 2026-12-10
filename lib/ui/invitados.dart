@@ -1370,7 +1370,7 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(icono, size: 20, color: colorAccion),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: AppEspacio.xs),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
@@ -4477,7 +4477,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                           : AppColores.infoOscuro),
             ],
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: AppEspacio.xs),
           // G142 · F9: fuera el aviso permanente «teléfono no
           // verificado» (un chip que nunca se puede quitar);
           // queda la explicación.
@@ -4491,7 +4491,9 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // G142 · D14·HD2: el teléfono es accionable EN su
           // fila — WhatsApp, llamar y copiar viven SOLO aquí
           // (fuera el botón de la tarjeta Acciones).
-          _linea('📱 Teléfono', d.telefono),
+          // F2D-14 (075-04): las etiquetas de dato van sin
+          // emoji — texto llano en la columna de la casa.
+          _linea('Teléfono', d.telefono),
           // F2D-11 (075-02/075-03): las acciones del
           // teléfono van EN su fila, a 48 dp y con peso por
           // intención — contactar (WhatsApp/Llamar) en
@@ -4527,38 +4529,65 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           ),
           // G142 · D15: nacimiento con la edad calculada.
           if (d.fechaNac != null)
-            _linea('🎂 Nacimiento',
+            _linea('Nacimiento',
                 textoNacimientoConEdad(d.fechaNac, ahoraHabana())),
           // Carnet (0.9.1): los viejos no lo tienen → «Sin carnet».
-          _linea('🪪 Carnet', d.carnet ?? 'Sin carnet'),
+          _linea('Carnet', d.carnet ?? 'Sin carnet'),
           // Ronda 3-9 #9: aviso si el carnet existe pero no tiene
           // 11 dígitos o su fecha AAMMDD no es real (no bloquea).
           if (d.carnet != null && !validarCarnetInvitado11(d.carnet))
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Text(
-                '⚠ Carnet inválido: debe tener 11 dígitos y una '
-                'fecha real.',
-                style: AppTexto.secundario,
+            // F2D-14 (075-11): un solo tratamiento por clase
+            // de aviso — icono + color semántico + peso,
+            // como los demás avisos de la ficha.
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.xs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      size: 16, color: AppColores.alertaOscuro),
+                  const SizedBox(width: AppEspacio.xs),
+                  Expanded(
+                    child: Text(
+                      'Carnet inválido: debe tener 11 dígitos y '
+                      'una fecha real.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaOscuro,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
             ),
-          _linea('🗓 Registrado', fechaAbsoluta(d.creadoEn)),
+          _linea('Registrado', fechaAbsoluta(d.creadoEn)),
           // G142 · EF4: «Caduca» solo enseña la fecha, sin hora.
           _linea(
-              '⏳ Caduca',
+              'Caduca',
               d.convertido
                   ? 'ya convertido'
                   : '${fmtFecha(d.caducaEn?.toIso8601String())}${d.caducado ? ' (caducado)' : ''}'),
           // G142 · F19 ampliado (ficha): el aviso de teléfono
           // compartido con un cliente ya vivía aquí; se queda.
           if (d.telefonoYaCliente)
-            const Padding(
-              padding: EdgeInsets.only(top: AppEspacio.sm),
-              child: Text(
-                'ℹ️ Este teléfono también es de un cliente. El '
-                'Plus y las acciones aplican SOLO a la cuenta de '
-                'invitado.',
-                style: AppTexto.secundario,
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_rounded,
+                      size: 16, color: AppColores.infoOscuro),
+                  const SizedBox(width: AppEspacio.xs),
+                  Expanded(
+                    child: Text(
+                      'Este teléfono también es de un cliente. '
+                      'El Plus y las acciones aplican solo a '
+                      'la cuenta de invitado.',
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.infoOscuro,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
@@ -4643,7 +4672,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           else
             for (final m in d.mediciones) ...[
               const Divider(height: 16),
-              _linea('📅 ${fmtFecha(m.fecha)}',
+              _linea(fmtFecha(m.fecha),
                   m.resumen.isEmpty ? 'medida registrada' : m.resumen),
               if (_detalleMedida(m).isNotEmpty)
                 Text(_detalleMedida(m), style: AppTexto.secundario),
@@ -4842,7 +4871,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
                       color: AppColores.error,
                       fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: AppEspacio.xs),
                 Text(
                   'El cliente ya se creó, pero la confirmación '
                   'en el servidor falló: '
@@ -5090,23 +5119,12 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
               const Text('Visitas', style: AppTexto.subtitulo),
               const Spacer(),
               if (candidato)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: AppEspacio.sm,
-                      vertical: AppEspacio.xs),
-                  decoration: BoxDecoration(
-                    color:
-                        AppColores.exito.withValues(alpha: 0.15),
-                    borderRadius:
-                        BorderRadius.circular(AppRadio.sm),
-                  ),
-                  // 1.44 (V3 fila 31): la misma insignia
-                  // que en la lista — «Listo para
-                  // inscribirse» en las dos pantallas.
-                  child: Text('Listo para inscribirse',
-                      style: AppTexto.etiqueta
-                          .copyWith(color: AppColores.exito)),
-                ),
+                // F2D-14 (075-13): el chip de la casa
+                // (_chip/ChipEstado), como en la lista —
+                // fuera el Container hecho a mano con el
+                // verde claro que no usa el resto.
+                _chip('Listo para inscribirse',
+                    AppColores.exitoOscuro),
             ],
           ),
           const SizedBox(height: AppEspacio.sm),
@@ -5182,7 +5200,7 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
           // fecha no es una vigencia que corra: el dueño lo
           // quitó. Solo activo/vencido nombran su fecha.
           if (p.hasta != null && p.estado != 'revocado') ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: AppEspacio.xs),
             Text(
               p.estado == 'vencido'
                   ? 'Venció el ${fmtFecha(p.hasta!.toIso8601String())}'
@@ -5334,6 +5352,13 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
       id = null;
     }
     if (!mounted) return;
+    // F2D-14 (075-19): si el reporte no se pudo destacar,
+    // se AVISA — antes la bandeja abría genérica en
+    // silencio y el toque prometía un destino destacado.
+    if (id == null) {
+      _snack('No se pudo destacar ese reporte en la bandeja: '
+          'búscalo en la lista.');
+    }
     await Navigator.of(context).push(RutaIron(
       builder: (_) => ReportesPlusScreen(reporteDestacadoId: id),
     ));
@@ -5395,41 +5420,20 @@ class _InvitadoDetalleScreenState extends State<InvitadoDetalleScreen> {
         children: [
           const Text('Historial', style: AppTexto.subtitulo),
           const SizedBox(height: AppEspacio.sm),
+          // F2D-14 (075-18): estado vacío propio y filas sin
+          // cajas grises anidadas. La rama de reporte
+          // pendiente que vivía aquí era MUERTA (los
+          // eventos llegan ya filtrados: el pendiente vive
+          // en su bloque propio, arriba).
+          if (visibles.isEmpty)
+            const Text(
+              'Sin movimientos todavía.',
+              style: AppTexto.secundario,
+            ),
           for (final e in visibles)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: AppEspacio.sm),
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 10, vertical: AppEspacio.sm),
-              decoration: BoxDecoration(
-                color: e.esReportePendiente
-                    ? AppColores.naranja.withValues(alpha: 0.14)
-                    : Colors.grey.withValues(alpha: 0.10),
-                border: e.esReportePendiente
-                    ? Border.all(
-                        color: AppColores.naranja
-                            .withValues(alpha: 0.65))
-                    : null,
-                borderRadius: BorderRadius.circular(AppRadio.md),
-              ),
-              child: e.esReportePendiente
-                  ? InkWell(
-                      // G142 · D4: la bandeja abre con ESTE
-                      // reporte destacado (scroll + resaltado
-                      // 4 s del carril INV-BANDEJA).
-                      onTap: () => _abrirReportePendiente(e),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(e.texto,
-                                style: AppTexto.cuerpo.copyWith(
-                                    fontWeight: FontWeight.w600)),
-                          ),
-                          const Icon(Icons.chevron_right_rounded),
-                        ],
-                      ),
-                    )
-                  : Text(e.texto, style: AppTexto.secundario),
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(e.texto, style: AppTexto.secundario),
             ),
           if (!_verHistorialCompleto && eventos.length > 3) ...[
             const SizedBox(height: AppEspacio.sm),
@@ -6333,21 +6337,37 @@ class _DialogoAjustarClaveInvitadoState
               'directamente como cliente.',
               style: AppTexto.secundario,
             ),
+            // F2D-14 (075-22): el botón deshabilitado
+            // EXPLICA qué falta — antes había dos causas
+            // posibles y ninguna se decía.
+            if (!(_confirmado && _claveValida)) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                !_confirmado
+                    ? 'Para ajustar la clave, marca primero '
+                        'la confirmación de la persona.'
+                    : 'Escribe una clave válida: de 6 a 32 '
+                        'caracteres, sin espacios.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.alertaOscuro,
+                    fontWeight: FontWeight.w600),
+              ),
+            ],
           ],
         ),
       acciones: [
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar')),
-        ElevatedButton(
+        // F2D-14: la acción primaria del diálogo es el
+        // BotonPrimario de la casa, no un ElevatedButton
+        // con receta propia.
+        BotonPrimario(
+          texto: 'Ajustar clave',
+          expandido: false,
           onPressed: _confirmado && _claveValida
               ? () => Navigator.pop(context, _ctrl.text.trim())
               : null,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColores.naranja,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Ajustar clave'),
         ),
       ],
     );
