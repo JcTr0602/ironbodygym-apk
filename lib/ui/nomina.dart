@@ -166,6 +166,13 @@ class _NominaScreenState extends State<NominaScreen> {
   // op aplicada): su chip se rotula «Marcada como pagada ·
   // se sincronizará», no «✓ nómina pagada».
   Map<String, bool> _nominaPendienteSyncMes = {};
+  // P-GES-31 (GES-204 A-01/B-04): ventas de servicio de cada
+  // entrenador que aún viven solo en la cola de ESTE
+  // teléfono (su comisión no entra en el neto de la foto):
+  // la tarjeta lo dice FIJO, no solo el diálogo de liquidar.
+  // null = la comprobación FALLÓ en la carga (no vale como
+  // cero: la tarjeta lo declara y liquidar se bloquea).
+  Map<String, int?> _ventasSinSubirMes = {};
   // 1.32 (H-DIN-1, cerrojo (b)): la foto de liquidación (fila
   // del espejo u op local) de cada entrenador liquidado, para
   // que su tarjeta pinte las cifras CONGELADAS con las que se
@@ -201,12 +208,47 @@ class _NominaScreenState extends State<NominaScreen> {
   /// pagos con la regla de Jc (fresco = solo local) y
   /// relectura. El botón ⟳ de la barra hace lo mismo.
   Future<void> _actualizarNomina() async {
+    var bajoCambios = true;
     try {
       await refrescoScopeIron('pagos');
     } catch (_) {
-      // Sin red: se relee lo local igualmente.
+      // Sin red: se relee lo local igualmente, pero se DICE
+      // (GES-203 A-10: el fallo de red se tragaba y la
+      // pantalla releía lo local como si hubiera bajado).
+      bajoCambios = false;
+    }
+    if (!bajoCambios && mounted) {
+      mostrarSnack(context,
+          'Sin conexión: se muestran los datos guardados de '
+          'este teléfono.',
+          significado: SignificadoChip.alerta);
     }
     await _cargar();
+  }
+
+  /// P-GES-31: cuántas ventas de servicio de [persona] viven
+  /// aún solo en la cola de este teléfono (la foto espejo+
+  /// cola de FB-14, atribuidas a ella y sin espejar). null
+  /// si la lectura FALLA: «no se pudo comprobar» jamás se
+  /// convierte en «cero pendientes» (GES-204 A-07).
+  Future<int?> _contarVentasSinSubir(
+      ({String id, int? telegramId, String nombre}) persona) async {
+    final tidPersona = persona.telegramId;
+    if (tidPersona == null) return 0;
+    try {
+      final espejoVentas =
+          await LocalDb.instance.allMirror('servicio_ventas');
+      return servicios_lib.ventasEnColaDeEntrenador(
+        ops: await servicios_lib.opsPendientesServicios(),
+        uuidsEspejo: {
+          for (final v in espejoVentas) '${v['op_uuid'] ?? ''}',
+        },
+        telegramId: tidPersona,
+        tidSesion: AuthService().telegramId,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _cargar() async {
@@ -317,6 +359,14 @@ class _NominaScreenState extends State<NominaScreen> {
                 .estadoLiquidacionNomina(pref, persona.id) ==
             EstadoLiquidacionNomina.pendienteSync;
       }
+      // P-GES-31: el conteo de ventas sin subir por persona,
+      // con la carga (alimenta el aviso fijo de la tarjeta y
+      // no solo el diálogo de liquidar). Un fallo de lectura
+      // queda null: «no comprobado», nunca cero.
+      final ventasSinSubir = <String, int?>{};
+      for (final e in foto.personas.entries) {
+        ventasSinSubir[e.key] = await _contarVentasSinSubir(e.value);
+      }
       // 1.41 (G41): el conteo del banner de solicitudes
       // (solo dueño; el espejo es la misma fuente que la
       // pantalla de solicitudes) y el progreso del cierre
@@ -381,6 +431,7 @@ class _NominaScreenState extends State<NominaScreen> {
         _nominaLiquidadaMes = foto.liquidadas;
         _mesMarcadoCerrado = mesMarcadoCerrado;
         _nominaPendienteSyncMes = pendientesSync;
+        _ventasSinSubirMes = ventasSinSubir;
         _fotosLiquidadas = fotosLiq;
         _confirmacionMes = foto.confirmaciones;
         _clientesPagados = clientesPagados;
@@ -933,13 +984,23 @@ class _NominaScreenState extends State<NominaScreen> {
   Widget _bandaNomina(BuildContext context, double base,
       String proyeccion) {
     var total = 0.0;
+    // P-GES-31 (GES-203 A-01/B-02): la banda SEPARA lo ya
+    // liquidado (congelado) de lo que sigue en cálculo
+    // (vivo): un solo NETO mezclaba los dos conceptos.
+    var totalLiquidado = 0.0;
     for (final ent in _clavesEntrenadoresNomina()) {
-      total += _desgloseEntrenador(ent, base).total;
+      final d = _desgloseEntrenador(ent, base);
+      total += d.total;
+      if (_nominaLiquidadaMes[ent] == true) totalLiquidado += d.total;
     }
     final algunaLiquidada =
         _nominaLiquidadaMes.values.any((v) => v == true);
-    final todasLiquidadas = _clavesEntrenadoresNomina()
-        .every((ent) => _nominaLiquidadaMes[ent] == true);
+    // P-GES-31 (GES-203 A-09): UNA sola definición de
+    // «todas liquidadas» — la del getter de la pantalla
+    // (sobre el mapa completo de personas), no una segunda
+    // sobre las claves visibles que podía divergir de la
+    // primera con mapas incompletos.
+    final todasLiquidadas = _todasLiquidadas;
     final pie = _soloLectura
         ? (todasLiquidadas
             ? 'Mes liquidado · solo lectura'
@@ -991,13 +1052,31 @@ class _NominaScreenState extends State<NominaScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('NETO TOTAL DEL MES',
+          // P-GES-31 (GES-203 B-02): con UNA sola clave
+          // visible la banda es SU neto, no un «total» de
+          // uno: el rótulo lo dice («TU NETO»).
+          Text(
+              _clavesEntrenadoresNomina().length == 1
+                  ? 'TU NETO'
+                  : 'NETO TOTAL DEL MES',
               style: AppTexto.cabeceraPanel
                   .copyWith(color: AppColores.textoSobreOscuroSuave)),
           const SizedBox(height: AppEspacio.xs),
           Text('${fmtMonto(total)} CUP',
               style: AppTexto.display
                   .copyWith(color: AppColores.naranja)),
+          // P-GES-31: el desglose del total cuando conviven
+          // una nómina liquidada (congelada) y otra en
+          // cálculo (viva): cada parte con su naturaleza.
+          if (algunaLiquidada && !todasLiquidadas) ...[
+            const SizedBox(height: AppEspacio.xs),
+            Text(
+              'Ya liquidado: ${fmtMonto(totalLiquidado)} CUP · '
+              'En cálculo: ${fmtMonto(total - totalLiquidado)} CUP',
+              style: AppTexto.etiqueta.copyWith(
+                  color: AppColores.textoSobreOscuroSuave),
+            ),
+          ],
           const SizedBox(height: AppEspacio.sm),
           InkWell(
             onTap: () async {
@@ -1203,6 +1282,15 @@ class _NominaScreenState extends State<NominaScreen> {
     final conAcuse = confEnt != null &&
         '${confEnt['confirmada_en'] ?? ''}'.length >= 10;
     final imp = d.foto;
+    // P-GES-31: el estado sale de la derivación ÚNICA
+    // (derivarEstadoNominaMes): el chip y el rótulo del
+    // neto dicen la misma verdad.
+    final estadoNomina = derivarEstadoNominaMes(
+      liquidada: liquidada,
+      pendienteSync: pendienteSync,
+      conAcuse: conAcuse,
+      tieneFoto: imp != null,
+    );
     final baseF = d.base;
     final bonoF = d.bono;
     final comisionF = d.comision;
@@ -1239,26 +1327,19 @@ class _NominaScreenState extends State<NominaScreen> {
                   child:
                       Text(nombre, style: AppTexto.subtitulo),
                 ),
-                // 1.41 (G41, FR-17): el estado de la nómina
-                // de este entrenador se dice UNA sola vez,
-                // aquí, con el chip unificado: sin chip si
-                // está abierta · ámbar si está liquidada y
-                // falta algo (que suba la op o que llegue el
-                // acuse) · verde si está pagada y confirmada.
-                // La verdad de G-A-26 se conserva: lo que
-                // solo consta en la cola de este teléfono NO
-                // se rotula como pagado en el servidor.
-                if (liquidada)
-                  ChipEstado.semantico(
-                    texto: pendienteSync
-                        ? 'Marcada como pagada · se sincronizará'
-                        : conAcuse
-                            ? 'Pagada y confirmada'
-                            : 'Liquidada · falta acuse',
-                    significado: pendienteSync || !conAcuse
-                        ? SignificadoChip.alerta
-                        : SignificadoChip.exito,
-                  ),
+                // 1.41 (G41, FR-17) → P-GES-31 (1.48): el
+                // estado se dice UNA sola vez, aquí, con el
+                // chip de la derivación única — y SIEMPRE
+                // nace, también con la nómina abierta (antes
+                // su estado se infería por la AUSENCIA del
+                // chip: GES-203 A-18). La verdad de G-A-26
+                // se conserva: lo que solo consta en la cola
+                // de este teléfono NO se rotula como pagado
+                // en el servidor.
+                ChipEstado.semantico(
+                  texto: rotuloChipEstadoNomina(estadoNomina),
+                  significado: significadoEstadoNomina(estadoNomina),
+                ),
               ],
             ),
             const SizedBox(height: AppEspacio.sm),
@@ -1307,11 +1388,12 @@ class _NominaScreenState extends State<NominaScreen> {
               ),
             const Divider(height: 16),
             FilaLibro(
-              // 1.39 (G-A-24): una nómina ya liquidada no es
-              // «a pagar»: el concepto dice lo que la cifra
-              // ES (la misma tarjeta pinta arriba el chip
-              // «✓ nómina pagada»).
-              concepto: liquidada ? 'NETO PAGADO' : 'NETO A PAGAR',
+              // 1.39 (G-A-24) → P-GES-31: el concepto dice
+              // lo que la cifra ES según el estado derivado
+              // — nunca «PAGADO» a secas de una liquidación
+              // que aún solo vive en la cola de este
+              // teléfono (GES-203 A-02).
+              concepto: rotuloNetoEstadoNomina(estadoNomina),
               monto: '${fmtMonto(total)} CUP',
               // SL-5 G07-11: el NETO se asienta contando
               // hasta su cifra (MontoAnimado vía FilaLibro,
@@ -1350,6 +1432,37 @@ class _NominaScreenState extends State<NominaScreen> {
               neto: total,
               descuentos: adelantosF + deudaF,
             ),
+            // P-GES-31 (GES-204 A-01/B-04): el aviso de
+            // comisión pendiente vive FIJO en la tarjeta
+            // mientras la nómina está abierta — no solo
+            // dentro del diálogo de liquidar, cuando ya se
+            // está deslizando. Y si la comprobación falló,
+            // la tarjeta lo declara (no pinta un cero).
+            if (!liquidada) ...[
+              if (_ventasSinSubirMes[ent] == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppEspacio.sm),
+                  child: Text(
+                    'No se pudo comprobar si quedan ventas de '
+                    'servicio sin subir: la comisión de este '
+                    'neto podría estar incompleta.',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.alertaTexto(context)),
+                  ),
+                )
+              else if ((_ventasSinSubirMes[ent] ?? 0) > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppEspacio.sm),
+                  child: Text(
+                    'Quedan ${_ventasSinSubirMes[ent]} '
+                    'venta${_ventasSinSubirMes[ent] == 1 ? '' : 's'} '
+                    'de servicio sin subir en este teléfono: su '
+                    'comisión aún no entra en este neto.',
+                    style: AppTexto.metadato.copyWith(
+                        color: AppColores.alertaTexto(context)),
+                  ),
+                ),
+            ],
             // 1.41 (G41, FR-03): LIQUIDAR a primer nivel en
             // la tarjeta (salió del fondo del pliegue de
             // adelantos): botón primario del dueño, solo
@@ -1753,10 +1866,67 @@ class _NominaScreenState extends State<NominaScreen> {
     // liquidaciones del mismo mes).
     if (_operando) return;
     _operando = true;
-    final persona = _personasAdelantos[ent]!;
-    // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
-    final pref = _prefVigente;
+    // P-GES-31 (GES-204 A-05/A-06): TODO el flujo vive
+    // dentro del try — la persona se resuelve dentro (con
+    // `!` fuera, una clave ausente lanzaba ANTES del try y
+    // _operando quedaba pegado toda la sesión) y cualquier
+    // fallo posterior al deslizador (recalcular, encolar,
+    // comprobar el estado) cae en el catch con aviso, no en
+    // un error mudo sin recarga.
+    var nombreLiq = ent;
     try {
+      final persona = _personasAdelantos[ent];
+      if (persona == null) {
+        if (mounted) {
+          mostrarSnack(context,
+              'Este entrenador ya no está en la foto del mes: '
+              'recarga la pantalla antes de liquidar.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      nombreLiq = persona.nombre;
+      // 1.39 (Argón M5-12): el mes cargado, no el del reloj.
+      final pref = _prefVigente;
+      // P-GES-31 (GES-204 A-02/B-09): PRE-CHEQUEO del
+      // estado real de la liquidación ANTES de pedir la
+      // confirmación: si ya está liquidada (o marcada en
+      // este teléfono), no se liquida dos veces; y si el
+      // estado NO se puede comprobar, tampoco se liquida
+      // (fail-closed: «no comprobado» no vale como «no
+      // liquidada»).
+      final EstadoLiquidacionNomina estadoPrevio;
+      try {
+        estadoPrevio = await AdelantosService.instance
+            .estadoLiquidacionNomina(pref, persona.id);
+      } catch (e) {
+        AppLog.error('nomina', 'liquidar_prechequeo_fallo',
+            d: '$e');
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo comprobar si la nómina de '
+              '${persona.nombre} ya está liquidada: no se '
+              'liquida hasta comprobarlo.',
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
+      if (estadoPrevio != EstadoLiquidacionNomina.noLiquidada) {
+        if (mounted) {
+          mostrarSnack(context,
+              estadoPrevio ==
+                      EstadoLiquidacionNomina.pendienteSync
+                  ? 'La nómina de ${persona.nombre} ya está '
+                      'marcada como pagada en este teléfono '
+                      '(se sincronizará): no se liquida dos '
+                      'veces.'
+                  : 'La nómina de ${persona.nombre} ya está '
+                      'liquidada: no se liquida dos veces.',
+              significado: SignificadoChip.alerta);
+          _cargar();
+        }
+        return;
+      }
       // T22 (1.20): el resumen se calcula ANTES
       // del diálogo: lo que el dueño ve al
       // confirmar es exactamente la foto que
@@ -1787,25 +1957,23 @@ class _NominaScreenState extends State<NominaScreen> {
       // de menos en silencio. El conteo es el
       // de la foto espejo+cola (atribuidas a
       // ella, sin las ya espejadas).
-      var ventasSinSubir = 0;
-      final tidPersona = persona.telegramId;
-      if (tidPersona != null) {
-        try {
-          final espejoVentas = await LocalDb.instance
-              .allMirror('servicio_ventas');
-          ventasSinSubir = servicios_lib
-              .ventasEnColaDeEntrenador(
-            ops: await servicios_lib
-                .opsPendientesServicios(),
-            uuidsEspejo: {
-              for (final v in espejoVentas)
-                '${v['op_uuid'] ?? ''}',
-            },
-            telegramId: tidPersona,
-            tidSesion: AuthService().telegramId,
-          );
-        } catch (_) {}
+      // P-GES-31 (GES-204 A-07/B-04): el conteo sale del
+      // ayudante compartido con la tarjeta — y si la
+      // lectura FALLA, liquidar se BLOQUEA: el catch vacío
+      // de antes convertía el fallo en «cero pendientes»
+      // justo antes de pagar de menos en silencio.
+      final conteoSinSubir = await _contarVentasSinSubir(persona);
+      if (conteoSinSubir == null) {
+        if (mounted) {
+          mostrarSnack(context,
+              'No se pudo comprobar si quedan ventas sin '
+              'subir de ${persona.nombre}: no se liquida '
+              'hasta comprobarlo.',
+              significado: SignificadoChip.error);
+        }
+        return;
       }
+      final ventasSinSubir = conteoSinSubir;
       if (!context.mounted) return;
       final mensajeLiq = StringBuffer()
         ..write('Neto a pagar: '
@@ -1817,6 +1985,15 @@ class _NominaScreenState extends State<NominaScreen> {
             'mes siguiente. ${persona.nombre} verá '
             'el resumen y podrá confirmar que la '
             'recibió.');
+      // P-GES-31 (GES-204 A-04): liquidar a mitad de mes
+      // paga una PROYECCIÓN, y la confirmación lo dice
+      // antes de deslizar (el éxito ya no anuncia un
+      // cierre que no es).
+      if (_esMesActual) {
+        mensajeLiq.write('\n\nEstás liquidando antes del '
+            'último día del mes: estas cifras son la '
+            'proyección de hoy, no el cierre del mes.');
+      }
       if (ventasSinSubir > 0) {
         mensajeLiq.write('\n\nOjo: en ESTE teléfono '
             'quedan $ventasSinSubir '
@@ -2091,6 +2268,19 @@ class _NominaScreenState extends State<NominaScreen> {
           ),
         );
         if (mounted) _cargar();
+      }
+    } catch (e) {
+      // P-GES-31 (GES-204 A-05): ningún paso de la
+      // liquidación queda sin aviso — asegurar el conteo,
+      // leer los bonos, encolar la liquidación o comprobar
+      // su estado lanzaban tras el deslizador sin snack ni
+      // recarga y el dueño no sabía si pagó o no.
+      AppLog.error('nomina', 'liquidar_fallo', d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo liquidar la nómina de $nombreLiq: '
+            '${mensajeErrorAmable(e)}',
+            significado: SignificadoChip.error);
       }
     } finally {
       _operando = false;
@@ -2590,6 +2780,67 @@ bool fotoNominaDifiereDeConfirmada({
       distinto(netoConfirmado, netoFresco) ||
       pagaronConfirmados != pagaronFrescos;
 }
+
+/// P-GES-31 (1.48 · B03-P15): el estado de la nómina de UN
+/// entrenador en el mes cargado, derivado de UNA sola regla
+/// para la tarjeta, la banda y cualquier otra superficie:
+/// abierta / liquidada solo en la cola de este teléfono /
+/// liquidada sin foto legible / liquidada y falta el acuse
+/// del entrenador / pagada y confirmada. Antes cada rincón
+/// componía su verdad (la fila decía «NETO PAGADO» mientras
+/// el chip decía «se sincronizará», y la nómina abierta no
+/// tenía chip: su estado se infería por ausencia).
+enum EstadoNominaMes {
+  abierta,
+  liquidadaEnCola,
+  sinFoto,
+  faltaAcuse,
+  confirmada,
+}
+
+/// La derivación única (PURA): manda el respaldo más débil
+/// que exista — lo que solo consta en la cola de este
+/// teléfono NO es un hecho del servidor, y una liquidación
+/// sin foto legible no puede afirmar sus cifras congeladas.
+EstadoNominaMes derivarEstadoNominaMes({
+  required bool liquidada,
+  required bool pendienteSync,
+  required bool conAcuse,
+  required bool tieneFoto,
+}) {
+  if (!liquidada) return EstadoNominaMes.abierta;
+  if (pendienteSync) return EstadoNominaMes.liquidadaEnCola;
+  if (!tieneFoto) return EstadoNominaMes.sinFoto;
+  if (!conAcuse) return EstadoNominaMes.faltaAcuse;
+  return EstadoNominaMes.confirmada;
+}
+
+/// La palabra del chip de estado (siempre visible: también
+/// con la nómina abierta).
+String rotuloChipEstadoNomina(EstadoNominaMes e) => switch (e) {
+      EstadoNominaMes.abierta => 'Abierta',
+      EstadoNominaMes.liquidadaEnCola =>
+        'Marcada como pagada · se sincronizará',
+      EstadoNominaMes.sinFoto => 'Liquidada · sin foto legible',
+      EstadoNominaMes.faltaAcuse => 'Liquidada · falta acuse',
+      EstadoNominaMes.confirmada => 'Pagada y confirmada',
+    };
+
+SignificadoChip significadoEstadoNomina(EstadoNominaMes e) =>
+    switch (e) {
+      EstadoNominaMes.confirmada => SignificadoChip.exito,
+      EstadoNominaMes.abierta => SignificadoChip.info,
+      _ => SignificadoChip.alerta,
+    };
+
+/// El rótulo del neto SEGÚN el estado: nunca «PAGADO» a
+/// secas de una liquidación que aún solo vive en la cola
+/// de este teléfono (GES-203 A-02).
+String rotuloNetoEstadoNomina(EstadoNominaMes e) => switch (e) {
+      EstadoNominaMes.abierta => 'NETO A PAGAR',
+      EstadoNominaMes.liquidadaEnCola => 'NETO MARCADO COMO PAGADO',
+      _ => 'NETO PAGADO',
+    };
 
 String? avisoAdelantoQueExcedeNomina({
   required String nombreEntrenador,
