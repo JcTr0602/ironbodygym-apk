@@ -458,10 +458,19 @@ class _ArqueoScreenState extends State<ArqueoScreen> {
                                 child: _bandaPendienteTotal(),
                               );
                             }
-                            if (i == _entrenadores.length + 1) {
-                              return _bloqueSinAplicar();
+                            // F2C-02 (1.48): «Recogido sin
+                            // aplicar» va JUNTO a los
+                            // pendientes, tras la banda, no
+                            // enterrado al final de la lista.
+                            if (i == 1 && _sinAplicar.isNotEmpty) {
+                              return Padding(
+                                padding: const EdgeInsets.only(
+                                    bottom: AppEspacio.lg),
+                                child: _bloqueSinAplicar(),
+                              );
                             }
-                            final e = _entrenadores[i - 1];
+                            final e = _entrenadores[
+                                i - (_sinAplicar.isNotEmpty ? 2 : 1)];
                             final cup = (e['cup'] as num).toDouble();
                             final usd = (e['usd'] as num).toDouble();
                             // (M2-BC C3) porción del total a
@@ -701,7 +710,11 @@ class _DetalleArqueoScreenState extends State<DetalleArqueoScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(_refrescarEnCola());
+      // F2C-02 (1.48): al volver a primer plano se recalcula
+      // el detalle ENTERO (_cup/_usd/_historial), no solo el
+      // sello en-cola: la sync pudo confirmar en segundo
+      // plano y las cifras viejas quedaban pintadas.
+      unawaited(_cargar());
     }
   }
 
