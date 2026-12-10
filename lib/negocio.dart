@@ -2932,7 +2932,16 @@ Future<double> contribucionLibroC1(int? telegramId,
     }
     final id = (v['id'] as num?)?.toInt();
     if (id == null) continue;
-    supMarcados[id] = esPendiente(v['entregado'])
+    // 1.48 (DIN-B-01): las mismas guardas que aplican las bases
+    // (pendienteEntrega/pendienteEntregaUsd/pendienteArqueo): una
+    // venta ANULADA o cobrada por TRANSFERENCIA nunca es efectivo
+    // pendiente de entregar; si el espejo la trae marcada y una
+    // recogida la cubre, sin esta guarda el libro la restaba del
+    // pendiente una segunda vez (la base ya la había excluido).
+    // Marcado -1 = cubierto por el libro pero ya no resta.
+    supMarcados[id] = (esPendiente(v['entregado']) &&
+            !esVentaSuplementoAnulada(v) &&
+            !esVentaSuplementoTransferencia(v))
         ? (esUsd ? totalVentaUsd(v) : totalVentaCup(v))
         : -1;
   }
