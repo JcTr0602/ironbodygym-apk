@@ -8519,9 +8519,21 @@ class LocalDb {
     // 1.28 (M3-A11): ejecutor inyectable — los saldos de Servicios
     // la usan dentro de la transacción de registro.
     final d = txn ?? await db;
-    final rows = await d.rawQuery(
-        "SELECT id, data FROM $tabla WHERE json_extract(data, '\$.$campo') = ?",
-        [valor]);
+    List<Map<String, Object?>> rows;
+    try {
+      rows = await d.rawQuery(
+          "SELECT id, data FROM $tabla WHERE json_extract(data, '\$.$campo') = ?",
+          [valor]);
+    } catch (_) {
+      // F1B-05: una sola fila con data malformado hace que SQLite
+      // aborte el json_extract de TODA la consulta y, dentro de la
+      // transacción de registro de Servicios, la venta no se
+      // registraba. Como sus lectoras hermanas (mirrorPorEstado /
+      // mirrorPorFecha): caer a allMirror y verificar el campo en
+      // Dart, donde la fila corrupta se salta por su red por fila.
+      final todas = await allMirror(tabla, txn: txn);
+      return todas.where((m) => '${m[campo] ?? ''}' == '$valor').toList();
+    }
     // 1.28 (M1-A3/R3M1-F4): red por fila, como mirrorPorIds.
     final salida = <Map<String, dynamic>>[];
     for (final r in rows) {
