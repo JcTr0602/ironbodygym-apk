@@ -7928,9 +7928,18 @@ class SyncEngine {
         jsonDecode(op['payload'] as String);
         porEnviarSanos.add(op);
       } catch (_) {
+        const motivoCorrupto = 'El contenido de esta operación '
+            'está dañado en el teléfono (no se pudo leer). '
+            'Revisión manual.';
         await _db.markOp(op['op_uuid'] as String, 'necesita_revision',
-            error: 'El contenido de esta operación está dañado en '
-                'el teléfono (no se pudo leer). Revisión manual.');
+            error: motivoCorrupto);
+        // 1.48 (F1C-16): la muerte local por payload corrupto
+        // también resuelve su fila de incidencia — las demás
+        // muertes locales pasan por
+        // _resolverIncidenciaSiOpMuereLocal, pero ese extrae el
+        // id DEL PAYLOAD (ilegible aquí por definición). La fila
+        // local guarda su op_uuid (v22): se resuelve por esa vía.
+        await _resolverIncidenciaPorOpUuid(op, motivo: motivoCorrupto);
       }
     }
     porEnviar
@@ -8186,6 +8195,40 @@ class SyncEngine {
     await _db.resolverOpIncidenciaRechazada('${op['op_uuid']}',
         incidenciaId: incidenciaId, motivo: motivo, revision: revision);
     return true;
+  }
+
+  /// 1.48 (F1C-16): resuelve la fila local de una op de
+  /// incidencia cuyo payload es ILEGIBLE, buscando su id por
+  /// `op_uuid` en la tabla local (columna v22) en vez de
+  /// extraerlo del payload. Sin fila o sin tipo de incidencia,
+  /// no hace nada: la op ya quedó en revisión por el llamador.
+  Future<void> _resolverIncidenciaPorOpUuid(Map<String, dynamic> op,
+      {required String motivo}) async {
+    try {
+      final uuid = '${op['op_uuid']}';
+      final esComentario =
+          '${op['tipo']}' == 'agregar_comentario_incidencia';
+      if (!esComentario && !_tiposIncidencia.contains('${op['tipo']}')) {
+        return;
+      }
+      final db = await _db.db;
+      final tabla = esComentario
+          ? 'incidencias_comentarios'
+          : 'incidencias_local';
+      final filas = await db.query(tabla,
+          columns: ['id'], where: 'op_uuid=?', whereArgs: [uuid]);
+      if (filas.isEmpty) return;
+      final id = '${filas.first['id']}';
+      if (esComentario) {
+        await _db.resolverComentarioIncidenciaRechazado(uuid,
+            comentarioId: id, motivo: motivo, revision: true);
+      } else {
+        await _db.resolverOpIncidenciaRechazada(uuid,
+            incidenciaId: id, motivo: motivo, revision: true);
+      }
+    } catch (e) {
+      AppLog.error('sync', 'resolver_incidencia_opuuid_fallo', d: '$e');
+    }
   }
 
   /// Costura de test (H2): ejerce [_bumpConReversion] sin red.
