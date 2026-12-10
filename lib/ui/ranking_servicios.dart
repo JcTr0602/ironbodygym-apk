@@ -180,7 +180,9 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
               ? EstadoError(
                   titulo: 'No se pudo cargar el ranking',
                   detalle:
-                      'Revisa la conexión o vuelve a intentarlo.',
+                      // F2B-23: la carga es de espejos LOCALES — su causa
+                      // real no es la conexión.
+                      'No se pudo leer la copia local de este teléfono: vuelve a intentarlo.',
                   onReintentar: _cargar,
                 )
               : Column(

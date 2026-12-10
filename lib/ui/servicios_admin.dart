@@ -521,7 +521,9 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         : _errorCarga
             ? EstadoError(
                 titulo: 'No se pudo cargar el inventario',
-                detalle: 'Revisa la conexión o vuelve a intentarlo.',
+                detalle: // F2B-23: la carga es de espejos LOCALES — su causa
+                      // real no es la conexión.
+                      'No se pudo leer la copia local de este teléfono: vuelve a intentarlo.',
                 onReintentar: _cargar,
               )
             : ListView(
