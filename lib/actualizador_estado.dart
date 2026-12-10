@@ -426,7 +426,11 @@ class AlmacenActualizacion {
   /// Escritura atómica: temporal + rename. Un corte a
   /// mitad deja el estado anterior intacto (o el
   /// temporal huérfano, que la próxima escritura pisa).
-  Future<void> guardarEstado(EstadoDescarga estado) async {
+  /// F1F-10: devuelve el estado TAL CUAL quedó en disco
+  /// (con el sello `actualizadoEn` renovado), para que la
+  /// foto en memoria que propagan motor e híbrido no
+  /// envejezca durante una pasada larga.
+  Future<EstadoDescarga> guardarEstado(EstadoDescarga estado) async {
     await asegurar();
     // 1.44 (H-08): el sello se renueva en CADA escritura.
     // Hasta la 1.43 era `??`: tras la primera escritura el
@@ -439,6 +443,7 @@ class AlmacenActualizacion {
     await _estadoTmp.writeAsString(jsonEncode(conSello.toJson()),
         flush: true);
     await _estadoTmp.rename(_estadoFile.path);
+    return conSello;
   }
 
   /// Reconcilia el estado con el archivo real tras un

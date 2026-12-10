@@ -186,6 +186,10 @@ class _Tramo {
   /// huella del parche (`parcheListo`).
   final bool persisteVerificandoAlCompletar;
 
+  /// F1F-10: ¿es el tramo del parche? Sus descartes
+  /// persisten el tramo a cero en el mismo acto.
+  final bool esParche;
+
   const _Tramo({
     required this.objetivo,
     required this.leerBytes,
@@ -196,6 +200,7 @@ class _Tramo {
     required this.alDescartar,
     required this.bytesRequeridosReinicio200,
     required this.persisteVerificandoAlCompletar,
+    this.esParche = false,
   });
 }
 
@@ -468,6 +473,7 @@ class DescargadorActualizacion {
         // El descarte del tramo parche SOLO limpia el
         // tramo: el parcial de la completa sobrevive.
         alDescartar: almacen.limpiarTramoParche,
+        esParche: true,
         bytesRequeridosReinicio200:
             parche.tamanoBytes + bytesDestinoScratch + margenEspacioBytes,
         persisteVerificandoAlCompletar: false,
@@ -547,7 +553,9 @@ class DescargadorActualizacion {
       final previa = _etapaActual;
       _etapaActual = 'persistiendo';
       try {
-        await almacen.guardarEstado(e);
+        // F1F-10: se propaga el estado CON el sello que
+        // quedó en disco, no la foto sin sellar.
+        e = await almacen.guardarEstado(e);
       } finally {
         if (_etapaActual == 'persistiendo') _etapaActual = previa;
       }
@@ -582,7 +590,12 @@ class DescargadorActualizacion {
     if (est.wifiOnly && sondaWifi != null) {
       final wifi = await sondaWifi!();
       if (wifi == false) {
-        est = await persistir(est.copyWith(fase: FaseDescarga.pausada));
+        // F1F-10: la causa queda persistida, como en la
+        // vía híbrida — al releer el estado no se pierde.
+        est = await persistir(est.copyWith(
+          fase: FaseDescarga.pausada,
+          motivoPausa: MotivoPausaDescarga.wifi.name,
+        ));
         return ResultadoDescarga(
             descargados: tramo.leerBytes(est),
             pausa: MotivoPausaDescarga.wifi);
@@ -605,6 +618,12 @@ class DescargadorActualizacion {
       // cambió, el parcial ya no es de este objeto.
       if (!tramo.coincide(est, of)) {
         await tramo.alDescartar();
+        if (tramo.esParche) {
+          // F1F-10: el descarte del tramo parche persiste
+          // el tramo A CERO en el mismo acto: estado.json
+          // no conserva bytes/SHA/ETag de un parche borrado.
+          est = await persistir(est.sinTramoParche());
+        }
         return ResultadoDescarga(
             descargados: 0,
             error: ClaseErrorDescarga.etagCambiado,

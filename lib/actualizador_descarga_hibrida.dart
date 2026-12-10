@@ -132,9 +132,14 @@ class DescargadorHibrido {
     final limite = DateTime.now().add(cota);
     while (true) {
       final info = await puente.estado();
-      if (info == null) return true;
-      final resultado = info['resultado']?.toString() ?? 'inactiva';
-      if (resultado != 'en_curso') return true;
+      // F1F-10: un canal que no contesta NO es
+      // confirmación de parada: se sigue sondeando hasta
+      // la cota y, vencida sin confirmación positiva, el
+      // desenlace es «sin parada» (false), declarado.
+      if (info != null) {
+        final resultado = info['resultado']?.toString() ?? 'inactiva';
+        if (resultado != 'en_curso') return true;
+      }
       if (DateTime.now().isAfter(limite)) return false;
       await Future<void>.delayed(intervaloSondeo);
     }
@@ -265,6 +270,21 @@ class DescargadorHibrido {
               false)
           : renovada.urlVivaEn(DateTime.now().toUtc());
       if (!vivaR) return null;
+      // F1F-10: la renovación debe conservar la IDENTIDAD
+      // completa del objeto (tamaño/SHA y, en su tramo,
+      // los del parche), no solo el releaseId: si el
+      // servidor sustituyó el objeto bajo el mismo id, el
+      // motor produce el desenlace canónico — aquí no se
+      // arranca el servicio con tamaño viejo y URL nueva.
+      final identidadOk = renovada.tamanoBytes == of.tamanoBytes &&
+          renovada.sha256 == of.sha256 &&
+          (!esParche ||
+              (renovada.parche != null &&
+                  of.parche != null &&
+                  renovada.parche!.tamanoBytes ==
+                      of.parche!.tamanoBytes &&
+                  renovada.parche!.sha256 == of.parche!.sha256));
+      if (!identidadOk) return null;
       of = renovada;
     }
     final url = esParche ? of.parche!.urlDescarga! : of.urlDescarga!;
@@ -435,7 +455,7 @@ class DescargadorHibrido {
 
   Future<EstadoDescarga> _persistir(
       AlmacenActualizacion almacen, EstadoDescarga e) async {
-    await almacen.guardarEstado(e);
-    return e;
+    // F1F-10: se devuelve el estado con el sello de disco.
+    return almacen.guardarEstado(e);
   }
 }
