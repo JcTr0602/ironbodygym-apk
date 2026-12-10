@@ -243,6 +243,10 @@ class PadNumerico extends StatelessWidget {
                 child: Center(
                   child: Semantics(
                     button: true,
+                    // 1.48 (F2S-07): la tecla apagada se
+                    // ANUNCIA deshabilitada, no solo se
+                    // atenúa a la vista.
+                    enabled: !apagada,
                     label: etiquetaSem,
                     excludeSemantics: etiquetaSem != null,
                     child: Text(t,
@@ -719,8 +723,15 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                             : null,
                     child: Container(
                       width: alto,
-                      decoration: const BoxDecoration(
-                        color: AppColores.naranja,
+                      decoration: BoxDecoration(
+                        // 1.48 (F2S-07): deshabilitado, el
+                        // pulgar también se atenúa — antes
+                        // quedaba en naranja pleno con el
+                        // carril apagado.
+                        color: widget.habilitado
+                            ? AppColores.naranja
+                            : AppColores.naranja
+                                .withValues(alpha: 0.35),
                         shape: BoxShape.circle,
                       ),
                       child: _exitoMostrado
@@ -830,7 +841,9 @@ class SelloVeredicto extends StatelessWidget {
         padding: EdgeInsets.symmetric(
             horizontal: 8 * escala, vertical: 3 * escala),
         decoration: BoxDecoration(
-          border: Border.all(color: color, width: 1.6),
+          // 1.48 (F2S-07): el borde ESCALA con el sello
+          // (era 1,6 fijo a cualquier escala).
+          border: Border.all(color: color, width: 1.6 * escala),
           borderRadius: BorderRadius.circular(AppRadio.sm),
         ),
         child: Text(
@@ -982,18 +995,25 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
             const SizedBox(height: AppEspacio.sm),
             Wrap(
               spacing: AppEspacio.sm,
+              // 1.48 (F2S-07): separación también entre
+              // filas del Wrap (faltaba runSpacing).
+              runSpacing: AppEspacio.sm,
               children: [
                 for (final r in widget.rapidos!)
-                  ActionChip(
+                  ChoiceChip(
                     // 1.48 (F2S-06): objetivo táctil con
                     // relleno — el chip de hoja garantiza
                     // sus 48 dp, no hereda el del tema.
                     materialTapTargetSize:
                         MaterialTapTargetSize.padded,
                     label: Text(r.etiqueta),
+                    // 1.48 (F2S-07): el rápido elegido se
+                    // MARCA como seleccionado (antes no
+                    // quedaba rastro tras pulsarlo).
+                    selected: _valor == r.valor,
                     // 1.36 H-B1 (136-324): elegir un importe
                     // rápido se siente, como todo segmento/chip.
-                    onPressed: () {
+                    onSelected: (_) {
                       Tacto.seleccion();
                       setState(() => _valor = r.valor);
                     },
@@ -1132,7 +1152,13 @@ Future<bool> confirmarDeslizando(
     builder: (ctx) => Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.lg),
-      child: Column(
+      // 1.48 (F2S-07): las hojas hermanas de dinero
+      // comparten patrón — esta también va en scroll
+      // (la de monto ya lo hacía) y su «Cancelar» es el
+      // mismo OutlinedButton de la hoja de monto, no un
+      // TextButton suelto alineado.
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1155,12 +1181,13 @@ Future<bool> confirmarDeslizando(
           const SizedBox(height: AppEspacio.sm),
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton(
+            child: OutlinedButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar'),
             ),
           ),
         ],
+        ),
       ),
     ),
   );
@@ -1198,7 +1225,11 @@ class ScrollHorizontalConPista extends StatefulWidget {
 class _ScrollHorizontalConPistaState
     extends State<ScrollHorizontalConPista> {
   final ScrollController _ctrl = ScrollController();
-  bool _hayMasDerecha = false;
+  // 1.48 (F2S-07): defecto ÚNICO de las dos pistas —
+  // esta nacía en false y su gemela (ScrollPropioConPista)
+  // en true; ambas anuncian «hay más» hasta que la
+  // primera métrica real corrige.
+  bool _hayMasDerecha = true;
   bool _hayMasIzquierda = false;
 
   @override
@@ -1313,12 +1344,23 @@ class _PistaBorde extends StatelessWidget {
                 ),
               ),
               Center(
-                child: Icon(
-                  haciaDerecha
-                      ? Icons.chevron_right_rounded
-                      : Icons.chevron_left_rounded,
-                  size: 20,
-                  color: AppColores.textoSecundario(context),
+                // 1.48 (F2S-07): el chevron lleva RESPALDO
+                // (círculo del color de fondo) — sobre el
+                // degradado solo, la señal se perdía.
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: colorFondo,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    haciaDerecha
+                        ? Icons.chevron_right_rounded
+                        : Icons.chevron_left_rounded,
+                    size: 20,
+                    color: AppColores.textoSecundario(context),
+                  ),
                 ),
               ),
             ],

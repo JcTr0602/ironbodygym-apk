@@ -707,12 +707,22 @@ class _FadeEntradaState extends State<FadeEntrada> {
     if (!_animar || MediaQuery.of(context).disableAnimations) {
       return widget.child;
     }
+    // 1.48 (F2S-07): mientras el hijo es INVISIBLE no es
+    // tocable ni existe para el lector de pantalla —
+    // antes la cascada dejaba botones fantasmas que se
+    // podían pulsar sin verse.
     return AnimatedOpacity(
       opacity: _visible ? 1.0 : 0.0,
       // 1.30 D6 (UI130-32): duración y curva del token.
       duration: AppMovimiento.media,
       curve: AppMovimiento.curvaSuave,
-      child: widget.child,
+      child: IgnorePointer(
+        ignoring: !_visible,
+        child: ExcludeSemantics(
+          excluding: !_visible,
+          child: widget.child,
+        ),
+      ),
     );
   }
 }
@@ -1652,17 +1662,23 @@ class EstadoError extends StatelessWidget {
       'Ver cola' => Icons.list_alt_rounded,
       _ => Icons.refresh_rounded,
     };
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.xxl),
-        child: Column(
+    // 1.48 (F2S-07): el error gana el patrón elástico de
+    // su hermano EstadoVacio — modo compacto con poca
+    // altura y scroll seguro con alto finito: el
+    // «Reintentar» ya no puede quedar fuera de pantalla
+    // con la letra grande.
+    return LayoutBuilder(
+      builder: (context, limites) {
+        final compacto =
+            limites.maxHeight.isFinite && limites.maxHeight < 200;
+        final columna = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
                 esErrorDuro
                     ? Icons.error_outline_rounded
                     : Icons.warning_amber_rounded,
-                size: 48,
+                size: compacto ? 36 : 48,
                 color: esErrorDuro
                     ? AppColores.error
                     : AppColores.alerta),
@@ -1679,15 +1695,30 @@ class EstadoError extends StatelessWidget {
                   textAlign: TextAlign.center),
             ],
             if (etiqueta != null) ...[
-              const SizedBox(height: AppEspacio.lg),
+              SizedBox(height: compacto ? AppEspacio.md : AppEspacio.lg),
               BotonSecundario(
                   texto: etiqueta,
                   icono: iconoAccion,
                   onPressed: onReintentar),
             ],
           ],
-        ),
-      ),
+        );
+        final acolchado = Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: AppEspacio.lg,
+              vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
+          child: columna,
+        );
+        if (!limites.maxHeight.isFinite) {
+          return Center(child: acolchado);
+        }
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: limites.maxHeight),
+            child: Center(child: acolchado),
+          ),
+        );
+      },
     );
   }
 }
@@ -3003,6 +3034,10 @@ class _CampoTextoState extends State<CampoTexto> {
       style: AppTexto.cuerpo,
       // 1.36 (136-279): la decoración ÚNICA del kit — antes
       // CampoTexto duplicaba la receta literal a literal.
+      // 1.48 (F2S-07, nota DIS-06-07): «no editable» se
+      // dice de UNA manera en el kit — el campo de solo
+      // lectura se hunde (superficie hundida), como el
+      // selector deshabilitado atenúa su valor.
       decoration: _decoracionCampo(context,
           etiqueta: widget.etiqueta,
           hint: widget.hint,
@@ -3016,6 +3051,9 @@ class _CampoTextoState extends State<CampoTexto> {
                   tooltip: _oculto ? 'Mostrar' : 'Ocultar',
                   onPressed: () => setState(() => _oculto = !_oculto),
                 )
+              : null).copyWith(
+          fillColor: widget.soloLectura
+              ? AppColores.superficieHundida(context)
               : null),
     );
   }
@@ -4180,13 +4218,29 @@ class _ItemCascadaState extends State<ItemCascada>
     if (!_animar || _ctrl == null) return widget.child;
     final curva =
         CurvedAnimation(parent: _ctrl!, curve: AppMovimiento.curva);
-    return FadeTransition(
-      opacity: curva,
-      child: SlideTransition(
-        position: Tween<Offset>(
-                begin: const Offset(0, 0.06), end: Offset.zero)
-            .animate(curva),
-        child: widget.child,
+    // 1.48 (F2S-07): misma regla que FadeEntrada — el
+    // ítem no es tocable ni anunciable hasta asentarse.
+    return AnimatedBuilder(
+      animation: _ctrl!,
+      builder: (context, hijo) {
+        final asentado =
+            _ctrl!.status == AnimationStatus.completed;
+        return IgnorePointer(
+          ignoring: !asentado,
+          child: ExcludeSemantics(
+            excluding: !asentado,
+            child: hijo!,
+          ),
+        );
+      },
+      child: FadeTransition(
+        opacity: curva,
+        child: SlideTransition(
+          position: Tween<Offset>(
+                  begin: const Offset(0, 0.06), end: Offset.zero)
+              .animate(curva),
+          child: widget.child,
+        ),
       ),
     );
   }
