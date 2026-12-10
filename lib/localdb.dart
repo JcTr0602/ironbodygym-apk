@@ -14077,6 +14077,50 @@ class LocalDb {
     }
   }
 
+  /// F1B-07: reversión de la meta del regalo de cumpleaños al
+  /// MORIR su op `regalar_mes_cumpleanos`. Al regalar se pinta el
+  /// candado `regalo_cumple_<cid>_<ocurrencia>` (y puede existir la
+  /// legada por año) con {'anterior','nuevo'}; si la op muere
+  /// (rechazo, revisión o descarte), el candado se borra — el
+  /// «anterior» del vencimiento lo restaura la re-descarga del
+  /// espejo — para que el cliente no pierda su mes por una op que
+  /// el servidor nunca aplicó. Idempotente: sin meta, no hace nada.
+  Future<void> revertirMetaRegaloCumpleDeOp(Map<String, dynamic> op,
+      {DatabaseExecutor? txn}) async {
+    final ex = txn ?? await db;
+    Map<String, dynamic>? payload;
+    try {
+      final raw = op['payload'];
+      if (raw is String) {
+        payload = jsonDecode(raw) as Map<String, dynamic>;
+      } else if (raw is Map) {
+        payload = raw.cast<String, dynamic>();
+      }
+    } catch (_) {}
+    if (payload == null) return;
+    final cid = int.tryParse('${payload['cliente_id'] ?? ''}');
+    if (cid == null) return;
+    final fecha = '${payload['fecha'] ?? ''}';
+    final claves = <String>{};
+    if (fecha.length >= 10) {
+      final ocurrencia = fecha.substring(0, 10);
+      claves.add('regalo_cumple_${cid}_$ocurrencia');
+      final anio = int.tryParse(ocurrencia.substring(0, 4));
+      if (anio != null) {
+        claves.add('regalo_cumple_${cid}_$anio');
+        // Borde dic/ene de las claves legadas (ver negocio.dart).
+        if (ocurrencia.substring(5, 7) == '01') {
+          claves.add('regalo_cumple_${cid}_${anio - 1}');
+        }
+      }
+    }
+    for (final k in claves) {
+      try {
+        await ex.delete('meta', where: 'k=?', whereArgs: [k]);
+      } catch (_) {}
+    }
+  }
+
   /// Tipos de op que llevan una fila local en `incidencias_local`
   /// (espejo del conjunto de sync.dart): su muerte sin aplicar
   /// debe resolver esa fila o queda en 'pending' eterno y
@@ -14149,6 +14193,14 @@ class LocalDb {
     } catch (_) {}
     if (tipo == 'pago_mensual') {
       await revertirVencimientoOptimistaDeOp(op, txn: ex);
+    }
+    if (tipo == 'regalar_mes_cumpleanos') {
+      // F1B-07: la muerte del regalo revierte también su candado
+      // anual (antes solo se pedía la re-descarga del espejo y el
+      // teléfono seguía creyendo «ya regalado este año»).
+      try {
+        await revertirMetaRegaloCumpleDeOp(op, txn: ex);
+      } catch (_) {}
     }
     if (tipo == 'anular_pago' && payload != null) {
       try {
