@@ -1100,13 +1100,20 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
   /// LA acción principal de la tarjeta (una sola), con la
   /// prioridad y el rol de la tabla §4.2: dueño+reporte →
   /// «Revisar pago» lleno; conversión preparada → «Reanudar
-  /// inscripción» lleno; solicitud o candidato → «Convertir
-  /// en cliente» lleno (el candidato convierte en un toque
-  /// con el flujo de siempre; con solicitud se entra a la
-  /// ficha, donde la conversión la atiende); activo normal →
-  /// «Convertir» discreto. Con el número ya de un cliente,
-  /// la conversión se degrada a discreta (§4.3). Convertido
-  /// o vencido: sin acción de conversión.
+  /// inscripción» lleno; candidato sin solicitud →
+  /// «Convertir en cliente» lleno (convierte en un toque
+  /// con el flujo de siempre); activo normal → «Ver ficha»
+  /// discreto. Convertido o vencido: sin acción.
+  ///
+  /// F2D-03 (073-04): una etiqueta = un destino = un peso.
+  /// Antes «Convertir en cliente» convertía en un toque
+  /// para el candidato pero solo ABRÍA la ficha para la
+  /// solicitud o el teléfono ya cliente, y «Convertir»
+  /// discreto también abría la ficha: la misma palabra
+  /// prometía dos cosas. Ahora «Convertir en cliente» es
+  /// SOLO la conversión en un toque; lo que abre la ficha
+  /// se llama como lo que hace («Revisar solicitud» /
+  /// «Revisar en la ficha» / «Ver ficha»).
   Widget? _accionTarjeta(
     InvitadoResumen inv, {
     required bool esDueno,
@@ -1133,23 +1140,36 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
     }
     if (inv.tieneSolicitudPendiente || candidato) {
       if (inv.telefonoYaCliente) {
+        // F2D-03: abre la ficha (el número ya es de un
+        // cliente: la conversión se resuelve ahí) — no se
+        // viste de conversión en un toque.
         return OutlinedButton(
           onPressed: () => _abrirDetalleInvitado(inv),
-          child: Text('Convertir en cliente',
+          child: Text('Revisar en la ficha',
           maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
         );
       }
-      return FilledButton(
-        onPressed: candidato && !inv.tieneSolicitudPendiente
-            ? () => _convertirDesdeLista(inv)
-            : () => _abrirDetalleInvitado(inv),
-        child: Text('Convertir en cliente',
-          maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+      if (candidato && !inv.tieneSolicitudPendiente) {
+        // La ÚNICA «Convertir en cliente» de la tarjeta:
+        // convierte en un toque, siempre lo mismo.
+        return FilledButton(
+          onPressed: () => _convertirDesdeLista(inv),
+          child: Text('Convertir en cliente',
+            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        );
+      }
+      // Con solicitud pendiente, la acción abre la ficha
+      // donde la solicitud se atiende: se llama así.
+      return FilledButton.icon(
+        icon: const Icon(Icons.assignment_rounded, size: 16),
+        label: Text('Revisar solicitud',
+            maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+        onPressed: () => _abrirDetalleInvitado(inv),
       );
     }
     return OutlinedButton(
       onPressed: () => _abrirDetalleInvitado(inv),
-      child: Text('Convertir',
+      child: Text('Ver ficha',
           maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
     );
   }
