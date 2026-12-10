@@ -662,3 +662,64 @@ class BarraContexto extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// F3B-33 · Resumen vivo antes de guardar
+// ---------------------------------------------------------------------------
+
+/// Slot de resumen vivo para el espacio justo sobre el pie
+/// (pensado para vivir sobre una [BarraAccionFija]): por
+/// defecto enseña UNA frase con lo ya tecleado (personas,
+/// importes, período, método) para verificar en el último
+/// vistazo; si falta un obligatorio, el ERROR ocupa este
+/// mismo slot ([error] manda sobre [frase]). La redacción
+/// literal de la frase la compone —y la aprueba— cada
+/// pantalla; esta primitiva solo fija el sitio y el peso.
+class ResumenVivo extends StatelessWidget {
+  /// Frase con lo ya tecleado; null/vacía = slot colapsado.
+  final String? frase;
+
+  /// Error de obligatorio que ocupa el slot en su lugar.
+  final String? error;
+
+  const ResumenVivo({super.key, this.frase, this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    final hayError = error != null && error!.isNotEmpty;
+    final texto = hayError ? error! : frase;
+    if (texto == null || texto.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              hayError
+                  ? Icons.error_outline_rounded
+                  : Icons.fact_check_outlined,
+              size: 18,
+              color: hayError
+                  ? AppColores.error
+                  : AppColores.textoNaranja(context),
+            ),
+            const SizedBox(width: AppEspacio.sm),
+            Expanded(
+              child: Text(
+                texto,
+                style: AppTexto.secundario.copyWith(
+                  color: hayError ? AppColores.error : null,
+                  fontWeight: hayError ? FontWeight.w600 : null,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
