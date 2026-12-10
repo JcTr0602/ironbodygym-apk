@@ -8,7 +8,8 @@ import '../comunidad_panel.dart';
 import '../sis_admin.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
-import 'diseno.dart' show AppEspacio, AppRadio, AppTexto, RutaIron;
+import 'diseno.dart'
+    show AppColores, AppEspacio, AppRadio, AppTexto, RutaIron;
 import 'componentes.dart';
 import 'ficha.dart';
 import 'panel_modulos.dart';
