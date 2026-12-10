@@ -119,6 +119,13 @@ class GympediaValidacion {
           errores.add('Cada elemento de «$campo» debe ser texto.');
           break;
         }
+        // F1E-12: un elemento vacío o de solo espacios es
+        // una viñeta vacía publicable — se rechaza como en
+        // el resto del archivo y en GuiaValidacion.
+        if (item.trim().isEmpty) {
+          errores.add('Un elemento de «$campo» está vacío.');
+          break;
+        }
         if (bytes(item) > 300) {
           errores.add('Un elemento de «$campo» supera los 300 bytes.');
           break;
@@ -138,8 +145,15 @@ class GympediaValidacion {
           break;
         }
         final url = '${r['url']}';
-        if (!url.startsWith('http://') && !url.startsWith('https://')) {
-          errores.add('Los enlaces de referencias deben empezar por http.');
+        // F1E-12: no basta el prefijo — 'https://' desnudo
+        // o con espacios pasaba y se publicaba un enlace
+        // roto. La URL debe parsear y tener host.
+        final uri = Uri.tryParse(url.trim());
+        if (uri == null ||
+            !(uri.scheme == 'http' || uri.scheme == 'https') ||
+            uri.host.isEmpty) {
+          errores.add('Los enlaces de referencias deben ser '
+              'URL completas (http/https con dominio).');
           break;
         }
       }

@@ -34,6 +34,25 @@ class GuiaValidacion {
   static bool slugValido(String slug) =>
       slug.isNotEmpty && slug.length <= 80 && _reSlug.hasMatch(slug);
 
+  /// F1E-12: normalización para comparar sinónimos y
+  /// título — la misma de la búsqueda (minúsculas y sin
+  /// acentos). Antes la deduplicación comparaba tras
+  /// trim() con igualdad exacta: «Press banca»,
+  /// «press banca» y «PRESS BANCA» no se reconocían
+  /// entre sí ni contra el título.
+  static String _normalizarComparacion(String s) {
+    const con = 'áéíóúüñÁÉÍÓÚÜÑ';
+    const sin = 'aeiouunAEIOUUN';
+    final lower = s.trim().toLowerCase();
+    final buf = StringBuffer();
+    for (var i = 0; i < lower.length; i++) {
+      final c = lower[i];
+      final idx = con.indexOf(c);
+      buf.write(idx >= 0 ? sin[idx] : c);
+    }
+    return buf.toString();
+  }
+
   /// Nombre de equipo: espejo de la validación del servidor
   /// en _op_guia_equipo_upsert (no vacío y ≤ 50 BYTES UTF-8;
   /// Argón Guía MEDIA: la app no lo validaba y la op nacía
@@ -129,11 +148,16 @@ class GuiaValidacion {
             break;
           }
           final t = s.trim();
-          if (t == titulo.trim()) {
+          // F1E-12: la comparación (contra el título y
+          // entre sinónimos) va NORMALIZADA, como la
+          // búsqueda: caso y acentos no crean sinónimos
+          // «distintos».
+          final clave = _normalizarComparacion(t);
+          if (clave == _normalizarComparacion(titulo)) {
             errores.add('Un sinónimo no puede ser el propio título.');
             break;
           }
-          if (!vistos.add(t)) {
+          if (!vistos.add(clave)) {
             errores.add('Sinónimo repetido: $t');
             break;
           }
