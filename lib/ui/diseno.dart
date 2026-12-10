@@ -326,7 +326,10 @@ class AppColores {
   static const indigoTactico = Color(0xFF6D28D9);
 
   /// Cuenta a la Casa (tema oscuro; exclusivo, jamás genérico).
-  static const doradoReal = Color(0xFFF59E0B);
+  /// 1.48 (F2S-01): era #F59E0B, EL MISMO hex que [alerta] —
+  /// un hex, dos significados. El dorado de Casa tiene hex
+  /// propio, distinto del ámbar de alerta.
+  static const doradoReal = Color(0xFFF0B429);
 
   /// Cuenta a la Casa (Modo Sol).
   static const doradoRealOscuro = Color(0xFFB45309);
@@ -554,12 +557,44 @@ class AppColores {
   // en toda la app. Guarda: el dorado de módulo no se usa
   // como tinte dentro de las pantallas de caja — dentro
   // del dinero, dorado significa una sola cosa: efectivo.
-  static const moduloCaja = Color(0xFFD9A441);
+  /// 1.48 (F2S-01): era #D9A441, compartido con
+  /// metodoEfectivo y casaDorado. El bronce de módulo es
+  /// hex propio; el #D9A441 queda SOLO en [casaDorado].
+  static const moduloCaja = Color(0xFFCD7F32);
   static const moduloClientes = info;
   static const moduloEquipo = naranja;
   static const moduloSuplementos = Color(0xFFA855F7);
   static const moduloConfiguracion = Color(0xFF9AA3B2);
   static const moduloControl = Color(0xFF14B8A6);
+
+  // 1.48 (F2S-02): pares CLAROS de los tintes de módulo,
+  // calculados a ≥3:1 sobre blanco (el método que el
+  // propio archivo ya aplicaba a método/categórica y los
+  // tintes no tenían: configuracion #9AA3B2 daba ≈2,5).
+  static const moduloCajaClaro = Color(0xFFA05E1F);
+  static const moduloClientesClaro = infoOscuro;
+  static const moduloEquipoClaro = naranjaTexto;
+  static const moduloSuplementosClaro = Color(0xFF9333EA);
+  static const moduloConfiguracionClaro = Color(0xFF64748B);
+  static const moduloControlClaro = Color(0xFF0F766E);
+
+  /// Tinte de módulo según el brillo actual (F2S-02):
+  /// recibe el token oscuro y devuelve su par claro.
+  static Color moduloDe(BuildContext context, Color tinteOscuro) {
+    if (Theme.of(context).brightness != Brightness.dark) {
+      if (tinteOscuro == moduloCaja) return moduloCajaClaro;
+      if (tinteOscuro == moduloClientes) return moduloClientesClaro;
+      if (tinteOscuro == moduloEquipo) return moduloEquipoClaro;
+      if (tinteOscuro == moduloSuplementos) {
+        return moduloSuplementosClaro;
+      }
+      if (tinteOscuro == moduloConfiguracion) {
+        return moduloConfiguracionClaro;
+      }
+      if (tinteOscuro == moduloControl) return moduloControlClaro;
+    }
+    return tinteOscuro;
+  }
 
   // --- Categórica de trabajo (1.29 OG-0, D-11) ---
   // Color con función, SIEMPRE junto a la palabra (nombre
@@ -605,7 +640,11 @@ class AppColores {
   /// Método de pago: efectivo = dorado, transferencia =
   /// azul. Solo junto a la palabra «efectivo» /
   /// «transferencia»: el color refuerza, no sustituye.
-  static const metodoEfectivo = Color(0xFFD9A441);
+  /// 1.48 (F2S-01): era #D9A441 (triple asignación con
+  /// moduloCaja y casaDorado). El dorado de efectivo es
+  /// hex propio; su par claro sigue siendo
+  /// [metodoEfectivoClaro].
+  static const metodoEfectivo = Color(0xFFD4A017);
   static const metodoEfectivoClaro = Color(0xFFB28635);
   static const metodoTransferencia = Color(0xFF60A5FA);
   static const metodoTransferenciaClaro = Color(0xFF538ED7);
@@ -630,12 +669,51 @@ class AppColores {
   /// Verde de marca de WhatsApp (el icono de la acción).
   static const whatsapp = Color(0xFF25D366);
 
+  /// 1.48 (F2S-02): par CLARO del verde WhatsApp — el
+  /// #25D366 sobre blanco da ≈1,9:1, bajo el suelo de
+  /// señal (≥3:1); el oscuro calculado da 5,43:1.
+  static const whatsappClaro = Color(0xFF0E7A3D);
+
+  /// Verde WhatsApp según el brillo actual (F2S-02).
+  static Color whatsappDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? whatsapp
+          : whatsappClaro;
+
   /// Cuenta a la Casa: la pastilla dorada — fondo, icono y
   /// texto sobre ese fondo. Tinte claro fijo en ambos temas,
   /// como ya lo pintaban buscar, inscribir y acceso.
   static const casaFondo = Color(0xFFFFF3CD);
   static const casaIcono = Color(0xFFB8860B);
   static const casaTexto = Color(0xFF7A5A00);
+
+  /// 1.48 (F2S-01, regla D12): par OSCURO de la familia
+  /// casa* — hasta aquí la pastilla era «tinte claro fijo
+  /// en ambos temas» sin par declarado, contra la regla de
+  /// pares del propio archivo. Los resolutores de abajo
+  /// son la vía de consumo; las constantes claras quedan
+  /// para las superficies que simulan papel.
+  static const casaFondoOscuro = Color(0xFF3A2E0C);
+  static const casaIconoOscuro = Color(0xFFE3B341);
+  static const casaTextoOscuro = Color(0xFFF5D67B);
+
+  /// Fondo de la pastilla Casa según el brillo actual (D12).
+  static Color casaFondoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? casaFondoOscuro
+          : casaFondo;
+
+  /// Icono de la pastilla Casa según el brillo actual (D12).
+  static Color casaIconoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? casaIconoOscuro
+          : casaIcono;
+
+  /// Texto de la pastilla Casa según el brillo actual (D12).
+  static Color casaTextoDe(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? casaTextoOscuro
+          : casaTexto;
 
   /// 1.36 H-B1 (136-473): el MARCO de la Casa en la ficha —
   /// token dorado propio, distinto del alerta de
@@ -647,9 +725,10 @@ class AppColores {
   /// superficies oscuras — el chip «CUENTA A LA CASA» de la
   /// ficha (adjudicación de la cabecera: dorado real
   /// #D9A441, no ámbar) y el sello dorado de veredicto
-  /// (pieza 9: dorado solo Casa y logros). Mismo valor que
-  /// moduloCaja/metodoEfectivo pero OTRO significado: no
-  /// mezclarlos — un color, un significado.
+  /// (pieza 9: dorado solo Casa y logros).
+  /// 1.48 (F2S-01): #D9A441 es SOLO de esta token —
+  /// moduloCaja y metodoEfectivo, que lo compartían, tienen
+  /// hex propios desde esta pieza. Un hex, un significado.
   static const casaDorado = Color(0xFFD9A441);
 
   /// Dorado de la pastilla y la línea Plus de Invitados.
@@ -1136,9 +1215,12 @@ class AppOpacidad {
   /// Fondo tintado estándar (chip, insignia, pastilla).
   static const tinte = 0.14;
   /// Tinte suave (fondos grandes, filas).
-  static const tinteSuave = 0.12;
+  /// 1.48 (F2S-03): la escalera se abre — suave/tinte/
+  /// fuerte eran 0,12/0,14/0,16, indistinguibles entre
+  /// sí; ahora 0,08/0,14/0,24, un paso real por peldaño.
+  static const tinteSuave = 0.08;
   /// Tinte fuerte (selección marcada).
-  static const tinteFuerte = 0.16;
+  static const tinteFuerte = 0.24;
   /// Borde sobre un tinte.
   static const bordeTinte = 0.35;
   /// Borde suave sobre un tinte.
@@ -1180,9 +1262,14 @@ class AppElevacion {
 
   /// Borde del nivel: en oscuro es la línea de luz que
   /// despega la superficie; en claro, el borde del tema.
+  /// 1.48 (F2S-03): el nivel 0 es «plano» de verdad —
+  /// devuelve SIN borde, como su [sombra] devuelve la
+  /// lista vacía (antes devolvía borde pese a su propia
+  /// documentación).
   static Border borde(BuildContext context, int nivel) {
+    if (nivel <= 0) return const Border();
     final oscuro = Theme.of(context).brightness == Brightness.dark;
-    if (oscuro && !AppColores.esAltoContraste(context) && nivel > 0) {
+    if (oscuro && !AppColores.esAltoContraste(context)) {
       return Border.all(color: AppColores.luzBarra);
     }
     return Border.all(color: AppColores.borde(context));
@@ -1255,7 +1342,15 @@ abstract final class IconosCasa {
   static const error = Icons.error_outline_rounded;
   static const aviso = Icons.warning_amber_rounded;
   static const info = Icons.info_rounded;
-  static const pendiente = Icons.schedule_rounded;
+  // 1.48 (F2S-19): «pendiente» deja el reloj — el reloj
+  // es de «vencimiento» (un icono, un significado); lo
+  // pendiente por hacer lleva la lista con reloj.
+  static const pendiente = Icons.pending_actions_rounded;
+
+  /// 1.48 (F2S-19): el glifo del Servicio del Dock — la
+  /// bandeja de servicio; la barra «Tienda» conserva su
+  /// matraz (science): un icono, un significado.
+  static const servicio = Icons.room_service_rounded;
   static const calendario = Icons.calendar_month_rounded;
   static const compartir = Icons.share_rounded;
   static const descargar = Icons.download_rounded;
@@ -1377,31 +1472,73 @@ ColorScheme esquemaIron(
   final superficie = tactico
       ? (oscuro ? AppColores.grafitoTactico : Colors.white)
       : (oscuro ? AppColores.superficieOscuro : AppColores.superficieClaro);
-  final contenedorAlto = tactico
-      ? (oscuro ? AppColores.acero : AppColores.grisTecnico)
-      : (oscuro ? AppColores.superficieElevadaOscuro : AppColores.superficieHundidaClaro);
+  // 1.48 (F2S-03): la ESCALERA de contenedores del tema
+  // normal — hasta aquí los cuatro surfaceContainer*
+  // colapsaban a contenedorAlto y solo la rama de alto
+  // contraste graduaba. Cada peldaño es un paso real
+  // desde la superficie, como en la rama HC.
+  final (contLow, cont, contHigh, contHighest) = tactico
+      ? oscuro
+          ? (
+              const Color(0xFF182029),
+              AppColores.acero,
+              const Color(0xFF242F3D),
+              const Color(0xFF2A3646),
+            )
+          : (
+              const Color(0xFFFAFBFC),
+              AppColores.grisTecnico,
+              const Color(0xFFDFE4E8),
+              const Color(0xFFD3D9DE),
+            )
+      : oscuro
+          ? (
+              const Color(0xFF242424),
+              AppColores.superficieElevadaOscuro,
+              const Color(0xFF303030),
+              const Color(0xFF383838),
+            )
+          : (
+              const Color(0xFFFAFAFA),
+              AppColores.superficieHundidaClaro,
+              const Color(0xFFEAEAEA),
+              const Color(0xFFE2E2E2),
+            );
   return ColorScheme(
     brightness: b,
     primary: tactico
         ? (oscuro ? AppColores.cobalto : AppColores.cobaltoOscuro)
         : AppColores.naranja,
     onPrimary: tactico ? Colors.white : AppColores.sobreMarca,
-    primaryContainer:
-        oscuro ? const Color(0xFF7A3E08) : const Color(0xFFFFD9AE),
-    onPrimaryContainer:
-        oscuro ? const Color(0xFFFFE3C2) : AppColores.textoClaro,
+    // 1.48 (F2S-02): pares medidos, no heredados — el
+    // contenedor primario sigue al primario REAL (en
+    // táctico es cobalto, no un tinte naranja huérfano) y
+    // los frentes de tertiary/error dan ≥4,5:1 sobre su
+    // fondo en ambos brillos (blanco sobre #1E88E5 daba
+    // ≈3,7 y sobre #EF4444 ≈3,8).
+    primaryContainer: tactico
+        ? (oscuro ? const Color(0xFF1E3A8A) : const Color(0xFFDBEAFE))
+        : (oscuro ? const Color(0xFF7A3E08) : const Color(0xFFFFD9AE)),
+    onPrimaryContainer: tactico
+        ? (oscuro ? const Color(0xFFBFDBFE) : AppColores.textoClaro)
+        : (oscuro ? const Color(0xFFFFE3C2) : AppColores.textoClaro),
     secondary: AppColores.carbon,
     onSecondary: Colors.white,
-    secondaryContainer: contenedorAlto,
+    secondaryContainer: cont,
     onSecondaryContainer:
         oscuro ? AppColores.textoOscuro : AppColores.textoClaro,
-    tertiary: AppColores.azulAgua,
-    onTertiary: Colors.white,
-    tertiaryContainer: contenedorAlto,
+    tertiary:
+        oscuro ? AppColores.azulAgua : AppColores.azulAguaClaro,
+    onTertiary: oscuro ? AppColores.carbonProfundo : Colors.white,
+    tertiaryContainer: cont,
     onTertiaryContainer:
         oscuro ? AppColores.textoOscuro : AppColores.textoClaro,
-    error: AppColores.error,
-    onError: Colors.white,
+    // 1.48 (F2S-02): en claro el fondo de error del
+    // esquema es errorOscuro (blanco encima: 6,47:1); en
+    // oscuro se conserva el rojo brillante con frente
+    // carbón (4,90:1) — el blanco encima daba ≈3,8.
+    error: oscuro ? AppColores.error : AppColores.errorOscuro,
+    onError: oscuro ? AppColores.carbonProfundo : Colors.white,
     errorContainer: AppColores.errorFondo,
     onErrorContainer: Colors.white,
     surface: superficie,
@@ -1410,10 +1547,10 @@ ColorScheme esquemaIron(
     surfaceBright:
         oscuro ? AppColores.superficieElevadaOscuro : Colors.white,
     surfaceContainerLowest: superficie,
-    surfaceContainerLow: contenedorAlto,
-    surfaceContainer: contenedorAlto,
-    surfaceContainerHigh: contenedorAlto,
-    surfaceContainerHighest: contenedorAlto,
+    surfaceContainerLow: contLow,
+    surfaceContainer: cont,
+    surfaceContainerHigh: contHigh,
+    surfaceContainerHighest: contHighest,
     onSurfaceVariant: oscuro
         ? AppColores.textoSecundarioOscuro
         : AppColores.textoSecundarioClaro,
@@ -1649,7 +1786,8 @@ class AppTema {
       sliderTheme: SliderThemeData(
         activeTrackColor: AppColores.naranja,
         thumbColor: AppColores.naranja,
-        overlayColor: AppColores.naranja.withValues(alpha: 0.12),
+        overlayColor:
+            AppColores.naranja.withValues(alpha: AppOpacidad.tinte),
         inactiveTrackColor: secundario.withValues(alpha: 0.35),
         // Yunque 2.34 (F-6): la burbuja del valor salía
         // cobalto (primary del esquema de producción).
@@ -1688,7 +1826,8 @@ class AppTema {
       // primary de producción, como los controles de DIS-04).
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: AppColores.naranja,
-        selectionColor: AppColores.naranja.withValues(alpha: 0.35),
+        selectionColor:
+            AppColores.naranja.withValues(alpha: AppOpacidad.bordeTinte),
         selectionHandleColor: AppColores.naranjaOscuro,
       ),
       datePickerTheme: DatePickerThemeData(
@@ -1744,23 +1883,36 @@ class AppTema {
           if (estados.contains(WidgetState.selected)) {
             return AppColores.naranja;
           }
-          return AppColores.naranja.withValues(alpha: 0.12);
+          return AppColores.naranja
+              .withValues(alpha: AppOpacidad.tinteSuave);
         }),
         dayPeriodTextColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
             return AppColores.sobreMarca;
           }
-          return AppColores.naranjaOscuro;
+          // 1.48 (F2S-02): el texto AM/PM sin seleccionar
+          // se resuelve por brillo — el naranjaOscuro fijo
+          // daba ≈3,5:1 en claro (el mismo motivo por el
+          // que existe naranjaTexto).
+          return oscuro
+              ? AppColores.naranjaOscuro
+              : AppColores.naranjaTexto;
         }),
         hourMinuteColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
-            return AppColores.naranja.withValues(alpha: 0.16);
+            return AppColores.naranja
+                .withValues(alpha: AppOpacidad.tinteFuerte);
           }
-          return AppColores.naranja.withValues(alpha: 0.06);
+          return AppColores.naranja
+              .withValues(alpha: AppOpacidad.tinteSuave);
         }),
         hourMinuteTextColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
-            return AppColores.naranjaOscuro;
+            // 1.48 (F2S-02): resuelto por brillo, como el
+            // resto de textos naranja del tema.
+            return oscuro
+                ? AppColores.naranjaOscuro
+                : AppColores.naranjaTexto;
           }
           return oscuro ? Colors.white : AppColores.carbon;
         }),
@@ -1804,7 +1956,18 @@ class AppTema {
                       color: AppColores.bordeTarjetaOscuro, width: 1)
                   : const BorderSide(
                       color: AppColores.sobreMarca, width: 1.5))
-              : BorderSide(color: borde),
+              // 1.48 (F2S-03): la rama no táctica consume
+              // el MISMO marco de tarjeta (bordeTarjeta)
+              // que el resto del sistema, no el borde
+              // genérico de controles — un solo camino de
+              // borde de tarjeta. En alto contraste manda
+              // el puro, como en bordeTarjeta().
+              : BorderSide(
+                  color: altoContraste
+                      ? (oscuro ? Colors.white : Colors.black)
+                      : (oscuro
+                          ? AppColores.bordeTarjetaOscuro
+                          : AppColores.bordeTarjetaClaro)),
         ),
       ),
       dividerTheme: DividerThemeData(color: borde, thickness: 1, space: 1),
@@ -1865,11 +2028,18 @@ class AppTema {
           disabledForegroundColor: deshabilitadoTexto,
           minimumSize: minimo,
           shape: forma,
+          // 1.48 (F2S-04): el primario fija su textStyle
+          // como el resto de la familia — sin él heredaba
+          // labelLarge (etiqueta, 12) y el botón principal
+          // llevaba el rótulo MENOR que el secundario.
+          textStyle:
+              AppTexto.subtitulo.copyWith(fontWeight: FontWeight.bold),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: texto,
+          disabledForegroundColor: deshabilitadoTexto,
           side: BorderSide(color: borde, width: 1.5),
           minimumSize: minimo,
           shape: forma,
@@ -1883,7 +2053,13 @@ class AppTema {
           // por brillo — en claro manda el rol de texto.
           foregroundColor:
               oscuro ? AppColores.naranja : AppColores.naranjaTexto,
-          minimumSize: const Size(48, 44),
+          disabledForegroundColor: deshabilitadoTexto,
+          // 1.48 (F2S-06): el TextButton del tema sube al
+          // suelo de 48 de alto, como el SegmentedButton.
+          minimumSize: const Size(48, 48),
+          // 1.48 (F2S-04): forma cerrada también en el
+          // TextButton (solo el Filled la fijaba).
+          shape: forma,
           textStyle:
               AppTexto.cuerpo.copyWith(fontWeight: FontWeight.w600),
         ),
@@ -1905,19 +2081,40 @@ class AppTema {
             borderSide: BorderSide(color: borde)),
         focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppRadio.md),
-            borderSide:
-                const BorderSide(color: AppColores.naranja, width: 2)),
+            // 1.48 (F2S-02): la señal de foco se resuelve
+            // por brillo (variante H-B1) — el naranja crudo
+            // sobre blanco da ≈2,9:1, bajo el suelo de
+            // señal; en claro manda naranjaTexto.
+            borderSide: BorderSide(
+                color: oscuro
+                    ? AppColores.naranja
+                    : AppColores.naranjaTexto,
+                width: 2)),
         errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppRadio.md),
             borderSide: const BorderSide(color: AppColores.error)),
         errorMaxLines: 3,
       ),
       chipTheme: ChipThemeData(
-        selectedColor: AppColores.naranja.withValues(alpha: 0.2),
+        selectedColor:
+            AppColores.naranja.withValues(alpha: AppOpacidad.seleccion),
         side: BorderSide(color: borde),
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadio.circular)),
         labelStyle: AppTexto.etiqueta.copyWith(color: texto),
+        // 1.48 (F2S-04): la selección del chip se señala
+        // también en el TEXTO y la marca (antes solo
+        // cambiaba el fondo al 20 %): la etiqueta elegida
+        // va en el rol de texto de marca por brillo y la
+        // marca de verificación también.
+        secondaryLabelStyle: AppTexto.etiqueta.copyWith(
+            color: oscuro
+                ? AppColores.naranjaTextoOscuro
+                : AppColores.naranjaTexto,
+            fontWeight: FontWeight.w700),
+        checkmarkColor: oscuro
+            ? AppColores.naranjaTextoOscuro
+            : AppColores.naranjaTexto,
         // 1.33 (diseño): el icono-avatar de un chip sin
         // color propio caía al primario del esquema —
         // cobalto en los temas tácticos (así salían azules
@@ -1932,7 +2129,12 @@ class AppTema {
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: SegmentedButton.styleFrom(
-          selectedBackgroundColor: AppColores.naranja.withValues(alpha: 0.2),
+          // 1.48 (F2S-04): textStyle fijo, como el resto
+          // de la familia de botones (heredaba etiqueta 12).
+          textStyle:
+              AppTexto.subtitulo.copyWith(fontWeight: FontWeight.w600),
+          selectedBackgroundColor:
+              AppColores.naranja.withValues(alpha: AppOpacidad.seleccion),
           selectedForegroundColor: texto,
           // 1.33 (diseño, cazado en captura): sin
           // foregroundColor, el segmento SIN seleccionar
@@ -1980,8 +2182,10 @@ class AppTema {
         ),
         textStyle: AppTexto.cuerpo.copyWith(color: texto),
       ),
-      progressIndicatorTheme:
-          const ProgressIndicatorThemeData(color: AppColores.naranja),
+      // 1.48 (F2S-02): el indicador de progreso, señal
+      // fina, también con la variante por brillo H-B1.
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+          color: oscuro ? AppColores.naranja : AppColores.naranjaTexto),
       listTileTheme: ListTileThemeData(
         iconColor: secundario,
         minVerticalPadding: AppEspacio.sm,
@@ -1996,10 +2200,21 @@ class AppTema {
               backgroundColor: oscuro
                   ? AppColores.grafitoTactico
                   : AppColores.papelFrio,
-              indicatorColor: AppColores.naranja
-                  .withValues(alpha: oscuro ? 0.35 : 0.25),
+              indicatorColor: AppColores.naranja.withValues(
+                  alpha: oscuro
+                      ? AppOpacidad.bordeTinte
+                      : AppOpacidad.tinteFuerte),
             )
-          : const NavigationBarThemeData(),
+          // 1.48 (F2S-04): la rama no táctica ya no es una
+          // constante vacía — mismo indicador de marca si
+          // un NavigationBar aparece fuera del táctico.
+          : NavigationBarThemeData(
+              backgroundColor: superficie,
+              indicatorColor: AppColores.naranja.withValues(
+                  alpha: oscuro
+                      ? AppOpacidad.bordeTinte
+                      : AppOpacidad.tinteFuerte),
+            ),
       // 1.36 (136-280): TextTheme COMPLETO (15 ranuras de
       // Material, todas desde AppTexto) y bodyMedium vuelve
       // al cuerpo (14), no al secundario (13). El solape

@@ -92,6 +92,10 @@ class BotonPrimario extends StatefulWidget {
   /// Tiene prioridad sobre [onPressed].
   final Future<void> Function()? accion;
 
+  /// 1.48 (F2S-09): rótulo durante la carga; sin él, la
+  /// carga conserva el verbo del botón.
+  final String? textoCargando;
+
   const BotonPrimario({
     super.key,
     required this.texto,
@@ -100,6 +104,7 @@ class BotonPrimario extends StatefulWidget {
     this.expandido = true,
     this.cargando = false,
     this.accion,
+    this.textoCargando,
   });
 
   @override
@@ -153,6 +158,10 @@ class _BotonPrimarioState extends State<BotonPrimario> {
         onPressed: cargando ? null : onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: activo ? Colors.transparent : null,
+          // 1.48 (F2S-09): el frente sobre la marca se
+          // fija en la primitiva (sobreMarca, D-01) — no
+          // se hereda del tema.
+          foregroundColor: AppColores.sobreMarca,
           shadowColor: Colors.transparent,
           elevation: 0,
           padding: const EdgeInsets.symmetric(
@@ -160,8 +169,11 @@ class _BotonPrimarioState extends State<BotonPrimario> {
           minimumSize: const Size(64, 48), // 1.36 (136-266): la geometría del tema, no otra (era 52)
           shape: RoundedRectangleBorder(borderRadius: radio),
         ),
-        child:
-            _ContenidoBoton(texto: texto, icono: icono, cargando: cargando),
+        child: _ContenidoBoton(
+            texto: texto,
+            icono: icono,
+            cargando: cargando,
+            textoCargando: widget.textoCargando),
       ),
     );
     if (!expandido) return boton;
@@ -173,8 +185,18 @@ class _ContenidoBoton extends StatelessWidget {
   final String texto;
   final IconData? icono;
   final bool cargando;
+
+  /// 1.48 (F2S-09): el rótulo DURANTE la carga. Si el
+  /// llamador no lo da, la carga CONSERVA el verbo del
+  /// botón — antes todo botón cargando decía
+  /// «Procesando…» y el usuario perdía qué estaba
+  /// pasando.
+  final String? textoCargando;
   const _ContenidoBoton(
-      {required this.texto, this.icono, this.cargando = false});
+      {required this.texto,
+      this.icono,
+      this.cargando = false,
+      this.textoCargando});
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +218,7 @@ class _ContenidoBoton extends StatelessWidget {
           const SizedBox(width: AppEspacio.sm),
         ],
         Flexible(
-          child: Text(cargando ? 'Procesando…' : texto,
+          child: Text(cargando ? (textoCargando ?? texto) : texto,
               overflow: TextOverflow.ellipsis, maxLines: 1),
         ),
       ],
@@ -399,7 +421,11 @@ class RefrescoIron extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      color: AppColores.naranja,
+      // 1.48 (F2S-02, medición de DIS-05-12): el indicador
+      // es señal sobre la superficie real — manda el rol
+      // de texto naranja por brillo (5,27:1 en claro,
+      // 8,28:1 en oscuro), no el naranja crudo.
+      color: AppColores.textoNaranja(context),
       backgroundColor: backgroundColor,
       displacement: displacement ?? 40.0,
       edgeOffset: edgeOffset ?? 0.0,
@@ -467,6 +493,15 @@ class BotonSecundario extends StatefulWidget {
   /// es dueño de su vuelo mientras la acción corre.
   final Future<void> Function()? accion;
 
+  /// 1.48 (F2S-09): el secundario gana el mismo
+  /// [expandido] de sus hermanos (defecto true: a lo
+  /// ancho, como siempre).
+  final bool expandido;
+
+  /// 1.48 (F2S-09): rótulo durante la carga; sin él, la
+  /// carga conserva el verbo del botón.
+  final String? textoCargando;
+
   const BotonSecundario({
     super.key,
     required this.texto,
@@ -474,6 +509,8 @@ class BotonSecundario extends StatefulWidget {
     this.icono,
     this.cargando = false,
     this.accion,
+    this.expandido = true,
+    this.textoCargando,
   });
 
   @override
@@ -499,19 +536,21 @@ class _BotonSecundarioState extends State<BotonSecundario> {
     final onPressed = widget.accion != null
         ? (cargando ? null : _lanzar)
         : widget.onPressed;
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: cargando ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(
-              vertical: AppEspacio.md, horizontal: AppEspacio.xl),
-          minimumSize: const Size(64, 48),
-        ),
-        child: _ContenidoBoton(
-            texto: widget.texto, icono: widget.icono, cargando: cargando),
+    final boton = OutlinedButton(
+      onPressed: cargando ? null : onPressed,
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.md, horizontal: AppEspacio.xl),
+        minimumSize: const Size(64, 48),
       ),
+      child: _ContenidoBoton(
+          texto: widget.texto,
+          icono: widget.icono,
+          cargando: cargando,
+          textoCargando: widget.textoCargando),
     );
+    if (!widget.expandido) return boton;
+    return SizedBox(width: double.infinity, child: boton);
   }
 }
 
@@ -531,31 +570,40 @@ class BotonCobroRapidoFila extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-09): deshabilitado, el botón de cobro
+    // pierde el degradado y la sombra (parecía activo) y
+    // su tooltip lo dice.
+    final activo = onPressed != null;
     return Tooltip(
-      message: 'Cobrar',
+      message: activo ? 'Cobrar' : 'Cobro no disponible',
       child: Container(
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          gradient: AppColores.gradienteNaranja,
+          gradient: activo ? AppColores.gradienteNaranja : null,
+          color: activo ? null : AppColores.superficieHundida(context),
           shape: BoxShape.circle,
           // 1.29 D-18: valor exacto de la sombra del botón
           // primario, escrito en el sitio.
-          boxShadow: [
-            BoxShadow(
-              color: AppColores.naranja.withValues(alpha: 0.35),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          boxShadow: activo
+              ? [
+                  BoxShadow(
+                    color: AppColores.naranja.withValues(alpha: 0.35),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
         ),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onPressed,
-          child: const Icon(Icons.payments_rounded,
+          child: Icon(Icons.payments_rounded,
               // Norma 2 (Argón): sobre la marca manda
               // sobreMarca (6,32:1); el blanco daba 2,75:1.
-              color: AppColores.sobreMarca,
+              color: activo
+                  ? AppColores.sobreMarca
+                  : AppColores.textoSecundario(context),
               size: 22),
         ),
       ),
@@ -574,6 +622,14 @@ class BotonPeligro extends StatefulWidget {
   /// 1.44 (R-1): como en [BotonPrimario.accion].
   final Future<void> Function()? accion;
 
+  /// 1.48 (F2S-09): el de peligro gana el mismo
+  /// [expandido] de sus hermanos (defecto true).
+  final bool expandido;
+
+  /// 1.48 (F2S-09): rótulo durante la carga; sin él, la
+  /// carga conserva el verbo del botón.
+  final String? textoCargando;
+
   const BotonPeligro({
     super.key,
     required this.texto,
@@ -581,6 +637,8 @@ class BotonPeligro extends StatefulWidget {
     this.icono = Icons.delete_outline_rounded,
     this.cargando = false,
     this.accion,
+    this.expandido = true,
+    this.textoCargando,
   });
 
   @override
@@ -606,21 +664,23 @@ class _BotonPeligroState extends State<BotonPeligro> {
     final onPressed = widget.accion != null
         ? (cargando ? null : _lanzar)
         : widget.onPressed;
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton(
-        onPressed: cargando ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColores.error,
-          side: const BorderSide(color: AppColores.error, width: 1.5),
-          padding: const EdgeInsets.symmetric(
-              vertical: AppEspacio.md, horizontal: AppEspacio.xl),
-          minimumSize: const Size(64, 48),
-        ),
-        child: _ContenidoBoton(
-            texto: widget.texto, icono: widget.icono, cargando: cargando),
+    final boton = OutlinedButton(
+      onPressed: cargando ? null : onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColores.error,
+        side: const BorderSide(color: AppColores.error, width: 1.5),
+        padding: const EdgeInsets.symmetric(
+            vertical: AppEspacio.md, horizontal: AppEspacio.xl),
+        minimumSize: const Size(64, 48),
       ),
+      child: _ContenidoBoton(
+          texto: widget.texto,
+          icono: widget.icono,
+          cargando: cargando,
+          textoCargando: widget.textoCargando),
     );
+    if (!widget.expandido) return boton;
+    return SizedBox(width: double.infinity, child: boton);
   }
 }
 
@@ -703,12 +763,22 @@ class _FadeEntradaState extends State<FadeEntrada> {
     if (!_animar || MediaQuery.of(context).disableAnimations) {
       return widget.child;
     }
+    // 1.48 (F2S-07): mientras el hijo es INVISIBLE no es
+    // tocable ni existe para el lector de pantalla —
+    // antes la cascada dejaba botones fantasmas que se
+    // podían pulsar sin verse.
     return AnimatedOpacity(
       opacity: _visible ? 1.0 : 0.0,
       // 1.30 D6 (UI130-32): duración y curva del token.
       duration: AppMovimiento.media,
       curve: AppMovimiento.curvaSuave,
-      child: widget.child,
+      child: IgnorePointer(
+        ignoring: !_visible,
+        child: ExcludeSemantics(
+          excluding: !_visible,
+          child: widget.child,
+        ),
+      ),
     );
   }
 }
@@ -907,6 +977,9 @@ class Tarjeta extends StatelessWidget {
       child: Material(
         color: color ?? colorTema ?? AppColores.superficie(context),
         borderRadius: radio,
+        // 1.48 (F2S-06): el contenido se RECORTA al radio
+        // — un hijo recto ya no pinta sobre las esquinas.
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           borderRadius: radio,
           // 1.36 H-B1 (136-430): la onda de la tarjeta va
@@ -914,7 +987,11 @@ class Tarjeta extends StatelessWidget {
           splashColor: AppColores.naranja.withValues(alpha: 0.16),
           highlightColor: AppColores.naranja.withValues(alpha: 0.08),
           onTap: onTap,
-          child: Container(
+          // 1.48 (F2S-06): la rama tocable garantiza el
+          // suelo de 48 dp de alto, como toda primitiva.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Container(
             decoration: BoxDecoration(
               borderRadius: radio,
               border: Border.all(
@@ -927,6 +1004,7 @@ class Tarjeta extends StatelessWidget {
                 Padding(padding: padding, child: child),
                 if (lineaLuz != null) lineaLuz,
               ],
+            ),
             ),
           ),
         ),
@@ -1132,18 +1210,30 @@ class BadgeEstado extends StatelessWidget {
                   ],
                 );
               }
-              if (interno >= fijo + 24) {
-                return Row(
+              if (interno >= 20 + anchoFrase) {
+                // 1.48 (F2S-11): al estrechar cede la
+                // FECHA, no la frase — la frase de estado
+                // conserva su mínimo íntegro y la fecha
+                // pasa a una segunda línea bajo ella
+                // (antes la fecha era el segmento fijo y
+                // lo que se elidía era el verbo del
+                // estado: «Hace 14 días… 08/11»).
+                return Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(icono, size: 16, color: frente),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(texto,
-                          overflow: TextOverflow.ellipsis,
-                          style: estilo),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icono, size: 16, color: frente),
+                        const SizedBox(width: 4),
+                        Text(texto, style: estilo),
+                      ],
                     ),
-                    Text(' $fecha', style: estilo),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 20),
+                      child: Text(fecha!, style: estilo),
+                    ),
                   ],
                 );
               }
@@ -1183,9 +1273,13 @@ class BadgeEstado extends StatelessWidget {
   /// Construye el badge desde días restantes (helper común).
   static BadgeEstado desdeDias(int dias, {int umbral = 7}) {
     if (dias < 0) {
+      // 1.48 (F2S-11): singular y plural correctos
+      // («VENCIDO 1 DÍA», no «1 DÍAS»).
       return BadgeEstado(
           estado: EstadoMembresia.vencido,
-          texto: 'VENCIDO ${dias.abs()} DÍAS');
+          texto: dias == -1
+              ? 'VENCIDO 1 DÍA'
+              : 'VENCIDO ${dias.abs()} DÍAS');
     }
     // v1.2.1: "Vence hoy" sin redundancia (antes "VENCE EN 0 DÍAS").
     if (dias == 0) {
@@ -1195,7 +1289,7 @@ class BadgeEstado extends StatelessWidget {
     if (dias <= umbral) {
       return BadgeEstado(
           estado: EstadoMembresia.porVencer,
-          texto: 'VENCE EN $dias DÍAS');
+          texto: dias == 1 ? 'VENCE EN 1 DÍA' : 'VENCE EN $dias DÍAS');
     }
     return const BadgeEstado(
         estado: EstadoMembresia.alDia, texto: 'AL DÍA');
@@ -1210,6 +1304,11 @@ class BadgeEstado extends StatelessWidget {
 class DialogoApp extends StatelessWidget {
   final String titulo;
   final IconData? iconoTitulo;
+
+  /// 1.48 (F2S-09): el color SEMÁNTICO del icono del
+  /// título (error en un diálogo de peligro, alerta en
+  /// uno de aviso); sin él, el gris histórico.
+  final Color? colorIconoTitulo;
   final Widget contenido;
   final List<Widget> acciones;
 
@@ -1228,6 +1327,7 @@ class DialogoApp extends StatelessWidget {
     super.key,
     required this.titulo,
     this.iconoTitulo,
+    this.colorIconoTitulo,
     required this.contenido,
     this.acciones = const [],
     this.contenidoSinScroll = false,
@@ -1242,7 +1342,9 @@ class DialogoApp extends StatelessWidget {
       title: Row(
         children: [
           if (iconoTitulo != null) ...[
-            Icon(iconoTitulo, color: AppColores.textoSecundario(context)),
+            Icon(iconoTitulo,
+                color: colorIconoTitulo ??
+                    AppColores.textoSecundario(context)),
             const SizedBox(width: AppEspacio.sm),
           ],
           Expanded(child: Text(titulo, style: AppTexto.titulo)),
@@ -1281,34 +1383,33 @@ class DialogoApp extends StatelessWidget {
       builder: (ctx) => DialogoApp(
         titulo: titulo,
         iconoTitulo: icono,
+        // 1.48 (F2S-09): el icono del título lleva su
+        // color semántico en el diálogo de peligro.
+        colorIconoTitulo: peligro ? AppColores.error : null,
         contenido: Text(mensaje, style: AppTexto.cuerpo),
+        // 1.48 (F2S-09): las acciones del diálogo de
+        // confirmación son los BOTONES DE LA CASA, no un
+        // ElevatedButton suelto con su propia receta.
         acciones: [
           if (cancelar != null && cancelar.isNotEmpty)
-            TextButton(
+            BotonSecundario(
+              texto: cancelar,
+              expandido: false,
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text(cancelar),
             ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: peligro
-                  ? AppColores.error
-                  : AppColores.naranja,
-              // 1.29 (ajuste de Argón al código, H-05): sobre
-              // el naranja manda sobreMarca (D-01: grafito,
-              // 6,32 de contraste; el blanco da 2,75 y no
-              // pasa). El blanco queda solo para el peligro,
-              // sobre el rojo de error.
-              foregroundColor: peligro
-                  ? Colors.white
-                  : AppColores.sobreMarca,
-              shape: RoundedRectangleBorder(
-                borderRadius:
-                    BorderRadius.circular(AppRadio.md),
-              ),
+          if (peligro)
+            BotonPeligro(
+              texto: aceptar,
+              icono: null,
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true),
+            )
+          else
+            BotonPrimario(
+              texto: aceptar,
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true),
             ),
-            child: Text(aceptar),
-          ),
         ],
       ),
     );
@@ -1334,7 +1435,13 @@ Future<String?> elegirModoEliminacion(
   Widget opcion(String valor, String tituloOp, String descripcion,
       void Function(void Function()) setState) {
     final sel = modo == valor;
-    return InkWell(
+    // 1.48 (F2S-14): la opción se anuncia como RADIO de
+    // un grupo exclusivo, no como una fila tocable más.
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: sel,
+      button: true,
+      child: InkWell(
       onTap: () => setState(() => modo = valor),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppEspacio.sm),
@@ -1364,6 +1471,7 @@ Future<String?> elegirModoEliminacion(
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -1381,6 +1489,20 @@ Future<String?> elegirModoEliminacion(
               'Hay dos formas de eliminar. Ambas son IRREVERSIBLES: '
               'no se puede deshacer ni recuperar a la persona.',
             ),
+            // 1.48 (F2S-14): el aviso del fiado es un
+            // BLOQUE COMPLETO a lo ancho, antes de las
+            // opciones — colgaba sangrado entre las dos
+            // opciones como si perteneciera a la primera.
+            if (avisoFiado != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                avisoFiado,
+                // 1.36 H-B1 (136-425): rol de error por brillo.
+                style: TextStyle(
+                    color: AppColores.errorTexto(ctx),
+                    fontWeight: FontWeight.w600),
+              ),
+            ],
             const SizedBox(height: 12),
             opcion(
                 'conservar',
@@ -1388,17 +1510,6 @@ Future<String?> elegirModoEliminacion(
                 'La persona desaparece; sus pagos y ventas quedan '
                     'anónimos y las estadísticas y la nómina no cambian.',
                 setState),
-            if (avisoFiado != null)
-              Padding(
-                padding: const EdgeInsets.only(left: AppEspacio.xxl, bottom: AppEspacio.xs),
-                child: Text(
-                  avisoFiado,
-                  // 1.36 H-B1 (136-425): rol de error por brillo.
-                  style: TextStyle(
-                      color: AppColores.errorTexto(ctx),
-                      fontWeight: FontWeight.w600),
-                ),
-              ),
             opcion(
                 'todo',
                 'Eliminar todo',
@@ -1407,17 +1518,20 @@ Future<String?> elegirModoEliminacion(
                 setState),
           ],
         ),
+        // 1.48 (F2S-14): las acciones son los botones de
+        // la casa, como en DialogoApp.confirmar.
         acciones: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, null),
-              child: const Text('Cancelar')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, modo),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColores.error,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Continuar')),
+          BotonSecundario(
+            texto: 'Cancelar',
+            expandido: false,
+            onPressed: () => Navigator.pop(ctx, null),
+          ),
+          BotonPeligro(
+            texto: 'Continuar',
+            icono: null,
+            expandido: false,
+            onPressed: () => Navigator.pop(ctx, modo),
+          ),
         ],
       ),
     ),
@@ -1640,17 +1754,23 @@ class EstadoError extends StatelessWidget {
       'Ver cola' => Icons.list_alt_rounded,
       _ => Icons.refresh_rounded,
     };
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppEspacio.xxl),
-        child: Column(
+    // 1.48 (F2S-07): el error gana el patrón elástico de
+    // su hermano EstadoVacio — modo compacto con poca
+    // altura y scroll seguro con alto finito: el
+    // «Reintentar» ya no puede quedar fuera de pantalla
+    // con la letra grande.
+    return LayoutBuilder(
+      builder: (context, limites) {
+        final compacto =
+            limites.maxHeight.isFinite && limites.maxHeight < 200;
+        final columna = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
                 esErrorDuro
                     ? Icons.error_outline_rounded
                     : Icons.warning_amber_rounded,
-                size: 48,
+                size: compacto ? 36 : 48,
                 color: esErrorDuro
                     ? AppColores.error
                     : AppColores.alerta),
@@ -1667,15 +1787,30 @@ class EstadoError extends StatelessWidget {
                   textAlign: TextAlign.center),
             ],
             if (etiqueta != null) ...[
-              const SizedBox(height: AppEspacio.lg),
+              SizedBox(height: compacto ? AppEspacio.md : AppEspacio.lg),
               BotonSecundario(
                   texto: etiqueta,
                   icono: iconoAccion,
                   onPressed: onReintentar),
             ],
           ],
-        ),
-      ),
+        );
+        final acolchado = Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: AppEspacio.lg,
+              vertical: compacto ? AppEspacio.md : AppEspacio.xxl),
+          child: columna,
+        );
+        if (!limites.maxHeight.isFinite) {
+          return Center(child: acolchado);
+        }
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: limites.maxHeight),
+            child: Center(child: acolchado),
+          ),
+        );
+      },
     );
   }
 }
@@ -1779,8 +1914,10 @@ InputDecoration _decoracionCampo(
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(AppRadio.md),
-      borderSide:
-          const BorderSide(color: AppColores.naranja, width: 2),
+      // 1.48 (F2S-02): señal de foco con el rol de texto
+      // naranja por brillo, como en el tema (H-B1).
+      borderSide: BorderSide(
+          color: AppColores.textoNaranja(context), width: 2),
     ),
     // 1.36 H-C1 (136-415): el borde de error se DECLARA
     // aquí (color de error del esquema), no se hereda del
@@ -1915,21 +2052,14 @@ class _CampoMonedaState extends State<CampoMoneda> {
     super.initState();
     _focoPropio = widget.focusNode == null;
     _foco = widget.focusNode ?? FocusNode();
-    _foco.addListener(_alCambiarFoco);
   }
 
-  void _alCambiarFoco() {
-    if (!_foco.hasFocus) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_foco.hasFocus) return;
-      widget.controller.selection = TextSelection(
-          baseOffset: 0, extentOffset: widget.controller.text.length);
-    });
-  }
+  // 1.48 (F2S-10): enfocar YA NO selecciona todo el
+  // importe — el seleccionar-todo al foco secuestraba el
+  // cursor de quien solo quería corregir un dígito.
 
   @override
   void dispose() {
-    _foco.removeListener(_alCambiarFoco);
     if (_focoPropio) _foco.dispose();
     super.dispose();
   }
@@ -1999,11 +2129,35 @@ class FormateadorTelefono extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
       TextEditingValue oldValue, TextEditingValue newValue) {
+    // 1.48 (F2S-10): sobre un local COMPLETO (8 dígitos)
+    // el dígito tecleado se DESCARTA y el número ya
+    // escrito se conserva tal cual (oldValue) — la
+    // subparte contraria (sustituir el primer dígito)
+    // quedó descartada en la adjudicación: teclear de
+    // más no reescribe el número de otra persona. Solo
+    // aplica a la inserción con el cursor colapsado (un
+    // pegado/reemplazo con selección sigue su curso).
+    final viejoLimpio = limpiarDigitosTelefono(oldValue.text);
+    final digitosNuevos =
+        newValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+    final digitosViejos =
+        oldValue.text.replaceAll(RegExp(r'[^0-9]'), '').length;
+    if (viejoLimpio.length == 8 &&
+        oldValue.selection.isCollapsed &&
+        digitosNuevos > digitosViejos) {
+      return oldValue;
+    }
     final limpio = limpiarDigitosTelefono(newValue.text);
     if (limpio == newValue.text) return newValue;
+    // El cursor no se secuestra al final: se conserva el
+    // desplazamiento del tecleo, descontando lo limpiado
+    // antes de él y acotado al texto limpio.
+    final quitados = newValue.text.length - limpio.length;
+    final offset = (newValue.selection.end - quitados)
+        .clamp(0, limpio.length);
     return TextEditingValue(
       text: limpio,
-      selection: TextSelection.collapsed(offset: limpio.length),
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }
@@ -2128,22 +2282,38 @@ class CampoCantidad extends StatelessWidget {
         etiqueta: etiqueta,
         errorText: errorText,
         icono: icono,
+        // 1.48 (F2S-10): en las cotas, el stepper se ve
+        // y se anuncia DESHABILITADO (antes el botón
+        // respondía y la cantidad no se movía: el tope
+        // era invisible).
         suffixIcon: paso == null
             ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.remove_rounded),
-                    tooltip: 'Menos',
-                    onPressed: () => _sumar(-paso!),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add_rounded),
-                    tooltip: 'Más',
-                    onPressed: () => _sumar(paso!),
-                  ),
-                ],
+            : ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, valor, _) {
+                  final actual =
+                      int.tryParse(valor.text.trim()) ?? minimo;
+                  final enMinimo = actual <= minimo;
+                  final enMaximo =
+                      maximo != null && actual >= maximo!;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.remove_rounded),
+                        tooltip: 'Menos',
+                        onPressed:
+                            enMinimo ? null : () => _sumar(-paso!),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.add_rounded),
+                        tooltip: 'Más',
+                        onPressed:
+                            enMaximo ? null : () => _sumar(paso!),
+                      ),
+                    ],
+                  );
+                },
               ),
       ),
     );
@@ -2182,6 +2352,13 @@ class CampoFecha extends StatefulWidget {
   final DateTime? ultima;
   final IconData? icono;
 
+  /// 1.48 (F2S-10): el campo de fecha acepta error,
+  /// ayuda y validador, como el resto del kit (antes un
+  /// formulario no podía marcar una fecha inválida).
+  final String? errorText;
+  final String? ayuda;
+  final String? Function(String?)? validador;
+
   const CampoFecha({
     super.key,
     required this.valor,
@@ -2191,6 +2368,9 @@ class CampoFecha extends StatefulWidget {
     this.primera,
     this.ultima,
     this.icono,
+    this.errorText,
+    this.ayuda,
+    this.validador,
   });
 
   @override
@@ -2242,20 +2422,29 @@ class _CampoFechaState extends State<CampoFecha> {
       controller: _ctrl,
       readOnly: true,
       onTap: _elegir,
+      validator: widget.validador,
       style: AppTexto.cuerpo,
       decoration: _decoracionCampo(context,
         etiqueta: widget.etiqueta,
         hint: 'dd/mm/aaaa',
+        errorText: widget.errorText,
+        ayuda: widget.ayuda,
         icono: widget.icono,
+        // 1.48 (F2S-10): el ancho del sufijo es
+        // CONSTANTE — el botón de limpiar está siempre
+        // presente (deshabilitado sin valor o sin
+        // permiso) y el campo no cambia de ancho al
+        // aparecer la fecha.
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.limpiable && widget.valor != null)
-              IconButton(
-                icon: const Icon(Icons.close_rounded),
-                tooltip: 'Limpiar fecha',
-                onPressed: () => widget.onCambio(null),
-              ),
+            IconButton(
+              icon: const Icon(Icons.close_rounded),
+              tooltip: 'Limpiar fecha',
+              onPressed: (widget.limpiable && widget.valor != null)
+                  ? () => widget.onCambio(null)
+                  : null,
+            ),
             IconButton(
               icon: const Icon(Icons.calendar_month_rounded),
               tooltip: 'Elegir fecha',
@@ -2482,7 +2671,12 @@ class _CampoSelectorCerradoState
                 : AppColores.textoSecundario(context)),
       ),
     ).copyWith(enabled: widget.habilitado);
-    return Material(
+    // 1.48 (F2S-12): el selector cerrado ANUNCIA su
+    // estado de expansión al lector de pantalla.
+    return Semantics(
+      button: true,
+      expanded: _abierto,
+      child: Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: widget.habilitado ? _abrir : null,
@@ -2518,6 +2712,7 @@ class _CampoSelectorCerradoState
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -2765,6 +2960,11 @@ class SeccionFormulario extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-12): la sección de formulario habla el
+    // MISMO lenguaje que EncabezadoSeccion — el rol
+    // cabeceraSeccion y su ritmo (la cabecera respira
+    // sm antes de su contenido) — con su icono propio;
+    // ya no es una tercera cabecera con rol etiqueta.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2775,12 +2975,12 @@ class SeccionFormulario extends StatelessWidget {
                   size: 18, color: AppColores.textoNaranja(context)),
               const SizedBox(width: AppEspacio.xs),
             ],
-            Text(titulo,
-                style: AppTexto.etiqueta
-                    .copyWith(fontWeight: FontWeight.w700)),
+            Expanded(
+              child: Text(titulo, style: AppTexto.cabeceraSeccion),
+            ),
           ],
         ),
-        const SizedBox(height: AppEspacio.md),
+        const SizedBox(height: AppEspacio.sm),
         for (var i = 0; i < campos.length; i++) ...[
           if (i > 0) const SizedBox(height: AppEspacio.md),
           campos[i],
@@ -2843,43 +3043,40 @@ class FormularioIron extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 1.36 H-C1 (136-409): el bloque de errores
-                // va ACOTADO (máx. 96 dp con su scroll): con
-                // muchos errores a la vez ya no comprime el
-                // formulario ni empuja la CTA fuera.
+                // 1.48 (F2S-12): la lista de errores va
+                // COMPLETA, sin scroll anidado invisible
+                // (el acotado a 96 dp escondía errores que
+                // el usuario no podía ver ni contar); el
+                // cuerpo del formulario ya vive en su
+                // propio scroll y la barra inferior cede
+                // su alto real.
                 if (errores.isNotEmpty)
-                  ConstrainedBox(
-                    constraints:
-                        const BoxConstraints(maxHeight: 96),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment:
-                            CrossAxisAlignment.stretch,
-                        children: [
-                          // P-GES-91: los errores van CONTADOS
-                          // antes de la lista — el usuario sabe
-                          // cuántos quedan por corregir sin
-                          // contar líneas, y el primero de la
-                          // lista es el primero por corregir.
-                          Text(
-                            errores.length == 1
-                                ? 'Hay 1 error por corregir:'
-                                : 'Hay ${errores.length} errores por corregir:',
-                            style: AppTexto.etiqueta.copyWith(
-                                color:
-                                    AppColores.errorTexto(context),
-                                fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: AppEspacio.xs),
-                          for (final e in errores) ...[
-                            ErrorInline(e),
-                            const SizedBox(
-                                height: AppEspacio.xs),
-                          ],
-                        ],
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment:
+                        CrossAxisAlignment.stretch,
+                    children: [
+                      // P-GES-91: los errores van CONTADOS
+                      // antes de la lista — el usuario sabe
+                      // cuántos quedan por corregir sin
+                      // contar líneas, y el primero de la
+                      // lista es el primero por corregir.
+                      Text(
+                        errores.length == 1
+                            ? 'Hay 1 error por corregir:'
+                            : 'Hay ${errores.length} errores por corregir:',
+                        style: AppTexto.etiqueta.copyWith(
+                            color:
+                                AppColores.errorTexto(context),
+                            fontWeight: FontWeight.w700),
                       ),
-                    ),
+                      const SizedBox(height: AppEspacio.xs),
+                      for (final e in errores) ...[
+                        ErrorInline(e),
+                        const SizedBox(
+                            height: AppEspacio.xs),
+                      ],
+                    ],
                   ),
                 if (resumen != null) ...[
                   resumen!,
@@ -2989,6 +3186,10 @@ class _CampoTextoState extends State<CampoTexto> {
       style: AppTexto.cuerpo,
       // 1.36 (136-279): la decoración ÚNICA del kit — antes
       // CampoTexto duplicaba la receta literal a literal.
+      // 1.48 (F2S-07, nota DIS-06-07): «no editable» se
+      // dice de UNA manera en el kit — el campo de solo
+      // lectura se hunde (superficie hundida), como el
+      // selector deshabilitado atenúa su valor.
       decoration: _decoracionCampo(context,
           etiqueta: widget.etiqueta,
           hint: widget.hint,
@@ -3002,6 +3203,9 @@ class _CampoTextoState extends State<CampoTexto> {
                   tooltip: _oculto ? 'Mostrar' : 'Ocultar',
                   onPressed: () => setState(() => _oculto = !_oculto),
                 )
+              : null).copyWith(
+          fillColor: widget.soloLectura
+              ? AppColores.superficieHundida(context)
               : null),
     );
   }
@@ -3024,8 +3228,8 @@ class AvisoCarnetTelefono extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 16, color: AppColores.alerta),
+          Icon(Icons.warning_amber_rounded,
+              size: 16, color: AppColores.alertaTexto(context)),
           SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -3056,8 +3260,8 @@ class AvisoFechaCarnet extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 16, color: AppColores.alerta),
+          Icon(Icons.warning_amber_rounded,
+              size: 16, color: AppColores.alertaTexto(context)),
           SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -3099,7 +3303,11 @@ class FranjaResumenLista extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
+            // 1.48 (F2S-12): la franja es de UNA línea de
+            // verdad — el principal también elide.
             child: Text(principal,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: AppTexto.etiqueta
                     .copyWith(fontWeight: FontWeight.w700)),
           ),
@@ -3200,19 +3408,27 @@ class EncabezadoSeccion extends StatelessWidget {
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(
                   horizontal: AppEspacio.sm),
-              minimumSize: const Size(48, 44),
+              // 1.48 (F2S-06): suelo de 48 también en la
+              // acción de sección.
+              minimumSize: const Size(48, 48),
             ),
             child: Text(accionTexto!,
                 style: AppTexto.etiqueta.copyWith(
-                    color: AppColores.naranja)),
-          ),
-        if (accionIcono != null && onAccion != null)
+                    // 1.48 (F2S-02): texto pequeño con su
+                    // rol *Texto por brillo, no naranja crudo.
+                    color: AppColores.textoNaranja(context))),
+          )
+        // 1.48 (F2S-12): la acción de sección tiene UNA
+        // sola presentación — si hay texto e icono, manda
+        // el texto; antes se pintaban los dos botones.
+        else if (accionIcono != null && onAccion != null)
           IconButton(
             tooltip: accionTooltip,
             iconSize: 20,
             padding: const EdgeInsets.all(AppEspacio.md),
+            // 1.48 (F2S-06): 48×48, el suelo de la casa.
             constraints: const BoxConstraints(
-                minWidth: 44, minHeight: 44),
+                minWidth: 48, minHeight: 48),
             // 1.36 H-B1 (136-417): token de la casa, no grey.
             color: AppColores.textoSecundario(context),
             icon: Icon(accionIcono),
@@ -3226,8 +3442,8 @@ class EncabezadoSeccion extends StatelessWidget {
     return Row(
       children: [
         if (aviso) ...[
-          const Icon(Icons.warning_amber_rounded,
-              size: 15, color: AppColores.naranja),
+          Icon(Icons.warning_amber_rounded,
+              size: 15, color: AppColores.textoNaranja(context)),
           const SizedBox(width: 8),
         ],
         Expanded(
@@ -3235,17 +3451,27 @@ class EncabezadoSeccion extends StatelessWidget {
             titulo,
             // 1.36 (136-306/313): el tracking 1.6 vive en
             // el rol cabeceraPanel, no en sobrescrituras.
+            // 1.48 (F2S-02): el título de aviso va con el
+            // rol de texto por brillo, no naranja crudo.
             style: AppTexto.cabeceraPanel.copyWith(
               color: aviso
-                  ? AppColores.naranja
+                  ? AppColores.textoNaranja(context)
                   : AppColores.textoSecundario(context),
             ),
           ),
         ),
         if (derecha != null)
-          Text(derecha!,
-              style: AppTexto.metadato.copyWith(
-                  color: AppColores.textoSecundario(context))),
+          // 1.48 (F2S-12): el metadato de la derecha cede
+          // con elipsis — antes empujaba el título fuera
+          // de la fila.
+          Flexible(
+            child: Text(derecha!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: AppTexto.metadato.copyWith(
+                    color: AppColores.textoSecundario(context))),
+          ),
       ],
     );
   }
@@ -3537,6 +3763,9 @@ class ContadorBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-13): el contador en cero (o negativo) NO
+    // se pinta — un «0» flotante es ruido, no dato.
+    if (numero <= 0) return const SizedBox.shrink();
     final texto = numero > 99 ? '99+' : '$numero';
     return Container(
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -3579,6 +3808,8 @@ class ContadorUrgente extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1.48 (F2S-13): sin urgencias, sin insignia.
+    if (numero <= 0) return const SizedBox.shrink();
     final texto = numero > 99 ? '99+' : '$numero';
     return Container(
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -3776,7 +4007,10 @@ class AvatarCliente extends StatelessWidget {
                     size: di / 2, color: AppColores.naranja)
                 : Text(_iniciales,
                     style: _estiloIniciales.copyWith(
-                        color: AppColores.naranja,
+                        // 1.48 (F2S-02): las iniciales son
+                        // TEXTO — rol de texto naranja por
+                        // brillo, no el naranja crudo.
+                        color: AppColores.textoNaranja(context),
                         fontWeight: FontWeight.bold)),
           );
     final Widget conBorde = Container(
@@ -3793,6 +4027,16 @@ class AvatarCliente extends StatelessWidget {
     );
     // FOTO-IMPL-4: microindicador de confirmación pendiente
     // (sin texto; rojo solo en error).
+    // 1.48 (F2S-13): el microindicador se distingue por
+    // FORMA y se anuncia — error = cuadrado rojo; en
+    // curso = círculo ámbar; un estado DESCONOCIDO = gris
+    // neutro, jamás ámbar por defecto (el ámbar afirma
+    // «en curso» y un estado que no conocemos no afirma
+    // nada).
+    final esErrorFoto = estadoFoto == 'error';
+    final enCursoFoto = estadoFoto == 'en_cola' ||
+        estadoFoto == 'subiendo' ||
+        estadoFoto == 'confirmando';
     final Widget avatar = estadoFoto == null
         ? conBorde
         : Stack(
@@ -3802,16 +4046,30 @@ class AvatarCliente extends StatelessWidget {
               Positioned(
                 right: 0,
                 bottom: 0,
-                child: Container(
-                  width: d * 0.28,
-                  height: d * 0.28,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: estadoFoto == 'error'
-                        ? AppColores.error
-                        : AppColores.alerta,
-                    border: Border.all(
-                        color: AppColores.fondo(context), width: 1.5),
+                child: Semantics(
+                  label: esErrorFoto
+                      ? 'La foto no se pudo subir'
+                      : enCursoFoto
+                          ? 'Foto subiendo'
+                          : 'Estado de la foto sin confirmar',
+                  child: Container(
+                    width: d * 0.28,
+                    height: d * 0.28,
+                    decoration: BoxDecoration(
+                      shape: esErrorFoto
+                          ? BoxShape.rectangle
+                          : BoxShape.circle,
+                      borderRadius: esErrorFoto
+                          ? BorderRadius.circular(2)
+                          : null,
+                      color: esErrorFoto
+                          ? AppColores.error
+                          : enCursoFoto
+                              ? AppColores.alerta
+                              : AppColores.textoSecundario(context),
+                      border: Border.all(
+                          color: AppColores.fondo(context), width: 1.5),
+                    ),
                   ),
                 ),
               ),
@@ -4156,13 +4414,29 @@ class _ItemCascadaState extends State<ItemCascada>
     if (!_animar || _ctrl == null) return widget.child;
     final curva =
         CurvedAnimation(parent: _ctrl!, curve: AppMovimiento.curva);
-    return FadeTransition(
-      opacity: curva,
-      child: SlideTransition(
-        position: Tween<Offset>(
-                begin: const Offset(0, 0.06), end: Offset.zero)
-            .animate(curva),
-        child: widget.child,
+    // 1.48 (F2S-07): misma regla que FadeEntrada — el
+    // ítem no es tocable ni anunciable hasta asentarse.
+    return AnimatedBuilder(
+      animation: _ctrl!,
+      builder: (context, hijo) {
+        final asentado =
+            _ctrl!.status == AnimationStatus.completed;
+        return IgnorePointer(
+          ignoring: !asentado,
+          child: ExcludeSemantics(
+            excluding: !asentado,
+            child: hijo!,
+          ),
+        );
+      },
+      child: FadeTransition(
+        opacity: curva,
+        child: SlideTransition(
+          position: Tween<Offset>(
+                  begin: const Offset(0, 0.06), end: Offset.zero)
+              .animate(curva),
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -4281,21 +4555,20 @@ class FilaLibro extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          // 1.36 H-C1 (136-410): el monto va en Flexible
-          // con ellipsis — un monto extremo ya no desborda
-          // la fila (antes era un Text directo en la Row).
-          Flexible(
-            child: valorAnimado != null && formatoAnimado != null
-                ? MontoAnimado(
-                    valor: valorAnimado!,
-                    formato: formatoAnimado!,
-                    style: estiloMontoFinal)
-                : Text(monto,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: estiloMontoFinal),
-          ),
+          // 1.48 (F2S-10): el MONTO nunca se elide — es
+          // el dato de la fila; quien cede es el concepto
+          // (su Expanded). Sin Flexible ni ellipsis: el
+          // importe se pinta entero siempre.
+          valorAnimado != null && formatoAnimado != null
+              ? MontoAnimado(
+                  valor: valorAnimado!,
+                  formato: formatoAnimado!,
+                  style: estiloMontoFinal)
+              : Text(monto,
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.end,
+                  style: estiloMontoFinal),
         ],
       ),
     );
@@ -4424,9 +4697,10 @@ class TarjetaDecision extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // 1.36 H-C1 (136-411): el chip va en Flexible —
-            // un chip largo ya no desborda la cabecera.
-            Flexible(child: chipEstado),
+            // 1.48 (F2S-14): el chip va FUERA de Flexible
+            // — el estado no compite con el título; quien
+            // cede es el título (su Expanded con elipsis).
+            chipEstado,
             // 1.36 H-C1 (136-419): marca de selección junto
             // al chip (el borde y la semántica van fuera).
             if (seleccionada) ...[
@@ -4434,9 +4708,24 @@ class TarjetaDecision extends StatelessWidget {
               const Icon(Icons.check_circle_rounded,
                   size: 18, color: AppColores.naranja),
             ],
+            // 1.48 (F2S-14): sin seleccionar pero
+            // seleccionable (pulsación larga), el círculo
+            // vacío lo ANUNCIA a la vista — la affordance
+            // no es invisible.
+            if (!seleccionada && onLongPress != null) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.radio_button_unchecked_rounded,
+                  size: 18, color: secundario),
+            ],
           ],
         ),
-        if (contexto != null || prioridadTexto != null) ...[
+        // 1.48 (F2S-14): el contexto secundario se pinta
+        // AUNQUE venga solo (antes la fila entera dependía
+        // del contexto principal o de la prioridad y un
+        // secundario solitario se perdía).
+        if (contexto != null ||
+            contextoSecundario != null ||
+            prioridadTexto != null) ...[
           const SizedBox(height: 8),
           Row(
             children: [
@@ -4503,7 +4792,23 @@ class TarjetaDecision extends StatelessWidget {
                   .withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppRadio.sm),
             ),
-            child: Text(motivo!, style: AppTexto.secundario),
+            // 1.48 (F2S-14): el motivo es un AVISO, no un
+            // párrafo — icono de advertencia y texto con
+            // el rol de alerta por brillo.
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded,
+                    size: 16,
+                    color: AppColores.alertaTexto(context)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(motivo!,
+                      style: AppTexto.secundario.copyWith(
+                          color: AppColores.alertaTexto(context))),
+                ),
+              ],
+            ),
           ),
         ],
         if (resumen != null) ...[
@@ -4524,6 +4829,10 @@ class TarjetaDecision extends StatelessWidget {
     // azul-gris, débil y fuera de marca).
     final tarjeta = Semantics(
       selected: seleccionada,
+      // 1.48 (F2S-14): la pulsación larga se anuncia.
+      hint: onLongPress != null
+          ? 'Mantén pulsado para seleccionar'
+          : null,
       child: Container(
         decoration: seleccionada
             ? BoxDecoration(
@@ -4618,7 +4927,11 @@ class FilaAccionesVenta extends StatelessWidget {
         final corta = ancho < 380 || escala > 1.25;
         final apilar = ancho < 340 || escala > 1.6;
         final hijos = [
-          for (final a in acciones) _accion(context, a, corta),
+          // 1.48 (F2S-14): APILADA, la fila usa las
+          // etiquetas COMPLETAS — la forma corta solo
+          // tiene sentido apretada en fila.
+          for (final a in acciones)
+            _accion(context, a, apilar ? false : corta),
         ];
         if (apilar) {
           return Column(
@@ -4657,6 +4970,9 @@ class FilaAccionesVenta extends StatelessWidget {
                 : Colors.white;
     // Deshabilitado, el degradado se DESATURA (alpha
     // bajo): a pleno color parecía activo (136-723).
+    // 1.48 (F2S-09): la atenuación vale para CUALQUIER
+    // degradado — el lineal se reconstruye por colores y
+    // el no lineal se atenúa con Opacity al pintar.
     final degradadoVisible = a.degradado == null
         ? null
         : a.habilitado
@@ -4672,6 +4988,8 @@ class FilaAccionesVenta extends StatelessWidget {
                     end: (a.degradado as LinearGradient).end,
                   )
                 : a.degradado;
+    final atenuarOpacidad =
+        !a.habilitado && a.degradado != null && a.degradado is! LinearGradient;
     final estiloBoton = FilledButton.styleFrom(
       backgroundColor: a.degradado != null
           ? Colors.transparent
@@ -4735,10 +5053,13 @@ class FilaAccionesVenta extends StatelessWidget {
             // recorte se deformaba en cuanto el botón
             // superaba 60 dp de alto (etiqueta + subtexto).
             borderRadius: BorderRadius.circular(AppRadio.circular),
-            child: Container(
-              decoration:
-                  BoxDecoration(gradient: degradadoVisible),
-              child: boton,
+            child: Opacity(
+              opacity: atenuarOpacidad ? 0.35 : 1,
+              child: Container(
+                decoration:
+                    BoxDecoration(gradient: degradadoVisible),
+                child: boton,
+              ),
             ),
           )
         else
@@ -4998,6 +5319,10 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   VoidCallback? alAccion,
   Duration? duracion,
   OrigenAviso origen = OrigenAviso.usuario,
+  // 1.48 (F2S-15): la cuenta atrás es OPCIONAL también
+  // aquí (antes solo vivía en la variante hermana); la
+  // adopción en cada pantalla es de su carril de área.
+  bool cuentaAtras = false,
 }) {
   return _mostrarSnackEn(
     messenger,
@@ -5007,7 +5332,26 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     alAccion: alAccion,
     duracion: duracion,
     origen: origen,
+    cuentaAtras: cuentaAtras,
   );
+}
+
+/// 1.48 (F2S-15): duración de un aviso COMÚN según la
+/// LONGITUD de su mensaje — la matriz por significado
+/// (3/4/6) es el suelo; un mensaje largo gana un segundo
+/// por cada ~50 caracteres extra sobre 60, con techo de
+/// 10 s. Los errores CLASIFICADOS no pasan por aquí: su
+/// duración explícita (tabla B6) manda intacta.
+Duration duracionAvisoPorLongitud(
+    SignificadoChip significado, String mensaje) {
+  final base = duracionAviso(significado);
+  final extra = mensaje.length <= 60
+      ? 0
+      : ((mensaje.length - 60) / 50).ceil();
+  final total = base + Duration(seconds: extra);
+  return total > const Duration(seconds: 10)
+      ? const Duration(seconds: 10)
+      : total;
 }
 
 /// SL-X1 (G10-12): variante CON CUENTA ATRÁS del helper
@@ -5098,14 +5442,30 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
   required OrigenAviso origen,
   bool cuentaAtras = false,
 }) {
+  // 1.48 (F2S-15): el vocabulario se distingue entero —
+  // «agotado» tiene su icono (inventario) y su color de
+  // chip por brillo (antes era un clon de «alerta»);
+  // «neutral» usa el token textoSobreOscuro, no el
+  // literal Colors.white; «error» lleva el icono
+  // RELLENO, como su peso pide.
+  final oscuro =
+      Theme.of(messenger.context).brightness == Brightness.dark;
   final (icono, color) = switch (significado) {
     SignificadoChip.exito => (Icons.check_circle_rounded, AppColores.exito),
     SignificadoChip.info => (Icons.info_rounded, AppColores.info),
     SignificadoChip.alerta => (Icons.warning_amber_rounded, AppColores.alerta),
-    SignificadoChip.error => (Icons.error_outline_rounded, AppColores.error),
-    SignificadoChip.agotado => (Icons.warning_amber_rounded, AppColores.alerta),
-    SignificadoChip.neutral => (Icons.info_rounded, Colors.white),
+    SignificadoChip.error => (Icons.error_rounded, AppColores.error),
+    SignificadoChip.agotado => (
+        Icons.inventory_2_rounded,
+        colorSignificadoChip(SignificadoChip.agotado, oscuro)
+      ),
+    SignificadoChip.neutral =>
+      (Icons.info_rounded, AppColores.textoSobreOscuro),
   };
+  // 1.48 (F2S-15): sin duración explícita, el aviso
+  // común dura según la longitud de su mensaje.
+  final ventana =
+      duracion ?? duracionAvisoPorLongitud(significado, mensaje);
   final conAccion = accion != null && alAccion != null;
   final critica = avisoEsCritico(significado, conAccion: conAccion);
   // Política de prioridades (Argón B6 §1): una P2 joven no la
@@ -5137,7 +5497,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
     critica: critica,
     desde: _relojAvisos(),
     conAccion: conAccion,
-    ventana: duracion ?? duracionAviso(significado),
+    ventana: ventana,
   );
   _avisosActivos[messenger] = registro;
   final ctrl = messenger.showSnackBar(
@@ -5148,7 +5508,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
       // 8 s del Deshacer) mandan, así que ninguna barra del
       // sistema es persistente.
       persist: false,
-      duration: duracion ?? duracionAviso(significado),
+      duration: ventana,
       content: Row(
         children: [
           Icon(icono, color: color, size: 20),
@@ -5156,8 +5516,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
           Expanded(
               child: cuentaAtras
                   ? _TextoSnackCuentaAtras(
-                      mensaje: mensaje,
-                      duracion: duracion ?? duracionAviso(significado))
+                      mensaje: mensaje, duracion: ventana)
                   : Text(mensaje)),
         ],
       ),
@@ -5297,6 +5656,14 @@ void mostrarErrorClasificado(
     '«${cfg.etiquetaAccion}» y el llamador no la pasó — la barra '
     'sale degradada, sin botón.',
   );
+  // 1.48 (F2S-15): la degradación queda REGISTRADA
+  // también fuera de debug (el assert no existe en
+  // release y el silencio era total).
+  if (cfg.etiquetaAccion != null && alAccion == null) {
+    debugPrint('mostrarErrorClasificado: la clase $clase exige '
+        'su acción «${cfg.etiquetaAccion}» y el llamador no la '
+        'pasó — la barra sale degradada, sin botón.');
+  }
   final texto = textoCanonicoErrorClasificado(clase) ?? mensaje;
   mostrarSnack(
     context,
@@ -5388,12 +5755,26 @@ class GraficoBarrasDiarias extends StatelessWidget {
   final String? etiquetaPrimera;
   final String? etiquetaUltima;
 
+  /// 1.48 (F2S-16): los tres estados se distinguen —
+  /// vacío no es cargando ni es fallo, y los tres ocupan
+  /// la MISMA estructura (la altura total no salta entre
+  /// estados).
+  final bool cargando;
+  final bool fallo;
+
+  /// 1.48 (F2S-16): la unidad del eje («/día» por
+  /// defecto; un histograma por hora pasa «/hora»).
+  final String unidadEje;
+
   const GraficoBarrasDiarias({
     super.key,
     required this.datos,
     this.altura = 84,
     this.etiquetaPrimera,
     this.etiquetaUltima,
+    this.cargando = false,
+    this.fallo = false,
+    this.unidadEje = '/día',
   });
 
   static String _ddmm(String fecha) {
@@ -5408,29 +5789,72 @@ class GraficoBarrasDiarias extends StatelessWidget {
       final v = (d['total'] as num?)?.toInt() ?? 0;
       if (v > maximo) maximo = v;
     }
+    // 1.48 (F2S-16): cargando y fallo tienen su propio
+    // cuerpo, con la misma estructura (gráfico + pie)
+    // que el estado con datos: la altura total es
+    // estable entre estados.
+    if (cargando || fallo) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: altura,
+            child: Center(
+              child: cargando
+                  ? const CircularProgressIndicator()
+                  : Text('No se pudo cargar el gráfico',
+                      style: AppTexto.minuscula.copyWith(
+                          color: AppColores.errorTexto(context))),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _pieEje(context, conDatos: false),
+        ],
+      );
+    }
     // Corrección del panel (T4): con TODO a cero no se dibujan
     // barras fantasma ni un "máx 1/día" falso: se dice sin datos.
     // 1.36 H-B1 (136-420): el vacío es UNO — sin datos y con
     // todo a cero dicen lo mismo y miden lo mismo (antes el
     // vacío sin datos colapsaba a alto cero).
     if (maximo <= 0) {
-      return SizedBox(
-        height: altura,
-        child: Center(
-          child: Text('Sin actividad en el período',
-              style: AppTexto.minuscula.copyWith(
-                  color: AppColores.textoSecundario(context))),
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: altura,
+            child: Center(
+              child: Text('Sin actividad en el período',
+                  style: AppTexto.minuscula.copyWith(
+                      color: AppColores.textoSecundario(context))),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _pieEje(context, conDatos: false),
+        ],
       );
     }
     final reducir = MediaQuery.of(context).disableAnimations;
     // 1.35 (UX-08): lenguaje propio — las barras van en
-    // degradado grafito tranquilo y la ÚLTIMA (hoy, en
-    // las series por fecha) va «encendida»: degradado
-    // naranja pleno con su cifra encima. En los
-    // histogramas con etiquetas propias (por hora) no
-    // hay «hoy» que encender: todas tranquilas.
-    final hayHoy = etiquetaPrimera == null && datos.length > 1;
+    // degradado grafito tranquilo y la de HOY va
+    // «encendida»: degradado naranja pleno con su cifra
+    // encima. En los histogramas con etiquetas propias
+    // (por hora) no hay «hoy» que encender: todas
+    // tranquilas.
+    // 1.48 (F2S-16): «hoy» se COMPRUEBA contra la fecha
+    // real (ahoraHabana) — antes la última barra se
+    // encendía por posición aunque la serie terminara
+    // ayer.
+    final ahora = ahoraHabana();
+    final hoyStr = '${ahora.year}-'
+        '${ahora.month.toString().padLeft(2, '0')}-'
+        '${ahora.day.toString().padLeft(2, '0')}';
+    final indiceHoy = (etiquetaPrimera == null &&
+            datos.length > 1 &&
+            '${datos.last['fecha'] ?? ''}' == hoyStr)
+        ? datos.length - 1
+        : -1;
+    final hayHoy = indiceHoy >= 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -5464,13 +5888,18 @@ class GraficoBarrasDiarias extends StatelessWidget {
                           // se tuerza.
                           if (hayHoy) ...[
                             Opacity(
-                              opacity:
-                                  i == datos.length - 1 ? 1 : 0,
-                              child: Text(
-                                '${(datos[i]['total'] as num?)?.toInt() ?? 0}',
-                                style: AppTexto.minuscula.copyWith(
-                                    color: AppColores.naranja,
-                                    fontWeight: FontWeight.w700),
+                              opacity: i == indiceHoy ? 1 : 0,
+                              // 1.48 (F2S-16): la cifra de
+                              // hoy se acota encogiendo, no
+                              // desborda su celda estrecha.
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${(datos[i]['total'] as num?)?.toInt() ?? 0}',
+                                  style: AppTexto.minuscula.copyWith(
+                                      color: AppColores.naranja,
+                                      fontWeight: FontWeight.w700),
+                                ),
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -5494,8 +5923,7 @@ class GraficoBarrasDiarias extends StatelessWidget {
                                   gradient: LinearGradient(
                                     begin: Alignment.bottomCenter,
                                     end: Alignment.topCenter,
-                                    colors: hayHoy &&
-                                            i == datos.length - 1
+                                    colors: hayHoy && i == indiceHoy
                                         ? const [
                                             AppColores.naranjaOscuro,
                                             AppColores.naranja,
@@ -5521,22 +5949,49 @@ class GraficoBarrasDiarias extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(etiquetaPrimera ?? _ddmm('${datos.first['fecha'] ?? ''}'),
-                style: AppTexto.minuscula.copyWith(
-                    color: AppColores.textoSecundario(context))),
-            Flexible(
-              child: Text('máx $maximo/día',
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTexto.minuscula.copyWith(
-                      color: AppColores.textoSecundario(context))),
-            ),
-            Text(etiquetaUltima ?? _ddmm('${datos.last['fecha'] ?? ''}'),
-                style: AppTexto.minuscula.copyWith(
-                    color: AppColores.textoSecundario(context))),
-          ],
+        _pieEje(context, conDatos: true, maximo: maximo),
+      ],
+    );
+  }
+
+  /// 1.48 (F2S-16): el pie del eje — la misma fila en
+  /// todos los estados (con datos lleva las etiquetas y
+  /// el máximo con su unidad; sin datos reserva el alto
+  /// con textos vacíos del mismo estilo). Las etiquetas
+  /// extremas van protegidas: Flexible + elipsis.
+  Widget _pieEje(BuildContext context,
+      {required bool conDatos, int maximo = 0}) {
+    final estilo = AppTexto.minuscula
+        .copyWith(color: AppColores.textoSecundario(context));
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Flexible(
+          child: Text(
+              conDatos
+                  ? (etiquetaPrimera ??
+                      _ddmm('${datos.first['fecha'] ?? ''}'))
+                  : '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: estilo),
+        ),
+        Flexible(
+          child: Text(conDatos ? 'máx $maximo$unidadEje' : '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: estilo),
+        ),
+        Flexible(
+          child: Text(
+              conDatos
+                  ? (etiquetaUltima ??
+                      _ddmm('${datos.last['fecha'] ?? ''}'))
+                  : '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: estilo),
         ),
       ],
     );
@@ -5617,7 +6072,8 @@ class SelectorMes extends StatelessWidget {
     // valor escrito se perdía sin «Ir».
     final elegido = await showDialog<String>(
       context: context,
-      builder: (ctx) => _DialogoIrAMes(prefInicial: pref),
+      builder: (ctx) =>
+          _DialogoIrAMes(prefInicial: pref, prefMaximo: prefMaximo),
     );
     if (elegido == null || !context.mounted) return;
     if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(elegido) ||
@@ -5647,13 +6103,39 @@ class SelectorMes extends StatelessWidget {
         Expanded(
           child: InkWell(
             onTap: () => _elegirDirecto(context),
-            child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(vertical: AppEspacio.sm),
-              child: Text(
-                rotulo,
-                style: AppTexto.titulo,
-                textAlign: TextAlign.center,
+            // 1.48 (F2S-06): el rótulo tocable del
+            // SelectorMes tiene 48 dp de alto mínimo.
+            // 1.48 (F2S-17): el gesto se ANUNCIA — icono
+            // de edición junto al rótulo y semántica de
+            // botón con su destino.
+            child: Semantics(
+              button: true,
+              label: 'Ir a un mes: $rotulo',
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        vertical: AppEspacio.sm),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            rotulo,
+                            style: AppTexto.titulo,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        const SizedBox(width: AppEspacio.xs),
+                        Icon(Icons.edit_rounded,
+                            size: 16,
+                            color:
+                                AppColores.textoSecundario(context)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -5678,9 +6160,14 @@ class SelectorMes extends StatelessWidget {
 /// como se cierre. Devuelve el texto escrito al pulsar
 /// «Ir»; la validación del formato sigue en el llamador.
 class _DialogoIrAMes extends StatefulWidget {
-  const _DialogoIrAMes({required this.prefInicial});
+  const _DialogoIrAMes(
+      {required this.prefInicial, required this.prefMaximo});
 
   final String prefInicial;
+
+  /// 1.48 (F2S-17): el diálogo conoce el máximo — valida
+  /// EN LÍNEA y la rejilla no ofrece meses futuros.
+  final String prefMaximo;
 
   @override
   State<_DialogoIrAMes> createState() => _DialogoIrAMesState();
@@ -5689,6 +6176,16 @@ class _DialogoIrAMes extends StatefulWidget {
 class _DialogoIrAMesState extends State<_DialogoIrAMes> {
   late final TextEditingController _ctrl =
       TextEditingController(text: widget.prefInicial);
+  late int _ano =
+      int.tryParse(widget.prefInicial.split('-').first) ??
+          ahoraHabana().year;
+  String? _error;
+
+  static const _meses = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre',
+    'Diciembre',
+  ];
 
   @override
   void dispose() {
@@ -5696,24 +6193,96 @@ class _DialogoIrAMesState extends State<_DialogoIrAMes> {
     super.dispose();
   }
 
+  String _prefDe(int ano, int mes) =>
+      '$ano-${mes.toString().padLeft(2, '0')}';
+
+  void _ir() {
+    final texto = _ctrl.text.trim();
+    if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(texto)) {
+      // 1.48 (F2S-17): el error va JUNTO al campo y lo
+      // tecleado se CONSERVA — antes el diálogo se cerraba
+      // y un snack en la pantalla de detrás decía el
+      // formato, perdiendo lo escrito.
+      setState(() => _error =
+          'Escribe el mes como AAAA-MM (p. ej. 2026-09).');
+      return;
+    }
+    if (texto.compareTo(widget.prefMaximo) > 0) {
+      setState(() => _error = 'Ese mes aún no llega.');
+      return;
+    }
+    Navigator.pop(context, texto);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final anoMax =
+        int.tryParse(widget.prefMaximo.split('-').first) ??
+            _ano;
     return DialogoApp(
       titulo: 'Ir a un mes',
-      contenido: CampoTexto(
-        controller: _ctrl,
-        etiqueta: 'Mes (AAAA-MM)',
-        hint: '2026-09',
-        teclado: TextInputType.datetime,
+      contenido: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 1.48 (F2S-17): la vía principal es la REJILLA
+          // de meses en lenguaje natural — año con paso
+          // ‹ › y cada mes un toque que cierra devolviendo
+          // su AAAA-MM; los meses futuros no se ofrecen.
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                tooltip: 'Año anterior',
+                onPressed: () => setState(() => _ano--),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Text('$_ano', style: AppTexto.titulo),
+              IconButton(
+                tooltip: 'Año siguiente',
+                onPressed: _ano >= anoMax
+                    ? null
+                    : () => setState(() => _ano++),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: AppEspacio.sm,
+            runSpacing: AppEspacio.sm,
+            children: [
+              for (var m = 1; m <= 12; m++)
+                ChoiceChip(
+                  label: Text(_meses[m - 1]),
+                  selected: _prefDe(_ano, m) == widget.prefInicial,
+                  onSelected:
+                      _prefDe(_ano, m).compareTo(widget.prefMaximo) > 0
+                          ? null
+                          : (_) => Navigator.pop(
+                              context, _prefDe(_ano, m)),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppEspacio.lg),
+          CampoTexto(
+            controller: _ctrl,
+            etiqueta: 'Mes (AAAA-MM)',
+            hint: '2026-09',
+            teclado: TextInputType.datetime,
+            errorText: _error,
+          ),
+        ],
       ),
       acciones: [
-        TextButton(
+        BotonSecundario(
+          texto: 'Cancelar',
+          expandido: false,
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
-          child: const Text('Ir'),
+        BotonPrimario(
+          texto: 'Ir',
+          expandido: false,
+          onPressed: _ir,
         ),
       ],
     );

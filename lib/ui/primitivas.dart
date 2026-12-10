@@ -187,7 +187,6 @@ class PadNumerico extends StatelessWidget {
   });
 
   void _tecla(String t) {
-    Tacto.ligero();
     var v = valor;
     if (t == '⌫') {
       v = v.isEmpty ? v : v.substring(0, v.length - 1);
@@ -203,6 +202,10 @@ class PadNumerico extends StatelessWidget {
       if (partes[0].length >= 9 && !v.contains('.')) return;
       v = '$v$t';
     }
+    // 1.48 (F2S-05, nota DIS-03-03): el tacto suena SOLO
+    // si la tecla cambió el valor — antes sonaba también
+    // en las teclas rechazadas por los topes.
+    if (v != valor) Tacto.ligero();
     onCambia(v);
   }
 
@@ -231,13 +234,19 @@ class PadNumerico extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadio.sm),
               onTap: apagada ? null : () => _tecla(t),
               child: SizedBox(
-                // 1.36 H-C1 (136-351): objetivo táctil de
-                // 48 dp por tecla — 42 útiles + el padding
-                // de 3 por lado de la celda.
-                height: 42,
+                // 1.48 (F2S-06): objetivo táctil de 48 dp
+                // ÚTILES dentro del InkWell — eran 42 y el
+                // comentario sumaba el padding EXTERIOR de
+                // la celda (3 por lado), que no es zona de
+                // toque de la tecla.
+                height: 48,
                 child: Center(
                   child: Semantics(
                     button: true,
+                    // 1.48 (F2S-07): la tecla apagada se
+                    // ANUNCIA deshabilitada, no solo se
+                    // atenúa a la vista.
+                    enabled: !apagada,
                     label: etiquetaSem,
                     excludeSemantics: etiquetaSem != null,
                     child: Text(t,
@@ -292,14 +301,28 @@ class DeslizarConfirmar extends StatefulWidget {
   /// («Liquidando…» en la hoja de arqueo, la cuna de la
   /// primitiva; «Anulando…», «Cerrando…» en los demás
   /// flujos de dinero que la adoptan).
+  /// 1.48 (F2S-05): el defecto deja de ser «Liquidando…»
+  /// (el verbo del arqueo) y pasa a ser el neutro del
+  /// helper hermano — cada flujo nombra SU verbo.
   final String textoConfirmando;
+
+  /// 1.48 (F2S-05): el ÉXITO controlado por el padre.
+  /// null (defecto histórico) = la primitiva muestra el
+  /// ✓ al volver de [onConfirmar]. Con un valor, el ✓ y
+  /// la háptica de éxito SOLO aparecen cuando el padre
+  /// pone [exito] en true (la operación existe de
+  /// verdad); si lo pone en false tras confirmar, el
+  /// carril se rearma. Mientras tanto la primitiva está
+  /// en estado «confirmando», sin afirmar éxito.
+  final bool? exito;
 
   const DeslizarConfirmar({
     super.key,
     required this.texto,
     required this.habilitado,
     required this.onConfirmar,
-    this.textoConfirmando = 'Liquidando…',
+    this.textoConfirmando = 'Un momento…',
+    this.exito,
   });
 
   @override
@@ -309,7 +332,15 @@ class DeslizarConfirmar extends StatefulWidget {
 class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     with SingleTickerProviderStateMixin {
   double _progreso = 0; // 0..1
-  bool _confirmado = false;
+
+  /// 1.48 (F2S-05): dos estados distintos que antes eran
+  /// uno solo — «confirmando» (el gesto se completó y la
+  /// operación viaja; NO es éxito) y «éxito mostrado»
+  /// (el ✓, solo cuando la operación existe: al volver
+  /// de onConfirmar sin prop controlada, o cuando el
+  /// padre pone exito=true con la prop controlada).
+  bool _confirmando = false;
+  bool _exitoMostrado = false;
 
   /// 1.36 H-B1 (136-359): el retroceso y la llegada se
   /// animan con el token corto de la casa, no saltan.
@@ -412,16 +443,22 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
   }
 
   void _confirmar() {
-    if (_confirmado) return;
+    if (_confirmando || _exitoMostrado) return;
+    // 1.48 (F2S-05): el gesto completo pone el estado
+    // «confirmando» — SIN ✓ y SIN háptica de éxito — y
+    // llama a la operación. El éxito se muestra solo
+    // cuando la operación existe: al volver de
+    // onConfirmar (vía histórica) o cuando el padre
+    // pone la prop [DeslizarConfirmar.exito] en true.
     setState(() {
       _progreso = 1;
-      _confirmado = true;
+      _confirmando = true;
     });
-    // 1.41 (pieza 9a): al completar suena la háptica
-    // FIRME de éxito (antes sonaba la de confirmación,
-    // que es la del 70 % de otros gestos).
-    Tacto.exito();
     widget.onConfirmar();
+    if (widget.exito == null && mounted) {
+      setState(() => _exitoMostrado = true);
+      Tacto.exito();
+    }
   }
 
   /// 1.32 (Corte B, H-CB-2 — Argón): si la hoja ABORTA tras
@@ -440,7 +477,21 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
     if ((!oldWidget.habilitado && widget.habilitado) ||
         oldWidget.texto != widget.texto) {
       _anim.stop();
-      _confirmado = false;
+      _confirmando = false;
+      _exitoMostrado = false;
+      _progreso = 0;
+    }
+    // 1.48 (F2S-05): la prop de éxito controlada manda —
+    // true tras confirmar muestra el ✓ (y su háptica)
+    // por primera vez; false tras confirmar rearma el
+    // carril (la operación no existió).
+    if (widget.exito == true && _confirmando && !_exitoMostrado) {
+      _exitoMostrado = true;
+      Tacto.exito();
+    } else if (widget.exito == false && _confirmando) {
+      _anim.stop();
+      _confirmando = false;
+      _exitoMostrado = false;
       _progreso = 0;
     }
     // 1.36 H-C1 (136-357): al pasar a DESHABILITADO el
@@ -505,7 +556,7 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
       child: Semantics(
           customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
             const CustomSemanticsAction(label: 'Confirmar'): () {
-              if (widget.habilitado && !_confirmado) _confirmar();
+              if (widget.habilitado && !_confirmando && !_exitoMostrado) _confirmar();
             },
           },
           child: Container(
@@ -541,7 +592,7 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                             _progreso.clamp(0.0, 1.0), 1, 1, 1),
                       child: ColoredBox(
                         color: AppColores.naranja.withValues(
-                            alpha: _confirmado ? 0.9 : 0.35),
+                            alpha: _exitoMostrado ? 0.9 : 0.35),
                       ),
                     ),
                   ),
@@ -556,26 +607,33 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                 // respire; confirmado vuelve a pleno con su
                 // texto de «confirmando».
                 child: Opacity(
-                  opacity: _confirmado
+                  // 1.48 (F2S-05): el rótulo ya NO se funde
+                  // a invisible en el tramo crítico (antes
+                  // desaparecía desde ~67 % del arrastre,
+                  // cuando el gesto exige ~92 %): conserva
+                  // un suelo legible de 0,4 y vuelve a pleno
+                  // al entrar en «confirmando».
+                  opacity: (_confirmando || _exitoMostrado)
                       ? 1
-                      : (1 - _progreso * 1.5).clamp(0.0, 1.0),
+                      : (1 - _progreso * 0.6).clamp(0.4, 1.0),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                         horizontal: AppEspacio.md),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        _confirmado
-                            ? widget.textoConfirmando
-                            : widget.texto,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: AppTexto.etiqueta.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: widget.habilitado
-                              ? null
-                              : AppColores.textoSecundario(context),
-                        ),
+                    // 1.48 (F2S-05): sin FittedBox scaleDown
+                    // — el rótulo no se encoge con la fuente
+                    // grande; si no cabe, elide al final.
+                    child: Text(
+                      (_confirmando || _exitoMostrado)
+                          ? widget.textoConfirmando
+                          : widget.texto,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTexto.etiqueta.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: widget.habilitado
+                            ? null
+                            : AppColores.textoSecundario(context),
                       ),
                     ),
                   ),
@@ -591,7 +649,7 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                   child: GestureDetector(
                     key: const ValueKey('deslizar-pulgar'),
                     onHorizontalDragStart:
-                        widget.habilitado && !_confirmado
+                        widget.habilitado && !_confirmando && !_exitoMostrado
                             ? (d) {
                                 _anim.stop();
                                 // La medida exacta antes
@@ -604,7 +662,7 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                               }
                             : null,
                     onHorizontalDragUpdate:
-                        widget.habilitado && !_confirmado
+                        widget.habilitado && !_confirmando && !_exitoMostrado
                             ? (d) {
                                 // 1.41 (pieza 9a): posición
                                 // ABSOLUTA del arrastre — el
@@ -621,7 +679,12 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                                 // se rearma bajo el 60 %).
                                 if (nuevo >= 0.7 && !_aviso70) {
                                   _aviso70 = true;
-                                  Tacto.seleccion();
+                                  // 1.48 (F2S-05): al
+                                  // cruzar el umbral suena
+                                  // la háptica de
+                                  // CONFIRMACIÓN, la del
+                                  // gesto deliberado.
+                                  Tacto.confirmacion();
                                 } else if (nuevo < 0.6) {
                                   _aviso70 = false;
                                 }
@@ -629,7 +692,7 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                               }
                             : null,
                     onHorizontalDragEnd:
-                        widget.habilitado && !_confirmado
+                        widget.habilitado && !_confirmando && !_exitoMostrado
                             ? (d) {
                                 // 1.36 H-B1 (136-359): llegada
                                 // y retroceso animados.
@@ -660,16 +723,35 @@ class _DeslizarConfirmarState extends State<DeslizarConfirmar>
                             : null,
                     child: Container(
                       width: alto,
-                      decoration: const BoxDecoration(
-                        color: AppColores.naranja,
+                      decoration: BoxDecoration(
+                        // 1.48 (F2S-07): deshabilitado, el
+                        // pulgar también se atenúa — antes
+                        // quedaba en naranja pleno con el
+                        // carril apagado.
+                        color: widget.habilitado
+                            ? AppColores.naranja
+                            : AppColores.naranja
+                                .withValues(alpha: 0.35),
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(
-                          _confirmado
-                              ? Icons.check_rounded
-                              : Icons.chevron_right_rounded,
-                          color: AppColores.sobreMarca,
-                          size: 30),
+                      child: _exitoMostrado
+                          ? const Icon(Icons.check_rounded,
+                              color: AppColores.sobreMarca, size: 30)
+                          : _confirmando
+                              // Confirmando ≠ éxito: el pulgar
+                              // muestra espera, no el ✓.
+                              ? const SizedBox(
+                                  width: 26,
+                                  height: 26,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: AppColores.sobreMarca,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppColores.sobreMarca,
+                                  size: 30),
                     ),
                   ),
                 ),
@@ -759,7 +841,9 @@ class SelloVeredicto extends StatelessWidget {
         padding: EdgeInsets.symmetric(
             horizontal: 8 * escala, vertical: 3 * escala),
         decoration: BoxDecoration(
-          border: Border.all(color: color, width: 1.6),
+          // 1.48 (F2S-07): el borde ESCALA con el sello
+          // (era 1,6 fijo a cualquier escala).
+          border: Border.all(color: color, width: 1.6 * escala),
           borderRadius: BorderRadius.circular(AppRadio.sm),
         ),
         child: Text(
@@ -831,6 +915,34 @@ Future<String?> mostrarHojaMontoPad(
   );
 }
 
+/// 1.48 (F2S-10): agrupación de miles SOLO para MOSTRAR
+/// un importe del pad — el valor que viaja sigue siendo
+/// el tecleado, sin agrupar (el tecleo en campo conserva
+/// su gramática vigente: el punto es a la vez separador
+/// de miles y decimal en la casa, y agrupar tecleando
+/// sería ambiguo contra parseMonedaMiles). Agrupa la
+/// parte entera con «.» y conserva la parte decimal tal
+/// cual se escribió.
+String agruparImportePad(String valor) {
+  if (valor.isEmpty) return valor;
+  var entero = valor;
+  var resto = '';
+  final iPunto = valor.indexOf('.');
+  final iComa = valor.indexOf(',');
+  final i = iPunto >= 0 ? iPunto : iComa;
+  if (i >= 0) {
+    entero = valor.substring(0, i);
+    resto = valor.substring(i);
+  }
+  if (entero.length <= 3) return valor;
+  final buf = StringBuffer();
+  for (var k = 0; k < entero.length; k++) {
+    if (k > 0 && (entero.length - k) % 3 == 0) buf.write('.');
+    buf.write(entero[k]);
+  }
+  return '$buf$resto';
+}
+
 class _HojaMontoPad extends StatefulWidget {
   final String titulo;
   final String valorInicial;
@@ -888,7 +1000,13 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  _valor.isEmpty ? '0' : _valor,
+                  // 1.48 (F2S-10): el vacío NO pinta un
+                  // «0» que nadie escribió (la hoja
+                  // devolvía ese 0 como importe) — pinta
+                  // «—»; y el importe se muestra AGRUPADO
+                  // por miles (el valor que viaja sigue
+                  // sin agrupar).
+                  _valor.isEmpty ? '—' : agruparImportePad(_valor),
                   maxLines: 1,
                   style: AppTexto.display.copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -911,13 +1029,25 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
             const SizedBox(height: AppEspacio.sm),
             Wrap(
               spacing: AppEspacio.sm,
+              // 1.48 (F2S-07): separación también entre
+              // filas del Wrap (faltaba runSpacing).
+              runSpacing: AppEspacio.sm,
               children: [
                 for (final r in widget.rapidos!)
-                  ActionChip(
+                  ChoiceChip(
+                    // 1.48 (F2S-06): objetivo táctil con
+                    // relleno — el chip de hoja garantiza
+                    // sus 48 dp, no hereda el del tema.
+                    materialTapTargetSize:
+                        MaterialTapTargetSize.padded,
                     label: Text(r.etiqueta),
+                    // 1.48 (F2S-07): el rápido elegido se
+                    // MARCA como seleccionado (antes no
+                    // quedaba rastro tras pulsarlo).
+                    selected: _valor == r.valor,
                     // 1.36 H-B1 (136-324): elegir un importe
                     // rápido se siente, como todo segmento/chip.
-                    onPressed: () {
+                    onSelected: (_) {
                       Tacto.seleccion();
                       setState(() => _valor = r.valor);
                     },
@@ -943,7 +1073,13 @@ class _HojaMontoPadState extends State<_HojaMontoPad> {
               const SizedBox(width: AppEspacio.sm),
               Expanded(
                 child: FilledButton(
-                  onPressed: () => Navigator.pop(context, _valor),
+                  // 1.48 (F2S-10): con el importe vacío,
+                  // Aceptar está deshabilitado — antes
+                  // devolvía '' y el llamador lo leía
+                  // como un importe válido.
+                  onPressed: _valor.isEmpty
+                      ? null
+                      : () => Navigator.pop(context, _valor),
                   child: const Text('Aceptar'),
                 ),
               ),
@@ -1010,7 +1146,11 @@ class CampoMontoPad extends StatelessWidget {
               horizontal: AppEspacio.lg, vertical: AppEspacio.md),
         ),
         child: Text(
-          valor.isEmpty ? 'Toca para escribir el importe' : valor,
+          // 1.48 (F2S-10): el importe se muestra agrupado
+          // por miles, como en la hoja.
+          valor.isEmpty
+              ? 'Toca para escribir el importe'
+              : agruparImportePad(valor),
           // 1.36 H-B1 (136-361): con valor, el importe se
           // pinta con la cifra de la casa (metrica tabular);
           // el marcador vacío sigue en cuerpo secundario.
@@ -1034,10 +1174,14 @@ class CampoMontoPad extends StatelessWidget {
 /// true SOLO si se deslizó hasta el final.
 ///
 /// Es una HOJA modal, no un AlertDialog, a propósito:
-/// DeslizarConfirmar usa LayoutBuilder, que no responde
-/// dimensiones intrínsecas, y el AlertDialog las pide al
-/// medir título/contenido (el diálogo no pinta); en la hoja
-/// el carril ya vive probado desde la Fase 1.
+/// DeslizarConfirmar se mide tras el frame con su llave
+/// (desde la pieza 9c ya NO usa LayoutBuilder, que no
+/// respondía dimensiones intrínsecas y el AlertDialog las
+/// pide al medir título/contenido); en la hoja el carril
+/// ya vive probado desde la Fase 1.
+/// (1.48, F2S-05: este comentario afirmaba lo contrario
+/// — documentación interna contradictoria corregida al
+/// tocar la primitiva.)
 Future<bool> confirmarDeslizando(
   BuildContext context, {
   required String titulo,
@@ -1052,7 +1196,13 @@ Future<bool> confirmarDeslizando(
     builder: (ctx) => Padding(
       padding: const EdgeInsets.fromLTRB(
           AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.lg),
-      child: Column(
+      // 1.48 (F2S-07): las hojas hermanas de dinero
+      // comparten patrón — esta también va en scroll
+      // (la de monto ya lo hacía) y su «Cancelar» es el
+      // mismo OutlinedButton de la hoja de monto, no un
+      // TextButton suelto alineado.
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1075,12 +1225,13 @@ Future<bool> confirmarDeslizando(
           const SizedBox(height: AppEspacio.sm),
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton(
+            child: OutlinedButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancelar'),
             ),
           ),
         ],
+        ),
       ),
     ),
   );
@@ -1118,7 +1269,11 @@ class ScrollHorizontalConPista extends StatefulWidget {
 class _ScrollHorizontalConPistaState
     extends State<ScrollHorizontalConPista> {
   final ScrollController _ctrl = ScrollController();
-  bool _hayMasDerecha = false;
+  // 1.48 (F2S-07): defecto ÚNICO de las dos pistas —
+  // esta nacía en false y su gemela (ScrollPropioConPista)
+  // en true; ambas anuncian «hay más» hasta que la
+  // primera métrica real corrige.
+  bool _hayMasDerecha = true;
   bool _hayMasIzquierda = false;
 
   @override
@@ -1233,12 +1388,23 @@ class _PistaBorde extends StatelessWidget {
                 ),
               ),
               Center(
-                child: Icon(
-                  haciaDerecha
-                      ? Icons.chevron_right_rounded
-                      : Icons.chevron_left_rounded,
-                  size: 20,
-                  color: AppColores.textoSecundario(context),
+                // 1.48 (F2S-07): el chevron lleva RESPALDO
+                // (círculo del color de fondo) — sobre el
+                // degradado solo, la señal se perdía.
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: colorFondo,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    haciaDerecha
+                        ? Icons.chevron_right_rounded
+                        : Icons.chevron_left_rounded,
+                    size: 20,
+                    color: AppColores.textoSecundario(context),
+                  ),
                 ),
               ),
             ],

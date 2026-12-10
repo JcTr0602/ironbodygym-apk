@@ -267,18 +267,18 @@ class _SyncBannerState extends State<SyncBanner>
       case 'foto':
         return '$n foto$plural';
       default:
-        return '$n $tipo';
+        // 1.48 (F2S-08): un tipo sin nombre en la tabla
+        // no enseña su clave interna cruda al usuario —
+        // cae al genérico «cambio(s)».
+        return '$n cambio$plural';
     }
   }
 
-  String _hace(DateTime? fecha) {
-    if (fecha == null) return 'nunca';
-    final d = ahoraHabana().difference(fecha);
-    if (d.inMinutes < 1) return 'ahora mismo';
-    if (d.inMinutes < 60) return 'hace ${d.inMinutes} min';
-    if (d.inHours < 24) return 'hace ${d.inHours} h';
-    return 'hace ${d.inDays} d';
-  }
+  // 1.48 (F2S-08): UN solo formato «hace» en la app —
+  // el de lib/tiempo.dart (con la diferencia por
+  // instantes); esta copia local y la de
+  // estadoSyncCabecera quedan delegadas en él.
+  String _hace(DateTime? fecha) => hace(fecha);
 
   @override
   Widget build(BuildContext context) {
@@ -399,7 +399,12 @@ class _SyncBannerState extends State<SyncBanner>
             s.phase == SyncPhase.downloading ||
             s.phase == SyncPhase.photos;
         final esError = variante == VarianteBanner.error;
-        if (enProgreso && !_giro.isAnimating) {
+        // 1.48 (F2S-08): el giro del banner respeta
+        // «Reducir movimiento» (disableAnimationsOf),
+        // como ya hacía el icono de cabecera.
+        if (enProgreso &&
+            !_giro.isAnimating &&
+            !MediaQuery.disableAnimationsOf(context)) {
           _giro.repeat();
         } else if (!enProgreso && _giro.isAnimating) {
           _giro.stop();
@@ -620,24 +625,22 @@ class _SyncBannerState extends State<SyncBanner>
                                 // de altura entre estados.
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis),
-                            // 1.28 (M1-C1): el hueco del
-                            // subtítulo se reserva SIEMPRE
-                            // (una línea de metadato), haya o
-                            // no texto: la fila no salta al
-                            // cambiar la fase.
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 17),
-                              child: AnimatedSwitcher(
-                                duration: AppMovimiento.larga,
-                                child: Text(
-                                  subtitulo ?? '',
-                                  key: ValueKey<String>(subtitulo ?? ''),
-                                  style: AppTexto.metadato.copyWith(
-                                      color:
-                                          AppColores.textoSecundario(context)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                            // 1.48 (F2S-08): fuera la
+                            // reserva de 17 dp sin
+                            // subtítulo — la fila ocupa lo
+                            // que pinta (el coste aceptado:
+                            // la altura puede variar entre
+                            // fases con y sin subtítulo).
+                            AnimatedSwitcher(
+                              duration: AppMovimiento.larga,
+                              child: Text(
+                                subtitulo ?? '',
+                                key: ValueKey<String>(subtitulo ?? ''),
+                                style: AppTexto.metadato.copyWith(
+                                    color:
+                                        AppColores.textoSecundario(context)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],
@@ -682,7 +685,12 @@ class _SyncBannerState extends State<SyncBanner>
                           return const SizedBox.shrink();
                         }
                         return Padding(
-                          padding: const EdgeInsets.only(top: AppEspacio.sm),
+                          // 1.48 (F2S-08): el detalle
+                          // expandido se alinea con su
+                          // título (icono 24 + separación
+                          // 10 = 34), como el resto del kit.
+                          padding: const EdgeInsets.only(
+                              left: 34, top: AppEspacio.sm),
                           child: Text(det,
                               style: AppTexto.metadato.copyWith(
                                   color: AppColores.textoSecundario(context))),
@@ -702,7 +710,8 @@ class _SyncBannerState extends State<SyncBanner>
 Future<void> copiar(BuildContext context, String texto) async {
   await Clipboard.setData(ClipboardData(text: texto));
   if (context.mounted) {
-    mostrarSnack(context, 'Copiado');
+    // 1.48 (F2S-08): el aviso dice a DÓNDE fue el texto.
+    mostrarSnack(context, 'Copiado al portapapeles');
   }
 }
 
@@ -739,14 +748,10 @@ FotoEstadoSync fotoEstadoDeSyncStatus(SyncStatus s) => (
 /// icono, color, la frase completa y los pendientes.
 ({IconData icono, Color color, String texto, int pendientes})
     estadoSyncCabecera(SyncStatus s, {required DateTime ahora}) {
-  String haceTxt(DateTime? f) {
-    if (f == null) return '';
-    final d = ahora.difference(f);
-    if (d.inMinutes < 1) return 'ahora mismo';
-    if (d.inMinutes < 60) return 'hace ${d.inMinutes} min';
-    if (d.inHours < 24) return 'hace ${d.inHours} h';
-    return 'hace ${d.inDays} d';
-  }
+  // 1.48 (F2S-08): el formato «hace» es el único de
+  // lib/tiempo.dart; la copia local (haceTxt) desaparece.
+  // Los llamadores ya trataban 'nunca' como vacío.
+  String haceTxt(DateTime? f) => hace(f);
 
   // P-GES-12 (1.48): la precedencia sale del mapeo canónico
   // único (lib/estado_sync.dart); esta superficie solo pone
@@ -882,12 +887,19 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
     duration: const Duration(seconds: 2),
   );
   StreamSubscription<SyncStatus>? _sub;
+  Timer? _ticFrescura;
   int _pendientesVistos = -1;
   bool _girando = false;
 
   @override
   void initState() {
     super.initState();
+    // 1.48 (F2S-08): el texto «hace X» de la cabecera se
+    // refresca solo cada minuto — antes quedaba congelado
+    // hasta el siguiente evento del motor.
+    _ticFrescura = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
     _pendientesVistos = SyncEngine.instance.currentStatus.pending;
     _sub = SyncEngine.instance.statusStream.listen((s) {
       if (!mounted) return;
@@ -919,6 +931,7 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
   @override
   void dispose() {
     _sub?.cancel();
+    _ticFrescura?.cancel();
     _pulso.dispose();
     _giro.dispose();
     super.dispose();
@@ -937,6 +950,12 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
         Widget glifo = Icon(e.icono, color: e.color);
         if (e.icono == Icons.sync_rounded && !reducido) {
           glifo = RotationTransition(turns: _giro, child: glifo);
+        }
+        // 1.48 (F2S-08): la escala del pulso va SOLO
+        // sobre el glifo — antes escalaba el botón
+        // entero, su insignia y el área táctil.
+        if (!reducido) {
+          glifo = ScaleTransition(scale: _escala, child: glifo);
         }
         Widget icono = glifo;
         if (e.pendientes > 0) {
@@ -968,16 +987,32 @@ class _IconoSyncCabeceraState extends State<IconoSyncCabecera>
           ],
         );
         // E3 (C9-01): sin movimiento, sin ScaleTransition
-        // — el botón se pinta tal cual.
-        if (reducido) return conPalabra;
-        return ScaleTransition(
-          scale: _escala,
-          child: conPalabra,
-        );
+        // — el botón se pinta tal cual (la escala vive
+        // ahora sobre el glifo, ver arriba).
+        return conPalabra;
       },
     );
   }
 }
+/// 1.48 (F2S-02): el rol de TEXTO que corresponde a un
+/// color de estado de sync al pintarse sobre su tinte —
+/// el brillante es gráfico (icono/punto/borde); el texto
+/// manda el rol *Texto por brillo, medido sobre el fondo
+/// real de la píldora.
+Color _colorTextoSyncPill(BuildContext context, Color colorEstado) {
+  if (colorEstado == AppColores.exito) {
+    return AppColores.exitoTexto(context);
+  }
+  if (colorEstado == AppColores.error) {
+    return AppColores.errorTexto(context);
+  }
+  if (colorEstado == AppColores.alerta ||
+      colorEstado == AppColores.alertaOscuro) {
+    return AppColores.alertaTexto(context);
+  }
+  return colorEstado;
+}
+
 // ---------------------------------------------------------------------------
 // Píldora de sincronización para el encabezado (tocable → ColaScreen).
 // 1.30 (Oleada D2, UI130-07): es el nivel 1 del lenguaje
@@ -1154,9 +1189,16 @@ class _SyncPillState extends State<SyncPill> {
                     Flexible(
                       // 1.36 (136-307/317): la palabra de
                       // estado no se elide por ancho.
+                      // 1.48 (F2S-02, medición de DIS-04-12):
+                      // el TEXTO va con el rol *Texto del
+                      // estado por brillo (≥4,5:1 sobre el
+                      // tinte al 15 % real); el color
+                      // brillante queda en icono, punto y
+                      // borde, que son gráfico.
                       child: Text(texto,
                           style: AppTexto.metadato.copyWith(
-                              color: color, fontWeight: FontWeight.w700),
+                              color: _colorTextoSyncPill(ctx, color),
+                              fontWeight: FontWeight.w700),
                           maxLines: 2),
                     ),
                   ],
