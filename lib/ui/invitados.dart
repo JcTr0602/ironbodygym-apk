@@ -1709,7 +1709,10 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
       IconButton(
         tooltip: 'Actualizar',
         icon: const Icon(Icons.refresh_rounded),
-        onPressed: _cargando ? null : _cargar,
+        // F2D-09: en estado de error, el único reintento
+        // visible es el botón central del estado — el icono
+        // de actualizar no lo duplica.
+        onPressed: (_cargando || _error != null) ? null : _cargar,
       ),
     ];
   }
@@ -2260,12 +2263,18 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
                       ? Icons.cloud_off_rounded
                       : Icons.error_outline_rounded,
                   size: 40,
-                  color: AppColores.alerta),
+                  // F2D-09: red y servidor no comparten
+                  // tampoco el color de la señal.
+                  color: fueRed
+                      ? AppColores.alerta
+                      : AppColores.error),
               const SizedBox(height: AppEspacio.md),
               Text(
-                  fueRed
-                      ? _error!
-                      : 'El servidor devolvió un error.',
+                  // F2D-09 (073-21): el error que no es de
+                  // red enseña SU mensaje útil — antes se
+                  // descartaba por el genérico «El servidor
+                  // devolvió un error.».
+                  _error!,
                   textAlign: TextAlign.center),
               const SizedBox(height: AppEspacio.sm),
               Text(
