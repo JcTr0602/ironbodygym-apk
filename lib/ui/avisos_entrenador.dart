@@ -308,8 +308,8 @@ class _AvisosEntrenadorScreenState
                   const SizedBox(height: 4),
                   Text(
                     'Modo: ${a.modo == 'una_vez' ? 'una vez' : 'descartable'}'
-                    '${a.vigenteDesde != null ? ' · desde ${a.vigenteDesde}' : ''}'
-                    '${a.vigenteHasta != null ? ' · hasta ${a.vigenteHasta}' : ''}'
+                    '${a.vigenteDesde != null ? ' · desde ${fmtFecha(a.vigenteDesde)}' : ''}'
+                    '${a.vigenteHasta != null ? ' · hasta ${fmtFecha(a.vigenteHasta)}' : ''}'
                     ' · Para: ${nombreDestinoAviso(a.destinatarioTelegramId)}',
                     style: AppTexto.secundario,
                   ),

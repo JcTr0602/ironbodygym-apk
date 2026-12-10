@@ -92,11 +92,17 @@ class _AvisosScreenState extends State<AvisosScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: appBarIron(context, 'Mis avisos'),
-      body: _cargando
-          ? const EstadoCargando(texto: 'Cargando avisos…')
-          : Column(
-              children: [
-                const SyncBanner(),
+      // F2C-12 (1.48): el SyncBanner se ve TAMBIÉN
+      // cargando, con la misma forma que en el resto del
+      // área de avisos (antes solo nacía con el contenido).
+      body: Column(
+        children: [
+          const SyncBanner(),
+          Expanded(
+            child: _cargando
+                ? const EstadoCargando(texto: 'Cargando avisos…')
+                : Column(
+                    children: [
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.all(AppEspacio.lg),
@@ -177,8 +183,11 @@ class _AvisosScreenState extends State<AvisosScreen> {
                     ],
                   ),
                 ),
-              ],
-            ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
