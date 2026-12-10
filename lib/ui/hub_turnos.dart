@@ -1335,7 +1335,18 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                           },
                         ),
                         const SizedBox(height: 8),
+                        // F2B-20: domingo sin «Abrir turno» —
+                        // el gym no abre y el botón lo contradecía.
                         if (!_errorCarga &&
+                            _miTurnoVisible == null &&
+                            _hoy.weekday == DateTime.sunday)
+                          const Text(
+                            'Hoy es domingo: el gym no abre.',
+                            style: AppTexto.cuerpo,
+                          ),
+                        if (!_errorCarga &&
+                            !(_miTurnoVisible == null &&
+                                _hoy.weekday == DateTime.sunday) &&
                             (_miTurnoVisible == null ||
                                 '${_miTurnoVisible!['estado'] ?? ''}'
                                     .startsWith('abierto')))
@@ -1413,12 +1424,24 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                             children: [
                               Expanded(
                                 child: Text(p.nombre,
-                                    style: AppTexto.subtitulo),
+                                    style: AppTexto.cuerpo),
                               ),
+                              // F2B-20: en la fila de pendiente
+                              // manda el IMPORTE, y no se pinta
+                              // «0 CUP» cuando la fila existe
+                              // solo por el USD.
                               Text(
-                                '${fmtMonto(p.cup)} CUP'
-                                '${p.usd > 0 ? ' + ${fmtMonto(p.usd)} USD' : ''}',
-                                style: AppTexto.cuerpo,
+                                [
+                                  if (p.cup > 0)
+                                    '${fmtMonto(p.cup)} CUP',
+                                  if (p.usd > 0)
+                                    '${fmtMonto(p.usd)} USD',
+                                ].join(' + '),
+                                style: AppTexto.subtitulo.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ]),
                               ),
                               // 1.36 H-B3 (136-779): token de
                               // la casa, no Colors.grey crudo.
