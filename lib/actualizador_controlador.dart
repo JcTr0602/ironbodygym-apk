@@ -651,11 +651,22 @@ class ActualizadorControlador {
     final oferta = await fuente.ofertaVigente() ?? _oferta;
     if (oferta == null) return null;
     _oferta = oferta;
+    final almacen = await _almacenDe(oferta);
     if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
         oferta.estadoRelease == EstadoReleaseRemoto.borrador) {
-      return refrescar();
+      // F1F-06: la revocación se marca AQUÍ, no vía
+      // refrescar(): con _runActivo puesto, refrescar()
+      // sale por la guarda de operación activa y la
+      // revocación jamás se persistía.
+      final previo = await almacen.leerEstado();
+      if (previo != null && previo.coincideCon(oferta)) {
+        final revocado = previo.copyWith(fase: FaseDescarga.revocada);
+        await almacen.guardarEstado(revocado);
+        return revocado;
+      }
+      return EstadoDescarga.deOferta(oferta)
+          .copyWith(fase: FaseDescarga.revocada);
     }
-    final almacen = await _almacenDe(oferta);
     // N-07: la limpieza de releases superadas también al
     // arrancar una descarga con oferta aplicable.
     final raiz = await _raiz();
@@ -986,6 +997,25 @@ class ActualizadorControlador {
       return estado;
     }
     if (delta == null || oferta.parche == null) return estado;
+
+    // F1F-06: antes de reconstruir (y de cualquier caída
+    // a la completa vía _trasDescarteParche), la release
+    // se contrasta: local primero y remoto si la fuente
+    // lo confirma revocado/borrador. Una revocada no se
+    // aplica ni se re-descarga.
+    if (oferta.estadoRelease == EstadoReleaseRemoto.revocada ||
+        oferta.estadoRelease == EstadoReleaseRemoto.borrador) {
+      final revocado = estado.copyWith(fase: FaseDescarga.revocada);
+      await almacen.guardarEstado(revocado);
+      return revocado;
+    }
+    final remoto = await _estadoRemotoParaInstalar(oferta.releaseId);
+    if (remoto == EstadoReleaseRemoto.revocada ||
+        remoto == EstadoReleaseRemoto.borrador) {
+      final revocado = estado.copyWith(fase: FaseDescarga.revocada);
+      await almacen.guardarEstado(revocado);
+      return revocado;
+    }
 
     // El parche en reposo debe seguir íntegro; si
     // desapareció o cambió, el tramo vuelve a ofrecida
