@@ -26,6 +26,7 @@ import 'admin_secciones.dart';
 import 'app_bar.dart';
 import 'componentes.dart';
 import 'diseno.dart';
+import 'plantilla_sistema.dart';
 import 'reparar_sync_screen.dart';
 
 /// 1.29 (Oleada 6, D-16): el aviso de estado general de
@@ -33,26 +34,54 @@ import 'reparar_sync_screen.dart';
 /// (AvisoEstado: fondo sólido + icono + palabra, nunca
 /// solo color). PURO: el estado sale de estadoSaludSync
 /// y el texto lo nombra sin rodeos.
+/// F3B-28: el estado de salud, calculado UNA vez y
+/// compartido por el veredicto (nivel 1) y la siguiente
+/// acción (nivel 2) de la plantilla de sistema: las dos
+/// lecturas nunca se contradicen porque salen del mismo
+/// cálculo. Puro.
+EstadoSaludSync estadoDeSaludSync(SaludSyncDatos d) => estadoSaludSync(
+      pendientes: d.pendientes,
+      fallidas: d.fallidas,
+      hayTablasEnRojo: d.tablas.any((t) => t.estado == SemaforoTabla.rojo),
+      trabajoFueraCola: d.trabajoFueraCola,
+      // 1.39 (G15-02 + GS-07 nº 6): divergentes, atrasadas
+      // y sin leer también vetan el «Todo subió». Con el
+      // manifiesto sin leer, su conteo de divergentes no
+      // es un hecho: manda el «sin verificar».
+      divergentes: d.manifiestoSinLeer ? 0 : d.divergentes,
+      hayTablasAtrasadas:
+          d.tablas.any((t) => t.estado == SemaforoTabla.ambar),
+      hayTablasSinLeer:
+          d.tablas.any((t) => t.estado == SemaforoTabla.sinLeer) ||
+              d.sinVerificar.isNotEmpty,
+      manifiestoSinLeer: d.manifiestoSinLeer,
+      // 1.39 (GD-02): la descomposición manda — lo
+      // rutinario pendiente ya no compone «fallo».
+      fallosFueraCola: d.fallosFueraCola,
+      pendientesRutinariosFueraCola: d.pendientesRutinariosFueraCola,
+    );
+
+/// F3B-28: la siguiente acción ÚNICA de Salud (nivel 2
+/// de la plantilla): con fallo se va a Reparar; con
+/// cambios, atraso o sin verificar se comprueba; al día
+/// no hay acción y el bloque ni se pinta. Pura.
+enum AccionSiguienteSalud { ninguna, comprobar, reparar }
+
+AccionSiguienteSalud accionSiguienteSaludSync(SaludSyncDatos d) {
+  switch (estadoDeSaludSync(d)) {
+    case EstadoSaludSync.todoSubio:
+      return AccionSiguienteSalud.ninguna;
+    case EstadoSaludSync.fallo:
+      return AccionSiguienteSalud.reparar;
+    case EstadoSaludSync.quedanCambios:
+    case EstadoSaludSync.atrasado:
+    case EstadoSaludSync.sinVerificar:
+      return AccionSiguienteSalud.comprobar;
+  }
+}
+
 ({TipoAviso tipo, String texto}) avisoSaludSyncDe(SaludSyncDatos d) {
-  final estado = estadoSaludSync(
-    pendientes: d.pendientes,
-    fallidas: d.fallidas,
-    hayTablasEnRojo: d.tablas.any((t) => t.estado == SemaforoTabla.rojo),
-    trabajoFueraCola: d.trabajoFueraCola,
-    // 1.39 (G15-02 + GS-07 nº 6): divergentes, atrasadas
-    // y sin leer también vetan el «Todo subió». Con el
-    // manifiesto sin leer, su conteo de divergentes no
-    // es un hecho: manda el «sin verificar».
-    divergentes: d.manifiestoSinLeer ? 0 : d.divergentes,
-    hayTablasAtrasadas: d.tablas.any((t) => t.estado == SemaforoTabla.ambar),
-    hayTablasSinLeer: d.tablas.any((t) => t.estado == SemaforoTabla.sinLeer) ||
-        d.sinVerificar.isNotEmpty,
-    manifiestoSinLeer: d.manifiestoSinLeer,
-    // 1.39 (GD-02): la descomposición manda — lo
-    // rutinario pendiente ya no compone «fallo».
-    fallosFueraCola: d.fallosFueraCola,
-    pendientesRutinariosFueraCola: d.pendientesRutinariosFueraCola,
-  );
+  final estado = estadoDeSaludSync(d);
   switch (estado) {
     case EstadoSaludSync.todoSubio:
       return (
@@ -403,6 +432,38 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                         return AvisoEstado(
                             tipo: aviso.tipo, texto: aviso.texto);
                       }),
+                      // F3B-28 (nivel 2): «tu siguiente
+                      // acción» — cero o UNA primaria según
+                      // el mismo estado del veredicto. Al
+                      // día no se pinta nada.
+                      Builder(builder: (context) {
+                        final accion = accionSiguienteSaludSync(d);
+                        if (accion == AccionSiguienteSalud.ninguna) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding:
+                              const EdgeInsets.only(top: AppEspacio.md),
+                          child: accion == AccionSiguienteSalud.reparar
+                              ? AccionSiguienteSistema(
+                                  icono: Icons.build_rounded,
+                                  etiqueta: 'Ir a reparar',
+                                  onAccion: () => Navigator.of(context)
+                                      .push(RutaIron(
+                                          builder: (_) =>
+                                              const RepararSyncScreen()))
+                                      .then((_) => _cargar()),
+                                )
+                              : AccionSiguienteSistema(
+                                  icono: Icons.fact_check_rounded,
+                                  etiqueta: _comprobando
+                                      ? 'Comprobando…'
+                                      : 'Comprobar ahora',
+                                  onAccion:
+                                      _comprobando ? null : _comprobarAhora,
+                                ),
+                        );
+                      }),
                       const SizedBox(height: AppEspacio.lg),
                       seccionAdmin(
                           context, Icons.fact_check_rounded, 'Autocura', [
@@ -500,42 +561,15 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                           'desfasadas, sincroniza y las re-descarga.',
                           style: AppTexto.secundario,
                         ),
-                        const SizedBox(height: AppEspacio.sm),
-                        Wrap(
-                          spacing: AppEspacio.sm,
-                          runSpacing: AppEspacio.sm,
-                          children: [
-                            FilledButton.icon(
-                              onPressed: _comprobando ? null : _comprobarAhora,
-                              icon: _comprobando
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2))
-                                  : const Icon(Icons.fact_check_rounded),
-                              label: const Text('Comprobar ahora'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () => Navigator.of(context)
-                                  .push(RutaIron(
-                                      builder: (_) =>
-                                          const RepararSyncScreen()))
-                                  .then((_) => _cargar()),
-                              icon: const Icon(Icons.build_rounded),
-                              // F2E-20: en Salud «reparar»
-                              // NAVEGA: la puerta se llama
-                              // como puerta.
-                              label: const Text('Ir a reparar'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed:
-                                  _exportandoBitacora ? null : _exportarBitacora,
-                              icon: const Icon(Icons.share_rounded),
-                              label: const Text('Exportar bitácora'),
-                            ),
-                          ],
-                        ),
+                        // F3B-28: los botones de esta
+                        // sección subieron de nivel — la
+                        // acción que toca vive en «Tu
+                        // siguiente acción» (nivel 2) y
+                        // exportar la bitácora en el
+                        // detalle técnico plegado (nivel
+                        // 4): aquí quedan los DATOS de la
+                        // autocura, sin botones que
+                        // compitan con la primaria.
                       ]),
                       seccionAdmin(
                           context, Icons.backup_rounded, 'Copia automática', [
@@ -689,16 +723,38 @@ class _SaludSyncScreenState extends State<SaludSyncScreen> {
                               ],
                             ),
                       ]),
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push(
-                          RutaIron(
-                              builder: (_) => const SeccionDiagnosticoScreen()),
-                        ),
-                        icon: const Icon(Icons.analytics_rounded),
-                        label: const Text('Diagnóstico técnico'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
-                        ),
+                      // F3B-28 (nivel 4): herramientas y
+                      // detalle técnico, plegados al final
+                      // bajo un solo pliegue — el
+                      // diagnóstico técnico y exportar la
+                      // bitácora dejan de competir con la
+                      // lectura principal.
+                      DetalleTecnicoSistema(
+                        hijos: [
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              RutaIron(
+                                  builder: (_) =>
+                                      const SeccionDiagnosticoScreen()),
+                            ),
+                            icon: const Icon(Icons.analytics_rounded),
+                            label: const Text('Diagnóstico técnico'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(48),
+                            ),
+                          ),
+                          const SizedBox(height: AppEspacio.sm),
+                          OutlinedButton.icon(
+                            onPressed: _exportandoBitacora
+                                ? null
+                                : _exportarBitacora,
+                            icon: const Icon(Icons.share_rounded),
+                            label: const Text('Exportar bitácora'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(48),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
