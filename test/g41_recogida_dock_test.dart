@@ -262,10 +262,21 @@ void main() {
     test('la banda sigue escondiéndose en cero y ya '
         'NO trae botón: la única puerta es el Dock', () {
       final home = _fuente('lib/ui/home.dart');
-      expect(home,
-          contains('dinero: _bandaDineroVacia ? null : _bandaDinero(),'),
-          reason: 'la regla de la casa no se toca: la banda '
-              'en cero total sigue sin montarse');
+      // INTEGRACIÓN 1.48 R2 (contrato actualizado a lo
+      // adjudicado en F3H-03, E-PRINCIPAL): el slot
+      // «dinero» ya no recibe la banda pelada — recibe
+      // _dineroConRecogidas(), que devuelve null si ni la
+      // banda ni la franja de recogidas existen, y solo
+      // pinta _bandaDinero() cuando hay banda (no vacía o
+      // fallo de carga). La regla de la casa se conserva:
+      // la banda en cero total sigue sin montarse; el pin
+      // se actualiza a la nueva forma.
+      expect(home, contains('dinero: _dineroConRecogidas(),'),
+          reason: 'el slot del dinero es el compuesto de '
+              'F3H-03 (banda + franja), null en cero total');
+      expect(home, contains('if (hayBanda) _bandaDinero(),'),
+          reason: 'la banda solo se pinta cuando hay banda: '
+              'en cero total no se monta');
       // 1.43 (campo de Jc, 2026-12-03): el botón de la
       // banda se retiró — en la misma pantalla convivía
       // con la baldosa del Dock y eran dos botones
@@ -273,9 +284,10 @@ void main() {
       expect(home, isNot(contains("ValueKey('hoy-registrar-recogida')")),
           reason: 'la banda ya no trae su propio botón de '
               'recogida: la puerta única es la del Dock');
-      expect(home, contains('_zonaRecogidas()'),
-          reason: 'la zona se conserva: título, posición '
-              'por entrenador y total');
+      expect(home, contains('_franjaRecogidas()'),
+          reason: 'la zona de recogidas se conserva como '
+              'franja de F3H-03: título, posición por '
+              'entrenador y total');
     });
   });
 
