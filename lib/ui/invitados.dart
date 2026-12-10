@@ -1960,37 +1960,105 @@ class _InvitadosScreenState extends State<InvitadosScreen> {
           // urgencia manda): solo con algo que atender, o
           // con el fallo de la consulta, que no se esconde
           // (la ventana de 24 h puede estar corriendo).
-          if ((_reportesPlusPendientes ?? 0) > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  avatar: const Icon(Icons.star_rounded, size: 16),
-                  label: Text('Reportes Plus por atender '
-                      '($_reportesPlusPendientes)'),
-                  onPressed: _abrirBandejaReportes,
-                ),
-              ),
-            ),
-          if (_conteoReportesFallo && !_offline)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  avatar: const Icon(
-                      Icons.warning_amber_rounded,
-                      size: 16),
-                  label: const Text(
-                      'Reportes Plus: sin verificar · Reintentar'),
-                  onPressed: () =>
-                      _actualizarConteoReportes(_cargaGen),
-                ),
-              ),
-            ),
+          // F2D-05 (073-06): fuera el ActionChip pequeño —
+          // la señal urgente va en una pastilla de 48 dp
+          // garantizados, con la estrella en el dorado
+          // resuelto de la casa (doradoPlusDe) y peso de
+          // aviso; el hueco se anima con AnimatedSize para
+          // que su aparición no desplace la lista de golpe.
+          AnimatedSize(
+            duration: AppMovimiento.media,
+            alignment: Alignment.topCenter,
+            child: ((_reportesPlusPendientes ?? 0) > 0)
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Material(
+                        color: AppColores.alerta.withValues(alpha: 0.12),
+                        borderRadius:
+                            BorderRadius.circular(AppRadio.md),
+                        child: InkWell(
+                          borderRadius:
+                              BorderRadius.circular(AppRadio.md),
+                          onTap: _abrirBandejaReportes,
+                          child: ConstrainedBox(
+                            constraints:
+                                const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: AppEspacio.md,
+                                  vertical: AppEspacio.sm),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.star_rounded,
+                                      size: 20,
+                                      color: AppColores.doradoPlusDe(
+                                          context)),
+                                  const SizedBox(width: AppEspacio.sm),
+                                  Text(
+                                      'Reportes Plus por atender '
+                                      '($_reportesPlusPendientes)',
+                                      style: AppTexto.subtitulo),
+                                  const SizedBox(width: AppEspacio.xs),
+                                  const Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 20),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : (_conteoReportesFallo && !_offline)
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(AppEspacio.lg,
+                            AppEspacio.sm, AppEspacio.lg, 0),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Material(
+                            color:
+                                AppColores.alerta.withValues(alpha: 0.12),
+                            borderRadius:
+                                BorderRadius.circular(AppRadio.md),
+                            child: InkWell(
+                              borderRadius:
+                                  BorderRadius.circular(AppRadio.md),
+                              onTap: () => _actualizarConteoReportes(
+                                  _cargaGen),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                    minHeight: 48),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(
+                                      horizontal: AppEspacio.md,
+                                      vertical: AppEspacio.sm),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                          Icons.warning_amber_rounded,
+                                          size: 20,
+                                          color: AppColores.alerta),
+                                      SizedBox(width: AppEspacio.sm),
+                                      Text(
+                                          'Reportes Plus: sin verificar '
+                                          '· Reintentar',
+                                          style: AppTexto.subtitulo),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+          ),
           // 5 · Línea de ayuda con la puerta VISIBLE a la
           // selección: «Seleccionar» es un botón de texto, no
           // una palabra dentro de una frase (antes la única
