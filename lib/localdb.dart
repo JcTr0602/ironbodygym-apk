@@ -150,6 +150,13 @@ class CatalogoEspejos {
     // entregas — cursor propio como la suya, jamás hereda.
     'espejo_entregas_efectivo_usd',
     'espejo_recordatorio_config',
+    // F1B-09: los eventos de incidencias bajan por métodos
+    // dedicados con cursor propio (wm_incidencias); su nombre
+    // lleva el prefijo singular `incidencia_`, que el prefijo
+    // `incidencias` de noHerederosPrefijos NO cubre, y sin esta
+    // entrada heredaGlobal la sembraba con el global — trampa
+    // latente para cualquier pull futuro por esa clave.
+    'incidencia_eventos_mirror',
   };
 
   /// Familias que NO heredan, por prefijo de nombre:
