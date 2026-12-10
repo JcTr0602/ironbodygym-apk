@@ -1541,24 +1541,37 @@ class _MiTurnoScreenState extends State<MiTurnoScreen> {
                               FilledButton.icon(
                                 icon: const Icon(Icons.local_drink_rounded,
                                     size: 18),
-                                label: const Text('Dosis'),
-                                onPressed: () => Navigator.of(context).push(
-                                  RutaIron(
-                                    builder: (_) => const ServiciosScreen(
-                                        tipoInicial: 'dosis_sin_agua'),
-                                  ),
-                                ),
+                                // F2B-19: «Dosis sin agua», como su
+                                // hermana «Dosis con agua».
+                                label: const Text('Dosis sin agua'),
+                                // F2B-19 (051-01 ALTA): al volver de
+                                // vender, TODAS las cifras se
+                                // recargan (no solo la de pendiente).
+                                onPressed: () => Navigator.of(context)
+                                    .push(
+                                      RutaIron(
+                                        builder: (_) =>
+                                            const ServiciosScreen(
+                                                tipoInicial:
+                                                    'dosis_sin_agua'),
+                                      ),
+                                    )
+                                    .then((_) => _cargar()),
                               ),
                               OutlinedButton.icon(
                                 icon: const Icon(Icons.water_drop_rounded,
                                     size: 18),
                                 label: const Text('Dosis con agua'),
-                                onPressed: () => Navigator.of(context).push(
-                                  RutaIron(
-                                    builder: (_) => const ServiciosScreen(
-                                        tipoInicial: 'dosis_con_agua'),
-                                  ),
-                                ),
+                                onPressed: () => Navigator.of(context)
+                                    .push(
+                                      RutaIron(
+                                        builder: (_) =>
+                                            const ServiciosScreen(
+                                                tipoInicial:
+                                                    'dosis_con_agua'),
+                                      ),
+                                    )
+                                    .then((_) => _cargar()),
                               ),
                               // 1.28 (M3-B8): «Otra igual» —
                               // repite la última venta (mismo
