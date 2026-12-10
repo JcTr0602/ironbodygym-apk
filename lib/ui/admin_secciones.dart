@@ -1014,9 +1014,15 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // F2D-27 (081-28): el monto manda en la hoja —
+            // su propia línea con la cifra de la casa; fecha,
+            // categoría y método debajo.
+            Text(
+              '${fmtMonto(g['monto'])} CUP',
+              style: AppTexto.cifraFila,
+            ),
             Text(
               '${fmtFecha(g['fecha'] as String?)} · '
-              '${fmtMonto(g['monto'])} CUP · '
               '${g['categoria'] ?? 'Otros'} · '
               '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}',
               style: AppTexto.secundario,
@@ -1035,7 +1041,10 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                 'podrás editarlo o anularlo.',
                 style: AppTexto.secundario,
               ),
-            const SizedBox(height: AppEspacio.md),
+            // F2D-27 (081-28): sin acciones no queda el
+            // hueco muerto final de la hoja.
+            if (id > 0 && !anulado)
+              const SizedBox(height: AppEspacio.md),
             if (id > 0 && !anulado) ...[
               BotonSecundario(
                 texto: 'Editar gasto',
@@ -1080,7 +1089,9 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
   /// el recordatorio mensual.
   List<({String categoria, String texto})> _fijosFaltantes(
       List<Map<String, dynamic>> delMes) {
-    if (!_esMesActual || _busqueda.isNotEmpty) return const [];
+    // F2D-27 (081-24): buscar no esconde el aviso de la
+    // renta — se conserva también con la búsqueda activa.
+    if (!_esMesActual) return const [];
     bool hay(String cat) =>
         delMes.any((g) => g['categoria'] == cat && g['anulado'] != true);
     return [
@@ -1152,8 +1163,9 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
           const SizedBox(height: AppEspacio.md),
           // 1.44 (G-02): cabecera del mes con navegación
           // (nunca al futuro) y su nombre.
-          if (!buscando)
-            Row(
+          // F2D-27 (081-24): la navegación de mes se queda
+          // también al buscar — no desaparece sin aviso.
+          Row(
               children: [
                 IconButton(
                   icon: const Icon(Icons.chevron_left_rounded),
@@ -1183,7 +1195,10 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
               Icons.receipt_long_rounded,
               buscando
                   ? 'Resultados de la búsqueda'
-                  : 'Gastos de ${nombreMesDePref(_prefMes)}', [
+                  // F2D-27 (081-23): el mes se dice UNA vez
+                  // (la fila de navegación); la sección no
+                  // lo repite en su título.
+                  : 'Gastos del mes', [
             if (visibles.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.only(bottom: AppEspacio.sm),
@@ -1260,6 +1275,13 @@ class _SeccionGastosScreenState extends State<SeccionGastosScreen> {
                   '${g['metodo'] == 'transferencia' ? 'Transferencia' : 'Efectivo'}'
                   '${(g['nota'] as String?)?.isNotEmpty ?? false ? ' · ${g['nota']}' : ''}'
                   '${g['anulado'] == true ? ' · Anulado' : ''}',
+                  // F2D-27 (081-27): el anulado se trata
+                  // igual en título, monto Y subtítulo.
+                  style: g['anulado'] == true
+                      ? TextStyle(
+                          decoration: TextDecoration.lineThrough,
+                          color: AppColores.textoSecundario(context))
+                      : null,
                 ),
                 trailing: Text(
                   '${fmtMonto(g['monto'])} CUP',
