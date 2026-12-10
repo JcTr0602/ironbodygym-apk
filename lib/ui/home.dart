@@ -3326,24 +3326,25 @@ class _HomeScreenState extends State<HomeScreen>
   /// entero (cero huecos, R4). Las llaves 'hoy-turnos'
   /// y 'home-datos-transferir' se conservan en sus
   /// celdas.
+  /// 1.48 (F3H-06 · F2H-06): la rejilla pasa a POSICIONES
+  /// FIJAS declaradas — Turnos de hoy · Panel del negocio ·
+  /// Todas las secciones · Datos para transferir — que no
+  /// dependen de que existan datos bancarios: la puerta
+  /// ausente deja su HUECO (la retícula no se recompone) y
+  /// la celda impar conserva su medio ancho. «Turnos de
+  /// hoy» cambia su icono a lista para no compartir signo
+  /// con «Mi turno hoy» (schedule).
   Widget _rejillaPuertas({required bool esDueno}) {
     final hayDatos = hayDatosTransferencia(
         _datosTransferencia['bandec'] ?? '',
         _datosTransferencia['bpa'] ?? '');
-    final puertas = <Widget>[
+    final slots = <Widget?>[
       _puertaRejilla(
         key: const ValueKey('hoy-turnos'),
-        icono: Icons.schedule_rounded,
+        icono: Icons.format_list_bulleted_rounded,
         etiqueta: 'Turnos de hoy',
         onTap: () => _ir(const HubTurnosScreen()),
       ),
-      if (hayDatos)
-        _puertaRejilla(
-          key: const ValueKey('home-datos-transferir'),
-          icono: Icons.account_balance_rounded,
-          etiqueta: 'Datos para transferir',
-          onTap: _mostrarDatosTransferir,
-        ),
       if (esDueno)
         _puertaRejilla(
           key: const ValueKey('hoy-panel-negocio'),
@@ -3358,31 +3359,40 @@ class _HomeScreenState extends State<HomeScreen>
           etiqueta: 'Todas las secciones',
           onTap: () => _ir(const IndiceSeccionesScreen()),
         ),
+      hayDatos
+          ? _puertaRejilla(
+              key: const ValueKey('home-datos-transferir'),
+              icono: Icons.account_balance_rounded,
+              etiqueta: 'Datos para transferir',
+              onTap: _mostrarDatosTransferir,
+            )
+          : null,
     ];
     return Tarjeta(
       key: const ValueKey('hoy-puertas'),
       padding: const EdgeInsets.all(AppEspacio.sm),
       child: Column(
         children: [
-          for (var f = 0; f < puertas.length; f += 2) ...[
+          for (var f = 0; f < slots.length; f += 2) ...[
             if (f > 0) const SizedBox(height: AppEspacio.sm),
             // IntrinsicHeight: el Row con stretch vive
             // dentro del ListView del Mostrador (alto
             // sin cota) — sin la cota intrínseca el
             // layout revienta, como en el Par Operativo.
-            if (f + 1 < puertas.length)
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: puertas[f]),
-                    const SizedBox(width: AppEspacio.sm),
-                    Expanded(child: puertas[f + 1]),
-                  ],
-                ),
-              )
-            else
-              puertas[f],
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                      child: slots[f] ?? const SizedBox.shrink()),
+                  const SizedBox(width: AppEspacio.sm),
+                  Expanded(
+                      child: f + 1 < slots.length
+                          ? slots[f + 1] ?? const SizedBox.shrink()
+                          : const SizedBox.shrink()),
+                ],
+              ),
+            ),
           ],
         ],
       ),
@@ -3417,7 +3427,8 @@ class _HomeScreenState extends State<HomeScreen>
                 textAlign: TextAlign.center,
                 style: AppTexto.cuerpo
                     .copyWith(fontWeight: FontWeight.w600),
-                maxLines: 2),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
           ],
         ),
       ),
