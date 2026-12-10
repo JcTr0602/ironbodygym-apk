@@ -65,8 +65,24 @@ Future<void> _drenar(WidgetTester tester,
 // de 60 s); hay que quemarlos con tiempo falso mientras las
 // ventanas runAsync dejan que el ciclo termine y los
 // cancele, o el invariante del arnés tumba el test.
+//
+// FIX-TIMERS (1.48): la variante de 14000 cerraba con UN
+// temporizador pendiente — probado en aislado: el latido
+// periódico de 60 s de SyncEngine._conLock (sync.dart:5039),
+// creado por el push que dispara la edición. No es un
+// defecto de producción: el latido vive lo que vive su
+// ciclo y _conLock lo cancela en su finally; el ciclo está
+// acotado (el pull del push lleva el CorteManifiesto de
+// 4 min de M4A-05). Es un artefacto de test: con el árbol
+// integrado, el ciclo de la SEGUNDA variante (BD más sucia:
+// la op de la primera sigue en cola) ya no terminaba
+// dentro de las 10 vueltas de quema. La quema sube a 40
+// vueltas: 40 × 10 s de tiempo falso = 400 s, por encima
+// del propio techo del ciclo (240 s del corte + reintentos),
+// así el ciclo siempre alcanza su finally y cancela el
+// latido antes del cierre. Aserciones intactas.
 Future<void> _quemarTimers(WidgetTester tester) async {
-  for (var i = 0; i < 10; i++) {
+  for (var i = 0; i < 40; i++) {
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     });
