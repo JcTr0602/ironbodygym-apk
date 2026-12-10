@@ -2750,11 +2750,19 @@ Map<String, List<int>>? idsDeFilaEntregaC1(
       'servicio_ventas',
     ]) {
       final l = doc[t];
-      out[t] = [
-        if (l is List)
-          for (final x in l)
-            if (x is num) x.toInt(),
-      ];
+      // 1.48 (DIN-B-04): ids TOLERANTES, como ya hacía
+      // idsLiquidados — un id en texto ("501") o en double
+      // (501.0) es el mismo id; antes el `x is num` lo
+      // descartaba en silencio y la recogida no cubría ese
+      // cobro en este lector (aunque sí en el de liquidados).
+      final ids = <int>[];
+      if (l is List) {
+        for (final x in l) {
+          final id = SyncEngine.enteroTolerante(x);
+          if (id != null) ids.add(id);
+        }
+      }
+      out[t] = ids;
     }
     return out;
   } catch (_) {
@@ -2843,7 +2851,11 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
         final ids = e.value;
         if (ids is! List) continue;
         for (final x in ids) {
-          final id = (x as num?)?.toInt();
+          // 1.48 (DIN-B-04): enteroTolerante en vez del cast
+          // `(x as num?)` — un id en texto lanzaba dentro del
+          // try y abortaba la FILA ENTERA de la recogida, no
+          // solo ese id.
+          final id = SyncEngine.enteroTolerante(x);
           if (id != null) cubiertos.add('${e.key}:$id');
         }
       }
@@ -2857,6 +2869,29 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
   // unión local+espejo seguiría contando los ids de una
   // recogida ya anulada en este teléfono.
   final anuladasLocales = <String>{};
+  // 1.48 (DIN-B-02): el espejo se lee PRIMERO para conocer
+  // los uuids que YA bajaron en forma anulada (anulación
+  // aplicada en el servidor desde otro teléfono o el bot).
+  // Sin esta simetría, la fila local viva de ese uuid seguía
+  // aportando sus ids como cubiertos: contribucionLibroC1
+  // ya dejaba ganar al espejo anulado (la contribución caía
+  // a 0), pero el FIFO no podía volver a seleccionar el
+  // cobro restaurado en este teléfono.
+  final espejo = <Map<String, dynamic>>[];
+  final anuladasEspejo = <String>{};
+  try {
+    for (final e in await LocalDb.instance.allMirrorEntregas()) {
+      if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) !=
+          telegramId) {
+        continue;
+      }
+      espejo.add(e);
+      if (entregaC1Anulada(e)) {
+        final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
+        if (uuid.isNotEmpty) anuladasEspejo.add(uuid);
+      }
+    }
+  } catch (_) {}
   try {
     final d = await LocalDb.instance.db;
     final locales = await d.query('entregas_efectivo',
@@ -2868,19 +2903,20 @@ Future<Set<String>> idsCubiertosLibroC1(int? telegramId,
       }
       // 1.38: solo cubren los ids de las filas de ESTA moneda.
       if (LocalDb.monedaDe(f) != moneda) continue;
+      // DIN-B-02: si el espejo ya trae este uuid anulado, la
+      // fila local viva NO cubre: sus ids vuelven a ser
+      // seleccionables por el FIFO.
+      final uuid = '${f['op_uuid'] ?? ''}';
+      if (anuladasEspejo.contains(uuid)) continue;
       agregar(f['op_ids_json']);
     }
   } catch (_) {}
   try {
-    for (final e
-        in await LocalDb.instance.allMirrorEntregas()) {
-      if (LocalDb.normalizarTelegramId(e['entrenador_telegram_id']) ==
-          telegramId) {
-        final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
-        if (anuladasLocales.contains(uuid)) continue;
-        if (LocalDb.monedaDe(e) != moneda) continue;
-        agregar(e['op_ids_json']);
-      }
+    for (final e in espejo) {
+      final uuid = '${e['op_uuid'] ?? e['id'] ?? ''}';
+      if (anuladasLocales.contains(uuid)) continue;
+      if (LocalDb.monedaDe(e) != moneda) continue;
+      agregar(e['op_ids_json']);
     }
   } catch (_) {}
   return cubiertos;
@@ -3016,7 +3052,16 @@ Future<double> contribucionLibroC1(int? telegramId,
     }
     final id = (v['id'] as num?)?.toInt();
     if (id == null) continue;
-    supMarcados[id] = esPendiente(v['entregado'])
+    // 1.48 (DIN-B-01): las mismas guardas que aplican las bases
+    // (pendienteEntrega/pendienteEntregaUsd/pendienteArqueo): una
+    // venta ANULADA o cobrada por TRANSFERENCIA nunca es efectivo
+    // pendiente de entregar; si el espejo la trae marcada y una
+    // recogida la cubre, sin esta guarda el libro la restaba del
+    // pendiente una segunda vez (la base ya la había excluido).
+    // Marcado -1 = cubierto por el libro pero ya no resta.
+    supMarcados[id] = (esPendiente(v['entregado']) &&
+            !esVentaSuplementoAnulada(v) &&
+            !esVentaSuplementoTransferencia(v))
         ? (esUsd ? totalVentaUsd(v) : totalVentaCup(v))
         : -1;
   }
@@ -3065,7 +3110,10 @@ Future<double> contribucionLibroC1(int? telegramId,
       final ids = e.value;
       if (ids is! List) continue;
       for (final x in ids) {
-        final id = (x as num?)?.toInt();
+        // 1.48 (DIN-B-04): enteroTolerante — este cast iba
+        // FUERA de todo try: un id en texto rompía el cálculo
+        // del pendiente ENTERO del entrenador.
+        final id = SyncEngine.enteroTolerante(x);
         if (id == null || marcado(tabla, id)) continue;
         switch (tabla) {
           case 'pagos':
@@ -3333,10 +3381,15 @@ Future<List<FilaCobro>> filasPendientesCupFifo(int telegramId) async {
   final anuladosCola = await LocalDb.instance.pagosAnuladosEnCola();
   final filas = <FilaCobro>[];
   DateTime fechaDe(Map<String, dynamic> r) {
-    final f = DateTime.tryParse('${r['creada_en'] ?? r['fecha'] ?? ''}');
-    return f == null
-        ? DateTime.fromMillisecondsSinceEpoch(0)
-        : aHabana(f);
+    // 1.48 (DIN-B-04): la regla única de la casa
+    // (parseParedHabana, lib/tiempo.dart): con zona → convertir
+    // a pared habanera; ingenuo → sus dígitos YA son pared. El
+    // tryParse + aHabana incondicional anterior interpretaba un
+    // sello ingenuo primero en la zona del DISPOSITIVO: fuera
+    // de La Habana, una mezcla de sellos ingenuos y con Z
+    // desplazaba el orden FIFO unas horas.
+    return parseParedHabana('${r['creada_en'] ?? r['fecha'] ?? ''}') ??
+        DateTime.fromMillisecondsSinceEpoch(0);
   }
 
   for (final p in await LocalDb.instance
