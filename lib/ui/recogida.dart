@@ -26,6 +26,7 @@ import '../entrenador_identidad.dart';
 import '../errores_sync.dart' show mensajeErrorAmable;
 import '../localdb.dart';
 import '../models/pendiente.dart' show procesarPendientes;
+import '../sis_admin.dart';
 import '../negocio.dart'
     show
         adelantosEnPendiente,
@@ -359,6 +360,18 @@ class _DialogoRegistrarRecogidaState
             teclado:
                 const TextInputType.numberWithOptions(decimal: true),
           ),
+          // P-GES-85: la consecuencia del monto tecleado,
+          // calculada en vivo (cubre / anticipada / queda).
+          if ((_montoTecleado ?? 0) > 0 &&
+              (_montoTecleado?.isFinite ?? false)) ...[
+            const SizedBox(height: 8),
+            Text(
+              consecuenciaRecogida(
+                  pendiente: _pendienteSel,
+                  recogido: _montoTecleado!),
+              style: AppTexto.cuerpo,
+            ),
+          ],
           const SizedBox(height: 8),
           const Text(
             // ARGON-138 P3-M2: el texto viejo decía que el
@@ -463,7 +476,11 @@ Future<bool> mostrarRegistrarRecogida(
     return false;
   }
   if (!context.mounted) return false;
-  mostrarSnack(context, 'Recogida registrada (se sincronizará)',
+  // P-GES-85: el recibo de éxito nombra quién, cuánto y en
+  // qué moneda — no un «registrada» genérico.
+  mostrarSnack(context,
+      'Recogida de $nombre registrada: ${fmtMonto(monto)} '
+      '$monedaElegida (se sincronizará)',
       significado: SignificadoChip.exito);
   return true;
 }

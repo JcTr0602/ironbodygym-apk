@@ -25,6 +25,7 @@ import '../sync.dart';
 import '../tipos_pago.dart';
 import '../tiempo.dart';
 import '../ultimo_sync.dart';
+import '../sis_admin.dart';
 import '../visitas_invitados.dart';
 import 'app_bar.dart';
 import 'dialogo_gasto.dart';
@@ -2600,17 +2601,26 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
     }
   }
 
+  /// P-GES-74: el conteo de pendientes como int? — el -1
+  /// centinela de «la lectura falló» se traduce a null, que
+  /// el contrato pinta «No se pudo contar» y con el que
+  /// «Bajar todo» queda deshabilitado (no se baja a ciegas).
+  int? get _conteoPendientes => _pendientes < 0 ? null : _pendientes;
+
   /// 21/25: baja todo de nuevo con la primitiva segura.
   Future<void> _bajar() async {
+    final conteo = _conteoPendientes;
     final ok = await DialogoApp.confirmar(
       context,
       titulo: 'Bajar todo de nuevo',
+      // P-GES-74: la confirmación nombra los N pendientes.
       mensaje: 'Vuelve a descargar todos los espejos desde el '
           'servidor. No borra tus operaciones pendientes, tus '
           'borradores ni ningún dato local: si la bajada falla a '
           'mitad, lo viejo queda intacto y se reintenta solo. Si '
           'hay operaciones sin subir, la limpieza de filas viejas '
-          'queda para el próximo ciclo.',
+          'queda para el próximo ciclo.'
+          '${conteo != null && conteo > 0 ? ' Hay $conteo operaciones pendientes de subir.' : ''}',
       aceptar: 'Bajar todo',
       icono: Icons.download_rounded,
     );
@@ -2665,9 +2675,10 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
                 _filaCheckBajada(
                   context,
                   ok: sinPendientes,
-                  texto: _pendientes < 0
-                      ? 'Pendientes de subir: —'
-                      : 'Pendientes de subir: $_pendientes',
+                  // P-GES-74: conteo no fiable = «No se pudo
+                  // contar», nunca un 0 ni un guion mudo.
+                  texto: 'Pendientes de subir: '
+                      '${textoConteoPendientes(_conteoPendientes)}',
                 ),
                 _filaCheckBajada(
                   context,
@@ -2718,8 +2729,21 @@ class _BajadaCompletaScreenState extends State<BajadaCompletaScreen> {
             texto: _ocupado ? 'Trabajando…' : 'Bajar todo de nuevo',
             icono: Icons.download_rounded,
             cargando: _ocupado,
-            onPressed: _ocupado ? null : _bajar,
+            // P-GES-74: sin conteo fiable no se baja a ciegas.
+            onPressed: (_ocupado ||
+                    !bajarTodoHabilitado(pendientes: _conteoPendientes))
+                ? null
+                : _bajar,
           ),
+          if (_conteoPendientes == null && !_ocupado)
+            const Padding(
+              padding: EdgeInsets.only(top: AppEspacio.xs),
+              child: Text(
+                'No se pudo contar los pendientes de subir: la '
+                'bajada queda deshabilitada hasta poder contarlos.',
+                style: AppTexto.secundario,
+              ),
+            ),
           if (_resultadoBajada != null) ...[
             const SizedBox(height: 12),
             Tarjeta(
@@ -2785,6 +2809,14 @@ class _InvitadosFrecuentesScreenState
   }
 
   Future<void> _cargar() async {
+    // P-GES-74: sin ser dueño NO se cargan candidatos (la
+    // guarda del build esconde la pantalla, pero la carga
+    // corre desde initState: el contrato la corta aquí).
+    if (!cargarCandidatosInvitadosFrecuentes(
+        esDueno: AuthService().isOwner)) {
+      if (mounted) setState(() => _cargando = false);
+      return;
+    }
     setState(() => _cargando = true);
     // (136-802) triestado: el fallo no se pinta como «sin
     // candidatos» sano.

@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../auth.dart';
 import '../localdb.dart';
+import '../sis_admin.dart';
 import '../negocio.dart';
 import '../tiempo.dart';
 import '../turno_service.dart';
@@ -59,7 +60,13 @@ class _Caso {
   const _Caso(this.tipo, this.titulo, this.detalle, this.fecha,
       {required this.idFuente, this.clienteId, this.telegramId});
 
-  String get huella => huellaCasoAnomalia(tipo, idFuente);
+  /// P-GES-81: la huella sale de claveCasoAuditoria — con
+  /// id fuente VACÍO no existe clave de supresión compartida
+  /// (antes «tipo|» suprimía TODOS los casos sin id de ese
+  /// tipo): el caso sin id se distingue por su contenido.
+  String get huella =>
+      claveCasoAuditoria(tipo: tipo, id: idFuente) ??
+      '$tipo|sin-id|$fecha|$titulo|$detalle';
 }
 
 /// 1.29 (Oleada 6, FB-17): huella de un caso para la marca
@@ -67,7 +74,7 @@ class _Caso {
 /// metadatos, sin migración). Incluye el id del hecho
 /// fuente, no solo tipo+persona.
 String huellaCasoAnomalia(String tipo, String idFuente) =>
-    '$tipo|$idFuente';
+    claveCasoAuditoria(tipo: tipo, id: idFuente) ?? '$tipo|sin-id';
 
 /// 1.29 (Oleada 6, D-B3-04): cómo terminó un detector.
 /// Antes los detectores tragaban sus errores en silencio

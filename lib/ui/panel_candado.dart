@@ -10,6 +10,7 @@ import '../auth.dart';
 import '../invitados.dart';
 import '../localdb.dart';
 import '../negocio.dart';
+import '../sis_admin.dart';
 import '../sync.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
@@ -404,22 +405,33 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
     );
   }
 
-  Future<void> _enviarOp(Map<String, dynamic> payload) async {
+  /// P-GES-85: el envío devuelve resultado EXPLÍCITO
+  /// (encolada/descartada/error): el llamador anuncia el
+  /// estado «encolado» con su palabra honesta y, si la cola
+  /// falló, NO pinta la fila como aplicada.
+  Future<ResultadoCandado> _enviarOp(
+      Map<String, dynamic> payload) async {
     // 1.28 (M5-A7/R1M5-8): guarda de dueño en el MÉTODO
     // (defensa en profundidad, patrón P-1 de la casa): el
     // build esconde la pantalla, pero ningún camino
     // encola un candado sin ser el dueño (el servidor
     // además lo exige: la op es SOLO_ADMIN).
-    if (!AuthService().isOwner) return;
-    await _db.queueOp(
-      opUuid: const Uuid().v4(),
-      tipo: 'acceso_bloqueo_set',
-      payload: payload,
-    );
+    if (!AuthService().isOwner) return ResultadoCandado.descartada;
+    try {
+      await _db.queueOp(
+        opUuid: const Uuid().v4(),
+        tipo: 'acceso_bloqueo_set',
+        payload: payload,
+      );
+    } catch (e) {
+      AppLog.error('ui', 'candado_encolar_fallo', d: '$e');
+      return ResultadoCandado.error;
+    }
     // 1.23 (auditoría extra P3): sin await — no congelar la UI.
     // Delta panel M2: helper compartido (consume el error
     // asíncrono; el try/catch de antes no lo veía).
     SyncEngine.instance.pushEnSegundoPlano();
+    return ResultadoCandado.encolada;
   }
 
   Future<void> _crear() async {
@@ -476,6 +488,36 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
             return;
           }
         }
+      }
+    }
+    // P-GES-85: guarda contra candado DUPLICADO — ya hay uno
+    // vigente (espejo) o encolado (reflejo local) para la
+    // misma identidad de dominio: no se crea otro. Las filas
+    // reales guardan la identidad en «objetivo»; el contrato
+    // la lee como «identidad» (adaptador en el punto de uso).
+    if (_alcance == 'persona' && objetivo != null) {
+      final existentes = <Map<String, dynamic>>[
+        for (final f in _activos)
+          {
+            'identidad': '${f['objetivo'] ?? ''}',
+            'vigente': true,
+            'encolado': false,
+          },
+        for (final f in _aplicadosPendientes)
+          {
+            'identidad': '${f['objetivo'] ?? ''}',
+            'vigente': false,
+            'encolado': true,
+          },
+      ];
+      if (candadoDuplicado(
+          identidadDominio: objetivo,
+          candadosExistentes: existentes)) {
+        mostrarSnack(context,
+            'Ya hay un candado vigente o encolado para esa '
+            'persona. Quítalo antes de crear otro.',
+            significado: SignificadoChip.alerta);
+        return;
       }
     }
     // 1.36 H-B1 (136-455): la confirmación RESUME lo que se
@@ -551,7 +593,14 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
           'expira_ts': isoHabana(
               ahoraHabana().add(Duration(hours: _horasCaducidad))),
       };
-      await _enviarOp(opNueva);
+      final resultado = await _enviarOp(opNueva);
+      if (!mounted) return;
+      // P-GES-85: si la cola falló, no hay fila ni éxito.
+      if (resultado != ResultadoCandado.encolada) {
+        mostrarSnack(context, palabraCandado(resultado),
+            significado: SignificadoChip.error);
+        return;
+      }
       // 1.36 H-C1 (136-454): la op encolada se refleja al
       // instante como fila «Por sincronizar».
       _aplicadosPendientes.add({
@@ -561,8 +610,10 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
       });
       if (!mounted) return;
       _mensajeCtrl.clear();
-      mostrarSnack(context, 'Candado aplicado. Llegará a cada '
-          'teléfono cuando sincronice.');
+      // P-GES-85: el estado encolado se dice honesto.
+      mostrarSnack(context,
+          '${palabraCandado(ResultadoCandado.encolada)}. '
+          'Llegará a cada teléfono cuando sincronice.');
       await _cargar();
   }
 
@@ -584,7 +635,7 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
         icono: Icons.lock_open_rounded,
       );
       if (!ok) return;
-      await _enviarOp({
+      final resultado = await _enviarOp({
         'id': idFila,
         'alcance': '${f['alcance'] ?? 'global'}',
         'app': '${f['app'] ?? 'ambas'}',
@@ -597,6 +648,14 @@ class _PanelCandadoScreenState extends State<PanelCandadoScreen> {
           'mensaje': '${f['mensaje']}',
         'activo': 0,
       });
+      // P-GES-85: baja no encolada = la fila NO se oculta.
+      if (resultado != ResultadoCandado.encolada) {
+        if (mounted) {
+          mostrarSnack(context, palabraCandado(resultado),
+              significado: SignificadoChip.error);
+        }
+        return;
+      }
       // 1.36 H-C1 (136-454): la baja encolada oculta la
       // fila al instante hasta que el espejo la confirme.
       _retiradosPendientes.add(idFila);

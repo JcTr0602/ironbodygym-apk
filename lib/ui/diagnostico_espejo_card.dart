@@ -10,6 +10,7 @@ import '../version_app.dart';
 import '../diagnostico_espejo.dart';
 import '../errores_sync.dart';
 import '../localdb.dart';
+import '../sis_admin.dart';
 import '../sync.dart';
 import '../tiempo.dart';
 import 'componentes.dart';
@@ -50,6 +51,9 @@ class _TarjetaDiagnosticoEspejoState
   DiagnosticoEspejo? _diag;
   bool _cargado = false;
   bool _sincronizando = false;
+  // P-GES-84: el resultado del último rescate, comparado con
+  // lo que había, queda PINTADO en la tarjeta (no solo snack).
+  String? _palabraRescate;
   // (1.36 H-B4 136-909) el fallo de la evaluación se dice.
   bool _falloEvaluar = false;
 
@@ -129,12 +133,28 @@ class _TarjetaDiagnosticoEspejoState
     // ninguna pantalla puede leer y la tarjeta celebraba
     // una recuperación fantasma.
     var filas = 0;
+    var conteoOk = true;
     try {
       filas =
           (await LocalDb.instance.conteoMirrorLegible('clientes'))
               .legibles;
-    } catch (_) {}
+    } catch (_) {
+      conteoOk = false;
+    }
     if (!mounted) return;
+    // P-GES-84: el rescate se juzga contra los clientes que
+    // HABÍA (clientesPrevios): completo/parcial/vacío y, si
+    // el conteo falló, indeterminado — y queda en la tarjeta.
+    final previos = _diag?.clientesPrevios ?? 0;
+    setState(() {
+      _palabraRescate = palabraRescate(
+        resultadoRescateEspejo(
+          clientesPrevios: previos,
+          clientesTrasRescate: conteoOk ? filas : null,
+        ),
+        previos: previos,
+      );
+    });
     if (filas > 0 && cicloOk) {
       mostrarSnack(context, 'Datos recuperados. Ya se ven los clientes.',
           significado: SignificadoChip.exito);
@@ -220,7 +240,10 @@ class _TarjetaDiagnosticoEspejoState
     final ok = await DialogoApp.confirmar(
       context,
       titulo: '¿De verdad no hay clientes?',
-      mensaje: 'Solo confirma si TODOS los clientes se '
+      // P-GES-84: «marcar correcto» nombra la MAGNITUD —
+      // cuántos clientes había antes del vacío.
+      mensaje: 'Había ${_diag?.clientesPrevios ?? 0} clientes '
+          'y ahora no hay ninguno. Solo confirma si TODOS se '
           'borraron a propósito. La app dejará de avisar de '
           'este vacío y tomará el cero como el estado bueno.',
       aceptar: 'Es correcto',
@@ -365,6 +388,16 @@ class _TarjetaDiagnosticoEspejoState
               '${d.opsPendientes}.',
               style: AppTexto.secundario,
             ),
+            // P-GES-84: el veredicto del último rescate,
+            // pintado en la tarjeta hasta la próxima sync.
+            if (_palabraRescate != null) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                'Último rescate: $_palabraRescate.',
+                style: AppTexto.cuerpo
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
             const SizedBox(height: AppEspacio.md),
             Wrap(
               spacing: AppEspacio.sm,

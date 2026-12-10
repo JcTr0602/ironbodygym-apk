@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../auth.dart';
 import '../comunidad_panel.dart';
+import '../sis_admin.dart';
 import '../tiempo.dart';
 import 'app_bar.dart';
 import 'diseno.dart' show AppEspacio, AppRadio, AppTexto, RutaIron;
@@ -267,9 +268,12 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
       setState(() {
         _reportes = reportes ?? const [];
         _reportesCargados = true;
+        // INTEGRACIÓN 1.48: F1E-09 (ok:true malformado = fallo)
+        // + F-SIS-2 (badge vía badgeReportesComunidad).
         _falloReportes = json['ok'] != true || reportes == null;
         if (json['ok'] == true && reportes != null) {
-          _reportesPendientes = _reportes.length;
+          _reportesPendientes =
+              badgeReportesComunidad(_reportes) ?? 0;
         }
       });
     } catch (_) {
@@ -340,30 +344,24 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
   }
 
   Future<void> _borrarNick(PerfilComunidadAdmin p) async {
-    final confirma = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('¿Borrar el Nick?'),
-        content: Text(
-          '«${p.nick}» dejará de verse y ${p.nombre} '
+    // P-GES-78: toda acción destructiva de moderación pasa
+    // por el DialogoApp de la casa, que nombra al cliente y
+    // la consecuencia, y por la puerta del contrato.
+    final confirma = await DialogoApp.confirmar(
+      context,
+      titulo: '¿Borrar el Nick?',
+      mensaje: '«${p.nick}» dejará de verse y ${p.nombre} '
           'pasará a verse con su nombre en la '
           'Comunidad. Podrá elegir otro Nick cuando '
           'quiera. Su antigüedad y su vitrina no se '
           'tocan.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Borrar Nick'),
-          ),
-        ],
-      ),
+      aceptar: 'Borrar Nick',
+      peligro: true,
     );
-    if (confirma != true || !mounted) return;
+    if (!moderacionDestructivaConfirmada(confirmo: confirma) ||
+        !mounted) {
+      return;
+    }
     final clave = 'n${p.clienteId}';
     setState(() => _ocupados.add(clave));
     try {
@@ -396,6 +394,27 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
 
   Future<void> _resolver(ReporteComunidadAdmin r,
       String accion) async {
+    // P-GES-78: resolver ocultando el perfil es destructivo:
+    // DialogoApp ANTES de decidir, nombrando al reportado y
+    // su proyección pública (lo que dejará de verse).
+    if (accion == 'ocultar') {
+      final bloques = r.bloquesProyeccion;
+      final confirma = await DialogoApp.confirmar(
+        context,
+        titulo: 'Ocultar el perfil de ${r.reportadoNombreReal}',
+        mensaje: 'El perfil de ${r.reportadoNombreReal} '
+            'dejará de verse en la Comunidad'
+            '${bloques.isEmpty ? '' : ' (hoy comparte: ${bloques.join(', ')})'}'
+            '. Sus datos y su cuenta no se borran: podrás '
+            'volver a mostrarlo desde Perfiles.',
+        aceptar: 'Ocultar perfil',
+        peligro: true,
+      );
+      if (!moderacionDestructivaConfirmada(confirmo: confirma) ||
+          !mounted) {
+        return;
+      }
+    }
     final clave = 'r${r.id}';
     setState(() => _ocupados.add(clave));
     try {
@@ -408,7 +427,8 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
             for (final x in _reportes)
               if (x.id != r.id) x,
           ];
-          _reportesPendientes = _reportes.length;
+          _reportesPendientes =
+              badgeReportesComunidad(_reportes) ?? 0;
           if (accion == 'ocultar') {
             _perfiles = [
               for (final x in _perfiles)
@@ -484,7 +504,13 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Text('Reportes'),
-                      if (_reportesPendientes > 0) ...[
+                      // P-GES-78: el badge se DERIVA de la lista
+                      // cargada; sin lista no hay badge, nunca un
+                      // contador guardado aparte.
+                      if ((badgeReportesComunidad(
+                                  _reportesCargados ? _reportes : null) ??
+                              0) >
+                          0) ...[
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -497,7 +523,7 @@ class _ComunidadPanelScreenState extends State<ComunidadPanelScreen> {
                                 AppRadio.circular),
                           ),
                           child: Text(
-                            '$_reportesPendientes',
+                            '${badgeReportesComunidad(_reportes) ?? 0}',
                             style: AppTexto.minuscula.copyWith(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,

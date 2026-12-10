@@ -41,6 +41,7 @@ import '../app_log.dart';
 import '../bloque2_resto.dart';
 import '../localdb.dart';
 import '../version_aviso.dart';
+import '../sis_admin.dart';
 import '../versiones_flota.dart';
 import '../versiones_releases.dart';
 import 'app_bar.dart';
@@ -579,27 +580,34 @@ class _SeccionReleasesActualizadorState
       _actuando = true;
       _mensaje = null;
     });
+    // P-GES-79: el éxito NO se anuncia al responder la RPC:
+    // se anuncia solo si la RECARGA lo confirma en la lista
+    // (exitoReleaseConfirmado). El texto de éxito queda
+    // pendiente hasta comprobarlo contra la lista nueva.
+    String? exitoPendiente;
+    String faseEsperada = r.estado;
     try {
       final res = await widget.ejecutarAccion(payloadAccionRelease(
           id: r.id, accion: accion, porcentaje: porcentaje));
       if (!mounted) return;
       final codigo = errorDeRespuestaReleases(res);
-      setState(() {
-        if (codigo != null) {
-          _mensaje = mensajeErrorRelease(codigo);
-        } else if (accion == AccionRelease.activar) {
-          final previa = versionPausadaPrevia(res);
-          _mensaje = 'La versión ${r.versionName} quedó activa '
-              'en la fase del $porcentaje %.'
-              '${previa == null ? '' : ' La versión $previa, que estaba activa, quedó pausada.'}';
-        } else if (accion == AccionRelease.pausar) {
-          _mensaje = 'La versión ${r.versionName} quedó pausada: '
-              'no se ofrecen descargas nuevas.';
-        } else {
-          _mensaje = 'La versión ${r.versionName} quedó revocada: '
-              'ningún teléfono podrá instalarla.';
-        }
-      });
+      if (codigo != null) {
+        setState(() => _mensaje = mensajeErrorRelease(codigo));
+      } else if (accion == AccionRelease.activar) {
+        faseEsperada = 'activa';
+        final previa = versionPausadaPrevia(res);
+        exitoPendiente = 'La versión ${r.versionName} quedó activa '
+            'en la fase del $porcentaje %.'
+            '${previa == null ? '' : ' La versión $previa, que estaba activa, quedó pausada.'}';
+      } else if (accion == AccionRelease.pausar) {
+        faseEsperada = 'pausada';
+        exitoPendiente = 'La versión ${r.versionName} quedó pausada: '
+            'no se ofrecen descargas nuevas.';
+      } else {
+        faseEsperada = 'revocada';
+        exitoPendiente = 'La versión ${r.versionName} quedó revocada: '
+            'ningún teléfono podrá instalarla.';
+      }
     } catch (e) {
       AppLog.error('versiones', 'accion_release_fallo', d: '$e');
       if (!mounted) return;
@@ -610,7 +618,25 @@ class _SeccionReleasesActualizadorState
     }
     await _cargar();
     if (!mounted) return;
-    setState(() => _actuando = false);
+    setState(() {
+      _actuando = false;
+      if (exitoPendiente != null) {
+        final confirmada = exitoReleaseConfirmado(
+          releaseId: r.id,
+          faseEsperada: faseEsperada,
+          listaRecargada: [
+            for (final x in _releases ?? const <ReleaseActualizacion>[])
+              {'id': x.id, 'fase': x.estado},
+          ],
+        );
+        _mensaje = confirmada
+            ? exitoPendiente
+            : 'La acción se envió, pero la lista recargada aún '
+                'no muestra la versión ${r.versionName} como '
+                '$faseEsperada. Revisa la lista antes de darla '
+                'por hecha.';
+      }
+    });
   }
 
   Future<void> _confirmarActivar(ReleaseActualizacion r) async {
@@ -736,7 +762,14 @@ class _SeccionReleasesActualizadorState
                 child: const Text('Cancelar'),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(ctx, porcentaje),
+                // P-GES-79: sin flota usable (aún cargando o en
+                // error) no se activa una oleada a ciegas.
+                onPressed: activarFaseHabilitado(
+                        flota: widget.flota == null
+                            ? EstadoFlota.cargando
+                            : EstadoFlota.datos)
+                    ? () => Navigator.pop(ctx, porcentaje)
+                    : null,
                 child: const Text('Activar fase'),
               ),
             ],
