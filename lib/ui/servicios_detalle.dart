@@ -236,10 +236,19 @@ class _HojaRevertirVentaState extends State<HojaRevertirVenta> {
           ),
           const SizedBox(width: AppEspacio.sm),
           Expanded(
-            child: BotonPrimario(
-              texto: 'Revertir',
-              icono: Icons.undo_rounded,
+            // F2B-08: «Revertir» conserva su señal de PELIGRO
+            // también en el botón que confirma (antes el
+            // primario de la casa la perdía justo al confirmar
+            // dinero).
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColores.error,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(48),
+              ),
               onPressed: _revertir,
+              icon: const Icon(Icons.undo_rounded, size: 18),
+              label: const Text('Revertir'),
             ),
           ),
         ],
@@ -477,7 +486,7 @@ Future<void> mostrarDetalleVentaServicio(
                   etiquetaTipoServicio('${original['tipo']}')),
               fila('Cliente',
                   protegida
-                      ? 'Cliente protegido 🔒'
+                      ? 'Cliente protegido'
                       : nombreClienteVentaServicio(original)),
               if (!protegida)
                 fila('Monto',

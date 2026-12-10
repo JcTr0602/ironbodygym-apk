@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
 import '../localdb.dart';
+import '../negocio.dart' show fmtMonto;
 import '../tipos_pago.dart';
 import '../servicios.dart';
 import '../sync.dart';
@@ -154,15 +155,8 @@ class _ServiciosPreciosScreenState
   /// entero; si no, hasta dos decimales recortando ceros —
   /// la base conserva el valor exacto (antes toStringAsFixed(0)
   /// abría precios con decimales como «Cambios sin guardar»).
-  String _textoMonto(double v) {
-    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
-    var t = v.toStringAsFixed(2);
-    while (t.endsWith('0')) {
-      t = t.substring(0, t.length - 1);
-    }
-    if (t.endsWith('.')) t = t.substring(0, t.length - 1);
-    return t;
-  }
+  // F2B-01: un solo formateador de dinero (fmtMonto de la casa).
+  String _textoMonto(double v) => fmtMonto(v);
 
   /// P-GES-88 (A-01): el refresco manual es la ÚNICA vía que
   /// recarga todo; con cambios sin guardar en cualquier grupo
@@ -447,7 +441,7 @@ class _ServiciosPreciosScreenState
       }
       _guardadoEn[stem] = _horaHabana();
     });
-    _aviso('Precios guardados (se sincronizarán)');
+    _aviso('Precios guardados');
   }
 
   /// 1.30 D5 (UI130-17): la comisión es su propio grupo, con
@@ -520,7 +514,7 @@ class _ServiciosPreciosScreenState
       _erroresCampo.remove('comision');
       _guardadoEn['comision'] = _horaHabana();
     });
-    _aviso('Precios guardados (se sincronizarán)');
+    _aviso('Precios guardados');
   }
 
   /// El final común de todo guardado de ajustes de esta
@@ -628,7 +622,10 @@ class _ServiciosPreciosScreenState
             children: [
               Expanded(
                 child: CampoMoneda(
-                  etiqueta: 'Efectivo',
+                  // F2B-12: el método apagado se ve en su campo.
+                  etiqueta: _activoMet['${stem}_efectivo']!
+                      ? 'Efectivo'
+                      : 'Efectivo (apagado)',
                   controller: _precioCtrl['${stem}_efectivo']!,
                   // P-GES-88 (B-04): el error vive bajo el
                   // campo exacto y se borra al editarlo.
@@ -640,7 +637,9 @@ class _ServiciosPreciosScreenState
               const SizedBox(width: AppEspacio.sm),
               Expanded(
                 child: CampoMoneda(
-                  etiqueta: 'Transferencia',
+                  etiqueta: _activoMet['${stem}_transferencia']!
+                      ? 'Transferencia'
+                      : 'Transferencia (apagado)',
                   controller: _precioCtrl['${stem}_transferencia']!,
                   errorText: _erroresCampo['${stem}_transferencia'],
                   onChanged: (_) => setState(() =>
@@ -682,6 +681,19 @@ class _ServiciosPreciosScreenState
                       () => _activoMet['${stem}_transferencia'] = v),
             ),
           ),
+          // F2B-12: ambos métodos apagados = invendible, y se
+          // anuncia EN la tarjeta, no al final de la pantalla.
+          if (!_activoMet['${stem}_efectivo']! &&
+              !_activoMet['${stem}_transferencia']!)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppEspacio.sm),
+              child: Text(
+                'Sin métodos activos: este producto no se puede vender.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.errorTexto(context),
+                    fontWeight: FontWeight.bold),
+              ),
+            ),
           Row(
             children: [
               Expanded(child: _estadoGrupo(stem, _grupoSucio(stem))),
@@ -816,7 +828,9 @@ class _ServiciosPreciosScreenState
               ? EstadoError(
                   titulo: 'No se pudieron cargar los precios',
                   detalle:
-                      'Revisa la conexión o vuelve a intentarlo.',
+                      // F2B-23: la carga es de espejos LOCALES — su causa
+                      // real no es la conexión.
+                      'No se pudo leer la copia local de este teléfono: vuelve a intentarlo.',
                   onReintentar: _cargar,
                 )
               : ListView(

@@ -411,8 +411,13 @@ class _TarjetaCierreTurnoScreenState
                                 padding: const EdgeInsets.symmetric(
                                     vertical: AppEspacio.sm),
                                 child: Text(
+                                  // F2B-14: la salvedad de cifra
+                                  // parcial con PESO de aviso.
                                   '⚠ $_avisoParcial.',
-                                  style: AppTexto.secundario,
+                                  style: AppTexto.cuerpo.copyWith(
+                                      color: AppColores.alertaTexto(
+                                          context),
+                                      fontWeight: FontWeight.bold),
                                 ),
                               ),
                               const Divider(),

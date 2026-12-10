@@ -96,7 +96,7 @@ void main() {
     final tipos = [for (final o in ops ?? []) '${o['tipo']}'];
     expect(tipos, contains('confirmar_reserva'),
         reason: 'la confirmación se encola de verdad');
-    expect(find.text('Acción encolada — sincronizando'), findsWidgets);
+    expect(find.text('Acción guardada — sincronizando'), findsWidgets);
     final textos = tester
         .widgetList<Text>(find.byType(Text))
         .map((t) => t.data ?? '')

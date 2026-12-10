@@ -912,6 +912,8 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
         builder: (_) => _DialogoSuplenciaDia(
           candidatos: candidatos,
           franjas: franjas,
+          // F2B-21: el contexto (la fecha tocada) viaja al diálogo.
+          dia: dia,
         ),
       );
       if (r == null || !mounted) return;
@@ -1333,7 +1335,18 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                           },
                         ),
                         const SizedBox(height: 8),
+                        // F2B-20: domingo sin «Abrir turno» —
+                        // el gym no abre y el botón lo contradecía.
                         if (!_errorCarga &&
+                            _miTurnoVisible == null &&
+                            _hoy.weekday == DateTime.sunday)
+                          const Text(
+                            'Hoy es domingo: el gym no abre.',
+                            style: AppTexto.cuerpo,
+                          ),
+                        if (!_errorCarga &&
+                            !(_miTurnoVisible == null &&
+                                _hoy.weekday == DateTime.sunday) &&
                             (_miTurnoVisible == null ||
                                 '${_miTurnoVisible!['estado'] ?? ''}'
                                     .startsWith('abierto')))
@@ -1411,12 +1424,24 @@ class _HubTurnosScreenState extends State<HubTurnosScreen> {
                             children: [
                               Expanded(
                                 child: Text(p.nombre,
-                                    style: AppTexto.subtitulo),
+                                    style: AppTexto.cuerpo),
                               ),
+                              // F2B-20: en la fila de pendiente
+                              // manda el IMPORTE, y no se pinta
+                              // «0 CUP» cuando la fila existe
+                              // solo por el USD.
                               Text(
-                                '${fmtMonto(p.cup)} CUP'
-                                '${p.usd > 0 ? ' + ${fmtMonto(p.usd)} USD' : ''}',
-                                style: AppTexto.cuerpo,
+                                [
+                                  if (p.cup > 0)
+                                    '${fmtMonto(p.cup)} CUP',
+                                  if (p.usd > 0)
+                                    '${fmtMonto(p.usd)} USD',
+                                ].join(' + '),
+                                style: AppTexto.subtitulo.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ]),
                               ),
                               // 1.36 H-B3 (136-779): token de
                               // la casa, no Colors.grey crudo.
@@ -1576,7 +1601,11 @@ class _DialogoSuplenciaDia extends StatefulWidget {
   const _DialogoSuplenciaDia({
     required this.candidatos,
     required this.franjas,
+    required this.dia,
   });
+
+  /// F2B-21: el día tocado en el hub — el título lo nombra.
+  final DateTime dia;
 
   final List<SuplenteTurno> candidatos;
 
@@ -1610,7 +1639,8 @@ class _DialogoSuplenciaDiaState extends State<_DialogoSuplenciaDia> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Suplencia de este día'),
+      // F2B-21: título con la FECHA concreta, no «este día».
+      title: Text('Suplencia · ${fmtFecha(isoFechaTurno(widget.dia))}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

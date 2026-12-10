@@ -62,7 +62,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ana'), findsOneWidget);
     expect(
-        find.text('Acción encolada — sincronizando'), findsOneWidget);
+        find.text('Acción guardada — sincronizando'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Confirmar'),
         findsNothing);
     expect(find.widgetWithText(OutlinedButton, 'Rechazar'),
@@ -82,7 +82,7 @@ void main() {
     )));
     await tester.pumpAndSettle();
     expect(
-        find.text('Acción encolada — sincronizando'), findsNothing);
+        find.text('Acción guardada — sincronizando'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
     expect(confirmada, isTrue);
   });
@@ -102,7 +102,7 @@ void main() {
     expect(find.widgetWithText(OutlinedButton, 'Cancelar'),
         findsNothing);
     expect(
-        find.text('Acción encolada — sincronizando'), findsOneWidget);
+        find.text('Acción guardada — sincronizando'), findsOneWidget);
   });
 
   testWidgets('tarjeta con moneda del catálogo distinta al '

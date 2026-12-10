@@ -690,8 +690,9 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
         mensaje = 'Sin conexión, mostrando datos locales';
         esError = true;
       } else if (r.parcial) {
-        mensaje = 'Bajada parcial: ${r.fallidas} filas no '
-            'bajaron; mostrando lo que hay';
+        // F2B-24: sin jerga — qué pasó, en lenguaje claro.
+        mensaje = 'Actualización incompleta: ${r.fallidas} '
+            'datos no llegaron; mostrando lo que hay';
         esError = true;
       } else if (r.bajados == 0) {
         mensaje = 'Servicios al día, sin cambios';
@@ -730,17 +731,32 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final actual = _pomoActual;
     if (actual != null) return actual;
     var confirmado = false;
+    // F2B-24 (037-09): la causa REAL del fallo de sync, desde
+    // el motivo del resultado — no un «Conéctate» genérico
+    // cuando la causa es la sesión o un ciclo en curso.
+    String? motivoSync;
     try {
       // P-7: con datos frescos el espejo local YA es la
       // comprobación (regla de Jc); si están viejos manda
       // el alcance, y una bajada parcial NO confirma.
       final r = await refrescoScopeIron('servicios');
       confirmado = r == null || (r.corrio && !r.error && !r.parcial);
+      if (r != null && !confirmado) {
+        motivoSync = r.motivo == SyncMotivoNoCorrio.sinSesion
+            ? 'no hay sesión iniciada'
+            : r.motivo == SyncMotivoNoCorrio.enCurso
+                ? 'ya hay una sincronización en curso'
+                : r.error
+                    ? 'no hay conexión'
+                    : 'la bajada llegó incompleta';
+      }
     } catch (_) {}
     if (!confirmado) {
       _aviso(
           'No aparece un pomo activo y no pude sincronizar '
-          'para comprobarlo. Conéctate y vuelve a intentarlo.',
+          'para comprobarlo'
+          '${motivoSync != null ? ' ($motivoSync)' : ''}. '
+          'Vuelve a intentarlo.',
           error: true);
       return null;
     }
@@ -1615,6 +1631,33 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                         setD(() => metodo = s.first),
                   ),
                 ],
+                // F2B-04: si Cobrar va apagado, su causa va AQUÍ,
+                // junto a la acción, con icono (no solo color).
+                if (pomoEfectivo == null ||
+                    (!esCasa && metodosActivos.isEmpty)) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.block_rounded,
+                          size: 18,
+                          color: AppColores.errorTexto(context)),
+                      const SizedBox(width: AppEspacio.xs),
+                      Expanded(
+                        child: Text(
+                          pomoEfectivo == null
+                              ? 'No hay pomo disponible para vender '
+                                  'estas dosis: Cobrar queda bloqueado.'
+                              : 'No hay método de cobro activo para '
+                                  'esta venta: Cobrar queda bloqueado.',
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.errorTexto(context),
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 if (esCasa)
                   const Text('Consumo del dueño · sin cobro',
@@ -1967,9 +2010,16 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
     final visibles = ventasParaFranjaDelDia(_ventasHoy,
         esDueno: _esDueno, protegidosIds: _protegidosVentasIds);
     final (dosis, efectivo, _) = resumenFranjaDelDia(visibles);
+    // F2B-07: la franja no pinta ceros — solo las partes con dato.
+    final partes = <String>[
+      if (dosis > 0) '$dosis dosis',
+      if (efectivo > 0) '${fmtMonto(efectivo)} CUP en efectivo',
+    ];
     final texto = visibles.isEmpty
         ? 'Hoy: sin ventas todavía'
-        : 'Hoy: $dosis dosis · ${fmtMonto(efectivo)} CUP en efectivo';
+        : partes.isEmpty
+            ? 'Hoy: ventas sin dosis ni efectivo'
+            : 'Hoy: ${partes.join(' · ')}';
     return Tarjeta(
       onTap: () => setState(() {
         _zona = 1;
@@ -2743,7 +2793,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
   /// pie del cuadre.
   Widget _tarjetaCuadre({bool conEnlaces = true}) {
     // 9/25: el dueño alterna entre su cuadre personal y el del gym.
-    final esGym = _vistaCuadre == 'gym' && _cuadreGym.isNotEmpty;
+    // F2B-07 (038-07 ALTA): si «Mía» está vacía pero «Gym» tiene
+    // datos, el segmento existe igual y se pinta el cuadre del gym
+    // (antes el return temprano dejaba esos datos inaccesibles).
+    if (_cuadre.isEmpty && _cuadreGym.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final esGym = (_vistaCuadre == 'gym' || _cuadre.isEmpty) &&
+        _cuadreGym.isNotEmpty;
     final c = esGym ? _cuadreGym : _cuadre;
     if (c.isEmpty) return const SizedBox.shrink();
     // 1.36 H-B3 (136-721): con el segmento Gym elegido y el
@@ -2811,9 +2868,12 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                     esGym
                         ? 'Comisiones: ${fmtMonto(comision)} CUP'
                         : 'Tu comisión: ${fmtMonto(comision)} CUP',
-                    style: AppTexto.cuerpo.copyWith(
+                    style: AppTexto.subtitulo.copyWith(
                         color: AppColores.exitoTexto(context),
-                        fontWeight: FontWeight.w600),
+                        fontWeight: FontWeight.bold,
+                        fontFeatures: const [
+                          FontFeature.tabularFigures()
+                        ]),
                   ),
                 ),
             ],
@@ -2858,10 +2918,14 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
                         style: AppTexto.titulo),
                     Text('Dosis hoy',
                         style: AppTexto.metadato),
-                    Text(
-                        '$dosisSin sin agua · '
-                        '$dosisCon con agua',
-                        style: AppTexto.metadato),
+                    // F2B-07: sin ceros parciales en el desglose.
+                    if (dosisSin > 0 || dosisCon > 0)
+                      Text(
+                          [
+                            if (dosisSin > 0) '$dosisSin sin agua',
+                            if (dosisCon > 0) '$dosisCon con agua',
+                          ].join(' · '),
+                          style: AppTexto.metadato),
                   ],
                 ),
               ),
@@ -2948,7 +3012,8 @@ class _ServiciosScreenState extends State<ServiciosScreen> {
             ButtonSegment(value: 'mia', label: Text('Mía')),
             ButtonSegment(value: 'gym', label: Text('Gym')),
           ],
-          selected: {_vistaCuadre},
+          // F2B-07: el segmento dice la vista REAL pintada.
+          selected: {esGym ? 'gym' : _vistaCuadre},
           onSelectionChanged: (s) =>
               setState(() => _vistaCuadre = s.first),
         ),
@@ -3635,10 +3700,17 @@ class _DialogoVentaServicioState extends State<_DialogoVentaServicio> {
             // cobra y no se ve afectada).
             if (metodosActivos.isEmpty)
               Text(
-                '⚠️ Este producto no tiene métodos de cobro '
-                'habilitados (Servicios → Precios y comisión).',
+                // F2B-04: la causa junto a la acción, sin remitir
+                // al entrenador a una pantalla que no puede ver.
+                _esDueno
+                    ? 'Este producto no tiene métodos de cobro '
+                        'habilitados: actívalos en Servicios → '
+                        'Precios y comisión.'
+                    : 'Este producto no tiene métodos de cobro '
+                        'habilitados: avisa al dueño para venderlo.',
                 style: AppTexto.secundario.copyWith(
-                    color: AppColores.error),
+                    color: AppColores.errorTexto(context),
+                    fontWeight: FontWeight.bold),
               )
             else
               // v1.8.1: sin iconos — con icono, «Transferencia»

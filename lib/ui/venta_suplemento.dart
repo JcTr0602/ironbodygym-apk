@@ -41,6 +41,7 @@ import 'componentes.dart';
 import 'aviso_duplicado.dart';
 import 'confirmacion_cobro.dart';
 import 'tarjetas_wa.dart';
+import 'suplementos.dart';
 import 'diseno.dart';
 import 'primitivas.dart';
 import 'venta_suplemento_inscripcion.dart';
@@ -195,8 +196,12 @@ class _VentaSuplementoScreenState
     }
   }
 
+  // F2B-01: mismo precio visible que la ficha (oficial → legado).
   double get _precioOficial =>
-      (widget.suplemento['precio_oficial'] as num?)?.toDouble() ?? 0;
+      precioVisibleSuplemento(widget.suplemento).precio ?? 0;
+
+  bool get _sinPrecioVisible =>
+      precioVisibleSuplemento(widget.suplemento).precio == null;
 
   /// v1.4.6: moneda en la que está expresado el precio oficial
   /// del suplemento (fallback 'CUP').
@@ -332,7 +337,7 @@ class _VentaSuplementoScreenState
     _moneda = _monedaSuplemento;
     // v1.3.4 (B3-Invariante): el campo se inicializa SIEMPRE y ÚNICAMENTE
     // con precio_oficial. Jamás se lee ultimo_precio para pre-llenar.
-    _precio.text = _precioOficial.toStringAsFixed(2);
+    _precio.text = _sinPrecioVisible ? '' : fmtMontoEditable(_precioOficial);
     // 1.30 (Oleada 10, FICHA-01): desde la ficha, el
     // comprador ya viene elegido (_tipoComprador nace
     // en 'cliente').
@@ -853,7 +858,7 @@ class _VentaSuplementoScreenState
                 // errorTexto y sin emoji en el texto (el
                 // aviso ya va en la vista previa del cobro).
                 'Precio distinto al oficial '
-                '(${oficialRef.toStringAsFixed(2)} $_moneda).',
+                '(${fmtMonto(oficialRef)} $_moneda).',
                 style: AppTexto.cuerpo
                     .copyWith(color: AppColores.errorTexto(context)),
               ),
@@ -1086,7 +1091,9 @@ class _VentaSuplementoScreenState
     final stock = _stockVigenteState ??
         (widget.suplemento['stock'] as num?)?.toInt() ??
         0;
-    return Scaffold(
+    return PopScope(
+      canPop: !_guardando && !_confirmando,
+      child: Scaffold(
       appBar: appBarIron(context, 'Registrar venta'),
       body: ListView(
         padding: const EdgeInsets.all(AppEspacio.lg),
@@ -1129,7 +1136,7 @@ class _VentaSuplementoScreenState
               // Lote 1 Argón: sin conversión, el oficial se muestra en
               // SU moneda (antes se mostraba el crudo etiquetado con
               // la moneda de la venta).
-              'Precio oficial: ${(_oficialEnMoneda ?? _precioOficial).toStringAsFixed(2)} ${_oficialEnMoneda != null ? _moneda : _monedaSuplemento}',
+              'Precio oficial: ${fmtMonto(_oficialEnMoneda ?? _precioOficial)} ${_oficialEnMoneda != null ? _moneda : _monedaSuplemento}',
               style: AppTexto.secundario,
             ),
           ),
@@ -1148,7 +1155,7 @@ class _VentaSuplementoScreenState
           // v1.3.4 (candado b): motivo del precio distinto. Obligatorio
           // (mín. 5 caracteres) si quien vende NO es el dueño.
           if (_precioDifiere) ...[
-            const EncabezadoSeccion(titulo: 'Nota de precio'),
+            const EncabezadoSeccion(titulo: 'Motivo del precio distinto'),
             CampoTexto(
               controller: _notaPrecio,
               etiqueta: _permisos.esDueno
@@ -1262,7 +1269,7 @@ class _VentaSuplementoScreenState
               ),
           ],
           // v1.2.1: nota opcional de la venta.
-          const EncabezadoSeccion(titulo: 'Nota (opcional)'),
+          const EncabezadoSeccion(titulo: 'Nota de la venta (opcional)'),
           CampoTexto(
             controller: _nota,
             hint: 'Ej: apartado…',
@@ -1290,10 +1297,22 @@ class _VentaSuplementoScreenState
                         style: AppTexto.minuscula.copyWith(
                             color: AppColores.textoSecundario(
                                 context))),
+                    // F2B-04: la barra declara la condición de la
+                    // venta (fiado / promo), no un cobro «normal».
+                    if (_esFiado && _tipoComprador == 'cliente')
+                      Text('FIADO · queda como deuda del cliente',
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.errorTexto(context),
+                              fontWeight: FontWeight.bold))
+                    else if (_promoActiva &&
+                        _tipoComprador == 'cliente')
+                      Text('Con promo: mes gratis al pagar',
+                          style: AppTexto.secundario.copyWith(
+                              fontWeight: FontWeight.bold)),
                     Text(
                       textoTotalVenta(_total, _moneda,
                           _moneda == 'CUP' ? _tasaUsd : null),
-                      style: AppTexto.subtitulo.copyWith(
+                      style: AppTexto.titulo.copyWith(
                         fontWeight: FontWeight.bold,
                         fontFeatures: const [
                           FontFeature.tabularFigures()
@@ -1304,9 +1323,18 @@ class _VentaSuplementoScreenState
                 ),
               ),
               const SizedBox(width: AppEspacio.md),
+              if (stock < 1)
+                Expanded(
+                  child: Text('Sin stock: no se puede vender.',
+                      style: AppTexto.secundario.copyWith(
+                          color:
+                              AppColores.errorTexto(context))),
+                ),
               BotonPrimario(
+                // F2B-02: el primer toque solo REVISAR (abre la
+                // previa); quien confirma es el botón del diálogo.
                 texto:
-                    _guardando ? 'Registrando…' : 'Confirmar venta',
+                    _guardando ? 'Registrando…' : 'Revisar venta',
                 expandido: false,
                 // Argón P1#2-parte: deshabilitado sin stock o si
                 // la cantidad supera el stock (el pre-chequeo en
@@ -1322,6 +1350,7 @@ class _VentaSuplementoScreenState
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -1398,7 +1427,8 @@ class _VentaSuplementoScreenState
                     : null,
               ),
               Text('$_cantidad',
-                  style: AppTexto.displayPequeno),
+                  style: AppTexto.subtitulo
+                      .copyWith(fontWeight: FontWeight.bold)),
               IconButton(
                 icon: const Icon(Icons.add_circle_outline_rounded),
                 onPressed: _cantidad < stock
@@ -1408,9 +1438,16 @@ class _VentaSuplementoScreenState
             ],
           ),
           Text(
-            'Quedan ${stock - _cantidad} unidades tras esta venta',
-            style: AppTexto.minuscula.copyWith(
-                color: AppColores.textoSecundario(context)),
+            stock - _cantidad < 0
+                ? 'Sin stock suficiente: quedan $stock unidades'
+                : 'Quedan ${stock - _cantidad} unidades tras esta venta',
+            style: AppTexto.secundario.copyWith(
+                color: stock - _cantidad < 0
+                    ? AppColores.errorTexto(context)
+                    : AppColores.textoSecundario(context),
+                fontWeight: stock - _cantidad < 0
+                    ? FontWeight.bold
+                    : FontWeight.normal),
           ),
         ],
       ),
@@ -1444,7 +1481,7 @@ class _VentaSuplementoScreenState
                 // crudo se etiqueta con la moneda DEL SUPLEMENTO
                 // (la suya), no con la de la venta.
                 'Vas a vender a un precio distinto al oficial '
-                '(${_oficialEnMoneda != null ? '${_oficialEnMoneda!.toStringAsFixed(2)} $_moneda' : '${_precioOficial.toStringAsFixed(2)} $_monedaSuplemento'}). '
+                '(${_oficialEnMoneda != null ? '${fmtMonto(_oficialEnMoneda)} $_moneda' : '${fmtMonto(_precioOficial)} $_monedaSuplemento'}). '
                 'Quedarán registrados ambos precios para auditoría.',
                 style: AppTexto.secundario,
               ),
@@ -1620,7 +1657,9 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
       iconoTitulo: Icons.person_search_rounded,
       contenido: SizedBox(
         width: double.maxFinite,
-        height: 380,
+        // F2B-03: el alto se adapta a la pantalla/teclado, no fijo.
+        height: (MediaQuery.of(context).size.height * 0.55)
+            .clamp(280.0, 420.0),
         child: Column(
           children: [
             // 1.36 H-B3 (136-756): buscador con el CampoTexto
@@ -1635,6 +1674,17 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
+            // F2B-03: cuántos coinciden, sin recorte silencioso.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                filtrados.isEmpty
+                    ? 'Sin coincidencias'
+                    : '${filtrados.length} cliente(s) coinciden',
+                style: AppTexto.secundario,
+              ),
+            ),
+            const SizedBox(height: 4),
             Expanded(
               child: filtrados.isEmpty
                   ? const EstadoVacio(
@@ -1661,6 +1711,8 @@ class _DialogoBuscarClienteState extends State<_DialogoBuscarCliente> {
                         // tocar (mensajeClienteProtegido).
                         final tel = '${c['telefono'] ?? ''}'.trim();
                         return ListTile(
+                          // F2B-03: una sola zona de toque, ≥48 dp.
+                          minTileHeight: 56,
                           leading: AvatarCliente(
                               nombre: '${c['nombre'] ?? ''}',
                               tamano: TamanoAvatar.s),

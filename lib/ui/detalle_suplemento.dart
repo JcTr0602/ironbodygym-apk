@@ -178,8 +178,16 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
   // Lote 1 Argón: lectura estricta del oficial, igual que la pantalla
   // de venta. Antes caía al campo legado `precio` y la venta rápida
   // precargaba un valor distinto al que muestra el detalle.
+  // F2B-01: la venta rápida lee el MISMO precio visible que la
+  // ficha pinta (precioVisibleSuplemento: oficial → legado →
+  // ninguno). Sin precio visible, _precioOficial vale 0 solo
+  // como centinela y la UI dice «Consultar precio»: nunca se
+  // fabrica un «0.00» vendible.
   double get _precioOficial =>
-      (widget.sup['precio_oficial'] as num?)?.toDouble() ?? 0;
+      precioVisibleSuplemento(widget.sup).precio ?? 0;
+
+  bool get _sinPrecioVisible =>
+      precioVisibleSuplemento(widget.sup).precio == null;
 
   /// v1.4.6: la venta rápida se registra en la moneda del
   /// suplemento (antes 'USD' fijo: un suplemento en CUP habría
@@ -209,7 +217,6 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     return _clientes
         .where(
             (c) => '${c['nombre'] ?? ''}'.toLowerCase().contains(q))
-        .take(5)
         .toList();
   }
 
@@ -243,7 +250,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
     super.initState();
     // B3-Invariante: el precio propone SIEMPRE el oficial, jamás
     // ultimo_precio.
-    _precio.text = _precioOficial.toStringAsFixed(2);
+    _precio.text = _sinPrecioVisible ? '' : fmtMontoEditable(_precioOficial);
     // 1.25 T12: si la venta viene de la fila de un cliente
     // (Buscar), ese cliente nace elegido; cambiarlo sigue
     // siendo posible en el selector de siempre.
@@ -501,7 +508,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
               const SizedBox(height: 12),
               Text(
                 '⚠️ Precio distinto al oficial '
-                '(${_precioOficial.toStringAsFixed(2)} $_monedaSup).',
+                '(${fmtPrecioCasa(_precioOficial)} $_monedaSup).',
                 style: AppTexto.cuerpo
                     .copyWith(color: AppColores.errorTexto(context)),
               ),
@@ -534,7 +541,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Precio oficial: ${_precioOficial.toStringAsFixed(2)} $_monedaSup',
+              'Precio oficial: ${fmtPrecioCasa(_precioOficial)} $_monedaSup',
               style: AppTexto.secundario,
             ),
             const SizedBox(height: AppEspacio.md),
@@ -553,10 +560,17 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
               CampoTexto(
                 controller: _notaPrecio,
                 etiqueta: _permisos.esDueno
-                    ? 'Motivo del precio (opcional para el dueño)'
-                    : 'Motivo del precio (obligatorio, mín. 5 caracteres)',
+                    ? 'Motivo del precio distinto (opcional para el dueño)'
+                    : 'Motivo del precio distinto (obligatorio)',
                 hint: 'Ej: Autorizado por Jc',
                 icono: Icons.edit_note_rounded,
+                // F2B-02: el motivo que apaga Confirmar se dice
+                // JUNTO al campo, con su contador en vivo.
+                errorText: (!_permisos.esDueno &&
+                        _notaPrecio.text.trim().length < 5)
+                    ? 'Faltan ${5 - _notaPrecio.text.trim().length} '
+                        'caracteres para poder confirmar'
+                    : null,
                 onChanged: (_) => setState(() {}),
               ),
             ],
@@ -583,7 +597,8 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
                     final telRapida =
                         '${c['telefono'] ?? ''}'.trim();
                     return ListTile(
-                      dense: true,
+                      // F2B-03: fila de elección ≥48 dp.
+                      minTileHeight: 56,
                       contentPadding: EdgeInsets.zero,
                       leading: AvatarCliente(
                           nombre: '${c['nombre'] ?? ''}',
@@ -706,7 +721,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
             const SizedBox(height: AppEspacio.sm),
             CampoTexto(
               controller: _nota,
-              etiqueta: 'Nota (opcional)',
+              etiqueta: 'Nota de la venta (opcional)',
               hint: 'Ej: lo recoge el viernes',
               icono: Icons.sticky_note_2_rounded,
               onChanged: (_) => setState(() {}),
@@ -809,7 +824,7 @@ class _DialogoVentaRapidaState extends State<_DialogoVentaRapida> {
             Expanded(
               child: Text(
                 'Vas a vender a un precio distinto al oficial '
-                '(${_precioOficial.toStringAsFixed(2)} $_monedaSup). '
+                '(${fmtPrecioCasa(_precioOficial)} $_monedaSup). '
                 'Quedarán registrados ambos precios para auditoría.',
                 style: AppTexto.secundario,
               ),
@@ -1179,7 +1194,7 @@ class _DetalleSuplementoScreenState
         await ventaRapidaSuplemento(context, suplemento, tasaUsd);
     if (!context.mounted) return;
     if (ok) {
-      mostrarSnack(context, 'Venta registrada (se sincronizará)', significado: SignificadoChip.exito);
+      mostrarSnack(context, 'Venta registrada', significado: SignificadoChip.exito);
       Navigator.pop(context, true);
     }
   }
@@ -1404,6 +1419,24 @@ class _DetalleSuplementoScreenState
               child: FutureBuilder(
                 future: FotoCache.instance.obtener(foto),
                 builder: (ctx, snap) {
+                  // F2B-05: cargando ≠ sin foto ≠ error — tres
+                  // estados, tres pinturas (antes colapsaban en
+                  // el mismo placeholder de 220 dp).
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const SizedBox(
+                      height: 220,
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(),
+                            SizedBox(height: AppEspacio.sm),
+                            Text('Cargando foto…'),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
                   final f = snap.data;
                   if (f == null) {
                     // 1.35 (UI-14): placeholder compartido.
@@ -1615,13 +1648,13 @@ class _DetalleSuplementoScreenState
                                 CrossAxisAlignment.start,
                             children: [
                               Text(
-                                  'Margen: ${margen.toStringAsFixed(2)} USD '
+                                  'Margen: ${fmtMonto(margen)} USD '
                                   '(${pct.toStringAsFixed(0)}% s/ venta)',
                                   style: AppTexto.cuerpo.copyWith(
                                       fontWeight: FontWeight.bold,
                                       color: colorMargen)),
                               Text(
-                                  'Costo: ${costo.toStringAsFixed(2)} USD',
+                                  'Costo: ${fmtMonto(costo)} USD',
                                   style: AppTexto.secundario),
                             ],
                           ),
@@ -1762,7 +1795,9 @@ class _DialogoAjustarStock extends StatefulWidget {
 class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
   late final TextEditingController _ctrl;
   final _notaCtrl = TextEditingController();
-  String _motivo = 'merma';
+  // F2B-05: el motivo NO nace en «merma»: un ajuste por conteo
+  // no debe quedar registrado como merma por defecto.
+  String _motivo = 'error_conteo';
 
   @override
   void initState() {
@@ -1822,13 +1857,22 @@ class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
               for (final m in kMotivosAjusteStock)
                 OpcionSelector(m, etiquetaMotivoAjuste(m)),
             ],
-            alCambiar: (v) => setState(() => _motivo = v ?? 'merma'),
+            alCambiar: (v) => setState(() => _motivo = v ?? 'error_conteo'),
           ),
           const SizedBox(height: AppEspacio.md),
           CampoTexto(
             controller: _notaCtrl,
             etiqueta: 'Nota (opcional)',
           ),
+          if (_stockValido && _nuevoStock == widget.stockActual)
+            Padding(
+              padding: const EdgeInsets.only(top: AppEspacio.sm),
+              child: Text(
+                'El stock no cambia: no hay ajuste que registrar.',
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ),
         ],
       ),
       acciones: [
@@ -1839,9 +1883,11 @@ class _DialogoAjustarStockState extends State<_DialogoAjustarStock> {
         // BotonPrimario de la casa y nace deshabilitada si el
         // stock tecleado no es válido.
         BotonPrimario(
+          // F2B-05: sin cambio de stock no hay ajuste que registrar.
           texto: 'Ajustar',
           expandido: false,
-          onPressed: _stockValido
+          onPressed: (_stockValido &&
+                  _nuevoStock != widget.stockActual)
               ? () => Navigator.pop(context, (
                     stockTexto: _ctrl.text,
                     nota: _notaCtrl.text,
@@ -2211,7 +2257,13 @@ Future<void> _eliminarSuplemento(
     mostrarSnack(context, bloqueo, significado: SignificadoChip.alerta);
     return;
   }
-  if (cuentas == null) return;
+  if (cuentas == null) {
+    // F2B-05: nada de retornos silenciosos — se dice y se sale.
+    mostrarSnack(context,
+        'No se pudieron leer las cuentas del suplemento: no se eliminó nada. Inténtalo de nuevo.',
+        significado: SignificadoChip.alerta);
+    return;
+  }
   final nombre = '${s['nombre'] ?? 'suplemento'}';
   final ok = await DialogoApp.confirmar(
     context,
@@ -2231,7 +2283,7 @@ Future<void> _eliminarSuplemento(
     AppLog.info('suplementos', 'eliminar', d: 'id=$id nombre=$nombre');
 
     if (!context.mounted) return;
-    mostrarSnack(context, 'Suplemento eliminado', significado: SignificadoChip.exito);
+    mostrarSnack(context, 'Suplemento «$nombre» eliminado', significado: SignificadoChip.exito);
     Navigator.of(context).pop();
     // ARG136-08: por la vía que consume el error a
     // propósito (el finally no captura el fallo asíncrono).

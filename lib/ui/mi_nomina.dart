@@ -121,7 +121,9 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
   String _miId = '';
   List<Map<String, dynamic>> _porConfirmar = [];
   Map<String, dynamic>? _ultimaConfirmada;
-  bool _confirmando = false;
+  // F2B-17: confirmaciones INDEPENDIENTES por mes (antes un
+  // único _confirmando global bloqueaba todas las tarjetas).
+  final Set<String> _confirmandoMeses = {};
   // P-GES-33 (GES-195 A-06/B-07): la lectura de mis
   // liquidaciones por confirmar falló en esta carga — se
   // dice, no se pinta como «no hay ninguna».
@@ -748,12 +750,12 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
 
   /// T22 (1.20): confirmar que recibí la nómina de un mes.
   Future<void> _confirmarRecepcion(Map<String, dynamic> item) async {
-    if (_confirmando) return;
+    if (_confirmandoMeses.contains('${item['mes']}')) return;
     // (136-776) la bandera se activa ANTES del diálogo (primer
     // await): con el setState tras el diálogo, un doble toque
     // abría dos confirmaciones de recepción de nómina.
-    _confirmando = true;
     final mes = '${item['mes']}';
+    _confirmandoMeses.add(mes);
     // P-GES-33 (GES-195 A-02/B-03): confirmar la recepción
     // exige el neto LEGIBLE de la foto — sin importe no se
     // confirma a ciegas, y el diálogo NOMBRA mes e importe.
@@ -761,7 +763,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         item['snapshot'] as Map<String, dynamic>?);
     final neto = imp?.neto;
     if (neto == null) {
-      _confirmando = false;
+      _confirmandoMeses.remove(mes);
       if (mounted) {
         mostrarSnack(context,
             'Aún no llega el importe de esta nómina: no se '
@@ -781,7 +783,6 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
         aceptar: 'Sí, la recibí',
       );
       if (ok != true || !mounted) return;
-      setState(() => _confirmando = true);
       await AdelantosService.instance.confirmarRecepcionNomina(
         mes: mes,
         entrenadorId: _miId,
@@ -802,8 +803,8 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
       // SIEMPRE en finally — también si el DIÁLOGO lanza
       // (antes solo la liberaba el camino feliz y la
       // acción quedaba bloqueada sin explicación).
-      _confirmando = false;
-      if (mounted) setState(() => _confirmando = false);
+      _confirmandoMeses.remove(mes);
+      if (mounted) setState(() {});
     }
   }
 
@@ -905,7 +906,7 @@ class _MiNominaScreenState extends State<MiNominaScreen> {
               BotonPrimario(
                 texto: 'Confirmar que la recibí',
                 icono: Icons.check_rounded,
-                cargando: _confirmando,
+                cargando: _confirmandoMeses.contains(mes),
                 onPressed: () => _confirmarRecepcion(item),
               )
             else
@@ -2313,9 +2314,9 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
           ),
           if (_errorMonto != null) ...[
             const SizedBox(height: AppEspacio.xs),
-            Text(_errorMonto!,
-                style: AppTexto.secundario.copyWith(
-                    color: AppColores.errorTexto(context))),
+            // F2B-17: UN solo sistema de errores en el diálogo
+            // (ErrorInline de la casa, como el del motivo).
+            ErrorInline(_errorMonto!),
           ],
           const SizedBox(height: AppEspacio.md),
           TextField(
@@ -2330,10 +2331,16 @@ class _DialogoPedirAdelantoState extends State<_DialogoPedirAdelanto> {
               }
             },
             decoration: InputDecoration(
-              labelText: 'Motivo',
+              // F2B-17: motivo obligatorio, con ejemplo y
+              // espacio para escribirlo entero; el contador
+              // solo aparece al escribir (no «0/120» en vacío).
+              labelText: 'Motivo (obligatorio)',
+              hintText: 'Ej: gasto imprevisto de la casa',
               border: const OutlineInputBorder(),
               errorText: _errorMotivo,
+              counterText: _motivoCtrl.text.isEmpty ? '' : null,
             ),
+            maxLines: 2,
             maxLength: 120,
           ),
           const SizedBox(height: AppEspacio.sm),

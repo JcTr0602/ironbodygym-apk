@@ -139,6 +139,14 @@ class _VentaSuplementoInscripcionScreenState
   // se cobra aparte, en efectivo (ver el constructor del payload).
   String _metodo = 'efectivo'; // 'efectivo' | 'transferencia'
   bool _promoActiva = false;
+  // F2B-13 (046-01 ALTA): la mensualidad inicial SÍ se cobra al
+  // inscribir: su importe se lee de los ajustes y se pinta en
+  // la pantalla y en la confirmación (antes no aparecía en
+  // ninguna parte).
+  double? _mensualEfectivo;
+  double? _mensualTransferencia;
+  double? get _mensualidadActual =>
+      _metodo == 'efectivo' ? _mensualEfectivo : _mensualTransferencia;
   bool _guardando = false;
   // Yunque Exhaustivo 1.37 (X3-01): identidad del intento de
   // guardado, patrón de Inscribir (_opUuidIntento): la op
@@ -160,6 +168,10 @@ class _VentaSuplementoInscripcionScreenState
         setState(() {
           // Yunque 3 (K6-3): lector tolerante de flags A2-D2.
           _promoActiva = flagAjusteTolerante(aj['promo_suplementos']);
+          _mensualEfectivo =
+              montoAjusteTolerante(aj['mensualidad']) ?? 2000;
+          _mensualTransferencia =
+              montoAjusteTolerante(aj['transferencia']) ?? 2500;
         });
       }
     });
@@ -304,18 +316,15 @@ class _VentaSuplementoInscripcionScreenState
             ],
           ),
           acciones: [
+            // F2B-13 (046-07): el peso visual va en la opción
+            // PRUDENTE (revisar), no en la arriesgada.
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Revisar')),
-            ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColores.naranja,
-                  // 1.36 H-B3 (136-717): sobre el naranja
-                  // manda el token de la casa, no Colors.white.
-                  foregroundColor: AppColores.sobreMarca,
-                ),
                 child: const Text('Sí, es nuevo')),
+            BotonPrimario(
+                texto: 'Revisar los parecidos',
+                expandido: false,
+                onPressed: () => Navigator.pop(ctx, false)),
           ],
         ),
       );
@@ -387,6 +396,10 @@ class _VentaSuplementoInscripcionScreenState
           '${_metodo == 'efectivo' ? 'Efectivo' : 'Transferencia'}\n'
           'Venta: ${widget.suplemento['nombre']} x${widget.cantidad}'
           ' = $totalTxt\n'
+          // F2B-13: la mensualidad, con su importe y su método
+          // (dicho una vez), antes de confirmar.
+          '${_mensualidadActual != null ? 'Mensualidad inicial: ${fmtMonto(_mensualidadActual)} CUP (${_metodo == 'efectivo' ? 'efectivo' : 'transferencia'})\n' : ''}'
+          '${_mensualidadActual != null && widget.moneda == 'CUP' ? 'Total a cobrar ahora: ${fmtMonto(_mensualidadActual! + _total)} CUP\n' : ''}'
           'El suplemento se cobra aparte, en efectivo.'
           '${_promoActiva ? '\n\nSe le asignará 1 mes de mensualidad gratis (promo activa).' : ''}',
       aceptar: 'Confirmar',
@@ -634,8 +647,13 @@ class _VentaSuplementoInscripcionScreenState
                 const SizedBox(width: AppEspacio.sm),
                 Expanded(
                   child: Text(
-                    'Se cobrará la mensualidad vigente '
-                    '${_metodo == 'efectivo' ? 'en efectivo' : 'por transferencia'} al inscribir.',
+                    // F2B-13: con su IMPORTE, no solo el método.
+                    _mensualidadActual == null
+                        ? 'Se cobrará la mensualidad vigente '
+                            '${_metodo == 'efectivo' ? 'en efectivo' : 'por transferencia'} al inscribir.'
+                        : 'Se cobrará la mensualidad vigente: '
+                            '${fmtMonto(_mensualidadActual)} CUP '
+                            '${_metodo == 'efectivo' ? 'en efectivo' : 'por transferencia'} al inscribir.',
                     style: AppTexto.cuerpo,
                   ),
                 ),

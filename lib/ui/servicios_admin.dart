@@ -57,6 +57,9 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
   ({double sinAgua, double conAgua, double agua, double comision})?
       _precios;
   ({int saldo, double cpp}) _agua = (saldo: 0, cpp: 0);
+  // F2B-08: sin cargar, el agua NO pinta un costo/saldo 0
+  // inventado: ausente = «—».
+  bool _aguaCargada = false;
 
   /// 1.31 (Mejoras · Inventario): últimos movimientos del
   /// agua común, para la mini-lista del bloque Agua.
@@ -225,6 +228,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
       _indiceEntrenador = indices;
       _precios = precios;
       _agua = agua;
+      _aguaCargada = true;
       _movsAgua = movsAgua;
       _botes = botes;
       _pomos = pomos;
@@ -384,7 +388,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         costoBote: costo,
       );
       _aviso('Bote abierto: sus dosis van al pomo principal '
-          '(se sincronizará)');
+          '');
       await _cargar();
     } catch (e) {
       _aviso(_limpio(e), error: true);
@@ -439,7 +443,7 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         pomoDestinoId: (pomo['id'] as num).toInt(),
         dosis: dosis,
       );
-      _aviso('Pomo rellenado (se sincronizará)');
+      _aviso('Pomo rellenado');
       await _cargar();
       return true;
     } catch (e) {
@@ -517,7 +521,9 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
         : _errorCarga
             ? EstadoError(
                 titulo: 'No se pudo cargar el inventario',
-                detalle: 'Revisa la conexión o vuelve a intentarlo.',
+                detalle: // F2B-23: la carga es de espejos LOCALES — su causa
+                      // real no es la conexión.
+                      'No se pudo leer la copia local de este teléfono: vuelve a intentarlo.',
                 onReintentar: _cargar,
               )
             : ListView(
@@ -637,7 +643,8 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text('${_agua.saldo}', style: AppTexto.metrica),
+                  Text(_aguaCargada ? '${_agua.saldo}' : '—',
+                      style: AppTexto.metrica),
                   const SizedBox(width: AppEspacio.xs),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
@@ -646,11 +653,19 @@ class _ServiciosAdminScreenState extends State<ServiciosAdminScreen> {
                   ),
                 ],
               ),
+              // F2B-08: «Precios y comisión» legible de un
+              // vistazo — una línea por importe, CUP siempre.
               Text(
-                'Costo promedio: ${fmtMonto(_agua.cpp)} CUP/pomo'
-                '${_precios != null ? ' · Precio de venta: ${fmtMonto(_precios!.agua)} CUP' : ''}',
+                _aguaCargada
+                    ? 'Costo promedio: ${fmtMonto(_agua.cpp)} CUP por pomo'
+                    : 'Costo promedio: —',
                 style: AppTexto.cuerpo,
               ),
+              if (_precios != null)
+                Text(
+                  'Precio de venta: ${fmtMonto(_precios!.agua)} CUP',
+                  style: AppTexto.cuerpo,
+                ),
               const SizedBox(height: AppEspacio.sm),
               Row(
                 children: [

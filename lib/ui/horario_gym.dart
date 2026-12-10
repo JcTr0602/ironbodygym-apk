@@ -569,12 +569,11 @@ class _HorarioGymState extends State<HorarioGym> {
     // el payload vacío borraba el horario del gym en el
     // servidor y sobrescribía la caché con [].
     if (_dias.length != 7) {
+      // F2B-15: el error se dice UNA vez (la tarjeta inline),
+      // no tarjeta + snack con el mismo texto.
       setState(() => _errorGuardado =
           'El horario no está cargado completo (7 días); '
           'no se guardó nada. Reintenta la carga.');
-      mostrarSnack(context,
-          'Horario incompleto: no se guardó nada.',
-          significado: SignificadoChip.error);
       return;
     }
     // F3-12: validar en local antes de molestar al servidor.
@@ -587,8 +586,7 @@ class _HorarioGymState extends State<HorarioGym> {
         _errorGuardado = problema.mensaje;
         _diaConError = problema.diaSemana;
       });
-      mostrarSnack(context, problema.mensaje,
-          significado: SignificadoChip.error);
+      // F2B-15: sin snack duplicado — la tarjeta inline manda.
       _irAlDiaConError();
       return;
     }
@@ -1156,9 +1154,18 @@ class _HorarioGymState extends State<HorarioGym> {
                       setState(() {
                         dia.apertura2 = null;
                         dia.cierre2 = null;
+                        // F2B-15: si el error era del Turno 2,
+                        // se retira al quitar su causa.
+                        if (_diaConError == dia.diaSemana) {
+                          _errorGuardado = null;
+                          _diaConError = null;
+                        }
                       });
-                      mostrarSnack(context, 'Turno 2 eliminado',
-                          duracion: const Duration(seconds: 1));
+                      // F2B-15: nada de «eliminado» antes de
+                      // guardar — es un cambio pendiente.
+                      mostrarSnack(context,
+                          'Turno 2 quitado de ${dia.nombre}: '
+                          'pulsa «Guardar horario» para aplicarlo.');
                     },
                   ),
                 ),

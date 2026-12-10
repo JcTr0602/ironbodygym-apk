@@ -180,7 +180,9 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
               ? EstadoError(
                   titulo: 'No se pudo cargar el ranking',
                   detalle:
-                      'Revisa la conexión o vuelve a intentarlo.',
+                      // F2B-23: la carga es de espejos LOCALES — su causa
+                      // real no es la conexión.
+                      'No se pudo leer la copia local de este teléfono: vuelve a intentarlo.',
                   onReintentar: _cargar,
                 )
               : Column(
@@ -231,7 +233,11 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
                               : 'Cuando un cliente compre dosis, '
                                   'combos o agua, aparecerá aquí.',
                         )
-                      : ListView.builder(
+                      : RefrescoIron(
+                          // F2B-10: mismo gesto de refresco
+                          // que Categorías.
+                          onRefresh: _cargar,
+                          child: ListView.builder(
                           padding: const EdgeInsets.all(AppEspacio.md),
                           itemCount: _filas.length,
                           itemBuilder: (c, i) {
@@ -300,24 +306,18 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
                                       subtitle: Text(detalle.isEmpty
                                           ? '—'
                                           : detalle),
-                                      trailing: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                            maxWidth: 130),
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                              '${fmtMonto(f['monto'] as double)} CUP',
-                                              // 1.36 H-B3 (136-739):
-                                              // monto acotado y con
-                                              // cifras tabulares.
-                                              style: AppTexto
-                                                  .conTabulares(AppTexto
-                                                      .subtitulo
-                                                      .copyWith(
-                                                          fontWeight: FontWeight
-                                                              .bold))),
-                                        ),
-                                      ),
+                                      // F2B-10: el dinero NO se
+                                      // encoge (fuera scaleDown):
+                                      // a su tamaño, en dos líneas
+                                      // si hace falta.
+                                      trailing: Text(
+                                          '${fmtMonto(f['monto'] as double)} CUP',
+                                          maxLines: 2,
+                                          textAlign: TextAlign.right,
+                                          style: AppTexto.conTabulares(
+                                              AppTexto.subtitulo.copyWith(
+                                                  fontWeight:
+                                                      FontWeight.bold))),
                                     ),
                                     // 1.36 H-B3 (136-739): la barra
                                     // proporcional se ANIMA hasta
@@ -351,6 +351,7 @@ class _RankingServiciosScreenState extends State<RankingServiciosScreen> {
                               ),
                             );
                           },
+                          ),
                         ),
                 ),
               ],

@@ -696,7 +696,9 @@ class _ServiciosEstadisticasScreenState
               ? EstadoError(
                   titulo: 'No se pudieron cargar las estadísticas',
                   detalle:
-                      'Revisa la conexión o vuelve a intentarlo.',
+                      // F2B-23: la carga es de espejos LOCALES — su causa
+                      // real no es la conexión.
+                      'No se pudo leer la copia local de este teléfono: vuelve a intentarlo.',
                   onReintentar: () => _cargar(),
                 )
               : ListView(
@@ -873,7 +875,7 @@ class _ServiciosEstadisticasScreenState
                         child: OutlinedButton.icon(
                           onPressed: _exportarCsv,
                           icon: const Icon(Icons.download_rounded, size: 20),
-                          label: const Text('Exportar CSV'),
+                          label: const Text('Exportar CSV (rendimiento e inversión)'),
                         ),
                       ),
                     ],
@@ -1325,12 +1327,10 @@ class _ServiciosEstadisticasScreenState
               // UI136-06/08: el valor del KPI con cifras
               // tabulares (tnum) y FittedBox, para que no se
               // corte con la escala de letra a 1,45×.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(valor,
-                    style: AppTexto.conTabulares(AppTexto.titulo)),
-              ),
+              // F2B-09: el valor del KPI a su tamaño real
+              // (sin scaleDown: el dinero no se encoge).
+              Text(valor,
+                  style: AppTexto.conTabulares(AppTexto.titulo)),
               const SizedBox(height: 4),
               if (delta == null)
                 Text(
@@ -1338,8 +1338,11 @@ class _ServiciosEstadisticasScreenState
                     style: AppTexto.metadato)
               else
                 Text(
-                  '${delta >= 0 ? '▲' : '▼'} '
-                  '${delta.abs().toStringAsFixed(0)} % $etiquetaAnt',
+                  // F2B-09: delta 0 no se pinta como subida.
+                  delta == 0
+                      ? 'Sin cambio $etiquetaAnt'
+                      : '${delta > 0 ? '▲' : '▼'} '
+                          '${delta.abs().toStringAsFixed(0)} % $etiquetaAnt',
                   style: AppTexto.metadato.copyWith(
                     color: delta >= 0
                         ? AppColores.exito
@@ -1451,7 +1454,7 @@ class _ServiciosEstadisticasScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('1A · Rendimiento (físico)',
+          Text('Rendimiento (físico)',
               style: AppTexto.titulo),
           if (porBote.isEmpty)
             // 1.28 (M3-C6): el vacío con salida — abrir el
@@ -1547,7 +1550,7 @@ class _ServiciosEstadisticasScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('1B · Inversión y margen',
+          Text('Inversión y margen',
               style: AppTexto.titulo),
           const Divider(height: 20),
           // Argón Estadísticas #1: en «Este mes» la inversión

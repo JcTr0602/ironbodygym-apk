@@ -10,7 +10,7 @@ import '../errores_sync.dart';
 import '../cliente_protegido.dart';
 import '../fotos.dart';
 import '../localdb.dart';
-import '../negocio.dart' show fmtMonto;
+import '../negocio.dart' show fmtMonto, fmtFecha;
 import '../permisos_entrenador.dart';
 import '../sync.dart';
 import '../tiempo.dart';
@@ -202,8 +202,12 @@ BandejaReservas construirBandeja(
       // el espejo, genérico sin id — ningún id crudo a
       // pantalla (patrón de servicios_admin: «Suplemento
       // sin nombre» / «Persona sin nombre»).
+      // F2B-06: nombre vacío ('') también cae al fallback —
+      // la clave existe con '' y el título salía en blanco.
       clienteNombre:
-          nombreCliente[_entero(r['cliente_id'])] ?? 'Cliente sin nombre',
+          (nombreCliente[_entero(r['cliente_id'])] ?? '').trim().isEmpty
+              ? 'Cliente sin nombre'
+              : nombreCliente[_entero(r['cliente_id'])]!,
       suplementoId: sid,
       // VIT-IMPL-7: el nombre es el del espejo si el
       // producto vive; si fue eliminado, la FOTO que la
@@ -557,7 +561,7 @@ String textoVenceEn(String? expiraEnIso, DateTime ahora) {
   final vence = DateTime.tryParse(expiraEnIso);
   if (vence == null) return '';
   final dif = vence.difference(ahora);
-  if (dif.isNegative) return 'Vencida — se libera sola';
+  if (dif.isNegative) return 'Vencida — se libera solo';
   if (dif.inHours >= 24) {
     final d = dif.inDays;
     final h = dif.inHours - d * 24;
@@ -826,7 +830,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
             significado: SignificadoChip.alerta);
       } else if (r.parcial) {
         mostrarSnack(context,
-            'Bajada parcial: ${r.fallidas} filas no bajaron; mostrando lo que hay',
+            'Actualización incompleta: ${r.fallidas} datos no llegaron; mostrando lo que hay',
             significado: SignificadoChip.alerta);
       } else if (r.bajados == 0) {
         mostrarSnack(context, 'Reservas al día, sin cambios',
@@ -1020,7 +1024,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
       if (ok && mounted) {
         await _encolar('confirmar_reserva', {'reserva_id': r.id},
             'Confirmación de la reserva de ${r.clienteNombre} '
-            '(${r.cantidad} × ${r.suplementoNombre}) encolada',
+            '(${r.cantidad} × ${r.suplementoNombre}) guardada',
             accionYaMarcada: true);
       }
     } finally {
@@ -1083,7 +1087,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
       if (ok && mounted) {
         await _encolar('cancelar_reserva', {'reserva_id': r.id},
             'Cancelación de la reserva de ${r.clienteNombre} '
-            '(${r.cantidad} × ${r.suplementoNombre}) encolada',
+            '(${r.cantidad} × ${r.suplementoNombre}) guardada',
             accionYaMarcada: true);
       }
     } finally {
@@ -1131,7 +1135,13 @@ class _ReservasScreenState extends State<ReservasScreen> {
     // P-GES-56: SIN método preseleccionado — el cobro de una
     // reserva se paga al recoger y el método lo elige quien
     // cobra, en el acto; el botón final nombra método y total.
-    String? metodo;
+    // F2B-06: con UN solo método aceptado no hay elección que
+    // pedir: queda elegido y se dice en texto, sin un selector
+    // de un segmento ocupando la fila.
+    String? metodo =
+        (metodos.efectivo ^ metodos.transferencia)
+            ? (metodos.efectivo ? 'efectivo' : 'transferencia')
+            : null;
     final dif = r.diferenciaTotal;
     final avisoMoneda = avisoMonedaReserva(r);
     final ok = await showDialog<bool>(
@@ -1169,6 +1179,12 @@ class _ReservasScreenState extends State<ReservasScreen> {
                       color: AppColores.alertaTexto(ctx)),
                 ),
               const SizedBox(height: 12),
+              if (metodos.efectivo ^ metodos.transferencia)
+                Text(
+                    'Método: ${metodo == 'efectivo' ? 'Efectivo' : 'Transferencia'} '
+                    '(el único aceptado)',
+                    style: AppTexto.cuerpo)
+              else
               SegmentedButton<String>(
                 segments: [
                   if (metodos.efectivo)
@@ -1435,7 +1451,7 @@ class _ReservasScreenState extends State<ReservasScreen> {
                           child: Text(
                             // P-GES-56: frescura con desenlace
                             // y DÍA, no solo la hora.
-                            '${_bajadaTipo == 'parcial' ? 'Bajada parcial' : 'Actualizado'} '
+                            '${_bajadaTipo == 'parcial' ? 'Actualización incompleta' : 'Actualizado'} '
                             'el ${fmtFechaDeInstanteServidor(_ultimaSync!.toIso8601String())} a las '
                             '${_ultimaSync!.hour.toString().padLeft(2, '0')}:'
                             '${_ultimaSync!.minute.toString().padLeft(2, '0')}',
@@ -1946,15 +1962,36 @@ class TarjetaReserva extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTexto.cuerpo),
+                      // F2B-06: el total manda (peso de cifra);
+                      // el «c/u» solo cuando aporta (cantidad > 1);
+                      // y la fecha de creación (FIFO) se pinta.
                       Text(
-                          'Total: ${fmtMonto(r.totalFoto)} ${r.moneda} '
-                          '(${fmtMonto(r.precioUnitario)} ${r.moneda} c/u al reservar)',
-                          style: AppTexto.secundario),
+                          'Total: ${fmtMonto(r.totalFoto)} ${r.moneda}',
+                          style: AppTexto.subtitulo.copyWith(
+                              fontWeight: FontWeight.bold,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ])),
+                      if (r.cantidad > 1)
+                        Text(
+                            '${fmtMonto(r.precioUnitario)} ${r.moneda} c/u al reservar',
+                            style: AppTexto.secundario),
+                      if (r.creadaTs.isNotEmpty)
+                        Text('Pedida el ${fmtFecha(r.creadaTs)}',
+                            style: AppTexto.secundario),
                     ],
                   ),
                 ),
               ],
             ),
+            if (r.diferenciaTotal != null && r.diferenciaTotal != 0)
+              Text(
+                  'El precio cambió desde la reserva: hoy '
+                  '${fmtMonto(r.precioVigente)} ${r.moneda} '
+                  '(${r.diferenciaTotal! > 0 ? '+' : ''}${fmtMonto(r.diferenciaTotal)} ${r.moneda}). '
+                  'Se cobra el de la reserva.',
+                  style: AppTexto.secundario.copyWith(
+                      color: AppColores.alertaTexto(context))),
             if (avisoMonedaReserva(r) != null)
               Text(avisoMonedaReserva(r)!,
                   // 1.36 H-B3 (136-748): aviso informativo con
@@ -2069,7 +2106,7 @@ class TarjetaReserva extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.only(top: AppEspacio.sm),
                 child: ChipEstado.semantico(
-                  texto: 'Acción encolada — sincronizando',
+                  texto: 'Acción guardada — sincronizando',
                   significado: SignificadoChip.info,
                   icono: Icons.hourglass_top_rounded,
                 ),
