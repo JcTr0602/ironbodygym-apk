@@ -8942,6 +8942,31 @@ class SyncEngine {
         _refrescoSinEscrituraPendientes.remove(cid);
         try {
           await _db.quitarRefrescoSinEscrituraPendiente(cid);
+          await _db.setMeta('refresco_intentos_$cid', '');
+        } catch (_) {}
+      } else {
+        // 1.48 (F1C-21): caducidad LARGA de la anotación, sin
+        // tocar la regla H-03 de no retirar ante la primera
+        // señal — un cliente imposible (la RPC devuelve null
+        // para siempre) quemaba un POST de hasta 20 s en CADA
+        // ciclo, para siempre. Tras 30 drenados sin consumar,
+        // la anotación se retira con rastro; el remedio manual
+        // (re-descarga) sigue existiendo.
+        try {
+          final intentos = (int.tryParse(
+                      await _db.getMeta('refresco_intentos_$cid') ??
+                          '') ??
+                  0) +
+              1;
+          if (intentos >= 30) {
+            _refrescoSinEscrituraPendientes.remove(cid);
+            await _db.quitarRefrescoSinEscrituraPendiente(cid);
+            await _db.setMeta('refresco_intentos_$cid', '');
+            AppLog.aviso('sync', 'refresco_sin_escritura_caducado',
+                d: 'cliente=$cid intentos=$intentos');
+          } else {
+            await _db.setMeta('refresco_intentos_$cid', '$intentos');
+          }
         } catch (_) {}
       }
     }
