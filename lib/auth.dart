@@ -91,7 +91,9 @@ Future<bool> sesionPersistidaCaducadaParaFondo() async {
     final mapa = jsonDecode(jsonStr);
     if (mapa is! Map) return false;
     final exp = mapa['expires_at'];
-    if (exp is! num) return false;
+    // F1D-25: expires_at ilegible = fail-closed (tratar como
+    // caducada a efectos de inicializar el isolate de fondo).
+    if (exp is! num) return true;
     // 1.35 (campo 1.34 nº 7, H3): la caducidad se juzga
     // contra la hora EFECTIVA — la mayor entre el reloj
     // del teléfono y la hora del servidor estimada desde
@@ -107,7 +109,11 @@ Future<bool> sesionPersistidaCaducadaParaFondo() async {
     return sesionExpiradaSegun(exp.toInt(), ahoraEpoch,
         margenSeg: 120);
   } catch (_) {
-    return false;
+    // F1D-25: error de lectura con sesion posiblemente presente:
+    // fail-closed (el fondo no inicializa sobre lo ilegible).
+    // Sin sesion, el getString habria devuelto null arriba y
+    // esta funcion ya habria devuelto false.
+    return true;
   }
 }
 
