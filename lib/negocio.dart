@@ -556,7 +556,7 @@ Future<int> conteoInsigniaVencimientosDatos() async {
 /// teléfono de un entrenador viene vacío por diseño y sus
 /// listados no cambian.
 Future<Set<int>> _congeladosEnCurso() =>
-    CongelacionesService.instance.idsCongeladosEnCurso(ahoraHabana());
+    CongelacionesService.instance.idsCongeladosEnCurso(ahoraHabana()).datos;
 
 bool _enPausa(Map<String, dynamic> c, Set<int> congelados) =>
     congelados.contains((c['id'] as num?)?.toInt());
@@ -4422,7 +4422,7 @@ Future<List<Map<String, dynamic>>> avisosWhatsappHoy() async {
   // solo-dueño: en el teléfono de un entrenador viene vacío
   // por diseño y sus secciones no cambian.
   final congeladosHoy = await CongelacionesService.instance
-      .idsCongeladosEnCurso(ahoraHabana());
+      .idsCongeladosEnCurso(ahoraHabana()).datos;
 
   // 1.36 H-C3 (136-1050, GF-087): nombre visible de la casa.
   String nombreDe(Map<String, dynamic> c) => nombreVisibleCliente(c);

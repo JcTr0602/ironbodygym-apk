@@ -357,7 +357,7 @@ void main() {
     expect(espejo.ok, isTrue);
     expect(espejo.datos, hasLength(1));
     expect(espejo.datos.single.etiquetaEstado(hoy), 'En curso');
-    expect(await svc.idsCongeladosEnCurso(hoy), contains(1201));
+    expect(await svc.idsCongeladosEnCurso(hoy).then((r) => r.datos), contains(1201));
 
     // Paso 4 · la pausa es VISIBLE donde importa: la
     // clienta vence hoy pero NO entra en la tanda de
@@ -396,7 +396,7 @@ void main() {
     expect(espejo2.datos.single.etiquetaEstado(hoy),
         'Terminada · días aplicados');
     expect(espejo2.datos.single.diasMaterializados, 2);
-    expect(await svc.idsCongeladosEnCurso(hoy),
+    expect(await svc.idsCongeladosEnCurso(hoy).then((r) => r.datos),
         isNot(contains(1201)),
         reason: 'cerrada la pausa, ya no está en curso');
     final cliente = (await LocalDb.instance

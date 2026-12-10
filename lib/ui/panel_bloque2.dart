@@ -445,7 +445,7 @@ class _VencimientosProximosScreenState
     // mueve al terminar. Solo excluye en el teléfono del
     // dueño (su espejo trae las filas; el del entrenador no).
     final congelados = await CongelacionesService.instance
-        .idsCongeladosEnCurso(ahoraHabana());
+        .idsCongeladosEnCurso(ahoraHabana()).datos;
     final vencidos = <Map<String, dynamic>>[];
     final proximos = <Map<String, dynamic>>[];
     for (final c in todos) {
