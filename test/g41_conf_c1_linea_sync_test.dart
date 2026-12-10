@@ -20,7 +20,7 @@ void main() {
     test('sin sincronización previa, como siempre', () {
       expect(
           textoLineaUltimaSync(
-              horaCorta: null, pendientes: 0, fallidos: 0),
+              horaCorta: '09:00', pendientes: 0, fallidos: 0),
           'Aún no se ha sincronizado en este teléfono');
     });
 
@@ -31,7 +31,7 @@ void main() {
               pendientes: 2,
               fallidos: 1,
               esperandoConfirmacion: 2),
-          'Última sincronización: 30/11 16:34 · 1 por revisar');
+          'Última sincronización: 30/11 16:34 · 1 requiere revisión');
     });
 
     test('solo por subir: el texto de siempre', () {

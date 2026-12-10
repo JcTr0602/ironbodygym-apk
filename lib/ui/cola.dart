@@ -558,17 +558,21 @@ bool comprobanteVisibleParaActor(Map<String, dynamic> fila,
 /// dicen aparte en [esperandoConfirmacion], como ya hace
 /// el héroe de la misma pantalla.
 String textoLineaUltimaSync({
-  required String? horaCorta,
+  required String horaCorta,
   required int pendientes,
   required int fallidos,
   int esperandoConfirmacion = 0,
 }) {
-  if (horaCorta == null) {
-    return 'Aún no se ha sincronizado en este teléfono';
-  }
+  // F2F-16 (108-01): la rama «nunca sincronizado» era
+  // INALCANZABLE (el llamante protegía ultimaSyncOk != null
+  // y _hora nunca devuelve null): sale de aquí — ese estado
+  // lo dice el HÉROE una sola vez, sin duplicar.
   final base = 'Última sincronización: $horaCorta';
   if (fallidos > 0) {
-    return '$base · $fallidos por revisar';
+    // F2F-16 (108-03): un solo nombre del estado de
+    // revisión en toda la pantalla: «requiere revisión».
+    return '$base · $fallidos '
+        '${fallidos == 1 ? 'requiere' : 'requieren'} revisión';
   }
   final partes = <String>[
     if (pendientes > 0) '$pendientes por subir',
@@ -653,7 +657,10 @@ String fraseErrorFoto(String? ultimoError) {
       e.contains('ClientException') ||
       e.contains('tiempo de espera') ||
       e.contains('conexión') ||
-      e.contains('red')) {
+      // F2F-16 (108-11): «red» como PALABRA — como
+      // subcadena clasificaba de red errores de
+      // cREDenciales o REDirect.
+      RegExp(r'\bred\b').hasMatch(e)) {
     return 'La conexión falló al subirla';
   }
   return 'No pudo subirse';
@@ -920,7 +927,9 @@ Future<List<String>> detallesDeOp(Map<String, dynamic> op) async {
     }
     int nDe(String clave) => (payload[clave] as List?)?.length ?? 0;
     final partes = <String>[
-      if (nDe('pago_ids') > 0) '${nDe('pago_ids')} mensualidades',
+      if (nDe('pago_ids') > 0)
+        '${nDe('pago_ids')} '
+            '${nDe('pago_ids') == 1 ? 'mensualidad' : 'mensualidades'}',
       if (nDe('pago_diario_ids') > 0) '${nDe('pago_diario_ids')} pagos diarios',
       if (nDe('suplemento_ids') > 0)
         '${nDe('suplemento_ids')} ventas de suplementos',
@@ -1035,6 +1044,10 @@ Future<String?> contextoDineroDeOp(Map<String, dynamic> op) async {
   for (final linea in d) {
     if (linea.startsWith('Cliente: ')) {
       persona ??= linea.substring('Cliente: '.length);
+    } else if (linea.startsWith('Comprador: ')) {
+      // F2F-16 (108-09): la venta con comprador (sin
+      // cliente) también trae su persona al contexto.
+      persona ??= linea.substring('Comprador: '.length);
     } else if (linea.startsWith('Entrenador: ')) {
       persona ??= linea.substring('Entrenador: '.length);
     } else if (linea.startsWith('Monto: ')) {
@@ -1156,9 +1169,11 @@ String textoEdadOpCola({
     }
   }
   if (haceCreada == 'Sin accesos registrados') {
-    return creadaTs
-        .substring(0, creadaTs.length > 16 ? 16 : creadaTs.length)
-        .replaceAll('T', ' ');
+    // F2F-16 (108-12): el fallback ya no pinta el ISO en
+    // UTC: si el sello se puede leer, sale su hora de La
+    // Habana; si no, se dice sin hora.
+    final d = DateTime.tryParse(creadaTs);
+    return d == null ? 'sin hora legible' : horaCortaHabana(d);
   }
   return haceCreada;
 }
@@ -1360,7 +1375,9 @@ class _ColaScreenState extends State<ColaScreen> {
     return [
       tituloHeroe,
       if (totalPendiente > 0) '$totalPendiente por subir',
-      if (bloqueadasDentro > 0) '$bloqueadasDentro necesitan revisión',
+      if (bloqueadasDentro > 0)
+        '$bloqueadasDentro '
+            '${bloqueadasDentro == 1 ? 'requiere' : 'requieren'} revisión',
     ].join(' · ');
   }
 
@@ -2458,7 +2475,7 @@ class _ColaScreenState extends State<ColaScreen> {
             // total y esta tarjeta no los mencionaba: con
             // 0 operaciones y 1 comprobante, el héroe
             // anunciaba 1 y aquí no se decía de qué.
-            if (_compPendientes > 0) ...[
+            if (_esDueno && _compPendientes > 0) ...[
               const SizedBox(height: 4),
               Text(
                 '🧾 Además, $_compPendientes '
@@ -4504,7 +4521,14 @@ class _ColaScreenState extends State<ColaScreen> {
     // v1.2.9+46 (Gemini): 'enviada' = confirmación pendiente (ámbar).
     final enLimbo = _heroEnLimbo;
     final totalPendiente =
-        _totalPendientes + _fotosPendientes + _fotosSubiendo + _compPendientes;
+        _totalPendientes +
+            _fotosPendientes +
+            _fotosSubiendo +
+            // F2F-16 (108-14): el conteo de comprobantes es
+            // GLOBAL (todos los actores) y un entrenador no
+            // puede ver los de otros: solo entra en SU héroe
+            // si es el dueño.
+            (_esDueno ? _compPendientes : 0);
     final errorReciente = _det.error;
     // 1.39 (GD-03): ¿el héroe ya enseña el error de
     // corrida como su subtítulo? Solo en su tercera rama
@@ -4966,7 +4990,7 @@ class _ColaScreenState extends State<ColaScreen> {
                   if (hayRevisionSinReintento) ...[
                     const SizedBox(height: 8),
                     const Text(
-                      'Las que necesitan revisión no se '
+                      'Las que requieren revisión no se '
                       'reintentarán solas.',
                       style: AppTexto.secundario,
                     ),
@@ -5349,7 +5373,7 @@ class _ColaScreenState extends State<ColaScreen> {
                                             const SizedBox(width: 8),
                                             Expanded(
                                               child: Text(
-                                                '${_bloqueadas.length} necesitan revisión',
+                                                '${_bloqueadas.length} ${_bloqueadas.length == 1 ? 'requiere' : 'requieren'} revisión',
                                                 style: AppTexto.titulo.copyWith(
                                                     color: AppColores.error),
                                               ),
