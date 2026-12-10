@@ -2535,6 +2535,20 @@ String valorAGuardarInfoPublica(String clave, String valor) {
   return v;
 }
 
+/// P-GES-49 (1.48): el texto de contraste que enseña el
+/// diálogo de ajuste de una clave pendiente de publicar:
+/// para una clave de teléfono, EL TELÉFONO a contrastar
+/// (normalizado a 8 dígitos, con su forma wa.me); para el
+/// resto, el valor tal cual se publicará. Puro.
+String textoContrasteClaveInfoPublica(String clave, String valor) {
+  final v = valorAGuardarInfoPublica(clave, valor);
+  if (!esClaveTelefonoInfoPublica(clave)) return v;
+  final tel = normalizarTelefonoInfoPublica(v);
+  if (tel == null) return v;
+  return 'Teléfono a contrastar: $tel · se publica como '
+      'wa.me/53$tel';
+}
+
 // ---------------------------------------------------------------------------
 // Republicación durable de información pública (v1.7.0, panel)
 // ---------------------------------------------------------------------------

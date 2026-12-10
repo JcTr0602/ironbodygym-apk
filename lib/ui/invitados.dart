@@ -5321,13 +5321,22 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
     super.initState();
     for (final c in clavesInfoPublica) {
       _ctrls[c.clave] = TextEditingController();
+      // P-GES-49: listener por controlador — _hayCambiosInfo
+      // deja de depender de que algo fuerce un rebuild: cada
+      // tecla reevalúa el estado (y el PopScope de salida).
+      _ctrls[c.clave]!.addListener(_alEditarInfo);
     }
     _cargar();
+  }
+
+  void _alEditarInfo() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     for (final c in _ctrls.values) {
+      c.removeListener(_alEditarInfo);
       c.dispose();
     }
     super.dispose();
@@ -5436,7 +5445,11 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
       if (quedan.isEmpty) {
         mostrarSnack(context, 'Información pública actualizada: la app de '
                 'clientes la verá en su próxima sincronización', significado: SignificadoChip.exito);
-        await _cargar();
+        // P-GES-49: el éxito actualiza el estado SIN recargar
+        // la pantalla entera (los _originales ya se fusionaron
+        // arriba): lo tecleado se queda como está y la marca
+        // de «sin guardar» se apaga sola.
+        setState(() {});
       } else {
         mostrarSnack(context,
             'Se guardó una parte y ${quedan.length} '
@@ -5453,6 +5466,89 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  /// P-GES-49: la etiqueta legible de una clave de info
+  /// pública (la del catálogo; la clave cruda si no está).
+  String _etiquetaClaveInfo(String clave) {
+    for (final c in clavesInfoPublica) {
+      if (c.clave == clave) return c.etiqueta;
+    }
+    return clave;
+  }
+
+  /// P-GES-49: reintento del banner de pendientes — republica
+  /// lo durable y refresca SOLO el banner (sin recargar la
+  /// pantalla): lo que siga pendiente se queda nombrado.
+  Future<void> _reintentarPendientesInfo() async {
+    setState(() => _guardando = true);
+    try {
+      await _svc.republicarInfoPublicaPendiente();
+      final quedan =
+          await LocalDb.instance.infoPublicaPendientes();
+      if (!mounted) return;
+      setState(() => _pendientesInfo = quedan);
+      mostrarSnack(context,
+          quedan.isEmpty
+              ? 'Información pública al día: todo quedó publicado.'
+              : 'Siguen ${quedan.length} '
+                  '${quedan.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
+                  'de publicar.',
+          significado: quedan.isEmpty
+              ? SignificadoChip.exito
+              : SignificadoChip.alerta);
+    } catch (e) {
+      AppLog.error('invitados', 'reintento_info_publica_fallo',
+          d: '$e');
+      if (mounted) {
+        mostrarSnack(context,
+            'No se pudo reintentar la publicación. Inténtalo de nuevo.',
+            significado: SignificadoChip.error);
+      }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  /// P-GES-49: el diálogo de ajuste de UNA clave pendiente:
+  /// nombra la clave, el valor que se publicará y —si es de
+  /// teléfono— el teléfono a contrastar.
+  Future<void> _dialogoAjusteClaveInfo(
+      String clave, String valor) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => DialogoApp(
+        titulo: _etiquetaClaveInfo(clave),
+        iconoTitulo: Icons.publish_rounded,
+        contenido: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Clave pendiente de publicar: $clave',
+                style: AppTexto.secundario),
+            const SizedBox(height: AppEspacio.sm),
+            Text('Valor a publicar: $valor',
+                style: AppTexto.cuerpo),
+            const SizedBox(height: AppEspacio.sm),
+            Text(textoContrasteClaveInfoPublica(clave, valor),
+                style: AppTexto.cuerpo),
+          ],
+        ),
+        acciones: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cerrar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _reintentarPendientesInfo();
+            },
+            child: const Text('Reintentar publicación'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 1.25 T89: ¿hay texto tecleado sin guardar? Mismo
@@ -5549,13 +5645,42 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
               color: AppColores.alerta.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppRadio.md),
             ),
-            child: Text(
-              '⏳ ${_pendientesInfo.length} '
-              '${_pendientesInfo.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
-              'de publicar: el resto sí se aplicó. Se reintentan '
-              'solas con la próxima sincronización.',
-              style: AppTexto.cuerpo.copyWith(
-                  fontWeight: FontWeight.w600),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '⏳ ${_pendientesInfo.length} '
+                  '${_pendientesInfo.length == 1 ? 'clave pendiente' : 'claves pendientes'} '
+                  'de publicar: el resto sí se aplicó. Se reintentan '
+                  'solas con la próxima sincronización.',
+                  style: AppTexto.cuerpo.copyWith(
+                      fontWeight: FontWeight.w600),
+                ),
+                // P-GES-49: el banner nombra CADA clave con su
+                // valor (tocar una abre su diálogo de ajuste,
+                // con el teléfono a contrastar si es de
+                // teléfono) y ofrece reintento propio.
+                for (final e in _pendientesInfo.entries)
+                  InkWell(
+                    onTap: () => _dialogoAjusteClaveInfo(e.key, e.value),
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.only(top: AppEspacio.xs),
+                      child: Text(
+                        '• ${_etiquetaClaveInfo(e.key)}: ${e.value}',
+                        style: AppTexto.secundario,
+                      ),
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed:
+                        _guardando ? null : _reintentarPendientesInfo,
+                    child: const Text('Reintentar ahora'),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -5570,6 +5695,10 @@ class _InfoPublicaScreenState extends State<InfoPublicaScreen> {
               controller: _ctrls[c.clave],
               etiqueta: c.etiqueta,
               hint: c.ayuda,
+              // P-GES-49: campos bloqueados durante el
+              // guardado — nada cambia bajo la foto que se
+              // está publicando.
+              soloLectura: _guardando,
             ),
           const SizedBox(height: AppEspacio.md),
         ],
