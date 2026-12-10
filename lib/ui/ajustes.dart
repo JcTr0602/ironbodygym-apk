@@ -37,8 +37,10 @@ import '../version_app.dart';
 import '../tiempo.dart';
 import 'actualizar_app_screen.dart';
 import 'app_bar.dart';
+import 'aviso_persistente.dart';
 import 'avisos.dart';
 import 'banda_actualizacion.dart';
+import 'cola.dart';
 import 'componentes.dart';
 import 'dialogo_pin.dart';
 import 'foto_elegir.dart';
@@ -258,6 +260,13 @@ class _AjustesScreenState extends State<AjustesScreen> {
   // contados al abrir: la opción de exportar lo dice
   // antes del toque, no recién en el diálogo.
   int _archivosSinSubir = 0;
+
+  // F3B-27: el resync de fotos con seguimiento — tras
+  // reencolar, el estado vive en una tarjeta persistente
+  // de la sección Datos (no en un snack que se borra):
+  // cuántas fotos quedaron en cola y a dónde ir a
+  // seguirlas. Null = nada en seguimiento.
+  ({String tipo, int n})? _resyncEnSeguimiento;
 
   Future<void> _refrescarSinSubir() async {
     try {
@@ -1813,8 +1822,10 @@ class _AjustesScreenState extends State<AjustesScreen> {
       final n = await LocalDb.instance.reencolarFotos(tipo: tipo);
       if (!mounted) return;
       if (n > 0) {
-        _msgOk('$n ${n == 1 ? 'foto quedó' : 'fotos quedaron'} '
-            'en cola y la subida ya está en curso.');
+        // F3B-27: una subida en curso EXIGE seguimiento —
+        // no va en un snack que se borra solo: queda en
+        // la tarjeta persistente de la sección Datos.
+        setState(() => _resyncEnSeguimiento = (tipo: tipo, n: n));
       } else {
         _msg('No hay fotos de este tipo guardadas en este '
             'teléfono.');
@@ -2461,6 +2472,27 @@ class _AjustesScreenState extends State<AjustesScreen> {
                     },
                   ),
                 ]),
+                // F3B-27: el PIN dañado exige un siguiente
+                // paso — su aviso vive en tarjeta
+                // persistente junto a su sección, con
+                // estado y acción, no en un snack.
+                if (_pinDanado && _busquedaAjustes.isEmpty)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.md),
+                    child: TarjetaAvisoPersistente(
+                      icono: Icons.pin_rounded,
+                      titulo: 'Tu PIN rápido está dañado',
+                      texto: 'El guardado del PIN no se puede '
+                          'verificar: el bloqueo automático no '
+                          'se puede activar hasta repararlo. '
+                          'La reparación crea un PIN nuevo con '
+                          'la contraseña de tu cuenta.',
+                      textoAccion: 'Reparar el PIN',
+                      onAccion: _configurarPin,
+                      esError: true,
+                    ),
+                  ),
                 // ----- SEGURIDAD -----
                 _grupo('Seguridad', [
                   _opcion(
@@ -2543,6 +2575,69 @@ class _AjustesScreenState extends State<AjustesScreen> {
                   ),
                 ]),
 
+                // F3B-27: estados de Datos que exigen un
+                // siguiente paso — tarjetas persistentes
+                // junto a su sección, cada una con su
+                // estado y su acción; resuelto el paso, la
+                // tarjeta desaparece sola.
+                if (_busquedaAjustes.isEmpty &&
+                    _exencionBateria != null &&
+                    _exencionBateria != EstadoExencionBateria.activa)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.md),
+                    child: TarjetaAvisoPersistente(
+                      icono: Icons.battery_saver_rounded,
+                      titulo: _exencionBateria ==
+                              EstadoExencionBateria.inactiva
+                          ? 'La subida en segundo plano no tiene permiso'
+                          : 'No se pudo comprobar el permiso de batería',
+                      texto: 'Sin la exención de batería, el '
+                          'teléfono puede detener la subida '
+                          'cuando la app está cerrada y los '
+                          'cambios tardarían en llegar al '
+                          'servidor.',
+                      textoAccion: 'Pedir la exención',
+                      onAccion: _pedirExencionBateria,
+                    ),
+                  ),
+                if (_busquedaAjustes.isEmpty &&
+                    _auth.isOwner &&
+                    _archivosSinSubir > 0)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.md),
+                    child: TarjetaAvisoPersistente(
+                      icono: Icons.backup_rounded,
+                      titulo: 'El respaldo quedaría incompleto',
+                      texto: 'Hay $_archivosSinSubir '
+                          '${_archivosSinSubir == 1 ? 'archivo sin subir' : 'archivos sin subir'} '
+                          '(fotos o comprobantes de este '
+                          'teléfono) que el respaldo no incluye. '
+                          'Sincroniza primero y exporta después.',
+                      textoAccion: 'Ver la sincronización',
+                      onAccion: () => Navigator.of(context).push(
+                          RutaIron(builder: (_) => const ColaScreen())),
+                    ),
+                  ),
+                if (_busquedaAjustes.isEmpty &&
+                    _resyncEnSeguimiento != null)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(bottom: AppEspacio.md),
+                    child: TarjetaAvisoPersistente(
+                      icono: Icons.sync_rounded,
+                      titulo: '${_resyncEnSeguimiento!.n} '
+                          '${_resyncEnSeguimiento!.n == 1 ? 'foto de' : 'fotos de'} '
+                          '${_resyncEnSeguimiento!.tipo} en cola de subida',
+                      texto: 'La resincronización quedó en '
+                          'curso. Si alguna foto falla, se ve '
+                          'en la cola de sincronización.',
+                      textoAccion: 'Seguir la subida',
+                      onAccion: () => Navigator.of(context).push(
+                          RutaIron(builder: (_) => const ColaScreen())),
+                    ),
+                  ),
                 // ----- DATOS -----
                 _grupo('Datos', [
                   _switch(
