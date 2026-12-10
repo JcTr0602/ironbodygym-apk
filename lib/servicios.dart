@@ -431,7 +431,10 @@ List<Map<String, dynamic>> entradasHistorialServicios({
 /// en salidas, el motivo. Sin mayúsculas.
 bool coincideBusquedaHistorialServicio(
     Map<String, dynamic> e, String texto, String nombreVendedor) {
-  final q = texto.trim().toLowerCase();
+  // F1F-24: la búsqueda normaliza SIN TILDES en consulta y
+  // campos (el contrato de textoBusquedaServicios: «pena»
+  // encuentra «Peña»); antes solo bajaba a minúsculas.
+  final q = textoBusquedaServicios(texto.trim());
   if (q.isEmpty) return true;
   // 1.31 (Mejoras · nombres únicos): se busca por el nombre
   // nuevo («dosis», «dosis con agua», «agua») y TAMBIÉN por
@@ -452,7 +455,7 @@ bool coincideBusquedaHistorialServicio(
           '${e['registradoPor']}',
         ]
       : ['${e['motivo']}', tipoTxt, '${e['tipo']}'];
-  return campos.join(' ').toLowerCase().contains(q);
+  return textoBusquedaServicios(campos.join(' ')).contains(q);
 }
 
 /// Hora de una venta de servicio para su ficha (PURO): la columna
@@ -2327,18 +2330,25 @@ Future<({Map<String, dynamic> payload, String? retener})>
         'Comisión inválida: debe estar entre 0 y el precio de '
         'la venta (${precio.toStringAsFixed(0)} CUP)');
   }
+  // F1F-24: UN solo instante para retener/hora/fecha —
+  // antes eran tres llamadas y cruzando la medianoche el
+  // payload podía llevar fecha del día siguiente con hora
+  // 23:59 (la venta se imputaba a otro día de caja).
+  final ahora = ahoraHabana();
   // v1.13.0 (E3): la venta de dosis nace retenida 15 s exactos para
   // la ventana de Deshacer; el agua suelta sube de inmediato (sin
   // Deshacer especificado para ella).
   final retener = tipo == 'agua_suelta'
       ? null
-      : isoHabana(ahoraHabana().add(const Duration(seconds: 15)));
+      : isoHabana(ahora.add(const Duration(seconds: 15)));
   // v1.13.0 (Estadísticas C): la hora Habana de la venta viaja en el
   // payload para la agrupación por franja (las ventas viejas no la
   // traen y caen en «Sin hora registrada»).
-  final ahora = ahoraHabana();
   final horaTxt =
       '${ahora.hour.toString().padLeft(2, '0')}:${ahora.minute.toString().padLeft(2, '0')}';
+  final fechaTxt = '${ahora.year.toString().padLeft(4, '0')}-'
+      '${ahora.month.toString().padLeft(2, '0')}-'
+      '${ahora.day.toString().padLeft(2, '0')}';
   return (
     payload: {
       if (tipo != 'agua_suelta') 'pomo_id': pomoId,
@@ -2354,7 +2364,7 @@ Future<({Map<String, dynamic> payload, String? retener})>
       if (responsableEfectivoId != null)
         'responsable_efectivo_id': responsableEfectivoId,
       if (ventaGrupoId != null) 'venta_grupo_id': ventaGrupoId,
-      'fecha': hoyHabanaIso(),
+      'fecha': fechaTxt,
       'hora': horaTxt,
     },
     retener: retener,
@@ -2687,6 +2697,24 @@ Future<List<String>> revertirVentaServicio({
     }
     if (yaEspejado) {
       throw ServicioError('validacion', 'Esta venta ya fue revertida');
+    }
+    if (polvoPerdido) {
+      // F1F-24: el pomo/cantidad de la merma se contrastan
+      // contra la venta ORIGINAL del espejo dentro de la
+      // transacción (antes se fiaban de lo que trajera el
+      // llamador sin comprobar).
+      final originales = await LocalDb.instance
+          .mirrorPorIds('servicio_ventas', [ventaId], txn: txn);
+      if (originales.isEmpty) {
+        throw ServicioError(
+            'validacion', 'La venta original no está en el espejo');
+      }
+      final orig = originales.first;
+      if ((orig['pomo_id'] as num?)?.toInt() != pomoId ||
+          (orig['cantidad'] as num?)?.toInt() != cantidad) {
+        throw ServicioError('validacion',
+            'El pomo o la cantidad no coinciden con la venta original');
+      }
     }
     await LocalDb.instance.queueOp(
       opUuid: uuidReverso,

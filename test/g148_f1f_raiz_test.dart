@@ -162,4 +162,18 @@ void main() {
       expect(filas.first['cliente_id'], 42);
     });
   });
+
+  group('F1F-24 detalle de Servicios', () {
+    test('el buscador del historial encuentra sin tildes', () {
+      final e = {
+        'kind': 'venta',
+        'tipo': 'dosis_sin_agua',
+        'cliente': 'Peña',
+        'registradoPor': 'duany',
+      };
+      expect(coincideBusquedaHistorialServicio(e, 'pena', ''), isTrue);
+      expect(coincideBusquedaHistorialServicio(e, 'racion', ''), isTrue);
+      expect(coincideBusquedaHistorialServicio(e, 'xyz', ''), isFalse);
+    });
+  });
 }
