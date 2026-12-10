@@ -5463,15 +5463,24 @@ class _TextoSnackCuentaAtrasState
 /// detalle, el cuerpo no es tocable y no se inventa una
 /// ventana vacía.
 void _abrirDetalleAviso(
-  ScaffoldMessengerState messenger, {
+  BuildContext contexto, {
   required String texto,
   required IconData icono,
   required Color colorIcono,
 }) {
-  final ctx = messenger.context;
-  if (!ctx.mounted) return;
+  // INTEGRACIÓN 1.48 R2 (corrección mínima, defecto de la
+  // propia rama E-F3S reproducido en su worktree): la
+  // primera versión abría la ventana con el context del
+  // ScaffoldMessenger, que cuelga POR ENCIMA del Navigator
+  // de MaterialApp — showDialog lanzaba «context that
+  // does not include a Navigator» al tocar el cuerpo del
+  // aviso (f3s01 ✗ en la rama y en el integrado). La abre
+  // el context del PROPIO contenido de la barra (capturado
+  // con un Builder en _mostrarSnackEn), descendiente del
+  // Navigator; la ventana y su contenido no cambian.
+  if (!contexto.mounted) return;
   showDialog<void>(
-    context: ctx,
+    context: contexto,
     builder: (dctx) => DialogoApp(
       titulo: 'Detalle del aviso',
       iconoTitulo: icono,
@@ -5592,22 +5601,24 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
       persist: false,
       duration: ventana,
       content: conDetalle
-          ? InkWell(
-              key: const ValueKey('aviso-cuerpo-tocable'),
-              onTap: () {
-                messenger.hideCurrentSnackBar();
-                if (alAbrirDetalle != null) {
-                  alAbrirDetalle();
-                } else {
-                  _abrirDetalleAviso(
-                    messenger,
-                    texto: detalle!,
-                    icono: icono,
-                    colorIcono: color,
-                  );
-                }
-              },
-              child: cuerpo,
+          ? Builder(
+              builder: (ctxBarra) => InkWell(
+                key: const ValueKey('aviso-cuerpo-tocable'),
+                onTap: () {
+                  messenger.hideCurrentSnackBar();
+                  if (alAbrirDetalle != null) {
+                    alAbrirDetalle();
+                  } else {
+                    _abrirDetalleAviso(
+                      ctxBarra,
+                      texto: detalle!,
+                      icono: icono,
+                      colorIcono: color,
+                    );
+                  }
+                },
+                child: cuerpo,
+              ),
             )
           : cuerpo,
       action: conAccion
