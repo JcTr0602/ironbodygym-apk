@@ -3812,16 +3812,26 @@ class SyncEngine {
         enVuelo: barrido.enVuelo.toSet(),
       );
       if (aDegradar.isEmpty) return 0;
-      final marcas = List.filled(aDegradar.length, '?').join(',');
+      // 1.48 (F1C-04): la degradación se trocea a 400 uuids por
+      // UPDATE (el patrón de _diarioVolcarOps): un solo IN (...)
+      // con miles de variables revienta en SQLite antiguos y el
+      // catch general devolvía 0 sin degradar ninguna.
       // La degradación exige que la op SIGA en 'enviada' con
       // el corte vencido: entre la lectura y aquí el barrido
       // pudo resolverla (queda fuera por su nuevo estado).
-      return await db.update(
-        'ops_queue',
-        {'estado': 'pendiente', 'error': null},
-        where: '$filtroTiempo AND op_uuid IN ($marcas)',
-        whereArgs: [corteEpoch, ...aDegradar],
-      );
+      var degradadas = 0;
+      for (var i = 0; i < aDegradar.length; i += 400) {
+        final lote = aDegradar.sublist(
+            i, i + 400 > aDegradar.length ? aDegradar.length : i + 400);
+        final marcas = List.filled(lote.length, '?').join(',');
+        degradadas += await db.update(
+          'ops_queue',
+          {'estado': 'pendiente', 'error': null},
+          where: '$filtroTiempo AND op_uuid IN ($marcas)',
+          whereArgs: [corteEpoch, ...lote],
+        );
+      }
+      return degradadas;
     } catch (_) {
       return 0;
     }
