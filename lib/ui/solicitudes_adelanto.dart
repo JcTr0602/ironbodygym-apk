@@ -286,8 +286,9 @@ class _SolicitudesAdelantoScreenState
               child: Tarjeta(
                 child: Row(
                   children: [
-                    const Icon(Icons.pending_actions_rounded,
-                        color: AppColores.alerta),
+                    Icon(Icons.pending_actions_rounded,
+                        // P-GES-95: icono con el rol *Texto.
+                        color: AppColores.alertaTexto(context)),
                     const SizedBox(width: AppEspacio.sm),
                     Expanded(
                       // SL-5B G07-11: el total pedido se

@@ -888,8 +888,10 @@ class _BandejaPorDecidirState extends State<BandejaPorDecidir> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.cloud_off_rounded,
-                      size: 14, color: AppColores.alerta),
+                  Icon(Icons.cloud_off_rounded,
+                      size: 14,
+                      // P-GES-95: icono con el rol *Texto.
+                      color: AppColores.alertaTexto(context)),
                   const SizedBox(width: AppEspacio.xs),
                   Expanded(
                     child: Text(

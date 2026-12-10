@@ -397,19 +397,23 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     if (!mounted) return false;
     final r = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Se envió la felicitación?'),
-        content: Text(detalle ??
+      // P-GES-95 (GES-085 A-15/B-06): diálogo de la casa, sin
+      // AlertDialog crudo.
+      builder: (ctx) => DialogoApp(
+        titulo: '¿Se envió la felicitación?',
+        iconoTitulo: Icons.chat_rounded,
+        contenido: Text(detalle ??
             'WhatsApp se abrió con el mensaje listo '
                 'para $nombre. Solo se marca «Felicitado» si '
                 'confirmas que lo enviaste.'),
-        actions: [
+        acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('No lo envié')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sí, enviado')),
+          BotonPrimario(
+              texto: 'Sí, enviado',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
@@ -429,11 +433,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     if (!mounted) return null;
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('🎁 Regalo aplicado'),
-        content: Text('El mes de regalo ya quedó aplicado a '
+      // P-GES-95 (GES-085 A-15/B-06): DialogoApp con icono
+      // del sistema, sin emoji en el título ni en el botón.
+      builder: (ctx) => DialogoApp(
+        titulo: 'Regalo aplicado',
+        iconoTitulo: Icons.card_giftcard_rounded,
+        contenido: Text('El mes de regalo ya quedó aplicado a '
             '$nombre. ¿Cómo quieres enviarle la felicitación?'),
-        actions: [
+        acciones: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Ahora no')),
@@ -441,7 +448,7 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
               onPressed: () => Navigator.pop(ctx, 'texto'),
               child: const Text('Abrir WhatsApp')),
           BotonPrimario(
-            texto: 'Enviar con tarjeta 🎂',
+            texto: 'Enviar con tarjeta',
             onPressed: () => Navigator.pop(ctx, 'tarjeta'),
             expandido: false,
           ),
@@ -483,7 +490,14 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     // las dos fechas; el saludo pelado solo va cuando aún no
     // hay regalo (antes, felicitar tras regalar dejaba al
     // cliente sin enterarse del mes ni de su nuevo vencimiento).
-    final regalo = await regaloCumpleDelAnio(id);
+    // P-GES-86: el dato sale del criterio ÚNICO por
+    // ocurrencia (con la lectura legada por año de respaldo
+    // si la fila no trae nacimiento computable).
+    final ocurrenciaFelicitar = ocurrenciaCumpleVigente(c, ahoraHabana());
+    final regalo = ocurrenciaFelicitar != null
+        ? await regaloCumpleDeOcurrencia(
+            id, ocurrenciaIsoDe(ocurrenciaFelicitar))
+        : await regaloCumpleDelAnio(id);
     final mensaje = regalo != null
         ? mensajeCumpleConRegalo(
             nombre: nombre,
@@ -569,8 +583,11 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
     final hastaFmt = fmtFecha(nuevoHasta) ?? nuevoHasta;
     final confirmar = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('🎁 Regalar mensualidad'),
+      // P-GES-95 (GES-085 A-15/B-06): DialogoApp con icono
+      // del sistema en vez de emoji en el título.
+      builder: (ctx) => DialogoApp(
+        titulo: 'Regalar mensualidad',
+        iconoTitulo: Icons.card_giftcard_rounded,
         // 1.44 (regalo con resumen): la confirmación enseña
         // el resumen COMPLETO — quién, qué y el vencimiento
         // actual → nuevo. La versión anterior solo decía la
@@ -1197,13 +1214,18 @@ class _CumpleanosScreenState extends State<CumpleanosScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (esHoy)
-                  const Icon(Icons.cake_rounded,
-                      size: 16, color: AppColores.alerta),
+                  Icon(Icons.cake_rounded,
+                      size: 16,
+                      // P-GES-95 (GES-085 A-13): icono y texto
+                      // con el rol *Texto, no el color de relleno.
+                      color: AppColores.alertaTexto(context)),
                 if (esHoy) const SizedBox(width: 4),
                 Text(_etiqueta(c, mesEnCurso: mesEnCurso),
                     style: AppTexto.etiqueta.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: esHoy ? AppColores.alerta : null)),
+                        color: esHoy
+                            ? AppColores.alertaTexto(context)
+                            : null)),
               ],
             ),
             Text(
