@@ -1215,9 +1215,12 @@ class AppOpacidad {
   /// Fondo tintado estándar (chip, insignia, pastilla).
   static const tinte = 0.14;
   /// Tinte suave (fondos grandes, filas).
-  static const tinteSuave = 0.12;
+  /// 1.48 (F2S-03): la escalera se abre — suave/tinte/
+  /// fuerte eran 0,12/0,14/0,16, indistinguibles entre
+  /// sí; ahora 0,08/0,14/0,24, un paso real por peldaño.
+  static const tinteSuave = 0.08;
   /// Tinte fuerte (selección marcada).
-  static const tinteFuerte = 0.16;
+  static const tinteFuerte = 0.24;
   /// Borde sobre un tinte.
   static const bordeTinte = 0.35;
   /// Borde suave sobre un tinte.
@@ -1259,9 +1262,14 @@ class AppElevacion {
 
   /// Borde del nivel: en oscuro es la línea de luz que
   /// despega la superficie; en claro, el borde del tema.
+  /// 1.48 (F2S-03): el nivel 0 es «plano» de verdad —
+  /// devuelve SIN borde, como su [sombra] devuelve la
+  /// lista vacía (antes devolvía borde pese a su propia
+  /// documentación).
   static Border borde(BuildContext context, int nivel) {
+    if (nivel <= 0) return const Border();
     final oscuro = Theme.of(context).brightness == Brightness.dark;
-    if (oscuro && !AppColores.esAltoContraste(context) && nivel > 0) {
+    if (oscuro && !AppColores.esAltoContraste(context)) {
       return Border.all(color: AppColores.luzBarra);
     }
     return Border.all(color: AppColores.borde(context));
@@ -1456,9 +1464,38 @@ ColorScheme esquemaIron(
   final superficie = tactico
       ? (oscuro ? AppColores.grafitoTactico : Colors.white)
       : (oscuro ? AppColores.superficieOscuro : AppColores.superficieClaro);
-  final contenedorAlto = tactico
-      ? (oscuro ? AppColores.acero : AppColores.grisTecnico)
-      : (oscuro ? AppColores.superficieElevadaOscuro : AppColores.superficieHundidaClaro);
+  // 1.48 (F2S-03): la ESCALERA de contenedores del tema
+  // normal — hasta aquí los cuatro surfaceContainer*
+  // colapsaban a contenedorAlto y solo la rama de alto
+  // contraste graduaba. Cada peldaño es un paso real
+  // desde la superficie, como en la rama HC.
+  final (contLow, cont, contHigh, contHighest) = tactico
+      ? oscuro
+          ? (
+              const Color(0xFF182029),
+              AppColores.acero,
+              const Color(0xFF242F3D),
+              const Color(0xFF2A3646),
+            )
+          : (
+              const Color(0xFFFAFBFC),
+              AppColores.grisTecnico,
+              const Color(0xFFDFE4E8),
+              const Color(0xFFD3D9DE),
+            )
+      : oscuro
+          ? (
+              const Color(0xFF242424),
+              AppColores.superficieElevadaOscuro,
+              const Color(0xFF303030),
+              const Color(0xFF383838),
+            )
+          : (
+              const Color(0xFFFAFAFA),
+              AppColores.superficieHundidaClaro,
+              const Color(0xFFEAEAEA),
+              const Color(0xFFE2E2E2),
+            );
   return ColorScheme(
     brightness: b,
     primary: tactico
@@ -1479,13 +1516,13 @@ ColorScheme esquemaIron(
         : (oscuro ? const Color(0xFFFFE3C2) : AppColores.textoClaro),
     secondary: AppColores.carbon,
     onSecondary: Colors.white,
-    secondaryContainer: contenedorAlto,
+    secondaryContainer: cont,
     onSecondaryContainer:
         oscuro ? AppColores.textoOscuro : AppColores.textoClaro,
     tertiary:
         oscuro ? AppColores.azulAgua : AppColores.azulAguaClaro,
     onTertiary: oscuro ? AppColores.carbonProfundo : Colors.white,
-    tertiaryContainer: contenedorAlto,
+    tertiaryContainer: cont,
     onTertiaryContainer:
         oscuro ? AppColores.textoOscuro : AppColores.textoClaro,
     // 1.48 (F2S-02): en claro el fondo de error del
@@ -1502,10 +1539,10 @@ ColorScheme esquemaIron(
     surfaceBright:
         oscuro ? AppColores.superficieElevadaOscuro : Colors.white,
     surfaceContainerLowest: superficie,
-    surfaceContainerLow: contenedorAlto,
-    surfaceContainer: contenedorAlto,
-    surfaceContainerHigh: contenedorAlto,
-    surfaceContainerHighest: contenedorAlto,
+    surfaceContainerLow: contLow,
+    surfaceContainer: cont,
+    surfaceContainerHigh: contHigh,
+    surfaceContainerHighest: contHighest,
     onSurfaceVariant: oscuro
         ? AppColores.textoSecundarioOscuro
         : AppColores.textoSecundarioClaro,
@@ -1741,7 +1778,8 @@ class AppTema {
       sliderTheme: SliderThemeData(
         activeTrackColor: AppColores.naranja,
         thumbColor: AppColores.naranja,
-        overlayColor: AppColores.naranja.withValues(alpha: 0.12),
+        overlayColor:
+            AppColores.naranja.withValues(alpha: AppOpacidad.tinte),
         inactiveTrackColor: secundario.withValues(alpha: 0.35),
         // Yunque 2.34 (F-6): la burbuja del valor salía
         // cobalto (primary del esquema de producción).
@@ -1780,7 +1818,8 @@ class AppTema {
       // primary de producción, como los controles de DIS-04).
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: AppColores.naranja,
-        selectionColor: AppColores.naranja.withValues(alpha: 0.35),
+        selectionColor:
+            AppColores.naranja.withValues(alpha: AppOpacidad.bordeTinte),
         selectionHandleColor: AppColores.naranjaOscuro,
       ),
       datePickerTheme: DatePickerThemeData(
@@ -1836,7 +1875,8 @@ class AppTema {
           if (estados.contains(WidgetState.selected)) {
             return AppColores.naranja;
           }
-          return AppColores.naranja.withValues(alpha: 0.12);
+          return AppColores.naranja
+              .withValues(alpha: AppOpacidad.tinteSuave);
         }),
         dayPeriodTextColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
@@ -1852,9 +1892,11 @@ class AppTema {
         }),
         hourMinuteColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
-            return AppColores.naranja.withValues(alpha: 0.16);
+            return AppColores.naranja
+                .withValues(alpha: AppOpacidad.tinteFuerte);
           }
-          return AppColores.naranja.withValues(alpha: 0.06);
+          return AppColores.naranja
+              .withValues(alpha: AppOpacidad.tinteSuave);
         }),
         hourMinuteTextColor: WidgetStateColor.resolveWith((estados) {
           if (estados.contains(WidgetState.selected)) {
@@ -1906,7 +1948,18 @@ class AppTema {
                       color: AppColores.bordeTarjetaOscuro, width: 1)
                   : const BorderSide(
                       color: AppColores.sobreMarca, width: 1.5))
-              : BorderSide(color: borde),
+              // 1.48 (F2S-03): la rama no táctica consume
+              // el MISMO marco de tarjeta (bordeTarjeta)
+              // que el resto del sistema, no el borde
+              // genérico de controles — un solo camino de
+              // borde de tarjeta. En alto contraste manda
+              // el puro, como en bordeTarjeta().
+              : BorderSide(
+                  color: altoContraste
+                      ? (oscuro ? Colors.white : Colors.black)
+                      : (oscuro
+                          ? AppColores.bordeTarjetaOscuro
+                          : AppColores.bordeTarjetaClaro)),
         ),
       ),
       dividerTheme: DividerThemeData(color: borde, thickness: 1, space: 1),
@@ -2022,7 +2075,8 @@ class AppTema {
         errorMaxLines: 3,
       ),
       chipTheme: ChipThemeData(
-        selectedColor: AppColores.naranja.withValues(alpha: 0.2),
+        selectedColor:
+            AppColores.naranja.withValues(alpha: AppOpacidad.seleccion),
         side: BorderSide(color: borde),
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadio.circular)),
@@ -2041,7 +2095,8 @@ class AppTema {
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: SegmentedButton.styleFrom(
-          selectedBackgroundColor: AppColores.naranja.withValues(alpha: 0.2),
+          selectedBackgroundColor:
+              AppColores.naranja.withValues(alpha: AppOpacidad.seleccion),
           selectedForegroundColor: texto,
           // 1.33 (diseño, cazado en captura): sin
           // foregroundColor, el segmento SIN seleccionar
@@ -2107,8 +2162,10 @@ class AppTema {
               backgroundColor: oscuro
                   ? AppColores.grafitoTactico
                   : AppColores.papelFrio,
-              indicatorColor: AppColores.naranja
-                  .withValues(alpha: oscuro ? 0.35 : 0.25),
+              indicatorColor: AppColores.naranja.withValues(
+                  alpha: oscuro
+                      ? AppOpacidad.bordeTinte
+                      : AppOpacidad.tinteFuerte),
             )
           : const NavigationBarThemeData(),
       // 1.36 (136-280): TextTheme COMPLETO (15 ranuras de
