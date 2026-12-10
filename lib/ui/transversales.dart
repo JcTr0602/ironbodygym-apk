@@ -584,3 +584,81 @@ SliverPersistentHeader cabeceraPegajosaSliver({
     ),
   );
 }
+
+// ---------------------------------------------------------------------------
+// F3B-32 · Barra de contexto pegajosa generalizada
+// ---------------------------------------------------------------------------
+
+/// Barra de contexto INTEGRADA (no chip suelto) para poner
+/// bajo la cabecera de historiales, ventas, Listas, Riesgo y
+/// Mi Día/Pagaron en modo Mes: período/rango con sus flechas,
+/// alcance «visibles de total» y frescura dicha UNA sola vez.
+/// En Por Decidir, el slot de frescura lleva el estado de
+/// verificación único (mismo parámetro, otra palabra).
+class BarraContexto extends StatelessWidget {
+  /// Rango visible, p. ej. «1 – 10 dic 2026».
+  final String periodo;
+  final VoidCallback? onAnterior;
+  final VoidCallback? onSiguiente;
+
+  /// Alcance, p. ej. «12 visibles de 40»; null = sin slot.
+  final String? alcance;
+
+  /// Frescura o estado único, dicho una vez («Actualizado
+  /// hace 5 min» / «Verificado»); null = sin slot.
+  final String? frescura;
+
+  const BarraContexto({
+    super.key,
+    required this.periodo,
+    this.onAnterior,
+    this.onSiguiente,
+    this.alcance,
+    this.frescura,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColores.superficie(context),
+        border: Border(
+          bottom: BorderSide(color: AppColores.borde(context)),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppEspacio.sm, vertical: AppEspacio.xs),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.chevron_left_rounded),
+            tooltip: 'Período anterior',
+            onPressed: onAnterior,
+          ),
+          Expanded(
+            child: Text(periodo,
+                style: AppTexto.subtitulo, textAlign: TextAlign.center),
+          ),
+          IconButton(
+            icon: const Icon(Icons.chevron_right_rounded),
+            tooltip: 'Período siguiente',
+            onPressed: onSiguiente,
+          ),
+          if (alcance != null || frescura != null) ...[
+            const SizedBox(width: AppEspacio.sm),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (alcance != null)
+                  Text(alcance!, style: AppTexto.metadato),
+                if (frescura != null)
+                  Text(frescura!, style: AppTexto.metadato),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
