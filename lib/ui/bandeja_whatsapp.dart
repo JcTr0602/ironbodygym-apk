@@ -72,6 +72,32 @@ Map<EstadoAvisoLote, List<Map<String, dynamic>>> resumenLoteAvisos(
   return grupos;
 }
 
+/// F3B-03 (1.48): el orden de trabajo de la pasada (el
+/// mismo del lote): Vencidos > Vencen hoy > Por vencer >
+/// Recibos > Cumpleaños; un tipo desconocido va al final.
+const ordenTiposPasadaGuiada = [
+  'vencido',
+  'vence_hoy',
+  'por_vencer',
+  'recibo',
+  'cumple',
+];
+
+/// F3B-03 (PURO): los avisos en el orden de la pasada
+/// guiada, sin tocar la lista de entrada.
+List<Map<String, dynamic>> ordenarAvisosPasada(
+    List<Map<String, dynamic>> avisos) {
+  final copia = [...avisos];
+  copia.sort((a, b) {
+    var ia = ordenTiposPasadaGuiada.indexOf('${a['tipo']}');
+    var ib = ordenTiposPasadaGuiada.indexOf('${b['tipo']}');
+    if (ia < 0) ia = ordenTiposPasadaGuiada.length;
+    if (ib < 0) ib = ordenTiposPasadaGuiada.length;
+    return ia.compareTo(ib);
+  });
+  return copia;
+}
+
 /// Rótulo corto del tipo de aviso para el resumen.
 String rotuloTipoAvisoLote(String tipo) => switch (tipo) {
       'vencido' => 'Vencido',
@@ -594,6 +620,69 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
     await _abrirWhatsapp(siguiente, enLote: true);
   }
 
+  /// F3B-03 (1.48): la pasada guiada — un cliente por
+  /// pantalla sobre la MISMA población que trabaja el
+  /// lote (pendientes con teléfono, en el orden de la
+  /// bandeja). Al volver, la bandeja se recarga: las
+  /// marcas hechas en la pasada ya viven en SQLite.
+  Future<void> _abrirPasadaGuiada() async {
+    final pendientes = ordenarAvisosPasada(_avisosFiltrados
+        .where((a) {
+          if (_tocados.contains(_clave(a))) return false;
+          if (_enviadoSistema(a)) return false;
+          return normalizarTelefonoWaMe('${a['telefono'] ?? ''}')
+              .isNotEmpty;
+        })
+        .toList());
+    if (pendientes.isEmpty) {
+      if (mounted) {
+        mostrarSnack(context,
+            'No quedan avisos pendientes con teléfono.');
+      }
+      return;
+    }
+    await Navigator.of(context).push(
+      RutaIron(
+        builder: (_) => PasadaGuiadaScreen(
+          avisos: pendientes,
+          alAbrirWhatsApp: _abrirWhatsAppGuiado,
+          alYaAvise: (a) => _setAtendido(a, true),
+          alCobrar: _irAFicha,
+        ),
+      ),
+    );
+    if (mounted) _cargar();
+  }
+
+  /// F3B-03: abrir WhatsApp DENTRO de la pasada guiada —
+  /// sin editor previo y SIN armar la confirmación al
+  /// volver de la bandeja: en la pasada el registro es
+  /// el toque explícito en «Ya avisé», que es lo que la
+  /// pantalla enseña junto al botón de abrir.
+  Future<void> _abrirWhatsAppGuiado(Map<String, dynamic> a) async {
+    final waNum = normalizarTelefonoWaMe('${a['telefono'] ?? ''}');
+    if (waNum.isEmpty) {
+      if (mounted) {
+        mostrarSnack(context,
+            'Este cliente no tiene teléfono registrado.',
+            significado: SignificadoChip.alerta);
+      }
+      return;
+    }
+    final url = Uri.parse(
+        'https://wa.me/$waNum?text=${Uri.encodeComponent('${a['mensaje'] ?? ''}')}');
+    var ok = false;
+    try {
+      ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && mounted) {
+      mostrarSnack(context, 'No se pudo abrir WhatsApp.',
+          significado: SignificadoChip.error);
+    }
+  }
+
   Future<void> _abrirWhatsapp(Map<String, dynamic> a,
       {bool enLote = false, bool directo = false}) async {
     final waNum = normalizarTelefonoWaMe('${a['telefono'] ?? ''}');
@@ -1028,6 +1117,21 @@ class _BandejaWhatsappScreenState extends State<BandejaWhatsappScreen>
                       label: Text(_pendientesLote() > 0
                           ? 'Enviar en lote (${_pendientesLote()} pendientes)'
                           : 'Lote completo'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  // F3B-03 (1.48): la pasada guiada, un
+                  // cliente por pantalla — la vía de pie,
+                  // con una mano, sin perder el sitio.
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _pendientesLote() > 0
+                          ? _abrirPasadaGuiada
+                          : null,
+                      icon: const Icon(Icons.route_rounded,
+                          size: 18),
+                      label: const Text('Pasada guiada'),
                     ),
                   ),
                   // 1.25 Panel 13: el resultado por partes
@@ -1671,6 +1775,274 @@ class _DialogoEditarMensajeState
           child: const Text('Abrir WhatsApp'),
         ),
       ],
+    );
+  }
+}
+
+/// F3B-03 (1.48): la pasada guiada de avisos — UN cliente
+/// por pantalla para hacer la ronda de pie, con una mano:
+/// progreso «Cliente n de N» con barra fina, tarjeta
+/// centrada con el teléfono VISIBLE y su estado/importe, y
+/// zona inferior FIJA con «Abrir WhatsApp» (con el teléfono
+/// repetido en pequeño) y «Ya avisé»; «Cobrar» queda como
+/// acción discreta que abre la ficha, donde vive el cobro
+/// completo (no se reabre aquí). Al terminar, el resumen
+/// dice cuántos quedaron registrados en esta pasada.
+/// ⚠️ PROPUESTA para el veredicto visual de Jc sobre
+/// capturas reales del banco; no se cierra por compilar.
+class PasadaGuiadaScreen extends StatefulWidget {
+  /// Los avisos pendientes, ya en el orden de la pasada.
+  final List<Map<String, dynamic>> avisos;
+
+  /// Abre WhatsApp con el mensaje del aviso (sin marcar
+  /// nada: el registro es «Ya avisé»).
+  final Future<void> Function(Map<String, dynamic>) alAbrirWhatsApp;
+
+  /// Registra el aviso como avisado/atendido.
+  final Future<void> Function(Map<String, dynamic>) alYaAvise;
+
+  /// Acción discreta de cobro: abre el cobro completo del
+  /// cliente (su ficha). Null = la acción no se pinta.
+  final void Function(Map<String, dynamic>)? alCobrar;
+
+  const PasadaGuiadaScreen({
+    super.key,
+    required this.avisos,
+    required this.alAbrirWhatsApp,
+    required this.alYaAvise,
+    this.alCobrar,
+  });
+
+  @override
+  State<PasadaGuiadaScreen> createState() => _PasadaGuiadaScreenState();
+}
+
+class _PasadaGuiadaScreenState extends State<PasadaGuiadaScreen> {
+  int _indice = 0;
+  int _avisados = 0;
+  bool _registrando = false;
+
+  bool get _terminada => _indice >= widget.avisos.length;
+  Map<String, dynamic> get _actual => widget.avisos[_indice];
+
+  Future<void> _yaAvise() async {
+    if (_registrando || _terminada) return;
+    setState(() => _registrando = true);
+    try {
+      await widget.alYaAvise(_actual);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _registrando = false;
+          _avisados++;
+          _indice++;
+        });
+      }
+    }
+  }
+
+  void _saltar() {
+    if (_terminada) return;
+    setState(() => _indice++);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.avisos.length;
+    return Scaffold(
+      appBar: appBarIron(context, 'Pasada guiada'),
+      body: SafeArea(
+        child: _terminada
+            ? _resumen(context, total)
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppEspacio.lg, AppEspacio.md, AppEspacio.lg, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Cliente ${_indice + 1} de $total',
+                            style: AppTexto.subtitulo
+                                .copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        Text(
+                          rotuloTipoAvisoLote('${_actual['tipo'] ?? ''}'),
+                          style: AppTexto.secundario.copyWith(
+                              color: AppColores.textoSecundario(context)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppEspacio.sm),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppEspacio.lg),
+                    child: LinearProgressIndicator(
+                      value: total == 0 ? 0 : _indice / total,
+                      minHeight: 4,
+                    ),
+                  ),
+                  Expanded(child: Center(child: _tarjeta(context))),
+                  _zonaInferior(context),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _tarjeta(BuildContext context) {
+    final a = _actual;
+    final nombre = '${a['nombre'] ?? 'Sin nombre'}';
+    final telefono = '${a['telefono'] ?? ''}'.trim();
+    final detalle = '${a['detalle'] ?? ''}'.trim();
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppEspacio.lg),
+      child: Tarjeta(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AvatarCliente(nombre: nombre, tamano: TamanoAvatar.xl),
+            const SizedBox(height: AppEspacio.md),
+            Text(
+              nombre,
+              textAlign: TextAlign.center,
+              style: AppTexto.titulo,
+            ),
+            const SizedBox(height: AppEspacio.xs),
+            // El teléfono VISIBLE en texto: la regla de la
+            // pasada es no abrir WhatsApp a ciegas.
+            Text(
+              telefono.isEmpty ? 'Sin teléfono' : telefono,
+              textAlign: TextAlign.center,
+              style: AppTexto.subtitulo.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (detalle.isNotEmpty) ...[
+              const SizedBox(height: AppEspacio.sm),
+              Text(
+                detalle,
+                textAlign: TextAlign.center,
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _zonaInferior(BuildContext context) {
+    final a = _actual;
+    final telefono = '${a['telefono'] ?? ''}'.trim();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppEspacio.lg, AppEspacio.sm, AppEspacio.lg, AppEspacio.md),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 56,
+                  child: FilledButton(
+                    onPressed: () => widget.alAbrirWhatsApp(a),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Abrir WhatsApp'),
+                        if (telefono.isNotEmpty)
+                          Text(
+                            telefono,
+                            style: AppTexto.metadato.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onPrimary
+                                    .withValues(alpha: 0.85)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppEspacio.md),
+              Expanded(
+                child: SizedBox(
+                  height: 56,
+                  child: OutlinedButton(
+                    onPressed: _registrando ? null : _yaAvise,
+                    child: const Text('Ya avisé'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              // «Cobrar» discreto: abre el cobro COMPLETO
+              // (la ficha); «Renovar» no aparece en esta
+              // superficie.
+              if (widget.alCobrar != null)
+                TextButton(
+                  onPressed: () => widget.alCobrar!(a),
+                  child: const Text('Cobrar'),
+                )
+              else
+                const SizedBox.shrink(),
+              TextButton(
+                onPressed: _saltar,
+                child: const Text('Saltar este aviso'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _resumen(BuildContext context, int total) {
+    final quedan = total - _avisados;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppEspacio.xxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.check_circle_rounded,
+                size: 56, color: AppColores.naranja),
+            const SizedBox(height: AppEspacio.md),
+            const Text('Pasada terminada', style: AppTexto.titulo),
+            const SizedBox(height: AppEspacio.sm),
+            Text(
+              'Avisaste a $_avisados de $total',
+              textAlign: TextAlign.center,
+              style: AppTexto.cuerpo,
+            ),
+            if (quedan > 0) ...[
+              const SizedBox(height: AppEspacio.xs),
+              Text(
+                'Quedaron $quedan sin avisar en esta pasada: '
+                'siguen en la bandeja.',
+                textAlign: TextAlign.center,
+                style: AppTexto.secundario.copyWith(
+                    color: AppColores.textoSecundario(context)),
+              ),
+            ],
+            const SizedBox(height: AppEspacio.lg),
+            BotonPrimario(
+              texto: 'Volver a la bandeja',
+              expandido: false,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
