@@ -150,6 +150,13 @@ class CatalogoEspejos {
     // entregas — cursor propio como la suya, jamás hereda.
     'espejo_entregas_efectivo_usd',
     'espejo_recordatorio_config',
+    // F1B-09: los eventos de incidencias bajan por métodos
+    // dedicados con cursor propio (wm_incidencias); su nombre
+    // lleva el prefijo singular `incidencia_`, que el prefijo
+    // `incidencias` de noHerederosPrefijos NO cubre, y sin esta
+    // entrada heredaGlobal la sembraba con el global — trampa
+    // latente para cualquier pull futuro por esa clave.
+    'incidencia_eventos_mirror',
   };
 
   /// Familias que NO heredan, por prefijo de nombre:
@@ -924,10 +931,16 @@ class LocalDb {
           // Ajuste preventivo (veredicto final): try-catch defensivo por si
           // la tabla no existe o tiene estructura distinta en algún teléfono.
           try {
+            // F1B-08: mismo criterio que v32 — solo 'pendiente'
+            // (una 'descartada'/'lista' no resucita) y dedup por
+            // op_uuid quedándose con la fila más reciente y sin
+            // duplicar lo ya presente en fotos_cola.
             await db.execute(
                 "INSERT INTO fotos_cola (op_uuid, tipo, cliente_id, suplemento_id, ruta_local, estado, intentos, creado_en, actualizado_en) "
-                "SELECT op_uuid, 'original', cliente_id, suplemento_id, local_path, 'pendiente', 0, datetime('now'), datetime('now') "
-                "FROM fotos_pendientes WHERE local_path IS NOT NULL");
+                "SELECT fp.op_uuid, 'original', fp.cliente_id, fp.suplemento_id, fp.local_path, 'pendiente', 0, datetime('now'), datetime('now') "
+                "FROM fotos_pendientes fp WHERE fp.estado = 'pendiente' AND fp.local_path IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM fotos_cola fc WHERE fc.op_uuid = fp.op_uuid) "
+                "AND fp.id = (SELECT MAX(f2.id) FROM fotos_pendientes f2 WHERE f2.op_uuid = fp.op_uuid AND f2.estado = 'pendiente')");
           } catch (_) {}
         }
         if (oldV < 14) {
@@ -1323,6 +1336,9 @@ class LocalDb {
           try {
             final rows = await db.query('suplementos', columns: ['id', 'data']);
             for (final r in rows) {
+              // F1B-11: red por fila — una fila mala no aborta el
+              // backfill del resto (la versión sellaba igual).
+              try {
               final data = Map<String, dynamic>.from(
                   jsonDecode(r['data'] as String) as Map);
               var cambio = false;
@@ -1338,6 +1354,7 @@ class LocalDb {
                 await db.update('suplementos', {'data': jsonEncode(data)},
                     where: 'id = ?', whereArgs: [r['id']]);
               }
+              } catch (_) {}
             }
           } catch (_) {
             // Tabla puede no existir en BDs mínimas de tests; el código
@@ -1708,8 +1725,8 @@ class LocalDb {
           await _addColumnIfMissing(
               db, 'ventas_suplementos', 'registrado_por', 'INTEGER');
           await _addColumnIfMissing(db, 'ventas_suplementos', 'moneda', 'TEXT');
-          await _crearIndicesVentasV61(db);
-          await _backfillColumnasVentas(db);
+          await _crearIndicesVentasV61(db, relanzarErrores: true);
+          await _backfillColumnasVentas(db, relanzarErrores: true);
           // Argón 3ª pasada (optimización 5): el índice
           // compuesto de la cola viaja en esta misma migración
           // para no abrir una v62 solo por él. Tolerante como
@@ -2056,6 +2073,7 @@ class LocalDb {
           columns: ['v'], where: 'k=?', whereArgs: ['info_publica_pendiente']);
       if (filas.isEmpty) return;
       final crudo = '${filas.first['v'] ?? ''}'.trim();
+      var volcadoOk = true;
       if (crudo.isNotEmpty) {
         try {
           final j = jsonDecode(crudo);
@@ -2070,11 +2088,27 @@ class LocalDb {
             }
           }
         } catch (_) {
-          // JSON corrupto: se descarta, sin romper el arranque.
+          // F1B-11: JSON corrupto o INSERT fallido — la meta NO se
+          // borra (antes se descartaba en silencio y la marca se
+          // perdía) y queda asiento en app_log.
+          volcadoOk = false;
         }
       }
-      await db
-          .delete('meta', where: 'k=?', whereArgs: ['info_publica_pendiente']);
+      if (volcadoOk) {
+        await db.delete('meta',
+            where: 'k=?', whereArgs: ['info_publica_pendiente']);
+      } else {
+        try {
+          await db.insert('app_log', {
+            'ts': isoHabana(ahoraHabana()),
+            'modulo': 'migracion',
+            'evento': 'info_publica_meta_no_volcada',
+            'detalle': 'meta info_publica_pendiente conservada: '
+                'el volcado a la tabla por filas falló',
+            'nivel': 'error',
+          });
+        } catch (_) {}
+      }
     } catch (_) {
       // La migración de datos NUNCA revienta el onUpgrade: si algo
       // falla, la tabla nueva simplemente nace vacía.
@@ -2094,6 +2128,22 @@ class LocalDb {
   /// 1.36 (136-325): importe tolerante del espejo — un
   /// número como texto vale; otra cosa, null (el llamador
   /// decide su respaldo, nunca un cast que lance).
+  /// F1B-12: entero tolerante — un id/importe como texto vale lo
+  /// mismo que como número (el resto del archivo ya parsea así;
+  /// los casts `as num?` sueltos lanzaban o devolvían null).
+  static int? intTol(dynamic v) {
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v.trim());
+    return null;
+  }
+
+  /// F1B-12: flag booleano tolerante ÚNICO de la casa (1/true y
+  /// sus formas textuales '1'/'true'): lo comparten
+  /// [fiadoPendienteDeCliente] y `esFiadoPendienteVenta` de
+  /// negocio.dart para que ninguna superficie diverja.
+  static bool flagTol(dynamic v) =>
+      v == 1 || v == true || v == '1' || v == 'true';
+
   static double? _montoTol(dynamic v) {
     if (v is num) return v.toDouble();
     if (v is String) return double.tryParse(v.trim());
@@ -2204,52 +2254,53 @@ class LocalDb {
   /// instalación limpia y en upgrade (paridad de esquema).
   /// Tolerante como [_crearIndicesPagosSiExiste]: en BDs
   /// mínimas de test la tabla puede no existir.
-  static Future<void> _crearIndicesVentasV61(DatabaseExecutor db) async {
+  static Future<void> _crearIndicesVentasV61(DatabaseExecutor db,
+      {bool relanzarErrores = false}) async {
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_dia '
-            'ON servicio_ventas(fecha)');
+            'ON servicio_ventas(fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_resp_fecha '
-            'ON servicio_ventas(responsable_efectivo_id, fecha)');
+            'ON servicio_ventas(responsable_efectivo_id, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_reg_fecha '
-            'ON servicio_ventas(registrado_por, fecha)');
+            'ON servicio_ventas(registrado_por, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_cliente_fecha '
-            'ON servicio_ventas(cliente_id, fecha)');
+            'ON servicio_ventas(cliente_id, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'servicio_ventas',
         'CREATE INDEX IF NOT EXISTS idx_servicio_ventas_metodo_fecha '
-            'ON servicio_ventas(metodo, fecha)');
+            'ON servicio_ventas(metodo, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_fecha '
-            'ON ventas_suplementos(fecha)');
+            'ON ventas_suplementos(fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_cliente_fecha '
-            'ON ventas_suplementos(cliente_id, fecha)');
+            'ON ventas_suplementos(cliente_id, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_reg_fecha '
-            'ON ventas_suplementos(registrado_por, fecha)');
+            'ON ventas_suplementos(registrado_por, fecha)', relanzarErrores: relanzarErrores);
     await _crearIndiceSiExisteTabla(
         db,
         'ventas_suplementos',
         'CREATE INDEX IF NOT EXISTS idx_ventas_suplementos_moneda_fecha '
-            'ON ventas_suplementos(moneda, fecha)');
+            'ON ventas_suplementos(moneda, fecha)', relanzarErrores: relanzarErrores);
   }
 
   /// 1.23 (v61): backfill de las columnas dedicadas de los dos
@@ -2260,7 +2311,8 @@ class LocalDb {
   /// la migración; las fechas anómalas quedan en NULL (los
   /// lectores indexados las recogen por su fallback en Dart) y
   /// se cuentan en app_log como en el backfill de pagos v26.
-  static Future<void> _backfillColumnasVentas(Database db) async {
+  static Future<void> _backfillColumnasVentas(Database db,
+      {bool relanzarErrores = false}) async {
     var anomalas = 0;
     Future<void> rellenar(String tabla,
         Map<String, Object?> Function(Map<String, dynamic>) extractor) async {
@@ -2287,7 +2339,11 @@ class LocalDb {
           }
         }
         if (cambios > 0) await batch.commit(noResult: true);
-      } catch (_) {}
+      } catch (e) {
+        // F1B-11: como v78 en pagos — en la migración, un fallo no
+        // benigno relanza para no sellar la versión sin backfill.
+        if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
+      }
     }
 
     await rellenar('servicio_ventas', columnasServicioVentas);
@@ -2582,7 +2638,12 @@ class LocalDb {
   }
 
   /// v1.7.0: cuántas Cuentas a la Casa activas hay en el espejo.
-  Future<int> conteoCuentasCasa() async => (await idsCuentasCasa()).length;
+  /// F1B-12: el conteo del Panel excluye las cáscaras
+  /// (estado='eliminado'); idsCuentasCasa sigue incluyendo sus
+  /// ids a propósito para las exclusiones de nómina/caja (sus
+  /// pagos históricos fueron Casa y no deben contar).
+  Future<int> conteoCuentasCasa() async =>
+      (await idsCuentasCasa()).difference(await idsClientesEliminados()).length;
 
   /// v1.8.0: IDs de las cáscaras (estado='eliminado') del espejo.
   /// Mismo patrón que [idsCuentasCasa]: una sola lectura del
@@ -2622,9 +2683,9 @@ class LocalDb {
   Future<Map<String, double>> fiadoPendienteDeCliente(int clienteId) async {
     final tot = <String, double>{'CUP': 0.0, 'USD': 0.0};
     for (final v in await allMirror('ventas_suplementos')) {
-      final esFiado = v['es_fiado'] == 1 || v['es_fiado'] == true;
+      final esFiado = flagTol(v['es_fiado']);
       if (!esFiado) continue;
-      final saldado = v['fiado_saldado'] == 1 || v['fiado_saldado'] == true;
+      final saldado = flagTol(v['fiado_saldado']);
       if (saldado) continue;
       // 1.36 (136-325, GE-044): ids e importes tolerantes
       // (normalizarTelegramId / _montoTol): un id o un total
@@ -2670,8 +2731,18 @@ class LocalDb {
       } else {
         data.remove('cuenta_casa_motivo');
       }
-      if (enIso != null) data['cuenta_casa_en'] = enIso;
-      if (por != null) data['cuenta_casa_por'] = por;
+      // F1B-12: al reactivar SIN valores nuevos, en/por de una
+      // activación anterior no sobreviven.
+      if (enIso != null) {
+        data['cuenta_casa_en'] = enIso;
+      } else {
+        data.remove('cuenta_casa_en');
+      }
+      if (por != null) {
+        data['cuenta_casa_por'] = por;
+      } else {
+        data.remove('cuenta_casa_por');
+      }
     } else {
       data['cuenta_casa'] = 0;
       data.remove('cuenta_casa_motivo');
@@ -2849,7 +2920,8 @@ class LocalDb {
   /// creó; en una BD real todas estas tablas existen y el índice
   /// se crea igual.
   static Future<void> _crearIndiceSiExisteTabla(
-      DatabaseExecutor db, String tabla, String sql) async {
+      DatabaseExecutor db, String tabla, String sql,
+      {bool relanzarErrores = false}) async {
     try {
       final t = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='$tabla'");
@@ -2860,6 +2932,9 @@ class LocalDb {
       // deja debugPrint nominal, no silencio (el síntoma tardío
       // sería un pull con escaneo completo, sin señal).
       debugPrint('LocalDb: índice no creado en $tabla: $e');
+      // F1B-11: en migración (v61), como v78 en pagos: un fallo no
+      // benigno relanza para no sellar sin el índice.
+      if (relanzarErrores && !_esErrorBenignoMigracion(e)) rethrow;
     }
   }
 
@@ -3728,7 +3803,15 @@ class LocalDb {
         'motivo_anulacion TEXT, '
         'creada_ts TEXT NOT NULL, '
         'op_uuid TEXT)');
-    await _sembrarTarifasEspeciales(db);
+    // F1B-01 (1.48): SIN siembra de tarifas especiales. Las
+    // semillas seed_esp_145/seed_esp_70 (Yennifer/Kevin) se
+    // retiraron: sus tarifas especiales se revocaron el
+    // 2026-12-01 y la semilla nacía con actualizada_ts = hora de
+    // instalación, ganando en la fusión a la revocación del
+    // servidor y resucitando precios retirados en cada teléfono
+    // nuevo. Los restos sembrados que ya vivan en un teléfono se
+    // subordinan al espejo en fusionarTarifasEspeciales
+    // (lib/tarifa_especial.dart).
   }
 
   /// Tablas locales del Bloque 2 RESTO (v1.11.0, Argón AMARILLO).
@@ -4145,64 +4228,6 @@ class LocalDb {
         orderBy: 'enviada_ts DESC, id DESC', limit: limite);
   }
 
-  /// Siembra inicial D6 (Argón ajuste 3): IDs deterministas, INSERT OR
-  /// IGNORE, SIN encolar ningún sync_op. Si un teléfono ya tiene la
-  /// fila (o la tuvo y se inactivó), el IGNORE no la reescribe ni la
-  /// reactiva: correr la siembra dos veces no duplica ni resucita.
-  /// Yennifer Gandara (145): transferencia 2000, efectivo null.
-  /// Kevin Vera Martinez (70): efectivo 1000, transferencia null
-  /// (por transferencia rige la estándar 2500; confirmado por Jc).
-  static Future<void> _sembrarTarifasEspeciales(DatabaseExecutor db) async {
-    // vigente_desde fijo por diseño (2026-10-24); creada_ts con la
-    // hora real de la migración (no se sincroniza ni se compara).
-    final ts = isoHabana(ahoraHabana());
-    const vigenteDesde = '2026-10-24';
-    await db.rawInsert(
-        'INSERT OR IGNORE INTO tarifa_especial '
-        '(id, cliente_id, nombre, monto_efectivo, monto_transferencia, '
-        'periodo, vigente_desde, vigente_hasta, motivo, otorgado_por, '
-        'activa, historial, creada_ts, actualizada_ts) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
-        [
-          'seed_esp_145',
-          145,
-          'Yennifer transfer 2000',
-          null,
-          2000,
-          'mensual',
-          vigenteDesde,
-          null,
-          'pactada',
-          // nosemgrep: ironbody-telegram-id-dueno-hardcodeado — semilla de la tarifa especial de Yennifer: otorgado_por es el dueño, es un DATO de la semilla, no lógica.
-          735772141,
-          '[]',
-          ts,
-          ts,
-        ]);
-    await db.rawInsert(
-        'INSERT OR IGNORE INTO tarifa_especial '
-        '(id, cliente_id, nombre, monto_efectivo, monto_transferencia, '
-        'periodo, vigente_desde, vigente_hasta, motivo, otorgado_por, '
-        'activa, historial, creada_ts, actualizada_ts) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
-        [
-          'seed_esp_70',
-          70,
-          'Kevin 1000',
-          1000,
-          null,
-          'mensual',
-          vigenteDesde,
-          null,
-          'pactada',
-          // nosemgrep: ironbody-telegram-id-dueno-hardcodeado — semilla de la tarifa especial de Kevin: otorgado_por es el dueño, es un DATO de la semilla, no lógica.
-          735772141,
-          '[]',
-          ts,
-          ts,
-        ]);
-  }
-
   /// F5 (1.20): espejo de ajustes de stock (mismo método
   /// en onCreate y en onUpgrade: paridad de esquema).
   static Future<void> _crearTablaSuplementoAjustes(DatabaseExecutor db) async {
@@ -4605,12 +4630,14 @@ class LocalDb {
       sync_estado TEXT NOT NULL DEFAULT 'synced',
       version INTEGER NOT NULL DEFAULT 1
     )''');
-    // Valor por defecto: 150 CUP por cliente (si no existe).
+    // Valor por defecto: 250 CUP por cliente (si no existe).
+    // F1B-12: la semilla decía 150, la tarifa vigente desde el
+    // 2026-12-01; un teléfono sin primera sync proyectaba a 150.
     await db.insert(
       'config_negocio',
       {
         'clave': 'pago_entrenador_por_cliente',
-        'valor': '150',
+        'valor': '250',
         'actualizado_en':
             isoHabana(ahoraHabana()), // v1.3.4 (Argón): reloj Habana
         'sync_estado': 'synced',
@@ -4778,6 +4805,9 @@ class LocalDb {
           'INSERT INTO suplementos (id, data, sync_seq, moneda) VALUES (?, ?, ?, ?)'
           ' ON CONFLICT(id) DO UPDATE SET data=excluded.data, sync_seq=excluded.sync_seq, moneda=excluded.moneda',
           [id, nuevoJson, seqEfectivo, monedaDe(data)]);
+      // F1B-12: la rama de suplementos no invalidaba el memo de
+      // conteo legible (la general sí): el conteo quedaba viejo.
+      _invalidarMemoConteoLegible(tabla);
     } else {
       final fila = <String, Object?>{
         'id': id,
@@ -4826,10 +4856,15 @@ class LocalDb {
       } catch (_) {}
       if (fts) {
         try {
+          // F1B-12: el reemplazo se calcula ANTES de borrar la
+          // fila FTS — si el cálculo lanzaba tras el delete, el
+          // índice perdía la fila y re-aplicar la misma fila no
+          // lo reparaba (retorno anticipado «sin cambio»).
           final nn = _normTexto('${data['nombre'] ?? ''}');
+          final tels = _telefonosNorm(data);
           await d.delete('clientes_fts', where: 'id=?', whereArgs: [id]);
           await d.insert('clientes_fts',
-              {'nombre_norm': nn, 'telefonos': _telefonosNorm(data), 'id': id});
+              {'nombre_norm': nn, 'telefonos': tels, 'id': id});
         } catch (_) {}
       }
     }
@@ -5000,9 +5035,10 @@ class LocalDb {
         }
       } catch (_) {}
       final nn = _normTexto('${data['nombre'] ?? ''}');
+      final tels = _telefonosNorm(data);
       await d.delete('clientes_fts', where: 'id=?', whereArgs: [id]);
       await d.insert('clientes_fts',
-          {'nombre_norm': nn, 'telefonos': _telefonosNorm(data), 'id': id});
+          {'nombre_norm': nn, 'telefonos': tels, 'id': id});
     } catch (_) {}
   }
 
@@ -5140,8 +5176,16 @@ class LocalDb {
     // Autoauditoría 1.22 #2 (D2-02): ejecutor inyectable, como
     // allMirror — dentro de una transacción se lee por el txn.
     final d = txn ?? await db;
-    final ph = List.filled(ids.length, '?').join(',');
-    final rows = await d.query(tabla, where: 'id IN ($ph)', whereArgs: ids);
+    // F1B-12: troceo a 400 como el resto de la casa — un IN sin
+    // trocear revienta el límite de variables de SQLite antiguo
+    // con conjuntos grandes (avisosWaContactados echa todos los
+    // ids históricos).
+    final rows = <Map<String, Object?>>[];
+    for (var i = 0; i < ids.length; i += 400) {
+      final lote = ids.sublist(i, i + 400 > ids.length ? ids.length : i + 400);
+      final ph = List.filled(lote.length, '?').join(',');
+      rows.addAll(await d.query(tabla, where: 'id IN ($ph)', whereArgs: lote));
+    }
     // FIX (Gemini): garantizar id desde la columna SQL, no solo del JSON.
     // 1.28 (M1-A3/R3M1-F4): red POR FILA como en allMirror
     // (SB-08): una fila con el JSON dañado se omite y no tumba
@@ -5970,6 +6014,18 @@ class LocalDb {
   /// teléfonos van separados por espacio, así que un tramo
   /// jamás casa a caballo entre dos números — la misma
   /// garantía que el fallback da teléfono a teléfono).
+  /// F1B-12: dígitos de búsqueda telefónica con el prefijo
+  /// internacional recortado — el índice guarda el teléfono a 8
+  /// dígitos (estándar de la casa) y pegar «+53 5819 1234» no
+  /// encontraba al cliente guardado como 58191234.
+  static String digitosBusquedaTelefono(String nq) {
+    var dig = nq.replaceAll(RegExp(r'[^0-9]'), '');
+    if (dig.length >= 10 && dig.startsWith('53')) {
+      dig = dig.substring(2);
+    }
+    return dig;
+  }
+
   Future<List<int>> buscarClientesFtsIds(String nq,
       {bool porTelefono = false}) async {
     final d = await db;
@@ -5978,7 +6034,7 @@ class LocalDb {
     }
     try {
       if (porTelefono) {
-        final dig = nq.replaceAll(RegExp(r'[^0-9]'), '');
+        final dig = digitosBusquedaTelefono(nq);
         if (dig.length < 3) return [];
         final rows = await d.rawQuery(
             'SELECT id FROM clientes_fts WHERE telefonos LIKE ? '
@@ -6015,7 +6071,7 @@ class LocalDb {
     final d = await db;
     final rows = await d.query('clientes', columns: ['id', 'data']);
     if (porTelefono) {
-      final dig = nq.replaceAll(RegExp(r'[^0-9]'), '');
+      final dig = digitosBusquedaTelefono(nq);
       if (dig.length < 3) return [];
       final out = <int>[];
       for (final r in rows) {
@@ -6118,7 +6174,17 @@ class LocalDb {
     final DatabaseExecutor ex = txn ?? await db;
     final rows = await ex.query('clientes',
         where: 'id=?', whereArgs: [clienteId], limit: 1);
-    if (rows.isEmpty) return;
+    if (rows.isEmpty) {
+      // F1B-12: en modo estricto la fila AUSENTE también lanza —
+      // antes retornaba en silencio antes del chequeo y la op de
+      // queueOpYMarcarEliminado comiteaba sin su marca, contra el
+      // contrato 1.23.
+      if (estricto) {
+        throw StateError('updateMirrorEstado: espejo de clientes '
+            '$clienteId inexistente; se revierte la operación atómica');
+      }
+      return;
+    }
     // 1.28 (M1-A3/R3M1-F4): decodificación con red — una fila
     // espejo con el JSON dañado OMITE la actualización
     // optimista (el próximo pull reescribe la fila entera)
@@ -6248,7 +6314,7 @@ class LocalDb {
       }
       try {
         final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        if ((p['pago_id'] as num?)?.toInt() == pagoId) return;
+        if (intTol(p['pago_id']) == pagoId) return;
       } catch (_) {}
     }
     final rows =
@@ -6294,7 +6360,7 @@ class LocalDb {
     for (final r in rows) {
       try {
         final p = jsonDecode(r['payload'] as String) as Map<String, dynamic>;
-        final id = (p['pago_id'] as num?)?.toInt();
+        final id = intTol(p['pago_id']);
         if (id != null) ids.add(id);
       } catch (_) {}
     }
@@ -6420,8 +6486,8 @@ class LocalDb {
   /// aplicada es inerte (los uuid no se reutilizan).
   Future<void> revertirOptimismoReponerLote(Map<String, dynamic> payload,
       {String? opUuid, DatabaseExecutor? txn}) async {
-    final loteId = (payload['lote_id'] as num?)?.toInt();
-    final dosis = (payload['dosis'] as num?)?.toInt() ?? 0;
+    final loteId = intTol(payload['lote_id']);
+    final dosis = intTol(payload['dosis']) ?? 0;
     if (loteId == null || dosis == 0) return;
     if (opUuid == null) {
       await actualizarDosisRepuestasLote(loteId, -dosis, txn: txn);
@@ -6917,6 +6983,41 @@ class LocalDb {
       {DatabaseExecutor? txn}) async {
     final DatabaseExecutor d = txn ?? await db;
     await updateMirrorPagadoHastaEn(d, clienteId, pagadoHasta);
+  }
+
+  /// F1B-06: autoría con respaldo persistido (F-12), COMPARTIDA por
+  /// [queueOpEn] y [mutarYEncolar]. Si la sesión viva no da autoría,
+  /// se lee `ultimo_user_id_activo`/`ultimo_telegram_id_activo` de
+  /// meta por el mismo ejecutor: ninguna op nace con user_id NULL
+  /// habiendo habido sesión.
+  Future<({String? userId, int? telegramId})> autoriaOpConRespaldo(
+      DatabaseExecutor ex,
+      {String? userId,
+      int? telegramId}) async {
+    var u = userId;
+    var t = telegramId;
+    if (u == null) {
+      try {
+        final mu = await ex.query('meta',
+            columns: ['v'],
+            where: 'k = ?',
+            whereArgs: ['ultimo_user_id_activo'],
+            limit: 1);
+        if (mu.isNotEmpty) {
+          final v = mu.first['v'];
+          if (v is String && v.isNotEmpty) u = v;
+        }
+        final mt = await ex.query('meta',
+            columns: ['v'],
+            where: 'k = ?',
+            whereArgs: ['ultimo_telegram_id_activo'],
+            limit: 1);
+        if (mt.isNotEmpty) {
+          t = int.tryParse('${mt.first['v']}');
+        }
+      } catch (_) {}
+    }
+    return (userId: u, telegramId: t);
   }
 
   /// Ajuste Argón 1.28 (hallazgo #1): núcleo con ejecutor
@@ -8569,9 +8670,21 @@ class LocalDb {
     // 1.28 (M3-A11): ejecutor inyectable — los saldos de Servicios
     // la usan dentro de la transacción de registro.
     final d = txn ?? await db;
-    final rows = await d.rawQuery(
-        "SELECT id, data FROM $tabla WHERE json_extract(data, '\$.$campo') = ?",
-        [valor]);
+    List<Map<String, Object?>> rows;
+    try {
+      rows = await d.rawQuery(
+          "SELECT id, data FROM $tabla WHERE json_extract(data, '\$.$campo') = ?",
+          [valor]);
+    } catch (_) {
+      // F1B-05: una sola fila con data malformado hace que SQLite
+      // aborte el json_extract de TODA la consulta y, dentro de la
+      // transacción de registro de Servicios, la venta no se
+      // registraba. Como sus lectoras hermanas (mirrorPorEstado /
+      // mirrorPorFecha): caer a allMirror y verificar el campo en
+      // Dart, donde la fila corrupta se salta por su red por fila.
+      final todas = await allMirror(tabla, txn: txn);
+      return todas.where((m) => '${m[campo] ?? ''}' == '$valor').toList();
+    }
     // 1.28 (M1-A3/R3M1-F4): red por fila, como mirrorPorIds.
     final salida = <Map<String, dynamic>>[];
     for (final r in rows) {
@@ -8632,8 +8745,10 @@ class LocalDb {
     String? opUuid,
   }) async {
     final d = await db;
-    final id =
-        'inc_${ahoraHabana().millisecondsSinceEpoch}_${creadaPor.hashCode.abs()}';
+    // F1B-12: id UUID — el esquema epoch+hashCode colisionaba en
+    // la PK con dos llamadas en el mismo milisegundo del mismo
+    // autor.
+    final id = 'inc_${const Uuid().v4()}';
     await d.insert('incidencias_local', {
       'id': id,
       'tipo': tipo,
@@ -9204,8 +9319,10 @@ class LocalDb {
     // apuntan a archivos ya ido).
     final archivosTrasCommit = <String>[];
     var borrarDirectorioComprobantes = false;
+    var commitOk = false;
+    int resultado;
     try {
-      return await dbReal.transaction((txn) async {
+      resultado = await dbReal.transaction((txn) async {
         final d = txn;
         var n = 0;
         // Argón 1.21 AR-C04: recoger ANTES de borrar las filas los
@@ -9432,8 +9549,25 @@ class LocalDb {
           // todos aquí, con su aviso previo.
           if (!conservarComprobantesPendientes) 'comprobantes_pago',
         ]) {
+          // F1B-04 (como el bucle B-24 de abajo, YC-9): delete y
+          // reseteo en try SEPARADOS y con asiento en app_log — antes
+          // un solo try mudo: si el delete fallaba, datos del dueño
+          // quedaban para la siguiente cuenta; si fallaba solo el
+          // reseteo, el dueño al volver veía esas tablas vacías.
           try {
             n += await d.delete(t);
+          } catch (e) {
+            try {
+              await d.insert('app_log', {
+                'ts': isoHabana(ahoraHabana()),
+                'modulo': 'sesion',
+                'evento': 'purga_borrado_fallo',
+                'detalle': 'tabla=$t $e',
+                'nivel': 'error',
+              });
+            } catch (_) {}
+          }
+          try {
             // 1.23 AT-05 (auditoría total de Argón): la purga
             // dejaba vivas las marcas de la tabla. Tres correcciones:
             // (1) wm_<t> se pone a '0' con INSERT OR REPLACE — como
@@ -9450,7 +9584,17 @@ class LocalDb {
             await d.delete('meta',
                 where: 'k IN (?, ?)',
                 whereArgs: ['wm_${t}_sin_permiso', 'wm_${t}_ausente']);
-          } catch (_) {}
+          } catch (e) {
+            try {
+              await d.insert('app_log', {
+                'ts': isoHabana(ahoraHabana()),
+                'modulo': 'sesion',
+                'evento': 'purga_reseteo_fallo',
+                'detalle': 'tabla=$t $e',
+                'nivel': 'error',
+              });
+            } catch (_) {}
+          }
         }
         // Auditoría Definitiva (B-24): las tablas SOLO-DUEÑO de
         // tablasProhibidasEntrenador que la lista anterior no
@@ -9557,11 +9701,18 @@ class LocalDb {
         // se purgan desde AuthService.signOut.
         return n;
       });
+      commitOk = true;
     } finally {
-      // Archivos físicos fuera de la transacción ya
-      // comiteada (fotos de privadas purgadas y
-      // comprobantes 'subido'; en la manual, el directorio
-      // entero de comprobantes).
+      try {
+        await setMeta('purga_en_curso', '');
+      } catch (_) {}
+    }
+    // F1B-04: los archivos físicos se borran SOLO tras commit
+    // confirmado. Antes vivían en el finally de la envoltura y un
+    // rollback borraba igual fotos de incidencias y el directorio de
+    // comprobantes, dejando filas vivas apuntando a archivos
+    // destruidos (evidencia de transferencias incluida).
+    if (commitOk) {
       for (final ruta in archivosTrasCommit) {
         try {
           await File(ruta).delete();
@@ -9576,10 +9727,8 @@ class LocalDb {
           }
         } catch (_) {}
       }
-      try {
-        await setMeta('purga_en_curso', '');
-      } catch (_) {}
     }
+    return resultado;
   }
 
   /// v1.2.5 (#10): incidencias relacionadas con una entidad.
@@ -9622,6 +9771,9 @@ class LocalDb {
       'pendiente': 0,
       'en_proceso': 1,
       'en_revision': 1,
+      // F1B-12 (F1-12-04): 'bloqueada' es un estado real de la
+      // máquina y caía al ?? 9, tras resueltas y descartadas.
+      'bloqueada': 1,
       'resuelta': 2,
       'descartada': 3
     };
@@ -9688,7 +9840,9 @@ class LocalDb {
       final rows = await d.query(tabla,
           columns: ['id', 'sync_seq'], where: 'id IN ($ph)', whereArgs: lote);
       for (final r in rows) {
-        salida['${r['id']}'] = (r['sync_seq'] as num?)?.toInt() ?? 0;
+        // F1B-12: parseo tolerante como su hermana seqFilaMirror.
+        salida['${r['id']}'] =
+            int.tryParse('${r['sync_seq'] ?? ''}') ?? 0;
       }
     }
     return salida;
@@ -9731,10 +9885,14 @@ class LocalDb {
     final d = await db;
     try {
       final rows = await d.query('turnos_cierre');
-      final res = [
-        for (final r in rows)
-          jsonDecode(r['data'] as String) as Map<String, dynamic>
-      ];
+      // F1B-12: red por fila — una fila corrupta ya no ciega TODO
+      // el historial de cierres (el catch externo devolvía []).
+      final res = <Map<String, dynamic>>[];
+      for (final r in rows) {
+        try {
+          res.add(jsonDecode(r['data'] as String) as Map<String, dynamic>);
+        } catch (_) {}
+      }
       // Más reciente primero: fecha DESC, y dentro del día el turno
       // más tardío primero (noche > tarde > mañana).
       const ordenTurno = {'manana': 0, 'tarde': 1, 'noche': 2};
@@ -9780,7 +9938,12 @@ class LocalDb {
               k.startsWith('panel_cifras_v1_') ||
               k.startsWith('panel_badges_v1_'))
           .toList()) {
-        await p.remove(k);
+        // F1B-11: try por clave — si un remove lanza a mitad, el
+        // resto de claves (borradores, plantillas, campaña, panel)
+        // se sigue intentando.
+        try {
+          await p.remove(k);
+        } catch (_) {}
       }
     } catch (_) {}
   }
@@ -9840,15 +10003,13 @@ class LocalDb {
   /// Borra en UNA transacción todas las metas cuyo nombre
   /// empieza con [prefijo]. Devuelve cuántas claves había.
   Future<int> borrarMetasConPrefijo(String prefijo) async {
-    final claves = await metasConPrefijo(prefijo);
-    if (claves.isEmpty) return 0;
+    // F1B-11: borrado DIRECTO por prefijo, sin leer primero —
+    // metasConPrefijo traga su error y devuelve [], y con lista
+    // vacía la purga de sesión no borraba nada ni avisaba (las
+    // fb23_ del dueño sobrevivían al cierre en silencio). Un
+    // fallo aquí SÍ se propaga al llamador.
     final d = await db;
-    await d.transaction((txn) async {
-      for (final k in claves) {
-        await txn.delete('meta', where: 'k = ?', whereArgs: [k]);
-      }
-    });
-    return claves.length;
+    return d.rawDelete('DELETE FROM meta WHERE k LIKE ?', ['$prefijo%']);
   }
 
   /// 1.28 (M1-A4/R2M1-F8): la pareja de calibración de la hora
@@ -10600,11 +10761,16 @@ class LocalDb {
               where: 'op_uuid=?', whereArgs: [r['op_uuid']]);
         } catch (_) {}
       }
-    } catch (_) {
-      // JSON1 ausente: fallback decodificando en Dart.
+    } catch (e) {
+      // F1B-12: el fallback solo ante error JSON1, como su hermana
+      // opUuidTurno (G1) — ante cualquier otro error se devuelve lo
+      // hecho sin reescribir payloads a ciegas; y el fallback
+      // filtra por los MISMOS estados vivos que el camino principal
+      // (antes reescribía también ops terminales históricas).
+      if (!_esErrorJson1(e)) return n;
       final rows = await d.query('ops_queue',
           columns: ['op_uuid', 'payload'],
-          where: 'tipo=?',
+          where: "tipo=? AND estado IN ('pendiente','error','enviada')",
           whereArgs: [tipo],
           orderBy: 'rowid DESC');
       for (final r in rows) {
@@ -10943,7 +11109,9 @@ class LocalDb {
   Future<void> marcarAvisado(int clienteId,
       {required String? pagadoHasta}) async {
     final ahora = isoHabana(ahoraHabana()); // v1.3.4 (Argón)
-    await setMeta('avisado_$clienteId', '${pagadoHasta ?? ''}|$ahora');
+    // F1B-12: meta y fila del índice van en UNA transacción
+    // (abajo): morir entre ambas dejaba Listas y Bandeja
+    // discrepando por un día (doble WhatsApp u omisión).
     // 1.36 (136-231): espejo en el índice por día de la Bandeja —
     // avisar en Listas apaga la Bandeja de HOY. El tipo se deriva
     // del estado del cliente (el mismo criterio de Buscar,
@@ -10966,16 +11134,19 @@ class LocalDb {
             ? 'vence_hoy'
             : 'por_vencer';
     final db_ = await db;
-    await db_.insert(
-      'avisos_wa_contactados',
-      {
-        'cliente_id': clienteId,
-        'tipo': tipo,
-        'fecha_habana': hoy,
-        'contactado_en': ahora,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db_.transaction((txn) async {
+      await setMetaEn(txn, 'avisado_$clienteId', '${pagadoHasta ?? ''}|$ahora');
+      await txn.insert(
+        'avisos_wa_contactados',
+        {
+          'cliente_id': clienteId,
+          'tipo': tipo,
+          'fecha_habana': hoy,
+          'contactado_en': ahora,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   /// Desmarca el aviso (v1.1). Permite deshacer si fue un error.
@@ -10985,15 +11156,18 @@ class LocalDb {
   /// la Bandeja, no solo a la lista.
   Future<void> desmarcarAvisado(int clienteId) async {
     final d = await db;
-    await d.delete('meta', where: 'k=?', whereArgs: ['avisado_$clienteId']);
-    await d.delete(
-      'avisos_wa_contactados',
-      where: 'cliente_id=? AND tipo IN (?,?,?)',
-      whereArgs: [
-        clienteId,
-        ...tiposAvisoVencimiento,
-      ],
-    );
+    // F1B-12: el recorrido inverso, también en una transacción.
+    await d.transaction((txn) async {
+      await txn.delete('meta', where: 'k=?', whereArgs: ['avisado_$clienteId']);
+      await txn.delete(
+        'avisos_wa_contactados',
+        where: 'cliente_id=? AND tipo IN (?,?,?)',
+        whereArgs: [
+          clienteId,
+          ...tiposAvisoVencimiento,
+        ],
+      );
+    });
   }
 
   /// Devuelve el timestamp de aviso, o null si no se ha avisado.
@@ -11643,6 +11817,11 @@ class LocalDb {
       {DatabaseExecutor? txn}) async {
     final d = txn ?? await db;
     Map<String, dynamic>? espejo;
+    // F1B-02: triestado de la lectura — un fallo transitorio NO es
+    // «la recogida no existe»: sin prueba positiva de muerte, la fila
+    // local NO se borra (antes el catch mudo caía al DELETE y el
+    // entrenador volvía a «deber» un efectivo ya entregado).
+    var lecturaFallo = false;
     try {
       // ARGON-USD-APP (espejo USD): la fila puede vivir
       // en cualquiera de los dos espejos (la USD, en su
@@ -11653,7 +11832,10 @@ class LocalDb {
           break;
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      lecturaFallo = true;
+    }
+    if (lecturaFallo) return;
     if (espejo == null) {
       // 1.38 (ARGON-137 M3): antes de borrar, mirar la op
       // de REGISTRO en la cola. Registrar una recogida solo
@@ -11671,6 +11853,7 @@ class LocalDb {
       // rechazado/descartado (su propio descarte ya borra
       // la fila por el embudo, así que esto es idempotente).
       var reconstruida = false;
+      var lecturaOpFallo = false;
       try {
         final ops = await d.query('ops_queue',
             where: 'op_uuid=?', whereArgs: [entregaOpUuid], limit: 1);
@@ -11723,7 +11906,12 @@ class LocalDb {
             }
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        // F1B-02: si la reconstrucción/lectura de la op falló, no hay
+        // prueba de muerte: se conserva la fila local.
+        lecturaOpFallo = true;
+      }
+      if (lecturaOpFallo) return;
       if (!reconstruida) {
         await d.delete('entregas_efectivo',
             where: 'op_uuid=?', whereArgs: [entregaOpUuid]);
@@ -11826,29 +12014,12 @@ class LocalDb {
     // al login: ninguna op nace con user_id NULL habiendo
     // habido sesión — la op NULL la subía DESPUÉS otro
     // usuario con su JWT y quedaba a su nombre en el
-    // servidor. La lectura va por el mismo ejecutor (la op
-    // puede nacer dentro de una transacción).
-    if (userId == null) {
-      try {
-        final mu = await ex.query('meta',
-            columns: ['v'],
-            where: 'k = ?',
-            whereArgs: ['ultimo_user_id_activo'],
-            limit: 1);
-        if (mu.isNotEmpty) {
-          final v = mu.first['v'];
-          if (v is String && v.isNotEmpty) userId = v;
-        }
-        final mt = await ex.query('meta',
-            columns: ['v'],
-            where: 'k = ?',
-            whereArgs: ['ultimo_telegram_id_activo'],
-            limit: 1);
-        if (mt.isNotEmpty) {
-          telegramId = int.tryParse('${mt.first['v']}');
-        }
-      } catch (_) {}
-    }
+    // servidor. F1B-06: la lectura vive en el helper compartido
+    // [autoriaOpConRespaldo], por el mismo ejecutor.
+    final autoria =
+        await autoriaOpConRespaldo(ex, userId: userId, telegramId: telegramId);
+    userId = autoria.userId;
+    telegramId = autoria.telegramId;
     // FIX (Gemini BUG 4): normalizar clave de ajuste antes de encolar.
     var payloadFinal = payload;
     if (tipo == 'ajuste' && payload['clave'] is String) {
@@ -12065,9 +12236,21 @@ class LocalDb {
     bool esInsert = false,
   }) async {
     final d = await db;
-    final auth = AuthService();
+    // F1B-06: acceso defensivo a la sesión (en tests puede fallar) y
+    // autoría con respaldo persistido dentro de la transacción.
+    String? userIdMut;
+    int? telegramIdMut;
+    try {
+      final auth = AuthService();
+      userIdMut = auth.userId;
+      telegramIdMut = auth.telegramId;
+    } catch (_) {}
     final ahora = isoHabana(ahoraHabana()); // v1.3.4 (Argón)
     await d.transaction((txn) async {
+      final autoria = await autoriaOpConRespaldo(txn,
+          userId: userIdMut, telegramId: telegramIdMut);
+      userIdMut = autoria.userId;
+      telegramIdMut = autoria.telegramId;
       // v1.3.2 (Argón #12): persistir op_uuid en la fila local para que
       // marcarSelectivo no la marque como synced prematuramente.
       final datosFinal = Map<String, dynamic>.from(datos);
@@ -12097,8 +12280,8 @@ class LocalDb {
           'estado': 'pendiente',
           'creada_ts': ahora,
           'foto_path': fotoPath,
-          'user_id': auth.userId,
-          'telegram_id': auth.telegramId,
+          'user_id': userIdMut,
+          'telegram_id': telegramIdMut,
         });
       }
     });
@@ -12554,13 +12737,16 @@ class LocalDb {
     String? resultadoJson,
     required bool revision,
   }) async {
+    // F1B-11: guarda de estado VIVO, como bumpOp/retenerOpPausada —
+    // una resolución tardía o duplicada no resucita una op que ya
+    // transitó a un estado terminal.
     await txn.update(
         'ops_queue',
         {
           'estado': revision ? 'necesita_revision' : 'rechazada',
           'error': motivo,
         },
-        where: 'op_uuid=?',
+        where: "op_uuid=? AND estado IN ('pendiente','enviada','error')",
         whereArgs: [opUuid]);
     if (resultadoJson != null) {
       await txn.update('ops_queue', {'resultado_servidor': resultadoJson},
@@ -13057,10 +13243,22 @@ class LocalDb {
   /// Los op_uuid reconocidos hasta hoy (conjunto vacío si la
   /// meta no existe o está dañada: ante la duda, nada se da
   /// por reconocido y todo sigue contando).
-  Future<Set<String>> opsRechazadasReconocidas({DatabaseExecutor? txn}) async {
+  Future<Set<String>> opsRechazadasReconocidas(
+      {DatabaseExecutor? txn, bool propagarErrorLectura = false}) async {
+    // F1B-11 (patrón M4B-03): la lectura de la meta va FUERA del
+    // try de decodificación — un error de BD no es «meta corrupta».
+    // En la vía de escritura (marcarOpRechazadaReconocida) el error
+    // se PROPAGA: sobrescribir la meta con solo el uuid nuevo tras
+    // un fallo de lectura des-reconocía todos los rechazos previos.
+    final String? v;
     try {
-      final v = await getMeta(metaOpsRechazadasReconocidas, txn: txn);
-      if (v == null || v.isEmpty) return {};
+      v = await getMeta(metaOpsRechazadasReconocidas, txn: txn);
+    } catch (_) {
+      if (propagarErrorLectura) rethrow;
+      return {};
+    }
+    if (v == null || v.isEmpty) return {};
+    try {
       final l = jsonDecode(v);
       if (l is List) {
         return {
@@ -13110,7 +13308,8 @@ class LocalDb {
       if ('${op['estado']}' != 'rechazada') return false;
       final motivo = motivoServidorDeOp(op);
       if (motivo == null) return false;
-      final reconocidas = await opsRechazadasReconocidas(txn: txn);
+      final reconocidas = await opsRechazadasReconocidas(
+          txn: txn, propagarErrorLectura: true);
       if (reconocidas.contains(opUuid)) return true;
       reconocidas.add(opUuid);
       await setMetaEn(
@@ -13390,7 +13589,7 @@ class LocalDb {
         "COALESCE(SUM(CASE WHEN estado = 'enviada' AND $esPropia THEN 1 ELSE 0 END), 0) AS esperando, "
         "COALESCE(SUM(CASE WHEN estado = 'pendiente' AND $esPropia THEN 1 ELSE 0 END), 0) AS por_subir, "
         "COALESCE(SUM(CASE WHEN estado = 'error' AND $esPropia THEN 1 ELSE 0 END) + SUM(CASE WHEN estado = 'necesita_revision' AND $esRevisionPropia THEN 1 ELSE 0 END), 0) AS con_error, "
-        "COALESCE(SUM(CASE WHEN estado IN ('pendiente', 'error') AND $esAjena THEN 1 ELSE 0 END), 0) AS ajenas "
+        "COALESCE(SUM(CASE WHEN estado IN ('pendiente', 'error', 'enviada') AND $esAjena THEN 1 ELSE 0 END), 0) AS ajenas "
         'FROM ops_queue',
         args);
     final f = r.first;
@@ -14037,6 +14236,50 @@ class LocalDb {
     }
   }
 
+  /// F1B-07: reversión de la meta del regalo de cumpleaños al
+  /// MORIR su op `regalar_mes_cumpleanos`. Al regalar se pinta el
+  /// candado `regalo_cumple_<cid>_<ocurrencia>` (y puede existir la
+  /// legada por año) con {'anterior','nuevo'}; si la op muere
+  /// (rechazo, revisión o descarte), el candado se borra — el
+  /// «anterior» del vencimiento lo restaura la re-descarga del
+  /// espejo — para que el cliente no pierda su mes por una op que
+  /// el servidor nunca aplicó. Idempotente: sin meta, no hace nada.
+  Future<void> revertirMetaRegaloCumpleDeOp(Map<String, dynamic> op,
+      {DatabaseExecutor? txn}) async {
+    final ex = txn ?? await db;
+    Map<String, dynamic>? payload;
+    try {
+      final raw = op['payload'];
+      if (raw is String) {
+        payload = jsonDecode(raw) as Map<String, dynamic>;
+      } else if (raw is Map) {
+        payload = raw.cast<String, dynamic>();
+      }
+    } catch (_) {}
+    if (payload == null) return;
+    final cid = int.tryParse('${payload['cliente_id'] ?? ''}');
+    if (cid == null) return;
+    final fecha = '${payload['fecha'] ?? ''}';
+    final claves = <String>{};
+    if (fecha.length >= 10) {
+      final ocurrencia = fecha.substring(0, 10);
+      claves.add('regalo_cumple_${cid}_$ocurrencia');
+      final anio = int.tryParse(ocurrencia.substring(0, 4));
+      if (anio != null) {
+        claves.add('regalo_cumple_${cid}_$anio');
+        // Borde dic/ene de las claves legadas (ver negocio.dart).
+        if (ocurrencia.substring(5, 7) == '01') {
+          claves.add('regalo_cumple_${cid}_${anio - 1}');
+        }
+      }
+    }
+    for (final k in claves) {
+      try {
+        await ex.delete('meta', where: 'k=?', whereArgs: [k]);
+      } catch (_) {}
+    }
+  }
+
   /// Tipos de op que llevan una fila local en `incidencias_local`
   /// (espejo del conjunto de sync.dart): su muerte sin aplicar
   /// debe resolver esa fila o queda en 'pending' eterno y
@@ -14110,6 +14353,14 @@ class LocalDb {
     if (tipo == 'pago_mensual') {
       await revertirVencimientoOptimistaDeOp(op, txn: ex);
     }
+    if (tipo == 'regalar_mes_cumpleanos') {
+      // F1B-07: la muerte del regalo revierte también su candado
+      // anual (antes solo se pedía la re-descarga del espejo y el
+      // teléfono seguía creyendo «ya regalado este año»).
+      try {
+        await revertirMetaRegaloCumpleDeOp(op, txn: ex);
+      } catch (_) {}
+    }
     if (tipo == 'anular_pago' && payload != null) {
       try {
         final pid = (payload['pago_id'] as num?)?.toInt();
@@ -14164,6 +14415,20 @@ class LocalDb {
     }.contains(tipo)) {
       try {
         await setMetaEn(ex, 'forzar_redescarga_clientes', '1');
+      } catch (_) {}
+    }
+    if (tipo == 'agregar_comentario_incidencia' && payload != null) {
+      // F1B-11 (F1-14-02): el descarte manual también resuelve la
+      // fila del comentario — las vías del servidor ya lo hacían
+      // (resolverComentarioIncidenciaRechazado); sin esto quedaba
+      // en sync_estado='pending' para siempre.
+      try {
+        final comentarioId = payload['id'] as String?;
+        if (comentarioId != null) {
+          await ex.update('incidencias_comentarios',
+              {'sync_estado': 'error'},
+              where: 'id=?', whereArgs: [comentarioId]);
+        }
       } catch (_) {}
     }
     if (_tiposIncidenciaLocal.contains(tipo) && payload != null) {
@@ -14350,6 +14615,23 @@ class LocalDb {
   Future<int> purgarReservasLocalesViejas() async {
     final d = await db;
     try {
+      // F1B-10: rebobinado de wm_reservas + borrado de ilegibles +
+      // poda de terminales en UNA transacción. Antes eran awaits
+      // separados: un pull concurrente que ya hubiera leído el
+      // watermark podía reescribirlo después y el rebobinado se
+      // perdía (la fila ilegible borrada no volvía a bajar hasta
+      // un resync por huella).
+      return await d.transaction((txn) async {
+        return await _purgarReservasLocalesViejasEn(txn);
+      });
+    } catch (e) {
+      debugPrint('[poda_reservas] fallo (no fatal): $e');
+      return -1;
+    }
+  }
+
+  Future<int> _purgarReservasLocalesViejasEn(DatabaseExecutor d) async {
+    try {
       final corte = ahoraHabana().subtract(const Duration(days: 90));
       final corteTxt = '${corte.year.toString().padLeft(4, '0')}-'
           '${corte.month.toString().padLeft(2, '0')}-'
@@ -14378,10 +14660,15 @@ class LocalDb {
               'WHERE sync_seq > 0 AND NOT json_valid(data)');
       final minSeqIleg = (minIleg.first['m'] as num?)?.toInt();
       if (minSeqIleg != null) {
-        final wmRes = await getWatermarkTabla('reservas');
+        // F1B-10: lectura/escritura del watermark por el ejecutor
+        // de la transacción (getWatermarkTabla no acepta ejecutor).
+        final wmFilas = await d.query('meta',
+            columns: ['v'], where: 'k = ?', whereArgs: ['wm_reservas'], limit: 1);
+        final wmRes =
+            wmFilas.isEmpty ? 0 : (int.tryParse('${wmFilas.first['v']}') ?? 0);
         final destinoRes = minSeqIleg - 1;
         if (destinoRes < wmRes) {
-          await setWatermarkTabla('reservas', destinoRes);
+          await setWatermarkTablaEn(d, 'reservas', destinoRes);
         }
       }
       final ilegibles = await d.rawDelete(
@@ -14402,8 +14689,11 @@ class LocalDb {
           '(ilegibles=$ilegibles) corte=$corteTxt');
       return total;
     } catch (e) {
+      // F1B-10: dentro de la transacción el fallo RELANZA para que
+      // la envoltura revierta todo y traduzca a -1 (un -1 devuelto
+      // aquí comitearía una poda a medias).
       debugPrint('[poda_reservas] fallo (no fatal): $e');
-      return -1;
+      rethrow;
     }
   }
 
@@ -14467,8 +14757,17 @@ class LocalDb {
       final rows = await ex.query('suplementos',
           columns: ['data'], where: 'id = ?', whereArgs: [id], limit: 1);
       if (rows.isNotEmpty) {
-        final data =
-            Map<String, dynamic>.from(jsonDecode(rows.first['data'] as String));
+        // F1B-12: decodificación con la red de la casa
+        // (_decodificarDataGuardada) — el jsonDecode crudo lanzaba
+        // con una fila corrupta y abortaba la venta/ajuste entero.
+        final dec = _decodificarDataGuardada(rows.first['data']);
+        if (dec == null) {
+          return sqlCampos.isEmpty
+              ? 0
+              : await ex.update('suplementos', sqlCampos,
+                  where: 'id = ?', whereArgs: [id]);
+        }
+        final data = dec;
         data.addAll(jsonCampos);
         // v1.3.1: espejar ultimo_precio en JSON para lecturas directas.
         if (sqlCampos.containsKey('ultimo_precio')) {
@@ -14488,8 +14787,12 @@ class LocalDb {
 
   /// v1.2.4 (Hark): resincronizar fotos de verdad.
   /// Vuelve a poner en cola, con el contador a cero, las fotos en 'error'
-  /// y las ya subidas ('lista') cuyo archivo local aún existe, para que se
+  /// y las ya subidas cuyo archivo local aún existe, para que se
   /// re-suban (upsert) y el puente las vuelva a vincular. Devuelve cuántas.
+  /// F1B-03 (completa a P-GES-77): el estado de subida en fotos_cola es
+  /// 'completada' (no 'lista', vocabulario de la tabla legada): sin
+  /// incluirlo, «Resincronizar fotos» jamás re-subía una foto ya subida,
+  /// contra lo que el diálogo de Ajustes promete.
   Future<int> reencolarFotos({String? tipo}) async {
     final d = await db;
     // v1.2.9+40: usa fotos_cola (la tabla nueva), no fotos_pendientes (obsoleta).
@@ -14502,7 +14805,7 @@ class LocalDb {
     // una fila 'subiendo' con lease vivo es del despachador
     // en curso, y una 'subiendo' huérfana la rescata el
     // propio despachador por vencimiento de lease.
-    var where = "estado IN ('pendiente', 'error')";
+    var where = "estado IN ('pendiente', 'error', 'completada')";
     final filas = await d.query('fotos_cola',
         columns: ['id', 'ruta_local', 'cliente_id', 'suplemento_id', 'estado'],
         where: where);
@@ -14522,7 +14825,7 @@ class LocalDb {
       }
       final path = f['ruta_local'] as String?;
       if (path == null || !await File(path).exists()) continue;
-      await d.update(
+      final afectadas = await d.update(
           'fotos_cola',
           {
             'estado': 'pendiente',
@@ -14533,9 +14836,13 @@ class LocalDb {
             'proximo_intento_en': null,
             'actualizado_en': isoHabana(ahoraHabana()), // v1.3.4 (Argón)
           },
-          where: 'id=?',
-          whereArgs: [f['id']]);
-      n++;
+          // F1B-03/F1-15-6: guarda de estado — si el despachador reclamó
+          // la fila entre la lectura y este update (p. ej. pasó a
+          // 'subiendo'), no se resetea su subida viva; solo cuenta si
+          // el update aplicó sobre el estado leído.
+          where: 'id=? AND estado=?',
+          whereArgs: [f['id'], f['estado']]);
+      if (afectadas > 0) n++;
     }
     debugPrint(
         'reencolarFotos($tipo): $n reencoladas, $huerfanas huérfanas ignoradas');
@@ -14821,6 +15128,15 @@ class LocalDb {
 
   /// Cierra la base de datos (para reemplazar el archivo al importar).
   Future<void> close() async {
+    // F1B-12: esperar la apertura en curso antes de cerrar — una
+    // apertura pendiente podía completar DESPUÉS y dejar la base
+    // abierta tras el close().
+    final enCurso = _aperturaEnCurso;
+    if (enCurso != null) {
+      try {
+        await enCurso;
+      } catch (_) {}
+    }
     final d = _db;
     _db = null;
     _aperturaEnCurso = null;

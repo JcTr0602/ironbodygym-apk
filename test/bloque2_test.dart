@@ -5,7 +5,8 @@
 ///   vigente, menores con especial, Oferta, estándar.
 /// - Unicidad DB: una sola fila activa por (cliente, periodo) y
 ///   otorgar desactiva la anterior en la misma transacción.
-/// - Siembra: INSERT OR IGNORE no duplica ni resucita.
+/// - Siembra histórica retirada (F1B-01, 1.48): la instalación
+///   limpia ya no crea seed_esp_145/seed_esp_70.
 /// - Split básico/sensible: solo claves no null + cliente_id.
 /// - Subtotales E4: anuladas excluidas.
 /// - Lista blanca G1: prohibidas quedan literales y se reportan.
@@ -472,19 +473,17 @@ void main() {
       expect(activa?['monto_transferencia'], isNull);
     });
 
-    test('INSERT OR IGNORE con id semilla no duplica ni cambia el monto',
+    test('F1B-01: la instalación limpia ya no siembra seed_esp_145/70',
         () async {
       final db = await _abrirDbVacia();
-      await db.rawInsert(
-          'INSERT OR IGNORE INTO tarifa_especial '
-          '(id, cliente_id, nombre, monto_transferencia, periodo, '
-          'vigente_desde, activa) VALUES (?,?,?,?,?,?,1)',
-          ['seed_esp_145', 145, 'otro', 9999, 'mensual', '2026-10-24']);
-      final filas = await db.query('tarifa_especial',
-          where: 'id=?', whereArgs: ['seed_esp_145']);
-      expect(filas.length, 1);
-      expect(filas.first['monto_transferencia'], 2000,
-          reason: 'la siembra original no se pisa');
+      // Hasta 1.47 la siembra creaba estas dos filas en cada
+      // instalación limpia; retiradas en 1.48 porque las tarifas
+      // de Kevin y Yennifer se revocaron el 2026-12-01.
+      expect(
+          await db.query('tarifa_especial',
+              where: 'id IN (?,?)',
+              whereArgs: ['seed_esp_145', 'seed_esp_70']),
+          isEmpty);
     });
   });
 }

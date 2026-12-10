@@ -8775,6 +8775,14 @@ class SyncEngine {
     }
     if (rec.estado == 'rechazada' ||
         (rec.estado == 'aplicada' && rechazadaPorPuente)) {
+      // F1B-07: si la op muerta es un regalo de cumpleaños, su
+      // candado anual local se revierte aquí también (la vía del
+      // servidor no pasaba por el embudo de cancelOp).
+      if ('${op['tipo']}' == 'regalar_mes_cumpleanos') {
+        try {
+          await _db.revertirMetaRegaloCumpleDeOp(op);
+        } catch (_) {}
+      }
       // 1.24 Bloque 2: reversión DETERMINISTA del vencimiento
       // optimista de pago_mensual (su bloque completo vive
       // aquí desde 1.39; antes corría al final de la rama).
@@ -8901,6 +8909,13 @@ class SyncEngine {
       return false;
     }
     if (rec.estado == 'necesita_revision') {
+      // F1B-07: la revisión también es muerte del regalo a efectos
+      // del candado anual local.
+      if ('${op['tipo']}' == 'regalar_mes_cumpleanos') {
+        try {
+          await _db.revertirMetaRegaloCumpleDeOp(op);
+        } catch (_) {}
+      }
       // 1.24 Bloque 2: en revisión el pago TAMPOCO está aplicado:
       // el vencimiento optimista no debe quedarse pintado como si
       // fuera real. Si el dueño aprueba la op en el servidor, la
