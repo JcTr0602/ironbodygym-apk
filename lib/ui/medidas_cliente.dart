@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../errores_sync.dart';
+import '../clientes_cli.dart';
 import '../mediciones_cliente.dart';
 import '../negocio.dart' show fmtFecha;
 import '../permisos_entrenador.dart';
@@ -104,7 +105,29 @@ class _TarjetaMedidasState extends State<TarjetaMedidas> {
         _serieMemo != null) {
       return _serieMemo!;
     }
-    final s = serieMedicion(_medidas, _metricaVigente);
+    // P-GES-42: serie ÚNICA de la casa (construirSerieMetrica):
+    // parseo tolerante, desempate estable y descartes con motivo.
+    final s = construirSerieMetrica(
+      [
+        for (final m in _medidas)
+          <String, dynamic>{
+            'fecha': m['fecha_medicion'] ?? m['fecha'],
+            // La fila guarda las métricas en su mapa `medidas`;
+            // un valor ≤ 0 no es medición (filtro histórico de
+            // serieMedicion) y entra como descarte con motivo.
+            _metricaVigente: (m['medidas'] is Map &&
+                    ((m['medidas'] as Map)[_metricaVigente] as num?)
+                            ?.toDouble() !=
+                        null &&
+                    ((m['medidas'] as Map)[_metricaVigente] as num)!
+                            .toDouble() >
+                        0)
+                ? (m['medidas'] as Map)[_metricaVigente]
+                : null,
+          },
+      ],
+      _metricaVigente,
+    ).puntos.map((p) => (fecha: p.fecha, valor: p.valor)).toList();
     _medidasMemoSerie = _medidas;
     _metricaMemoSerie = _metricaVigente;
     _serieMemo = s;
