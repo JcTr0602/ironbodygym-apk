@@ -920,6 +920,16 @@ class DescargadorActualizacion {
           ClaseErrorDescarga.timeoutInactividad, 'zombi_cuerpo');
     }
 
+    // F1F-08: una pausa PEDIDA que llega cuando el
+    // cuerpo ya se cerró (pedirPausa aterriza la cola y
+    // el `await for` termina sin bloque nuevo) no dejó
+    // pausaFlujo asignada: se honra igual que la
+    // cancelación y el aborto — jamás cae en flujoVacio
+    // ni en pausa por corte.
+    if (pausaFlujo == null && _pausaPedida) {
+      pausaFlujo = MotivoPausaDescarga.usuario;
+    }
+
     if (pausaFlujo != null) {
       // M1.3: la causa de la pausa queda en el estado.
       est = await persistir(est.copyWith(
