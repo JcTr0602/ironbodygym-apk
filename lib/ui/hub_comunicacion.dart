@@ -72,7 +72,7 @@ const destinosComunicacion = <DestinoComunicacion>[
     ayuda: 'Aviso emergente en el Inicio de cada entrenador',
     // F2G-12 (121-22): glifo PROPIO — compartía campaign_rounded
     // y la misma insignia con «Campañas» en la misma lista.
-    icono: Icons.coach_rounded,
+    icono: Icons.fitness_center_rounded,
   ),
   DestinoComunicacion(
     id: 'plantillas',
