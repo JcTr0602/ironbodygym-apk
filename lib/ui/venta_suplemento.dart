@@ -143,6 +143,10 @@ class _VentaSuplementoScreenState
   bool _confirmando = false;
   // v1.3.7 (Fase B §6.2): venta a fiado (solo con cliente).
   bool _esFiado = false;
+  // P-GES-04 (1.48): método de pago de la venta, SIN
+  // preselección: obligatorio en ventas pagadas (el fiado
+  // va sin método). Viaja como metodo_pago en la op.
+  String? _metodoPago;
 
   // 1.34 Campo 2 (P-4): la miniatura de la cabecera se
   // resuelve en el State al abrir (existencia en disco +
@@ -496,6 +500,16 @@ class _VentaSuplementoScreenState
           cancelar: '');
       return;
     }
+    // P-GES-04: sin método elegido no hay venta pagada.
+    final esFiadoAhora = _esFiado && _tipoComprador == 'cliente';
+    if (!esFiadoAhora && _metodoPago == null) {
+      await DialogoApp.confirmar(context,
+          titulo: 'Falta el método de pago',
+          mensaje: 'Elige si pagó en efectivo o por transferencia.',
+          aceptar: 'Entendido',
+          cancelar: '');
+      return;
+    }
     // v1.3.4 (B3/C-Auditoría, candado b): si el precio difiere del oficial
     // y quien vende NO es el dueño, la nota de precio es obligatoria
     // (mín. 5 caracteres). Sin nota no se puede confirmar.
@@ -596,6 +610,11 @@ class _VentaSuplementoScreenState
             difiere && notaPrecio.isNotEmpty ? notaPrecio : null,
         // v1.3.7 (Fase B §6.2): fiado.
         esFiado: _esFiado && _tipoComprador == 'cliente',
+        // P-GES-04: el método viaja en la op (el fiado, sin
+        // método: registrarVentaSuplemento lo exige así).
+        metodoPago: (_esFiado && _tipoComprador == 'cliente')
+            ? null
+            : _metodoPago,
       );
       // v1.3.1 (Argón): pop solo si el registro tuvo éxito.
       // v1.3.7: antes de cerrar, muestra el comprobante con opción
@@ -675,11 +694,14 @@ class _VentaSuplementoScreenState
       conPromo: conPromo,
       nuevoVencimientoIso: nuevoVencimiento,
       esFiado: _esFiado && _tipoComprador == 'cliente',
-      // 13/25: el vendedor es quien vende (la venta de
-      // suplementos no lleva método en la app: se registra sin
-      // método y lo pone el servidor al sincronizar, así que el
-      // comprobante en pantalla no inventa ninguno; el método sí
-      // sale en el recibo del historial, que lee la fila espejo).
+      // P-GES-04 (1.48): el comprobante dice el método real
+      // elegido (antes la venta no llevaba método en la app y
+      // el comprobante no podía decirlo): «Pagada · método»;
+      // el fiado sale como Fiado, sin método.
+      metodo: (_esFiado && _tipoComprador == 'cliente')
+          ? null
+          : _metodoPago,
+      // 13/25: el vendedor es quien vende.
       vendedor: AuthService().displayName,
     );
     return (texto: texto, waNum: waNum);
@@ -1124,6 +1146,39 @@ class _VentaSuplementoScreenState
                     ),
                   ],
                 ),
+              ),
+          ],
+          // P-GES-04: método de pago obligatorio en ventas
+          // pagadas (efectivo O transferencia, nunca mixto);
+          // el fiado no lleva método y el selector se oculta.
+          if (!_esFiado) ...[
+            const EncabezadoSeccion(titulo: 'Método de pago'),
+            Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('Efectivo'),
+                  avatar:
+                      const Icon(Icons.payments_rounded, size: 18),
+                  selected: _metodoPago == 'efectivo',
+                  onSelected: (_) =>
+                      setState(() => _metodoPago = 'efectivo'),
+                ),
+                const SizedBox(width: AppEspacio.sm),
+                ChoiceChip(
+                  label: const Text('Transferencia'),
+                  avatar:
+                      const Icon(Icons.smartphone_rounded, size: 18),
+                  selected: _metodoPago == 'transferencia',
+                  onSelected: (_) =>
+                      setState(() => _metodoPago = 'transferencia'),
+                ),
+              ],
+            ),
+            if (_metodoPago == null)
+              const Padding(
+                padding: EdgeInsets.only(top: AppEspacio.xs),
+                child: Text('Elige cómo pagó: es obligatorio.',
+                    style: AppTexto.secundario),
               ),
           ],
           // v1.2.1: nota opcional de la venta.

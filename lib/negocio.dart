@@ -9740,6 +9740,69 @@ Future<double> ingresosSemana() async {
 
 /// Pagos del período para desglose (v1.0.11).
 /// periodo: 'hoy', 'semana', 'mes'. Devuelve lista con monto y método.
+/// P-GES-04 (1.48, B01-P22): clasificación ÚNICA de un método
+/// de pago crudo. El cobro mixto NO existe por regla de Jc:
+/// lo que antes caía en una barra «Mixto» —y lo desconocido
+/// caía en «Efectivo» por defecto— ahora se etiqueta
+/// [ClaseMetodoPago.sinMetodoValido] y se enseña como tal.
+enum ClaseMetodoPago { efectivo, transferencia, sinMetodoValido, sinCobro }
+
+ClaseMetodoPago clasificarMetodoPago(Object? crudo) {
+  final m = '${crudo ?? ''}'.trim().toLowerCase();
+  // Sin método en la fila = legado en efectivo (la misma
+  // regla que esPagoDiarioEfectivo: la UI vieja solo cobraba
+  // en efectivo y no escribía método).
+  if (m.isEmpty || m == 'efectivo') return ClaseMetodoPago.efectivo;
+  if (m.contains('transfer')) return ClaseMetodoPago.transferencia;
+  if (m == 'cortesia' || m == 'promo') return ClaseMetodoPago.sinCobro;
+  return ClaseMetodoPago.sinMetodoValido;
+}
+
+/// P-GES-04: resumen de pagos por método sobre filas ya
+/// unificadas ({monto, metodo}) — la parte PURA del motor.
+class ResumenPagosPorMetodo {
+  double efectivo = 0;
+  double transferencia = 0;
+  double sinMetodoValido = 0;
+  int nEfectivo = 0;
+  int nTransferencia = 0;
+  int nSinMetodoValido = 0;
+  double get total => efectivo + transferencia + sinMetodoValido;
+}
+
+ResumenPagosPorMetodo resumenPagosPorMetodoFilas(
+    List<Map<String, dynamic>> filas) {
+  final r = ResumenPagosPorMetodo();
+  for (final f in filas) {
+    final monto = (f['monto'] as num?)?.toDouble() ?? 0;
+    if (monto <= 0) continue;
+    switch (clasificarMetodoPago(f['metodo'])) {
+      case ClaseMetodoPago.efectivo:
+        r.efectivo += monto;
+        r.nEfectivo++;
+      case ClaseMetodoPago.transferencia:
+        r.transferencia += monto;
+        r.nTransferencia++;
+      case ClaseMetodoPago.sinMetodoValido:
+        r.sinMetodoValido += monto;
+        r.nSinMetodoValido++;
+      case ClaseMetodoPago.sinCobro:
+        break; // cortesía/promo: no es cobro, no suma ni cuenta.
+    }
+  }
+  return r;
+}
+
+/// P-GES-04: EL motor de pagos por método (desde..hasta,
+/// fechas ISO Habana). Los tres periodos de la pantalla
+/// pasan por aquí — antes «Mes anterior» traía su propia
+/// copia de las cuatro fuentes con sus propias cribas y su
+/// propia clasificación (y lo desconocido caía a efectivo).
+Future<ResumenPagosPorMetodo> resumenPagosPorMetodo(
+        String desdeIso, String hastaIso) async =>
+    resumenPagosPorMetodoFilas(
+        await pagosEntreFechas(desdeIso, hastaIso));
+
 Future<List<Map<String, dynamic>>> pagosDelPeriodo(
     String periodo) async {
   String desdeIso, hastaIso;
@@ -9763,6 +9826,14 @@ Future<List<Map<String, dynamic>>> pagosDelPeriodo(
     // detalle (panel 2026-10-21).
     hastaIso = iso(DateTime(hoy.year, hoy.month + 1, 0));
   }
+  return pagosEntreFechas(desdeIso, hastaIso);
+}
+
+/// Las filas unificadas de ingresos (pagos + diarios +
+/// suplementos CUP + servicios) entre dos fechas ISO: la
+/// fuente de [pagosDelPeriodo] y de [resumenPagosPorMetodo].
+Future<List<Map<String, dynamic>>> pagosEntreFechas(
+    String desdeIso, String hastaIso) async {
   final out = <Map<String, dynamic>>[];
   // Cada fila lleva su ORIGEN ('pago' | 'diario' | 'suplemento' |
   // 'servicios') para que el detalle del dashboard haga una partición
@@ -10496,6 +10567,10 @@ Future<String> registrarVentaSuplemento({
   // v1.3.7 (Fase B §6.2): fiado — solo con cliente asociado. El fiado
   // NO suma al "Total cobrado" hasta que se salda (regla de negocio).
   bool esFiado = false,
+  // P-GES-04 (1.48): método de pago de la venta ('efectivo' |
+  // 'transferencia', nunca mixto). Obligatorio en ventas
+  // pagadas; el FIADO va SIN método (nadie pagó todavía).
+  String? metodoPago,
   DatabaseExecutor? txn,
 }) async {
   // Validación PRE-transacción (no necesita BD).
@@ -10534,6 +10609,17 @@ Future<String> registrarVentaSuplemento({
   if (esFiado && (compradorTipo != 'cliente' || clienteId == null)) {
     throw Exception('El fiado requiere un cliente asociado');
   }
+  // P-GES-04: el método se valida ANTES de la transacción —
+  // una venta pagada sin método (o con uno no reconocido) no
+  // se registra; el fiado con método es una contradicción.
+  if (esFiado) {
+    if (metodoPago != null) {
+      throw Exception('El fiado no lleva método de pago');
+    }
+  } else if (metodoPago != 'efectivo' && metodoPago != 'transferencia') {
+    throw Exception(
+        'Falta el método de pago de la venta (efectivo o transferencia)');
+  }
 
   final db = LocalDb.instance;
   final oficialCent = (precioOficial * 100).round();
@@ -10566,6 +10652,10 @@ Future<String> registrarVentaSuplemento({
     if (notaPrecio != null && notaPrecio.isNotEmpty)
       'nota_precio': notaPrecio,
     'entregado': 0, // int; el estado de sync va en ops_queue
+    // P-GES-04: el método viaja en el payload; el fiado NO
+    // (sin método hasta que se salde, y al saldarlo el método
+    // lo lleva la op saldar_fiado_suplemento).
+    if (!esFiado) 'metodo_pago': metodoPago,
     // v1.3.7 (Fase B §6.2): fiado — estado estructurado (no texto).
     if (esFiado) 'es_fiado': 1,
     if (esFiado && clienteId != null) 'fiado_cliente_id': clienteId,

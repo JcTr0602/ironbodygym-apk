@@ -99,6 +99,11 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
   int _nDiarios = 0;
   double _entregado = 0;
   double _pendiente = 0;
+  // P-GES-04 (1.48, B10-P4): lo cobrado por transferencia va
+  // en su PROPIA cubeta — no es efectivo en mano y NUNCA se
+  // pinta «Entregado» (antes todo lo no pendiente caía en
+  // _entregado y la transferencia se anunciaba entregada).
+  double _transferencia = 0;
   double _totalAnterior = 0;
   double _promedioDia = 0;
   String _mejorDia = '';
@@ -160,6 +165,7 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
     _nDiarios = 0;
     _entregado = 0;
     _pendiente = 0;
+    _transferencia = 0;
     _totalAnterior = 0;
     _promedioDia = 0;
     _mejorDia = '';
@@ -277,7 +283,12 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       _nCobros++;
       // 1.39 G8-01: pendiente SOLO efectivo no liquidado
       // (y nunca del dueño, CAMPO-15); el resto es entregado.
-      if (sumaPendienteDetalle(p,
+      // P-GES-04: la transferencia se separa ANTES — no es
+      // efectivo en mano y nunca se pinta «Entregado».
+      if (clasificarMetodoPago(p['metodo']) ==
+          ClaseMetodoPago.transferencia) {
+        _transferencia += monto;
+      } else if (sumaPendienteDetalle(p,
           esDiario: false,
           cubiertoLiquidacion:
               cubiertosDetalle.contains('pagos:${p['id']}'),
@@ -321,7 +332,11 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
       // 1.39 G8-01: el diario pendiente solo suma si es en
       // efectivo (esPagoDiarioEfectivo), no liquidado y no
       // del dueño.
-      if (sumaPendienteDetalle(d,
+      // P-GES-04: el diario por transferencia va a su cubeta,
+      // no a «Entregado».
+      if (!esPagoDiarioEfectivo(d)) {
+        _transferencia += total;
+      } else if (sumaPendienteDetalle(d,
           esDiario: true,
           cubiertoLiquidacion: cubiertosDetalle
               .contains('pagos_diarios:${d['id']}'),
@@ -520,14 +535,36 @@ class _DetalleEntrenadorScreenState extends State<DetalleEntrenadorScreen> {
                                   color: AppColores.alerta,
                                   fontWeight:
                                       FontWeight.w500)),
+                          // P-GES-04: la transferencia se nombra
+                          // aparte — fue directo al banco, no es
+                          // efectivo entregado ni por entregar.
+                          if (_transferencia > 0)
+                            Text(
+                                'Por transferencia: ${fmtMonto(_transferencia)} CUP '
+                                '(directo al banco)',
+                                style: const TextStyle(
+                                    color: AppColores
+                                        .metodoTransferencia,
+                                    fontWeight:
+                                        FontWeight.w500)),
                           const SizedBox(height: 8),
                           if (_total > 0)
                             ClipRRect(
                               borderRadius:
                                   BorderRadius.circular(4),
                               child: LinearProgressIndicator(
-                                value: (_entregado / _total)
-                                    .clamp(0.0, 1.0),
+                                // P-GES-04: la barra mide el
+                                // efectivo (entregado sobre
+                                // entregado+pendiente), no el
+                                // total con transferencias.
+                                value: (_entregado +
+                                            _pendiente) >
+                                        0
+                                    ? (_entregado /
+                                            (_entregado +
+                                                _pendiente))
+                                        .clamp(0.0, 1.0)
+                                    : 0.0,
                                 backgroundColor: AppColores
                                     .alerta
                                     .withValues(alpha: 0.3),

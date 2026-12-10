@@ -71,6 +71,7 @@ void main() {
     test('venta exitosa descuenta stock y encola la op en una transacción',
         () async {
       final opUuid = await registrarVentaSuplemento(
+        metodoPago: 'efectivo',
         suplementoId: 1,
         cantidad: 3,
         precioOficial: 35.00,
@@ -102,6 +103,8 @@ void main() {
       expect(pay['moneda'], 'USD');
       expect(pay['usd_tasa'], 400);
       expect(pay['comprador_tipo'], 'externo');
+      // P-GES-04: el método viaja en el payload de la venta.
+      expect(pay['metodo_pago'], 'efectivo');
       expect(pay.containsKey('cliente_id'), isFalse);
       expect(pay['comprador_nombre'], 'Cliente externo');
       expect(pay['fecha'], hoyHabanaIso());
@@ -118,6 +121,7 @@ void main() {
       final d = await LocalDb.instance.db;
       final opUuid = await d.transaction((txn) async {
         return registrarVentaSuplemento(
+          metodoPago: 'efectivo',
           suplementoId: 1,
           cantidad: 2,
           precioOficial: 35.00,
@@ -147,6 +151,7 @@ void main() {
     test('falla con stock insuficiente y no escribe nada', () async {
       await expectLater(
         registrarVentaSuplemento(
+          metodoPago: 'efectivo',
           suplementoId: 1,
           cantidad: 99, // stock = 10
           precioOficial: 35.00,
@@ -167,6 +172,7 @@ void main() {
     test('falla con cantidad <= 0 y precio <= 0 (pre-transacción)', () async {
       await expectLater(
         registrarVentaSuplemento(
+          metodoPago: 'efectivo',
           suplementoId: 1,
           cantidad: 0,
           precioOficial: 35.00,
@@ -178,6 +184,7 @@ void main() {
       );
       await expectLater(
         registrarVentaSuplemento(
+          metodoPago: 'efectivo',
           suplementoId: 1,
           cantidad: -2,
           precioOficial: 35.00,
@@ -189,6 +196,7 @@ void main() {
       );
       await expectLater(
         registrarVentaSuplemento(
+          metodoPago: 'efectivo',
           suplementoId: 1,
           cantidad: 1,
           precioOficial: 35.00,
@@ -205,6 +213,7 @@ void main() {
     test('cliente sin clienteId falla', () async {
       await expectLater(
         registrarVentaSuplemento(
+          metodoPago: 'efectivo',
           suplementoId: 1,
           cantidad: 1,
           precioOficial: 35.00,
@@ -226,6 +235,7 @@ void main() {
     test('venta USD sin tasa válida se rechaza (AT-15)', () async {
       await expectLater(
         registrarVentaSuplemento(
+          metodoPago: 'efectivo',
           suplementoId: 1,
           cantidad: 1,
           precioOficial: 35.00,
@@ -242,6 +252,7 @@ void main() {
     test('venta USD con tasa válida la incluye en el payload',
         () async {
       await registrarVentaSuplemento(
+        metodoPago: 'efectivo',
         suplementoId: 1,
         cantidad: 1,
         precioOficial: 35.00,
@@ -257,6 +268,7 @@ void main() {
     test('venta CUP sin tasa encola y NO viaja usd_tasa (AT-15)',
         () async {
       await registrarVentaSuplemento(
+        metodoPago: 'efectivo',
         suplementoId: 1,
         cantidad: 1,
         precioOficial: 35.00,

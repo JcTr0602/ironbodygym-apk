@@ -314,6 +314,9 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
         // la casa (LocalDb.monedaDe): solo 'USD' explícito
         // es USD; cualquier otra cosa es CUP.
         'moneda': LocalDb.monedaDe(v),
+        // P-GES-04: la fila conserva el método de la venta
+        // (metodo_pago del espejo) para pintarlo en el detalle.
+        'metodo': '${v['metodo_pago'] ?? v['metodo'] ?? ''}',
         'fecha': '${v['fecha'] ?? ''}',
         'anulada': 0,
         'detalle': v,
@@ -374,6 +377,9 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
             ? '${m['cliente_nombre']}'
             : '—',
         'monto': (m['monto'] as num?)?.toDouble() ?? 0,
+        // P-GES-04: la compra manual conserva SU método en la
+        // fila del extracto (antes se perdía al unificar).
+        'metodo': '${m['metodo'] ?? ''}',
         // Compras manuales: el formulario es solo CUP.
         'moneda': 'CUP',
         'fecha': '${m['fecha'] ?? ''}',
@@ -766,6 +772,14 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
             Text('Cliente: ${f['cliente'] ?? '—'}'),
             Text(
                 'Monto: ${fmtMonto((f['monto'] as num).toDouble())} ${f['moneda'] ?? 'CUP'}'),
+            // P-GES-04: el detalle pinta el método cuando la
+            // fila lo trae; sin método conocido se dice, no se
+            // inventa «efectivo».
+            Text('Método: ${switch ('${f['metodo'] ?? ''}') {
+              'efectivo' => 'Efectivo',
+              'transferencia' => 'Transferencia',
+              _ => 'Sin método registrado',
+            }}'),
             Text('Origen: ${esManual ? 'Manual (Panel)' : 'Venta del turno'}'),
             if (!esManual)
               const Padding(
@@ -945,7 +959,9 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
         'fecha': fechaSel,
         'cliente_id': clienteId,
         'cliente_nombre': clienteNombre ?? '',
-        'metodo': 'efectivo',
+        // P-GES-04: el método VERDADERO elegido en el
+        // diálogo, no el 'efectivo' hardcodeado de antes.
+        'metodo': datos.metodo,
         'anulada': 0,
         'motivo_anulacion': null,
         'creada_ts': ts,
@@ -954,15 +970,17 @@ class _CentroComprasScreenState extends State<CentroComprasScreen> {
       await LocalDb.instance.queueOp(
         opUuid: const Uuid().v4(),
         tipo: 'upsert_compra',
-        payload: {
-          'id': id,
-          'tipo': tipo,
-          'concepto': datos.concepto.trim(),
-          'monto': monto,
-          'fecha': fechaSel,
-          'cliente_id': clienteId,
-          'cliente_nombre': clienteNombre ?? '',
-        },
+        // P-GES-04: el método viaja en la op como metodo_pago.
+        payload: payloadUpsertCompra(
+          id: id,
+          tipo: tipo,
+          concepto: datos.concepto.trim(),
+          monto: monto!,
+          fecha: fechaSel,
+          metodo: datos.metodo,
+          clienteId: clienteId,
+          clienteNombre: clienteNombre,
+        ),
         txn: txn,
       );
       });
@@ -1056,14 +1074,48 @@ class _DialogoAnularCompraState extends State<_DialogoAnularCompra> {
 }
 
 /// Datos que devuelve el diálogo de compra manual al guardar.
+/// P-GES-04 (1.48): [metodo] es el método VERDADERO de la
+/// compra ('efectivo' | 'transferencia'), elegido en el
+/// diálogo — antes la fila nacía siempre con 'efectivo'
+/// hardcodeado y la op ni lo llevaba.
 typedef _DatosCompraManual = ({
   String concepto,
   String monto,
   String fecha,
   String tipo,
+  String metodo,
   int? clienteId,
   String? clienteNombre,
 });
+
+/// P-GES-04: payload de la op `upsert_compra` — el método
+/// viaja con los DOS nombres que conviven en el sistema:
+/// `metodo` (el que la pieza B06-P1 nombra para esta op y el
+/// de la columna local) y `metodo_pago` (el del resto de ops
+/// de dinero). (Contrato vivo verificado el 2026-12-10: el
+/// servidor aún NO lo persiste en compras_manuales — ver la
+/// bandera del informe del carril; la app ya lo envía.)
+Map<String, dynamic> payloadUpsertCompra({
+  required String id,
+  required String tipo,
+  required String concepto,
+  required double monto,
+  required String fecha,
+  required String metodo,
+  int? clienteId,
+  String? clienteNombre,
+}) =>
+    {
+      'id': id,
+      'tipo': tipo,
+      'concepto': concepto,
+      'monto': monto,
+      'fecha': fecha,
+      'metodo': metodo,
+      'metodo_pago': metodo,
+      'cliente_id': clienteId,
+      'cliente_nombre': clienteNombre ?? '',
+    };
 
 /// 1.30 (Oleada 7, clase B): diálogo «Registrar compra
 /// manual» como StatefulWidget propio: posee y dispone sus
@@ -1091,6 +1143,10 @@ class _DialogoRegistrarCompraManualState
   // validación que fallaba al registrar a mano).
   var _fechaSel = hoyHabanaIso();
   var _tipo = 'suplemento';
+  // P-GES-04: método SIN preselección — Guardar no se
+  // habilita hasta elegir Efectivo o Transferencia (nunca
+  // mixto, nunca «efectivo» por defecto en silencio).
+  String? _metodo;
   String? _clienteNombre;
   // 1.25 T32: el id viaja con el nombre (antes solo el
   // nombre y la fila nacía con cliente_id null: huérfana).
@@ -1154,6 +1210,34 @@ class _DialogoRegistrarCompraManualState
               },
             ),
             const SizedBox(height: 8),
+            // P-GES-04: selector de método obligatorio.
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Método de pago:'),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('Efectivo'),
+                  avatar:
+                      const Icon(Icons.payments_rounded, size: 18),
+                  selected: _metodo == 'efectivo',
+                  onSelected: (_) =>
+                      setState(() => _metodo = 'efectivo'),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Transferencia'),
+                  avatar:
+                      const Icon(Icons.smartphone_rounded, size: 18),
+                  selected: _metodo == 'transferencia',
+                  onSelected: (_) =>
+                      setState(() => _metodo = 'transferencia'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             OutlinedButton.icon(
               icon: const Icon(Icons.calendar_month_rounded,
                   size: 18),
@@ -1210,6 +1294,7 @@ class _DialogoRegistrarCompraManualState
         // llamador tras cerrar y lo escrito se perdía).
         FilledButton(
             onPressed: _conceptoCtrl.text.trim().isNotEmpty &&
+                    _metodo != null &&
                     (double.tryParse(_montoCtrl.text
                                 .trim()
                                 .replaceAll(',', '.')) ??
@@ -1220,6 +1305,7 @@ class _DialogoRegistrarCompraManualState
                       monto: _montoCtrl.text,
                       fecha: _fechaSel,
                       tipo: _tipo,
+                      metodo: _metodo!,
                       clienteId: _clienteId,
                       clienteNombre: _clienteNombre,
                     ))
