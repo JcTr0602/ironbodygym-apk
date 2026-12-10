@@ -3656,14 +3656,11 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
         LocalDb.normalizarTelegramId(v['responsable_efectivo_id']) ??
             LocalDb.normalizarTelegramId(v['registrado_por']);
     if (tid != null) tids.add(tid);
-    final n = v['registrado_por_nombre'] as String?;
-    // 1.36 H-C3 (136-1055, GF-092): el nombre se guarda bajo
-    // el tid RESPONSABLE del efectivo (la clave con la que
-    // la fila se busca abajo), no bajo el de quien registró:
-    // con vendedor ≠ responsable el nombre se perdía.
-    if (tid != null && n != null && n.isNotEmpty) {
-      nombresServ.putIfAbsent(tid, () => n);
-    }
+    // F1A-14 (1.48): `registrado_por_nombre` es el nombre de quien
+    // REGISTRÓ, no el del responsable: NO se guarda bajo el tid del
+    // responsable (pintaba al dueño como nombre del entrenador en
+    // la hoja de liquidar). El nombre del responsable se resuelve
+    // por tid desde el directorio canónico (abajo).
   }
   for (final l in await LocalDb.instance.allMirror('liquidaciones_caja')) {
     final tid = LocalDb.normalizarTelegramId(l['entrenador_telegram_id']);
@@ -3673,11 +3670,14 @@ Future<List<Map<String, dynamic>>> entrenadoresConPendiente() async {
   // que alimenta la hoja «Liquidar Arqueo»): su fila «Jc»
   // con pendiente fue el defecto de campo.
   tids.remove(AuthService.telegramIdDueno);
+  // F1A-14: el nombre manda desde el directorio canónico por tid.
+  final canonPend = await nombresCanonEntrenadores();
   // Nombre de cada entrenador (del primer pago/venta que aparezca).
   for (final tid in tids) {
     // 1.15 (Panel A1): nombres también desde diarios, suplementos
     // y servicios (un entrenador sin pagos no salía con nombre).
-    final nombre = nombresPago[tid] ??
+    final nombre = canonPend[tid] ??
+        nombresPago[tid] ??
         nombresDiarios[tid] ??
         nombresSupl[tid] ??
         nombresServ[tid];
@@ -9609,6 +9609,16 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
     }
   } catch (_) {}
 
+  // F1A-14 (1.48): la clave del ranking es el NOMBRE CANÓNICO
+  // resuelto por tid (porId, sembrado desde usuarios_apk), para
+  // TODAS las fuentes — nunca el nombre capturado al cobrar, que
+  // partía a un entrenador en dos filas tras un renombre.
+  String claveRank(dynamic tidRaw, dynamic nombreFila) {
+    final tid = LocalDb.normalizarTelegramId(tidRaw);
+    if (tid != null && porId[tid] != null) return porId[tid]!;
+    return '${nombreFila ?? tidRaw ?? '?'}';
+  }
+
   for (final p in await LocalDb.instance.pagosDelMes(pref)) {
     // El nombre no es dinero: se anota antes del filtro Casa para
     // que un entrenador con solo pagos Casa también resuelva.
@@ -9618,16 +9628,14 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
     if (pruebaRank.contains((p['cliente_id'] as num?)?.toInt())) {
       continue;
     }
-    final ent =
-        '${p['registrado_por_nombre'] ?? p['registrado_por'] ?? '?'}';
+    final ent = claveRank(p['registrado_por'], p['registrado_por_nombre']);
     porEntrenador[ent] =
         (porEntrenador[ent] ?? 0) + ((p['monto'] as num?)?.toDouble() ?? 0);
   }
   for (final d in await LocalDb.instance.allMirror('pagos_diarios')) {
     if (fechaNegocioHabana(d['fecha']).startsWith(pref)) {
       anotaNombre(d['registrado_por'], d['registrado_por_nombre']);
-      final ent =
-          '${d['registrado_por_nombre'] ?? d['registrado_por'] ?? '?'}';
+      final ent = claveRank(d['registrado_por'], d['registrado_por_nombre']);
       porEntrenador[ent] =
           (porEntrenador[ent] ?? 0) + ((d['total'] as num?)?.toDouble() ?? 0);
     }
@@ -9640,8 +9648,7 @@ Future<List<Map<String, dynamic>>> rankingEntrenadores() async {
         continue;
       }
       anotaNombre(v['registrado_por'], v['registrado_por_nombre']);
-      final ent =
-          '${v['registrado_por_nombre'] ?? v['registrado_por'] ?? '?'}';
+      final ent = claveRank(v['registrado_por'], v['registrado_por_nombre']);
       porEntrenador[ent] = (porEntrenador[ent] ?? 0) + totalVentaCup(v);
     }
   }
