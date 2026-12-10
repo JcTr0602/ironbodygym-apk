@@ -166,6 +166,7 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
     }
 
     final cerrados = <String>[];
+    final fallidos = <String>[]; // F1D-15
     // 1.39 (Argón M5-06): el barrido NUNCA cierra un turno de
     // HOY (fail-closed): turnosSinResolver incluye la franja
     // anterior de hoy y su «olvido» aún puede ser un cierre
@@ -215,6 +216,12 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
         // de verdad cerró.
         if (conf['ok'] == true && conf['duplicado'] != true) {
           cerrados.add(turnoId);
+        } else if (conf['ok'] != true) {
+          // F1D-15: ok:false deja log y motivo, y el barrido
+          // ya no puede cerrar como 'sin_pendientes'.
+          fallidos.add(turnoId);
+          AppLog.error('cierre_automatico', 'cierre_rechazado',
+              d: 'turno=$turnoId motivo=${conf['motivo'] ?? conf['error'] ?? conf}');
         }
       } catch (e) {
         // Continuar con el siguiente turno, pero con señal
@@ -226,10 +233,14 @@ Future<ResultadoBarridoAutoCierre> verificarCierresAutomaticos() async {
       }
     }
     return (
-      estado: cerrados.isEmpty ? 'sin_pendientes' : 'con_cierres',
-      motivo: cerrados.isEmpty
-          ? 'ningun turno cumplia el auto-cierre'
-          : '${cerrados.length} cierre(s) automatico(s)',
+      estado: cerrados.isNotEmpty
+          ? 'con_cierres'
+          : (fallidos.isNotEmpty ? 'con_fallos' : 'sin_pendientes'),
+      motivo: cerrados.isNotEmpty
+          ? '${cerrados.length} cierre(s) automatico(s)'
+          : (fallidos.isNotEmpty
+              ? '${fallidos.length} confirmacion(es) rechazada(s): ${fallidos.join(',')}'
+              : 'ningun turno cumplia el auto-cierre'),
       turnoIds: cerrados,
     );
   } catch (e) {
