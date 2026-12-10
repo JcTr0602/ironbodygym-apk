@@ -1468,11 +1468,37 @@ class _AdminScreenState extends State<AdminScreen> {
     // Ronda 17 M2-H1: exportar el Excel completo exige la
     // misma guarda de dueño que _exportar().
     if (!AuthService().isOwner) return;
-    final ok = await exportarExcel();
+    // P-GES-30 (1.48): preparar → confirmar (hojas, totales y
+    // «sin nómina» nombrado) → compartir.
+    final ok = await exportarExcel(confirmar: (resumen) async {
+      if (!mounted) return false;
+      final confirma = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => DialogoApp(
+          titulo: 'Exportar el mes',
+          iconoTitulo: Icons.ios_share_rounded,
+          contenido: Text(
+              'Se preparó la exportación del mes: ${resumen.texto}.'
+              '${resumen.incluyeNomina ? '' : ' La nómina no se pudo generar y NO va en el paquete.'}'
+              '${resumen.excluidos > 0 ? ' ${resumen.excluidos} clientes protegidos quedan fuera, como siempre.' : ''}'),
+          acciones: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            BotonPrimario(
+              texto: 'Compartir',
+              expandido: false,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+      );
+      return confirma == true;
+    });
     if (mounted) {
       mostrarSnack(context, ok
           ? 'Archivos listos para compartir'
-          : 'No se pudo generar el archivo');
+          : 'Exportación cancelada o no generada');
     }
   }
 
