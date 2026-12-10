@@ -10,7 +10,7 @@ import '../errores_sync.dart';
 import '../cliente_protegido.dart';
 import '../fotos.dart';
 import '../localdb.dart';
-import '../negocio.dart' show fmtMonto;
+import '../negocio.dart' show fmtMonto, fmtFecha;
 import '../permisos_entrenador.dart';
 import '../sync.dart';
 import '../tiempo.dart';

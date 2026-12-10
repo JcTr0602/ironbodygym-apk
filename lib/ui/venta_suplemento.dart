@@ -1351,6 +1351,7 @@ class _VentaSuplementoScreenState
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -1606,7 +1607,6 @@ class _VentaSuplementoScreenState
                 color: AppColores.textoSecundario(context)),
           ),
         ],
-      ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../auth.dart';
 import '../localdb.dart';
+import '../negocio.dart' show fmtMonto;
 import '../tipos_pago.dart';
 import '../servicios.dart';
 import '../sync.dart';
