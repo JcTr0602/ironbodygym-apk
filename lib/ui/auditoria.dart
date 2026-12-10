@@ -1475,6 +1475,13 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
       return;
     }
     final tipo = '${op['tipo']}';
+    // F3B-50: el detalle abre con la ALERTA (icono+palabra),
+    // sigue con la tabla «Antes | Después» solo con los
+    // campos cambiados, después el importe (dentro del
+    // detalle en lenguaje humano) y cierra con persona,
+    // fecha legible y destino.
+    final esAlerta = esOpAlerta(op);
+    final filasAD = filasAntesDespues(_payload(op));
     showDialog<void>(
       context: ctx,
       builder: (c) => AlertDialog(
@@ -1484,14 +1491,82 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Actor: ${_usuario(op)}'),
-              Text('Fecha: ${fechaCorta(op['creada_ts'], 16)}'
-                  .replaceAll('T', ' ')),
-              Text('Estado: ${_etiquetaEstado('${op['estado']}')}'),
+              Row(
+                children: [
+                  Icon(
+                    esAlerta
+                        ? Icons.warning_amber_rounded
+                        : Icons.info_outline_rounded,
+                    size: 18,
+                    color: esAlerta
+                        ? AppColores.alertaTexto(c)
+                        : AppColores.textoSecundario(c),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    esAlerta
+                        ? 'Alerta · ${_etiquetaEstado('${op['estado']}')}'
+                        : 'Sin alerta · ${_etiquetaEstado('${op['estado']}')}',
+                    style: AppTexto.etiqueta.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: esAlerta
+                          ? AppColores.alertaTexto(c)
+                          : AppColores.textoSecundario(c),
+                    ),
+                  ),
+                ],
+              ),
+              if (filasAD.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text('Cambios', style: AppTexto.etiqueta),
+                const SizedBox(height: 6),
+                Table(
+                  columnWidths: const {
+                    0: FlexColumnWidth(1),
+                    1: FlexColumnWidth(1.2),
+                    2: FlexColumnWidth(1.2),
+                  },
+                  children: [
+                    TableRow(children: [
+                      Text('Campo',
+                          style: AppTexto.metadato.copyWith(
+                              fontWeight: FontWeight.bold)),
+                      Text('Antes',
+                          style: AppTexto.metadato.copyWith(
+                              fontWeight: FontWeight.bold)),
+                      Text('Después',
+                          style: AppTexto.metadato.copyWith(
+                              fontWeight: FontWeight.bold)),
+                    ]),
+                    for (final f in filasAD)
+                      TableRow(children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(f.campo, style: AppTexto.cuerpo),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(f.antes, style: AppTexto.cuerpo),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(f.despues, style: AppTexto.cuerpo),
+                        ),
+                      ]),
+                  ],
+                ),
+              ],
               if (_detalle(op).isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(_detalle(op)),
               ],
+              const SizedBox(height: 12),
+              Text('Persona: ${_usuario(op)}'),
+              Text('Fecha: ${fechaCorta(op['creada_ts'], 16)}'
+                  .replaceAll('T', ' ')),
+              Text(cid != null
+                  ? 'Destino: la ficha del cliente'
+                  : 'Destino: este registro de auditoría'),
               if (cid != null) ...[
                 const SizedBox(height: 8),
                 const Text('Cliente protegido: su ficha no se abre '
@@ -1532,7 +1607,13 @@ class _AuditoriaScreenState extends State<AuditoriaScreen> {
 /// viejas no la traen: sin líneas, la fila se describe como
 /// siempre. Valores vacíos se leen «—»; los largos se
 /// recortan (la fila no es sitio para una nota entera).
-List<String> lineasAntesDespues(Map<String, dynamic> payload) {
+/// F3B-50: las filas de la tabla «Antes | Después» de una
+/// op con foto previa: SOLO los campos que CAMBIARON (antes
+/// salían también los presentes en la foto con el mismo
+/// valor, que no son un cambio). Cada fila trae la etiqueta
+/// legible y ambos valores ya formateados.
+List<({String campo, String antes, String despues})> filasAntesDespues(
+    Map<String, dynamic> payload) {
   final antes = payload['antes'];
   if (antes is! Map) return const [];
   const etiquetas = {
@@ -1551,8 +1632,20 @@ List<String> lineasAntesDespues(Map<String, dynamic> payload) {
 
   return [
     for (final e in etiquetas.entries)
-      if (antes.containsKey(e.key))
-        '${e.value}: ${fmt(antes[e.key])} → ${fmt(payload[e.key])}',
+      if (antes.containsKey(e.key) &&
+          fmt(antes[e.key]) != fmt(payload[e.key]))
+        (
+          campo: e.value,
+          antes: fmt(antes[e.key]),
+          despues: fmt(payload[e.key])
+        ),
+  ];
+}
+
+List<String> lineasAntesDespues(Map<String, dynamic> payload) {
+  return [
+    for (final f in filasAntesDespues(payload))
+      '${f.campo}: ${f.antes} → ${f.despues}',
   ];
 }
 
